@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 const API = "http://localhost:8377";
 const WS = "<workspace-uuid>";
 const KEY = (await import("node:fs")).readFileSync(
-  "/etc/periphery/stacks/notees/config/notees/sync/api_key.txt",
+  `${process.env.NOTEES_STACK_DIR ?? new URL("../..", import.meta.url).pathname}/config/notees/sync/api_key.txt`,
   "utf8",
 ).trim();
 
