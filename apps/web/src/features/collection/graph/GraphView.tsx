@@ -868,9 +868,12 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
         linkType: LINK_TYPE_IDS[edge.kind],
         // exactOptionalPropertyTypes: omit the key entirely when un-stamped.
         ...(createdAt !== undefined ? { createdAt } : {}),
+        // Semantic/temporal ride the weight-scaled width; the structural web
+        // rides a 1.5 floor — at the hairline default a long edge compressed
+        // to one pixel by the fit-zoom vanished against the night ground.
         ...(edge.kind === "semantic" || edge.kind === "temporal"
           ? { width: 0.7 + Math.min(2.1, edge.weight * 0.3) }
-          : {}),
+          : { width: 1.5 }),
         color:
           edge.kind === "semantic" || edge.kind === "temporal"
             ? ([...theme.semanticEdge, 0.55] as [number, number, number, number])
@@ -1133,9 +1136,12 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
         linkType: LINK_TYPE_IDS[edge.kind],
         // exactOptionalPropertyTypes: omit the key entirely when un-stamped.
         ...(createdAt !== undefined ? { createdAt } : {}),
+        // Semantic/temporal ride the weight-scaled width; the structural web
+        // rides a 1.5 floor — at the hairline default a long edge compressed
+        // to one pixel by the fit-zoom vanished against the night ground.
         ...(edge.kind === "semantic" || edge.kind === "temporal"
           ? { width: 0.7 + Math.min(2.1, edge.weight * 0.3) }
-          : {}),
+          : { width: 1.5 }),
         color:
           edge.kind === "semantic" || edge.kind === "temporal"
             ? ([...theme.semanticEdge, 0.55] as [number, number, number, number])
