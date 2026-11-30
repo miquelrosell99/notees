@@ -191,15 +191,20 @@ describe("sampleEdgePoints (the GL curve math)", () => {
     expect(Math.abs(pts[17]!)).toBeGreaterThan(10);
   });
 
-  it("a class link (linkType 1) wiggles with the 3/zoom sine amplitude", () => {
+  it("a class link (linkType 1) rides one rounded sine period at half the old amplitude", () => {
     const zoom = 2.0;
     const pts = sampleEdgePoints(0, 0, 100, 0, 0, 1, zoom, 16);
     expect(pts[0]).toBe(0);
     expect(pts[32]).toBe(100);
-    // t = 1/16 → sin(8π/16) = sin(π/2) = 1 → full 3/zoom offset on the perp.
-    expect(pts[3]).toBeCloseTo(3 / zoom, 4);
-    // t = 1/2 → sin(4π) = 0 → back on the chord.
+    // t = 1/4 → sin(π/2) = 1 → the full (length-capped) 1.5/zoom offset.
+    expect(pts[9]).toBeCloseTo(1.5 / zoom, 4);
+    // t = 1/2 → sin(π) = 0 → back on the chord (one period, not four).
     expect(pts[17]).toBeCloseTo(0, 4);
+    // The wave never exceeds a fifth of the edge's own length.
+    const short = sampleEdgePoints(0, 0, 4, 0, 0, 1, 1.0, 16);
+    let maxOff = 0;
+    for (let s = 0; s <= 16; s++) maxOff = Math.max(maxOff, Math.abs(short[s * 2 + 1]!));
+    expect(maxOff).toBeCloseTo(0.8, 4); // 4 × 0.2
   });
 });
 
