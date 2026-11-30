@@ -122,7 +122,10 @@ const buttonVariants = cva(
       },
       size: {
         xs: "h-button-xs px-1 text-xs gap-1",
-        sm: "h-button-sm px-2 text-sm gap-1",
+        // sm's icon-text gap rides the md register (gap-2): at gap-1 the icon
+        // and label rendered flush — "New class" read as "Newclass" on the
+        // hub header actions (UX audit N6).
+        sm: "h-button-sm px-2 text-sm gap-2",
         md: "h-button-md px-3 text-button gap-2",
         lg: "h-button-lg px-4 text-base gap-2",
       },

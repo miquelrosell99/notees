@@ -512,18 +512,24 @@
   font-size: var(--font-size-button);
   font-weight: 600;
   color: var(--md-sys-color-on-surface);
+  /* Two-line clamp instead of the single-line ellipsis: at 200 % text the
+     name truncated to a single letter ("M…"). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .nt-profile-email {
   font-size: var(--font-size-xs);
   color: var(--md-sys-color-on-surface-variant);
   opacity: 0.75;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Class flag on favorites/recents rows (owner): a quiet chip names class

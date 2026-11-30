@@ -47,12 +47,21 @@ interface GhostRowProps {
    * the row reads as plain trailing text, flush with the prose paragraphs.
    */
   prose?: boolean | undefined;
+  /**
+   * The label stays visible without hover/focus — the page root renders
+   * persistent on an EMPTY body: a lone faint bullet is no invitation on a
+   * blank page (the reach-for reveal stays the register elsewhere).
+   */
+  persistent?: boolean | undefined;
 }
 
-export function GhostRow({ parentId, onRealize, prose = false }: GhostRowProps) {
+export function GhostRow({ parentId, onRealize, prose = false, persistent = false }: GhostRowProps) {
+  const classes = ["nt-ghost-row"];
+  if (prose) classes.push("nt-ghost-row--prose");
+  if (persistent) classes.push("nt-ghost-row--persistent");
   return (
     <div
-      className={prose ? "nt-ghost-row nt-ghost-row--prose" : "nt-ghost-row"}
+      className={classes.join(" ")}
       data-ghost={ghostIdFor(parentId)}
       data-ghost-parent={parentId}
     >
