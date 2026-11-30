@@ -196,15 +196,15 @@ describe("sampleEdgePoints (the GL curve math)", () => {
     const pts = sampleEdgePoints(0, 0, 100, 0, 0, 1, zoom, 16);
     expect(pts[0]).toBe(0);
     expect(pts[32]).toBe(100);
-    // t = 1/4 → sin(6π/4) = −1 → the full (length-capped) 4/zoom offset.
-    expect(pts[9]).toBeCloseTo(-4 / zoom, 4);
+    // t = 1/4 → sin(6π/4) = −1 → the full (length-capped) 2.5/zoom offset.
+    expect(pts[9]).toBeCloseTo(-2.5 / zoom, 4);
     // t = 1/2 → sin(3π) = 0 → back on the chord.
     expect(pts[17]).toBeCloseTo(0, 4);
-    // The wave never exceeds a quarter of the edge's own length.
+    // The wave never exceeds a fifth of the edge's own length.
     const short = sampleEdgePoints(0, 0, 4, 0, 0, 1, 1.0, 16);
     let maxOff = 0;
     for (let s = 0; s <= 16; s++) maxOff = Math.max(maxOff, Math.abs(short[s * 2 + 1]!));
-    expect(maxOff).toBeCloseTo(1, 4); // 4 × 0.25
+    expect(maxOff).toBeCloseTo(0.8, 4); // 4 × 0.2
   });
 });
 

@@ -229,10 +229,11 @@ export function sampleEdgePoints(
   const len = Math.hypot(dx, dy);
   const px = len > 0.001 ? -dy / len : 0.0;
   const py = len > 0.001 ? dx / len : 1.0;
-  // The class wave: three periods (6π), ~4px on screen at any zoom (the
-  // 1/zoom form keeps the SCREEN amplitude constant as you zoom), never
-  // bowing more than a quarter of the edge's own length.
-  const wiggleAmp = Math.min(4.0 / zoom, len * 0.25);
+  // The class wave: three periods (6π), ~2.5px on screen at any zoom (the
+  // 1/zoom form keeps the SCREEN amplitude constant as you zoom — the
+  // owner tuning: 4px was too much, 1.5px invisible), never bowing more
+  // than a fifth of the edge's own length.
+  const wiggleAmp = Math.min(2.5 / zoom, len * 0.2);
   const pts = new Float32Array((segments + 1) * 2);
   for (let s = 0; s <= segments; s++) {
     const t = s / segments;
