@@ -58,6 +58,7 @@ import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
+import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
 import "./ReviewSession.css";
 
 /** The four grades in key order (1–4 on the keyboard). */
@@ -116,8 +117,18 @@ export function ReviewSession({
   const [lapses, setLapses] = useState(0);
   /** One study session's identity — shared by every card.review op. */
   const [sessionId] = useState(() => uuidv7());
+  /**
+   * Cold deep-link (a fresh store mounts straight at /cards/review): the
+   * class members sync in AFTER mount — the one-shot load read an empty
+   * store and stranded "Nothing to review" forever (UX audit N15). The
+   * version subscription re-derives the queue until a NON-EMPTY one lands;
+   * a live session never re-derives (the ref guards it).
+   */
+  const version = useClientVersion(client);
+  const loadedNonEmptyRef = useRef(false);
 
   useEffect(() => {
+    if (loadedNonEmptyRef.current) return;
     let cancelled = false;
     void (async () => {
       const session = readCardsSession();
@@ -156,7 +167,10 @@ export function ReviewSession({
           state: srsStateOf(await client.getEffectiveProperties(id)),
         });
       }
-      if (!cancelled) setCards(loaded);
+      if (!cancelled) {
+        setCards(loaded);
+        if (loaded.length > 0) loadedNonEmptyRef.current = true;
+      }
     })().catch((error: unknown) => {
       console.warn("[review] session load failed:", error);
       if (!cancelled) setCards([]);
@@ -167,7 +181,7 @@ export function ReviewSession({
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, version]);
 
   const card = cards !== null && index < cards.length ? cards[index]! : null;
 
@@ -301,6 +315,8 @@ export function ReviewSession({
                   client={client}
                   items={revealed ? backItems : frontItems}
                   {...(revealed && card !== null && card.children.length > 0 ? { condensed: true } : {})}
+                  hideProperties
+                  hideTags
                 />
                 {revealed && card !== null && card.children.length === 0 && (
                   /* Front-only card (Review Focus 1): no embedded children —
