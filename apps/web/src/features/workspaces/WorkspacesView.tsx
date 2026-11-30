@@ -314,6 +314,11 @@ export function WorkspacesView({
                   const isActive = workspace.id === activeWorkspaceId;
                   const unavailable = localCopies !== null && !localCopies.has(workspace.id);
                   const displayName = workspace.name ?? "Workspace";
+                  // Unnamed workspaces read as product chrome, not identity —
+                  // three "Workspace" cards are indistinguishable (UX audit
+                  // N16). The muted "Unnamed" register names the gap and
+                  // invites the rename that the card menu already offers.
+                  const unnamed = workspace.name === null;
                   return (
                     <Card
                       key={workspace.id}
@@ -325,7 +330,15 @@ export function WorkspacesView({
                     >
                       <div className="workspace-management__card-header">
                         <div className="workspace-management__card-title">
-                          <span className="workspace-management__card-name">{displayName}</span>
+                          <span
+                            className={
+                              unnamed
+                                ? "workspace-management__card-name workspace-management__card-name--unnamed"
+                                : "workspace-management__card-name"
+                            }
+                          >
+                            {displayName}
+                          </span>
                           {unavailable && (
                             <Icon
                               path="mdi-cloud-off-outline"

@@ -18,12 +18,16 @@
 
 .nt-review-session__content {
   gap: var(--spacing-5);
+  /* The card + its action ride as one vertically-centered group — the old
+     flex-1 card pushed Reveal to the very bottom of a mostly-empty stage,
+     far from the card it reveals (UX audit W7). */
+  justify-content: center;
 }
 
 /* The card area: the front/back read rides the prose registers; the reveal
    and the grade bar pin beneath it. */
 .nt-review-session__card {
-  flex: 1 0 auto;
+  flex: 0 0 auto;
 }
 
 .nt-review-session__reveal,
@@ -31,7 +35,6 @@
   display: flex;
   justify-content: center;
   gap: var(--spacing-3);
-  padding-bottom: var(--spacing-4);
 }
 
 .nt-review-session__summary {
