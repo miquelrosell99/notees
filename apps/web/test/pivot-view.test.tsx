@@ -99,7 +99,7 @@ function pickOption(label: string, option: string): void {
 
 /** Open the switcher's "…" overflow and pick a secondary-tier mode. */
 function pickOverflowMode(label: string): void {
-  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  fireEvent.click(screen.getByRole("button", { name: "More views" }));
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 }
 
@@ -248,7 +248,7 @@ describe("pivot as a registry view mode", () => {
     expect(screen.queryByRole("radio", { name: "Pivot" })).toBeNull();
     pickOverflowMode("Pivot");
     expect(document.querySelector(".nt-query-pivot")).not.toBeNull();
-    const toggle = screen.getByRole("button", { name: "More options" });
+    const toggle = screen.getByRole("button", { name: "More views" });
     expect(toggle.className).toContain("selection-button__overflow-toggle--active");
   });
 
@@ -315,7 +315,7 @@ describe("pivot as a registry view mode", () => {
       // gated option rides neither the strip nor an overflow.
       expect(screen.getByText("Paris")).not.toBeNull();
       expect(screen.queryByRole("radiogroup", { name: "View mode" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "More views" })).toBeNull();
     } finally {
       unregisterView(GATED);
     }

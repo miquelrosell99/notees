@@ -45,3 +45,31 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+/* Right-edge clip cue (the horizontal scrollbar rides the bottom of a tall
+   region — off-screen where the clip matters). A ground-colored fade names
+   the hidden columns while the table is clipped at the right edge; the
+   pane sits on the page card's background. */
+.nt-sources-table {
+  position: relative;
+}
+
+.nt-sources-table::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: var(--spacing-8);
+  background: linear-gradient(
+    to left,
+    var(--md-sys-color-background),
+    color-mix(in srgb, var(--md-sys-color-background) 0%, transparent)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.nt-sources-table[data-clip-right="true"]::after {
+  opacity: 1;
+}

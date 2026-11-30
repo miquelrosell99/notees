@@ -24,7 +24,7 @@
  * the New-flow hint renders unchanged.
  */
 
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
@@ -199,6 +199,29 @@ export function SourcesTable({
   onFocusDetail?: (() => void) | undefined;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  // Right-edge clip cue: the table scrolls horizontally inside the pane, but
+  // its scrollbar rides the BOTTOM of a tall region — off-screen where the
+  // clip matters. A ground-colored fade at the pane's right edge names the
+  // hidden columns while content is clipped there (N7).
+  const [clipRight, setClipRight] = useState(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const scroller = wrap?.querySelector(".node-collection") ?? null;
+    if (scroller === null) return;
+    const update = () => {
+      setClipRight(
+        scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 4,
+      );
+    };
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [client, items.length, loading, libraryEmpty]);
 
   // Keep the active row visible (the TemplateListPopup scroll convention).
   useEffect(() => {
@@ -297,6 +320,7 @@ export function SourcesTable({
       aria-label={q.trim() !== "" ? `Sources matching “${q.trim()}”` : "Sources"}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
+      data-clip-right={clipRight}
     >
       {items.length === 0 ? (
         <EmptyState
