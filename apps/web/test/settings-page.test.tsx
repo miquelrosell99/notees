@@ -245,17 +245,17 @@ describe("SettingsPage", () => {
 
   it("applies the UI font choice to <html> and persists it device-locally", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("radio", { name: "System stack" }));
+    fireEvent.click(screen.getByRole("radio", { name: "System" }));
     expect(document.documentElement.dataset.font).toBe("system");
     expect(localStorage.getItem("notees.settings.uiFont")).toBe('"system"');
-    fireEvent.click(screen.getByRole("radio", { name: "Bundled (Instrument Sans)" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Bundled" }));
     expect(document.documentElement.dataset.font).toBe("bundled");
     expect(localStorage.getItem("notees.settings.uiFont")).toBe('"bundled"');
   });
 
   it("maps the theme segmented control onto theme + oled", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("radio", { name: "OLED theme" }));
+    fireEvent.click(screen.getByRole("radio", { name: "OLED" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.oled).toBe("true");
     expect(localStorage.getItem("notees.settings.oledMode")).toBe("true");

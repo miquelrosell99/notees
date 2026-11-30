@@ -598,9 +598,10 @@ describe("CalendarView", () => {
     await screen.findByLabelText("Calendar month view");
     const nav = document.querySelector(".calendar-view__period-nav") as HTMLElement;
     expect(nav).not.toBeNull();
-    // The labels ride the environment's locale — compute, never hardcode.
+    // The labels ride the pinned chrome locale (UI_DATE_LOCALE — the UI is
+    // English-only) — compute, never hardcode.
     const monthLabel = (year: number, month0: number): string =>
-      new Date(year, month0, 1).toLocaleDateString(undefined, { month: "long" });
+      new Date(year, month0, 1).toLocaleDateString("en-US", { month: "long" });
     const thisMonth = monthLabel(new Date().getFullYear(), new Date().getMonth());
     const year = () => nav.querySelector('.calendar-title-btn[title="Open yearly page"]') as HTMLElement;
 
@@ -887,11 +888,11 @@ describe("CalendarView URL seam", () => {
     );
 
     await screen.findByLabelText("Calendar month view");
-    const expected = new Date(2026, 9, 1).toLocaleDateString(undefined, {
+    const expected = new Date(2026, 9, 1).toLocaleDateString("en-US", {
       month: "long",
       year: "numeric",
     });
-    expect(onTitle).toHaveBeenLastCalledWith(`${expected} — Calendar`);
+    expect(onTitle).toHaveBeenLastCalledWith(expected);
     unmount();
     // Ceding the title when leaving the surface.
     expect(onTitle).toHaveBeenLastCalledWith(null);
@@ -911,7 +912,7 @@ describe("CalendarView URL seam", () => {
 
     await screen.findByLabelText("Calendar week view");
     expect(onTitle).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^Week of .+ — Calendar$/),
+      expect.stringMatching(/^Week of .+$/),
     );
   });
 });

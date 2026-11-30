@@ -75,6 +75,14 @@ export function isoWeekNumber(iso: string): number {
 }
 
 /**
+ * The pinned locale for every chrome date format. The UI is English-only
+ * (hardcoded chrome strings), so browser-locale date formatting can never
+ * leak "noviembre" into an English surface — every `toLocaleDateString`
+ * call in chrome code rides this, the `weekdayLabel` precedent.
+ */
+export const UI_DATE_LOCALE = "en-US";
+
+/**
  * Long weekday name for a date (the UI is English-only — the locale is
  * pinned, not `undefined`, so a host/browser es locale can never leak
  * "martes" into an English surface). The day-page header and the calendar
@@ -82,7 +90,7 @@ export function isoWeekNumber(iso: string): number {
  */
 export function weekdayLabel(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y!, m! - 1, d!).toLocaleDateString("en-US", { weekday: "long" });
+  return new Date(y!, m! - 1, d!).toLocaleDateString(UI_DATE_LOCALE, { weekday: "long" });
 }
 
 /**

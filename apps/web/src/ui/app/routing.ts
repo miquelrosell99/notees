@@ -19,7 +19,7 @@ import {
 import { readDeviceSetting } from "../../features/settings/deviceSettings.js";
 import { DEFAULT_SOURCES_QUERY, parseSourcesQuery, type SourcesQueryState } from "../../features/sources/sourcesQuery.js";
 import { formatDateName } from "../dateDisplay.js";
-import { weekDaysOfIso } from "../../features/calendar/calendarViewUtils.js";
+import { UI_DATE_LOCALE, weekDaysOfIso } from "../../features/calendar/calendarViewUtils.js";
 
 /**
  * Hub routes: each NAVIGATION entry has a URL (`/journal`, `/inbox`, …) so a
@@ -177,7 +177,7 @@ export function calendarPeriodTitle(
       const days = weekDaysOfIso(period.iso, period.firstDayOfWeek);
       const fmt = (iso: string): string => {
         const [y, m, d] = iso.split("-").map(Number);
-        return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, {
+        return new Date(y!, m! - 1, d!).toLocaleDateString(UI_DATE_LOCALE, {
           day: "numeric",
           month: "short",
         });
@@ -188,7 +188,7 @@ export function calendarPeriodTitle(
       return String(period.year);
     case "month":
     case "agenda":
-      return new Date(period.year, period.month0, 1).toLocaleDateString(undefined, {
+      return new Date(period.year, period.month0, 1).toLocaleDateString(UI_DATE_LOCALE, {
         month: "long",
         year: "numeric",
       });
@@ -324,8 +324,10 @@ export function tabTitle(opts: {
   /** The resolved display name of the open node ("" when unknown). */
   nodeName: string;
   /**
-   * The calendar view's own title (e.g. "October 2026 — Calendar"), set while
-   * the surface is mounted; null/absent cedes to the hub register.
+   * The calendar view's period title (e.g. "October 2026" — the UI_DATE_LOCALE
+   * pin keeps it English), set while the surface is mounted. The register
+   * appends " - Notees" here, matching the day-page title
+   * ("2026-11-30 - Notees"); null/absent cedes to the hub register.
    */
   calendarTitle?: string | null;
   /** The cards-review subroute is showing (law 9 — "Review - Notees"). */
@@ -345,7 +347,7 @@ export function tabTitle(opts: {
   if (opts.searchOpen) return "Search - Notees";
   if (opts.cardsReview === true) return "Review - Notees";
   if (opts.sourcesMatrix === true) return "Matrix - Notees";
-  if (opts.activeNav === "calendar" && opts.calendarTitle) return opts.calendarTitle;
+  if (opts.activeNav === "calendar" && opts.calendarTitle) return `${opts.calendarTitle} - Notees`;
   const entry = NAV_ENTRIES.find((item) => item.key === opts.activeNav);
   return entry !== undefined ? `${entry.label} - Notees` : "Notees";
 }

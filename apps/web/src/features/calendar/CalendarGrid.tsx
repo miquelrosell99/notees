@@ -44,6 +44,7 @@ import {
   type SpannedRow,
 } from "./calendarRows.js";
 import { BlockContextMenu, useEventOps } from "./calendarEventOps.js";
+import { UI_DATE_LOCALE } from "./calendarViewUtils.js";
 import {
   dayNodeId,
   SYSTEM_CLASS_UUIDS,
@@ -453,7 +454,7 @@ function YearGrid({
                 }`}
                 onClick={() => onOpenMonth(month0)}
               >
-                {new Date(year, month0, 1).toLocaleDateString(undefined, { month: "long" })}
+                {new Date(year, month0, 1).toLocaleDateString(UI_DATE_LOCALE, { month: "long" })}
               </button>
               <div className="cal-year__days">
                 {Array.from({ length: firstWeekday }, (_, i) => (

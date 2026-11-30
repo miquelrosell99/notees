@@ -36,6 +36,7 @@ import {
   addMonthsIso,
   isoWeekNumber,
   todayIsoLocal,
+  UI_DATE_LOCALE,
   weekdayLabel,
   weekDaysOfIso,
 } from "./calendarViewUtils.js";
@@ -93,7 +94,7 @@ export function CalendarView({
    * runs URL-less (the unit tests).
    */
   onRouteChange?: ((route: { zoom: CalendarZoom; iso: string }, mode: "push" | "replace") => void) | undefined;
-  /** The tab-title seam (law 9): the view's "… — Calendar" title while mounted. */
+  /** The tab-title seam (law 9): the view's period title ("October 2026") while mounted — the App's title writer rides the register (`<title> - Notees`). */
   onTitle?: ((title: string | null) => void) | undefined;
 }) {
   const [version, setVersion] = useState(0);
@@ -237,10 +238,11 @@ export function CalendarView({
   const isToday = selectedIso === todayIsoLocal();
   const formattedDate = formatDateName(selectedIso.replace(/-/g, "")) ?? selectedIso;
 
-  // The tab title (law 9 — the calendar names the surface + the visible
-  // period): the period register derives from the zoom; the App's single
-  // title writer appends nothing — the view hands up the full "… — Calendar"
-  // string and clears it on unmount (ceding back to the hub register).
+  // The tab title (law 9 — the calendar's subject is the visible period):
+  // the period register derives from the zoom; the view hands up the bare
+  // period title and the App's single title writer rides the register
+  // ("October 2026 - Notees", the day-page convention). Cleared on unmount
+  // (ceding back to the hub register).
   const periodTitle = calendarPeriodTitle(calendarZoom, {
     iso: selectedIso,
     year: period.year,
@@ -248,7 +250,7 @@ export function CalendarView({
     firstDayOfWeek,
   });
   useEffect(() => {
-    onTitle?.(`${periodTitle} — Calendar`);
+    onTitle?.(periodTitle);
     return () => onTitle?.(null);
   }, [periodTitle, onTitle]);
 
@@ -306,7 +308,7 @@ export function CalendarView({
                           title="Open monthly page"
                           onClick={() => openMonthPage(period.year, period.month0)}
                         >
-                          {new Date(period.year, period.month0, 1).toLocaleDateString(undefined, {
+                          {new Date(period.year, period.month0, 1).toLocaleDateString(UI_DATE_LOCALE, {
                             month: calendarZoom === "month" ? "long" : "short",
                           })}
                         </button>

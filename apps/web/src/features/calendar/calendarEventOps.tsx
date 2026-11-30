@@ -23,6 +23,7 @@ import {
   minutesOfTime,
   rangeSlotsOf,
   timeOfMinutes,
+  UI_DATE_LOCALE,
   type DateValueSlot,
 } from "./calendarViewUtils.js";
 import {
@@ -285,7 +286,7 @@ export function RecurrenceScopeSheet({
 }) {
   const [scope, setScope] = useState<RecurrenceScope>("one");
   const dayLabel = (iso: string) =>
-    new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+    new Date(`${iso}T12:00:00`).toLocaleDateString(UI_DATE_LOCALE, {
       weekday: "long",
       month: "long",
       day: "numeric",

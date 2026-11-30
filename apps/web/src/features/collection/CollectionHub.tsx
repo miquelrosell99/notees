@@ -194,6 +194,9 @@ export interface CollectionHubProps {
   /** List mode hides the per-row tags row (identity chrome only). */
   hideTags?: boolean | undefined;
   emptyTitle?: string | undefined;
+  /** The empty state's guidance line — the next step the hub offers on an
+   *  empty workspace (the Sources hub precedent), forwarded verbatim. */
+  emptyHint?: string | undefined;
   /** Right-aligned header extras (#14's "New class" button et al.) — the
    *  PRIMARY action tier: freeform chrome riding inline, AFTER the lifted
    *  filter toolbar and the ported view chrome, BEFORE the view switcher. */
@@ -273,6 +276,7 @@ export function CollectionHub({
   hidePropertySection = false,
   hideTags = false,
   emptyTitle,
+  emptyHint,
   headerActions,
   secondaryActions,
   onFilterChange,
@@ -412,6 +416,7 @@ export function CollectionHub({
                       narrowItems !== undefined && collectionItems.length === 0
                         ? (narrowEmptyTitle ?? emptyTitle)
                         : emptyTitle,
+                    ...(emptyHint !== undefined ? { emptyHint } : {}),
                   })}
               editable={editable}
               {...(trailingAction !== undefined ? { trailingAction } : {})}

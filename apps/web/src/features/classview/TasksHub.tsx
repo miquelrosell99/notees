@@ -433,7 +433,10 @@ function ProjectsGroup({
           {byProject.size}
         </Badge>
       </button>
-      {!collapsed && (
+      {/* The filter rides only when there IS something to filter — with zero
+          projects the field and its "No matching projects." line were a
+          second empty state on top of the pane's own (UX audit N4). */}
+      {!collapsed && byProject.size > 0 && (
         <>
           <Input
             size="sm"

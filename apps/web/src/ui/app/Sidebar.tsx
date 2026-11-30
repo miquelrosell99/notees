@@ -99,7 +99,9 @@ export function Sidebar({
   showSettings: boolean;
   onOpenSettings: () => void;
   selectedPageId: string | null;
-  activeNav: NavKey;
+  /** The highlighted hub — null highlights none (the settings page owns the
+   * main view: leaving the last hub highlighted reads as a wayfinding lie). */
+  activeNav: NavKey | null;
   onSelectNav: (key: NavKey) => void;
   onOpenPage: (nodeId: string) => void;
   onSignOut: () => void;
