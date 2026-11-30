@@ -259,6 +259,7 @@ export function HubView({
           tableEditable
           editable
           emptyTitle="No cards yet"
+          emptyHint="Press New in the top bar to create a card, or class a block as Memorization card where it lives."
           onFilterChange={(query, filteredItems) =>
             setCardsSubset({ query, ids: filteredItems.map((item) => item.node.id) })
           }
@@ -314,6 +315,7 @@ export function HubView({
           tableColumns={HUB_ASSET_COLUMNS}
           defaultSort={{ key: "edited", direction: "desc" }}
           emptyTitle="No assets yet"
+          emptyHint="Press New asset in the top bar to upload a file — it lands here classed and reusable."
           headerActions={newAssetAction}
           onOpenNode={onOpenNode}
           onOpenInSidebar={onOpenInSidebar}
@@ -402,6 +404,15 @@ export function HubView({
         defaultSortMode="dates-first"
         persistKey={`hub.${nav}`}
         emptyTitle="Nothing here yet."
+        emptyHint={
+          nav === "whiteboards"
+            ? "Press New whiteboard above to start one — a free canvas classed whiteboard."
+            : nav === "inbox"
+              ? "Pages without a class land here. Create one with New in the top bar or Ctrl/Cmd+N."
+              : nav === "classes"
+                ? "Press New class above, or the command palette's New class command (Ctrl/Cmd+K)."
+                : "Press New in the top bar or Ctrl/Cmd+N to create a page."
+        }
         headerActions={headerAction}
         {...(pagesOnly ? { pagesOnly: true } : {})}
         {...(nav === "pages" ? { nestUnderParents: true } : {})}

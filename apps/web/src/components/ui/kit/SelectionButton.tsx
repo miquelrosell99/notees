@@ -6,7 +6,9 @@
  *
  * Options declare their tier: "primary" options ride the inline strip,
  * "secondary" options ride the overflow dropdown accessed via a "…"
- * toggle (absent tier = primary). The inline buttons show only icons;
+ * toggle (absent tier = primary). The inline buttons show only icons —
+ * an opt-in `showOptionLabels` renders each option's label beside its
+ * icon for settings-style rows with room (the default stays icon-only);
  * the dropdown shows icon + label. The toggle carries an active state
  * while the selection lives in the dropdown. An all-secondary config is
  * a caller mistake and fails soft: everything renders inline.
@@ -63,6 +65,13 @@ export interface SelectionButtonProps extends Omit<HTMLAttributes<HTMLDivElement
   scrollToChange?: boolean;
   /** ID for the radiogroup, used for label association */
   id?: string;
+  /**
+   * Render each inline option's label beside its icon (opt-in). The default
+   * register is icon-only — right where chrome density matters (view
+   * switchers, toolbar rows). Full settings rows with room to breathe carry
+   * the text so meaning never depends on icon literacy.
+   */
+  showOptionLabels?: boolean | undefined;
 }
 
 const ICON_SIZES: Record<SelectionButtonSize, number> = {
@@ -85,6 +94,7 @@ export const SelectionButton = forwardRef<HTMLDivElement, SelectionButtonProps>(
       labelPosition = "right",
       scrollToChange = false,
       id,
+      showOptionLabels = false,
       className = "",
       ...props
     },
@@ -252,12 +262,17 @@ export const SelectionButton = forwardRef<HTMLDivElement, SelectionButtonProps>(
               aria-label={option.label}
               title={option.label}
               tabIndex={isTabStop ? 0 : -1}
-              className={`selection-button__option ${isSelected ? "selection-button__option--selected" : ""}`}
+              className={`selection-button__option ${isSelected ? "selection-button__option--selected" : ""} ${
+                showOptionLabels ? "selection-button__option--labeled" : ""
+              }`.trim()}
               onClick={() => handleOptionClick(option.value)}
               onKeyDown={handleOptionKeyDown}
               disabled={disabled}
             >
               <Icon path={option.icon} size={iconSize} />
+              {showOptionLabels && (
+                <span className="selection-button__option-label">{option.label}</span>
+              )}
             </button>
           );
         })}

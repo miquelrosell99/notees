@@ -192,7 +192,7 @@ export function AppBody(props: AppBodyProps) {
             : undefined
         }
         selectedPageId={selectedPageId}
-        activeNav={activeNav}
+        activeNav={settingsSection !== null ? null : activeNav}
         onSelectNav={(key) => {
           // Today is a page, not a hub: ensure the chain and open the day page.
           if (key === "today") {
