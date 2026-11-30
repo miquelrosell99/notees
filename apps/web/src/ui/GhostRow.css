@@ -61,6 +61,26 @@
   opacity: var(--opacity-100);
 }
 
+/* The empty body's ghost carries its label without the reach-for reveal —
+   a blank page has no surrounding rows to signal that the column is
+   editable (the bullet stays faint so it never reads as content). */
+.nt-ghost-row--persistent .nt-ghost-row__add {
+  opacity: var(--opacity-100);
+}
+
+/* Touch devices have no hover: the reveal rides permanently (the
+   re-condense arrow's (hover: none) precedent). */
+@media (hover: none) {
+  .nt-ghost-row__add,
+  .nt-ghost-row__bullet {
+    opacity: var(--opacity-100);
+  }
+
+  .nt-ghost-card {
+    opacity: var(--opacity-100);
+  }
+}
+
 /* Prose mode (the view transform hides every bullet — app.css .nt-prose):
    the ghost's gutter and row padding go too, so the lone "+ Add block"
    label trails the paragraphs flush-left like plain text. */

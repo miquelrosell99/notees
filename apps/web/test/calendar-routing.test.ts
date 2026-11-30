@@ -161,7 +161,7 @@ describe("calendarPeriodTitle (the tab title's period register)", () => {
     // 2026-10-20 is a Tuesday; a Monday-first week runs 19 – 25 Oct.
     const fmt = (iso: string): string => {
       const [y, m, d] = iso.split("-").map(Number);
-      return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, {
+      return new Date(y!, m! - 1, d!).toLocaleDateString("en-US", {
         day: "numeric",
         month: "short",
       });
@@ -170,7 +170,7 @@ describe("calendarPeriodTitle (the tab title's period register)", () => {
   });
 
   it("month and agenda name the long month + year of the visible period", () => {
-    const expected = new Date(2026, 9, 1).toLocaleDateString(undefined, {
+    const expected = new Date(2026, 9, 1).toLocaleDateString("en-US", {
       month: "long",
       year: "numeric",
     });
@@ -193,9 +193,9 @@ describe("tabTitle's calendar branch (law 9)", () => {
     nodeName: "",
   };
 
-  it("the calendar's own title names the surface + period over the hub register", () => {
-    expect(tabTitle({ ...base, calendarTitle: "October 2026 — Calendar" })).toBe(
-      "October 2026 — Calendar",
+  it("the calendar's period title rides the register over the hub register", () => {
+    expect(tabTitle({ ...base, calendarTitle: "October 2026" })).toBe(
+      "October 2026 - Notees",
     );
   });
 
@@ -206,13 +206,13 @@ describe("tabTitle's calendar branch (law 9)", () => {
 
   it("an open node, the search, and the settings section still win over the calendar title", () => {
     expect(
-      tabTitle({ ...base, calendarTitle: "October 2026 — Calendar", selectedPageId: "x", nodeName: "My page" }),
+      tabTitle({ ...base, calendarTitle: "October 2026", selectedPageId: "x", nodeName: "My page" }),
     ).toBe("My page - Notees");
     expect(
-      tabTitle({ ...base, calendarTitle: "October 2026 — Calendar", searchOpen: true }),
+      tabTitle({ ...base, calendarTitle: "October 2026", searchOpen: true }),
     ).toBe("Search - Notees");
     expect(
-      tabTitle({ ...base, calendarTitle: "October 2026 — Calendar", settingsSection: "appearance" }),
+      tabTitle({ ...base, calendarTitle: "October 2026", settingsSection: "appearance" }),
     ).toBe("Appearance - Notees");
   });
 });

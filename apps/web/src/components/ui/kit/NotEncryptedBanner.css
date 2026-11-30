@@ -74,3 +74,26 @@
 .not-encrypted-banner__dismiss:hover {
   background-color: var(--md-sys-color-hover-overlay);
 }
+
+/* Narrow viewports: the one-line ellipsis register gives way to a wrapped
+   message — a security exposure warning must stay legible where width is
+   scarce (the text and hint ellipsize into noise on a phone otherwise).
+   The text and hint take their own full-width lines; the actions wrap
+   beneath them. */
+@media (width <= 768px) {
+  .not-encrypted-banner {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: var(--spacing-1);
+    padding: var(--spacing-2) var(--spacing-3);
+  }
+
+  .not-encrypted-banner__text,
+  .not-encrypted-banner__hint {
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

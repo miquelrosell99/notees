@@ -205,7 +205,7 @@ describe("WorkspaceSettingsModal", () => {
 describe("appearance controls (the quick-tweaks modal's survivors)", () => {
   it("applies the Light theme choice to <html> and persists it device-locally", () => {
     render(<ThemeModeControl id="user-theme" />);
-    fireEvent.click(screen.getByRole("radio", { name: "Light theme" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.documentElement.dataset.oled).toBe("false");
     expect(localStorage.getItem("notees.settings.theme")).toBe('"light"');
@@ -217,13 +217,13 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
     const pick = (name: string) =>
       fireEvent.click(screen.getByRole("radio", { name }));
 
-    pick("Dark theme");
+    pick("Dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.oled).toBe("false");
     expect(localStorage.getItem("notees.settings.theme")).toBe('"dark"');
     expect(localStorage.getItem("notees.settings.oledMode")).toBe("false");
 
-    pick("OLED theme");
+    pick("OLED");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.oled).toBe("true");
     expect(localStorage.getItem("notees.settings.theme")).toBe('"dark"');
@@ -231,7 +231,7 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
 
     // Auto → theme:system, oled:false. jsdom has no matchMedia, so the
     // resolved dataset value is the light default; the stored pref is system.
-    pick("Auto theme");
+    pick("Auto");
     expect(localStorage.getItem("notees.settings.theme")).toBe('"system"');
     expect(localStorage.getItem("notees.settings.oledMode")).toBe("false");
     expect(document.documentElement.dataset.oled).toBe("false");

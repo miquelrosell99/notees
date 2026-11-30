@@ -12,6 +12,7 @@ import { useViewportPosition } from "../pickers/useViewportPosition.js";
 import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
 import { useCalendarMode, type CalendarMode } from "./calendar/useCalendarMode.js";
 import { CalendarHeader, DaysGrid, MonthsGrid, YearsGrid } from "./calendar/CalendarGrids.js";
+import { UI_DATE_LOCALE } from "../calendar/calendarViewUtils.js";
 import "./CalendarPopup.css";
 
 export interface CalendarPopupProps {
@@ -110,7 +111,7 @@ export function CalendarPopup({
   const hasNote = (day: number) => markedDates?.has(`${currentYear}-${currentMonth}-${day}`) ?? false;
 
   const formatDayLabel = (day: number) => {
-    return new Date(currentYear, currentMonth, day).toLocaleDateString(undefined, {
+    return new Date(currentYear, currentMonth, day).toLocaleDateString(UI_DATE_LOCALE, {
       weekday: "long",
       year: "numeric",
       month: "long",

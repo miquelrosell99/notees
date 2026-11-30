@@ -47,6 +47,7 @@ import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js"
 import { BooleanToggle } from "../../components/ui/kit/BooleanToggle.js";
 import { useCalendarMode } from "./calendar/useCalendarMode.js";
 import { DaysGrid, MonthsGrid, YearsGrid } from "./calendar/CalendarGrids.js";
+import { UI_DATE_LOCALE } from "../calendar/calendarViewUtils.js";
 import "./CalendarPopup.css"; // reuse grid styles from CalendarPopup
 import "./DatePickerPopup.css"; // own additions
 
@@ -441,7 +442,7 @@ export function DatePickerPopup({
   const hasNote = (day: number) => markedDates?.has(`${currentYear}-${currentMonth}-${day}`) ?? false;
 
   const formatDayLabel = (day: number) => {
-    return new Date(currentYear, currentMonth, day).toLocaleDateString(undefined, {
+    return new Date(currentYear, currentMonth, day).toLocaleDateString(UI_DATE_LOCALE, {
       weekday: "long",
       year: "numeric",
       month: "long",

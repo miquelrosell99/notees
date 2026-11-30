@@ -96,9 +96,12 @@
 .node-view-section__title {
   font: var(--font-title-small);
   color: var(--md-sys-color-on-surface);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Wrap whole words instead of the single-line ellipsis: at 200 % text a
+     side-panel section truncated mid-word ("Back…") — wrapping keeps the
+     name readable (overflow breaks a word only when the column is narrower
+     than the word itself). */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The header count chip: the fleet Badge (neutral pill) owns the look — the
