@@ -105,7 +105,7 @@ export function SyncDetailsModal({
     );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Sync" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title="Sync" size="md">
       <div className="sync-details">
         <dl className="sync-details-grid">
           <div className="sync-details-row">

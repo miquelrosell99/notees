@@ -146,7 +146,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
       isOpen={isOpen}
       onClose={onClose}
       title={nodeName !== undefined && nodeName.length > 0 ? `Share "${nodeName}"` : "Share page"}
-      size="sm"
+      size="md"
       footer={
         <Button variant="outline" onClick={onClose}>
           Close
