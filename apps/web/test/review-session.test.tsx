@@ -309,4 +309,25 @@ describe("ReviewSession", () => {
 
     expect(onExit).toHaveBeenCalledTimes(1);
   });
+
+  it("a cold mount against an empty store re-derives the queue once cards sync in (N15)", async () => {
+    // Deep-linking /cards/review on a fresh store: the class members arrive
+    // AFTER mount — the one-shot load stranded "Nothing to review" forever.
+    // The version subscription re-derives until a non-empty queue lands.
+    const client = await seedClient();
+    const onExit = vi.fn();
+
+    startReview(client, onExit);
+    await flush();
+    expect(screen.getByText("Nothing to review")).not.toBeNull();
+
+    // A card becomes due after the mount — the session must pick it up.
+    await act(async () => {
+      await seedCard(client, "Late-synced card");
+    });
+    await flush();
+    expect(screen.queryByText("Nothing to review")).toBeNull();
+    expect(screen.getByText("Late-synced card")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Reveal" })).not.toBeNull();
+  });
 });
