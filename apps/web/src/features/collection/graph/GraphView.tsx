@@ -874,7 +874,9 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
         color:
           edge.kind === "semantic" || edge.kind === "temporal"
             ? ([...theme.semanticEdge, 0.55] as [number, number, number, number])
-            : ([...theme.edgeDefault, 0.5] as [number, number, number, number]),
+            : // 0.8, not half: at 0.5 the structural web washed into the night
+              // ground — edges existed per the counter but not to the eye.
+              ([...theme.edgeDefault, 0.8] as [number, number, number, number]),
       };
     });
     edgesStampsOnRef.current = renderEdges;
@@ -1137,7 +1139,9 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
         color:
           edge.kind === "semantic" || edge.kind === "temporal"
             ? ([...theme.semanticEdge, 0.55] as [number, number, number, number])
-            : ([...theme.edgeDefault, 0.5] as [number, number, number, number]),
+            : // 0.8, not half: at 0.5 the structural web washed into the night
+              // ground — edges existed per the counter but not to the eye.
+              ([...theme.edgeDefault, 0.8] as [number, number, number, number]),
       };
     });
     edgesStampsOnRef.current = renderEdges;
