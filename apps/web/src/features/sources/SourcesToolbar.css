@@ -13,5 +13,9 @@
 }
 
 .nt-sources-toolbar .search-field {
+  /* The basis rides the adaptive form; the floor keeps the field usable
+     when the bar crowds, and the shorter placeholder reads whole at the
+     common widths (N7). */
   flex: 0 1 24em;
+  min-width: 12em;
 }

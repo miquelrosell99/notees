@@ -65,6 +65,8 @@ describe("label overlay contract", () => {
       clearRect: vi.fn(),
       save: vi.fn(),
       restore: vi.fn(),
+      // The collision handling measures labels — a fixed 6px-per-char stub.
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
       fillText: vi.fn((text: string, _x: number, y: number) => {
         const c = ctx as unknown as { fillStyle: string; globalAlpha: number };
         calls.push({ text, fillStyle: c.fillStyle, alpha: c.globalAlpha, y });
@@ -72,10 +74,18 @@ describe("label overlay contract", () => {
     } as unknown as CanvasRenderingContext2D;
     const ids = Array.from({ length: 300 }, (_, i) => `n${i}`);
     const names = new Map(ids.map((id) => [id, `Node ${id}`]));
+    // A spread grid (not a stack): the label pass owns collision handling
+    // now, so stacked nodes would nudge into lanes and skip — the count
+    // assertions want one label per node. 14 columns keeps every cell inside
+    // the 1600px-wide viewport (120px step, 100px margin).
     const positions = new Float32Array(ids.length * 2);
+    for (let i = 0; i < ids.length; i++) {
+      positions[i * 2] = (i % 14) * 120;
+      positions[i * 2 + 1] = Math.floor(i / 14) * 30;
+    }
     const frame: LabelFrame = {
       ctx,
-      width: 800,
+      width: 1600,
       height: 600,
       dpr: 1,
       zoom: 0.5, // cap 200
@@ -154,15 +164,41 @@ describe("label overlay contract", () => {
   });
 
   it("over the cap the labels go to the largest visible nodes (viewport-first, radius priority)", () => {
-    // 300 nodes on a horizontal line 10 units apart — ~91 inside the viewport
-    // + margin, over the zoom-0.4 cap of 60. n7 is the lone hub (radius
-    // 1000) and must keep its label even though array-order capping would
-    // drop it.
+    // 300 nodes on a 100×30 grid — more in view than the zoom-0.4 cap of 60.
+    // n7 is the lone hub (radius 1000) and must keep its label even though
+    // array-order capping would drop it.
     const positions = new Float32Array(300 * 2);
-    for (let i = 0; i < 300; i++) positions[i * 2] = i * 10;
-    const { frame, calls } = stubFrame({ positions, radii: new Map([["n7", 1000]]), zoom: 0.4 });
+    for (let i = 0; i < 300; i++) {
+      positions[i * 2] = (i % 30) * 100;
+      positions[i * 2 + 1] = Math.floor(i / 30) * 30;
+    }
+    const { frame, calls } = stubFrame({
+      positions,
+      width: 800,
+      height: 600,
+      radii: new Map([["n7", 1000]]),
+      zoom: 0.4,
+    });
     expect(drawLabels(frame)).toBe(60);
     expect(calls.some((c) => c.text === "Node n7")).toBe(true);
+  });
+
+  it("colliding labels nudge into lanes beside their node instead of overlapping", () => {
+    // Two nodes at the SAME position: the first label claims its node's
+    // lane, the second nudges one lane up (negative dy first) — both render,
+    // nothing stacks.
+    const { frame, calls } = stubFrame({
+      order: ["a", "b"],
+      positions: new Float32Array([400, 300, 400, 300]),
+      names: new Map([
+        ["a", "Alpha"],
+        ["b", "Beta"],
+      ]),
+      zoom: 1,
+    });
+    expect(drawLabels(frame)).toBe(2);
+    expect(calls.length).toBe(2);
+    expect(calls[0]!.y).not.toBe(calls[1]!.y);
   });
 
   it("culls labels far outside the viewport", () => {
