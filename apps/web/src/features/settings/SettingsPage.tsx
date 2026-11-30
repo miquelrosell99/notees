@@ -114,10 +114,10 @@ export function ThemeModeControl({ id }: { id: string }) {
     <SelectionButton
       id={id}
       options={[
-        { value: "light", icon: "mdi-weather-sunny", label: "Light theme" },
-        { value: "dark", icon: "mdi-weather-night", label: "Dark theme" },
-        { value: "oled", icon: "mdi-overscan", label: "OLED theme" },
-        { value: "auto", icon: "mdi-monitor", label: "Auto theme" },
+        { value: "light", icon: "mdi-weather-sunny", label: "Light" },
+        { value: "dark", icon: "mdi-weather-night", label: "Dark" },
+        { value: "oled", icon: "mdi-overscan", label: "OLED" },
+        { value: "auto", icon: "mdi-monitor", label: "Auto" },
       ]}
       value={currentThemeMode(theme, oled)}
       onChange={(value) => {
@@ -127,6 +127,7 @@ export function ThemeModeControl({ id }: { id: string }) {
         applyAppearance();
       }}
       size="sm"
+      showOptionLabels
     />
   );
 }
@@ -219,15 +220,15 @@ function AppearanceSection() {
               Font
             </label>
             <p className="settings-item__description">
-              Bundled ships Instrument Sans, Newsreader, and JetBrains Mono with the
-              app; System uses the platform&apos;s own font stack.
+              The bundled stack — Instrument Sans, Newsreader, and JetBrains Mono —
+              ships with the app; System uses your platform&apos;s own fonts.
             </p>
           </div>
           <SelectionButton
             id="user-ui-font"
             options={[
-              { value: "bundled", icon: "mdi-format-font", label: "Bundled (Instrument Sans)" },
-              { value: "system", icon: "mdi-monitor", label: "System stack" },
+              { value: "bundled", icon: "mdi-format-font", label: "Bundled" },
+              { value: "system", icon: "mdi-monitor", label: "System" },
             ]}
             value={uiFont}
             onChange={(value) => {
@@ -235,6 +236,7 @@ function AppearanceSection() {
               applyAppearance();
             }}
             size="sm"
+            showOptionLabels
           />
         </div>
 

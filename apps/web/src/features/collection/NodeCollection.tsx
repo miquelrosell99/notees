@@ -228,6 +228,7 @@ export function NodeCollection({
       <GhostRow
         parentId={ghostRootId}
         prose={entry.id === "prose"}
+        persistent={resolvedItems.length === 0}
         onRealize={ghostOnRealize}
       />
     );

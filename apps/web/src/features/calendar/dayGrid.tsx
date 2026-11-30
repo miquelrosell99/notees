@@ -11,6 +11,7 @@
 import { useMemo } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
+import { UI_DATE_LOCALE } from "./calendarViewUtils.js";
 import "./calendar-grid.css";
 
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -111,7 +112,7 @@ export function CalendarDayGrid({
                 variant="ghost"
                 size="sm"
                 aria-pressed={selectedDate === iso}
-                aria-label={new Date(year, month, day).toLocaleDateString(undefined, {
+                aria-label={new Date(year, month, day).toLocaleDateString(UI_DATE_LOCALE, {
                   weekday: "long",
                   year: "numeric",
                   month: "long",
