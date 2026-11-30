@@ -305,7 +305,7 @@ describe("ReviewSession", () => {
 
     startReview(client, onExit);
     await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Exit review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
 
     expect(onExit).toHaveBeenCalledTimes(1);
   });
