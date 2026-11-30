@@ -33,6 +33,10 @@ export function ProseView(props: NodeCollectionProps) {
   // drag-ordered editing surfaces (the reference sections) pass
   // `readOnly={false}` to make rows editable while `editable` stays false.
   const { client, items = [], editable = false, readOnly = !editable, condensed = false } = props;
+  // The review/deck surfaces strip the metadata chrome (properties/tags) —
+  // a recall card is the content alone (UX audit W7).
+  const hideProperties = props.hideProperties === true;
+  const hideTags = props.hideTags === true;
   // Stable identity — the memoized BlockRow compares it by reference, so a
   // fresh arrow per render would defeat the row bail-out.
   const resolveName = useCallback((id: string) => titleOf(client, id), [client]);
@@ -68,6 +72,8 @@ export function ProseView(props: NodeCollectionProps) {
             readOnly={readOnly}
             proseMode
             condensed={condensed}
+            hideProperties={hideProperties}
+            hideTags={hideTags}
           />
         ))}
         {/* The focused view's "+ Add block" ghost trails the flattened
