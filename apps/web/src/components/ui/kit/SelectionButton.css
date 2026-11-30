@@ -95,22 +95,6 @@
   color: var(--md-sys-color-on-primary-container);
 }
 
-/* The labeled variant (the showOptionLabels opt-in): width rides the
-   content, the square's height stays, the label sits beside the icon.
-   Specificity ties the size variants above and wins by order. */
-.selection-button .selection-button__option--labeled {
-  width: auto;
-  min-width: var(--button-min-height);
-  aspect-ratio: auto;
-  padding: 0 var(--spacing-2);
-  gap: var(--spacing-1);
-}
-
-.selection-button__option-label {
-  font: var(--font-label-medium);
-  white-space: nowrap;
-}
-
 /* Ensure SVG icons are perfectly centered inside flex button */
 .selection-button__option svg,
 .selection-button__overflow-toggle svg {
@@ -260,6 +244,23 @@
   height: var(--selection-btn-size-lg);
   min-width: var(--selection-btn-size-lg);
   min-height: var(--selection-btn-size-lg);
+}
+
+/* The labeled variant (the showOptionLabels opt-in): width rides the
+   content, the square's height stays, the label sits beside the icon.
+   Placed AFTER the size variants so the width:auto wins the specificity
+   tie against their fixed square widths. */
+.selection-button .selection-button__option--labeled {
+  width: auto;
+  min-width: var(--button-min-height);
+  aspect-ratio: auto;
+  padding: 0 var(--spacing-2);
+  gap: var(--spacing-1);
+}
+
+.selection-button__option-label {
+  font: var(--font-label-medium);
+  white-space: nowrap;
 }
 
 /* Wrapper with label layout */
