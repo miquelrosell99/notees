@@ -332,21 +332,20 @@ export function AppBody(props: AppBodyProps) {
             onQueryChange={onSourcesQueryChange}
             onOpenNode={openPage}
           />
-        ) : activeNav === "cards" && cardsReview ? (
-          /* The Cards review session (memorization cards): the reveal +
-             four-grade flow over the hub's hand-off (or the deep-link
-             fallback — all due+fresh card members). Owns /cards/review +
-             the "Review - Notees" tab title (law 9); the exit is a real
-             pushNav back to /cards, so the in-app back stack keeps the hub
-             as the back-target. */
-          <ReviewSession client={client} onExit={onExitCardsReview} />
         ) : activeNav === "cards" ? (
           /* The Cards hub (memorization cards): the card-family collection
              with the due/fresh/later buckets, the transient query-builder
              subset, and the Review actions that hand a session off to
              /cards/review. Owns /cards + the tab title through the nav
-             register (law 9). */
-          <HubView client={client} nav="cards" onOpenNode={openPage} onOpenInSidebar={openInSidebar} />
+             register (law 9). The review session rides ON TOP as a modal
+             (the owner ruling: it floats over the hub, it does not replace
+             it) — /cards/review + the "Review - Notees" title still owned
+             through the subroute flag (law 9), the exit a real pushNav back
+             to /cards so the in-app back stack keeps the hub. */
+          <>
+            <HubView client={client} nav="cards" onOpenNode={openPage} onOpenInSidebar={openInSidebar} />
+            {cardsReview && <ReviewSession client={client} onExit={onExitCardsReview} />}
+          </>
         ) : activeNav === "trash" ? (
           /* The Trash hub: browse / restore / permanently delete trashed
              subtrees (the data path always existed — this is the v1
