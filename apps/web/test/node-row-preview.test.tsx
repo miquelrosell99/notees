@@ -251,3 +251,35 @@ describe("nodeRowPreviewLine (unit)", () => {
     expect(nodeRowPreviewLine(client, client.getNode(memberId)!)).toBe("CSCW");
   });
 });
+
+describe("NodeResultItem title-less fallback (W5)", () => {
+  it("a code_block-only node names its code's first line — never the raw id", async () => {
+    const client = await seedClient();
+    const block = await client.createObject({
+      isEmbedded: true,
+      parentId: await client.createObject({ isEmbedded: false, name: "Host" }),
+      contentAst: [{ type: "code_block", text: "pnpm install && pnpm test", language: "bash" }],
+    });
+    await flushSync();
+
+    const { container } = render(
+      <NodeResultItem node={client.getNode(block)!} client={client} onClick={() => {}} />,
+    );
+    const primary = container.querySelector(".list-row__primary") as HTMLElement;
+    expect(primary.textContent).toContain("pnpm install && pnpm test");
+    expect(primary.textContent).not.toContain(block);
+  });
+
+  it("an empty-content node falls back to “Untitled”, not the id", async () => {
+    const client = await seedClient();
+    const empty = await client.createObject({ isEmbedded: false, contentAst: [] });
+    await flushSync();
+
+    const { container } = render(
+      <NodeResultItem node={client.getNode(empty)!} client={client} onClick={() => {}} />,
+    );
+    const primary = container.querySelector(".list-row__primary") as HTMLElement;
+    expect(primary.textContent).toContain("Untitled");
+    expect(primary.textContent).not.toContain(empty);
+  });
+});

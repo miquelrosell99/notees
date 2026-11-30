@@ -225,6 +225,18 @@ export function SearchPage({
                       {visible.map((node) => {
                         const snippet =
                           query === "" ? null : client.getSearchSnippet(node.id, query);
+                        // The snippet line earns its place only when it says
+                        // something the title doesn't — when the match IS the
+                        // title the row would render the same words twice
+                        // (N12). Context-rich excerpts (authors, dates, the
+                        // containing page) stay.
+                        const snippetTitleRedundant =
+                          snippet !== null &&
+                          snippet.text.trim() !== "" &&
+                          (titleOf(client, node.id, { flatten: "chrome" }) ?? "")
+                            .trim()
+                            .toLowerCase()
+                            .includes(snippet.text.trim().toLowerCase());
                         return (
                           <div className="search-page__result" key={node.id}>
                             <NodeResultItem
@@ -238,7 +250,7 @@ export function SearchPage({
                               displayClasses={getDisplayClasses(client, node)}
                               onClick={() => onOpenNode(node.id)}
                             />
-                            {snippet !== null && (
+                            {snippet !== null && !snippetTitleRedundant && (
                               <div className="search-page__snippet">
                                 <SnippetText snippet={snippet} />
                               </div>

@@ -162,6 +162,11 @@ export function BootForm({
             <Button type="submit" variant="primary">
               Reset password
             </Button>
+            {error !== null && (
+              <p id="nt-boot-error" className="nt-error" role="alert">
+                {error}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -180,7 +185,6 @@ export function BootForm({
               recovery code means lost history.
             </p>
             {hint !== null && <p className="nt-hint">{hint}</p>}
-            {error !== null && <p className="nt-error" role="alert">{error}</p>}
           </form>
         ) : isLogin && authTab === "apikey" ? (
           <form
@@ -210,6 +214,11 @@ export function BootForm({
             <Button type="submit" variant="primary">
               Sign in with key
             </Button>
+            {error !== null && (
+              <p id="nt-boot-error" className="nt-error" role="alert">
+                {error}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -222,7 +231,6 @@ export function BootForm({
               Change server
             </Button>
             {hint !== null && <p className="nt-hint">{hint}</p>}
-            {error !== null && <p className="nt-error" role="alert">{error}</p>}
           </form>
         ) : (
           <form
@@ -266,6 +274,7 @@ export function BootForm({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
+                    aria-describedby={error !== null ? "nt-boot-error" : undefined}
                     required
                   />
                 </label>
@@ -276,6 +285,7 @@ export function BootForm({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete={isNewAccount ? "new-password" : "current-password"}
+                    aria-describedby={error !== null ? "nt-boot-error" : undefined}
                     required
                   />
                 </label>
@@ -296,6 +306,13 @@ export function BootForm({
             <Button type="submit" variant="primary">
               {isNewAccount ? "Create account" : isLogin ? "Sign in" : "Continue"}
             </Button>
+            {/* The failure names the form right where the submit happened —
+               not trailing after the hints (N10). */}
+            {error !== null && (
+              <p id="nt-boot-error" className="nt-error" role="alert">
+                {error}
+              </p>
+            )}
             {phase.name === "server" && (
               <Button
                 type="button"
@@ -373,7 +390,6 @@ export function BootForm({
               </Button>
             )}
             {hint !== null && <p className="nt-hint">{hint}</p>}
-            {error !== null && <p className="nt-error" role="alert">{error}</p>}
           </form>
         )}
         {serverSuggestion !== null && (

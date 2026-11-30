@@ -288,6 +288,7 @@ function EditorSection() {
             value={treeEditMode}
             onChange={(value) => setTreeEditMode(value as "direct" | "logical")}
             size="sm"
+            showOptionLabels
           />
         </div>
 
@@ -313,6 +314,7 @@ function EditorSection() {
             value={listCollapseLevel.toString()}
             onChange={(value) => setListCollapseLevel(parseInt(value, 10))}
             size="sm"
+            showOptionLabels
           />
         </div>
 
@@ -322,18 +324,20 @@ function EditorSection() {
               Hashtag paste behavior
             </label>
             <p className="settings-item__description">
-              How #hashtag patterns in pasted text should be interpreted
+              How #hashtag patterns in pasted text should be interpreted — an inline
+              tag links the tagged node; an inline class references the class.
             </p>
           </div>
           <SelectionButton
             id="user-hashtag-paste"
             options={[
-              { value: "inline-tag", icon: "mdi-tag", label: "Inline tag (node link with is_tag)" },
-              { value: "inline-class", icon: "mdi-shape-outline", label: "Inline class (class reference)" },
+              { value: "inline-tag", icon: "mdi-tag", label: "Inline tag" },
+              { value: "inline-class", icon: "mdi-shape-outline", label: "Inline class" },
             ]}
             value={hashtagPasteMode}
             onChange={(value) => setHashtagPasteMode(value as "inline-tag" | "inline-class")}
             size="sm"
+            showOptionLabels
           />
         </div>
 
@@ -554,6 +558,7 @@ function GeneralSection() {
             value={quickAddDestination}
             onChange={(value) => setQuickAddDestination(value)}
             size="sm"
+            showOptionLabels
           />
         </div>
 

@@ -370,6 +370,7 @@ function FlatRows({
                   resolveName={resolveName}
                   readOnly={readOnly}
                   readOnlyInert={readOnly}
+                  inertClickOpens={onNodeClick !== undefined}
                   suppressWidgets
                   hideBacklinks={props.hideBacklinkCount}
                   hideProperties={props.hideProperties}

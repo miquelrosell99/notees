@@ -457,6 +457,14 @@
   cursor: default;
 }
 
+/* The hub-outline inert variant opted back into opening (an explicit
+   onNodeClick): the content click opens the node, so the cursor reads as
+   navigation — while the rest of the inert register (no full-row hover
+   feedback, the bullet's own gestures) stays untouched. */
+.nt-block--inert.nt-block--inert-opens .nt-block-content {
+  cursor: pointer;
+}
+
 /* Inert rows: no full-row hover feedback — the bullet alone carries it
    (the row-hover brightening is scoped back to the bullet's own hover). */
 .nt-block--inert .nt-block-row:hover .nt-bullet-dot,

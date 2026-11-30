@@ -10,7 +10,9 @@
  *   Two read-only click contracts: the tree projections (Child pages)
  *   open the node on content click; the inert flat-list variant
  *   (`readOnlyInert`, the node-collection list view) leaves the content
- *   click dead — the bullet element is the only open gesture.
+ *   click dead — the bullet element is the only open gesture — unless the
+ *   host wired an explicit open handler, in which case `inertClickOpens`
+ *   opts the content click back into opening (the hub outline).
  * - edit mode: a click swaps in BlockTextEditor (contentEditable prose
  *   editing, the outliner keyboard contract). While a block is editing,
  *   the row reports its state through EditThreadContext and the page
@@ -191,6 +193,15 @@ interface BlockRowProps {
    */
   readOnlyInert?: boolean | undefined;
   /**
+   * Opt back into the open-on-content-click contract for the inert variant:
+   * a flat-list host that wired an EXPLICIT open handler (the hub outline —
+   * Pages/Whiteboards/Inbox/Classes — where opening the row IS the point)
+   * passes this so the title click opens the node like every other hub row
+   * (the Tasks rail, the table/cards views). Hosts without an explicit
+   * handler stay inert. Only meaningful with `readOnly` + `readOnlyInert`.
+   */
+  inertClickOpens?: boolean | undefined;
+  /**
    * Flat collection-list projection: block-scale widget tokens (embeds,
    * queries, whiteboards, assets) render their compact PLACEHOLDER instead
    * of the live surface — a live `query` inside a result row could recurse,
@@ -292,7 +303,7 @@ interface BlockRowProps {
   autoEdit?: boolean | undefined;
 }
 
-export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideTags = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
+export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, inertClickOpens = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideTags = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
 
   const [gripMenu, setGripMenu] = useState<{ x: number; y: number } | null>(null);
   const { node, children } = tree;
@@ -552,8 +563,10 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     }
     if (readOnly) {
       // Read-only projection: a content click opens the node — except the
-      // inert flat-list variant, where the bullet is the only open gesture.
-      if (!readOnlyInert) openNode(node.id);
+      // inert flat-list variant, where the bullet is the only open gesture,
+      // unless the host wired an explicit open handler (the hub outline —
+      // opening the row IS the point there).
+      if (!readOnlyInert || inertClickOpens) openNode(node.id);
       return;
     }
     // The title row never joins the block multi-selection (it lives outside
@@ -649,6 +662,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
               client={client}
               resolveName={resolveName}
               readOnly={readOnly}
+              inertClickOpens={inertClickOpens}
               proseMode={proseMode}
               condensed={condensed}
               suppressWidgets={suppressWidgets}
@@ -962,7 +976,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
 
   return (
     <div
-      className={`nt-block${readOnly ? " nt-block--readonly" : ""}${readOnly && readOnlyInert ? " nt-block--inert" : ""}${editing ? " nt-block--editing" : ""}${gripMenu !== null ? " nt-block--menu-open" : ""}${isCollapsed && collapsible ? " nt-block--collapsed" : ""}${dropClass}${selectedClass}${dragSourceClass}`}
+      className={`nt-block${readOnly ? " nt-block--readonly" : ""}${readOnly && readOnlyInert ? " nt-block--inert" : ""}${readOnly && readOnlyInert && inertClickOpens ? " nt-block--inert-opens" : ""}${editing ? " nt-block--editing" : ""}${gripMenu !== null ? " nt-block--menu-open" : ""}${isCollapsed && collapsible ? " nt-block--collapsed" : ""}${dropClass}${selectedClass}${dragSourceClass}`}
       ref={(el) => {
         blockRef.current = el;
         setNodeRef(el);
@@ -1388,6 +1402,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
                     client={client}
                     resolveName={resolveName}
                     readOnly={readOnly}
+                    inertClickOpens={inertClickOpens}
                     proseMode={proseMode}
                     tableRow
                     suppressWidgets={suppressWidgets}
@@ -1428,6 +1443,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
                   client={client}
                   resolveName={resolveName}
                   readOnly={readOnly}
+                  inertClickOpens={inertClickOpens}
                   proseMode={proseMode}
                   condensed={condensed}
                   suppressWidgets={suppressWidgets}
@@ -1521,6 +1537,7 @@ function areBlockRowPropsEqual(prev: BlockRowProps, next: BlockRowProps): boolea
     prev.resolveName === next.resolveName &&
     prev.readOnly === next.readOnly &&
     prev.readOnlyInert === next.readOnlyInert &&
+    prev.inertClickOpens === next.inertClickOpens &&
     prev.suppressWidgets === next.suppressWidgets &&
     prev.proseMode === next.proseMode &&
     prev.condensed === next.condensed &&

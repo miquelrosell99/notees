@@ -66,6 +66,13 @@ export interface SelectionButtonProps extends Omit<HTMLAttributes<HTMLDivElement
   /** ID for the radiogroup, used for label association */
   id?: string;
   /**
+   * The overflow toggle's accessible name (default "More options"). A host
+   * whose overflow carries a KNOWN category names it — the view switcher's
+   * overflow is views ("More views"), so the adjacent node-actions menu is
+   * never ambiguous beside it.
+   */
+  overflowLabel?: string | undefined;
+  /**
    * Render each inline option's label beside its icon (opt-in). The default
    * register is icon-only — right where chrome density matters (view
    * switchers, toolbar rows). Full settings rows with room to breathe carry
@@ -95,6 +102,7 @@ export const SelectionButton = forwardRef<HTMLDivElement, SelectionButtonProps>(
       scrollToChange = false,
       id,
       showOptionLabels = false,
+      overflowLabel = "More options",
       className = "",
       ...props
     },
@@ -285,8 +293,8 @@ export const SelectionButton = forwardRef<HTMLDivElement, SelectionButtonProps>(
               className={`selection-button__overflow-toggle ${overflowOpen ? "selection-button__overflow-toggle--open" : ""} ${selectionInOverflow ? "selection-button__overflow-toggle--active" : ""}`}
               onClick={() => setOverflowOpen((prev) => !prev)}
               disabled={disabled}
-              aria-label="More options"
-              title="More options"
+              aria-label={overflowLabel}
+              title={overflowLabel}
               aria-haspopup="menu"
               aria-expanded={overflowOpen}
             >
@@ -295,7 +303,7 @@ export const SelectionButton = forwardRef<HTMLDivElement, SelectionButtonProps>(
 
             {/* Overflow dropdown */}
             {overflowOpen && (
-              <div className="selection-button__overflow-dropdown" role="menu">
+              <div className="selection-button__overflow-dropdown" role="menu" aria-label={overflowLabel}>
                 {overflowOptions.map((option) => {
                   const isSelected = option.value === value;
                   return (

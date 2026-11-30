@@ -19,24 +19,31 @@ export interface OverlayAnchorRect {
 }
 
 /**
- * Vertical placement for a floating surface of `floatingHeight`: below the
- * anchor with `gap` when it fits, flipped above the anchor otherwise (as long
- * as there is room above; when neither fits, below wins and the viewport
- * scrolls). Returns the CSS `top` and which side the surface landed on.
+ * Vertical placement for a floating surface of `floatingHeight`: on the
+ * `prefer` side of the anchor with `gap` when it fits, flipped to the other
+ * side otherwise (as long as there is room; when neither fits, the preferred
+ * side wins and the viewport scrolls). Returns the CSS `top` and which side
+ * the surface landed on.
  */
 export function flipOverlayTop(
   anchor: OverlayAnchorRect,
   floatingHeight: number,
   gap = 8,
   padding = 8,
+  prefer: "above" | "below" = "below",
 ): { top: number; placement: "above" | "below" } {
   const viewportHeight = typeof window === "undefined" ? 0 : window.innerHeight;
   const belowTop = anchor.bottom + gap;
-  const fitsBelow = belowTop + floatingHeight <= viewportHeight - padding;
-  if (fitsBelow) return { top: belowTop, placement: "below" };
   const aboveTop = anchor.top - gap - floatingHeight;
-  if (aboveTop >= padding) return { top: aboveTop, placement: "above" };
-  return { top: Math.max(padding, belowTop), placement: "below" };
+  const fits = (top: number, placement: "above" | "below") =>
+    placement === "below" ? top + floatingHeight <= viewportHeight - padding : top >= padding;
+  const first = prefer;
+  const second = prefer === "below" ? "above" : "below";
+  const firstTop = first === "below" ? belowTop : aboveTop;
+  if (fits(firstTop, first)) return { top: firstTop, placement: first };
+  const secondTop = second === "below" ? belowTop : aboveTop;
+  if (fits(secondTop, second)) return { top: secondTop, placement: second };
+  return { top: Math.max(padding, firstTop), placement: first };
 }
 
 /**

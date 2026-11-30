@@ -218,7 +218,7 @@ describe("graph as a collection view mode", () => {
     // honest renderer-failed surface names it.
     expect(await screen.findByText("Graph renderer failed")).toBeTruthy();
     expect(screen.queryByRole("radio", { name: "Graph" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(screen.getByRole("button", { name: "More views" }));
     expect(screen.getByRole("menuitem", { name: "Graph" }).className).toContain(
       "selection-button__overflow-item--active",
     );
