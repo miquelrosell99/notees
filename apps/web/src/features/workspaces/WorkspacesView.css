@@ -214,6 +214,13 @@
   color: var(--md-sys-color-on-surface);
 }
 
+/* An unnamed workspace names its own gap in the muted register — the card
+   menu's Rename is the fix it invites (UX audit N16). */
+.workspace-management__card-name--unnamed {
+  color: var(--md-sys-color-on-surface-variant);
+  font-style: italic;
+}
+
 .workspace-management__card-meta {
   display: flex;
   flex-direction: column;
