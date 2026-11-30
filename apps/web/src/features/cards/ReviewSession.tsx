@@ -30,6 +30,9 @@
  * Law 9: /cards/review is the review surface's own deep-linkable URL (the
  * nav register lands any /cards/* path on the cards hub; AppBody branches
  * on the subroute) and the App's title effect names it "Review - Notees".
+ * Rendering: a CENTERED MODAL over the Cards hub (the owner ruling) — the
+ * hub stays mounted underneath; the exit closes the modal and pushNavs back
+ * to /cards.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -54,9 +57,9 @@ import { readCardsSession, clearCardsSession } from "./sessionState.js";
 import { buildReviewQueue, type ReviewQueueRow } from "./reviewQueue.js";
 import { getCardsAlgorithm } from "../settings/nodePrefs.js";
 import { scheduledIsoOf, todayIsoLocal } from "../calendar/calendarViewUtils.js";
-import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
+import { Modal } from "../../components/ui/kit/Modal.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
 import "./ReviewSession.css";
@@ -183,8 +186,6 @@ export function ReviewSession({
     };
   }, [client, version]);
 
-  const card = cards !== null && index < cards.length ? cards[index]! : null;
-
   const grade = async (gradeValue: CardGrade): Promise<void> => {
     if (card === null || algorithm === null || grading) return;
     const stateBefore = card.state;
@@ -243,40 +244,8 @@ export function ReviewSession({
     openInSidebar: () => {},
   });
 
-  if (cards === null || algorithm === null) {
-    return (
-      <div className="nt-review-session nt-review-session--loading">
-        <Spinner aria-label="Loading cards" />
-      </div>
-    );
-  }
-
-  if (cards.length === 0) {
-    return (
-      <OutlinerContext.Provider value={outliner}>
-        <div className="nt-review-session">
-          <SurfaceTopBar
-            title="Review"
-            actions={
-              <Button size="sm" variant="ghost" icon="mdi-close" aria-label="Exit review" onClick={onExit} />
-            }
-          />
-          <div className="nt-hub__body">
-            <div className="nt-hub__content">
-              <EmptyState
-                title="Nothing to review"
-                description="No cards are due. New cards appear here once the card class is assigned."
-                actionLabel="Back to cards"
-                onAction={onExit}
-              />
-            </div>
-          </div>
-        </div>
-      </OutlinerContext.Provider>
-    );
-  }
-
-  const done = index >= cards.length;
+  const done = cards !== null && index >= cards.length;
+  const card = cards !== null && index < cards.length ? cards[index]! : null;
   const frontItems: NodeCollectionItem[] = card !== null ? [{ node: card.node }] : [];
   const backItems: NodeCollectionItem[] =
     card !== null
@@ -285,70 +254,75 @@ export function ReviewSession({
 
   return (
     <OutlinerContext.Provider value={outliner}>
-      <div className="nt-review-session">
-        <SurfaceTopBar
+      <Modal
+        isOpen
+        onClose={onExit}
         title="Review"
-        count={cards.length}
-        context={
-          done
-            ? undefined
-            : `${index + 1} of ${cards.length}${filterSummary !== "" ? ` · ${filterSummary}` : ""}`
-        }
-        actions={
-          <Button size="sm" variant="ghost" icon="mdi-close" aria-label="Exit review" onClick={onExit} />
-        }
-      />
-      <div className="nt-hub__body">
-        <div className="nt-hub__content nt-review-session__content">
-          {done ? (
-            <div className="nt-review-session__summary">
-              <h2>{`${reviewed} card${reviewed === 1 ? "" : "s"} reviewed`}</h2>
-              {lapses > 0 && <p>{`${lapses} lapse${lapses === 1 ? "" : "s"}`}</p>}
-              <Button variant="primary" onClick={onExit}>
-                Back to cards
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="nt-review-session__card">
-                <ProseView
-                  client={client}
-                  items={revealed ? backItems : frontItems}
-                  {...(revealed && card !== null && card.children.length > 0 ? { condensed: true } : {})}
-                  hideProperties
-                  hideTags
-                />
-                {revealed && card !== null && card.children.length === 0 && (
-                  /* Front-only card (Review Focus 1): no embedded children —
-                     the back names its emptiness and grading still works. */
-                  <EmptyState title="No answer on this card" />
-                )}
-              </div>
-              {!revealed ? (
-                <div className="nt-review-session__reveal">
-                  <Button variant="primary" onClick={() => setRevealed(true)}>
-                    Reveal
-                  </Button>
-                </div>
-              ) : (
-                <div className="nt-review-session__grades" role="group" aria-label="Grade">
-                  {GRADES.map(({ grade: gradeValue, label }) => (
-                    <Button
-                      key={gradeValue}
-                      variant={gradeValue === "again" ? "danger" : "default"}
-                      disabled={grading}
-                      onClick={() => void grade(gradeValue)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
+        size="md"
+        className="nt-review-session"
+        contentClassName="nt-review-session__body"
+      >
+        {cards === null || algorithm === null ? (
+          <div className="nt-review-session--loading">
+            <Spinner aria-label="Loading cards" />
+          </div>
+        ) : cards.length === 0 ? (
+          <EmptyState
+            title="Nothing to review"
+            description="No cards are due. New cards appear here once the card class is assigned."
+            actionLabel="Back to cards"
+            onAction={onExit}
+          />
+        ) : done ? (
+          <div className="nt-review-session__summary">
+            <h2>{`${reviewed} card${reviewed === 1 ? "" : "s"} reviewed`}</h2>
+            {lapses > 0 && <p>{`${lapses} lapse${lapses === 1 ? "" : "s"}`}</p>}
+            <Button variant="primary" onClick={onExit}>
+              Back to cards
+            </Button>
+          </div>
+        ) : (
+          <div className="nt-review-session__content">
+            <p className="nt-review-session__progress">
+              {`${index + 1} of ${cards.length}${filterSummary !== "" ? ` · ${filterSummary}` : ""}`}
+            </p>
+            <div className="nt-review-session__card">
+              <ProseView
+                client={client}
+                items={revealed ? backItems : frontItems}
+                {...(revealed && card !== null && card.children.length > 0 ? { condensed: true } : {})}
+                hideProperties
+                hideTags
+              />
+              {revealed && card !== null && card.children.length === 0 && (
+                /* Front-only card (Review Focus 1): no embedded children —
+                   the back names its emptiness and grading still works. */
+                <EmptyState title="No answer on this card" />
               )}
-            </>
-          )}
-        </div>
-      </div>
-      </div>
+            </div>
+            {!revealed ? (
+              <div className="nt-review-session__reveal">
+                <Button variant="primary" onClick={() => setRevealed(true)}>
+                  Reveal
+                </Button>
+              </div>
+            ) : (
+              <div className="nt-review-session__grades" role="group" aria-label="Grade">
+                {GRADES.map(({ grade: gradeValue, label }) => (
+                  <Button
+                    key={gradeValue}
+                    variant={gradeValue === "again" ? "danger" : "default"}
+                    disabled={grading}
+                    onClick={() => void grade(gradeValue)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </OutlinerContext.Provider>
   );
 }
