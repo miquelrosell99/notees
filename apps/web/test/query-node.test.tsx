@@ -138,7 +138,7 @@ function pickViewMode(label: string): void {
     fireEvent.click(radio);
     return;
   }
-  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  fireEvent.click(screen.getByRole("button", { name: "More views" }));
   fireEvent.click(screen.getByRole("menuitem", { name: label }));
 }
 
@@ -684,7 +684,7 @@ describe("query node (nodecollection surface below the content row)", () => {
     await screen.findByText("Paris");
     // outline + table on the strip; the overflow carries pivot but NOT Gantt.
     expect(screen.queryByRole("radio", { name: "Gantt" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(screen.getByRole("button", { name: "More views" }));
     const overflow = document.querySelector(".selection-button__overflow-dropdown") as HTMLElement;
     expect(within(overflow).queryByRole("menuitem", { name: "Gantt" })).toBeNull();
     expect(within(overflow).getByRole("menuitem", { name: "Pivot" })).not.toBeNull();
@@ -786,13 +786,14 @@ describe("query node (nodecollection surface below the content row)", () => {
     render(<PageView client={client} pageId={host} onOpenPage={(id) => opened.push(id)} />);
     await screen.findByText("The capital city");
 
-    // The list view's read-only rows are INERT: clicking the content does
-    // nothing; opening rides the bullet element.
+    // The list view's rows open on the content click (the explicit-handler
+    // opt-in, W4) — an inline-block result navigates per the render cascade
+    // to its containing main node. The bullet element opens the same target.
     fireEvent.click(screen.getByText("The capital city"));
-    expect(opened).toEqual([]);
+    expect(opened).toEqual([paris]);
     const row = document.querySelector(".outline-flat > li .nt-block") as HTMLElement;
     fireEvent.click(row.querySelector(".nt-bullet") as HTMLElement);
-    expect(opened).toEqual([paris]);
+    expect(opened).toEqual([paris, paris]);
 
     // Rewrite the token to a page-level query: a page result opens directly.
     await act(async () => {
@@ -802,10 +803,10 @@ describe("query node (nodecollection surface below the content row)", () => {
     });
     const parisRow = await screen.findByText("Paris");
     fireEvent.click(parisRow);
-    expect(opened).toEqual([paris]);
+    expect(opened).toEqual([paris, paris, paris]);
     const pageRow = document.querySelector(".outline-flat > li .nt-block") as HTMLElement;
     fireEvent.click(pageRow.querySelector(".nt-bullet") as HTMLElement);
-    expect(opened).toEqual([paris, paris]);
+    expect(opened).toEqual([paris, paris, paris, paris]);
   });
 
   it("export markdown contains the matched page's markdown (direct construction)", async () => {

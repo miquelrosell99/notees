@@ -979,7 +979,10 @@
    minimap viewport rides the active seed. */
 [data-theme="dark"] {
   --graph-node-default: #d0d0d0;
-  --graph-edge-color: #707070;
+  /* Bright enough to survive the 0.5 render alpha — the old #707070 read as
+     invisible against the night ground (edges existed per the counter but
+     not to the eye). */
+  --graph-edge-color: #a3a3a3;
   --graph-bg: transparent;
   --graph-minimap-dot: #d0d0d0;
   --graph-minimap-viewport: var(--md-sys-color-primary);

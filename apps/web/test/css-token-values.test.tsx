@@ -34,7 +34,7 @@ for (const [name, value] of declarations) {
 }
 
 // The full-map hash: any value change, addition, or removal lands here.
-const HASH = "1ee5f9d562a69ed319ef1b2b27ea39a83b16b385ee9bc7d9a9bcade9f757f4f3";
+const HASH = "e54cb9054f9fc100548a6bbf59179195377438004d88014742e606873608f1d2";
 
 describe("variables.css token values are pinned", () => {
   it("the full declaration set is unchanged (sha256)", () => {

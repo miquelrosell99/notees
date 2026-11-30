@@ -318,7 +318,7 @@ describe("calendar as a registry view mode", () => {
     // Armed + persisted: the grid renders through the registry; the overflow
     // toggle carries the active selection.
     expect(await screen.findByText("March 2026")).not.toBeNull();
-    const toggle = screen.getByRole("button", { name: "More options" });
+    const toggle = screen.getByRole("button", { name: "More views" });
     expect(toggle.className).toContain("selection-button__overflow-toggle--active");
     fireEvent.click(toggle);
     expect(screen.getByRole("menuitem", { name: "Calendar" }).className).toContain(
