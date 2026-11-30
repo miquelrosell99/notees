@@ -207,10 +207,12 @@ export function syncIndicesForView(
 
 /**
  * Sample the GL edge-vertex curve: quadratic Bezier bend for most links,
- * the class-link sine wave for linkType ≈ 1 — ONE full period (the old
- * 8π wiggle read as a zig-zag: four tight peaks), half the amplitude, and
- * length-capped so short links bow gently instead of kinking. Zero at both
- * ends, so the stroke meets its nodes cleanly. Returns (segments+1) points.
+ * the class-link sine wave for linkType ≈ 1 — THREE rounded periods (the
+ * owner tuning: one period read as invisible, the old four read as a
+ * zig-zag), amplitude sized in SCREEN space (~4px) so the wave survives
+ * zoom, and length-capped so short links ripple gently instead of kinking.
+ * Zero at both ends, so the stroke meets its nodes cleanly. Returns
+ * (segments+1) points.
  */
 export function sampleEdgePoints(
   x1: number,
@@ -227,15 +229,16 @@ export function sampleEdgePoints(
   const len = Math.hypot(dx, dy);
   const px = len > 0.001 ? -dy / len : 0.0;
   const py = len > 0.001 ? dx / len : 1.0;
-  // The class wave: one period, half the old amplitude, never bowing more
-  // than a fifth of the edge's own length.
-  const wiggleAmp = Math.min(1.5 / zoom, len * 0.2);
+  // The class wave: three periods (6π), ~4px on screen at any zoom (the
+  // 1/zoom form keeps the SCREEN amplitude constant as you zoom), never
+  // bowing more than a quarter of the edge's own length.
+  const wiggleAmp = Math.min(4.0 / zoom, len * 0.25);
   const pts = new Float32Array((segments + 1) * 2);
   for (let s = 0; s <= segments; s++) {
     const t = s / segments;
     const curveOffset =
       Math.abs(linkType - 1.0) < 0.5
-        ? wiggleAmp * Math.sin(6.28318 * t)
+        ? wiggleAmp * Math.sin(18.84956 * t)
         : curvature * Math.sin(Math.PI * t) * len;
     pts[s * 2] = x1 + dx * t + px * curveOffset;
     pts[s * 2 + 1] = y1 + dy * t + py * curveOffset;
