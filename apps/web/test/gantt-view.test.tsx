@@ -304,7 +304,7 @@ describe("gantt as a registry view mode", () => {
     // Armed + persisted: the gantt renders through the registry and the
     // overflow toggle carries the active selection.
     expect(await screen.findByLabelText("Start")).not.toBeNull();
-    const toggle = screen.getByRole("button", { name: "More options" });
+    const toggle = screen.getByRole("button", { name: "More views" });
     expect(toggle.className).toContain("selection-button__overflow-toggle--active");
     fireEvent.click(toggle);
     expect(screen.getByRole("menuitem", { name: "Gantt" }).className).toContain(

@@ -62,6 +62,23 @@ export interface NodeResultItemProps {
  * pooled node's own contentAst can lag a rename) and from the pooled row
  * otherwise. Pseudo-rows (`{ name }` only) render their label unchanged.
  */
+/**
+ * A title-less node's human fallback (never the raw id — the id leaking into
+ * a result row reads as a bug). `plainTextExcerpt` deliberately skips the
+ * structural widgets, so a code_block-only block excerpts to "" — its code
+ * reads as the name instead (a code page IS a real surface). Other widget
+ * carriers and empty content fall back to "Untitled".
+ */
+function fallbackTitleOf(node: ClientNode): string {
+  for (const token of node.contentAst ?? []) {
+    if (token.type === "code_block") {
+      const firstLine = token.text.split("\n", 1)[0]?.trim() ?? "";
+      if (firstLine !== "") return firstLine;
+    }
+  }
+  return "Untitled";
+}
+
 function rowTitles(
   node: ClientNode | { name: string },
   client: NodeRowPreviewClient | undefined,
@@ -78,9 +95,10 @@ function rowTitles(
     resolveClassName: resolve,
     resolveMentionName: resolve,
   } as const;
+  const fallback = fallbackTitleOf(titleNode);
   return {
-    lineName: titleOfNode(titleNode, chrome) || node.id,
-    fullName: titleOfNode(titleNode, { ...chrome, budget: "full" }) || node.id,
+    lineName: titleOfNode(titleNode, chrome) || fallback,
+    fullName: titleOfNode(titleNode, { ...chrome, budget: "full" }) || fallback,
   };
 }
 

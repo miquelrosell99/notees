@@ -156,14 +156,44 @@ export function drawLabels(frame: LabelFrame): number {
     const created = frame.createdTimes.get(id);
     return created !== undefined && created > frame.timeCutoffSec;
   };
-  const drawAt = (id: string, index: number, color: string, extraDy = 0): boolean => {
+  const drawAt = (id: string, index: number, color: string, extraDy = 0, cull?: { placed: Array<{ x: number; y: number; w: number; h: number }> }): boolean => {
     const name = frame.names.get(id);
     if (name === undefined) return false;
     if (timeHidden(id)) return false;
     const sp = frame.worldToScreen(frame.positions[index * 2]!, frame.positions[index * 2 + 1]!);
     if (sp.x < -margin || sp.x > width + margin || sp.y < -40 || sp.y > height + 40) return false;
+    const text = truncateLabel(name);
+    const baseY = sp.y + labelOffsetFor(id) + extraDy;
+    if (cull !== undefined) {
+      // Label collision handling (N11): the force layout knows nothing about
+      // text extents, so dense views stack labels. Each candidate claims its
+      // screen rect (a small pad around the measured text); a collision
+      // NUDGES the label up to a few lanes above/below its node — a label
+      // stays near its node and nothing overlaps. Lanes exhausted → the
+      // label skips this frame (zooming in frees space). The regular pass
+      // runs radius-first (hubs claim the prime lanes); the emphasis passes
+      // bypass culling — the hovered/selected label is the point of the
+      // frame.
+      const pad = 2 * dpr;
+      const w = ctx.measureText(text).width;
+      const laneHeight = fontSize + 3 * dpr;
+      for (let lane = 0; lane <= 6; lane += 1) {
+        const dy = lane === 0 ? 0 : ((lane + 1) >> 1) * (lane % 2 === 1 ? -1 : 1) * laneHeight;
+        const y = baseY + dy;
+        const rect = { x: sp.x - w / 2 - pad, y: y - pad, w: w + pad * 2, h: fontSize + pad * 2 };
+        const hit = cull.placed.some(
+          (r) => rect.x < r.x + r.w && rect.x + rect.w > r.x && rect.y < r.y + r.h && rect.y + rect.h > r.y,
+        );
+        if (hit) continue;
+        cull.placed.push(rect);
+        ctx.fillStyle = color;
+        ctx.fillText(text, sp.x, y);
+        return true;
+      }
+      return false;
+    }
     ctx.fillStyle = color;
-    ctx.fillText(truncateLabel(name), sp.x, sp.y + labelOffsetFor(id) + extraDy);
+    ctx.fillText(text, sp.x, baseY);
     return true;
   };
 
@@ -188,14 +218,17 @@ export function drawLabels(frame: LabelFrame): number {
       if (sp.x < -margin || sp.x > width + margin || sp.y < -40 || sp.y > height + 40) continue;
       visible.push(i);
     }
+    // Radius-first always (not only over the cap): with collision culling the
+    // larger nodes (the hubs) claim their labels first, and the sort doubles
+    // as the cap's spread mechanism.
+    const radiusOf = (i: number): number => frame.radii.get(frame.order[i]!) ?? frame.baseNodeRadius;
+    visible.sort((a, b) => radiusOf(b) - radiusOf(a));
     if (visible.length > maxLabels) {
-      // Over the cap: the larger nodes (the hubs) claim the labels.
-      const radiusOf = (i: number): number => frame.radii.get(frame.order[i]!) ?? frame.baseNodeRadius;
-      visible.sort((a, b) => radiusOf(b) - radiusOf(a));
       visible.length = maxLabels;
     }
+    const cull: { placed: Array<{ x: number; y: number; w: number; h: number }> } = { placed: [] };
     for (const i of visible) {
-      if (drawAt(frame.order[i]!, i, frame.colors.regular)) rendered += 1;
+      if (drawAt(frame.order[i]!, i, frame.colors.regular, 0, cull)) rendered += 1;
     }
   }
 

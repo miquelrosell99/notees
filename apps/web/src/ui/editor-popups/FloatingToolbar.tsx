@@ -13,11 +13,12 @@
  * the 48dp floor lives on the invisible hit-area overlay).
  *
  * Positioning adaptations for this app shell (no Floating UI dependency):
- * placement is computed manually — below the selection rect with an 8 px
- * offset, flipping above when there is no room, and clamped horizontally into
- * the viewport; `top`/`left` are written imperatively on show and on
- * scroll/resize so repositioning never goes through React renders. The
- * toolbar stays `visibility: hidden` until the first compute.
+ * placement is computed manually — above the selection rect with an 8 px
+ * offset by default (below it, the bar would cover the block's own
+ * continuation), flipping below when there is no room, and clamped
+ * horizontally into the viewport; `top`/`left` are written imperatively on
+ * show and on scroll/resize so repositioning never goes through React
+ * renders. The toolbar stays `visibility: hidden` until the first compute.
  *
  * Mark set: the marks this editor's token grammar supports (bold / italic /
  * strike / highlight / code — see packages/protocol content grammar). A verb
@@ -151,6 +152,9 @@ export function FloatingToolbar({ rootRef, activeMarks, onToggleMark, onMention,
     getAnchorRect: () => rangeAnchorRect(rangeRef.current),
     enabled: isVisible,
     gap: 8,
+    // Above the selection: below it, the bar would cover the block's own
+    // continuation — the text the user is reading or about to extend.
+    prefer: "above",
     onPlaced: () => {
       const floating = toolbarRef.current;
       if (floating) floating.style.visibility = "visible";

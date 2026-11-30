@@ -40,6 +40,12 @@ export interface UseAnchoredPopupOptions {
   gap?: number;
   /** Viewport clearance for the flip/clamp (default 8). */
   padding?: number;
+  /**
+   * Which side of the anchor to try first (default "below"). The formatting
+   * toolbar prefers "above": below the selection it would cover the block's
+   * own continuation — the text the user is about to read or extend.
+   */
+  prefer?: "above" | "below";
   /** Fires after each compute with the resolved placement. */
   onPlaced?: ((placement: AnchoredPopupPlacement) => void) | undefined;
   /** Fires when `getAnchorRect()` returned null — the anchor is gone. */
@@ -54,6 +60,7 @@ export function useAnchoredPopup(options: UseAnchoredPopupOptions): void {
     enabled = true,
     gap = 4,
     padding = 8,
+    prefer = "below",
     onPlaced,
     onAnchorUnavailable,
   } = options;
@@ -76,7 +83,7 @@ export function useAnchoredPopup(options: UseAnchoredPopupOptions): void {
         onAnchorUnavailableRef.current?.();
         return;
       }
-      const { top, placement } = flipOverlayTop(anchor, floating.offsetHeight, gap, padding);
+      const { top, placement } = flipOverlayTop(anchor, floating.offsetHeight, gap, padding, prefer);
       floating.style.left = `${clampOverlayLeft(anchor.left, floating.offsetWidth, padding)}px`;
       floating.style.top = `${top}px`;
       onPlacedRef.current?.(placement);
@@ -90,5 +97,5 @@ export function useAnchoredPopup(options: UseAnchoredPopupOptions): void {
       document.removeEventListener("scroll", update, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deps re-anchor the pass; the refs keep the callbacks fresh
-  }, [popupRef, enabled, gap, padding, ...deps]);
+  }, [popupRef, enabled, gap, padding, prefer, ...deps]);
 }

@@ -28,7 +28,7 @@ export function SourcesToolbar({
       <SearchField
         size="sm"
         aria-label="Search sources"
-        placeholder="Search title, author, or citekey"
+        placeholder="Search title or author"
         value={qInput}
         onChange={(event) => onQInput(event.target.value)}
         onClear={() => onQInput("")}

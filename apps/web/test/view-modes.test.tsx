@@ -597,13 +597,13 @@ describe("tasks hub", () => {
     expect(parentRow.textContent).toContain("Aardvark subtask");
   });
 
-  it("list view opens via the bullet: read-only rows are inert (content click does nothing)", async () => {
+  it("list view opens on the content click AND via the bullet (the explicit-handler opt-in)", async () => {
     const client = await seedClient();
     const parentless = await client.createObject({ isEmbedded: false, name: "Solo" });
 
-    // A read-only flat collection (no editable): the owner-facing inert
-    // contract — clicking the content does NOT open; the bullet element
-    // does.
+    // A read-only flat collection WITH an explicit open handler (the hub
+    // outline contract, W4): the content click opens the node — a projection
+    // without a handler stays inert (the sibling spec below the W4 describe).
     const opened: string[] = [];
     const { container } = render(
       <CollectionHub
@@ -619,9 +619,9 @@ describe("tasks hub", () => {
     expect(content).not.toBeNull();
     expect(container.querySelector(".nt-block--inert")).not.toBeNull();
     fireEvent.click(content);
-    expect(opened).toEqual([]);
-    fireEvent.click(container.querySelector(".nt-bullet") as HTMLElement);
     expect(opened).toEqual([parentless]);
+    fireEvent.click(container.querySelector(".nt-bullet") as HTMLElement);
+    expect(opened).toEqual([parentless, parentless]);
   });
 
   it("sorts by name ascending and descending via header clicks", async () => {
@@ -832,7 +832,7 @@ describe("pages hub (all pages)", () => {
     // …while the immersive modes stay secondary-tier and availability-gated:
     // plain pages with no links and no date properties offer only the pivot
     // (a dead map/calendar/gantt is never a menu entry).
-    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(screen.getByRole("button", { name: "More views" }));
     expect(screen.getByRole("menuitem", { name: "Pivot" })).not.toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Graph" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Gantt" })).toBeNull();
@@ -851,7 +851,7 @@ describe("pages hub (all pages)", () => {
 
     render(<HubView client={client} nav="pages" onOpenNode={() => {}} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(screen.getByRole("button", { name: "More views" }));
     expect(screen.getByRole("menuitem", { name: "Graph" })).not.toBeNull();
   });
 
@@ -2164,5 +2164,43 @@ describe("card covers and asset thumbnails", () => {
     expect(screen.queryByRole("radiogroup", { name: "Card layout" })).toBeNull();
     // And the flow class family never reaches the board's column lists.
     expect(document.querySelector(".cards-grid")).toBeNull();
+  });
+});
+
+describe("hub outline rows open on content click (W4)", () => {
+  it("an explicit onNodeClick opts the inert row's content click into opening; without one it stays inert", async () => {
+    const client = await seedClient();
+    const page = await client.createObject({ isEmbedded: false, name: "Hub Target" });
+    await flushWrites();
+
+    // The hub outline: read-only inert rows. With the host's explicit open
+    // handler the content click opens the node (the Tasks-rail convention);
+    // a projection without a handler keeps the inert contract.
+    const opened: string[] = [];
+    const { container, unmount } = render(
+      <NodeCollection
+        viewMode="outline"
+        client={client}
+        items={[{ node: client.getNode(page)! }]}
+        onNodeClick={(id) => opened.push(id)}
+      />,
+    );
+    const content = container.querySelector(".nt-block-content") as HTMLElement;
+    expect(content).not.toBeNull();
+    expect(container.querySelector(".nt-block--inert")).not.toBeNull();
+    fireEvent.click(content);
+    expect(opened).toEqual([page]);
+    unmount();
+
+    render(
+      <NodeCollection
+        viewMode="outline"
+        client={client}
+        items={[{ node: client.getNode(page)! }]}
+      />,
+    );
+    const inertContent = document.querySelector(".nt-block-content") as HTMLElement;
+    fireEvent.click(inertContent);
+    expect(opened).toEqual([page]);
   });
 });

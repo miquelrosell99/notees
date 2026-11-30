@@ -40,6 +40,7 @@ export function ViewSwitcher({ modes, value, onChange, className = "" }: ViewSwi
       onChange={(val) => onChange(val)}
       size="sm"
       aria-label="View mode"
+      overflowLabel="More views"
       className={`view-switcher ${className}`.trim()}
     />
   );

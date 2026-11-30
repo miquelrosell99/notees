@@ -95,6 +95,13 @@ async function seedSearchWorld(): Promise<SearchWorld> {
     parentId: notes,
     contentAst: [{ type: "text", text: "alpha bravo charlie" }],
   });
+  // A long block with the match deep past the display-title cap: its
+  // windowed snippet says something the title doesn't.
+  await client.createObject({
+    isEmbedded: true,
+    parentId: notes,
+    contentAst: [{ type: "text", text: `${"x".repeat(120)} alpha ${"y".repeat(120)}` }],
+  });
   return { client, alpha, notes, block };
 }
 
@@ -123,7 +130,7 @@ const rowName = (text: string): HTMLElement =>
 const resultRows = (): Element[] => [...document.querySelectorAll(".search-page__result")];
 
 describe("SearchPage results", () => {
-  it("typing a query lists the ranked hits with snippet marks; a row click opens the node", async () => {
+  it("typing a query lists the ranked hits; snippets ride only when they add context; a row click opens the node", async () => {
     const { client, alpha } = await seedSearchWorld();
     const { opened } = renderSearchPage(client);
 
@@ -131,11 +138,17 @@ describe("SearchPage results", () => {
     // Both the title-matched page and the content-matched block render.
     expect(await screen.findByText("Alpha", { selector: ".node-result-item__row .list-row__primary > span" })).not.toBeNull();
     expect(rowName("alpha bravo charlie")).not.toBeNull();
-    // The snippet excerpt rides under the block row with the match marked.
+    // The snippet excerpt rides under the row with the match marked — for the
+    // LONG block whose match sits past the display-title cap (context the
+    // title doesn't carry). The short block's snippet would only repeat its
+    // title, so the row renders without one (N12).
     const mark = screen.getByText("alpha", { selector: ".nt-search-mark" });
     expect(mark.closest(".nt-search-snippet")).not.toBeNull();
-    // The block hit carries its containing-page breadcrumb.
-    expect(screen.getByText("Notes", { selector: ".node-result-item__crumbs" })).not.toBeNull();
+    expect(
+      rowName("alpha bravo charlie").closest(".search-page__result")!.querySelector(".nt-search-snippet"),
+    ).toBeNull();
+    // The block hits carry their containing-page breadcrumb.
+    expect(screen.getAllByText("Notes", { selector: ".node-result-item__crumbs" }).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(rowName("Alpha"));
     expect(opened).toEqual([alpha]);
@@ -218,9 +231,10 @@ describe("SearchPage scope tabs", () => {
     typeQuery("alpha");
     expect(await screen.findByText("Alpha", { selector: ".node-result-item__row .list-row__primary > span" })).not.toBeNull();
     expect(rowName("alpha bravo charlie")).not.toBeNull();
-    expect(resultRows()).toHaveLength(2);
+    // The seeded world carries one matching page and two matching blocks.
+    expect(resultRows()).toHaveLength(3);
 
-    // Main: the page stays, the block drops out.
+    // Main: the page stays, the blocks drop out.
     fireEvent.click(screen.getByRole("tab", { name: "Main" }));
     expect(rowName("Alpha")).not.toBeNull();
     expect(screen.queryByText("alpha bravo charlie", { selector: ".node-result-item__row .list-row__primary > span" })).toBeNull();
@@ -230,7 +244,7 @@ describe("SearchPage scope tabs", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Blocks" }));
     expect(screen.queryByText("Alpha", { selector: ".node-result-item__row .list-row__primary > span" })).toBeNull();
     expect(rowName("alpha bravo charlie")).not.toBeNull();
-    expect(resultRows()).toHaveLength(1);
+    expect(resultRows()).toHaveLength(2);
   });
 });
 
