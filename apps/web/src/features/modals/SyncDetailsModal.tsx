@@ -3,7 +3,9 @@
  * engine state and backlog, a force resync (push + pull), and a tabbed
  * activity section: the Queue (default — live outbox rows with their state
  * machine: pending / pushing / failed / quarantined, then the session's
- * completed transfers, IN and OUT flagged) and Conflicts — a CONDITIONAL
+ * completed transfers, IN and OUT flagged; its tab carries a count badge for
+ * the ACTIVE depth — done rows don't count — warning-variant once anything
+ * is failed or quarantined, absent at zero) and Conflicts — a CONDITIONAL
  * tab that only exists once the session has seen a semantic conflict (the
  * tab appearing is the alert; the log is append-only in-session, so it
  * never vanishes mid-view). Composes the ui primitives; live-refreshes on worker notifications AND a
@@ -153,6 +155,11 @@ export function SyncDetailsModal({
       <Badge variant="neutral">idle</Badge>
     );
 
+  const activeQueueCount = queue.filter((item) => item.state !== "done").length;
+  const queueNeedsAttention = queue.some(
+    (item) => item.state === "failed" || item.state === "quarantined",
+  );
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Sync" size="md">
       <div className="sync-details">
@@ -257,7 +264,20 @@ export function SyncDetailsModal({
 
         <Tabs value={tab} onChange={setTab} className="sync-details-tabs">
           <Tabs.List variant="ghost" aria-label="Sync activity">
-            <Tabs.Tab value="queue">Queue</Tabs.Tab>
+            <Tabs.Tab value="queue">
+              Queue
+              {/* Active depth only — done rows are history, not backlog. The
+                  badge appears with the first active row (zero is the normal
+                  state, not a number worth showing) and warns once anything
+                  is failed or quarantined. */}
+              {activeQueueCount > 0 && (
+                <span className="sync-details-tab-count">
+                  <Badge size="xs" variant={queueNeedsAttention ? "warning" : "neutral"}>
+                    {activeQueueCount}
+                  </Badge>
+                </span>
+              )}
+            </Tabs.Tab>
             {/* Conditional: conflicts are rare, so the tab (and its count
                 badge) only exists once the session has seen one — the tab
                 appearing IS the alert. Safe against vanishing mid-view: the
