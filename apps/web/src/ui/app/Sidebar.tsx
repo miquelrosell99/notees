@@ -20,7 +20,10 @@
  *
  * The bottom row is the user profile: avatar + name + email (the identity
  * line, owner restore 2026-10-19) with a sync-state badge on the avatar's
- * corner (the sync dot relocated off the top bar). Click opens the account
+ * corner (the sync dot relocated off the top bar). While a measurable sync
+ * cycle runs (a paged pull, or a push draining the backlog), a labelled
+ * determinate progress bar rides directly below the profile row — "N
+ * pending" is never the only feedback. Click opens the account
  * popup — user header, sync details entry, Shares / Trash, Settings,
  * admin-only workspace settings, Sign out. A settings gear rides beside
  * the profile for one-click access (the shortcut-only
@@ -88,6 +91,8 @@ export function Sidebar({
   onOpenInSidebar,
   /** The live sync snapshot — drives the profile-circle badge. */
   syncStatus,
+  /** Live pull progress ({applied, total} per catch-up page) — drives the sync bar under the profile. */
+  syncProgress,
   /** Opens the sync details modal (the popup's Sync entry); undefined hides it. */
   onOpenSyncDetails,
   /** Opens the workspace admin settings (admin users only); undefined hides the entry. */
@@ -108,6 +113,7 @@ export function Sidebar({
   /** Peek the node as a right-sidebar card (the row context menu). */
   onOpenInSidebar?: ((nodeId: string) => void) | undefined;
   syncStatus?: SyncStatusSnapshot | undefined;
+  syncProgress?: { applied: number; total: number } | null | undefined;
   onOpenSyncDetails?: (() => void) | undefined;
   onOpenAdminSettings?: (() => void) | undefined;
 }) {
@@ -176,6 +182,34 @@ export function Sidebar({
         : syncState === "idle"
           ? "up to date"
           : (syncState ?? "");
+  /**
+   * The sync progress bar under the profile row. Determinate only (the
+   * Progress primitive has no indeterminate mode — the avatar spinner covers
+   * unmeasurable cycles): a pull in flight reports honest applied/total per
+   * catch-up page; a pushing cycle drains the outbox backlog, whose only
+   * measure is the count itself, so the bar's denominator is the high-water
+   * mark seen while it drains (reset at zero).
+   */
+  const pushHighWaterRef = useRef(0);
+  if (syncBacklog > pushHighWaterRef.current) pushHighWaterRef.current = syncBacklog;
+  if (syncBacklog === 0) pushHighWaterRef.current = 0;
+  const pullProgress = syncProgress !== null && syncProgress !== undefined && syncProgress.total > 0
+    ? syncProgress
+    : null;
+  const syncBar =
+    pullProgress !== null
+      ? {
+          value: pullProgress.applied,
+          max: pullProgress.total,
+          label: `Syncing · ${pullProgress.applied} of ${pullProgress.total} ops`,
+        }
+      : syncState === "syncing" && syncBacklog > 0 && pushHighWaterRef.current > 0
+        ? {
+            value: pushHighWaterRef.current - syncBacklog,
+            max: pushHighWaterRef.current,
+            label: `Pushing · ${pushHighWaterRef.current - syncBacklog} of ${pushHighWaterRef.current} ops`,
+          }
+        : null;
   // Workspace-settings sidebar visibility toggles (device-local).
   const [showJournals] = useDeviceSetting("sidebarShowJournals", true);
   const [showInbox] = useDeviceSetting("sidebarShowInbox", true);
@@ -417,6 +451,11 @@ export function Sidebar({
           </div>
         )}
       </div>
+      {syncBar !== null && (
+        <div className="nt-sidebar-sync" role="status">
+          <Progress value={syncBar.value} max={syncBar.max} label={syncBar.label} />
+        </div>
+      )}
     </aside>
   );
 }

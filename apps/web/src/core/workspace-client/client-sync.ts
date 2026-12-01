@@ -21,9 +21,13 @@ import {
 import {
   CONFLICT_LOG_CAP,
   IDLE_SNAPSHOT,
+  RECENT_CHANGES_CAP,
   type ConflictHistoryEntry,
+  type RecentChangeEntry,
   type SyncStatusSnapshot,
 } from "./types.js";
+import { undoVerbFor, type UndoCaptureSource } from "../undo-journal.js";
+import { buildUndoCaptureSource } from "./client-undo.js";
 import type { ClientContext } from "./client-context.js";
 
 /** How long the workflow-rule listing is cached between applied batches. */
@@ -54,6 +58,10 @@ export class WorkspaceClientSync {
       this.ctx.workspaceKey !== null
         ? keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey))
         : undefined;
+    // The durable-backlog replay below re-enqueues last session's envelopes
+    // through the raw engine path — those are NOT fresh local changes, so the
+    // Latest-changes feed only records enqueues after the replay completes.
+    let replayingBacklog = true;
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
       ...(this.ctx.syncOptions ?? {}),
@@ -83,6 +91,11 @@ export class WorkspaceClientSync {
         // The workflow evaluator's hook (issue #13): evaluate every freshly
         // applied remote batch against the local store. Never blocks sync.
         onBatchApplied: (envelopes) => {
+          // Latest-changes feed: a catch-up page can carry thousands of
+          // envelopes — only the newest CAP can survive the ring anyway.
+          const fresh =
+            envelopes.length > RECENT_CHANGES_CAP ? envelopes.slice(-RECENT_CHANGES_CAP) : envelopes;
+          for (const envelope of fresh) this.recordChange(envelope, "remote");
           const evaluator = this.ctx.workflowEvaluator;
           if (evaluator !== null) void evaluator.evaluate(envelopes).catch(() => {});
         },
@@ -99,7 +112,10 @@ export class WorkspaceClientSync {
         // Durable local op log: locally-authored envelopes survive reloads
         // (the outbox is memory-only), and acknowledged envelopes are
         // cleared so the log holds only the unpushed backlog.
-        onEnqueued: (envelope) => this.ctx.store.recordLocalEnvelope(envelope),
+        onEnqueued: (envelope) => {
+          this.ctx.store.recordLocalEnvelope(envelope);
+          if (!replayingBacklog) this.recordChange(envelope, "local");
+        },
         onAcknowledged: (ids) => {
           this.ctx.store.markLocalEnvelopesPushed(ids);
           this.ctx.store.prunePushedLocalEnvelopes();
@@ -152,6 +168,7 @@ export class WorkspaceClientSync {
         this.ctx.engine.enqueue(env as Envelope);
       }
     }
+    replayingBacklog = false;
     // The sync cycle may reject (offline transport, unreachable relay). The
     // client-seed gate below must still run: a keyed OFFLINE workspace (Task
     // 9 — keyed at creation, device-local custody) has no server shim to
@@ -316,6 +333,35 @@ export class WorkspaceClientSync {
   /** Recent semantic conflicts (newest last, bounded at CONFLICT_LOG_CAP). */
   conflictHistory(): ConflictHistoryEntry[] {
     return [...this.ctx.conflictLog];
+  }
+
+  /** Recent synced changes (newest last, bounded at RECENT_CHANGES_CAP). */
+  recentChanges(): RecentChangeEntry[] {
+    return [...this.ctx.recentChangesLog];
+  }
+
+  private changeCaptureSource: UndoCaptureSource | null = null;
+
+  /**
+   * Record one envelope on the Latest-changes feed. System seeds are
+   * platform structure, not user-visible changes, and stay off the feed.
+   * The verb reuses the undo journal's label mapping ("edit text", "move"),
+   * so the feed and the undo chrome name a gesture identically.
+   */
+  private recordChange(envelope: Envelope, direction: RecentChangeEntry["direction"]): void {
+    if (envelope.client === "seed") return;
+    this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    const log = this.ctx.recentChangesLog;
+    log.push({
+      at: Date.now(),
+      direction,
+      opType: envelope.opType,
+      verb: undoVerbFor(envelope, this.changeCaptureSource),
+      nodeId: envelope.affectedNodeIds[0] ?? null,
+    });
+    if (log.length > RECENT_CHANGES_CAP) {
+      log.splice(0, log.length - RECENT_CHANGES_CAP);
+    }
   }
 
   /** Engine + outbox + realtime state for the footer status indicator. */

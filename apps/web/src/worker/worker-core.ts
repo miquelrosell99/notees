@@ -1195,6 +1195,8 @@ export class WorkerCore {
         return this.status();
       case "conflictHistory":
         return this.client.conflictHistory();
+      case "recentChanges":
+        return this.client.recentChanges();
       case "getPrefs":
         return this.client.getPrefs();
       case "patchPrefs":

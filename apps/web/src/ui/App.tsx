@@ -208,6 +208,7 @@ export function App() {
     setAdoptionRequest,
     connectProgress,
     connectProgressFraction,
+    syncProgress,
     sessionSignedIn,
     setSessionSignedIn,
     workspaceName,
@@ -1077,6 +1078,7 @@ export function App() {
         offline={offline}
         sessionSignedIn={sessionSignedIn}
         syncStatus={syncStatus}
+        syncProgress={syncProgress}
         setSyncDetailsOpen={setSyncDetailsOpen}
         setAdminSettingsOpen={setAdminSettingsOpen}
         selectedPageId={selectedPageId}

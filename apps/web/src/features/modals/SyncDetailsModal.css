@@ -56,10 +56,57 @@
   font-size: var(--font-size-base);
 }
 
-.sync-details-conflicts-heading {
+/* The activity tabs ride the modal's bottom section; the count badge sits
+   markup-adjacent to the tab name (the Tabs indicator measures the text
+   run, so the badge cannot pull the centering). */
+.sync-details-tab-count {
+  display: inline-flex;
+  margin-inline-start: var(--space-1);
+}
+
+.sync-details-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   margin: 0;
-  font-size: var(--font-size-md);
+  padding: 0;
+  list-style: none;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+
+.sync-details-change {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width-default) solid
+    var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-md);
+}
+
+.sync-details-change-icon {
+  flex-shrink: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  /* Cap-height alignment with the first text line. */
+  margin-block-start: 0.2em;
+}
+
+.sync-details-change-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+  min-width: 0;
+}
+
+.sync-details-change-name {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sync-details-change-meta {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
 }
 
 .sync-details-conflicts {

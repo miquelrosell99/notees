@@ -39,6 +39,7 @@ export type {
   QueryAggregateResult,
   QueryRunResult,
   QueryRunSummary,
+  RecentChangeEntry,
   ReferenceEntry,
   SearchPageResult,
   SearchSnippetData,

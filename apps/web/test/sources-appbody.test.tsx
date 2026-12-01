@@ -131,6 +131,7 @@ function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState)
         offline={false}
         sessionSignedIn={false}
         syncStatus={SYNC_IDLE}
+        syncProgress={null}
         setSyncDetailsOpen={noop}
         setAdminSettingsOpen={noop}
         selectedPageId={null}

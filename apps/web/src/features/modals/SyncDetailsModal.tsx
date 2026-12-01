@@ -1,9 +1,11 @@
 /**
  * SyncDetailsModal — the sync indicator's click target. Shows the
- * engine state and backlog, a force resync (push + pull), and the bounded
- * semantic conflict history (conflicts are otherwise transient:
- * emitted once by the engine, never stored). Composes the ui primitives;
- * live-refreshes the conflict list on worker notifications while open. The
+ * engine state and backlog, a force resync (push + pull), and a tabbed
+ * activity section: Latest changes (the transient session feed of pushed
+ * and pulled ops) and Conflicts (the bounded semantic conflict history —
+ * conflicts are otherwise transient: emitted once by the engine, never
+ * stored) with a count badge on its tab. Composes the ui primitives;
+ * live-refreshes both feeds on worker notifications while open. The
  * status snapshot arrives from the App layer (it already polls on a cadence
  * and on every notification).
  */
@@ -12,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type {
   ConflictHistoryEntry,
+  RecentChangeEntry,
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
@@ -19,7 +22,9 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
+import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
+import { Icon } from "../../ui/Icon.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import type { AnyClient } from "../../ui/app/Sidebar.js";
 
@@ -58,14 +63,21 @@ export function SyncDetailsModal({
   onClose: () => void;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
+  const [changes, setChanges] = useState<RecentChangeEntry[]>([]);
+  const [tab, setTab] = useState<"changes" | "conflicts">("changes");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
 
-  const refreshConflicts = useCallback(() => {
+  const refreshActivity = useCallback(() => {
     Promise.resolve(client.conflictHistory())
       .then(setConflicts)
       .catch((error: unknown) => {
         console.error("sync details: conflict history failed:", error);
+      });
+    Promise.resolve(client.recentChanges())
+      .then(setChanges)
+      .catch((error: unknown) => {
+        console.error("sync details: recent changes failed:", error);
       });
   }, [client]);
 
@@ -75,8 +87,8 @@ export function SyncDetailsModal({
   useEffect(() => {
     if (!isOpen) return;
     void version;
-    refreshConflicts();
-  }, [isOpen, version, refreshConflicts]);
+    refreshActivity();
+  }, [isOpen, version, refreshActivity]);
 
   const resync = () => {
     setResyncing(true);
@@ -85,7 +97,7 @@ export function SyncDetailsModal({
     client
       .sync()
       .then(() => {
-        refreshConflicts();
+        refreshActivity();
       })
       .catch((error: unknown) => {
         setResyncError(error instanceof Error ? error.message : String(error));
@@ -191,33 +203,92 @@ export function SyncDetailsModal({
         </div>
         {resyncError !== null && <p className="sync-details-error">{resyncError}</p>}
 
-        <h3 className="sync-details-conflicts-heading">Conflicts</h3>
-        {conflicts.length === 0 ? (
-          <EmptyState
-            title="No conflicts"
-            description="Semantic conflicts between this device and the relay show up here."
-          />
-        ) : (
-          <ul className="sync-details-conflicts">
-            {conflicts
-              .slice()
-              .reverse()
-              .map((conflict, index) => (
-                <li key={`${conflict.at}-${index}`} className="sync-details-conflict">
-                  <span className="sync-details-conflict-name">
-                    {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled"}
-                  </span>
-                  <span className="sync-details-conflict-type">
-                    {CONFLICT_LABELS[conflict.conflictType] ?? conflict.conflictType}
-                  </span>
-                  <span className="sync-details-conflict-meta">
-                    {new Date(conflict.at).toLocaleString()} · {conflict.localEnvelopeIds.length} local /{" "}
-                    {conflict.remoteEnvelopeIds.length} remote ops
-                  </span>
-                </li>
-              ))}
-          </ul>
-        )}
+        <Tabs value={tab} onChange={setTab} className="sync-details-tabs">
+          <Tabs.List variant="ghost" aria-label="Sync activity">
+            <Tabs.Tab value="changes">Latest changes</Tabs.Tab>
+            <Tabs.Tab value="conflicts">
+              Conflicts
+              <span className="sync-details-tab-count">
+                <Badge size="xs" variant="neutral">{conflicts.length}</Badge>
+              </span>
+            </Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="changes">
+            {changes.length === 0 ? (
+              <EmptyState
+                title="No changes yet"
+                description="Ops this device pushes and pulls show up here."
+              />
+            ) : (
+              <ul className="sync-details-changes">
+                {changes
+                  .slice()
+                  .reverse()
+                  .map((change, index) => {
+                    const title =
+                      change.nodeId !== null
+                        ? (titleOf(client, change.nodeId, { read: "fallback", empty: "untitled" }) ??
+                          "Untitled")
+                        : null;
+                    return (
+                      <li key={`${change.at}-${index}`} className="sync-details-change">
+                        <Icon
+                          path={
+                            change.direction === "local"
+                              ? "mdi-cloud-upload-outline"
+                              : "mdi-cloud-download-outline"
+                          }
+                          size={0.9}
+                          className="sync-details-change-icon"
+                          title={change.direction === "local" ? "This device" : "Relay"}
+                        />
+                        <span className="sync-details-change-body">
+                          <span className="sync-details-change-name">{title ?? change.verb}</span>
+                          <span className="sync-details-change-meta">
+                            {[
+                              title !== null ? change.verb : null,
+                              formatAge(Date.now() - change.at),
+                              change.direction === "local" ? "this device" : "relay",
+                            ]
+                              .filter((part) => part !== null)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+              </ul>
+            )}
+          </Tabs.Panel>
+          <Tabs.Panel value="conflicts">
+            {conflicts.length === 0 ? (
+              <EmptyState
+                title="No conflicts"
+                description="Semantic conflicts between this device and the relay show up here."
+              />
+            ) : (
+              <ul className="sync-details-conflicts">
+                {conflicts
+                  .slice()
+                  .reverse()
+                  .map((conflict, index) => (
+                    <li key={`${conflict.at}-${index}`} className="sync-details-conflict">
+                      <span className="sync-details-conflict-name">
+                        {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled"}
+                      </span>
+                      <span className="sync-details-conflict-type">
+                        {CONFLICT_LABELS[conflict.conflictType] ?? conflict.conflictType}
+                      </span>
+                      <span className="sync-details-conflict-meta">
+                        {new Date(conflict.at).toLocaleString()} · {conflict.localEnvelopeIds.length} local /{" "}
+                        {conflict.remoteEnvelopeIds.length} remote ops
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </Tabs.Panel>
+        </Tabs>
       </div>
     </Modal>
   );

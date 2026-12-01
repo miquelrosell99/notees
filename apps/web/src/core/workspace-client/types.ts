@@ -85,6 +85,27 @@ export const IDLE_SNAPSHOT: SyncStatusSnapshot = {
 export const CONFLICT_LOG_CAP = 100;
 
 /**
+ * One synced change for the sync details modal's Latest-changes feed: a
+ * locally-authored envelope (direction "local", recorded at enqueue) or a
+ * remote envelope that applied (direction "remote", recorded per applied
+ * batch). Like the conflict log, the feed is transient session state —
+ * bounded, in-memory, never stored.
+ */
+export interface RecentChangeEntry {
+  /** Wall clock the change was observed by this client. */
+  at: number;
+  direction: "local" | "remote";
+  opType: string;
+  /** Human label ("edit text", "move", …) — the undo journal's verb mapping. */
+  verb: string;
+  /** Primary affected node, for the row's display name; null when the op names none. */
+  nodeId: string | null;
+}
+
+/** Latest-changes retention for the sync details modal. */
+export const RECENT_CHANGES_CAP = 100;
+
+/**
  * Change notification payload — what a `notify()` actually changed,
  * so the main-thread read cache refetches only impacted keys instead of the
  * whole cache. Semantics for subscribers:
