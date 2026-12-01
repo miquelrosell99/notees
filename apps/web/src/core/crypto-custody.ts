@@ -167,12 +167,11 @@ function assertKeyingAvailable(): void {
 /**
  * The wrapped key bundle a new workspace carries, or null when the session
  * is keyless (API-key sign-in) — the caller then fires the create WITHOUT a
- * bundle and the SERVER decides: the hatch on → the pinned 422
- * `keying_required` body (its own directional sentence) surfaces through the
- * caller's existing error channel; the hatch off (`NOTEES_REQUIRE_KEYED=0`)
- * → the legacy unkeyed 201. The client never pre-flights: the documented
- * escape hatch stays server-side. With the master key in memory: a fresh
- * workspace key wrapped under the master — the same generate + wrap
+ * bundle and the SERVER decides: keying is mandatory (no hatch), so the
+ * pinned 422 `keying_required` body (its own directional sentence) surfaces
+ * through the caller's existing error channel. The client never pre-flights:
+ * the refusal stays server-side, verbatim. With the master key in memory: a
+ * fresh workspace key wrapped under the master — the same generate + wrap
  * `ensureWorkspaceKey` performs on its 404 arm, minus the pre-flight PUT
  * (the bundle rides the creation payload itself; the server stores it with
  * the mint). There is no 409 to adopt against: a creation either stores its
