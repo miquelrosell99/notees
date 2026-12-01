@@ -436,6 +436,37 @@ describe("PageView day branch", () => {
     );
   });
 
+  it("lists overdue tasks on today's Tasks section only — past and future day pages carry no Overdue bucket", async () => {
+    const client = await seedClient();
+    const today = todayIsoLocal();
+    const { day: todayDay } = await client.ensureDateChain(today);
+    const { day: futureDay } = await client.ensureDateChain(addDaysIso(today, 4));
+    const { day: pastDay } = await client.ensureDateChain(addDaysIso(today, -4));
+    await taskStatus(client);
+    await createTask(client, "Slipped task", { scheduled: addDaysIso(today, -1) });
+    await flushWrites();
+
+    // Today: the Tasks section exists and, expanded, lists the slipped task
+    // under Overdue.
+    const todayView = render(<PageView client={client} pageId={todayDay} onOpenPage={vi.fn()} />);
+    fireEvent.click(within(daySections()).getByRole("button", { name: /^tasks( \d+)?$/i }));
+    await waitFor(() => expect(within(daySections()).getByText("Slipped task")).toBeDefined());
+    todayView.unmount();
+
+    // A FUTURE day page (the journal-feed bug): the overdue bucket must not
+    // repeat — with nothing scheduled on that day the Tasks section hides
+    // entirely.
+    const futureView = render(<PageView client={client} pageId={futureDay} onOpenPage={vi.fn()} />);
+    await flushWrites();
+    expect(within(daySections()).queryByRole("button", { name: /^tasks( \d+)?$/i })).toBeNull();
+    futureView.unmount();
+
+    // A PAST day page: same — overdue is today's register, not history's.
+    render(<PageView client={client} pageId={pastDay} onOpenPage={vi.fn()} />);
+    await flushWrites();
+    expect(within(daySections()).queryByRole("button", { name: /^tasks( \d+)?$/i })).toBeNull();
+  });
+
   it("shows the Dated section from the backlink set, tasks excluded", async () => {
     const client = await seedClient();
     const iso = "2026-06-15";
