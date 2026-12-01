@@ -3,10 +3,10 @@
  * engine state and backlog, a force resync (push + pull), and a tabbed
  * activity section: the Queue (default — live outbox rows with their state
  * machine: pending / pushing / failed / quarantined, then the session's
- * completed transfers, IN and OUT flagged) and Conflicts (the bounded
- * semantic conflict history — conflicts are otherwise transient: emitted
- * once by the engine, never stored) with a count badge on its tab.
- * Composes the ui primitives; live-refreshes on worker notifications AND a
+ * completed transfers, IN and OUT flagged) and Conflicts — a CONDITIONAL
+ * tab that only exists once the session has seen a semantic conflict (the
+ * tab appearing is the alert; the log is append-only in-session, so it
+ * never vanishes mid-view). Composes the ui primitives; live-refreshes on worker notifications AND a
  * light interval while open (outbox state churn — acks, retries — notifies
  * no read-cache version). The status snapshot arrives from the App layer
  * (it already polls on a cadence and on every notification).
@@ -258,12 +258,18 @@ export function SyncDetailsModal({
         <Tabs value={tab} onChange={setTab} className="sync-details-tabs">
           <Tabs.List variant="ghost" aria-label="Sync activity">
             <Tabs.Tab value="queue">Queue</Tabs.Tab>
-            <Tabs.Tab value="conflicts">
-              Conflicts
-              <span className="sync-details-tab-count">
-                <Badge size="xs" variant="neutral">{conflicts.length}</Badge>
-              </span>
-            </Tabs.Tab>
+            {/* Conditional: conflicts are rare, so the tab (and its count
+                badge) only exists once the session has seen one — the tab
+                appearing IS the alert. Safe against vanishing mid-view: the
+                conflict log is append-only within a session. */}
+            {conflicts.length > 0 && (
+              <Tabs.Tab value="conflicts">
+                Conflicts
+                <span className="sync-details-tab-count">
+                  <Badge size="xs" variant="warning">{conflicts.length}</Badge>
+                </span>
+              </Tabs.Tab>
+            )}
           </Tabs.List>
           <Tabs.Panel value="queue">
             {queue.length === 0 ? (
@@ -316,13 +322,8 @@ export function SyncDetailsModal({
               </ul>
             )}
           </Tabs.Panel>
-          <Tabs.Panel value="conflicts">
-            {conflicts.length === 0 ? (
-              <EmptyState
-                title="No conflicts"
-                description="Semantic conflicts between this device and the relay show up here."
-              />
-            ) : (
+          {conflicts.length > 0 && (
+            <Tabs.Panel value="conflicts">
               <ul className="sync-details-conflicts">
                 {conflicts
                   .slice()
@@ -342,8 +343,8 @@ export function SyncDetailsModal({
                     </li>
                   ))}
               </ul>
-            )}
-          </Tabs.Panel>
+            </Tabs.Panel>
+          )}
         </Tabs>
       </div>
     </Modal>
