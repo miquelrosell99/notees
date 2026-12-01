@@ -44,6 +44,7 @@ export type {
   SearchPageResult,
   SearchSnippetData,
   SetClassPropertyInput,
+  SyncQueueItem,
   SyncStatusSnapshot,
   ArchivedEntry,
   TrashedEntry,

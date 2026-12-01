@@ -131,6 +131,16 @@ export class ClientContext {
   /** Latest-changes feed for the sync details modal (transient, bounded). */
   readonly recentChangesLog: RecentChangeEntry[] = [];
   /**
+   * Enqueue-time summaries of outgoing envelopes, keyed by envelope id —
+   * the ack handler turns them into done-feed rows (the outbox deletes
+   * acknowledged entries, so the summary is what survives to name them).
+   * Bounded by the outbox itself: entries leave on ack.
+   */
+  readonly pendingPushSummaries = new Map<
+    string,
+    { opType: string; verb: string; nodeId: string | null }
+  >();
+  /**
    * In-flight client snapshot-upload progress (engine onSnapshotUpload);
    * mirrored here so status() reads it between callback firings. Drives the
    * footer progress bar + the sync-details row.

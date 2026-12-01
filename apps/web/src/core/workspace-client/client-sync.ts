@@ -24,6 +24,7 @@ import {
   RECENT_CHANGES_CAP,
   type ConflictHistoryEntry,
   type RecentChangeEntry,
+  type SyncQueueItem,
   type SyncStatusSnapshot,
 } from "./types.js";
 import { undoVerbFor, type UndoCaptureSource } from "../undo-journal.js";
@@ -58,10 +59,6 @@ export class WorkspaceClientSync {
       this.ctx.workspaceKey !== null
         ? keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey))
         : undefined;
-    // The durable-backlog replay below re-enqueues last session's envelopes
-    // through the raw engine path — those are NOT fresh local changes, so the
-    // Latest-changes feed only records enqueues after the replay completes.
-    let replayingBacklog = true;
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
       ...(this.ctx.syncOptions ?? {}),
@@ -114,11 +111,39 @@ export class WorkspaceClientSync {
         // cleared so the log holds only the unpushed backlog.
         onEnqueued: (envelope) => {
           this.ctx.store.recordLocalEnvelope(envelope);
-          if (!replayingBacklog) this.recordChange(envelope, "local");
+          // Stash the display summary for the ack handler — the outbox
+          // deletes acknowledged entries, so this map is what names the
+          // done-feed row. Backlog replays record too (they ack this
+          // session); seeds stay off (recordChange's filter, applied here
+          // via the same client check).
+          if (envelope.client !== "seed") {
+            this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+            this.ctx.pendingPushSummaries.set(envelope.id, {
+              opType: envelope.opType,
+              verb: undoVerbFor(envelope, this.changeCaptureSource),
+              nodeId: envelope.affectedNodeIds[0] ?? null,
+            });
+          }
         },
         onAcknowledged: (ids) => {
           this.ctx.store.markLocalEnvelopesPushed(ids);
           this.ctx.store.prunePushedLocalEnvelopes();
+          // Done-feed (OUT): the push landed. Summaries not in the map
+          // (seeds, cross-session replays whose enqueue predates the map)
+          // simply produce no row.
+          for (const id of ids) {
+            const summary = this.ctx.pendingPushSummaries.get(id);
+            if (summary === undefined) continue;
+            this.ctx.pendingPushSummaries.delete(id);
+            this.pushDoneEntry({
+              id,
+              at: Date.now(),
+              direction: "local",
+              opType: summary.opType,
+              verb: summary.verb,
+              nodeId: summary.nodeId,
+            });
+          }
         },
         // Snapshot-upload progress: the footer bar + sync-details row read it
         // from status() between these firings.
@@ -168,7 +193,6 @@ export class WorkspaceClientSync {
         this.ctx.engine.enqueue(env as Envelope);
       }
     }
-    replayingBacklog = false;
     // The sync cycle may reject (offline transport, unreachable relay). The
     // client-seed gate below must still run: a keyed OFFLINE workspace (Task
     // 9 — keyed at creation, device-local custody) has no server shim to
@@ -335,15 +359,62 @@ export class WorkspaceClientSync {
     return [...this.ctx.conflictLog];
   }
 
-  /** Recent synced changes (newest last, bounded at RECENT_CHANGES_CAP). */
-  recentChanges(): RecentChangeEntry[] {
-    return [...this.ctx.recentChangesLog];
+  /**
+   * The sync queue for the details modal's Queue tab: live outbox rows
+   * (outgoing — pending first, then failed/quarantined) followed by the
+   * session done-feed (outgoing acks + incoming applies, newest first).
+   */
+  syncQueue(): SyncQueueItem[] {
+    this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    const stateRank: Record<string, number> = { in_flight: 0, pending: 1, failed: 2, quarantined: 3 };
+    const active: SyncQueueItem[] = (this.ctx.engine?.getOutboxEntries() ?? [])
+      .filter((entry) => entry.state !== "acknowledged")
+      .map((entry) => ({
+        id: entry.envelope.id,
+        direction: "out" as const,
+        state: entry.state as SyncQueueItem["state"],
+        opType: entry.envelope.opType,
+        verb: undoVerbFor(entry.envelope, this.changeCaptureSource!),
+        nodeId: entry.envelope.affectedNodeIds[0] ?? null,
+        at: entry.envelope.hlc.physical,
+        attempts: entry.attemptCount,
+        lastError: entry.lastError,
+        nextRetryAt: entry.nextRetryAt,
+        result: null,
+      }))
+      .sort((a, b) => (stateRank[a.state] ?? 9) - (stateRank[b.state] ?? 9) || a.at - b.at);
+    const done: SyncQueueItem[] = this.ctx.recentChangesLog
+      .slice()
+      .reverse()
+      .map((entry) => ({
+        id: entry.id,
+        direction: entry.direction === "local" ? ("out" as const) : ("in" as const),
+        state: "done" as const,
+        opType: entry.opType,
+        verb: entry.verb,
+        nodeId: entry.nodeId,
+        at: entry.at,
+        attempts: 0,
+        lastError: null,
+        nextRetryAt: null,
+        result: entry.direction === "local" ? "pushed" : "applied",
+      }));
+    return [...active, ...done];
   }
 
   private changeCaptureSource: UndoCaptureSource | null = null;
 
+  /** Append one completed-transfer row to the done feed (bounded). */
+  private pushDoneEntry(entry: RecentChangeEntry): void {
+    const log = this.ctx.recentChangesLog;
+    log.push(entry);
+    if (log.length > RECENT_CHANGES_CAP) {
+      log.splice(0, log.length - RECENT_CHANGES_CAP);
+    }
+  }
+
   /**
-   * Record one envelope on the Latest-changes feed. System seeds are
+   * Record one applied remote envelope on the done feed. System seeds are
    * platform structure, not user-visible changes, and stay off the feed.
    * The verb reuses the undo journal's label mapping ("edit text", "move"),
    * so the feed and the undo chrome name a gesture identically.
@@ -351,17 +422,14 @@ export class WorkspaceClientSync {
   private recordChange(envelope: Envelope, direction: RecentChangeEntry["direction"]): void {
     if (envelope.client === "seed") return;
     this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
-    const log = this.ctx.recentChangesLog;
-    log.push({
+    this.pushDoneEntry({
+      id: envelope.id,
       at: Date.now(),
       direction,
       opType: envelope.opType,
       verb: undoVerbFor(envelope, this.changeCaptureSource),
       nodeId: envelope.affectedNodeIds[0] ?? null,
     });
-    if (log.length > RECENT_CHANGES_CAP) {
-      log.splice(0, log.length - RECENT_CHANGES_CAP);
-    }
   }
 
   /** Engine + outbox + realtime state for the footer status indicator. */
