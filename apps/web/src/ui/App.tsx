@@ -1218,6 +1218,7 @@ export function App() {
         storeMode={storeMode}
         storeReason={storeReason}
         syncStatus={syncStatus}
+        syncProgress={syncProgress}
         syncDetailsOpen={syncDetailsOpen}
         setSyncDetailsOpen={setSyncDetailsOpen}
         adminSettingsOpen={adminSettingsOpen}

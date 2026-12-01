@@ -1,20 +1,22 @@
 /**
  * SyncDetailsModal — the sync indicator's click target. Shows the
  * engine state and backlog, a force resync (push + pull), and a tabbed
- * activity section: Latest changes (the transient session feed of pushed
- * and pulled ops) and Conflicts (the bounded semantic conflict history —
- * conflicts are otherwise transient: emitted once by the engine, never
- * stored) with a count badge on its tab. Composes the ui primitives;
- * live-refreshes both feeds on worker notifications while open. The
- * status snapshot arrives from the App layer (it already polls on a cadence
- * and on every notification).
+ * activity section: the Queue (default — live outbox rows with their state
+ * machine: pending / pushing / failed / quarantined, then the session's
+ * completed transfers, IN and OUT flagged) and Conflicts (the bounded
+ * semantic conflict history — conflicts are otherwise transient: emitted
+ * once by the engine, never stored) with a count badge on its tab.
+ * Composes the ui primitives; live-refreshes on worker notifications AND a
+ * light interval while open (outbox state churn — acks, retries — notifies
+ * no read-cache version). The status snapshot arrives from the App layer
+ * (it already polls on a cadence and on every notification).
  */
 
 import { useCallback, useEffect, useState } from "react";
 
 import type {
   ConflictHistoryEntry,
-  RecentChangeEntry,
+  SyncQueueItem,
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
@@ -24,7 +26,6 @@ import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
-import { Icon } from "../../ui/Icon.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import type { AnyClient } from "../../ui/app/Sidebar.js";
 
@@ -51,20 +52,52 @@ const CONFLICT_LABELS: Record<string, string> = {
   property_conflict: "Property set vs unset",
 };
 
+/** The queue card's state chip text (failed rows count down their backoff). */
+function queueStateLabel(item: SyncQueueItem): string {
+  switch (item.state) {
+    case "in_flight":
+      return "Pushing…";
+    case "pending":
+      return "Pending";
+    case "failed": {
+      if (item.nextRetryAt !== null) {
+        const seconds = Math.max(1, Math.round((item.nextRetryAt - Date.now()) / 1000));
+        return seconds >= 60 ? `Retry in ${Math.round(seconds / 60)} min` : `Retry in ${seconds}s`;
+      }
+      return "Failed";
+    }
+    case "quarantined":
+      return "Quarantined";
+    case "done":
+      return item.result === "pushed" ? "Pushed" : "Applied";
+  }
+}
+
+const QUEUE_STATE_VARIANTS: Record<SyncQueueItem["state"], "primary" | "warning" | "neutral"> = {
+  in_flight: "primary",
+  pending: "neutral",
+  failed: "warning",
+  quarantined: "warning",
+  done: "neutral",
+};
+
 export function SyncDetailsModal({
   client,
   snapshot,
+  syncProgress = null,
   isOpen,
   onClose,
 }: {
   client: AnyClient;
   snapshot: SyncStatusSnapshot;
+  /** Live pull progress — the Queue tab's "Receiving" header while a catch-up runs. */
+  syncProgress?: { applied: number; total: number } | null;
   isOpen: boolean;
   onClose: () => void;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
-  const [changes, setChanges] = useState<RecentChangeEntry[]>([]);
-  const [tab, setTab] = useState<"changes" | "conflicts">("changes");
+  const [queue, setQueue] = useState<SyncQueueItem[]>([]);
+  const [tab, setTab] = useState<"queue" | "conflicts">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
 
@@ -74,20 +107,24 @@ export function SyncDetailsModal({
       .catch((error: unknown) => {
         console.error("sync details: conflict history failed:", error);
       });
-    Promise.resolve(client.recentChanges())
-      .then(setChanges)
+    Promise.resolve(client.syncQueue())
+      .then(setQueue)
       .catch((error: unknown) => {
-        console.error("sync details: recent changes failed:", error);
+        console.error("sync details: queue failed:", error);
       });
   }, [client]);
 
   const version = useClientVersion(client);
 
-  // Load on open and live-refresh on every worker notification while open.
+  // Load on open, live-refresh on worker notifications, and ride a light
+  // interval meanwhile: outbox churn (acks, retry countdowns) notifies no
+  // read-cache version, and the queue is exactly the surface that must move.
   useEffect(() => {
     if (!isOpen) return;
     void version;
     refreshActivity();
+    const interval = setInterval(refreshActivity, 2000);
+    return () => clearInterval(interval);
   }, [isOpen, version, refreshActivity]);
 
   const resync = () => {
@@ -205,7 +242,7 @@ export function SyncDetailsModal({
 
         <Tabs value={tab} onChange={setTab} className="sync-details-tabs">
           <Tabs.List variant="ghost" aria-label="Sync activity">
-            <Tabs.Tab value="changes">Latest changes</Tabs.Tab>
+            <Tabs.Tab value="queue">Queue</Tabs.Tab>
             <Tabs.Tab value="conflicts">
               Conflicts
               <span className="sync-details-tab-count">
@@ -213,50 +250,63 @@ export function SyncDetailsModal({
               </span>
             </Tabs.Tab>
           </Tabs.List>
-          <Tabs.Panel value="changes">
-            {changes.length === 0 ? (
+          <Tabs.Panel value="queue">
+            {syncProgress !== null && syncProgress.total > 0 && (
+              <div className="sync-details-receiving">
+                <Progress
+                  value={syncProgress.applied}
+                  max={syncProgress.total}
+                  label={`Receiving · ${syncProgress.applied} of ${syncProgress.total} ops`}
+                />
+              </div>
+            )}
+            {queue.length === 0 ? (
               <EmptyState
-                title="No changes yet"
-                description="Ops this device pushes and pulls show up here."
+                title="Queue is empty"
+                description="Ops this device sends and receives show up here — pending, in flight, and done."
               />
             ) : (
-              <ul className="sync-details-changes">
-                {changes
-                  .slice()
-                  .reverse()
-                  .map((change, index) => {
-                    const title =
-                      change.nodeId !== null
-                        ? (titleOf(client, change.nodeId, { read: "fallback", empty: "untitled" }) ??
-                          "Untitled")
-                        : null;
-                    return (
-                      <li key={`${change.at}-${index}`} className="sync-details-change">
-                        <Icon
-                          path={
-                            change.direction === "local"
-                              ? "mdi-cloud-upload-outline"
-                              : "mdi-cloud-download-outline"
-                          }
-                          size={0.9}
-                          className="sync-details-change-icon"
-                          title={change.direction === "local" ? "This device" : "Relay"}
-                        />
-                        <span className="sync-details-change-body">
-                          <span className="sync-details-change-name">{title ?? change.verb}</span>
-                          <span className="sync-details-change-meta">
-                            {[
-                              title !== null ? change.verb : null,
-                              formatAge(Date.now() - change.at),
-                              change.direction === "local" ? "this device" : "relay",
-                            ]
-                              .filter((part) => part !== null)
-                              .join(" · ")}
-                          </span>
+              <ul className="sync-details-queue">
+                {queue.map((item) => {
+                  const title =
+                    item.nodeId !== null
+                      ? (titleOf(client, item.nodeId, { read: "fallback", empty: "untitled" }) ??
+                        "Untitled")
+                      : null;
+                  return (
+                    <li
+                      key={item.id}
+                      className={`sync-details-queue-item sync-details-queue-item--${item.state}`}
+                    >
+                      <span
+                        className={`sync-details-queue-dir sync-details-queue-dir--${item.direction}`}
+                        title={item.direction === "out" ? "Outgoing (this device → relay)" : "Incoming (relay → this device)"}
+                      >
+                        {item.direction === "out" ? "OUT" : "IN"}
+                      </span>
+                      <span className="sync-details-queue-body">
+                        <span className="sync-details-queue-name">{title ?? item.verb}</span>
+                        <span className="sync-details-queue-meta">
+                          {[
+                            title !== null ? item.verb : null,
+                            formatAge(Date.now() - item.at),
+                            item.attempts > 1 ? `${item.attempts} attempts` : null,
+                          ]
+                            .filter((part) => part !== null)
+                            .join(" · ")}
                         </span>
-                      </li>
-                    );
-                  })}
+                        {item.lastError !== null && (
+                          <span className="sync-details-queue-error">{item.lastError}</span>
+                        )}
+                      </span>
+                      <span className="sync-details-queue-state">
+                        <Badge size="xs" variant={QUEUE_STATE_VARIANTS[item.state]}>
+                          {queueStateLabel(item)}
+                        </Badge>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Tabs.Panel>
