@@ -88,6 +88,12 @@ export interface WorkspaceConnection {
   connectProgress: string | null;
   /** Catch-up fraction 0–1 for the connecting screen's progress bar, or null before the first payload / after the phase leaves catching-up. */
   connectProgressFraction: number | null;
+  /**
+   * Live pull progress ({applied, total} per catch-up page) AFTER connect —
+   * the sidebar's sync progress bar. Null when no measurable pull is in
+   * flight (the engine's clearing signal arrives as total 0).
+   */
+  syncProgress: { applied: number; total: number } | null;
   /** True when the live credential is a session (API-key management needs one). */
   sessionSignedIn: boolean;
   setSessionSignedIn: Dispatch<SetStateAction<boolean>>;
@@ -127,6 +133,7 @@ export function useWorkspaceConnection(): WorkspaceConnection {
   const [adoptionRequest, setAdoptionRequest] = useState<AdoptionRequest | null>(null);
   const [connectProgress, setConnectProgress] = useState<string | null>(null);
   const [connectProgressFraction, setConnectProgressFraction] = useState<number | null>(null);
+  const [syncProgress, setSyncProgress] = useState<{ applied: number; total: number } | null>(null);
   const [storeReason, setStoreReason] = useState<string | undefined>(undefined);
   const [sessionSignedIn, setSessionSignedIn] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
@@ -155,6 +162,7 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setError(null);
     setConnectProgress(null);
     setConnectProgressFraction(null);
+    setSyncProgress(null);
     setWorkspacePlaintext(false);
     const previous = clientRef.current;
     clientRef.current = null;
@@ -171,6 +179,9 @@ export function useWorkspaceConnection(): WorkspaceConnection {
         },
         onSyncProgress: (applied, total) => {
           setConnectProgressFraction(total > 0 ? Math.min(1, Math.max(0, applied / total)) : null);
+          // The same payloads drive the sidebar's sync bar after connect —
+          // the engine's clearing signal (total 0) hides it.
+          setSyncProgress(total > 0 ? { applied, total } : null);
         },
       });
       setUnlockRequest(null);
@@ -248,6 +259,7 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setAdoptionRequest,
     connectProgress,
     connectProgressFraction,
+    syncProgress,
     sessionSignedIn,
     setSessionSignedIn,
     workspaceName,

@@ -40,6 +40,7 @@ import {
   type ChangeNotification,
   type ClientNode,
   type ConflictHistoryEntry,
+  type RecentChangeEntry,
   type SyncStatusSnapshot,
   type WorkspaceClientOptions,
 } from "./types.js";
@@ -127,6 +128,8 @@ export class ClientContext {
   readonly revisions: ReadRevisions;
   /** Semantic conflict history for the sync details modal. */
   readonly conflictLog: ConflictHistoryEntry[] = [];
+  /** Latest-changes feed for the sync details modal (transient, bounded). */
+  readonly recentChangesLog: RecentChangeEntry[] = [];
   /**
    * In-flight client snapshot-upload progress (engine onSnapshotUpload);
    * mirrored here so status() reads it between callback firings. Drives the
