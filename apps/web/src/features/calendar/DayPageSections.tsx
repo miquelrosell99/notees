@@ -2,9 +2,12 @@
  * DayPageSections — the day-page aggregations: a day page renders
  * (below its own content, ahead of the generic system sections) its tasks
  * (open, scheduled on or before the day — the calendar surfaces' exact
- * partition, done-toggle included), its dated references (the day node's
- * materialized backlink set minus date-chain sources and tasks), and
- * everything created that day (the createdAt range query).
+ * partition, done-toggle included; the Overdue group is TODAY-ONLY: any
+ * other day's page drops the late bucket, so past and future day pages —
+ * the journal feed's entries included — never repeat it), its dated
+ * references (the day node's materialized backlink set minus date-chain
+ * sources and tasks), and everything created that day (the createdAt
+ * range query).
  *
  * Lazy per the SCHEMA.md system-sections contract, hidden when empty: the
  * Tasks partition and the Dated rows are cheap derived reads (the same
@@ -29,6 +32,7 @@ import { Icon } from "../../ui/Icon.js";
 import {
   createdTodayBounds,
   partitionOpenTasks,
+  todayIsoLocal,
   type OpenTaskRow,
   type PartitionedTasks,
 } from "./calendarViewUtils.js";
@@ -111,6 +115,11 @@ export function DayPageSections({
     .find((schema) => schema.id === SYSTEM_PROPERTY_UUIDS.taskStatus);
 
   // Tasks: the hub's member read + the Calendar partition, no query.
+  // Overdue is a today-only register: on any other day page (a past journal
+  // entry, a future day) the late bucket must not repeat — without it the
+  // open count collapses to that day's own scheduled rows and the section
+  // hides when the day carries nothing.
+  const todayIso = todayIsoLocal();
   const tasksPartition = useMemo<PartitionedTasks>(() => {
     const members = client.getClassMembers(SYSTEM_CLASS_UUIDS.task);
     const rows = taskRowsOf(
@@ -118,9 +127,11 @@ export function DayPageSections({
       statusSchema,
       members.map((member) => member.id),
     );
-    return partitionOpenTasks(rows, iso);
+    const partition = partitionOpenTasks(rows, iso);
+    if (iso !== todayIso) return { overdue: [], scheduled: partition.scheduled };
+    return partition;
     // statusSchema's options feed the closed flags — re-resolve per notify.
-  }, [client, statusSchema, iso, version]);
+  }, [client, statusSchema, iso, todayIso, version]);
 
   // Dated: the day node's materialized backlink set (minus chain/tasks).
   const datedRows = useMemo(() => datedRowNodes(client, pageId), [client, pageId, version]);
