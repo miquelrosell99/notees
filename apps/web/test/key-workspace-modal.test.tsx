@@ -1,21 +1,27 @@
 /**
- * The not-encrypted banner + deliberate keying surface (the open-time keying
- * path besides creation). Pins:
+ * KeyWorkspaceModal — the fail-loud open refusal for a plaintext workspace.
  *
- * Banner level:
- *  - the plaintext variant renders the pinned copy with an enabled Key action
- *  - the keyed variant renders the honest post-keying copy ("New content is
- *    encrypted. Content written before keying is not.")
- *  - a keyless session disables the Key action with the established
- *    directional sentence
- *  - dismissal is session-local state (never persisted)
- *  - a keying failure surfaces in the banner instead of vanishing
+ * A workspace whose key route answers 404 NEVER opens: the connect aborts
+ * before any client exists (`PlaintextWorkspaceRefusedError`) and this modal
+ * blocks like the UnlockWorkspaceModal — no dismiss into the workspace. Pins:
+ *
+ * Modal level:
+ *  - the password-session arm names the workspace and the immutable-history
+ *    ruling, with a Key action and a Back exit
+ *  - an API-key session gets the directional copy and NO Key action (the
+ *    unlock modal's keyless arm idiom)
+ *  - a failed keying surfaces the error and keeps the modal open
  *
  * App level:
- *  - a plaintext workspace (key route 404) opens WITH the banner
- *  - a keyed workspace opens WITHOUT it
- *  - "Key this workspace" PUTs the wrap, reconnects (so the engine seals from
- *    here on), and leaves the honest post-keying copy
+ *  - a plaintext workspace (key route 404) refuses the open: the ready shell
+ *    never renders, the modal does, with exactly ONE key-route GET
+ *  - a keyed workspace opens normally — no modal
+ *  - "Key this workspace" PUTs the wrap, reconnects (the engine seals from
+ *    here on), and leaves the KeyedNoticeBanner's honest copy
+ *
+ * Resolver level (the API-key plaintext arm):
+ *  - an API-key session whose listing row reports encrypted: false resolves
+ *    plaintext — the refusal, not a keyless open
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,11 +37,9 @@ import {
 } from "@notees/protocol";
 
 import { App } from "../src/ui/App.js";
-import {
-  NotEncryptedBanner,
-  WORKSPACE_KEYING_COPY,
-} from "../src/components/ui/kit/NotEncryptedBanner.js";
+import { KeyWorkspaceModal } from "../src/features/modals/KeyWorkspaceModal.js";
 import { clearCryptoCustody } from "../src/core/crypto-custody.js";
+import { resolveWorkspaceKey } from "../src/ui/app/store-connection.js";
 
 // The in-process store boots sql.js under jsdom (process defined): point the
 // ?url asset imports at the real files (unlock-flow / app-smoke pattern).
@@ -51,7 +55,6 @@ const EMAIL = "admin@example.com";
 const PASSWORD = "right-password-1";
 const WS = "0192a000-0000-7000-8000-000000000001";
 
-const WARNING_COPY = "This workspace is not encrypted — new content is readable on the server.";
 const KEYED_COPY = "New content is encrypted. Content written before keying is not.";
 
 /** The account's kdf record, built once. */
@@ -69,67 +72,73 @@ afterEach(() => {
   clearCryptoCustody();
 });
 
-describe("NotEncryptedBanner (kit)", () => {
-  it("renders the pinned warning copy with an enabled Key action", () => {
-    render(<NotEncryptedBanner onKey={() => Promise.resolve()} keyDisabled={false} />);
-    expect(screen.getByText(WARNING_COPY)).toBeInTheDocument();
+describe("KeyWorkspaceModal (modal level)", () => {
+  it("the password arm names the workspace and the immutable-history ruling, with Key + Back", () => {
+    render(
+      <KeyWorkspaceModal
+        isOpen
+        workspaceName="Field notes"
+        onClose={() => {}}
+        onKey={() => Promise.resolve()}
+      />,
+    );
+    expect(screen.getByText("Encrypt this workspace")).toBeInTheDocument();
+    expect(screen.getByText(/Field notes/)).toHaveTextContent("Field notes");
+    expect(screen.getByText(/only opens encrypted workspaces/i)).toBeInTheDocument();
+    expect(screen.getByText(/log is immutable/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Key this workspace" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
-  it("the keyed variant renders the honest post-keying copy with no Key action", () => {
+  it("an API-key session gets the directional copy and NO Key action", () => {
     render(
-      <NotEncryptedBanner
+      <KeyWorkspaceModal
+        isOpen
+        workspaceName="Field notes"
+        apiKeySession
+        onClose={() => {}}
         onKey={() => Promise.resolve()}
-        keyDisabled={false}
-        keyed
-        onDismissKeyed={() => {}}
       />,
     );
-    expect(screen.getByText(KEYED_COPY)).toBeInTheDocument();
+    expect(screen.getByText(/signed in with an API key/i)).toBeInTheDocument();
+    expect(screen.getByText(/email and password/i)).toBeInTheDocument();
+    // The unlock modal's keyless idiom: no keying button exists at all.
     expect(screen.queryByRole("button", { name: "Key this workspace" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
-  it("a keyless session disables the Key action with the keying directional copy", () => {
+  it("a failed keying surfaces the error and keeps the modal open", async () => {
     render(
-      <NotEncryptedBanner
-        onKey={() => Promise.resolve()}
-        keyDisabled
-        keyDisabledHint={WORKSPACE_KEYING_COPY}
-      />,
-    );
-    const keyButton = screen.getByRole("button", { name: "Key this workspace" });
-    expect(keyButton).toBeDisabled();
-    // The keying-specific directional sentence (names keying, not creation).
-    expect(screen.getByText(WORKSPACE_KEYING_COPY)).toBeInTheDocument();
-    expect(screen.getByText(WORKSPACE_KEYING_COPY)).toHaveTextContent(
-      "Sign in with your email and password to key this workspace.",
-    );
-  });
-
-  it("dismissal is session-local state — the banner unmounts, nothing persists", () => {
-    const { container } = render(
-      <NotEncryptedBanner onKey={() => Promise.resolve()} keyDisabled={false} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(container).toBeEmptyDOMElement();
-    // Never persisted: the next mount shows it again.
-    const again = render(<NotEncryptedBanner onKey={() => Promise.resolve()} keyDisabled={false} />);
-    expect(again.container).not.toBeEmptyDOMElement();
-  });
-
-  it("a keying failure surfaces in the banner instead of vanishing", async () => {
-    render(
-      <NotEncryptedBanner
+      <KeyWorkspaceModal
+        isOpen
+        workspaceName="Field notes"
+        onClose={() => {}}
         onKey={() => Promise.reject(new Error("wrap upload failed (test)"))}
-        keyDisabled={false}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Key this workspace" }));
-    expect(await screen.findByText(/wrap upload failed \(test\)/)).toBeInTheDocument();
-    // The warning copy survives the failure.
-    expect(screen.getByText(WARNING_COPY)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/wrap upload failed \(test\)/);
+    // The refusal copy survives the failure.
+    expect(screen.getByText(/only opens encrypted workspaces/i)).toBeInTheDocument();
+  });
+
+  it("keying enters the pending state (no double keying)", async () => {
+    let resolveKey: (() => void) | null = null;
+    render(
+      <KeyWorkspaceModal
+        isOpen
+        workspaceName="Field notes"
+        onClose={() => {}}
+        onKey={() =>
+          new Promise<void>((resolve) => {
+            resolveKey = resolve;
+          })
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Key this workspace" }));
+    expect(await screen.findByRole("button", { name: "Keying…" })).toBeDisabled();
+    resolveKey!();
   });
 });
 
@@ -239,7 +248,7 @@ function makeFetchMock(options: { workspaceEncrypted: boolean }) {
 
 async function bootAccountAndOpen() {
   const { fetchMock, calls } = makeFetchMock({ workspaceEncrypted: false });
-  window.NOTEES_CONFIG = { serverUrl: SERVER, e2ee: "on" };
+  window.NOTEES_CONFIG = { serverUrl: SERVER };
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
 
@@ -255,22 +264,24 @@ async function bootAccountAndOpen() {
   expect(await screen.findByText("Your workspaces")).toBeInTheDocument();
 
   fireEvent.click(await screen.findByRole("button", { name: "Open Plain" }));
-  // The ready shell names the workspace.
-  expect(await screen.findByText("PLAIN")).toBeInTheDocument();
   return { fetchMock, calls };
 }
 
-describe("not-encrypted banner (App level)", () => {
-  it("a plaintext workspace opens WITH the banner and its pinned copy", async () => {
+describe("plaintext open refusal (App level)", () => {
+  it("a plaintext workspace (key route 404) refuses the open: the modal blocks, the ready shell never renders", async () => {
     const { calls } = await bootAccountAndOpen();
-    expect(await screen.findByText(WARNING_COPY)).toBeInTheDocument();
-    // Positive knowledge only: the open did exactly ONE key-route GET.
+    // The refusal modal takes over the connecting screen…
+    expect(await screen.findByText("Encrypt this workspace")).toBeInTheDocument();
+    // …and the workspace never opens: no ready shell, no plaintext client.
+    expect(screen.queryByText("PLAIN")).toBeNull();
+    // Positive knowledge only: the refusal did exactly ONE key-route GET.
     expect(calls.keyGet).toBe(1);
+    expect(calls.keyPut).toBe(0);
   });
 
-  it("a keyed workspace opens WITHOUT the banner", async () => {
+  it("a keyed workspace opens normally — no refusal modal", async () => {
     const { fetchMock } = makeFetchMock({ workspaceEncrypted: true });
-    window.NOTEES_CONFIG = { serverUrl: SERVER, e2ee: "on" };
+    window.NOTEES_CONFIG = { serverUrl: SERVER };
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
 
@@ -286,15 +297,22 @@ describe("not-encrypted banner (App level)", () => {
     expect(await screen.findByText("Your workspaces")).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: "Open Plain" }));
+    // The ready shell names the workspace; no refusal modal exists.
     expect(await screen.findByText("PLAIN")).toBeInTheDocument();
-
-    expect(screen.queryByText(WARNING_COPY)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Key this workspace" })).toBeNull();
+    expect(screen.queryByText("Encrypt this workspace")).toBeNull();
   });
 
-  it("Key this workspace PUTs the wrap, reconnects, and leaves the honest copy", async () => {
+  it("Back returns to the workspace selector without opening anything", async () => {
+    await bootAccountAndOpen();
+    expect(await screen.findByText("Encrypt this workspace")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("Your workspaces")).toBeInTheDocument();
+    expect(screen.queryByText("Encrypt this workspace")).toBeNull();
+  });
+
+  it("Key this workspace PUTs the wrap, reconnects, and leaves the honest post-keying notice", async () => {
     const { fetchMock, calls } = await bootAccountAndOpen();
-    expect(await screen.findByText(WARNING_COPY)).toBeInTheDocument();
+    expect(await screen.findByText("Encrypt this workspace")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Key this workspace" }));
 
@@ -309,18 +327,53 @@ describe("not-encrypted banner (App level)", () => {
     expect(putBody.wrappedKey).toMatch(/^[A-Za-z0-9_-]+$/);
 
     // …then the reconnect re-opens the workspace (the engine seals from here
-    // on) and the banner's honest post-keying copy takes over.
+    // on) and the honest post-keying notice takes over.
     expect(await screen.findByText(KEYED_COPY)).toBeInTheDocument();
-    expect(screen.queryByText(WARNING_COPY)).toBeNull();
+    expect(screen.queryByText("Encrypt this workspace")).toBeNull();
     expect(await screen.findByText("PLAIN")).toBeInTheDocument();
 
     // Dismissal clears the notice. The in-process store banner (jsdom has no
     // Worker/OPFS) renders its own "Dismiss" — scope to this banner.
     const dismiss = document.querySelector(
-      ".not-encrypted-banner .not-encrypted-banner__dismiss",
+      ".keyed-notice-banner .keyed-notice-banner__dismiss",
     );
     expect(dismiss).not.toBeNull();
     fireEvent.click(dismiss!);
     expect(screen.queryByText(KEYED_COPY)).toBeNull();
+  });
+});
+
+describe("plaintext resolution with an API-key session (resolver level)", () => {
+  it("a listing row reporting encrypted: false resolves plaintext — the refusal, not a keyless open", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/workspaces") && method === "GET") {
+        return Response.json({
+          workspaces: [
+            {
+              id: WS,
+              name: "Plain",
+              role: "owner",
+              createdAt: 1,
+              envelopeCount: 0,
+              latestSeq: 0,
+              encrypted: false,
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // No master key in memory — the API-key session shape.
+    const resolution = await resolveWorkspaceKey(SERVER, "nk-key", WS, {
+      isOffline: false,
+      credentialType: "apikey",
+      label: "Plain",
+    });
+
+    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: true });
   });
 });

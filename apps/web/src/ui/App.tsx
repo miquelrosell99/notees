@@ -55,6 +55,7 @@ import {
   currentMasterKey,
   ensureWorkspaceKey,
 } from "@/core/crypto-custody.js";
+import { getOfflineWorkspaceKey } from "@/core/master-key-storage.js";
 
 import { titleOfNode } from "./dateDisplay.js";
 import { parentlessBlockResolverOf } from "./renderStateLabel.js";
@@ -81,7 +82,9 @@ import {
 import { useCondensedPreference } from "./viewPrefs.js";
 import { UnlockWorkspaceModal } from "../features/modals/UnlockWorkspaceModal.js";
 import { AdoptionOfferModal } from "../features/modals/AdoptionOfferModal.js";
+import { KeyWorkspaceModal } from "../features/modals/KeyWorkspaceModal.js";
 import { confirmWorkspaceAdoption } from "./app/store-connection.js";
+import type { PlaintextRequest } from "./app/useWorkspaceConnection.js";
 import {
   AppBody,
   AppModals,
@@ -213,7 +216,8 @@ export function App() {
     setSessionSignedIn,
     workspaceName,
     setWorkspaceName,
-    workspacePlaintext,
+    plaintextRequest,
+    setPlaintextRequest,
     phase,
     setPhase,
     error,
@@ -228,9 +232,10 @@ export function App() {
   /** Manage Workspaces view, opened from the workspace switcher popup. */
   const [managerOpen, setManagerOpen] = useState(false);
   /**
-   * The post-keying honest notice: the workspace id the banner's Key action
-   * just keyed (null = none). Session state only — the notice names its
-   * workspace, so a switch can never carry it elsewhere; dismiss clears it.
+   * The post-keying honest notice: the workspace id the key-this-workspace
+   * action just keyed (null = none). Session state only — the notice names
+   * its workspace, so a switch can never carry it elsewhere; dismiss clears
+   * it.
    */
   const [keyedNoticeFor, setKeyedNoticeFor] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -537,7 +542,7 @@ export function App() {
     onCreateTask: () => void offerTaskCreateRef.current(),
   });
 
-  useTabRelay({ clientRef, serverUrl, token, workspacePlaintext, unlockRequest });
+  useTabRelay({ clientRef, serverUrl, token, unlockRequest });
 
   // In-app task reminders: derives every open task's Scheduled/Deadline
   // moment, fires the due ones as persistent toasts (one fire per moment per
@@ -846,24 +851,35 @@ export function App() {
   }
 
   /**
-   * The banner's "Key this workspace" — the ONE deliberate open-time keying
-   * path besides creation (the no-auto-key ruling: opening a plaintext
-   * workspace never keys it as a side effect). `ensureWorkspaceKey` generates
-   * + wraps + PUTs the key, the reconnect re-resolves it so the engine seals
-   * from here on, and the keyed notice carries the honest post-keying copy
-   * across the reconnect. Only reachable with the master key in memory (the
-   * banner disables the action otherwise).
+   * The plaintext refusal's "Key this workspace" — the ONE deliberate
+   * open-time keying path besides creation (the no-auto-key ruling: opening
+   * never keys a workspace as a side effect; the user clicks it here). When
+   * THIS DEVICE created the workspace offline, custody holds its device key:
+   * publish that key's wrap under the master (`confirmWorkspaceAdoption` —
+   * publish-not-mint, the T9 invariant), so the sealed local content stays
+   * readable. Otherwise mint a fresh key and PUT its wrap
+   * (`ensureWorkspaceKey` — the legacy-workspace path; its 409-adoption arm
+   * covers a race with another device). The keyed notice carries the honest
+   * post-keying copy across the reconnect. Only reachable with the master
+   * key in memory (the modal hides the action otherwise).
    */
-  async function handleKeyWorkspace(): Promise<void> {
+  async function handleKeyPlaintextWorkspace(request: PlaintextRequest): Promise<void> {
     const master = currentMasterKey();
-    const workspaceId = readStored(STORAGE_KEYS.workspaceId);
-    if (master === null || workspaceId === "") return;
-    await ensureWorkspaceKey(serverUrl, token, workspaceId, master);
-    setKeyedNoticeFor(workspaceId);
-    await connect(serverUrl, token, workspaceId, {
+    if (master === null) {
+      throw new Error("Sign in with your email and password to key this workspace.");
+    }
+    const deviceKey = await getOfflineWorkspaceKey(request.workspaceId);
+    if (deviceKey !== null) {
+      await confirmWorkspaceAdoption(request.url, request.credential, request.workspaceId, request.name);
+    } else {
+      await ensureWorkspaceKey(request.url, request.credential, request.workspaceId, master);
+    }
+    setKeyedNoticeFor(request.workspaceId);
+    setPlaintextRequest(null);
+    await connect(request.url, request.credential, request.workspaceId, {
       isOffline: false,
-      credentialType: sessionSignedIn ? "session" : "apikey",
-      label: workspaceName,
+      credentialType: request.credentialType,
+      label: request.name,
     });
   }
 
@@ -910,7 +926,9 @@ export function App() {
    * never seen it (the open paused before any client existed). Publishing
    * confirms the create-with-id (the custody device key's wrap rides it) and
    * reconnects — the second open is a normal keyed open. Keeping it local
-   * re-opens with declinedAdoption: plaintext, zero writes.
+   * re-opens OFFLINE — the device-local keyed store — never a plaintext
+   * online open: the workspace stays sealed at rest and nothing reaches the
+   * server.
    */
   const adoptionModal = (
     <AdoptionOfferModal
@@ -922,10 +940,9 @@ export function App() {
         if (request === null) return;
         setAdoptionRequest(null);
         void connect(request.url, request.credential, request.workspaceId, {
-          isOffline: false,
+          isOffline: true,
           credentialType: request.credentialType,
           label: request.name,
-          declinedAdoption: true,
         });
       }}
       onPublish={async () => {
@@ -944,6 +961,33 @@ export function App() {
           label: request.name,
         });
       }}
+    />
+  );
+
+  /**
+   * The plaintext open refusal: a workspace whose key route answers 404 never
+   * opens (fail loud before any client exists). This modal blocks exactly
+   * like the unlock re-prompt — no dismiss into the workspace. Keying
+   * publishes the device key's wrap or mints a fresh key and reconnects; Back
+   * returns to the selector.
+   */
+  const keyWorkspaceModal = (
+    <KeyWorkspaceModal
+      isOpen={plaintextRequest !== null}
+      workspaceName={plaintextRequest?.name ?? "Workspace"}
+      apiKeySession={plaintextRequest?.credentialType === "apikey"}
+      onClose={() => {
+        setPlaintextRequest(null);
+        setPhase((prev) => {
+          if (prev.name !== "connecting") return prev;
+          return user !== null ? { name: "workspaces", user } : { name: "server" };
+        });
+      }}
+      onKey={() =>
+        plaintextRequest === null
+          ? Promise.resolve()
+          : handleKeyPlaintextWorkspace(plaintextRequest)
+      }
     />
   );
 
@@ -1006,6 +1050,7 @@ export function App() {
       />
         {unlockModal}
         {adoptionModal}
+        {keyWorkspaceModal}
       </>
     );
   }
@@ -1020,6 +1065,7 @@ export function App() {
         />
         {unlockModal}
         {adoptionModal}
+        {keyWorkspaceModal}
       </>
     );
   }
@@ -1180,9 +1226,7 @@ export function App() {
         token={token}
         workspaceName={workspaceName}
         setWorkspaceName={setWorkspaceName}
-        workspacePlaintext={workspacePlaintext}
         keyedNoticeFor={keyedNoticeFor}
-        onKeyWorkspace={handleKeyWorkspace}
         onDismissKeyedNotice={() => setKeyedNoticeFor(null)}
       />
     </div>

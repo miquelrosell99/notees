@@ -1,13 +1,17 @@
 /**
- * Keying gate tests — NOTEES_REQUIRE_KEYED (default ON).
+ * Keying gate tests — keying is mandatory, with no env switch.
  *
  * Workspace creation (POST /api/workspaces and the /:id/clone route) requires
- * a wrappedKey bundle when the hatch is on: without one the server answers
- * 422 keying_required BEFORE any workspace row is minted; with one the new
+ * a wrappedKey bundle, unconditionally: without one the server answers 422
+ * keying_required BEFORE any workspace row is minted; with one the new
  * workspace is born keyed (encrypted: true, the key row readable by the
- * creating member). With the hatch off the legacy unkeyed creation path is
- * preserved. The seeded demo fixtures carry an explicit exemption allowlist
- * (KEYING_EXEMPT_WORKSPACE_IDS) — pinned exactly here.
+ * creating member). The NOTEES_REQUIRE_KEYED env is GONE — loadConfig no
+ * longer parses it and always requires keying (pinned exactly here). The
+ * `requireKeyed` config field survives only as an internal test seam (never
+ * env-reachable) so the pre-gate suites can boot keyless fixtures; the seam's
+ * legacy-creation behavior is pinned here too. The seeded demo fixtures carry
+ * an explicit exemption allowlist (KEYING_EXEMPT_WORKSPACE_IDS) — pinned
+ * exactly here.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -74,7 +78,7 @@ async function createWorkspace(
 }
 
 describe("keying gate — POST /api/workspaces", () => {
-  it("hatch ON + no bundle → 422 keying_required BEFORE any workspace row is minted", async () => {
+  it("no bundle → 422 keying_required BEFORE any workspace row is minted", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const before = await listWorkspaceIds(token);
@@ -90,7 +94,7 @@ describe("keying gate — POST /api/workspaces", () => {
     expect(after).toEqual(before);
   });
 
-  it("hatch ON + a bundle → 201, listed encrypted: true, the wrap reads back for the owner", async () => {
+  it("a bundle → 201, listed encrypted: true, the wrap reads back for the owner", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
 
@@ -117,7 +121,7 @@ describe("keying gate — POST /api/workspaces", () => {
     expect(key.json()).toEqual({ wrappedKey: "dGVzdA" });
   });
 
-  it("hatch OFF + no bundle → 201, legacy unkeyed creation is preserved (encrypted: false)", async () => {
+  it("the internal test seam (requireKeyed: false) preserves legacy unkeyed creation for the pre-gate suites (encrypted: false)", async () => {
     server = await makeTestServer({ requireKeyed: false });
     const { token } = await setupUser();
 
@@ -136,7 +140,7 @@ describe("keying gate — POST /api/workspaces", () => {
     expect(entry?.encrypted).toBe(false);
   });
 
-  it("hatch ON + an oversized bundle → 422 validation_failed (the schema bounds hold)", async () => {
+  it("an oversized bundle → 422 validation_failed (the schema bounds hold)", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
 
@@ -147,7 +151,7 @@ describe("keying gate — POST /api/workspaces", () => {
 });
 
 describe("client-chosen id — POST /api/workspaces (offline adoption)", () => {
-  it("hatch ON + a fresh explicit id + a bundle → 201, listed under THAT id", async () => {
+  it("a fresh explicit id + a bundle → 201, listed under THAT id", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const chosenId = "3f8c9d2e-1111-4222-8333-444455556666";
@@ -173,7 +177,7 @@ describe("client-chosen id — POST /api/workspaces (offline adoption)", () => {
     expect(entry?.encrypted).toBe(true);
   });
 
-  it("hatch ON + a CONFLICTING explicit id → 409, nothing minted or overwritten", async () => {
+  it("a CONFLICTING explicit id → 409, nothing minted or overwritten", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const existing = await createWorkspace(token, { name: " incumbent ", wrappedKey: "aW5jdW1iZW50" });
@@ -201,7 +205,7 @@ describe("client-chosen id — POST /api/workspaces (offline adoption)", () => {
     expect(key.json()).toEqual({ wrappedKey: "aW5jdW1iZW50" });
   });
 
-  it("hatch ON + a non-exempt explicit id + no bundle → 422 keying_required (the gate reads the id)", async () => {
+  it("a non-exempt explicit id + no bundle → 422 keying_required (the gate reads the id)", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const before = await listWorkspaceIds(token);
@@ -217,7 +221,7 @@ describe("client-chosen id — POST /api/workspaces (offline adoption)", () => {
     expect(after).toEqual(before);
   });
 
-  it("hatch ON + an allowlisted fixture id + no bundle → exempt from the gate (the mint still refuses: fixture ids are ingest-only)", async () => {
+  it("an allowlisted fixture id + no bundle → exempt from the gate (the mint still refuses: fixture ids are ingest-only)", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
 
@@ -255,7 +259,7 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
     return id;
   }
 
-  it("hatch ON + no bundle → 422 keying_required, no clone minted", async () => {
+  it("no bundle → 422 keying_required, no clone minted", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const sourceId = await keyedSourceWithPage(token);
@@ -274,7 +278,7 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
     expect(after).toEqual(before);
   });
 
-  it("hatch ON + a bundle → 201, the clone carries its OWN key row (the source's wrap is not reused)", async () => {
+  it("a bundle → 201, the clone carries its OWN key row (the source's wrap is not reused)", async () => {
     server = await makeTestServer({ requireKeyed: true });
     const { token } = await setupUser();
     const sourceId = await keyedSourceWithPage(token);
@@ -309,8 +313,8 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
 });
 
 describe("keyingRequiredFor — unit pins", () => {
-  const hatchOn = { requireKeyed: true } as Pick<ServerConfig, "requireKeyed">;
-  const hatchOff = { requireKeyed: false } as Pick<ServerConfig, "requireKeyed">;
+  const keyedOn = { requireKeyed: true } as Pick<ServerConfig, "requireKeyed">;
+  const seamOff = { requireKeyed: false } as Pick<ServerConfig, "requireKeyed">;
   const randomId = crypto.randomUUID();
 
   it("the allowlist is exactly the two seeded demo fixtures", () => {
@@ -320,22 +324,22 @@ describe("keyingRequiredFor — unit pins", () => {
     ]);
   });
 
-  it("hatch ON: creation (null id) and non-exempt ids require keying; exempt ids do not", () => {
-    expect(keyingRequiredFor(hatchOn, null)).toBe(true);
-    expect(keyingRequiredFor(hatchOn, randomId)).toBe(true);
+  it("production config: creation (null id) and non-exempt ids require keying; exempt ids do not", () => {
+    expect(keyingRequiredFor(keyedOn, null)).toBe(true);
+    expect(keyingRequiredFor(keyedOn, randomId)).toBe(true);
     for (const exemptId of KEYING_EXEMPT_WORKSPACE_IDS) {
-      expect(keyingRequiredFor(hatchOn, exemptId)).toBe(false);
+      expect(keyingRequiredFor(keyedOn, exemptId)).toBe(false);
     }
   });
 
-  it("hatch OFF: nothing requires keying", () => {
-    expect(keyingRequiredFor(hatchOff, null)).toBe(false);
-    expect(keyingRequiredFor(hatchOff, randomId)).toBe(false);
-    expect(keyingRequiredFor(hatchOff, KEYING_EXEMPT_WORKSPACE_IDS[0]!)).toBe(false);
+  it("the test seam off: nothing requires keying", () => {
+    expect(keyingRequiredFor(seamOff, null)).toBe(false);
+    expect(keyingRequiredFor(seamOff, randomId)).toBe(false);
+    expect(keyingRequiredFor(seamOff, KEYING_EXEMPT_WORKSPACE_IDS[0]!)).toBe(false);
   });
 });
 
-describe("NOTEES_REQUIRE_KEYED config parsing", () => {
+describe("loadConfig — the NOTEES_REQUIRE_KEYED env is gone", () => {
   const dataDirs: string[] = [];
   afterEach(() => {
     for (const dir of dataDirs.splice(0)) {
@@ -349,11 +353,11 @@ describe("NOTEES_REQUIRE_KEYED config parsing", () => {
     return { NOTEES_DATA_DIR: dataDir, ...extra } as NodeJS.ProcessEnv;
   }
 
-  it("defaults ON; explicit values parse like the other bool hatches", () => {
+  it("keying is always required: the retired env is ignored in every spelling", () => {
     expect(loadConfig(env()).requireKeyed).toBe(true);
     expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "1" })).requireKeyed).toBe(true);
     expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "true" })).requireKeyed).toBe(true);
-    expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "0" })).requireKeyed).toBe(false);
-    expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "false" })).requireKeyed).toBe(false);
+    expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "0" })).requireKeyed).toBe(true);
+    expect(loadConfig(env({ NOTEES_REQUIRE_KEYED: "false" })).requireKeyed).toBe(true);
   });
 });
