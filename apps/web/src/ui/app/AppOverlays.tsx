@@ -26,6 +26,8 @@ export interface AppOverlaysProps {
   storeMode: StoreMode;
   storeReason: string | undefined;
   syncStatus: SyncStatusSnapshot;
+  /** Live pull progress — forwarded to the sync modal's Queue tab. */
+  syncProgress: { applied: number; total: number } | null;
   syncDetailsOpen: boolean;
   setSyncDetailsOpen: Dispatch<SetStateAction<boolean>>;
   adminSettingsOpen: boolean;
@@ -46,6 +48,7 @@ export function AppOverlays(props: AppOverlaysProps) {
     storeMode,
     storeReason,
     syncStatus,
+    syncProgress,
     syncDetailsOpen,
     setSyncDetailsOpen,
     adminSettingsOpen,
@@ -68,6 +71,7 @@ export function AppOverlays(props: AppOverlaysProps) {
       <SyncDetailsModal
         client={client}
         snapshot={syncStatus}
+        syncProgress={syncProgress}
         isOpen={syncDetailsOpen}
         onClose={() => setSyncDetailsOpen(false)}
       />

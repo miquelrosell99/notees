@@ -226,8 +226,8 @@ export class WorkspaceClient {
     return this.syncDomain.conflictHistory();
   }
 
-  recentChanges() {
-    return this.syncDomain.recentChanges();
+  syncQueue() {
+    return this.syncDomain.syncQueue();
   }
 
   status() {
