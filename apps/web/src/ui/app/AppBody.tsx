@@ -49,6 +49,8 @@ export interface AppBodyProps {
   offline: boolean;
   sessionSignedIn: boolean;
   syncStatus: SyncStatusSnapshot;
+  /** Live pull progress for the sidebar's sync bar (null = no measurable pull in flight). */
+  syncProgress: { applied: number; total: number } | null;
   setSyncDetailsOpen: Dispatch<SetStateAction<boolean>>;
   setAdminSettingsOpen: Dispatch<SetStateAction<boolean>>;
   selectedPageId: string | null;
@@ -114,6 +116,7 @@ export function AppBody(props: AppBodyProps) {
     offline,
     sessionSignedIn,
     syncStatus,
+    syncProgress,
     setSyncDetailsOpen,
     setAdminSettingsOpen,
     selectedPageId,
@@ -185,6 +188,7 @@ export function AppBody(props: AppBodyProps) {
         showSettings={sessionSignedIn && user !== null && !offline}
         onOpenSettings={() => openSettingsSection("appearance")}
         syncStatus={syncStatus}
+        syncProgress={syncProgress}
         onOpenSyncDetails={() => setSyncDetailsOpen(true)}
         onOpenAdminSettings={
           sessionSignedIn && user !== null && !offline && user.isAdmin

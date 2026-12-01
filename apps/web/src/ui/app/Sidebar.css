@@ -320,6 +320,13 @@
   padding: var(--spacing-1) 0;
 }
 
+/* Sync progress strip (below the profile row): the pull/push drain bar —
+   shown only while a measurable cycle runs (pull pages report applied/total;
+   a push drains the backlog high-water mark). */
+.nt-sidebar-sync {
+  padding: var(--spacing-1) 0;
+}
+
 /* Profile trigger: avatar + name/email identity row (the identity line is back after one avatar-only day — the ambient
    "which account" read stays at rest; the popup carries the same header).
    The sync-state badge rides the AVATAR's bottom-right corner (positioned
