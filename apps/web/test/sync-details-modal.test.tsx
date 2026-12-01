@@ -65,11 +65,6 @@ function makeClient(overrides: {
   } as unknown as AnyClient;
 }
 
-/** The activity feeds live behind tabs; the conflicts panel needs its tab active. */
-function openConflictsTab() {
-  fireEvent.click(screen.getByRole("tab", { name: /Conflicts/ }));
-}
-
 describe("SyncDetailsModal", () => {
   it("shows the status snapshot and backlog in plain language", () => {
     render(
@@ -79,10 +74,10 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByText(/live/)).toBeTruthy();
     expect(screen.getByText("3 waiting to send · 1 failed")).toBeTruthy();
     expect(screen.getByText("42")).toBeTruthy();
-    // The Queue tab is the default; conflicts sit behind theirs.
+    // The Queue tab is the default — and with zero conflicts the Conflicts
+    // tab does not exist at all (it appears with its badge on the first one).
     expect(screen.getByText("Queue is empty")).toBeTruthy();
-    openConflictsTab();
-    expect(screen.getByText("No conflicts")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /Conflicts/ })).toBeNull();
   });
 
   it("shows the restore-point upload as a top progress bar with byte counts", () => {
@@ -146,7 +141,8 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
-    openConflictsTab();
+    // The tab is conditional on the async-loaded history — wait for it.
+    fireEvent.click(await screen.findByRole("tab", { name: /Conflicts/ }));
     expect(await screen.findByText("Node n1")).toBeTruthy();
     expect(screen.getByText("Property set vs unset")).toBeTruthy();
     expect(screen.getByText(/1 local \/ 2 remote ops/)).toBeTruthy();
