@@ -60,14 +60,16 @@ describe("onSyncProgress pass-through", () => {
     await client.bootstrapWorkspace(WS);
 
     // Progress rides the option per catch-up page: a positive denominator,
-    // applied never past total, and the final payload covers the whole page
-    // (totalRemaining 0 → total === applied).
+    // applied never past total, and the final data payload covers the whole
+    // page (totalRemaining 0 → total === applied). The pull's clearing
+    // signal closes the stream: (0, 0) — consumers hide their bars on it.
     expect(payloads.length).toBeGreaterThan(0);
-    for (const { applied, total } of payloads) {
+    for (const { applied, total } of payloads.slice(0, -1)) {
       expect(total).toBeGreaterThan(0);
       expect(applied).toBeGreaterThan(0);
       expect(applied).toBeLessThanOrEqual(total);
     }
-    expect(payloads.at(-1)).toEqual({ applied: 5, total: 5 });
+    expect(payloads.at(-2)).toEqual({ applied: 5, total: 5 });
+    expect(payloads.at(-1)).toEqual({ applied: 0, total: 0 });
   });
 });

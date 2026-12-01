@@ -612,6 +612,11 @@ export class SyncEngine {
       }
     } finally {
       this.pullInFlight = false;
+      // The progress contract's clearing signal: consumers (the sidebar bar,
+      // the connecting screen, the sync modal's Receiving header) hold the
+      // last fraction until a null lands — without it a finished pull leaves
+      // the bar stuck at "N of N".
+      this.callbacks.onPullProgress?.(null);
       void this.drainWsBuffer();
     }
   }
@@ -1090,6 +1095,9 @@ export class SyncEngine {
       await this.push();
       await this.pull({ skipSnapshotUpload: true });
     }
+    // The replay ran through pullInternal directly (outside pull()'s
+    // finally), so the progress clearing signal fires here.
+    this.callbacks.onPullProgress?.(null);
     void this.drainWsBuffer();
   }
 
