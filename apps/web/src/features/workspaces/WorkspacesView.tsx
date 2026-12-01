@@ -17,7 +17,7 @@ import {
   type WorkspaceEntry,
 } from "@/core/auth-api.js";
 import { keyBundleForCreate } from "@/core/crypto-custody.js";
-import { deleteOfflineWorkspaceKey } from "@/core/master-key-storage.js";
+import { deleteDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 
 import { Icon } from "../../ui/Icon.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -522,7 +522,7 @@ export function WorkspacesView({
             // The custody record must not outlive the workspace (F1): drop
             // the device-local key record too. Best-effort, never throws —
             // a workspace the device never keyed has no record to delete.
-            await deleteOfflineWorkspaceKey(target.id);
+            await deleteDeviceWorkspaceKey(target.id);
             setDeleteTarget(null);
             refresh();
             if (target.id === activeWorkspaceId) onClose?.();

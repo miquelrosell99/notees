@@ -2,15 +2,23 @@
  * Crypto custody — client-side key custody for the E2EE boundary.
  *
  * The account master key lives in a module-level single slot (one account
- * per session), unwrapped from the login response's kdf record at auth time.
- * Raw workspace keys live ONLY in this module's in-memory cache (never
- * localStorage — Review Focus 4) and are cleared on sign-out. The
- * device-local keys of offline workspaces live in IndexedDB custody
- * (Task 9, `master-key-storage.ts`) and SURVIVE session end by design: they
- * protect content sealed under them (wire/outbox envelopes), and sign-out is
- * a session boundary, not a workspace removal — clearing them would orphan
- * that content behind a fresh key (data-availability ruling). Cleanup rides
- * workspace removal only (`deleteOfflineWorkspaceKey`, F1).
+ * per session), unwrapped from the login response's kdf record at auth time
+ * and persisted (non-extractable handle / Firefox raw-bytes fallback) so a
+ * reload within the signed-in session doesn't re-ask the password. Raw
+ * workspace keys live in this module's in-memory cache during the session
+ * (never localStorage — Review Focus 4) and are cleared on sign-out. On top
+ * of that, the DEVICE-CUSTODY store (`master-key-storage.ts`) holds one key
+ * per workspace — offline-born keys from creation, and ANY key resolved by
+ * a successful online open (`persistWorkspaceKeyForDevice`, called from the
+ * open path) — so a later open WITHOUT server knowledge (an outage, a
+ * reload whose master record is missing) restores the key and opens SEALED
+ * instead of keyless: edits made offline stay sealed in the outbox rather
+ * than going out plaintext on recovery (the outage-hole close). Custody
+ * records SURVIVE session end by design: they protect content sealed under
+ * them, and sign-out is a session boundary, not a workspace removal —
+ * clearing them would orphan that content behind a fresh key
+ * (data-availability ruling). Cleanup rides workspace removal only
+ * (`deleteDeviceWorkspaceKey`, F1).
  * `ensureWorkspaceKey` fetches the wrapped key (unwrap) or generates + wraps
  * + stores one (404), returning the raw 32-byte key for the worker init
  * message.
@@ -19,6 +27,7 @@
 import {
   exportWorkspaceKey,
   generateWorkspaceKey,
+  importWorkspaceKey,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
@@ -28,9 +37,9 @@ import {
 import { fetchWorkspaceKey, storeWorkspaceKey, AuthRequestError } from "./auth-api.js";
 import {
   deleteMasterKey,
-  getOfflineWorkspaceKey,
+  getDeviceWorkspaceKey,
   loadMasterKey,
-  persistOfflineWorkspaceKey,
+  persistDeviceWorkspaceKey,
   storeMasterKey,
   storeMasterKeyBytes,
 } from "./master-key-storage.js";
@@ -296,27 +305,27 @@ export async function getCachedWorkspaceKey(workspaceId: string): Promise<Uint8A
 }
 
 /**
- * The device-local key of an offline workspace, restoring it from custody or
- * GENERATING + persisting one when custody is empty (Task 9). This is
- * CREATION-time keying — the "Work offline" workspace is born keyed — not
- * the open-time keying the no-auto-key ruling forbids. Deliberately does NOT
- * touch `workspaceKeyCache`: the cache belongs to the server read path (a
- * cached device key would suppress the first-sync wrap publish), and custody
- * itself is the offline cache. A persist failure warns and still returns the
- * session key — the content seals for this session; the next open retries.
- * Records survive session end by design (no account owns them — the key
- * protects content sealed under it); cleanup rides workspace removal only
- * (`deleteOfflineWorkspaceKey`, F1).
+ * The device-custody key of an offline-born workspace, restoring it from
+ * custody or GENERATING + persisting one when custody is empty (Task 9).
+ * This is CREATION-time keying — the "Work offline" workspace is born keyed —
+ * not the open-time keying the no-auto-key ruling forbids. Deliberately does
+ * NOT touch `workspaceKeyCache`: the cache belongs to the server read path
+ * (a cached device key would suppress the first-sync wrap publish), and
+ * custody itself is the offline cache. A persist failure warns and still
+ * returns the session key — the content seals for this session; the next
+ * open retries. Records survive session end by design (no account owns them
+ * — the key protects content sealed under it); cleanup rides workspace
+ * removal only (`deleteDeviceWorkspaceKey`, F1).
  */
 export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Uint8Array> {
-  const existing = await getOfflineWorkspaceKey(workspaceId);
+  const existing = await getDeviceWorkspaceKey(workspaceId);
   if (existing !== null) return exportWorkspaceKey(existing);
   // Minting needs Web Crypto: outside a secure context (plain-http LAN) the
   // honest no-Web-Crypto error names the cause — never a raw TypeError.
   assertKeyingAvailable();
   const key = await generateWorkspaceKey();
   try {
-    await persistOfflineWorkspaceKey(workspaceId, key);
+    await persistDeviceWorkspaceKey(workspaceId, key);
   } catch (error) {
     console.warn(
       "[notees-web] offline workspace key not persisted — reloads will open this workspace keyless:",
@@ -324,6 +333,26 @@ export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Ui
     );
   }
   return exportWorkspaceKey(key);
+}
+
+/**
+ * Persist a workspace key resolved by a successful ONLINE open into device
+ * custody — the outage-hole close. A later open WITHOUT server knowledge
+ * (the relay unreachable, a reload whose master record is missing) restores
+ * the key from custody and opens SEALED: edits made during the outage stay
+ * sealed in the outbox instead of going out plaintext on recovery. The
+ * threat-model line, stated plainly: the record is same-origin readable
+ * (exactly like the persisted master handle and the session token), so this
+ * trades "device compromise exposes the keys" for "outage edits are sealed" —
+ * the same trade every offline-first E2EE client makes. The CALLER warns on
+ * failure (this throws): an un-persisted key degrades to today's keyless
+ * outage fallback, never the open.
+ */
+export async function persistWorkspaceKeyForDevice(
+  workspaceId: string,
+  rawKey: Uint8Array,
+): Promise<void> {
+  await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(rawKey));
 }
 
 /** Drop the raw workspace keys (keeps the master key — a per-workspace refresh). */

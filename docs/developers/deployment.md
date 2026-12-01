@@ -237,6 +237,26 @@ there is no `notees export`.
   plaintext (the log is immutable). Still designed, not present: JWT sessions and
   multi-user authorization.
 
+### Verifying the seal
+
+Three checks, cheapest first — every one is read-only against a running stack:
+
+1. **The operator can't read.** With the operator key, `GET /api/workspaces/<id>/key`
+   answers 403 (the key route is user custody), the legacy content reads
+   (`/api/objects…`, `/api/properties…/values`) answer 404 on a keyed workspace,
+   and no route returns envelope payloads except the relay catch-up — where every
+   payload of a keyed workspace is the `{"$e": {iv, ct}}` slot, never plaintext.
+2. **The wire is sealed.** Page `GET /api/relay/v2/catch-up` with a workspace
+   credential and inspect `envelopes[].payload`: post-keying workspaces show ONLY
+   the `$e` slot (a workspace born keyed after the mandatory-keying slice shows
+   nothing else, from seq 1). History written before keying shows plaintext
+   payloads — the honest immutable-log boundary, visible rather than hidden.
+3. **The deep pass.** `scripts/migrate-e2ee.mts --verify --data-dir <dir> --email
+   <you>` (account password; see `docs/developers/migrations.md`) decrypts and
+   strictly validates every sealed envelope and reopens every sealed asset in a
+   read-only pass — a green verify is the only "the seal is sound" signal that
+   covers the ciphertext itself, not just its shape.
+
 ## 9. Docker + Compose (shipped 2026-09-26; plain-Docker deploy since 2026-10-04)
 
 Two images build the stack — since the 2026-11-05 repo split, each from its
@@ -403,9 +423,10 @@ browser-persistent storage (OPFS requires a secure context — browsers without
 https run the app on the in-process store with the loud warning banner; fully
 functional otherwise) and **workspace keying** (Web Crypto's `subtle` surface
 is secure-context-gated: an http-served client can read, edit, and sync
-existing workspaces but cannot key a workspace or create one — keyed
-workspaces are opened by re-signing in with email + password over https or
-localhost). The sync server itself is unaffected — keying is a client-side
+existing workspaces but cannot key a workspace or create one — a keyed
+workspace whose key is not already in device custody is opened by re-signing
+in with email + password over https or localhost; custody-restored opens need
+no keying at all). The sync server itself is unaffected — keying is a client-side
 custody matter; only the creation gate's 422 assumes a client that could mint
 a bundle. When a deployment
 wants https, the compose **edge profile** turns it on in one step — a Caddy
