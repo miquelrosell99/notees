@@ -1,15 +1,16 @@
 /**
  * SyncDetailsModal: the sync indicator's details surface. Renders
- * the status snapshot, lists the conflict history (node display name,
- * classified label, timestamps), and the Resync action drives one push+pull
- * cycle through the client.
+ * the status snapshot, the tabbed activity section (Latest changes feed +
+ * Conflicts history with a count badge on its tab), and the Resync action
+ * drives one push+pull cycle through the client.
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import type {
   ConflictHistoryEntry,
+  RecentChangeEntry,
   SyncStatusSnapshot,
 } from "../src/core/workspace-client/index.js";
 import { SyncDetailsModal } from "../src/features/modals/SyncDetailsModal.js";
@@ -31,16 +32,24 @@ const SNAPSHOT: SyncStatusSnapshot = {
 
 function makeClient(overrides: {
   conflicts?: ConflictHistoryEntry[];
+  changes?: RecentChangeEntry[];
   sync?: () => Promise<void>;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
+  const changes = overrides.changes ?? [];
   return {
     conflictHistory: () => Promise.resolve(conflicts),
+    recentChanges: () => Promise.resolve(changes),
     sync: overrides.sync ?? (() => Promise.resolve()),
     subscribe: () => () => {},
     getNode: () => undefined,
     getDisplayName: (id: string) => `Node ${id}`,
   } as unknown as AnyClient;
+}
+
+/** The activity feeds live behind tabs; the conflicts panel needs its tab active. */
+function openConflictsTab() {
+  fireEvent.click(screen.getByRole("tab", { name: /Conflicts/ }));
 }
 
 describe("SyncDetailsModal", () => {
@@ -52,6 +61,9 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByText(/realtime/)).toBeTruthy();
     expect(screen.getByText("3 pending · 1 failed")).toBeTruthy();
     expect(screen.getByText("42")).toBeTruthy();
+    // The Latest-changes tab is the default; conflicts sit behind theirs.
+    expect(screen.getByText("No changes yet")).toBeTruthy();
+    openConflictsTab();
     expect(screen.getByText("No conflicts")).toBeTruthy();
   });
 
@@ -117,9 +129,48 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
+    openConflictsTab();
     expect(await screen.findByText("Node n1")).toBeTruthy();
     expect(screen.getByText("Property set vs unset")).toBeTruthy();
     expect(screen.getByText(/1 local \/ 2 remote ops/)).toBeTruthy();
+  });
+
+  it("badges the conflicts tab with the history count", async () => {
+    const conflicts: ConflictHistoryEntry[] = [
+      { at: 1, nodeId: "n1", conflictType: "move_move", localEnvelopeIds: ["e1"], remoteEnvelopeIds: ["e2"] },
+      { at: 2, nodeId: "n2", conflictType: "node_deleted", localEnvelopeIds: ["e3"], remoteEnvelopeIds: ["e4"] },
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ conflicts })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // The history loads async over the client seam — the badge catches up.
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Conflicts/ }).textContent).toContain("2"),
+    );
+  });
+
+  it("lists the latest changes with verb, node display name, and direction", async () => {
+    const changes: RecentChangeEntry[] = [
+      { at: Date.now(), direction: "local", opType: "object.create", verb: "create", nodeId: "n1" },
+      { at: Date.now(), direction: "remote", opType: "object.update", verb: "edit text", nodeId: "n2" },
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ changes })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Node n1")).toBeTruthy();
+    expect(screen.getByText("Node n2")).toBeTruthy();
+    expect(screen.getByText(/create · .* · this device/)).toBeTruthy();
+    expect(screen.getByText(/edit text · .* · relay/)).toBeTruthy();
   });
 
   it("resync runs one push+pull cycle through the client", async () => {
