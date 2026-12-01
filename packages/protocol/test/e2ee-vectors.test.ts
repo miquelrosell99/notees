@@ -74,7 +74,7 @@ describe("E2EE known-answer vectors", () => {
       const key = await importWorkspaceKey(b64uDecode(vector.keyB64u));
       const tampered = { ...vector.slot };
       const ct = b64uDecode(tampered.ct);
-      ct[ct.length - 1] ^= 0x01;
+      ct[ct.length - 1] = (ct[ct.length - 1] ?? 0) ^ 0x01;
       tampered.ct = Buffer.from(ct).toString("base64url");
       await expect(decryptPayload(key, vector.aad, { $e: tampered })).rejects.toThrow();
     },
