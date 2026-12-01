@@ -97,6 +97,19 @@ export const SNAPSHOT_UPLOAD_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
  * even inside the interval.
  */
 export const SNAPSHOT_UPLOAD_BEHIND_OPS = 50_000;
+/**
+ * Self-heal threshold (envelopes): when the relay's snapshot trails the log
+ * head by more than this AND this device is upload-gated (it restored from a
+ * snapshot, so verifiedSeq < cursorSeq), the engine schedules a verified
+ * rebuild — a local wipe + full log replay — so the upload gate re-opens and
+ * the stale server snapshot gets refreshed. Without it the gate is permanent
+ * on a sealed workspace (every fresh client restores the snapshot, so no
+ * device ever uploads again and the checkpoint stales without bound). The
+ * rebuild costs one full replay on ONE device per crossing — after its
+ * upload lands, every other device sees a fresh snapshot and never triggers.
+ * Defaults to SNAPSHOT_SELF_HEAL_BEHIND_OPS (10_000); 0 disables the heal.
+ */
+export const SNAPSHOT_SELF_HEAL_BEHIND_OPS = 10_000;
 /** Part size for the chunked path (the relay's per-part contract is ≤64 MiB). */
 export const SNAPSHOT_PART_SIZE = 64 * 1024 * 1024;
 
@@ -184,6 +197,14 @@ export interface SyncEngineOptions {
    */
   snapshotUploadBehindOps?: number;
   /**
+   * Self-heal threshold (envelopes): an upload-gated device (restored from a
+   * snapshot, verifiedSeq < cursorSeq) facing a relay snapshot this far
+   * behind the log head schedules a verified rebuild — a local wipe + full
+   * replay that re-opens the upload gate and refreshes the stale checkpoint.
+   * 0 disables the heal. Defaults to SNAPSHOT_SELF_HEAL_BEHIND_OPS (10_000).
+   */
+  snapshotSelfHealBehindOps?: number;
+  /**
    * Outbox retry backoff schedule (ms per failed-attempt index): a failed
    * push marks its envelopes failed and waits `retryDelaysMs[attempt - 1]`
    * before they ride again; past the schedule they quarantine. Defaults to
@@ -230,6 +251,8 @@ export class SyncEngine {
   private readonly snapshotUploadMinIntervalMs: number;
   /** Behind-ops escape threshold; mirrors the SyncEngineOptions field. */
   private readonly snapshotUploadBehindOps: number;
+  /** Self-heal trigger threshold; mirrors the SyncEngineOptions field. */
+  private readonly snapshotSelfHealBehindOps: number;
   /** Outbox retry backoff schedule; mirrors the SyncEngineOptions field. */
   private readonly retryDelaysMs: readonly number[];
   private callbacks: SyncEngineCallbacks;
@@ -296,6 +319,19 @@ export class SyncEngine {
    */
   private snapshotUnverifiedReported = false;
   /**
+   * Verified-rebuild (self-heal) state. `rebuildPending` is durable: a heal
+   * (local wipe + full replay) is mid-flight, so pulls ignore the server
+   * snapshot — restoring it would discard the partial replay and re-pin
+   * verifiedSeq at 0. `rebuildRequested` is the in-session schedule set by
+   * the upload gate and consumed by the sync-cycle orchestrator.
+   * `rebuildAttempts` bounds the heal to two runs per session (the initial
+   * run plus one restart if a wedge — a realtime frame jumping the cursor
+   * past unreplayed ranges — leaves verifiedSeq behind).
+   */
+  private rebuildPending = false;
+  private rebuildRequested = false;
+  private rebuildAttempts = 0;
+  /**
    * The oversize-upload report latch: the relay answers an over-cap
    * snapshot PUT with 413, and unlike transient failures that never heals by
    * retrying, so it is surfaced ONCE per session (log + onError) instead of
@@ -342,6 +378,8 @@ export class SyncEngine {
     this.snapshotCompactThreshold = options.snapshotCompactThreshold ?? SNAPSHOT_COMPACT_THRESHOLD;
     this.snapshotUploadMinIntervalMs = options.snapshotUploadMinIntervalMs ?? SNAPSHOT_UPLOAD_MIN_INTERVAL_MS;
     this.snapshotUploadBehindOps = options.snapshotUploadBehindOps ?? SNAPSHOT_UPLOAD_BEHIND_OPS;
+    this.snapshotSelfHealBehindOps =
+      options.snapshotSelfHealBehindOps ?? SNAPSHOT_SELF_HEAL_BEHIND_OPS;
     this.retryDelaysMs = options.retryDelaysMs ?? RETRY_DELAYS_MS;
     this.snapshotChunkThreshold = options.snapshotChunkThreshold ?? SNAPSHOT_CHUNK_THRESHOLD;
     this.snapshotPartSize = options.snapshotPartSize ?? SNAPSHOT_PART_SIZE;
@@ -356,6 +394,7 @@ export class SyncEngine {
     this.firstSkippedSeq = persisted?.firstSkippedSeq ?? null;
     this.uploadedSnapshotHlc = persisted?.uploadedSnapshotHlc ?? null;
     this.lastSnapshotUploadAt = persisted?.lastSnapshotUploadAt ?? null;
+    this.rebuildPending = persisted?.rebuildPending ?? false;
     // The W2 unlock re-open constructs a FRESH engine with crypto in the
     // constructor options — the persisted locked-skip marker must rewind
     // here too (the setCrypto path alone never runs for this flow), else
@@ -467,6 +506,7 @@ export class SyncEngine {
       firstSkippedSeq: this.firstSkippedSeq,
       uploadedSnapshotHlc: this.uploadedSnapshotHlc,
       lastSnapshotUploadAt: this.lastSnapshotUploadAt,
+      rebuildPending: this.rebuildPending,
     });
   }
 
@@ -546,7 +586,20 @@ export class SyncEngine {
   async pull(options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean } = {}): Promise<void> {
     this.pullInFlight = true;
     try {
-      await this.pullInternal(options);
+      // A pending verified rebuild must not restore the server snapshot: the
+      // restored image would discard the partial replay and re-pin
+      // verifiedSeq at 0 — a crash mid-heal would never complete.
+      await this.pullInternal({
+        ...options,
+        ignoreSnapshot: options.ignoreSnapshot === true || this.rebuildPending,
+      });
+      // The resume completed the replay: content verified through the head,
+      // the upload gate is open (this pull's own maybeUploadSnapshot already
+      // saw it), the flag retires.
+      if (this.rebuildPending && this.verifiedSeq >= this.cursorSeq) {
+        this.rebuildPending = false;
+        this.persistState();
+      }
     } finally {
       this.pullInFlight = false;
       void this.drainWsBuffer();
@@ -710,6 +763,10 @@ export class SyncEngine {
     // relay needs).
     this.uploadedSnapshotHlc = null;
     this.lastSnapshotUploadAt = null;
+    // The epoch replay is itself a contiguous from-0 rebuild — any pending
+    // verified rebuild is subsumed by it.
+    this.rebuildPending = false;
+    this.rebuildRequested = false;
     this.persistState();
 
     // The full replay runs inside the store's bulk window (the wipe-rebuild
@@ -775,15 +832,7 @@ export class SyncEngine {
     // resumes once this device has replayed the log itself (an epoch wipe, a
     // fresh store). Snapshots are an optimization, never authority.
     if (this.verifiedSeq < this.cursorSeq) {
-      if (!this.snapshotUnverifiedReported) {
-        this.snapshotUnverifiedReported = true;
-        console.error(
-          `[sync] snapshot upload skipped: store content verified through seq ${this.verifiedSeq} ` +
-            `but the cursor is at ${this.cursorSeq} (restored from a snapshot — the image is upstream ` +
-            "trust). Re-uploading it could spread stale content; the upload resumes after the log is " +
-            "replayed locally (a restore-epoch wipe or a fresh store).",
-        );
-      }
+      this.maybeScheduleVerifiedRebuild(meta);
       return;
     }
     const newerThanServer = !meta.hasSnapshot || compareHlc(this.receivedHlc, meta.hlc) > 0;
@@ -941,6 +990,97 @@ export class SyncEngine {
         this.callbacks.onError?.(new Error(message));
       }
     }
+  }
+
+  /**
+   * The upload gate's self-heal scheduler. An upload-gated device
+   * (verifiedSeq < cursorSeq — it restored from a snapshot) facing a relay
+   * snapshot that trails the log head by more than snapshotSelfHealBehindOps
+   * schedules a verified rebuild: without it the gate is permanent on a
+   * sealed workspace (every fresh client restores the checkpoint, so no
+   * device ever uploads and the staleness grows without bound). Eligibility
+   * excludes locked sessions (a keyless replay would rebuild an EMPTY store
+   * out of skipped sealed envelopes) and devices that already spent the
+   * session's attempt budget. Below the threshold the gate keeps its
+   * once-per-session report.
+   */
+  private maybeScheduleVerifiedRebuild(meta: SnapshotMeta): void {
+    const behind = this.cursorSeq - (meta.upToSeq ?? 0);
+    const eligible =
+      this.snapshotSelfHealBehindOps > 0 &&
+      behind > this.snapshotSelfHealBehindOps &&
+      this.lockedSkipTotal === 0 &&
+      this.transport.uploadSnapshot !== undefined &&
+      this.rebuildAttempts < 2;
+    if (eligible) {
+      if (!this.rebuildRequested) {
+        this.rebuildRequested = true;
+        console.error(
+          `[sync] server snapshot is ${behind} ops behind and this device restored from a ` +
+            "snapshot (upload-gated) — scheduling a verified rebuild (local wipe + full log " +
+            "replay) so the checkpoint can be refreshed.",
+        );
+      }
+      return;
+    }
+    if (!this.snapshotUnverifiedReported) {
+      this.snapshotUnverifiedReported = true;
+      console.error(
+        `[sync] snapshot upload skipped: store content verified through seq ${this.verifiedSeq} ` +
+          `but the cursor is at ${this.cursorSeq} (restored from a snapshot — the image is upstream ` +
+          "trust). Re-uploading it could spread stale content; the upload resumes after the log is " +
+          "replayed locally (a restore-epoch wipe, a fresh store, or the verified-rebuild self-heal).",
+      );
+    }
+  }
+
+  /**
+   * The verified rebuild: park unsent ops, wipe the derived store, replay
+   * the log from seq 0 with the snapshot shortcut disabled (the contiguous
+   * replay is what re-verifies the content), requeue, and let the replay
+   * pull's own maybeUploadSnapshot refresh the relay checkpoint now that the
+   * gate is open. Mirrors resyncFromEpochChange — minus the epoch bump — and
+   * like it never loses local work: the outbox parks and requeues around the
+   * wipe, and the durable backlog re-records through onEnqueued. The
+   * pullInFlight latch buffers realtime frames for the whole replay so they
+   * drain as a contiguous extension of the verified head instead of jumping
+   * the cursor mid-replay. rebuildPending persists from the wipe until the
+   * verified watermark catches the cursor, so a crash mid-heal resumes the
+   * replay (pull ignores the snapshot) instead of restoring the stale
+   * checkpoint over the partial work.
+   */
+  private async runVerifiedRebuild(): Promise<void> {
+    this.rebuildRequested = false;
+    this.rebuildAttempts += 1;
+    this.reportPhase("rebuilding", "Rebuilding the local store to refresh the server snapshot…");
+    const parked = this.outbox.parkUnsent();
+    if (parked > 0) this.callbacks.onParkedChanges?.(parked);
+    this.store.reset();
+    this.cursorSeq = 0;
+    this.verifiedSeq = 0;
+    this.receivedHlc = ZERO_HLC;
+    this.rebuildPending = true;
+    this.persistState();
+
+    this.pullInFlight = true;
+    this.store.beginBulk();
+    try {
+      await this.pullInternal({ ignoreSnapshot: true });
+    } finally {
+      this.store.endBulk();
+      this.pullInFlight = false;
+    }
+    if (this.verifiedSeq >= this.cursorSeq) {
+      this.rebuildPending = false;
+      this.persistState();
+    }
+    const requeued = this.outbox.requeueParked();
+    if (requeued > 0) this.callbacks.onParkedChanges?.(this.outbox.parkedCount());
+    if (requeued > 0 || this.outbox.counts().pending > 0) {
+      await this.push();
+      await this.pull({ skipSnapshotUpload: true });
+    }
+    void this.drainWsBuffer();
   }
 
   // --- shared remote apply path (catch-up pages + realtime frames) -------------------
@@ -1211,6 +1351,11 @@ export class SyncEngine {
       try {
         await this.push();
         await this.pull(options);
+        // The upload gate schedules the verified rebuild when the relay
+        // snapshot is critically stale and this device is the one that can
+        // heal it — run it inside the same cycle (status stays "syncing",
+        // the replay's progress rides the usual pull callbacks).
+        if (this.rebuildRequested) await this.runVerifiedRebuild();
         this.setStatus("idle", null);
       } catch (err) {
         const error = asError(err);

@@ -66,3 +66,26 @@ DELETES the workspace's snapshot rows+files — a bump alone used to leave
 the stale image being served, re-restored right after every client wipe, so
 the documented repair (bump + restart) could never fix a poisoned
 checkpoint. Port both to this engine; Flutter needs the same pair.
+
+### Verified-rebuild self-heal (TS 2026-12-01 — NOT yet ported)
+
+The upload gate above is permanent on a sealed workspace without a heal:
+every fresh client restores the checkpoint (verifiedSeq pins at 0 — the
+contiguity rule can never re-verify sub-watermark bytes), so no device ever
+uploads again and the relay snapshot stales without bound. The TS engine
+now self-heals: when the gate blocks an upload AND the relay snapshot
+trails the log head by more than `snapshotSelfHealBehindOps` (default
+10_000; 0 disables) AND the session is not locked (`lockedSkipTotal === 0`
+— a keyless replay would rebuild an empty store), the engine schedules a
+**verified rebuild** inside the same sync cycle: park unsent ops, wipe the
+derived store, replay the log from seq 0 with the snapshot shortcut
+disabled (the contiguous replay re-verifies the content), requeue, and let
+the replay pull's own upload refresh the checkpoint. A persisted
+`rebuildPending` flag (app_meta sync state) keeps crashed-mid-heal sessions
+off the stale snapshot so the resume completes instead of re-restoring; it
+clears when verifiedSeq catches cursorSeq or on an epoch change. Realtime
+frames buffer for the whole replay (the pullInFlight latch) so they drain
+as a contiguous extension of the verified head. Port to this engine —
+Flutter needs the same; the eligibility guards (locked, attempt budget,
+threshold) are part of the contract, not tuning.
+

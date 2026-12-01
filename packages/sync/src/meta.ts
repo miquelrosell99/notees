@@ -51,6 +51,16 @@ export interface PersistedSyncState {
    * (the 2026-11-24 poisoned-checkpoint lineage). Absent = unverified.
    */
   verifiedSeq?: number;
+  /**
+   * A verified rebuild (the self-heal full replay) is in progress: the store
+   * was reset and is re-verifying by replaying the log from seq 0. While set,
+   * pulls must IGNORE the server snapshot — restoring it would discard the
+   * partial replay and re-pin verifiedSeq at 0, so a crash mid-heal would
+   * never complete. Cleared when verifiedSeq catches cursorSeq (the heal is
+   * done and the upload gate is open) or on an epoch change (that replay is
+   * itself contiguous from 0). Absent = no rebuild in flight.
+   */
+  rebuildPending?: boolean;
 }
 
 export class SyncMeta {

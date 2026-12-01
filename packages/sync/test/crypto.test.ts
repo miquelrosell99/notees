@@ -427,6 +427,60 @@ describe("locked snapshot skip + cursor rewind", () => {
     await expect(lockedEngine.pull()).resolves.toBeUndefined();
   });
 
+  it("a locked session never runs the verified-rebuild self-heal (a keyless replay would rebuild an empty store)", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    // A KEYLESS device seeds plaintext content and uploads a PLAINTEXT
+    // snapshot (its syncOnce uploads raw — no crypto).
+    const plainStore = new Store();
+    const plainEngine = new SyncEngine(plainStore, new MemoryTransport(relay), new Clock("device-plain"), {
+      workspaceId: WS,
+      now: () => nowMs,
+    });
+    for (const envelope of baseEnvelopes("device-plain")) plainEngine.enqueue(envelope);
+    await plainEngine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+
+    // A keyed device grows the log with sealed tail ops past the heal
+    // threshold (its own re-uploads ride out the min-interval throttle).
+    const keyed = await makeCryptoDevice(relay, DEVICE_A, () => nowMs);
+    for (let i = 0; i < 4; i++) {
+      nowMs += 60_000;
+      keyed.engine.enqueue(
+        makeEnvelope(DEVICE_A, T0 + 100 + i, "object.create", {
+          objectId: `0192a000-0000-7000-8000-00000000003${i}`,
+          contentAst: [{ type: "text", text: `Sealed tail ${i}` }],
+        }),
+      );
+      await keyed.engine.syncOnce();
+    }
+
+    // The locked device restores the plaintext snapshot (legacy branch),
+    // then catch-up skips the sealed tail — lockedSkipTotal trips, so even
+    // with behind > threshold the heal must NOT schedule: replaying the log
+    // keyless would rebuild an empty store and could upload it.
+    const locked = new Store();
+    const phases: string[] = [];
+    let uploads = 0;
+    const lockedTransport = new MemoryTransport(relay);
+    const realUpload = lockedTransport.uploadSnapshot.bind(lockedTransport);
+    lockedTransport.uploadSnapshot = async (bytes, hlc, sealed) => {
+      uploads += 1;
+      return realUpload(bytes, hlc, sealed);
+    };
+    const gatedEngine = new SyncEngine(locked, lockedTransport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      snapshotSelfHealBehindOps: 3,
+      callbacks: { onSyncPhase: (phase) => phases.push(phase) },
+    });
+    await gatedEngine.pull();
+    nowMs += 60_000;
+    await gatedEngine.syncOnce();
+    expect(phases).not.toContain("rebuilding");
+    expect(uploads).toBe(0);
+  });
+
   it("installing a key after locked realtime skips rewinds the cursor so the next pull applies the sealed frames", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;

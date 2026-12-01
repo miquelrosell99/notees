@@ -471,6 +471,194 @@ describe("snapshot upload — the content-verification gate", () => {
   });
 });
 
+describe("snapshot upload — the verified-rebuild self-heal", () => {
+  /**
+   * The stale-checkpoint trap the heal closes: A's uploads are throttled
+   * (6 h), so the relay snapshot sits at seq 5 while the log grows; every
+   * device that restores from it is upload-gated (verifiedSeq 0), so without
+   * the heal the staleness would grow without bound on a sealed workspace.
+   */
+  async function staleSnapshotSetup(selfHealBehindOps: number) {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+
+    // The log grows past the heal threshold while A's re-uploads ride out
+    // the min-interval throttle (behind < snapshotUploadBehindOps).
+    for (let i = 0; i < 4; i++) {
+      nowMs += 60_000;
+      a.engine.enqueue(
+        makeEnvelope(DEVICE_A, T0 + 100 + i, "object.create", {
+          objectId: `0192a000-0000-7000-8000-00000000002${i}`,
+          contentAst: [{ type: "text", text: `Tail ${i}` }],
+        }),
+      );
+      await a.engine.syncOnce();
+    }
+    expect(relay.getSnapshotMeta().upToSeq).toBe(5);
+
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    const phases: string[] = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      snapshotSelfHealBehindOps: selfHealBehindOps,
+      callbacks: { onSyncPhase: (phase) => phases.push(phase) },
+    });
+    let uploads = 0;
+    const realUpload = transport.uploadSnapshot.bind(transport);
+    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+      uploads += 1;
+      return realUpload(bytes, hlc, sealed);
+    };
+    return { relay, a, store, transport, engine, phases, uploads: () => uploads, advanceClock: (ms: number) => { nowMs += ms; } };
+  }
+
+  it("an upload-gated device facing a critically stale relay snapshot rebuilds and refreshes it", async () => {
+    const { relay, a, store, engine, phases, uploads, advanceClock } = await staleSnapshotSetup(3);
+    // B restores from the stale snapshot (cursor jumps to its watermark,
+    // verifiedSeq pins at 0) and catch-up covers the tail in the same pull —
+    // the sub-watermark bytes stay unverified, so the gate is closed.
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(9);
+    expect(uploads()).toBe(0);
+
+    // The next cycle sees behind = 4 > 3 with the gate closed: the heal runs
+    // inside the same sync — wipe, full replay (snapshot ignored), upload.
+    advanceClock(60_000);
+    await engine.syncOnce();
+    expect(phases).toContain("rebuilding");
+    expect(uploads()).toBe(1);
+    expect(engine.getCursorSeq()).toBe(9);
+    expect(relay.getSnapshotMeta().upToSeq).toBe(9);
+    // The rebuilt store converges with the writer's (ordered dump, the
+    // path-dependent tables excluded as everywhere in this suite).
+    expect(dumpDb(store)).toEqual(dumpDb(a.store));
+
+    // Healed: the next cycle is a plain no-op — no second rebuild, no
+    // second upload (the watermark suppresses it).
+    advanceClock(60_000);
+    await engine.syncOnce();
+    expect(uploads()).toBe(1);
+  });
+
+  it("below the threshold the gate only reports — no wipe, no upload", async () => {
+    const { store, engine, phases, uploads, advanceClock } = await staleSnapshotSetup(10);
+    await engine.pull();
+    advanceClock(60_000);
+    await engine.syncOnce();
+    expect(phases).not.toContain("rebuilding");
+    expect(uploads()).toBe(0);
+    // The store was never wiped: the restored content is still there.
+    expect(titleOf(store, NODE)).toBe("Node");
+  });
+
+  it("a local edit landing mid-heal parks and requeues without loss", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    for (let i = 0; i < 4; i++) {
+      nowMs += 60_000;
+      a.engine.enqueue(
+        makeEnvelope(DEVICE_A, T0 + 100 + i, "object.create", {
+          objectId: `0192a000-0000-7000-8000-00000000003${i}`,
+          contentAst: [{ type: "text", text: `Tail ${i}` }],
+        }),
+      );
+      await a.engine.syncOnce();
+    }
+
+    const EDIT = "0192a000-0000-7000-8000-0000000000e1";
+    const store = new Store();
+    const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      snapshotSelfHealBehindOps: 3,
+      callbacks: {
+        onSyncPhase: (phase) => {
+          // The concurrent-write race, deterministically: the edit lands
+          // after the heal is scheduled but before the wipe.
+          if (phase === "rebuilding") {
+            engine.enqueue(
+              makeEnvelope(DEVICE_B, T0 + 9000, "object.create", {
+                objectId: EDIT,
+                contentAst: [{ type: "text", text: "mid-heal" }],
+              }),
+            );
+          }
+        },
+      },
+    });
+    await engine.pull();
+    nowMs += 60_000;
+    await engine.syncOnce();
+
+    // Parked across the wipe, requeued, pushed — and visible to a fresh
+    // device pulling the relay log.
+    expect(titleOf(store, EDIT)).toBe("mid-heal");
+    const c = makeDevice(relay, "device-c", () => nowMs);
+    await c.engine.pull();
+    expect(titleOf(c.store, EDIT)).toBe("mid-heal");
+  });
+
+  it("a rebuild interrupted mid-replay resumes on a fresh engine without restoring the stale snapshot", async () => {
+    const { relay, store, transport, engine, advanceClock } = await staleSnapshotSetup(3);
+    await engine.pull();
+
+    // The replay's first catch-up page dies (tab closed, network drop): the
+    // heal aborts with rebuildPending persisted and the cursor reset.
+    let failReplay = false;
+    const realCatchUp = transport.catchUp.bind(transport);
+    transport.catchUp = async (afterSeq, limit) => {
+      if (failReplay) throw new Error("crash mid-replay");
+      return realCatchUp(afterSeq, limit);
+    };
+    const failingEngine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => Date.now(),
+      snapshotSelfHealBehindOps: 3,
+      callbacks: {
+        onSyncPhase: (phase) => {
+          if (phase === "rebuilding") failReplay = true;
+        },
+      },
+    });
+    // failingEngine shares the store (and its persisted sync state) with the
+    // gated engine above — the pull below is the one that schedules + runs.
+    await failingEngine.pull();
+    advanceClock(60_000);
+    await expect(failingEngine.syncOnce()).rejects.toThrow("crash mid-replay");
+
+    // A fresh engine on the same store (the next session): the persisted
+    // rebuildPending must keep the pull OFF the stale snapshot — restoring
+    // it would re-pin verifiedSeq at 0 and the heal would never complete.
+    // With the flag honored the resumed replay verifies contiguously and the
+    // pull's own upload gate opens.
+    transport.catchUp = realCatchUp;
+    let resumedUploads = 0;
+    const realUpload = transport.uploadSnapshot.bind(transport);
+    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+      resumedUploads += 1;
+      return realUpload(bytes, hlc, sealed);
+    };
+    const resumed = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => Date.now(),
+      snapshotSelfHealBehindOps: 3,
+    });
+    await resumed.pull();
+    expect(resumedUploads).toBe(1);
+    expect(relay.getSnapshotMeta().upToSeq).toBe(9);
+    expect(titleOf(store, NODE)).toBe("Node");
+  });
+});
+
 describe("catch-up replay idempotency", () => {
   it("applies overlapping pages and duplicate deliveries exactly once", async () => {
     const relay = new MemoryRelay();
