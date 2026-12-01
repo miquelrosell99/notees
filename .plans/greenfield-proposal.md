@@ -459,3 +459,142 @@ compiler/dsl/executor specs, the web filter-model specs). Full gate
 carry no wire or token-shape change; any AST model change is a protocol change
 and stops for the fixture-gate + GTK/Flutter/CLI lockstep path — query
 semantics are shared law across every client, never a per-client deviation.
+
+---
+
+## 5. Share management
+
+A from-scratch design for sharing, grounded in the model laws. The repo
+already carries three working slices: public link tokens
+(`apps/server/src/shares.ts` + `routes-shares.ts` — a token capability per
+page, optional expiry, immediate revoke, and since Plan 08 a sealed artifact
+with the key in the link's `#fragment`), per-node grants
+(`routes-grants.ts` — trusted-circle read/edit over a root's descendant
+closure, with a write-guard in the relay's ingest paths and an inbox), and
+confidential shares (`routes-confidential.ts` — scrypt password-sealed
+artifacts addressed by email, with an inbox). The web client mirrors all three
+under `apps/web/src/features/sharing/`. Greenfield here means **collapsing
+the three silos into one coordination primitive with per-kind enforcement**,
+not inventing sharing from nothing — the crypto and trust models shipped and
+ship correctly.
+
+### Core principle: one primitive, three skins
+
+- **Shares are coordination, never op-log state.** They expire and revoke;
+  none of that belongs in the semantic graph every client converges on. They
+  live in relay.db beside the account tables, exactly as today (`shares.ts`
+  documents this law — carry the rationale verbatim into the unified module).
+- **One coordination envelope:**
+
+  ```
+  share {
+    id, workspaceId, rootId,          // coverage = root's descendant closure
+    kind: "link" | "grant" | "sealed",
+    subject: null | userId | email,   // null = anyone holding the capability
+    capability: "read" | "edit",
+    policy: { ... },                  // one JSON column, per-kind schema
+    artifact: null | ciphertext,      // ciphertext only — never plaintext
+    lifecycle: createdBy/At, revokedAt
+  }
+  ```
+
+  One table, one lifecycle (mint / expire / revoke), one audit stream, one
+  inbox endpoint (`GET /api/shares/inbox` aggregating grants + confidential
+  rows instead of today's two), one hub list with kind badges. For `link`
+  shares the token IS the row id — no separate id column.
+- **Coverage is derived at read time, never stored.** A grant covers its
+  root's whole descendant closure, computed as an ancestor walk over the
+  derived store's parentage, so children created later are covered
+  automatically. This is the best idea in `routes-grants.ts` — it becomes the
+  uniform rule for every kind.
+- **Sealed-only artifacts.** E2EE keying is unconditional (shipped 2026-11),
+  so the server never sees plaintext: the client exports the subtree
+  projection, seals it, and the server stores and serves ciphertext + the
+  self-contained viewer (`share-viewer.ts`). The legacy plaintext branch in
+  `GET /s/:token` (server-side `renderSharedNode` from the derived store)
+  does not survive greenfield. One artifact format, one viewer, one CSP.
+- **Per-kind policy schemas and per-kind enforcement stay separate.** The
+  envelope and lifecycle unify; the trust models do not. Public links are an
+  unguessable-token capability (24 random bytes, every failure the same 404,
+  possession of the URL is the capability); grants are authorization between
+  workspace members who already hold the workspace key — pure access control,
+  no per-share crypto; confidential shares are a password-KDF seal for
+  non-members. Forcing grant roles and scrypt params into one policy shape is
+  the over-unification failure — the JSON column carries each kind's own
+  schema, validated per kind.
+- **Threat model stays as documented** in `docs/features/sharing.md` and the
+  OpenAPI entries: no directory listing, revocation immediate, expiry
+  server-side, the share view GET-only with privacy-sane cache + content
+  headers, and the share routes owner/admin-gated
+  (`requireShareAdmin`, default-workspace scoped).
+
+### Enforcement decisions, stated as law
+
+- **VIEW stays a client-side boundary.** A restricted member holds the
+  workspace key, so filtering her sync stream at the relay would be a UX
+  fence, not confidentiality — and it would complicate the one-log replay
+  every replica shares. Greenfield keeps VIEW as client-side filtering over
+  the full projection and says so plainly in the threat model rather than
+  paying for filtered replication.
+- **WRITE fails closed on malformed envelopes.** The edit-grant write-guard
+  checks `affectedNodeIds ⊆ the writer's edit-grant closures` at both ingest
+  paths, but today it leans on clients declaring the ids faithfully
+  (documented: a sealed create's brand-new id is client-trusted). Greenfield
+  makes `affectedNodeIds` mandatory and shape-validated at the envelope level
+  so a malformed or absent declaration is rejected outright, never trusted.
+- **Every mint, revoke, and artifact access lands in an audit table** from
+  day one — the run-audit pattern the workflows slice already established.
+
+### The honest tradeoff
+
+Unifying three working, tested surfaces costs a migration; the strongest
+argument for paying it is the audit trail and the single-inbox UX (today's
+`SharesHub` aggregates three client-side sources against three route
+families — greenfield makes that aggregation one server query). The strongest
+argument against is that the three trust models genuinely resist a uniform
+policy schema. The line this plan draws — unified envelope and lifecycle,
+per-kind policy and enforcement — is where the payoff exceeds the churn; if
+an implementing slice finds itself reshaping a kind's trust model to fit the
+envelope, it stops and returns to the owner rather than forcing it.
+
+### The gaps to close
+
+1. **The unified coordination table** with backfill from `share_tokens`, the
+   grants table, and the confidential-shares table (additive-column /
+   copy-forward migrations, dry-run first, per the migration law).
+2. **The unified API** — one `/api/shares` family with kind filters and the
+   aggregated inbox; the existing three route families become thin aliases
+   during transition.
+3. **Client consolidation** — `shareApi.ts`, `SharesHub`, and the
+   `SharePageModal` sections lower onto the unified API; the hub renders one
+   list with kind badges instead of three parallel fetches.
+4. **Retire the plaintext render path** — sealed artifacts become the only
+   share mode; legacy plaintext rows are migrated to sealed (re-seal from the
+   source node where live) or revoked with the owner told which died.
+5. **The audit table** and its read surface.
+
+### Slice order
+
+1. **Unified table + backfill** — the envelope, the three-way backfill, the
+   per-kind policy schemas.
+2. **Unified API** — one route family + aggregated inbox; old routes as
+   aliases; the client switched over; the old aliases still answer.
+3. **Client consolidation** — one hub list, one modal over the three kinds,
+   the per-kind sections unchanged in behavior.
+4. **Sealed-only** — plaintext render retired, legacy rows re-sealed or
+   revoked, viewer unified.
+5. **Audit** — the table, the write hooks, the hub's audit read.
+6. **Docs in the same pass as each slice** — `docs/features/sharing.md`, the
+   OpenAPI entries, and a `CHANGELOG.md` entry per shipped slice.
+
+### Verification per slice
+
+Scoped gate per task: typecheck the server + web packages, run their suites
+(share/grant/confidential route specs, the `features/sharing` web specs).
+Full gate (`pnpm install && pnpm typecheck && pnpm test`) before landing.
+**Share management is server + web only** — no op types, no wire shapes, no
+fixtures: the fixture gate and the GTK/Flutter/CLI lockstep do not apply to
+any slice here (the one caveat: the docs/features and OpenAPI threat-model
+text is shared law and stays in sync). Live-share migration slices run
+dry-run first and are reported to the owner, never recorded in the changelog
+(the app-changes-only boundary).
