@@ -17,6 +17,7 @@ import { createKdfRecord, importMasterKey, unwrapMasterKeyWithBytes } from "@not
 
 import type { AccountUser } from "@/core/auth-api.js";
 import { changePassword, listRecoveryCodes, unlock } from "@/core/auth-api.js";
+import { pinnedKeyFp, resetKeyPin } from "@/core/key-continuity.js";
 import { generateAndInstallRecoveryCodes } from "@/core/recovery.js";
 
 import { Button } from "../../components/ui/kit/Button.js";
@@ -1185,9 +1186,58 @@ function RecoveryCodesCard({ serverUrl, token, email }: { serverUrl: string; tok
   );
 }
 
+/**
+ * KeyPinCard — the key-continuity pin, displayed and resettable.
+ *
+ * The pin is the device's answer to an active server: the account key's
+ * public fingerprint is pinned at first sight, and a later sign-in whose
+ * derived key fingerprints differently is refused (KeyFingerprintMismatchError).
+ * The fingerprint is a non-secret HMAC tag — safe to compare out of band.
+ */
+function KeyPinCard({ serverUrl, email }: { serverUrl: string; email: string }) {
+  const [pinned, setPinned] = useState<string | null>(() => pinnedKeyFp(serverUrl, email));
+  const grouped = pinned !== null ? pinned.replace(/(.{4})/g, "$1 ").trim() : "";
+  return (
+    <>
+      <p className="settings-section__subtitle">
+        This device pins your account key&apos;s public fingerprint the first time you sign in.
+        If a later sign-in sees a different key — an attack, or the account was re-created /
+        restored on the server — entry is refused until you reset the pin here. The fingerprint
+        is safe to compare out of band.
+      </p>
+      {pinned === null ? (
+        <p className="settings-section__subtitle">The pin records at your next password sign-in.</p>
+      ) : (
+        <>
+          <p className="settings-section__subtitle">
+            <code>{grouped}</code>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              resetKeyPin(serverUrl, email);
+              setPinned(null);
+            }}
+          >
+            Reset key pin
+          </Button>
+        </>
+      )}
+    </>
+  );
+}
+
 function SecuritySection({ serverUrl, token, email }: { serverUrl: string; token: string; email: string }) {
   return (
     <>
+      <div className="settings-section">
+        <h3 className="settings-section__title">Account Key</h3>
+        <Card>
+          <KeyPinCard serverUrl={serverUrl} email={email} />
+        </Card>
+      </div>
+
       <div className="settings-section">
         <h3 className="settings-section__title">Recovery Codes</h3>
         <Card>

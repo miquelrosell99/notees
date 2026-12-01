@@ -1,0 +1,42 @@
+{
+  "description": "Known-answer vectors for the Notees E2EE seal. Independent implementations: encrypt payloadSeal.plaintextJson with AES-256-GCM(key=keyB64u, iv=ivB64u, aad=aad) and JSON (no spaces) and you MUST reproduce slot (ct is tag(16)‖ct). Wrap layout: b64u(iv(12)‖tag(16)‖ct). Generated 2026-12-01 with Node 22 WebCrypto.",
+  "payloadSeal": [
+    {
+      "name": "object.create — the first op of a keyed workspace",
+      "keyB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "ivB64u": "AAECAwQFBgcICQoL",
+      "aad": "00000000-0000-7000-8000-000000000001.0192a000-0000-7000-8000-000000000001",
+      "plaintextJson": "{\"objectId\":\"0192a000-0000-7000-8000-0000000000aa\",\"isEmbedded\":false,\"contentAst\":[{\"type\":\"text\",\"text\":\"Hello, sealed world.\"}]}",
+      "slot": {
+        "iv": "AAECAwQFBgcICQoL",
+        "ct": "0Xp_ssYFMYHky5pvKNmXgDwguXmvgKFvxCW1sZPZSVSxt7cEwFZvTAhXyLItWTCfOSCezILxIqhElE_duLcYWY97TK8zpea3XfJOfX2H19SWXaoJtv0EAnM63guB-0-bTKjzOQ1BJxGNmLz2WoTc9b_adcTQJLBuvCYc-i0ZTRCWRxHOgqlA_m2IOL_ugkAsxg99"
+      }
+    },
+    {
+      "name": "property.set — a value-bearing op",
+      "keyB64u": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "ivB64u": "8OHSw7Sllod4aVpL",
+      "aad": "11111111-2222-4333-8444-555555555555.22222222-3333-4444-8555-666666666666",
+      "plaintextJson": "{\"objectId\":\"0192a000-0000-7000-8000-0000000000bb\",\"propertyId\":\"0192a000-0000-7000-8000-0000000000cc\",\"valueIds\":[\"0192a000-0000-7000-8000-0000000000dd\"]}",
+      "slot": {
+        "iv": "8OHSw7Sllod4aVpL",
+        "ct": "kDWjYajkjv97HUWoHIS_bx5nDKuw-jtn0tUKRSR3t3itYe47Vuw6LXwl0xKMMMSeM5xZXs46_6jTzKXOEpgGWt9RUIdNlee35ThWnOAQlaHz6xx1BRSifI_Yq9jz_JKW80niSs3TOeK5-SEcI_7Pl_7wQVTu0nH0LRhUrye05J0Sd-ekK_SZ9dbJ0yxmHGhV4lRW7RK4e2SR1VBkg4Tk8s2SsDFo-O598H_K"
+      }
+    }
+  ],
+  "workspaceWrap": [
+    {
+      "name": "workspace key wrapped under the account master",
+      "masterKeyB64u": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "workspaceKeyB64u": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+      "wrappedKey": "ECEyQ1RldoeYqbrLKFrDjATLiAZcmC3B6WlATNEW5DYzAGS3lVGWsfCsvvFqFb37OC6yunDAdlCDrS8E"
+    }
+  ],
+  "masterKeyFp": [
+    {
+      "name": "account master fingerprint",
+      "masterBytesB64u": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "fp": "vYsEWPlGcMLuKKu-rBKR1P6D0Rl_ZS5VBMCF4iGkXZM"
+    }
+  ]
+}
