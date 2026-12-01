@@ -71,13 +71,13 @@ function openConflictsTab() {
 }
 
 describe("SyncDetailsModal", () => {
-  it("shows the status snapshot and backlog", () => {
+  it("shows the status snapshot and backlog in plain language", () => {
     render(
       <SyncDetailsModal client={makeClient()} snapshot={SNAPSHOT} isOpen onClose={() => {}} />,
     );
     expect(screen.getByText("idle")).toBeTruthy();
-    expect(screen.getByText(/realtime/)).toBeTruthy();
-    expect(screen.getByText("3 pending · 1 failed")).toBeTruthy();
+    expect(screen.getByText(/live/)).toBeTruthy();
+    expect(screen.getByText("3 waiting to send · 1 failed")).toBeTruthy();
     expect(screen.getByText("42")).toBeTruthy();
     // The Queue tab is the default; conflicts sit behind theirs.
     expect(screen.getByText("Queue is empty")).toBeTruthy();
@@ -85,7 +85,7 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByText("No conflicts")).toBeTruthy();
   });
 
-  it("shows the snapshot-upload row with a byte-counted progress bar while uploading", () => {
+  it("shows the restore-point upload as a top progress bar with byte counts", () => {
     render(
       <SyncDetailsModal
         client={makeClient()}
@@ -97,12 +97,11 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Snapshot upload")).toBeTruthy();
+    expect(screen.getByText("Uploading restore point · 60 MiB / 160 MiB")).toBeTruthy();
     expect(screen.getByRole("progressbar")).toBeTruthy();
-    expect(screen.getByText("60 MiB / 160 MiB")).toBeTruthy();
   });
 
-  it("shows the server-snapshot and last-upload diagnostics", () => {
+  it("shows the restore-point diagnostics in the technical block", () => {
     render(
       <SyncDetailsModal
         client={makeClient()}
@@ -116,17 +115,17 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Server snapshot")).toBeTruthy();
+    expect(screen.getByText("Restore point")).toBeTruthy();
     expect(screen.getByText("42 ops behind")).toBeTruthy();
-    expect(screen.getByText("Last snapshot upload")).toBeTruthy();
+    expect(screen.getByText("Restore point updated")).toBeTruthy();
     expect(screen.getByText("5 min ago")).toBeTruthy();
   });
 
-  it("renders no snapshot-upload row at idle", () => {
+  it("renders no upload progress bar at idle", () => {
     render(
       <SyncDetailsModal client={makeClient()} snapshot={SNAPSHOT} isOpen onClose={() => {}} />,
     );
-    expect(screen.queryByText("Snapshot upload")).toBeNull();
+    expect(screen.queryByText(/restore point ·/)).toBeNull();
   });
 
   it("lists conflicts with the classified label and the node display name", async () => {
