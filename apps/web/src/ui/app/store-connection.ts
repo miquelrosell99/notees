@@ -18,10 +18,11 @@ import { WorkspaceClient } from "@/core/workspace-client/index.js";
 import {
   clearWorkspaceKeys,
   currentMasterKey,
+  persistWorkspaceKeyForDevice,
   readWorkspaceKey,
 } from "@/core/crypto-custody.js";
 import { AuthRequestError, createWorkspace, fetchWorkspaceKey, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
-import { getOfflineWorkspaceKey } from "@/core/master-key-storage.js";
+import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 import { WorkerClient } from "@/core/worker-client.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { localStoreHasContent } from "./local-store-content.js";
@@ -154,6 +155,22 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
  * mint that key at all — the bootstrap refuses, so no plaintext offline
  * workspace exists either.
  *
+ * DEVICE CUSTODY (the outage-hole close): the same `workspaceKeys` store also
+ * holds the key of ANY workspace opened online — `openStoreConnection`
+ * persists the resolved key after a successful sealed open
+ * (`persistWorkspaceKeyForDevice`). The RESOLVER below READS custody but
+ * never writes (read-only ruling, pinned in tests): whenever the server
+ * cannot give knowledge — a key-route network failure, a reload with no
+ * master in memory and the key route unreachable — a custody hit restores
+ * the key and the open stays SEALED, so edits made during an outage stay
+ * sealed in the outbox instead of going out plaintext on recovery. The
+ * threat-model line: a custody record is same-origin readable (exactly like
+ * the persisted master handle and the session token) — device compromise
+ * exposes the keys, in exchange for outage edits never degrading to
+ * plaintext. Only a positive server answer overrides custody: a wrap that
+ * fails to unwrap under the in-memory master still reports LOCKED (fail
+ * loud, never silently degraded).
+ *
  * The offline→online adoption offer (F2) rides the online 404 arm below: an
  * offline-created workspace opened online against a server that has never
  * seen it (the key route 404s) with content in the local store pauses the
@@ -170,15 +187,18 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
  * publishes the device key's wrap when one exists).
  *
  * With a session but NO master key in memory (a reload restored the session
- * without it — custody is memory-only), a keyed workspace reports `locked`
- * and the OPEN FAILS LOUDLY (fail-loud ruling: never open keyless) — the UI
- * shows the unlock re-prompt instead; a session WITH the master key whose
- * stored key fails to unwrap under it (e.g. the account password changed on
- * another device) fails loud the same way. With NO master in memory (the
- * session arm), a key-route NETWORK failure is neither locked nor keyless:
- * no knowledge arrives, so the outage fallback opens the local copy
- * indeterminate (never locked, never plaintext) — local-first on an outage,
- * no refusal and no false not-encrypted claim. (With a master IN memory the
+ * without it), a keyed workspace whose key route answers opens from DEVICE
+ * CUSTODY when a record exists — no unlock re-prompt on a device that
+ * already holds the key; only a custody MISS reports `locked` and the open
+ * fails loud into the unlock re-prompt (fail-loud ruling: never open
+ * keyless). A session WITH the master key whose stored key fails to unwrap
+ * under it (e.g. the account password changed on another device) fails loud
+ * the same way — custody does NOT override a positive server answer. With
+ * NO master in memory (the session arm), a key-route NETWORK failure is
+ * neither locked nor keyless: no knowledge arrives, so a custody hit opens
+ * SEALED and a custody miss opens the local copy indeterminate (never
+ * locked, never plaintext) — local-first on an outage, no refusal and no
+ * false not-encrypted claim. (With a master IN memory and no custody, the
  * uncertain failure still defaults to LOCKED — a keyed workspace must never
  * degrade into plaintext writes.) API-key sessions cannot unwrap
  * (the key route is user custody) — the workspaces listing's `encrypted`
@@ -215,7 +235,7 @@ export async function resolveWorkspaceKey(
     // Locked is impossible — nothing to unwrap. Empty custody (persist
     // failed at creation, or a pre-Task-9 workspace) opens keyless,
     // indeterminate.
-    const restored = await getOfflineWorkspaceKey(workspaceId);
+    const restored = await getDeviceWorkspaceKey(workspaceId);
     if (restored === null) return { key: undefined, locked: false, plaintext: false };
     return { key: await exportWorkspaceKey(restored), locked: false, plaintext: false };
   }
@@ -232,7 +252,7 @@ export async function resolveWorkspaceKey(
       // key-this-workspace prompt publishes the device key's wrap when one
       // exists, or mints a fresh key otherwise).
       if (raw === null) {
-        const deviceKey = await getOfflineWorkspaceKey(workspaceId);
+        const deviceKey = await getDeviceWorkspaceKey(workspaceId);
         if (deviceKey === null) return { key: undefined, locked: false, plaintext: true };
         if (await localStoreHasContent(workspaceId)) {
           throw new AdoptionOfferError(
@@ -259,6 +279,14 @@ export async function resolveWorkspaceKey(
       // degrades silently without the unlock re-prompt.
       const wrapped = await fetchWorkspaceKey(url, credential, workspaceId).catch(() => undefined);
       if (wrapped !== undefined) return { key: undefined, locked: true, plaintext: false };
+      // The server gave no answer: device custody may hold the workspace key
+      // from an earlier sealed open — the outage reopen stays SEALED instead
+      // of degrading to locked (a keyed workspace must never degrade into
+      // plaintext writes, and custody lets it stay keyed without the server).
+      const custody = await getDeviceWorkspaceKey(workspaceId);
+      if (custody !== null) {
+        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
+      }
       const locked = !(error instanceof AuthRequestError);
       return { key: undefined, locked, plaintext: false };
     }
@@ -270,15 +298,31 @@ export async function resolveWorkspaceKey(
     try {
       wrapped = await fetchWorkspaceKey(url, credential, workspaceId);
     } catch (error) {
-      // Unreachable ≠ keyless: a network failure carries NO knowledge, so
-      // the outage fallback opens the local copy indeterminate (never locked,
-      // never plaintext) — local-first on an outage, no refusal and no false
-      // not-encrypted claim. An answered-then-refused HTTP error rethrows:
-      // the open cannot proceed anyway.
+      // Unreachable ≠ keyless: a network failure carries NO knowledge. Device
+      // custody may hold the workspace key from an earlier sealed open — the
+      // outage reopen stays SEALED; otherwise the outage fallback opens the
+      // local copy indeterminate (never locked, never plaintext) —
+      // local-first on an outage, no refusal and no false not-encrypted
+      // claim. An answered-then-refused HTTP error rethrows: the open cannot
+      // proceed anyway.
       if (error instanceof AuthRequestError) throw error;
+      const custody = await getDeviceWorkspaceKey(workspaceId);
+      if (custody !== null) {
+        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
+      }
       return { key: undefined, locked: false, plaintext: false };
     }
-    if (wrapped !== undefined) return { key: undefined, locked: true, plaintext: false };
+    if (wrapped !== undefined) {
+      // The server holds a wrap and this session has no master key in memory.
+      // Device custody may hold the unwrapped key from an earlier open on
+      // THIS device — it opens sealed without the unlock re-prompt. Only a
+      // custody MISS reports locked (the unlock modal's home).
+      const custody = await getDeviceWorkspaceKey(workspaceId);
+      if (custody !== null) {
+        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
+      }
+      return { key: undefined, locked: true, plaintext: false };
+    }
     return { key: undefined, locked: false, plaintext: true };
   }
   // API-key session: no password path and the key route is user custody (the
@@ -301,7 +345,7 @@ export async function resolveWorkspaceKey(
     // workspace with local content earns the adoption offer — the apikey arm
     // renders it with the directional copy and the confirm disabled (no
     // master key exists to wrap under).
-    const deviceKey = await getOfflineWorkspaceKey(workspaceId);
+    const deviceKey = await getDeviceWorkspaceKey(workspaceId);
     if (deviceKey !== null && (await localStoreHasContent(workspaceId))) {
       throw new AdoptionOfferError(
         url,
@@ -337,7 +381,7 @@ export async function confirmWorkspaceAdoption(
 ): Promise<void> {
   const master = currentMasterKey();
   if (master === null) throw new Error(ADOPTION_NEEDS_PASSWORD_COPY);
-  const deviceKey = await getOfflineWorkspaceKey(workspaceId);
+  const deviceKey = await getDeviceWorkspaceKey(workspaceId);
   if (deviceKey === null) {
     throw new Error("This workspace has no device-local key to publish.");
   }
@@ -385,6 +429,23 @@ export async function openStoreConnection(
     );
   }
   const workspaceKey = resolution.key;
+  // Device custody (the outage-hole close): an online open that resolved a
+  // key persists it device-side, so a later open WITHOUT server knowledge
+  // (an outage, a reload whose master record is missing) restores the key
+  // and opens SEALED — outage edits stay sealed in the outbox instead of
+  // going out plaintext on recovery. Warn-and-continue on failure: an
+  // un-persisted key degrades to the keyless outage fallback, never the
+  // open. (The offline arm's key came FROM custody — no rewrite needed.)
+  if (!options.isOffline && workspaceKey !== undefined) {
+    try {
+      await persistWorkspaceKeyForDevice(workspaceId, workspaceKey);
+    } catch (error) {
+      console.warn(
+        `[notees-web] workspace key for ${workspaceId} not persisted to device custody — an outage reopen will fall back keyless:`,
+        error,
+      );
+    }
+  }
   // Workspace switch: drop the previous workspace's raw keys from the
   // in-memory cache (the master key stays). The per-workspace cache would
   // otherwise hold keys for every workspace opened this session; on a switch
