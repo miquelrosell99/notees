@@ -206,3 +206,142 @@ re-pointed group-by / view-modes / cards-board specs). Full gate
 (`pnpm install && pnpm typecheck && pnpm test`) before landing. No wire or
 seed change is expected anywhere in this plan — if a slice introduces one, it
 stops and takes the fixture-gate + lockstep path instead.
+
+---
+
+## 3. The block editor
+
+A from-scratch architecture for the outliner editor, grounded in the model
+laws. The repo already carries a working editor
+(`apps/web/src/features/block-editor/BlockTextEditor.tsx` — ~2,700 lines) with
+its support modules (`apps/web/src/editor/`: `prose.ts` token⇄prose projection,
+`edit-apply.ts` structural diff-apply, `marks.ts`, `caret.ts`, `selection.ts`,
+`editable-dom.ts`), the anchor-based ordering wire (`beforeId`/`afterId` on
+`object.create`/`object.move`), and the undo journal
+(`apps/web/src/core/undo-journal.ts`). The designed-not-built register
+(`docs/developers/development.md` §8) names the remaining editor program:
+bullets, TreeCrdt/fractional reorder, the full capture UX. Greenfield here
+means **restructuring the shipped editor into a layered, headless-testable
+architecture and completing the designed program** — not adopting a rich-text
+framework and not rebuilding the token model. The current component is
+architecturally right but organizationally a god component mixing four layers;
+this plan keeps its laws and redoes its boundaries.
+
+### Core principle: the editor owns nothing
+
+- **The op log is the only authority; the editor is a view + intent layer over
+  the workspace client.** There is no editor-owned document model. Every edit
+  lowers to ops (`object.update` content writes, `object.create`/`object.move`
+  with anchors, `class.assign`/`tag.assign`); every remote change arrives as a
+  store refresh the editing surface must survive.
+- **One block = one node = one LWW unit.** Conflict law is per-node LWW on the
+  content write, not intra-block text CRDT. This is the deciding argument
+  against ProseMirror/Lexical/Tiptap: their core value is intra-document merge,
+  which this design deliberately does not do, and they import a foreign
+  document model that must be bidirectionally synced with the wire's
+  `contentAst` token stream — a mapping that is lossy in both directions (a
+  mention stores no link text; the label is re-resolved at render time). v1's
+  Lexical app (the `v1-archive` git tag) is a behavior register, not code to
+  resurrect.
+- **Draft-vs-saved law (carried over unchanged):** typing mutates the DOM and
+  a draft ref, never React state — so a store refresh on every applied op
+  cannot clobber the caret. Saves are debounced (~400 ms), flush on blur and
+  unmount, and are skipped when the draft equals the current prose, so merely
+  touching a block whose contentAst carries non-prose tokens never flattens
+  them.
+- **Plain-text edit mode (carried over):** marks are read-only chrome while
+  editing; per-run styled DOM in edit mode breaks caret stability for marginal
+  gain (Logseq/Roam make the same choice). Mark commands still work — they
+  read the DOM selection, map it to prose offsets, split the covered runs, and
+  write the new token array structurally, bypassing the debounced flush.
+- **Rich tokens are atomic:** mentions and class chips are never cut and never
+  flattened by a text splice — a boundary landing inside one expands to the
+  whole token, and covered chips ride through in order.
+
+### Four layers, one direction
+
+1. **Token-stream kernel — pure TS, no DOM, no React.** `prose ⇄ contentAst`,
+   the prefix/suffix diff-apply, mark splitting, the atomic-token rules. This
+   exists as `prose.ts`/`edit-apply.ts`/`marks.ts` and is good; greenfield
+   extracts it into a package-quality module with exhaustive round-trip tests
+   rather than rewriting it.
+2. **Structural intent engine — pure functions.** The editor's real verbs are
+   structural, not keystrokes: split-at-caret, merge-into-previous,
+   promote-children-and-delete, indent/outdent, move. Each is a pure function
+
+   `(tree snapshot, caret {blockId, offset}, gesture) → { ops, caret } | Noop(reason)`
+
+   The shipped keyboard contract (Enter mid-text splits with children staying
+   on the head — the Roam rule; Enter at start inserts before; Backspace at
+   start merges past the guard; Backspace on an empty block with children
+   promotes them; Tab indents under the previous sibling; Shift+Enter stores a
+   `hard_break`) becomes a data-driven gesture table instead of a switch inside
+   a component. The intent layer **pre-checks eligibility against the
+   write-time invariants** (MoveGuardError conditions, date-chain locks, the
+   `is_embedded`/parent-page rules) so the UI never fires an op that fails
+   loud — impossible states stay un-renderable *and* unreachable from
+   gestures. Because it is pure, the entire editor behavior is unit-testable
+   headless: golden tests of gesture → op batch → resulting tree, replayed
+   through the real appliers.
+3. **DOM/caret adapter.** One contenteditable per block — not one giant CE
+   surface: per-block editing units match the LWW-per-node granularity, and a
+   multi-block CE surface makes every remote op a caret-clobbering hazard.
+   This layer owns exactly the hard browser problems: selection ⇄ prose-offset
+   mapping, **IME composition** (composition events must suspend the
+   draft/flush cycle — the classic killer), paste → token parsing (markdown
+   `[label](url)` and friends), and the `@`/`#`/`+`/`/` capture gestures as an
+   extensible trigger registry rather than hardcoded branches.
+4. **React shell + chrome.** Block rows, focus orchestration across rows,
+   virtualization for long pages, all chrome composed from
+   `apps/web/src/components/ui/kit/` with token-only CSS per the binding law.
+
+**Undo sits across layers 2–3:** text-level undo within the debounce window
+stays local to the editing surface; structural undo is op inversion — each
+intent emits its inverse, and the journal replays inverses as new ops. Never
+DOM snapshots.
+
+### Ordering: anchors first, fractional later
+
+Sibling order stays on the shipped anchor carriers (`beforeId`/`afterId` with
+midpoint insertion) — deterministic, identical replay on every replica from
+the single global log. The fractional-reorder/TreeCrdt program stays in the
+designed-not-built register; if it is pursued, it is a wire change and takes
+the full fixture-gate + GTK/Flutter/CLI lockstep path as its own owner-gated
+slice — it is not a prerequisite for any layer above.
+
+### The honest tradeoff
+
+Building means owning the browser's worst surface: IME, selection edge cases,
+paste normalization, mobile keyboards — costs a framework absorbs. Accepted
+here because (a) the current code has already mapped most of that territory,
+(b) the framework alternative does not remove caret work, it adds a
+model-sync layer on top of it, and (c) the op-log authority constraint makes
+the framework's core value proposition dead weight in this app.
+
+### Slice order
+
+1. **Extract the kernel (layers 1–2) from `BlockTextEditor.tsx`** — pure
+   refactor, zero behavior change, behind the existing suite. No wire impact,
+   no lockstep surface; the natural first slice.
+2. **Gesture table + caret model on the kernel** — the keyboard contract as
+   data, golden op-batch tests replayed through the real appliers.
+3. **Trigger-registry capture gestures + IME/paste hardening** — the
+   `@`/`#`/`+`/`/` gestures behind the registry, composition-suspend and
+   paste-normalization fixes, verified with the `scripts/screenshots/` probe
+   suite.
+4. **Drag-and-drop reorder on anchors** — block handles, drop indicators,
+   `object.move` with `beforeId`/`afterId`.
+5. **(Owner-gated) fractional ordering** — wire change, protocol fixtures,
+   TS applier, GTK/Flutter/CLI lockstep per the add-an-op recipe.
+6. **Docs in the same pass as each slice** — `docs/features/outliner.md`, the
+   relevant runbooks, and a `CHANGELOG.md` entry per shipped slice.
+
+### Verification per slice
+
+Scoped gate per task: typecheck changed packages, rebuild dists typecheck
+reads, run the suites covering the change. Slice 1 is pure refactor — the
+existing editor suite must stay green untouched; slices 2+ ride red-green on
+the kernel's golden tests plus the probe suite for the visual layer. Full
+gate (`pnpm install && pnpm typecheck && pnpm test`) before landing. Slices
+1–4 carry no wire or token-shape change; if one emerges mid-slice, it stops
+and takes the fixture-gate + lockstep path instead.
