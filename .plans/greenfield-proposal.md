@@ -345,3 +345,117 @@ the kernel's golden tests plus the probe suite for the visual layer. Full
 gate (`pnpm install && pnpm typecheck && pnpm test`) before landing. Slices
 1–4 carry no wire or token-shape change; if one emerges mid-slice, it stops
 and takes the fixture-gate + lockstep path instead.
+
+---
+
+## 4. Filters and queries
+
+A from-scratch design for the query subsystem, grounded in the model laws. The
+repo already carries most of it: the versioned zod QueryAST v2 model
+(`packages/protocol/src/query-ast.ts` — wire-adjacent because the content
+grammar's `query` token embeds it), the SQLite compiler over the derived
+projection (`packages/query/src/compiler.ts`), the text query DSL that parses
+to the same AST (`packages/query/src/dsl.ts`), execution-time value
+placeholders (`placeholders.ts`), and the UI chip model behind `/` filter mode
+(`apps/web/src/features/search-filters/filterModel.ts`). Greenfield here means
+**formalizing the filter/query stack as one AST with many frontends and
+closing its three real gaps** — the parallel chip mini-model, the missing
+visual builder, and the missing differential test net — not building a query
+language from nothing.
+
+### Core principle: one AST, many frontends and backends
+
+- **The QueryAST is the only representation of a query.** Every surface —
+  palette chips, the text DSL, the API/CLI, saved views, the content grammar's
+  `query` token — is a translator to or from it. Nothing else builds SQL; the
+  alternative (ad-hoc SQL builders scattered through the UI) is what v1 had,
+  and it is unportable, untestable, and unserializable.
+- **The UI never builds queries in the backend's terms.** The chip/facet model
+  is a *presentation* model that lowers into AST conditions. The lowering must
+  be explicit and total: every chip state round-trips to an AST and back, so a
+  saved filter, a palette chip, and `class:Meeting prop:status=Pending` are
+  three spellings of the same object.
+- **Compile against the derived projection, through the same read model the UI
+  uses.** Property conditions read effective values (authored ∪
+  binding-derived defaults via `effective.ts`); class conditions are
+  hierarchy-closure-aware (`class_hierarchy`); text hits the same FTS index
+  search uses. A filter that disagrees with the property panel is a bug farm.
+- **Two-phase validation, fail loud.** Phase one is syntactic (zod parse).
+  Phase two is semantic and needs workspace state — `class:Name`,
+  `prop:status`, `linked:Name` resolve by name — so resolvers are *injected*
+  into the parser, keeping it pure and testable. Unknown fields, retired
+  operators, ineligible property scopes: reject, never silently widen to
+  "match everything."
+- **Dynamic values are placeholders resolved at execution time, not at save
+  time.** `taskDeadline:<today` in a saved view means *today when you open
+  it*. A clock/context is injected — this is what makes saved queries durable.
+- **Saved queries are nodes, not a side table.** Because the AST is
+  wire-serializable and the `query` token embeds it in content, a saved view
+  is just a node: it syncs, versions, undoes, and shares through machinery
+  that already exists. A `saved_filters` table would be a second source of
+  truth for something the graph already models — resist it.
+- **The compiler is total over the AST and parameterized everywhere.** One arm
+  per condition family, positional `?` placeholders, user values never
+  concatenated. Aggregations compile to a `filtered` CTE so measures aggregate
+  over exactly the filtered set. Constructs the AST cannot express (regex,
+  style marks) are excluded from the model, not half-supported by the
+  compiler.
+
+### The honest tradeoffs
+
+- **AST in the protocol package couples the wire to the query model.** It is
+  deliberate — the content token needs it — but query-language evolution is a
+  fixture-gated, GTK/Flutter/CLI lockstep change, never a web-local refactor.
+  Accepted again greenfield: the alternative is saved queries that don't sync.
+- **Set-based compilation over the projection** means complex filters are one
+  big SQL statement — fine at personal-graph scale (10⁴–10⁶ nodes). If that
+  is ever outgrown, the seam is the executor, not the AST.
+- The compiler's **single-workspace assumption** (no workspace predicate) is a
+  scoping choice, not a law. In a multi-tenant context the workspace filter
+  becomes a compiler parameter, not a convention.
+
+### The gaps to close
+
+1. **Unify the chip model with the AST.** `filterModel.ts` is a parallel
+   mini-model (daily/pages/blocks/classes/memberOf) that does not lower into
+   AST conditions. Make the lowering explicit and total, with round-trip
+   identity tests (chip state → AST → chip state), so every filter surface
+   shares one semantics.
+2. **A visual query builder that edits the AST directly.** The AST is already
+   serializable and validated; a builder is a form over it, not a new model.
+   It must round-trip with the DSL (string → AST → string identity modulo
+   formatting) so power users and form users edit the same object.
+3. **The differential test net.** Golden fixtures (AST → expected SQL +
+   expected rows over a seeded store, one per compiler arm, plus adversarial
+   cases: tombstoned nodes, default-vs-authored values, class descendants,
+   empty groups) and a differential check that, for a sample of ASTs, the
+   compiled SQL result set equals the store read API's answer for the
+   equivalent call — the machine-enforced version of "the filter sees what the
+   panel shows."
+
+### Slice order
+
+1. **Chip-model lowering spec + implementation** — the explicit, total
+   chip⇄AST mapping with round-trip property tests. Pure web-side; no wire
+   impact.
+2. **Golden fixture corpus + differential check** — the compiler-arm fixtures
+   and the compiled-SQL vs read-API differential harness. Test-only; hardens
+   everything that follows.
+3. **Visual query builder** — the form over the AST, DSL round-trip,
+   integrated as a view surface (which then owns its URL and tab title per the
+   new-view law) composing kit components with token-only CSS.
+4. **(Owner-gated) workspace-scoping parameter** — only if multi-tenancy
+   becomes real; a compiler-parameter change, not an AST change.
+5. **Docs in the same pass as each slice** — `docs/features/` for the builder
+   surface, `SCHEMA.md` if the AST model moves, and a `CHANGELOG.md` entry per
+   shipped slice.
+
+### Verification per slice
+
+Scoped gate per task: typecheck changed packages, rebuild dists typecheck
+reads, run the suites covering the change (the query package's
+compiler/dsl/executor specs, the web filter-model specs). Full gate
+(`pnpm install && pnpm typecheck && pnpm test`) before landing. Slices 1–3
+carry no wire or token-shape change; any AST model change is a protocol change
+and stops for the fixture-gate + GTK/Flutter/CLI lockstep path — query
+semantics are shared law across every client, never a per-client deviation.
