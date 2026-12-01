@@ -55,7 +55,7 @@ import {
   currentMasterKey,
   ensureWorkspaceKey,
 } from "@/core/crypto-custody.js";
-import { getOfflineWorkspaceKey } from "@/core/master-key-storage.js";
+import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 
 import { titleOfNode } from "./dateDisplay.js";
 import { parentlessBlockResolverOf } from "./renderStateLabel.js";
@@ -868,7 +868,7 @@ export function App() {
     if (master === null) {
       throw new Error("Sign in with your email and password to key this workspace.");
     }
-    const deviceKey = await getOfflineWorkspaceKey(request.workspaceId);
+    const deviceKey = await getDeviceWorkspaceKey(request.workspaceId);
     if (deviceKey !== null) {
       await confirmWorkspaceAdoption(request.url, request.credential, request.workspaceId, request.name);
     } else {
