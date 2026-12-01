@@ -532,11 +532,11 @@
   font-size: var(--font-size-xs);
   color: var(--md-sys-color-on-surface-variant);
   opacity: 0.75;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  /* One row, ellipsis — the identity row stays a fixed two-line block no
+     matter how long the address is (long emails wrapped onto a third row). */
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 
 /* Class flag on favorites/recents rows (owner): a quiet chip names class
