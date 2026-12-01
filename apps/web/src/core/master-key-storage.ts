@@ -51,6 +51,14 @@ import { exportWorkspaceKey } from "@notees/protocol";
 export interface MasterKeyRecord {
   key?: CryptoKey;
   keyBytes?: Uint8Array;
+  /**
+   * The master key's public fingerprint (masterKeyFp — a non-secret HMAC
+   * tag), persisted alongside the key so a reload can answer key-continuity
+   * questions without exporting the non-extractable handle. Records written
+   * before this field existed simply lack it — the next password derive
+   * re-pins (records are rewrite-on-derive).
+   */
+  fp?: string;
 }
 
 export interface MasterKeyStore {
@@ -170,35 +178,47 @@ async function storeRecord(record: MasterKeyRecord): Promise<void> {
   await store.store(record);
 }
 
-/** Persist the (non-extractable) handle — the preferred shape. Rejects on failure (incl. the Firefox CryptoKey clone refusal). */
-export async function storeMasterKey(key: CryptoKey): Promise<void> {
-  await storeRecord({ key });
+/** Persist the (non-extractable) handle — the preferred shape. Rejects on failure (incl. the Firefox CryptoKey clone refusal). `fp` rides along for key continuity. */
+export async function storeMasterKey(key: CryptoKey, fp?: string): Promise<void> {
+  await storeRecord({ key, ...(fp !== undefined ? { fp } : {}) });
 }
 
 /** Persist the raw-bytes fallback shape (Firefox). Rejects on failure. */
-export async function storeMasterKeyBytes(keyBytes: Uint8Array): Promise<void> {
-  await storeRecord({ keyBytes });
+export async function storeMasterKeyBytes(keyBytes: Uint8Array, fp?: string): Promise<void> {
+  await storeRecord({ keyBytes, ...(fp !== undefined ? { fp } : {}) });
 }
 
 /** Load the persisted handle, or null (absent / unavailable / corrupt). Never rejects. */
 export async function loadMasterKey(): Promise<CryptoKey | null> {
+  const record = await loadMasterKeyRecord();
+  return record?.key ?? null;
+}
+
+/**
+ * The persisted handle AND its fingerprint, or null (absent / unavailable /
+ * corrupt). Records from before the fp field carry `fp: null` — key
+ * continuity skips them until the next derive re-pins. Never rejects.
+ */
+export async function loadMasterKeyRecord(): Promise<{ key: CryptoKey; fp: string | null } | null> {
   try {
     const store = resolveStore();
     if (store === null) return null;
     const raw = await store.load();
     if (raw === null || typeof raw !== "object") return null;
     const record = raw as MasterKeyRecord;
-    if (record.key instanceof CryptoKey) return record.key;
+    const fp = typeof record.fp === "string" ? record.fp : null;
+    if (record.key instanceof CryptoKey) return { key: record.key, fp };
     if (record.keyBytes instanceof Uint8Array) {
       // Firefox fallback record: re-import non-extractable with the master's
       // usages (parity with protocol's unwrapMasterKey).
-      return await globalThis.crypto.subtle.importKey(
+      const key = await globalThis.crypto.subtle.importKey(
         "raw",
         record.keyBytes as BufferSource,
         { name: "AES-GCM", length: 256 },
         false,
         ["encrypt", "decrypt", "wrapKey", "unwrapKey"],
       );
+      return { key, fp };
     }
     return null;
   } catch {
