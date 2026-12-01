@@ -38,7 +38,8 @@
  *      it at the prompt).
  *   5. VERIFY:    … same with --verify (read-only decrypt+validate pass — a
  *      green verify is the ONLY allowed "done" signal).
- *   6. Flip NOTEES_E2EE=on (the web image) and restart the stack + clients.
+ *   6. Restart the stack + clients — keying is unconditional, no flag flip
+ *      (the retired NOTEES_E2EE step the runbook once ended with is gone).
  *
  * Usage (from the repo root, stack stopped for a real run):
  *   pnpm --filter @notees/server exec tsx ../../scripts/migrate-e2ee.mts \
@@ -696,7 +697,7 @@ async function run(options: MigrateOptions): Promise<MigrateReport> {
     if (options.dryRun) {
       console.log("dry-run only — no writes. Re-run without --dry-run to execute (a timestamped backup is written first).");
     } else {
-      console.log("migration applied. Next: --verify (the only green signal), then flip NOTEES_E2EE=on and restart clients.");
+      console.log("migration applied. Next: --verify (the only green signal), then restart the stack and clients (keying is unconditional — no flag flip).");
     }
     return { mode, workspaces };
   } finally {

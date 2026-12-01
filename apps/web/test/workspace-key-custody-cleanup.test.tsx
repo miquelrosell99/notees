@@ -22,9 +22,9 @@ import {
   ensureOfflineWorkspaceKey,
 } from "../src/core/crypto-custody.js";
 import {
-  deleteOfflineWorkspaceKey,
-  getOfflineWorkspaceKey,
-  persistOfflineWorkspaceKey,
+  deleteDeviceWorkspaceKey,
+  getDeviceWorkspaceKey,
+  persistDeviceWorkspaceKey,
   setWorkspaceKeyStoreForTests,
   type WorkspaceKeyRecord,
   type WorkspaceKeyStore,
@@ -60,17 +60,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("deleteOfflineWorkspaceKey (workspace removal)", () => {
+describe("deleteDeviceWorkspaceKey (workspace removal)", () => {
   it("removes the record: a later ensure mints a FRESH key (the old key is gone)", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
     const first = await ensureOfflineWorkspaceKey(WS);
     expect(store.records.has(WS)).toBe(true);
 
-    await deleteOfflineWorkspaceKey(WS);
+    await deleteDeviceWorkspaceKey(WS);
 
     expect(store.records.has(WS)).toBe(false);
-    expect(await getOfflineWorkspaceKey(WS)).toBeNull();
+    expect(await getDeviceWorkspaceKey(WS)).toBeNull();
     // Re-creating / re-opening the workspace does NOT resurrect the old key:
     // custody empty → generation arm → a fresh, different key.
     const fresh = await ensureOfflineWorkspaceKey(WS);
@@ -82,13 +82,13 @@ describe("deleteOfflineWorkspaceKey (workspace removal)", () => {
   it("removes only the deleted workspace's record (other workspaces keep theirs)", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
-    await persistOfflineWorkspaceKey(WS, await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32))));
-    await persistOfflineWorkspaceKey(
+    await persistDeviceWorkspaceKey(WS, await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32))));
+    await persistDeviceWorkspaceKey(
       OTHER_WS,
       await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32))),
     );
 
-    await deleteOfflineWorkspaceKey(WS);
+    await deleteDeviceWorkspaceKey(WS);
 
     expect(store.records.has(WS)).toBe(false);
     expect(store.records.has(OTHER_WS)).toBe(true);
@@ -98,7 +98,7 @@ describe("deleteOfflineWorkspaceKey (workspace removal)", () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
 
-    await expect(deleteOfflineWorkspaceKey("never-existed")).resolves.toBeUndefined();
+    await expect(deleteDeviceWorkspaceKey("never-existed")).resolves.toBeUndefined();
     expect(store.records.size).toBe(0);
   });
 });
@@ -143,7 +143,7 @@ describe("WorkspacesView delete flow (the removal surface)", () => {
   it("confirming the delete fires the DELETE and clears that workspace's custody record", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
-    await persistOfflineWorkspaceKey(WS, await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32))));
+    await persistDeviceWorkspaceKey(WS, await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32))));
     const fetchMock = renderManager();
 
     fireEvent.click(await screen.findByRole("button", { name: "Actions for Plots" }));

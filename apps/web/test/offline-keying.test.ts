@@ -35,8 +35,8 @@ import {
   ensureOfflineWorkspaceKey,
 } from "../src/core/crypto-custody.js";
 import {
-  getOfflineWorkspaceKey,
-  persistOfflineWorkspaceKey,
+  getDeviceWorkspaceKey,
+  persistDeviceWorkspaceKey,
   setWorkspaceKeyStoreForTests,
   type WorkspaceKeyRecord,
   type WorkspaceKeyStore,
@@ -142,15 +142,15 @@ afterEach(async () => {
 });
 
 describe("offline workspace-key custody (device-local, no account)", () => {
-  it("persistOfflineWorkspaceKey + getOfflineWorkspaceKey round-trip the same key", async () => {
+  it("persistDeviceWorkspaceKey + getDeviceWorkspaceKey round-trip the same key", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
     const key = await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32)));
 
-    await persistOfflineWorkspaceKey(WS, key);
+    await persistDeviceWorkspaceKey(WS, key);
 
     expect(store.record?.key).toBeInstanceOf(CryptoKey);
-    const restored = await getOfflineWorkspaceKey(WS);
+    const restored = await getDeviceWorkspaceKey(WS);
     expect(restored).not.toBeNull();
     expect(await exportWorkspaceKey(restored!)).toEqual(await exportWorkspaceKey(key));
   });
@@ -183,7 +183,7 @@ describe("offline workspace-key custody (device-local, no account)", () => {
     expect(state.record?.keyBytes).toBeInstanceOf(Uint8Array);
     expect(state.record!.keyBytes!.length).toBe(32);
 
-    const restored = await getOfflineWorkspaceKey(WS);
+    const restored = await getDeviceWorkspaceKey(WS);
     expect(restored).not.toBeNull();
     expect(await exportWorkspaceKey(restored!)).toEqual(first);
   });
