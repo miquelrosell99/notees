@@ -85,14 +85,16 @@ export const IDLE_SNAPSHOT: SyncStatusSnapshot = {
 export const CONFLICT_LOG_CAP = 100;
 
 /**
- * One synced change for the sync details modal's Latest-changes feed: a
- * locally-authored envelope (direction "local", recorded at enqueue) or a
- * remote envelope that applied (direction "remote", recorded per applied
- * batch). Like the conflict log, the feed is transient session state —
- * bounded, in-memory, never stored.
+ * One synced change for the sync details modal's done feed: a
+ * locally-authored envelope acknowledged by the relay (direction "local")
+ * or a remote envelope that applied (direction "remote"). Like the conflict
+ * log, the feed is transient session state — bounded, in-memory, never
+ * stored.
  */
 export interface RecentChangeEntry {
-  /** Wall clock the change was observed by this client. */
+  /** Envelope id (list key + ack correlation). */
+  id: string;
+  /** Wall clock the change completed (ack / apply). */
   at: number;
   direction: "local" | "remote";
   opType: string;
@@ -104,6 +106,34 @@ export interface RecentChangeEntry {
 
 /** Latest-changes retention for the sync details modal. */
 export const RECENT_CHANGES_CAP = 100;
+
+/**
+ * One row of the sync queue (the details modal's Queue tab): an outgoing op
+ * live in the outbox state machine (pending / in_flight / failed /
+ * quarantined, with attempts, backoff, and last error) or a completed
+ * transfer from the session done-feed (state "done", result naming the
+ * outcome). Incoming ops only ever appear done — remote batches apply the
+ * moment they arrive; the in-flight pull itself rides the progress snapshot.
+ */
+export interface SyncQueueItem {
+  /** Envelope id. */
+  id: string;
+  direction: "out" | "in";
+  state: "pending" | "in_flight" | "failed" | "quarantined" | "done";
+  opType: string;
+  /** Human label ("edit text", "move", …) — the undo journal's verb mapping. */
+  verb: string;
+  /** Primary affected node, for the row's display name; null when the op names none. */
+  nodeId: string | null;
+  /** Wall clock: authoring time for outgoing rows, completion time for done rows. */
+  at: number;
+  attempts: number;
+  lastError: string | null;
+  /** ms epoch of the next automatic retry (failed rows); null otherwise. */
+  nextRetryAt: number | null;
+  /** done rows: "pushed" (out) or "applied" (in); null for active rows. */
+  result: string | null;
+}
 
 /**
  * Change notification payload — what a `notify()` actually changed,

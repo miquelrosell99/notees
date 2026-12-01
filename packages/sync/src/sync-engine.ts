@@ -30,7 +30,7 @@ import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
 import { TransportError } from "./errors.js";
 import { SyncMeta } from "./meta.js";
-import { Outbox } from "./outbox.js";
+import { Outbox, type OutboxEntry } from "./outbox.js";
 import type {
   EnvelopeCrypto,
   OutboxStatusCounts,
@@ -436,6 +436,16 @@ export class SyncEngine {
 
   getOutboxCounts(): OutboxStatusCounts {
     return this.outbox.counts();
+  }
+
+  /**
+   * Live outbox entries (envelope + state machine fields) for the sync-queue
+   * UI — pending / in_flight / failed / quarantined with attempts, backoff,
+   * and last error. Acknowledged envelopes leave the outbox; the embedding
+   * client's done feed covers them.
+   */
+  getOutboxEntries(): OutboxEntry[] {
+    return this.outbox.list();
   }
 
   getParkedCount(): number {

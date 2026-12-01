@@ -64,7 +64,13 @@
   margin-inline-start: var(--space-1);
 }
 
-.sync-details-changes {
+/* The Queue tab's in-flight pull header — the same determinate bar the
+   sidebar rides, scoped to the panel. */
+.sync-details-receiving {
+  margin-block-end: var(--space-2);
+}
+
+.sync-details-queue {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -75,7 +81,8 @@
   overflow-y: auto;
 }
 
-.sync-details-change {
+/* One queue row: IN/OUT flag | body (name, meta, error) | state chip. */
+.sync-details-queue-item {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
@@ -85,28 +92,55 @@
   border-radius: var(--radius-md);
 }
 
-.sync-details-change-icon {
+.sync-details-queue-dir {
   flex-shrink: 0;
-  color: var(--md-sys-color-on-surface-variant);
   /* Cap-height alignment with the first text line. */
   margin-block-start: 0.2em;
+  padding: 0 var(--spacing-1);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
-.sync-details-change-body {
+.sync-details-queue-dir--out {
+  color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+}
+
+.sync-details-queue-dir--in {
+  color: var(--md-sys-color-secondary);
+  background: var(--md-sys-color-secondary-container);
+}
+
+.sync-details-queue-body {
   display: flex;
   flex-direction: column;
   gap: 0.15em;
   min-width: 0;
+  flex: 1;
 }
 
-.sync-details-change-name {
+.sync-details-queue-name {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.sync-details-change-meta {
+.sync-details-queue-meta {
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
+}
+
+.sync-details-queue-error {
+  color: var(--md-sys-color-error);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sync-details-queue-state {
+  flex-shrink: 0;
+  /* Chip aligns with the first text line like the direction flag. */
+  margin-block-start: 0.1em;
 }
 
 .sync-details-conflicts {
