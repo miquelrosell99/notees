@@ -252,7 +252,6 @@ export function SyncDetailsModal({
           <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
             {resyncing ? "Resyncing…" : "Resync now"}
           </Button>
-          <span className="sync-details-hint">Push, then pull.</span>
         </div>
         {resyncError !== null && <p className="sync-details-error">{resyncError}</p>}
 
