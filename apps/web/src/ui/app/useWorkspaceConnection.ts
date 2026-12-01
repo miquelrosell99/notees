@@ -25,6 +25,7 @@ import type { AnyClient } from "./clients.js";
 import {
   AdoptionOfferError,
   EncryptedWorkspaceLockedError,
+  PlaintextWorkspaceRefusedError,
   openStoreConnection,
   type ConnectOptions,
 } from "./store-connection.js";
@@ -56,10 +57,26 @@ export interface UnlockRequest {
  * A paused open (F2): an offline-created workspace opened online against a
  * server that has never seen it, with content in the local store. The App
  * renders the adoption offer; publishing confirms (`confirmWorkspaceAdoption`
- * + reconnect), keeping it local re-opens with `declinedAdoption` (plaintext,
- * zero writes).
+ * + reconnect), keeping it local re-opens OFFLINE (the device-local keyed
+ * store — never a plaintext online open).
  */
 export interface AdoptionRequest {
+  url: string;
+  credential: string;
+  workspaceId: string;
+  name: string;
+  credentialType: "session" | "apikey";
+}
+
+/**
+ * A refused open: the workspace carries no wrapped key (positive knowledge)
+ * and Notees never opens unencrypted workspaces. The App renders the blocking
+ * key-this-workspace prompt for it; keying confirms (device-key publish or a
+ * fresh mint + reconnect), on back it returns to the workspace selector.
+ * Self-contained like `AdoptionRequest` (carries everything keying + the
+ * reconnect need).
+ */
+export interface PlaintextRequest {
   url: string;
   credential: string;
   workspaceId: string;
@@ -80,6 +97,9 @@ export interface WorkspaceConnection {
   /** Non-null while an offline-created open waits on the adoption offer (F2). */
   adoptionRequest: AdoptionRequest | null;
   setAdoptionRequest: Dispatch<SetStateAction<AdoptionRequest | null>>;
+  /** Non-null while a refused plaintext open waits on the key-this-workspace prompt. */
+  plaintextRequest: PlaintextRequest | null;
+  setPlaintextRequest: Dispatch<SetStateAction<PlaintextRequest | null>>;
   /**
    * The engine's current sync-phase message during connect ("Fetching latest
    * snapshot…", "Catching up… N operations") — the connecting screen's
@@ -99,12 +119,6 @@ export interface WorkspaceConnection {
   setSessionSignedIn: Dispatch<SetStateAction<boolean>>;
   workspaceName: string;
   setWorkspaceName: Dispatch<SetStateAction<string>>;
-  /**
-   * Positive knowledge that the open workspace carries no wrapped key (from
-   * the connect's key resolution) — the not-encrypted banner's gate. Cleared
-   * on close; false means keyed, offline, or indeterminate (no banner).
-   */
-  workspacePlaintext: boolean;
   phase: Phase;
   setPhase: Dispatch<SetStateAction<Phase>>;
   error: string | null;
@@ -131,13 +145,13 @@ export function useWorkspaceConnection(): WorkspaceConnection {
   const [storeMode, setStoreMode] = useState<StoreMode>("in-process");
   const [unlockRequest, setUnlockRequest] = useState<UnlockRequest | null>(null);
   const [adoptionRequest, setAdoptionRequest] = useState<AdoptionRequest | null>(null);
+  const [plaintextRequest, setPlaintextRequest] = useState<PlaintextRequest | null>(null);
   const [connectProgress, setConnectProgress] = useState<string | null>(null);
   const [connectProgressFraction, setConnectProgressFraction] = useState<number | null>(null);
   const [syncProgress, setSyncProgress] = useState<{ applied: number; total: number } | null>(null);
   const [storeReason, setStoreReason] = useState<string | undefined>(undefined);
   const [sessionSignedIn, setSessionSignedIn] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
-  const [workspacePlaintext, setWorkspacePlaintext] = useState(false);
   const [phase, setPhase] = useState<Phase>({ name: "server" });
   const [error, setError] = useState<string | null>(null);
 
@@ -163,7 +177,6 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setConnectProgress(null);
     setConnectProgressFraction(null);
     setSyncProgress(null);
-    setWorkspacePlaintext(false);
     const previous = clientRef.current;
     clientRef.current = null;
     previous?.close();
@@ -186,6 +199,7 @@ export function useWorkspaceConnection(): WorkspaceConnection {
       });
       setUnlockRequest(null);
       setAdoptionRequest(null);
+      setPlaintextRequest(null);
       clientRef.current = outcome.client;
       setClient(outcome.client);
       setConnectProgress(null);
@@ -195,7 +209,6 @@ export function useWorkspaceConnection(): WorkspaceConnection {
       setStoreReason(outcome.mode === "in-process" ? inProcessReason() : undefined);
       setSessionSignedIn(outcome.sessionSignedIn);
       setWorkspaceName(outcome.workspaceName);
-      setWorkspacePlaintext(outcome.workspacePlaintext);
       setPhase({ name: "ready" });
       // Realtime acceleration is best-effort: sync already works without it.
       try {
@@ -224,8 +237,23 @@ export function useWorkspaceConnection(): WorkspaceConnection {
         // workspace with local content meets a server that has never seen it.
         // The App renders the adoption offer over the connecting screen;
         // confirm reconnects (the create publishes the wrap), decline
-        // re-opens with declinedAdoption (plaintext, zero writes).
+        // re-opens OFFLINE (the device-local keyed store).
         setAdoptionRequest({
+          url: err.url,
+          credential: err.credential,
+          workspaceId: err.workspaceId,
+          name: err.workspaceName,
+          credentialType: err.credentialType,
+        });
+        return;
+      }
+      if (err instanceof PlaintextWorkspaceRefusedError) {
+        // Fail loud, never plaintext: the open refused before any client was
+        // created. The key-this-workspace prompt takes over; keying publishes
+        // a device key's wrap or mints a fresh key and reconnects; back
+        // returns to the selector (the App applies the phase change — it
+        // owns the account).
+        setPlaintextRequest({
           url: err.url,
           credential: err.credential,
           workspaceId: err.workspaceId,
@@ -244,7 +272,6 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     clientRef.current = null;
     live?.close();
     setClient(null);
-    setWorkspacePlaintext(false);
   }
 
   return {
@@ -257,6 +284,8 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setUnlockRequest,
     adoptionRequest,
     setAdoptionRequest,
+    plaintextRequest,
+    setPlaintextRequest,
     connectProgress,
     connectProgressFraction,
     syncProgress,
@@ -264,7 +293,6 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setSessionSignedIn,
     workspaceName,
     setWorkspaceName,
-    workspacePlaintext,
     phase,
     setPhase,
     error,

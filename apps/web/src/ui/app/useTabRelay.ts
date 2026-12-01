@@ -2,7 +2,7 @@
  * The App-side wiring of the connector tab relay: installs the window
  * listener once per mount and answers capture requests through the LIVE
  * session — the active client from clientRef, the workspace's configured
- * server origin, the auth/feature/key gates (the relay's Review Focus
+ * server origin, the auth/feature gates (the relay's Review Focus
  * set), and a kit toast on success so the capture is visible in the tab
  * that performed it.
  */
@@ -28,12 +28,10 @@ export function useTabRelay(args: {
   serverUrl: string;
   /** Empty = no authed session in this tab. */
   token: string;
-  /** Positive plaintext knowledge (the connection's `plaintext` flag). */
-  workspacePlaintext: boolean;
   /** Non-null while a keyed workspace waits on the unlock modal. */
   unlockRequest: unknown;
 }): void {
-  const { clientRef, serverUrl, token, workspacePlaintext, unlockRequest } = args;
+  const { clientRef, serverUrl, token, unlockRequest } = args;
 
   useEffect(() => {
     return installTabRelay(window, {
@@ -53,7 +51,9 @@ export function useTabRelay(args: {
         }
         // Review Focus 5: a keyed workspace whose master key is locked must
         // never attempt a stamped write — the unlock modal IS the lock signal.
-        if (!workspacePlaintext && unlockRequest !== null) {
+        // (A plaintext workspace never reaches here: its open refuses loud
+        // before any client exists, so client === null covers it.)
+        if (unlockRequest !== null) {
           return {
             ok: false,
             code: "failed",
@@ -94,5 +94,5 @@ export function useTabRelay(args: {
         }
       },
     });
-  }, [clientRef, serverUrl, token, workspacePlaintext, unlockRequest]);
+  }, [clientRef, serverUrl, token, unlockRequest]);
 }

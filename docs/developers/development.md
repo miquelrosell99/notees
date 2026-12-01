@@ -519,8 +519,7 @@ settings, the add-source flow, .bib/CSL-JSON export: `docs/features/sources.md`;
 only the `cites` verb marking text with a source + locator stays designed),
 annotations on assets and selective asset sync, property-schema CRUD UX and
 create-and-bind, `notees shell` REPL (owed, cheap, not shipped), computed
-properties (deferred owner decision), E2EE activation (the `{"$e": …}` slot is
-already in the envelope schema), plugin runtime and event projections, multi-user
+properties (deferred owner decision), plugin runtime and event projections, multi-user
 auth/JWT sessions, the outliner editor program, TreeCrdt/fractional
 reorder port (`node_child_order` exists; the editor ops around it do not).
 Hub side panels beyond the calendar: the shared `MainContentFrame`

@@ -148,8 +148,8 @@ const signupBodySchema = z
 
 // The creation body (POST /workspaces + the clone route): an optional
 // wrappedKey bundle — the E2EE custody string (same bounds as
-// workspaceKeySchema). NOTEES_REQUIRE_KEYED (default on) makes it mandatory:
-// without it the creation answers 422 keying_required. POST /workspaces
+// workspaceKeySchema). Keying is mandatory (no env switch): without a bundle
+// the creation answers 422 keying_required. POST /workspaces
 // additionally accepts an optional client-chosen `id` (uuid) — an
 // offline-created workspace publishes under its EXISTING id (its local store
 // is keyed by it); a taken id answers 409 and nothing is minted. The clone

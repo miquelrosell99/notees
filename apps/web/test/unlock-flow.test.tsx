@@ -162,7 +162,7 @@ function makeFetchMock() {
 async function setupAccountAndOpenKeyed() {
   const counters = makeFetchMock();
   const { fetchMock } = counters;
-  window.NOTEES_CONFIG = { serverUrl: SERVER, e2ee: "on" };
+  window.NOTEES_CONFIG = { serverUrl: SERVER };
   vi.stubGlobal("fetch", fetchMock);
   render(<App />);
 

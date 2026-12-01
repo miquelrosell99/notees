@@ -292,7 +292,7 @@ describe("online open of an offline-created workspace (the F2 adoption offer)", 
     expect(state.posts).toBe(0);
   });
 
-  it("empty local store → no offer: plaintext keyless open (nothing to publish)", async () => {
+  it("empty local store → no offer: resolves plaintext (the OPEN refuses at the boundary — pinned key-workspace-modal.test.tsx)", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
     const master = await generateMasterKey();
@@ -313,7 +313,7 @@ describe("online open of an offline-created workspace (the F2 adoption offer)", 
     expect(state.posts).toBe(0);
   });
 
-  it("declinedAdoption → plaintext open, zero writes", async () => {
+  it("the offer cannot be bypassed at the resolver: a second online resolve throws it again (the App's decline goes OFFLINE)", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
     const master = await generateMasterKey();
@@ -323,14 +323,21 @@ describe("online open of an offline-created workspace (the F2 adoption offer)", 
     vi.stubGlobal("fetch", fetchMock);
     setLocalStoreContentProbeForTests(async () => true);
 
-    const resolution = await resolveWorkspaceKey(SERVER, TOKEN, WS, {
+    const first = await resolveWorkspaceKey(SERVER, TOKEN, WS, {
       isOffline: false,
       credentialType: "session",
       label: "Workspace",
-      declinedAdoption: true,
-    });
+    }).catch((error: unknown) => error);
+    expect(first).toBeInstanceOf(AdoptionOfferError);
 
-    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: true });
+    // No decline flag exists anymore: the resolver keeps offering until the
+    // wrap lands. Declining is an App-level decision that re-opens OFFLINE.
+    const second = await resolveWorkspaceKey(SERVER, TOKEN, WS, {
+      isOffline: false,
+      credentialType: "session",
+      label: "Workspace",
+    }).catch((error: unknown) => error);
+    expect(second).toBeInstanceOf(AdoptionOfferError);
     expect(state.puts).toBe(0);
     expect(state.posts).toBe(0);
   });

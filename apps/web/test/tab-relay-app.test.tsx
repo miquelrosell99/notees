@@ -60,7 +60,7 @@ describe("useTabRelay", () => {
     const sent: unknown[] = [];
     vi.spyOn(window, "postMessage").mockImplementation((d: unknown) => void sent.push(d));
     const ref = { current: null };
-    render(<Probe clientRef={ref} serverUrl={SERVER} token="" workspacePlaintext unlockRequest={null} />);
+    render(<Probe clientRef={ref} serverUrl={SERVER} token="" unlockRequest={null} />);
     post(REQUEST("source"));
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ ok: false, error: { code: "not_authenticated" } });
@@ -71,7 +71,7 @@ describe("useTabRelay", () => {
     const sent: unknown[] = [];
     vi.spyOn(window, "postMessage").mockImplementation((d: unknown) => void sent.push(d));
     const ref = { current: client };
-    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" workspacePlaintext unlockRequest={null} />);
+    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" unlockRequest={null} />);
     post(REQUEST("source"));
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     const response = sent[0] as { ok: boolean; objectId?: string };
@@ -87,7 +87,7 @@ describe("useTabRelay", () => {
     const sent: unknown[] = [];
     vi.spyOn(window, "postMessage").mockImplementation((d: unknown) => void sent.push(d));
     const ref = { current: client };
-    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" workspacePlaintext unlockRequest={null} />);
+    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" unlockRequest={null} />);
     post(REQUEST("readlater"));
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ ok: false, error: { code: "feature_disabled" } });
@@ -99,7 +99,7 @@ describe("useTabRelay", () => {
     const sent: unknown[] = [];
     vi.spyOn(window, "postMessage").mockImplementation((d: unknown) => void sent.push(d));
     const ref = { current: client };
-    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" workspacePlaintext unlockRequest={null} />);
+    render(<Probe clientRef={ref} serverUrl={SERVER} token="tok" unlockRequest={null} />);
     post(REQUEST("readlater"));
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     const response = sent[0] as { ok: boolean; objectId?: string };
@@ -113,7 +113,7 @@ describe("useTabRelay", () => {
     vi.spyOn(window, "postMessage").mockImplementation((d: unknown) => void sent.push(d));
     const ref = { current: client };
     render(
-      <Probe clientRef={ref} serverUrl={SERVER} token="tok" workspacePlaintext={false} unlockRequest={{}} />,
+      <Probe clientRef={ref} serverUrl={SERVER} token="tok" unlockRequest={{}} />,
     );
     post(REQUEST("source"));
     await vi.waitFor(() => expect(sent).toHaveLength(1));

@@ -38,13 +38,6 @@ export interface ConnectOptions {
   credentialType: CredentialType;
   label?: string;
   /**
-   * F2 decline: the user saw the adoption offer and kept the workspace local.
-   * The open then proceeds plaintext with ZERO writes (no create, no PUT) —
-   * "nothing changes". Without this the 404 + custody + non-empty arm would
-   * pause the open on the offer again.
-   */
-  declinedAdoption?: boolean;
-  /**
    * Engine sync-phase messages during the open ("Fetching latest snapshot…",
    * "Catching up… N operations", "Synced") — the connecting screen renders
    * them as progress.
@@ -64,13 +57,6 @@ export interface ConnectOutcome {
   /** True when the live credential is a session (API-key management needs one). */
   sessionSignedIn: boolean;
   workspaceName: string;
-  /**
-   * Positive knowledge that the opened workspace carries no wrapped key (the
-   * key route 404'd, or an API-key session's listing row reports
-   * `encrypted: false`). Drives the not-encrypted banner — never guessed, so
-   * a false here (keyed, offline, or indeterminate) means NO banner.
-   */
-  workspacePlaintext: boolean;
 }
 
 /**
@@ -87,14 +73,40 @@ export class EncryptedWorkspaceLockedError extends Error {
 }
 
 /**
+ * Fail-loud open refusal: the workspace carries NO wrapped key (positive
+ * knowledge — the key route answered 404, or an API-key session's listing row
+ * reports `encrypted: false`) and Notees no longer opens unencrypted
+ * workspaces. Thrown BEFORE any client is created or storage is written; the
+ * caller surfaces the blocking key-this-workspace prompt (a password session
+ * keys it and re-opens; an API-key session gets the sign-in direction). The
+ * only alternatives are keying it or switching workspaces — there is no
+ * plaintext open. Self-contained like `AdoptionOfferError`: carries
+ * everything the prompt + reconnect need.
+ */
+export class PlaintextWorkspaceRefusedError extends Error {
+  constructor(
+    readonly url: string,
+    readonly credential: string,
+    readonly workspaceId: string,
+    /** The workspace's display name (Error.name stays the class name). */
+    readonly workspaceName: string,
+    readonly credentialType: CredentialType,
+  ) {
+    super("This workspace is not encrypted — Notees only opens encrypted workspaces.");
+    this.name = "PlaintextWorkspaceRefusedError";
+  }
+}
+
+/**
  * The F2 adoption-offer pause: an offline-created workspace (custody holds
  * its device key, the local store holds content) opened online against a
  * server that has never seen it (the key route 404'd, or — API-key sessions —
  * the listing positively reported the server does not know it). Thrown
  * BEFORE any client is created or storage is written; the App surfaces the
- * offer modal and either confirms (`confirmWorkspaceAdoption` + reconnect)
- * or declines (`declinedAdoption` → plaintext). Carries everything the
- * modal + reconnect need, self-contained like `UnlockRequest`.
+ * offer modal: publishing confirms (`confirmWorkspaceAdoption` + reconnect);
+ * keeping it local re-opens OFFLINE (the device-local keyed store — never a
+ * plaintext online open). Carries everything the modal + reconnect need,
+ * self-contained like `UnlockRequest`.
  */
 export class AdoptionOfferError extends Error {
   constructor(
@@ -121,20 +133,26 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
   "Publishing needs the account master key — sign out and sign in with your email and password, then open this workspace again.";
 
 /**
- * E2EE custody, unconditional and READ-ONLY on the open path. The
- * `window.NOTEES_CONFIG.e2ee` kill switch retired — keying no longer gates on
- * a flag (the typed flag stays for container compat, inert). Keying itself is
- * DELIBERATE: opening fetches the wrapped key and unwraps it — a plaintext
- * workspace (GET 404) opens with no key and the client NEVER lazy-stores one.
- * The only writers are creation (the bundle rides the create payload) and the
- * banner action (Task 10 calls `ensureWorkspaceKey` directly).
+ * E2EE custody, unconditional and READ-ONLY on the open path. Keying has no
+ * flag and no escape hatch — the NOTEES_E2EE kill switch and the
+ * NOTEES_REQUIRE_KEYED server hatch are both retired; every workspace is
+ * keyed. Keying itself is DELIBERATE: opening fetches the wrapped key and
+ * unwraps it — a workspace whose key route answers 404 NEVER opens: the open
+ * fails loud with `PlaintextWorkspaceRefusedError` (thrown before any client
+ * exists) and the UI offers exactly two exits: key this workspace (a password
+ * session) or switch away. The client NEVER lazy-stores a key outside the
+ * two sanctioned writers: creation (the bundle rides the create payload) and
+ * the deliberate key-this-workspace action (`ensureWorkspaceKey` /
+ * `confirmWorkspaceAdoption`, see the App's blocking prompt).
  *
- * Offline workspaces (Task 9) are keyed at CREATION: the "Work offline"
- * bootstrap generates a device-local key and persists it in IndexedDB custody
+ * Offline workspaces are keyed at CREATION: the "Work offline" bootstrap
+ * generates a device-local key and persists it in IndexedDB custody
  * (`master-key-storage.ts`, store `workspaceKeys`) before connecting, so the
  * open here RESTORES that key — locked is impossible (the key is
  * device-local, there is nothing to unwrap). Empty custody opens keyless,
- * indeterminate (never locked, never plaintext).
+ * indeterminate (never locked, never plaintext). A non-secure context cannot
+ * mint that key at all — the bootstrap refuses, so no plaintext offline
+ * workspace exists either.
  *
  * The offline→online adoption offer (F2) rides the online 404 arm below: an
  * offline-created workspace opened online against a server that has never
@@ -145,19 +163,30 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
  * T9 invariant — `confirmWorkspaceAdoption`); the App then reconnects and the
  * outbox backlog drains sealed. The create's 409 (the workspace is somehow
  * server-known-but-keyless) falls back to the established key PUT. Declining
- * opens plaintext (`declinedAdoption`) with zero writes; an EMPTY local store
- * has nothing to publish and opens plaintext per the normal flow.
+ * ("keep on this device") re-opens OFFLINE — the device-local keyed store —
+ * never a plaintext online open; an EMPTY local store has nothing to publish
+ * and its online open resolves plaintext, which refuses loud at the open
+ * boundary like any other plaintext workspace (the key-this-workspace prompt
+ * publishes the device key's wrap when one exists).
  *
  * With a session but NO master key in memory (a reload restored the session
  * without it — custody is memory-only), a keyed workspace reports `locked`
  * and the OPEN FAILS LOUDLY (fail-loud ruling: never open keyless) — the UI
  * shows the unlock re-prompt instead; a session WITH the master key whose
  * stored key fails to unwrap under it (e.g. the account password changed on
- * another device) fails loud the same way. API-key sessions cannot unwrap
+ * another device) fails loud the same way. With NO master in memory (the
+ * session arm), a key-route NETWORK failure is neither locked nor keyless:
+ * no knowledge arrives, so the outage fallback opens the local copy
+ * indeterminate (never locked, never plaintext) — local-first on an outage,
+ * no refusal and no false not-encrypted claim. (With a master IN memory the
+ * uncertain failure still defaults to LOCKED — a keyed workspace must never
+ * degrade into plaintext writes.) API-key sessions cannot unwrap
  * (the key route is user custody) — the workspaces listing's `encrypted`
  * flag decides there; when the listing positively reports the server does
  * not know the workspace, the same adoption offer surfaces with the
- * directional copy (confirm needs a master key — disabled).
+ * directional copy (confirm needs a master key — disabled), and a known
+ * plaintext workspace refuses the open the same way (with the sign-in
+ * direction instead of a Key action).
  */
 export interface WorkspaceKeyResolution {
   /** The raw 32-byte workspace key, when this open is sealed. */
@@ -165,10 +194,11 @@ export interface WorkspaceKeyResolution {
   /** The workspace IS encrypted and this session cannot supply the key. */
   locked: boolean;
   /**
-   * The workspace carries NO wrapped key — it is plaintext and opens without
-   * one. Set only on positive knowledge (the key route answered 404, or an
-   * API-key session's listing row reports `encrypted: false`); never guessed,
-   * so the Task-10 keying banner can trust it.
+   * The workspace carries NO wrapped key — positive knowledge (the key route
+   * answered 404, or an API-key session's listing row reports
+   * `encrypted: false`), never a guess. The open refuses loud on it
+   * (`PlaintextWorkspaceRefusedError`); the resolution exists only to make
+   * that refusal a deliberate, informed boundary rather than an accident.
    */
   plaintext: boolean;
 }
@@ -197,17 +227,14 @@ export async function resolveWorkspaceKey(
       // offline, its content is sealed with the device-local key — the open
       // pauses on the F2 adoption offer when the local store has content
       // (confirming publishes the device key's wrap under the master, see
-      // confirmWorkspaceAdoption); empty custody means a genuinely keyless
-      // workspace → plaintext per the normal flow.
+      // confirmWorkspaceAdoption); an empty store or empty custody resolves
+      // plaintext and refuses loud at the open boundary (the
+      // key-this-workspace prompt publishes the device key's wrap when one
+      // exists, or mints a fresh key otherwise).
       if (raw === null) {
         const deviceKey = await getOfflineWorkspaceKey(workspaceId);
         if (deviceKey === null) return { key: undefined, locked: false, plaintext: true };
-        if (!(await localStoreHasContent(workspaceId))) {
-          // An empty offline workspace has nothing to publish — the normal
-          // plaintext flow (the not-encrypted banner offers keying instead).
-          return { key: undefined, locked: false, plaintext: true };
-        }
-        if (options.declinedAdoption !== true) {
+        if (await localStoreHasContent(workspaceId)) {
           throw new AdoptionOfferError(
             url,
             credential,
@@ -239,14 +266,26 @@ export async function resolveWorkspaceKey(
   if (options.credentialType === "session") {
     // Distinguish "keyed but locked" from "keyless" for the unlock modal: the
     // wrapped-key row needs only membership, not the master key.
-    const wrapped = await fetchWorkspaceKey(url, credential, workspaceId).catch(() => undefined);
+    let wrapped: string | undefined;
+    try {
+      wrapped = await fetchWorkspaceKey(url, credential, workspaceId);
+    } catch (error) {
+      // Unreachable ≠ keyless: a network failure carries NO knowledge, so
+      // the outage fallback opens the local copy indeterminate (never locked,
+      // never plaintext) — local-first on an outage, no refusal and no false
+      // not-encrypted claim. An answered-then-refused HTTP error rethrows:
+      // the open cannot proceed anyway.
+      if (error instanceof AuthRequestError) throw error;
+      return { key: undefined, locked: false, plaintext: false };
+    }
     if (wrapped !== undefined) return { key: undefined, locked: true, plaintext: false };
     return { key: undefined, locked: false, plaintext: true };
   }
   // API-key session: no password path and the key route is user custody (the
   // operator key gets 403) — the workspaces listing carries the encrypted
-  // flag instead. A keyed workspace refuses the open; the modal copy directs
-  // to signing in with email + password.
+  // flag instead. A keyed workspace refuses the open; a known plaintext
+  // workspace refuses the open too (with the sign-in direction instead of a
+  // Key action); the modal copy directs to signing in with email + password.
   let listing: { workspaces: WorkspaceEntry[] } | null = null;
   try {
     listing = await listWorkspaces(url, credential);
@@ -263,11 +302,7 @@ export async function resolveWorkspaceKey(
     // renders it with the directional copy and the confirm disabled (no
     // master key exists to wrap under).
     const deviceKey = await getOfflineWorkspaceKey(workspaceId);
-    if (
-      deviceKey !== null &&
-      options.declinedAdoption !== true &&
-      (await localStoreHasContent(workspaceId))
-    ) {
+    if (deviceKey !== null && (await localStoreHasContent(workspaceId))) {
       throw new AdoptionOfferError(
         url,
         credential,
@@ -335,9 +370,20 @@ export async function openStoreConnection(
 ): Promise<ConnectOutcome> {
   // Key custody resolves BEFORE anything is persisted: a keyed workspace
   // without a key fails loud here — no client, no storage writes, nothing —
-  // and the caller surfaces the unlock re-prompt.
+  // and the caller surfaces the unlock re-prompt. A keyless workspace fails
+  // loud the same way — Notees never opens unencrypted — and the caller
+  // surfaces the key-this-workspace prompt instead.
   const resolution = await resolveWorkspaceKey(url, credential, workspaceId, options);
   if (resolution.locked) throw new EncryptedWorkspaceLockedError(workspaceId);
+  if (resolution.plaintext) {
+    throw new PlaintextWorkspaceRefusedError(
+      url,
+      credential,
+      workspaceId,
+      options.label ?? "Workspace",
+      options.credentialType,
+    );
+  }
   const workspaceKey = resolution.key;
   // Workspace switch: drop the previous workspace's raw keys from the
   // in-memory cache (the master key stays). The per-workspace cache would
@@ -438,6 +484,5 @@ export async function openStoreConnection(
     mode,
     sessionSignedIn,
     workspaceName: options.label ?? "Workspace",
-    workspacePlaintext: resolution.plaintext,
   };
 }

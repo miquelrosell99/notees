@@ -55,9 +55,11 @@ summary here.
    outright; changes are additive, or a versioned breaking bump with fixtures
    and the client lockstep.
 6. **Don't fake the designed-not-built register**
-   (`docs/developers/development.md`) — typed-link resolution, citations, E2EE,
-   plugins, TreeCrdt port, the outliner editor program, etc. are not shipped.
-   Never document, test, or build against them as if they existed.
+   (`docs/developers/development.md`) — typed-link resolution, citations,
+   plugins, TreeCrdt port, the outliner editor program, etc. are not shipped
+   (E2EE shipped 2026-11 and keying is unconditional — no plaintext path).
+   Never document, test, or build against designed-only items as if they
+   existed.
 7. **Code wins over design docs** where they disagree — fix the doc in the
    same pass (freshness cues: `packages/protocol/WIRE.md` for the wire,
    `packages/store/src/schema.ts` for the derived schema).
