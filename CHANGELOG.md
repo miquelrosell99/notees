@@ -8,6 +8,9 @@ retired implementation plan and design stack are recoverable from commits
 predating this file.
 
 ## 2026-12-01
+- **fix(web): the sync modal's Conflicts tab is conditional — it exists only once the session has seen a conflict, and its appearance is the alert.** An always-present tab with a permanent "0" badge was noise on a surface whose normal state is empty. The tab (with a warning-variant count badge, was neutral) and its panel now render only when the conflict log is non-empty; safe against vanishing mid-view because the log is append-only within a session (the count never drops while the modal is open). The "No conflicts" empty state retires with it — unreachable by construction. No wire/protocol/seed change — a web chrome slice; nothing to lockstep. **Verification**: web typecheck clean; the modal suite re-pointed (12 — the no-tab-when-empty negative, the wait-for-tab click path).
+  - Files: `apps/web/src/features/modals/SyncDetailsModal.tsx`, `apps/web/test/sync-details-modal.test.tsx`, `docs/features/offline-and-sync.md`, `CHANGELOG.md`.
+
 - **fix(web): the sync modal's Resync row drops its "Push, then pull." caption — the button stands alone.** Owner call: the explainer was noise next to a self-explanatory action. No wire/protocol/seed change — a web chrome slice; nothing to lockstep. **Verification**: web typecheck clean; the modal suite 12 green; CSS token-drift gate clean.
   - Files: `apps/web/src/features/modals/SyncDetailsModal.tsx`, `apps/web/src/features/modals/SyncDetailsModal.css`, `CHANGELOG.md`.
 
