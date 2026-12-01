@@ -28,6 +28,7 @@ import {
   exportWorkspaceKey,
   generateWorkspaceKey,
   importWorkspaceKey,
+  masterKeyFp,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
@@ -38,15 +39,22 @@ import { fetchWorkspaceKey, storeWorkspaceKey, AuthRequestError } from "./auth-a
 import {
   deleteMasterKey,
   getDeviceWorkspaceKey,
-  loadMasterKey,
+  loadMasterKeyRecord,
   persistDeviceWorkspaceKey,
   storeMasterKey,
   storeMasterKeyBytes,
 } from "./master-key-storage.js";
 
-/** Opaque handle on the account master key (one per session). */
+/**
+ * Opaque handle on the account master key (one per session). `fp` is the
+ * key's public fingerprint (masterKeyFp — a non-secret HMAC tag): present
+ * after a password derive, restored from custody when the record carries it,
+ * and the anchor of key-continuity pinning (a server that swaps the wrapped
+ * master cannot reproduce the pinned fp).
+ */
 export interface MasterKeyHandle {
   readonly key: CryptoKey;
+  readonly fp: string | null;
 }
 
 let masterKeySlot: MasterKeyHandle | null = null;
@@ -68,8 +76,10 @@ export async function deriveMasterKey(password: string, kdf: KdfRecord): Promise
   // session works with, and the raw bytes — fallback material for storage
   // layers that refuse to structured-clone a CryptoKey (Firefox + IndexedDB).
   // The bytes are handed to persistence and dropped; nothing retains them.
+  // The fingerprint (a non-secret HMAC tag) is retained on the handle: it
+  // anchors key-continuity pinning without ever exporting the key again.
   const { key, bytes } = await unwrapMasterKeyWithBytes(password, kdf);
-  const handle: MasterKeyHandle = { key };
+  const handle: MasterKeyHandle = { key, fp: masterKeyFp(bytes) };
   masterKeySlot = handle;
   workspaceKeyCache.clear();
   // Persist the handle so a reload within the signed-in session doesn't
@@ -78,7 +88,7 @@ export async function deriveMasterKey(password: string, kdf: KdfRecord): Promise
   // write is guaranteed done before this resolves; a stall can never block
   // login/unlock past the cap. Never throws — the memory-only fallback and
   // the locked banner cover a failed write.
-  await persistMasterKey(key, bytes);
+  await persistMasterKey(key, bytes, handle.fp);
   return handle;
 }
 
@@ -92,7 +102,7 @@ const MASTER_KEY_PERSIST_TIMEOUT_MS = 1000;
  * `rawBytes` is the fallback material for storage layers refusing CryptoKey
  * structured-clone (Firefox); it exists only inside this call.
  */
-async function persistMasterKey(key: CryptoKey, rawBytes: Uint8Array): Promise<void> {
+async function persistMasterKey(key: CryptoKey, rawBytes: Uint8Array, fp: string | null): Promise<void> {
   const warn = (error: unknown) => {
     console.warn(
       "[notees-web] master key not persisted — reloads will ask for the password again:",
@@ -106,13 +116,13 @@ async function persistMasterKey(key: CryptoKey, rawBytes: Uint8Array): Promise<v
   const attempt = async (): Promise<void> => {
     if (mode === "key") {
       try {
-        await storeMasterKey(key);
+        await storeMasterKey(key, fp ?? undefined);
         return;
       } catch {
         mode = "bytes";
       }
     }
-    await storeMasterKeyBytes(rawBytes);
+    await storeMasterKeyBytes(rawBytes, fp ?? undefined);
   };
   try {
     await Promise.race([
@@ -143,9 +153,9 @@ async function persistMasterKey(key: CryptoKey, rawBytes: Uint8Array): Promise<v
  */
 export async function restoreMasterKeyFromStorage(): Promise<boolean> {
   try {
-    const key = await loadMasterKey();
-    if (key === null) return false;
-    masterKeySlot = { key };
+    const record = await loadMasterKeyRecord();
+    if (record === null) return false;
+    masterKeySlot = { key: record.key, fp: record.fp };
     workspaceKeyCache.clear();
     return true;
   } catch {
