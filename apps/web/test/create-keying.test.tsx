@@ -138,12 +138,13 @@ describe("WorkspacesView create keying", () => {
     expect(await screen.findByText(serverCopy)).toBeInTheDocument();
     expect(onEnter).not.toHaveBeenCalled();
     // The client did NOT pre-flight: the POST fired without a bundle and
-    // the server decided (hatch on) — the escape hatch stays server-side.
+    // the server decided — keying is mandatory and the refusal stays
+    // server-side, verbatim.
     const parsed = JSON.parse(postBody!) as { wrappedKey?: string };
     expect(parsed.wrappedKey).toBeUndefined();
   });
 
-  it("keyless session + a legacy server (NOTEES_REQUIRE_KEYED=0) → the unkeyed 201 stands — the escape hatch works", async () => {
+  it("keyless session + a legacy (pre-gate) server → the unkeyed 201 stands — the client never pre-flights; the server decides", async () => {
     let postBody: string | null = null;
     const onEnter = renderCreate(
       workspacesFetchMock((body) => {
@@ -160,7 +161,7 @@ describe("WorkspacesView create keying", () => {
     expect(parsed.wrappedKey).toBeUndefined();
   });
 
-  it("server 422 keying_required (a password session against a flipped-hatch server) → the server message surfaces verbatim", async () => {
+  it("server 422 keying_required (a password session whose create POST is refused) → the server message surfaces verbatim", async () => {
     await masterInMemory();
     const message =
       "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)";

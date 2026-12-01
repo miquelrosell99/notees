@@ -155,9 +155,8 @@ export function WorkspacesView({
     setSubmitting(true);
     if (nameModal.mode === "create") {
       // Keyless (API-key session): null bundle → the POST fires WITHOUT a
-      // wrappedKey and the server decides — hatch on: the 422's own
-      // directional sentence surfaces through the name error; hatch off:
-      // the legacy 201 (NOTEES_REQUIRE_KEYED=0 stays a server-side hatch).
+      // wrappedKey and the server decides — keying is mandatory, so the
+      // 422's own directional sentence surfaces through the name error.
       keyBundleForCreate()
         .then((bundle) => createWorkspace(serverUrl, credential, name, bundle?.wrappedKey))
         .then((created) => {

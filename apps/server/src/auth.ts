@@ -72,10 +72,11 @@ export const KEYING_EXEMPT_WORKSPACE_IDS: readonly string[] = [
 ];
 
 /**
- * The keying gate predicate (NOTEES_REQUIRE_KEYED): true when the config
- * hatch is on AND the workspace id is not one of the seeded demo fixtures.
- * `workspaceId === null` is the creation case — the id does not exist yet,
- * so nothing can exempt it.
+ * The keying gate predicate: true when the workspace id is not one of the
+ * seeded demo fixtures. `workspaceId === null` is the creation case — the id
+ * does not exist yet, so nothing can exempt it. `config.requireKeyed` is an
+ * internal test seam only (never env-reachable); production config always
+ * requires keying.
  */
 export function keyingRequiredFor(config: Pick<ServerConfig, "requireKeyed">, workspaceId: string | null): boolean {
   return config.requireKeyed && (workspaceId === null || !KEYING_EXEMPT_WORKSPACE_IDS.includes(workspaceId));

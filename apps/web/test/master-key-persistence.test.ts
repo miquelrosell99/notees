@@ -152,7 +152,7 @@ describe("master-key IndexedDB persistence", () => {
   });
 
   it("reload wiring: cold slot + stored handle opens the workspace UNLOCKED", async () => {
-    window.NOTEES_CONFIG = { serverUrl: SERVER, e2ee: "on" };
+    window.NOTEES_CONFIG = { serverUrl: SERVER };
     const store = fakeStore();
     setMasterKeyStoreForTests(store);
     const master = await deriveInto(store);
@@ -184,7 +184,7 @@ describe("master-key IndexedDB persistence", () => {
   });
 
   it("reload wiring: no stored handle reports locked (keyed workspace, banner path)", async () => {
-    window.NOTEES_CONFIG = { serverUrl: SERVER, e2ee: "on" };
+    window.NOTEES_CONFIG = { serverUrl: SERVER };
     const store = fakeStore();
     setMasterKeyStoreForTests(store);
     const master = await generateMasterKey();
