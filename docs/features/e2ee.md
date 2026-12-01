@@ -53,6 +53,15 @@ Two honest boundaries:
 - **Losing the password loses the content.** There is no backdoor: recovery
   codes (Settings → Account) are the only account-recovery path.
 
+One active-attacker defense worth naming: the password proves you know the
+secret, but a malicious server could in theory serve you a *different* wrapped
+master key and hope you don't notice. Notees notices — the account key's
+public fingerprint pins on your device at first sign-in (Settings → Security →
+Account Key shows it; it is safe to compare out of band), and a later sign-in
+whose key fingerprints differently is refused before any workspace opens. An
+account re-create or backup restore also changes the key — exactly when the
+warning should fire — and the pin reset there is the deliberate escape hatch.
+
 ## Verifying it yourself
 
 Don't trust the claim — check it. Three levels, from one command to a fully
@@ -160,3 +169,13 @@ asset. It is the same script that seals pre-keying history, run in its
 read-only mode; a green `--verify` after a migration is the only "the seal
 is sound" signal that covers the ciphertext itself. See
 [Deployment → Verifying the seal](developers/deployment.md).
+
+### Known-answer vectors
+
+`packages/protocol/test-vectors/e2ee.json` pins the seal byte-for-byte:
+fixed keys, IVs, and AADs with their committed ciphertexts (the slot's `ct`
+is `tag(16) ‖ ct`; key wraps are `iv(12) ‖ tag(16) ‖ ct`). An independent
+implementation that reproduces the ciphertext from the plaintext has a
+working, compatible encryptor — no source reading required. The vectors are
+covered by `packages/protocol/test/e2ee-vectors.test.ts`; a vector change is
+a wire change.

@@ -55,6 +55,7 @@ import {
   currentMasterKey,
   ensureWorkspaceKey,
 } from "@/core/crypto-custody.js";
+import { assertKeyContinuity } from "@/core/key-continuity.js";
 import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 
 import { titleOfNode } from "./dateDisplay.js";
@@ -911,6 +912,7 @@ export function App() {
         // the custody slot and the open re-rides the EXISTING credential.
         const response = await unlock(serverUrl, { email: user.email, password });
         await deriveMasterKey(password, response.kdf);
+        assertKeyContinuity(serverUrl, user.email);
         setUnlockRequest(null);
         await connect(request.url, request.credential, request.workspaceId, {
           isOffline: false,
