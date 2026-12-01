@@ -225,7 +225,7 @@ describe("SyncDetailsModal", () => {
     render(
       <SyncDetailsModal
         client={makeClient()}
-        snapshot={SNAPSHOT}
+        snapshot={{ ...SNAPSHOT, status: "syncing" }}
         syncProgress={{ applied: 3, total: 10 }}
         isOpen
         onClose={() => {}}
@@ -233,6 +233,19 @@ describe("SyncDetailsModal", () => {
     );
     expect(screen.getByText("Receiving · 3 of 10 ops")).toBeTruthy();
     expect(screen.getByRole("progressbar")).toBeTruthy();
+  });
+
+  it("hides the Receiving header once the cycle is no longer syncing (stale fraction)", () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient()}
+        snapshot={SNAPSHOT}
+        syncProgress={{ applied: 10, total: 10 }}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/Receiving ·/)).toBeNull();
   });
 
   it("resync runs one push+pull cycle through the client", async () => {

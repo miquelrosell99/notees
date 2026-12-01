@@ -251,7 +251,7 @@ export function SyncDetailsModal({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="queue">
-            {syncProgress !== null && syncProgress.total > 0 && (
+            {snapshot.status === "syncing" && syncProgress !== null && syncProgress.total > 0 && (
               <div className="sync-details-receiving">
                 <Progress
                   value={syncProgress.applied}
