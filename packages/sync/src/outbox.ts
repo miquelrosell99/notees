@@ -156,6 +156,14 @@ export class Outbox {
     return envelopes;
   }
 
+  /**
+   * Live entry snapshots for the sync-queue UI (envelope + state machine
+   * fields). Copies — callers must not mutate outbox state through them.
+   */
+  list(): OutboxEntry[] {
+    return [...this.entries.values()].map((entry) => ({ ...entry }));
+  }
+
   counts(): OutboxStatusCounts {
     const counts: OutboxStatusCounts = { pending: 0, failed: 0, quarantined: 0 };
     for (const entry of this.entries.values()) {

@@ -39,7 +39,7 @@ import type {
   ChangeNotification,
   ClientWriteOp,
   ConflictHistoryEntry,
-  RecentChangeEntry,
+  SyncQueueItem,
   CreateAnnotationInput,
   CreateObjectInput,
   CreatePropertySchemaInput,
@@ -1438,12 +1438,12 @@ export class WorkerClient {
   }
 
   /**
-   * The Latest-changes feed (local enqueues + applied remote batches):
-   * raw RPC like conflictHistory — the sync details modal reads it on open
+   * The sync queue (live outbox rows + the session done-feed): raw RPC like
+   * conflictHistory — the sync details modal's Queue tab reads it on open
    * and on worker notifications.
    */
-  async recentChanges(): Promise<RecentChangeEntry[]> {
-    return (await this.call("recentChanges", [])) as RecentChangeEntry[];
+  async syncQueue(): Promise<SyncQueueItem[]> {
+    return (await this.call("syncQueue", [])) as SyncQueueItem[];
   }
 
   /**
