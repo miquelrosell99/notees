@@ -261,6 +261,42 @@ version.
    read-only pass — a green verify is the only "the seal is sound" signal that
    covers the ciphertext itself, not just its shape.
 
+### Key-resolution decision table
+
+`resolveWorkspaceKey` (`apps/web/src/ui/app/store-connection.ts`) is the ONE
+place an open answers "what key, if any, does this workspace have?". The table
+is normative — a behavior change here is a table change, and every row is
+pinned by the suites named in the last column. The four invariants under it
+are never violated: **(1)** a `key` in the resolution implies real key
+material (a server wrap that unwrapped, or device custody); **(2)**
+`plaintext` is positive knowledge only (a key-route 404 or an API-key listing
+row reporting `encrypted: false`) — never a guess, so a network failure can
+never trigger the plaintext refusal; **(3)** custody restores never override
+a positive server answer; **(4)** the resolver never writes custody (persistence is the open's job).
+
+| Credential arm | Server knowledge | Device custody | Resolution |
+|---|---|---|---|
+| offline | (no server) | hit | key restored — sealed open |
+| offline | (no server) | miss | indeterminate (keyless local open) |
+| session + master | wrap 200, unwraps | — | key |
+| session + master | wrap present, unwrap fails | hit or miss | **locked** (fail loud — positive answer beats custody) |
+| session + master | network failure | hit | key restored (sealed outage reopen) |
+| session + master | network failure | miss | locked if the failure wasn't an HTTP error, else indeterminate |
+| session + master | key route 404 | — | keyless → adoption offer (device key + content) or plaintext → **open refusal** |
+| session, no master | wrap 200 | hit | key restored (no unlock re-prompt) |
+| session, no master | wrap 200 | miss | **locked** (the unlock modal's home) |
+| session, no master | network failure | hit | key restored |
+| session, no master | network failure | miss | indeterminate (local-first outage fallback) |
+| session, no master | key route 404 | — | plaintext → **open refusal** |
+| API key | listing: encrypted | hit or miss | **locked** (no password path) |
+| API key | listing: unencrypted | hit or miss | plaintext → **open refusal** |
+| API key | listing: unknown | hit + content | adoption offer (confirm needs a password session) |
+| API key | listing unreachable | — | indeterminate (a miss is not knowledge) |
+
+Pinned across `keying-unconditional`, `device-key-custody`, `offline-keying`,
+`adoption-offer`, `key-workspace-modal`, and `unlock-flow` in `apps/web/test/`.
+
+
 ## 9. Docker + Compose (shipped 2026-09-26; plain-Docker deploy since 2026-10-04)
 
 Two images build the stack — since the 2026-11-05 repo split, each from its

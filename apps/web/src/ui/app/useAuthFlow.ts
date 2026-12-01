@@ -22,6 +22,7 @@ import {
   type WorkspaceEntry,
 } from "@/core/auth-api.js";
 import { clearCryptoCustody, deriveMasterKey } from "@/core/crypto-custody.js";
+import { assertKeyContinuity } from "@/core/key-continuity.js";
 import { redeemRecoveryCode } from "@/core/recovery.js";
 import { rememberWorkspaceList } from "@/core/workspace-registry.js";
 import { STORAGE_KEYS, clearStored, readStored, writeStored } from "./storage.js";
@@ -114,6 +115,7 @@ export function useAuthFlow({ conn, serverUrl, setServerUrl, setHint, setWorkspa
       // E2EE custody: unwrap the master key BEFORE entering — a wrong
       // password throws at the verifier and must abort entry (Review Focus 2).
       await deriveMasterKey(password, response.kdf);
+      assertKeyContinuity(serverUrl, email.trim());
       await enterWorkspaces(serverUrl, response.token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -126,6 +128,7 @@ export function useAuthFlow({ conn, serverUrl, setServerUrl, setHint, setWorkspa
     try {
       const response = await login(serverUrl, { email: email.trim(), password });
       await deriveMasterKey(password, response.kdf);
+      assertKeyContinuity(serverUrl, email.trim());
       await enterWorkspaces(serverUrl, response.token, response.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -166,6 +169,7 @@ export function useAuthFlow({ conn, serverUrl, setServerUrl, setHint, setWorkspa
     try {
       const response = await signup(serverUrl, { email: email.trim(), password });
       await deriveMasterKey(password, response.kdf);
+      assertKeyContinuity(serverUrl, email.trim());
       await enterWorkspaces(serverUrl, response.token, response.user);
     } catch (err) {
       // A 404 here means the server closed signups after the client probed it
