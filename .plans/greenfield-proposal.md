@@ -598,3 +598,144 @@ any slice here (the one caveat: the docs/features and OpenAPI threat-model
 text is shared law and stays in sync). Live-share migration slices run
 dry-run first and are reported to the owner, never recorded in the changelog
 (the app-changes-only boundary).
+
+---
+
+## 6. Contacts management
+
+A from-scratch design for contacts, grounded in the model laws. The repo
+already carries the model foundation: the `agent` class with `person` and
+`organization` subclasses seeded and enabled
+(`packages/domain/src/seeds.ts:45-47,405-406`), `givenName`/`familyName`
+bound to person (`seeds.ts:945-946`), the `birthday` family linking events to
+persons via `birthdayPerson` (`seeds.ts:1003`), and the `external_ref`
+coordination table — the shared external-identifier ↔ node mapping registered
+as the piece "contacts importers will reuse" (the iCal slice). The changelog
+records contacts management as planned with "no settled model"; this plan is
+the settled model. Greenfield here means **enriching the person/organization
+families with a contact property roster, adding a dedicated contacts surface,
+and building vCard interop** — not a parallel contacts store. The seeded
+`email` class is a *source* type (a cited email message), not a contact
+channel: contact email is a text property; the docs must keep the two
+meanings apart.
+
+### Core principle: contacts are classed nodes, not a contacts database
+
+- **A contact is an ordinary node of the `agent` family in the one object
+  graph.** The op log stays the only authority; every read surface (the hub,
+  pickers, search, backlinks) reads the derived projection. No contacts
+  table, no contacts API, no second identity space — a contact syncs,
+  converges, queries, exports, and undoes through machinery that already
+  exists.
+- **No new op types.** Every write rides `object.create` / `property.set` /
+  `class.assign`. The model enrichment is a seed change (additive property
+  specs + binding rows), which is a Law-10 lockstep slice, not a fixture-gate
+  slice: the wire is untouched.
+- **Person pages need almost nothing new.** Page chrome, the properties row,
+  and linked references (meetings, birthdays, emails-as-sources) already
+  render; the feature adds the channels and the hub, not a parallel person
+  page.
+- **Backlinks are the relationship surface for free.** "Meetings with this
+  person", "sources by this author" are linked-references queries over the
+  edge index — the contacts feature consumes them, it does not rebuild them.
+
+### The property roster (the settled model)
+
+New system properties in `SYSTEM_PROPERTY_SPECS`, following the existing
+seed patterns (global-scope schemas, binding rows, `targetClassFilter` on
+object-typed relations):
+
+- `email` (text, multi), `phone` (text, multi), `address` (text, multi),
+  `website` (text) — bound to **`agent`**, so organizations carry channels
+  too (the binding-to-the-base-family precedent: `url` binds to `source`,
+  not to each source type).
+- `jobTitle` (text) — bound to `person`.
+- `worksAt` (object, multi, `targetClassFilter: ["organization"]`) — bound
+  to `person`; the `linkedAuthors` precedent for extends-aware target
+  validation. The reverse direction (an organization's people) is a
+  linked-references read, never a stored back-relation.
+- **Channel qualifiers (work/personal) ride the property system's qualified
+  values** — a select qualifier on `email`/`phone`, not `workEmail`/
+  `homeEmail` property sprawl. This is the recommendation; if the qualifier
+  machinery proves heavier than the value it adds at implementation time, the
+  fallback is unqualified multi-value channels, never per-context property
+  duplication.
+- **Pinned + node-row preview rosters:** `email` and `phone` join the pinned
+  tier and carry `showInNodeRows` (a contact's channels read in the row —
+  the source family's authors/publicationDate precedent); everything else
+  seeds unpinned and unpreviewed.
+
+Live workspaces converge by a Path A migration script (append-only
+`property.create` / `class.property.set` envelopes, dry-run first — no log
+rewrite); the GTK/Flutter seed manifests and the CLI's pinned submodule are
+checked and aligned in the same slice per Law 10, and the slice's changelog
+records that the check ran.
+
+### The contacts surface
+
+A Contacts hub under `apps/web/src/features/contacts/`: an alphabetical list
+of `agent`-family nodes with the previewed channels, search, and inline
+quick-add (name → creates a `person` node with the givenName/familyName
+split). It composes entirely from `apps/web/src/components/ui/kit/` with
+token-only CSS, reuses the existing table/list view machinery rather than
+bespoke rendering, and owns its URL (`/contacts`, deep-linkable,
+pushState/popstate) and tab title from day one (the new-view law). At most
+one addition to the person page itself: a contact-card header composed from
+the existing cards/metadata machinery — and only if the properties row
+proves insufficient in use.
+
+The honest tradeoff, flagged for the owner: a dedicated hub vs. a well-seeded
+"Contacts" collection view. The hub is recommended because quick-add and
+channel-at-a-glance editing are the two things a generic collection view does
+poorly — but it is the slice most worth the owner's call before code, and
+the property-roster slice stands alone without it.
+
+### Interop: vCard, then (designed) CardDAV
+
+vCard 4.0 import rides the existing `features/import` surface with
+`external_ref` for idempotent re-import — the calendar-ingest precedent:
+deterministic node id over (workspace, source, vCard UID), re-import
+LWW-updates instead of duplicating, vanished entries never delete. Export
+goes through `packages/export`. CardDAV stays in the designed-not-built
+register until a connection runtime exists — documented as designed, never
+built against (Law 6).
+
+### The gaps to close
+
+1. **The contact channel property roster** — the seed specs, binding rows,
+   pinned/preview flags, the Path A migration script, and the Law-10 client
+   seed-manifest alignment.
+2. **The Contacts hub surface** — route, list, search, quick-add, channel
+   editing, composed from the kit.
+3. **vCard import/export** — the importer on `external_ref`, the export
+   projection, both idempotent and honest about what a vCard field maps to.
+
+### Slice order
+
+1. **Property roster + migration script** — the model slice, spec-first in
+   `SCHEMA.md`'s seed documentation. Deliberately the smallest useful thing:
+   contacts become manageable through the existing class/property UI before
+   any dedicated surface exists.
+2. **Contacts hub** (owner-gated on the hub-vs-collection-view call) —
+   the feature surface with URL + title, quick-add, channel editing.
+3. **vCard import** — the `external_ref`-backed importer.
+4. **vCard export** — the `packages/export` projection.
+5. **Docs in the same pass as each slice** — `docs/features/contacts.md`
+   (keeping the contact-channel vs `email`-source-class meanings apart), a
+   `docs/feature-status.md` label, the seed roster's `SCHEMA.md` note, and a
+   `CHANGELOG.md` entry per shipped slice.
+
+### Verification per slice
+
+Scoped gate per task: typecheck changed packages, rebuild dists typecheck
+reads, run the suites covering the change (the domain seed specs, the
+migration script's dry-run/apply specs, the web feature specs). Full gate
+(`pnpm install && pnpm typecheck && pnpm test`) before landing. No slice
+carries a wire or token-shape change — the fixture gate does not apply — but
+slice 1 is a **seed change and takes the Law-10 path**: the GTK/Flutter seed
+manifests and the CLI's pinned submodule are checked in the same slice, the
+alignment (or the recorded no-op) lands in the changelog entry, and the live
+workspace converges by the migration script, never by hand. The migration
+script runs dry-run first against the test workspace (Law 8), and any data
+operation on a live workspace is reported to the owner, never recorded in
+the changelog (the app-changes-only boundary).
