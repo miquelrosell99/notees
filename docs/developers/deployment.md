@@ -239,7 +239,11 @@ there is no `notees export`.
 
 ### Verifying the seal
 
-Three checks, cheapest first — every one is read-only against a running stack:
+Three checks, cheapest first — every one is read-only against a running stack.
+The full guide — including a one-command trustless verifier and a standalone
+manual decryption that runs no Notees code — lives in
+[docs/features/e2ee.md](../../features/e2ee.md); this is the operator's quick
+version.
 
 1. **The operator can't read.** With the operator key, `GET /api/workspaces/<id>/key`
    answers 403 (the key route is user custody), the legacy content reads

@@ -61,6 +61,7 @@ Documentation for people — using the app, and developing or operating it. One 
 - **[Plugins](features/plugins.md)** — the (honest, inert) plugin registry.
 - **[Undo and redo](features/undo.md)** — the session journal.
 - **[Offline work and sync](features/offline-and-sync.md)** — the backend-down ladder, the sync dot, settings → Sync.
+- **[End-to-end encryption](features/e2ee.md)** — mandatory keying, device custody, what the relay sees — and how to verify the seal yourself, down to a standalone decryption that runs no Notees code.
 
 ## Reference
 
