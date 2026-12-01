@@ -193,9 +193,10 @@ export function Sidebar({
   const pushHighWaterRef = useRef(0);
   if (syncBacklog > pushHighWaterRef.current) pushHighWaterRef.current = syncBacklog;
   if (syncBacklog === 0) pushHighWaterRef.current = 0;
-  const pullProgress = syncProgress !== null && syncProgress !== undefined && syncProgress.total > 0
-    ? syncProgress
-    : null;
+  const pullProgress =
+    syncState === "syncing" && syncProgress !== null && syncProgress !== undefined && syncProgress.total > 0
+      ? syncProgress
+      : null;
   const syncBar =
     pullProgress !== null
       ? {
