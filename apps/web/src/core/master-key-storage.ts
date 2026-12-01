@@ -22,16 +22,23 @@
  *   memory-only fallback and the locked banner cover them.
  *
  * A SECOND store, `workspaceKeys` (added Task 9, DB version 2), holds the
- * device-local keys of offline workspaces — one record per workspace id,
+ * DEVICE-CUSTODY keys of workspaces — one record per workspace id,
  * `{ id: <workspaceId>, key?: CryptoKey, keyBytes?: Uint8Array }`, same
- * preferred/fallback shapes. These records are NOT session state: the
- * offline workspace has no account, and each key protects content sealed
- * under it (wire/outbox envelopes), so session end (sign-out) must NOT
+ * preferred/fallback shapes. Two kinds of workspaces land here: (a)
+ * offline-born workspaces, keyed at creation (the "Work offline" path);
+ * (b) ANY workspace opened online with a resolved key — the open path
+ * persists it after a successful sealed open, so a later open WITHOUT
+ * server knowledge (an outage, a reload whose master record is gone)
+ * restores the key from custody and opens SEALED instead of keyless (the
+ * outage-hole close; the resolver itself never writes here — persistence
+ * is the open's job). These records are NOT session state: each key
+ * protects content sealed under it (wire/outbox envelopes), so session
+ * end (sign-out) must NOT
  * delete them — a fresh key would orphan that content (data-availability
  * ruling). They must not leak forever either, though: workspace removal
- * deletes the workspace's record (`deleteOfflineWorkspaceKey`, F1), and a
+ * deletes the workspace's record (`deleteDeviceWorkspaceKey`, F1), and a
  * workspace re-created after the removal mints a FRESH key. See
- * `getOfflineWorkspaceKey`/`persistOfflineWorkspaceKey` below.
+ * `getDeviceWorkspaceKey`/`persistDeviceWorkspaceKey` below.
  *
  * The storage is behind a narrow interface so tests inject an in-memory fake
  * (`fake-indexeddb` is not a devDep). The seam stores and returns the RAW
@@ -209,17 +216,21 @@ export async function deleteMasterKey(): Promise<void> {
   }
 }
 
-// --- offline workspace keys (Task 9) ------------------------------------------------
+// --- device workspace-key custody (Task 9; generalized to every workspace) -------------
 //
-// The "Work offline" local-only workspace is keyed at creation; its key is
-// device-local custody in the SAME database, store `workspaceKeys`, one
-// record per workspace id (`{ id, key?|keyBytes? }` — the identical
-// Chromium-handle / Firefox-bytes shapes). Unlike the master record these
-// SURVIVE session end: sign-out must not orphan the sealed offline content
-// (the T9 data-availability ruling — the key protects wire/outbox envelopes
-// sealed under it). F1 adds the cleanup seam the other way: workspace
-// removal deletes the one record, so a custody record never outlives its
-// workspace; a re-create mints a fresh key.
+// The `workspaceKeys` store holds one device-custody key per workspace id
+// (`{ id, key?|keyBytes? }` — the identical Chromium-handle / Firefox-bytes
+// shapes). Offline-born workspaces land here at creation ("Work offline" is
+// born keyed); EVERY workspace opened online with a resolved key lands here
+// too — the open path persists it (see `persistWorkspaceKeyForDevice` in
+// crypto-custody) so a later open WITHOUT server knowledge (an outage, a
+// reload whose master record is missing) restores the key and opens SEALED
+// instead of keyless. Unlike the master record these SURVIVE session end:
+// sign-out must not orphan the sealed content (the T9 data-availability
+// ruling — the key protects wire/outbox envelopes sealed under it). F1 adds
+// the cleanup seam the other way: workspace removal deletes the one record,
+// so a custody record never outlives its workspace; a re-create mints a
+// fresh key.
 
 export interface WorkspaceKeyRecord {
   key?: CryptoKey;
@@ -305,12 +316,13 @@ export function setWorkspaceKeyStoreForTests(store: WorkspaceKeyStore | null | u
 }
 
 /**
- * Persist a device-local offline workspace key. Tries the CryptoKey handle
+ * Persist a device-custody workspace key (offline-born at creation, or any
+ * key resolved by a successful online open). Tries the CryptoKey handle
  * first; on the Firefox structured-clone refusal falls back to the raw-bytes
  * record (the workspace key is extractable by construction, so the bytes are
  * always obtainable). Rejects only when BOTH shapes fail.
  */
-export async function persistOfflineWorkspaceKey(workspaceId: string, key: CryptoKey): Promise<void> {
+export async function persistDeviceWorkspaceKey(workspaceId: string, key: CryptoKey): Promise<void> {
   const store = resolveWorkspaceStore();
   if (store === null) throw new Error("IndexedDB unavailable");
   try {
@@ -321,13 +333,13 @@ export async function persistOfflineWorkspaceKey(workspaceId: string, key: Crypt
 }
 
 /**
- * The persisted device-local key for an offline workspace, or null (absent /
+ * The persisted device-custody key for a workspace, or null (absent /
  * unavailable / corrupt). The bytes fallback re-imports EXTRACTABLE with the
  * workspace-key usages: the restored handle must both seal content and be
- * exportable/wrappable when the wrap publishes on the first password-session
- * sync. Never rejects.
+ * exportable/wrappable (the wrap publish and the engine init both ride it).
+ * Never rejects.
  */
-export async function getOfflineWorkspaceKey(workspaceId: string): Promise<CryptoKey | null> {
+export async function getDeviceWorkspaceKey(workspaceId: string): Promise<CryptoKey | null> {
   try {
     const store = resolveWorkspaceStore();
     if (store === null) return null;
@@ -354,7 +366,7 @@ export async function getOfflineWorkspaceKey(workspaceId: string): Promise<Crypt
  * Delete one workspace's custody record (workspace delete/forget). Missing
  * records are fine — resolves silently. Never rejects.
  */
-export async function deleteOfflineWorkspaceKey(workspaceId: string): Promise<void> {
+export async function deleteDeviceWorkspaceKey(workspaceId: string): Promise<void> {
   try {
     const store = resolveWorkspaceStore();
     if (store !== null) await store.delete(workspaceId);
