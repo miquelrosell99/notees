@@ -56,6 +56,29 @@
   font-size: var(--font-size-base);
 }
 
+/* Live progress (catch-up pull + restore-point upload) rides directly
+   under the state rows — the "what is happening right now" block. */
+.sync-details-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The deep diagnostics (server seq, restore point) sit below a hairline,
+   muted and smaller — present for support, never competing with the
+   state. */
+.sync-details-tech {
+  padding-block-start: var(--space-2);
+  border-top: var(--border-width-default) solid
+    var(--md-sys-color-outline-variant);
+}
+
+.sync-details-tech dt,
+.sync-details-tech dd {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
 /* The activity tabs ride the modal's bottom section; the count badge sits
    markup-adjacent to the tab name (the Tabs indicator measures the text
    run, so the badge cannot pull the centering). */
@@ -64,12 +87,8 @@
   margin-inline-start: var(--space-1);
 }
 
-/* The Queue tab's in-flight pull header — the same determinate bar the
-   sidebar rides, scoped to the panel. */
-.sync-details-receiving {
-  margin-block-end: var(--space-2);
-}
-
+/* The Queue tab's in-flight pull header moved to the top progress block;
+   the tab keeps just the list. */
 .sync-details-queue {
   display: flex;
   flex-direction: column;

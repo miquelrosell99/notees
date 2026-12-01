@@ -161,13 +161,14 @@ export function SyncDetailsModal({
             <dt>State</dt>
             <dd>
               {stateBadge}
-              {snapshot.realtime ? " · realtime" : " · realtime off"}
+              {snapshot.realtime ? " · live" : " · live updates off"}
             </dd>
           </div>
           <div className="sync-details-row">
             <dt>Backlog</dt>
             <dd>
-              {snapshot.pending} pending · {snapshot.failed} failed
+              {snapshot.pending} waiting to send
+              {snapshot.failed > 0 ? ` · ${snapshot.failed} failed` : ""}
             </dd>
           </div>
           {(snapshot.quarantined > 0 || snapshot.parked > 0) && (
@@ -180,28 +181,49 @@ export function SyncDetailsModal({
               </dd>
             </div>
           )}
-          {snapshot.snapshotUpload !== null && (
-            <div className="sync-details-row">
-              <dt>Snapshot upload</dt>
-              <dd>
-                <Progress
-                  value={snapshot.snapshotUpload.sentBytes}
-                  max={snapshot.snapshotUpload.totalBytes}
-                  label={
-                    snapshot.snapshotUpload.phase === "sealing"
-                      ? `Preparing (${formatMiB(snapshot.snapshotUpload.totalBytes)})`
-                      : `${formatMiB(snapshot.snapshotUpload.sentBytes)} / ${formatMiB(snapshot.snapshotUpload.totalBytes)}`
-                  }
-                />
-              </dd>
+          {snapshot.error !== null && (
+            <div className="sync-details-row sync-details-row-error">
+              <dt>Last error</dt>
+              <dd>{snapshot.error}</dd>
             </div>
           )}
+        </dl>
+
+        {/* Live progress rides directly under the state it belongs to: the
+            catch-up pull's op counts, and the restore-point upload's bytes. */}
+        {(snapshot.status === "syncing" && syncProgress !== null && syncProgress.total > 0) ||
+        snapshot.snapshotUpload !== null ? (
+          <div className="sync-details-progress">
+            {snapshot.status === "syncing" && syncProgress !== null && syncProgress.total > 0 && (
+              <Progress
+                value={syncProgress.applied}
+                max={syncProgress.total}
+                label={`Receiving · ${syncProgress.applied} of ${syncProgress.total} ops`}
+              />
+            )}
+            {snapshot.snapshotUpload !== null && (
+              <Progress
+                value={snapshot.snapshotUpload.sentBytes}
+                max={snapshot.snapshotUpload.totalBytes}
+                label={
+                  snapshot.snapshotUpload.phase === "sealing"
+                    ? `Preparing restore point (${formatMiB(snapshot.snapshotUpload.totalBytes)})…`
+                    : `Uploading restore point · ${formatMiB(snapshot.snapshotUpload.sentBytes)} / ${formatMiB(snapshot.snapshotUpload.totalBytes)}`
+                }
+              />
+            )}
+          </div>
+        ) : null}
+
+        {/* The deep diagnostics — present for support, de-emphasized so they
+            don't compete with the state. */}
+        <dl className="sync-details-grid sync-details-tech">
           <div className="sync-details-row">
             <dt>Server seq</dt>
             <dd>{snapshot.cursorSeq}</dd>
           </div>
           <div className="sync-details-row">
-            <dt>Server snapshot</dt>
+            <dt>Restore point</dt>
             <dd>
               {snapshot.serverSnapshot === null
                 ? "…"
@@ -217,19 +239,13 @@ export function SyncDetailsModal({
             </dd>
           </div>
           <div className="sync-details-row">
-            <dt>Last snapshot upload</dt>
+            <dt>Restore point updated</dt>
             <dd>
               {snapshot.lastSnapshotUploadAt === null
                 ? "never"
                 : formatAge(Date.now() - snapshot.lastSnapshotUploadAt)}
             </dd>
           </div>
-          {snapshot.error !== null && (
-            <div className="sync-details-row sync-details-row-error">
-              <dt>Last error</dt>
-              <dd>{snapshot.error}</dd>
-            </div>
-          )}
         </dl>
 
         <div className="sync-details-actions">
@@ -251,15 +267,6 @@ export function SyncDetailsModal({
             </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="queue">
-            {snapshot.status === "syncing" && syncProgress !== null && syncProgress.total > 0 && (
-              <div className="sync-details-receiving">
-                <Progress
-                  value={syncProgress.applied}
-                  max={syncProgress.total}
-                  label={`Receiving · ${syncProgress.applied} of ${syncProgress.total} ops`}
-                />
-              </div>
-            )}
             {queue.length === 0 ? (
               <EmptyState
                 title="Queue is empty"
