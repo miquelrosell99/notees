@@ -2,7 +2,8 @@
  * SyncDetailsModal: the sync indicator's details surface. Renders
  * the status snapshot, the tabbed activity section (the Queue — live
  * outbox rows with IN/OUT flags and state chips, then done transfers —
- * plus the Conflicts history with a count badge on its tab), and the
+ * with an active-depth count badge on its tab — plus the Conflicts
+ * history with its own count badge), and the
  * Resync action drives one push+pull cycle through the client.
  */
 
@@ -165,6 +166,61 @@ describe("SyncDetailsModal", () => {
     await waitFor(() =>
       expect(screen.getByRole("tab", { name: /Conflicts/ }).textContent).toContain("2"),
     );
+  });
+
+  it("badges the queue tab with the active depth — done rows don't count", async () => {
+    const queue: SyncQueueItem[] = [
+      makeQueueItem({ id: "e1", state: "pending" }),
+      makeQueueItem({ id: "e2", state: "in_flight" }),
+      makeQueueItem({ id: "e3", state: "done", result: "pushed" }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // The queue loads async over the client seam — the badge catches up.
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Queue/ }).textContent).toContain("2"),
+    );
+    // All active rows are healthy — no warning variant.
+    expect(document.querySelector(".sync-details-tab-count .badge--warning")).toBeNull();
+  });
+
+  it("the queue badge warns once anything is failed or quarantined", async () => {
+    const queue: SyncQueueItem[] = [
+      makeQueueItem({ id: "e1", state: "pending" }),
+      makeQueueItem({ id: "e2", state: "quarantined" }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".sync-details-tab-count .badge--warning")?.textContent).toBe("2"),
+    );
+  });
+
+  it("shows no queue badge when nothing is active", async () => {
+    const queue: SyncQueueItem[] = [makeQueueItem({ id: "e1", state: "done", result: "pushed" })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // The done row loads (the list renders) but the badge never appears.
+    expect(await screen.findByText("Pushed")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Queue/ }).textContent).toBe("Queue");
   });
 
   it("renders queue rows with IN/OUT flags, state chips, and node display names", async () => {
