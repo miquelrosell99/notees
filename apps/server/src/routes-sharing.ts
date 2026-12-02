@@ -41,6 +41,22 @@ const listQuerySchema = z
   })
   .strict();
 
+const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
+
+const resealBodySchema = z
+  .object({
+    artifact: z
+      .string()
+      .min(1)
+      .max(MAX_ARTIFACT_BYTES, `share artifact exceeds the ${MAX_ARTIFACT_BYTES}-byte cap`),
+    /** Epoch millis; omit to inherit the predecessor's expiry. */
+    expiresAt: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((body) => body.expiresAt === undefined || body.expiresAt > Date.now(), {
+    message: "expiresAt must be in the future",
+  });
+
 /**
  * The management view of one envelope row: identity, lifecycle, and shape —
  * NEVER the token (digest-only at rest) and NEVER artifact bytes.
@@ -155,9 +171,7 @@ function revokeUnified(ctx: ServerContext, id: string, actorId: string | null): 
     // A legacy-mode row whose envelope counterpart was missing: revoke the
     // retained row directly (the sink carries it into the envelope).
     const digest = id.slice("legacy:".length);
-    const link = ctx.shares.listAll().find((row) => digestShareToken(row.token) === digest);
-    if (link === undefined) return false;
-    return ctx.shares.revoke(link.token);
+    return ctx.shares.revokeByDigest(digest);
   }
   const row = ctx.shareEnvelope.get(id);
   if (row === null) return false;
@@ -165,14 +179,35 @@ function revokeUnified(ctx: ServerContext, id: string, actorId: string | null): 
   if (!revoked) return false;
   // Mirror into the retained legacy table so legacy reads agree (rollback).
   if (row.kind === "link" && row.tokenDigest !== null) {
-    const link = ctx.shares.listAll().find((candidate) => digestShareToken(candidate.token) === row.tokenDigest);
-    if (link !== undefined) ctx.shares.revoke(link.token);
+    ctx.shares.revokeByDigest(row.tokenDigest);
   } else if (row.kind === "grant") {
     ctx.auth.revokeGrant(id);
   } else if (row.kind === "sealed") {
     ctx.auth.revokeConfidentialShare(id);
   }
   return true;
+}
+
+/**
+ * The sealed-only migration's enforcement arm: past the announced cutoff,
+ * every live link still serving server-rendered PLAINTEXT is REVOKED (never
+ * deleted) — in the envelope AND the retained legacy table — with a
+ * `cutoff_revoke` audit event. Lazy (runs on the owner listing and on each
+ * public plaintext hit) so no background sweeper decides content access.
+ * Returns the number revoked.
+ */
+export function sweepLegacyPlaintextCutoff(ctx: ServerContext): number {
+  const cutoff = ctx.config.legacyShareCutoff;
+  if (cutoff === null || Date.now() < cutoff) return 0;
+  let revoked = 0;
+  for (const row of ctx.shareEnvelope.legacyPlaintextLinks(ctx.defaultWorkspace)) {
+    if (row.revokedAt !== null) continue;
+    if (ctx.shareEnvelope.revoke(row.id, null, "cutoff_revoke")) {
+      revoked += 1;
+      if (row.tokenDigest !== null) ctx.shares.revokeByDigest(row.tokenDigest);
+    }
+  }
+  return revoked;
 }
 
 export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext): void {
@@ -226,5 +261,92 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
         workspaceRole: ctx.auth.membership(grant.workspaceId, userId),
       }));
     return { grants, confidential: ctx.auth.confidentialShareInbox(userId) };
+  });
+
+  // --- the sealed-only migration (slice 3) ------------------------------------
+
+  /**
+   * The legacy-plaintext register (owner/admin): every link share still
+   * carrying NO artifact — the reseal candidates — plus the rows the
+   * announced cutoff already revoked, reported (never silently deleted).
+   * The sweep runs here so the owner's listing itself enforces the cutoff.
+   */
+  app.get("/sharing/legacy-plaintext", async (request) => {
+    requireShareAdmin(ctx, request);
+    sweepLegacyPlaintextCutoff(ctx);
+    const rows = ctx.shareEnvelope.legacyPlaintextLinks(ctx.defaultWorkspace);
+    return {
+      /** The announced cutoff (epoch millis), or null when none is set. */
+      cutoffAt: ctx.config.legacyShareCutoff,
+      shares: rows.map((row) => ({
+        id: row.id,
+        nodeId: row.nodeId,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        revokedAt: row.revokedAt,
+        status:
+          row.revokedAt === null
+            ? "pending-reseal"
+            : ctx.shareEnvelope.hasEvent(row.id, "cutoff_revoke")
+              ? "revoked-by-cutoff"
+              : "revoked",
+      })),
+    };
+  });
+
+  /**
+   * Reseal a link: the authorized owner CLIENT rendered the live subtree and
+   * sealed the replacement artifact (the server never reseals content
+   * itself — for keyed workspaces it cannot). Mints the replacement link
+   * (a fresh token, returned ONCE here), revokes the predecessor, and chains
+   * them via replaces_id — the snapshot's export time is the new row's
+   * sealed_at. Both sides mirror into the retained legacy table (rollback).
+   */
+  app.post("/sharing/shares/:id/reseal", async (request, reply) => {
+    const resolved = requireShareAdmin(ctx, request);
+    const { id } = request.params as { id: string };
+    const parsed = resealBodySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid reseal request");
+    }
+    const old = ctx.shareEnvelope.get(id);
+    if (old === null || old.kind !== "link" || old.revokedAt !== null) {
+      throw new AppError(404, "not_found", "no such live link share");
+    }
+    const actorId = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
+    const { row, token } = ctx.shareEnvelope.mintLink({
+      workspaceId: old.workspaceId,
+      nodeId: old.nodeId,
+      createdBy: actorId,
+      expiresAt: parsed.data.expiresAt ?? old.expiresAt,
+      artifact: parsed.data.artifact,
+      replacesId: old.id,
+      actorId,
+    });
+    ctx.shareEnvelope.revoke(old.id, actorId);
+    if (old.tokenDigest !== null) ctx.shares.revokeByDigest(old.tokenDigest);
+    ctx.shares.mirror({
+      token,
+      workspaceId: row.workspaceId,
+      nodeId: row.nodeId,
+      createdBy: actorId,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      artifact: parsed.data.artifact,
+    });
+    reply.code(201);
+    return {
+      share: {
+        id: row.id,
+        token,
+        urlPath: `/s/${token}`,
+        nodeId: row.nodeId,
+        workspaceId: row.workspaceId,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        sealedAt: row.sealedAt,
+        replacesId: old.id,
+      },
+    };
   });
 }

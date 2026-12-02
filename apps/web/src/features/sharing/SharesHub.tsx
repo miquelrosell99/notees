@@ -30,6 +30,8 @@ import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton
 import { ListRow } from "../../components/ui/kit/index.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
+import { copyToClipboard } from "../modals/clipboard.js";
+import type { ExportClient } from "../export/exportSubtree.js";
 import {
   fetchUnifiedInbox,
   listUnifiedShares,
@@ -38,6 +40,7 @@ import {
   type InboxGrantEntry,
   type UnifiedShareEntry,
 } from "./shareApi.js";
+import { resealLegacyShare } from "./sealShare.js";
 import { ConfidentialViewModal } from "./ConfidentialViewModal.js";
 import "./SharesHub.css";
 
@@ -61,6 +64,10 @@ export function SharesHub({
   const [confidential, setConfidential] = useState<ConfidentialShareEntry[] | null>(null);
   const [openingConfidential, setOpeningConfidential] = useState<ConfidentialShareEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Replacement links minted by a re-publish this session: id → full #key URL. */
+  const [resealedUrls, setResealedUrls] = useState<Record<string, string>>({});
+  const [resealingId, setResealingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   /** Live node names/icons: re-render on any client notification. */
   const [, setVersion] = useState(0);
   useEffect(() => client.subscribe(() => setVersion((v) => v + 1)), [client]);
@@ -95,6 +102,46 @@ export function SharesHub({
     revokeUnifiedShare(serverUrl, credential, id)
       .then(load)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  }
+
+  /**
+   * The sealed-only migration's owner action: re-render the live subtree,
+   * seal a replacement artifact, and rotate the link (the legacy plaintext
+   * predecessor is revoked server-side). The replacement's full #key URL is
+   * shown once on the new row — like any mint.
+   */
+  async function handleReseal(entry: UnifiedShareEntry): Promise<void> {
+    setResealingId(entry.id);
+    setError(null);
+    try {
+      // The hub's client is the same store client the Share dialog seals
+      // with — the ExportClient surface rides it.
+      const { url, replacementId } = await resealLegacyShare(
+        client as unknown as ExportClient,
+        serverUrl,
+        credential,
+        entry.nodeId,
+        entry.id,
+      );
+      setResealedUrls((prev) => ({ ...prev, [replacementId]: url }));
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setResealingId(null);
+    }
+  }
+
+  async function handleCopy(id: string): Promise<void> {
+    const url = resealedUrls[id];
+    if (url === undefined) return;
+    try {
+      await copyToClipboard(url);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1500);
+    } catch {
+      setError("Clipboard access was denied — select the link text and copy manually.");
+    }
   }
 
   /** The lifecycle line: kind + capability + snapshot/plaintext state + stamps. */
@@ -182,11 +229,36 @@ export function SharesHub({
                     </button>
                     <span className="nt-shares-hub__meta">
                       <span className="nt-shares-hub__stamp">{shareMeta(entry)}</span>
+                      {resealedUrls[entry.id] !== undefined && (
+                        <code className="nt-shares-hub__url">{resealedUrls[entry.id]}</code>
+                      )}
                     </span>
                   </>
                 }
                 trailing={
                   <span className="nt-shares-hub__actions">
+                    {resealedUrls[entry.id] !== undefined && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="mdi mdi-content-copy"
+                        onClick={() => void handleCopy(entry.id)}
+                      >
+                        {copiedId === entry.id ? "Copied" : "Copy"}
+                      </Button>
+                    )}
+                    {entry.kind === "link" && !entry.hasArtifact && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="mdi mdi-lock-plus-outline"
+                        disabled={resealingId !== null}
+                        title="Render and seal this page now, mint a replacement link, and revoke the plaintext one"
+                        onClick={() => void handleReseal(entry)}
+                      >
+                        {resealingId === entry.id ? "Sealing…" : "Re-publish sealed"}
+                      </Button>
+                    )}
                     <Button variant="ghost" size="sm" icon="mdi mdi-open-in-app" onClick={() => onOpenNode(entry.nodeId)}>
                       Open
                     </Button>
