@@ -405,6 +405,7 @@ export function CollectionHub({
               {...(defaultSortMode !== undefined ? { defaultSortMode } : {})}
               groupByProperty={groupByProperty}
               groupBy={groupBySpec ?? undefined}
+              {...(persistKey !== undefined ? { boardKey: persistKey } : {})}
               // A filter emptied to zero answers "No matching rows." — the
               // container's empty state names the UNFILTERED hub instead; a
               // narrowing (the Tasks hub's section selection) that left zero

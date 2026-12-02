@@ -36,7 +36,7 @@ import {
   type WorkflowOpStep,
 } from "@notees/domain";
 
-import type { ClientWriteOp, WorkspaceClientOptions } from "./types.js";
+import type { ClientWriteOp, MoveBoardCardInput, WorkspaceClientOptions } from "./types.js";
 import type { PrefsPatch } from "./prefs.js";
 import type {
   AssetUploadResult,
@@ -659,6 +659,15 @@ export class WorkspaceClient {
   /** The generic batch-write primitive (one undo entry, one worker RPC). */
   applyOps(ops: ClientWriteOp[], opts: { verb?: string } = {}) {
     return this.writes.applyOps(ops, opts);
+  }
+
+  /**
+   * The kanban board's drop gesture (the column value + the card's rank as
+   * ONE undo batch — the batch lives inside the client so it survives the
+   * WorkerClient RPC boundary; see the writes domain).
+   */
+  moveBoardCard(input: MoveBoardCardInput) {
+    return this.writes.moveBoardCard(input);
   }
 
   /** The multiRead delta stamp for one cached-read key (read-revisions.ts). */
