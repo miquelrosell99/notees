@@ -849,10 +849,12 @@ code is narrower in these places:
    re-feeding the outbox; the outbox is in-memory and the browser store rides the OPFS
    file (sqlite-wasm VFS or whole-file sql.js export), so recovery after a full page
    reload is a server re-sync.
-7. **Editor.** The Logseq-style outliner (bullets, indent/outdent reparenting via
-   TreeCrdt, fractional reorder, verb-mark capture UX) is the designed editor program;
-   the shipped web UI is a read-oriented slice-1 shell over the
-   workspace client.
+7. **Editor.** The Logseq-style outliner (bullets, indent/outdent reparenting,
+   verb-mark capture UX) is the designed editor program; the shipped web UI is a
+   read-oriented slice-1 shell over the workspace client. Sibling ordering already
+   rides fractional string positions; the v1 Yjs "TreeCrdt" is retired as a port
+   target (2026-12-02) — concurrent-edit honesty is leases + conflict recovery,
+   and a real sequence CRDT is a multi-writer-era, spec-first decision.
 8. **Property write path is schema-blind** (2026-10-02). The `property.set`
    applier never consults `property_schema` — no type/shape/cardinality/
    `targetClassFilter`/`datePrecision`/target-existence validation; all value

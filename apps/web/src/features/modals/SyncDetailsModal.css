@@ -206,3 +206,19 @@
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
 }
+
+.sync-details-conflict-recovery {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-tiny);
+}
+
+.sync-details-conflict-preview {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}

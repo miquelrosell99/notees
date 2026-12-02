@@ -19,13 +19,27 @@
  *  - property_conflict: `property.set` vs `property.unset` on the same
  *    (objectId, propertySchemaId, idx) — LWW picks a winner, intent is ambiguous.
  *
- * CRDT-aware edits (concurrent text merges, set-vs-set LWW) are deliberately
- * NOT conflicts; the merge is authoritative. Reporting never blocks apply.
+ *  - content_conflict: concurrent `object.update` ops carrying contentAst on
+ *    the same node — content is LWW (there is no text merge), so one side's
+ *    text silently loses. The edit LEASES cover the online window (both
+ *    devices see the notice); this detector covers the offline window the
+ *    leases cannot see. The record captures the LOSING version's content so
+ *    the UI can offer a one-click restore — the log is immutable, so the
+ *    loss was always recoverable; this makes it visible and cheap.
+ *
+ * Set-vs-set LWW stays deliberately unreported (the merge is authoritative
+ * and the losing scalar is rarely a user-authored paragraph). Reporting
+ * never blocks apply.
  */
 
-import type { Envelope } from "@notees/protocol";
+import { compareHlc, type ContentAst, type Envelope } from "@notees/protocol";
 
-export type ConflictType = "move_move" | "node_deleted" | "class_conflict" | "property_conflict";
+export type ConflictType =
+  | "move_move"
+  | "node_deleted"
+  | "class_conflict"
+  | "property_conflict"
+  | "content_conflict";
 
 export interface SyncConflict {
   /** The node both sides mutated. */
@@ -33,6 +47,13 @@ export interface SyncConflict {
   conflictType: ConflictType;
   localEnvelopeIds: string[];
   remoteEnvelopeIds: string[];
+  /**
+   * content_conflict only: the losing side's content write (lower HLC of
+   * each side's latest contentAst-carrying update), captured so the UI can
+   * offer a restore without a log read. The winner re-applies as a plain
+   * object.update with a fresh HLC.
+   */
+  losingContent?: { envelopeId: string; deviceId: string; contentAst: ContentAst };
 }
 
 function payloadOf(envelope: Envelope): Record<string, unknown> {
@@ -73,6 +94,21 @@ function isReparentCreate(envelope: Envelope): boolean {
 
 function isNodeMutation(envelope: Envelope): boolean {
   return MUTATION_OPS.has(envelope.opType) || isReparentCreate(envelope);
+}
+
+/** An object.update carrying a content write (icon/color-only updates don't clash textually). */
+function isContentUpdate(envelope: Envelope): boolean {
+  return envelope.opType === "object.update" && payloadOf(envelope).contentAst !== undefined;
+}
+
+/** Each side's effective content write: its latest (max-HLC) contentAst update. */
+function latestContentUpdate(envelopes: readonly Envelope[]): Envelope | undefined {
+  let latest: Envelope | undefined;
+  for (const envelope of envelopes) {
+    if (!isContentUpdate(envelope)) continue;
+    if (latest === undefined || compareHlc(envelope.hlc, latest.hlc) > 0) latest = envelope;
+  }
+  return latest;
 }
 
 export function detectConflicts(
@@ -134,6 +170,34 @@ export function detectConflicts(
         localEnvelopeIds: localDeletes.map((env) => env.id),
         remoteEnvelopeIds: remote.filter(isNodeMutation).map((env) => env.id),
       });
+    }
+
+    // Content conflict: both sides wrote the node's content concurrently —
+    // LWW silently discards one side's text (there is no text merge). The
+    // losing side is the lower-HLC of the two latest content writes; its
+    // content rides the record for one-click restore. Identical content on
+    // both sides is convergence, not a clash.
+    {
+      const rLatest = latestContentUpdate(remote);
+      const lLatest = latestContentUpdate(local);
+      if (
+        rLatest !== undefined &&
+        lLatest !== undefined &&
+        JSON.stringify(payloadOf(rLatest).contentAst) !== JSON.stringify(payloadOf(lLatest).contentAst)
+      ) {
+        const loser = compareHlc(rLatest.hlc, lLatest.hlc) > 0 ? lLatest : rLatest;
+        conflicts.push({
+          nodeId,
+          conflictType: "content_conflict",
+          localEnvelopeIds: [lLatest.id],
+          remoteEnvelopeIds: [rLatest.id],
+          losingContent: {
+            envelopeId: loser.id,
+            deviceId: loser.deviceId,
+            contentAst: payloadOf(loser).contentAst as ContentAst,
+          },
+        });
+      }
     }
 
     // Class conflict: concurrent creates seeding different class sets.
