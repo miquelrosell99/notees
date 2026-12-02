@@ -521,8 +521,13 @@ only the `cites` verb marking text with a source + locator stays designed),
 annotations on assets and selective asset sync, property-schema CRUD UX and
 create-and-bind, `notees shell` REPL (owed, cheap, not shipped), computed
 properties (deferred owner decision), plugin runtime and event projections, multi-user
-auth/JWT sessions, the outliner editor program, TreeCrdt/fractional
-reorder port (`node_child_order` exists; the editor ops around it do not).
+auth/JWT sessions, the outliner editor program. The v1 "TreeCrdt port" is
+RE-SCOPED (2026-12-02): fractional string positions + midpoint allocation
+shipped in `node_child_order`, structural invariants are fail-loud at apply,
+concurrent same-block text edits are covered by advisory edit leases (online)
+and the content_conflict capture + one-click restore (offline) — a sequence
+CRDT (spec-first, in the op vocabulary, never a Yjs dependency) is a
+multi-writer-sharing-era decision, not a port.
 Hub side panels beyond the calendar: the shared `MainContentFrame`
 (`apps/web/src/ui/MainContentFrame.tsx`) ships with two hosts (PageView,
 CalendarView — the calendar's mini-month / week strip / week agenda ride
