@@ -163,6 +163,12 @@
  * - Right-click a node link → Open / Open in sidebar / Edit link… /
  *                  Remove link (keeps the text) / Delete link.
  *
+ * Structural gestures plan through the pure intent engine
+ * (editor/intents.ts — (snapshot, caret, gesture) → {ops, inverseOps,
+ * caret} | Noop(reason)); this component gathers the snapshot (fresh reads,
+ * the unflushed draft applied), allocates the ids, and executes the plan's
+ * ops through the ordinary write path in order.
+ *
  * variant="title" (the page header's title row) relaxes the structural
  * contract where it would damage the page itself — the title IS the page
  * node's content, so nothing may split it or create/delete nodes from it:
@@ -232,6 +238,16 @@ import {
   type TemplateStageState,
 } from "./captureModel.js";
 import { applyTextEdit, spliceTokens } from "@/editor/edit-apply.js";
+import {
+  planBackspaceOnEmpty,
+  planDeleteAtEnd,
+  planEnter,
+  planIndent,
+  planMergeIntoPrevious,
+  planOutdent,
+  planReorder,
+  type IntentPlan,
+} from "@/editor/intents.js";
 import { mentionProse } from "@/editor/prose.js";
 import { applyMarkToRange, marksOnRange, removeMarkFromRange } from "@/editor/marks.js";
 import { withCandidateSpans } from "@/editor/capture.js";
@@ -542,38 +558,38 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         (parent !== undefined && rendersAsInlineBlock(parent, undefined, parentlessBlockResolverOf(client))
           ? parent.id
           : null);
-      if (targetId === null || targetId === undefined) return;
-      const target = await client.getNodeRawFresh(targetId);
-      if (target === undefined) return;
+      const target =
+        targetId === null || targetId === undefined
+          ? undefined
+          : await client.getNodeRawFresh(targetId);
       const sourceChildren = await client.getChildrenFresh(blockId);
-      const targetChildren = await client.getChildrenFresh(targetId);
-      const sameParentChildless =
-        node.parentId === target.parentId && sourceChildren.length === 0;
-      const onlyChildIntoParent =
-        node.parentId === targetId && targetChildren.length === 1;
-      if (!sameParentChildless && !onlyChildIntoParent) return;
+      const targetChildren = target === undefined ? [] : await client.getChildrenFresh(target.id);
+      const plan = planMergeIntoPrevious(
+        {
+          blockId,
+          parentId: node.parentId,
+          base: applyTextEdit(node.contentAst, draftRef.current, resolveClassName, resolveMentionName),
+          target:
+            target === undefined
+              ? null
+              : {
+                  id: target.id,
+                  parentId: target.parentId,
+                  base: target.contentAst,
+                  childIds: targetChildren.map((child) => child.id),
+                },
+          sourceChildIds: sourceChildren.map((child) => child.id),
+        },
+        intentResolvers,
+      );
+      if (plan.kind === "noop") return;
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
       dirtyRef.current = false;
-      const sourceText = applyTextEdit(node.contentAst, draftRef.current, resolveClassName, resolveMentionName);
-      const caretAt = proseFromAst(target.contentAst, resolveClassName, resolveMentionName).length;
-      // Splice at the target's end so adjacent text runs coalesce.
-      const merged = withCandidateSpans(
-        spliceTokens(target.contentAst, caretAt, caretAt, sourceText, resolveClassName, resolveMentionName),
-      );
-      await client.updateObject(targetId, { contentAst: merged });
-      // The only-child case can still leave children on the source — they
-      // follow it under the merge target.
-      const orphans = await client.getChildrenFresh(blockId);
-      let after: string | undefined;
-      for (const orphan of orphans) {
-        void client.moveObject(orphan.id, targetId, after);
-        after = orphan.id;
-      }
-      await client.deleteObject(blockId);
-      requestFocus(targetId, caretAt);
+      await executeIntentOps(plan.ops);
+      if (plan.caret !== null) requestFocus(plan.caret.blockId, plan.caret.at);
     })().catch((error: unknown) => {
       console.warn(`[editor] merge into previous (${blockId}) failed:`, error);
     });
@@ -596,33 +612,36 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       const siblings = node.parentId === null ? [] : await client.getChildrenFresh(node.parentId);
       const index = siblings.findIndex((sibling) => sibling.id === blockId);
       const next = index >= 0 ? siblings[index + 1] : undefined;
-      if (next === undefined) {
-        const children = await client.getChildrenFresh(blockId);
-        if (children.length !== 1) return;
-        const child = children[0]!;
-        const base = applyTextEdit(node.contentAst, draftRef.current, resolveClassName, resolveMentionName);
-        const caretAt = proseFromAst(base, resolveClassName, resolveMentionName).length;
-        const merged = withCandidateSpans(
-          spliceTokens(base, caretAt, caretAt, child.contentAst, resolveClassName, resolveMentionName),
-        );
-        const grandChildren = await client.getChildrenFresh(child.id);
-        commitAst(merged, caretAt);
-        // The child's children move up into its place before it goes.
-        let after: string | undefined;
-        for (const grandChild of grandChildren) {
-          void client.moveObject(grandChild.id, blockId, after);
-          after = grandChild.id;
-        }
-        void client.deleteObject(child.id);
-        return;
-      }
-      const nextChildren = await client.getChildrenFresh(next.id);
-      if (nextChildren.length > 0) return;
+      const nextChildren = next === undefined ? [] : await client.getChildrenFresh(next.id);
+      const children = await client.getChildrenFresh(blockId);
+      const onlyChild = children.length === 1 ? children[0]! : null;
+      const grandChildren =
+        next === undefined && onlyChild !== null ? await client.getChildrenFresh(onlyChild.id) : [];
       const base = applyTextEdit(node.contentAst, draftRef.current, resolveClassName, resolveMentionName);
-      const caretAt = proseFromAst(base, resolveClassName, resolveMentionName).length;
-      const merged = withCandidateSpans(spliceTokens(base, caretAt, caretAt, next.contentAst, resolveClassName, resolveMentionName));
-      commitAst(merged, caretAt);
-      void client.deleteObject(next.id);
+      const plan = planDeleteAtEnd(
+        {
+          blockId,
+          parentId: node.parentId,
+          base,
+          nextSibling:
+            next === undefined
+              ? null
+              : { id: next.id, base: next.contentAst, childIds: nextChildren.map((child) => child.id) },
+          childIds: children.map((child) => child.id),
+          onlyChild:
+            onlyChild === null
+              ? null
+              : { id: onlyChild.id, base: onlyChild.contentAst, childIds: grandChildren.map((c) => c.id) },
+        },
+        intentResolvers,
+      );
+      if (plan.kind === "noop") return;
+      // The content merge rides commitAst (the DOM re-sync + caret landing
+      // the plain write path skips); the structural ops follow in order.
+      const [updateOp, ...rest] = plan.ops;
+      if (updateOp === undefined || updateOp.kind !== "update" || plan.caret === null) return;
+      await commitAst(updateOp.fields.contentAst as ContentAst, plan.caret.at as number);
+      await executeIntentOps(rest);
     })().catch((error: unknown) => {
       console.warn(`[editor] merge next into (${blockId}) failed:`, error);
     });
@@ -827,6 +846,37 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   ) => {
     const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
     commitAst(withCandidateSpans(spliceTokens(base, start, end, tokens, resolveClassName, resolveMentionName)), caretAfter);
+  };
+
+  /** The prose resolvers every intent plan rides (the kernel's single
+   *  coordinate system — chip/mention label lengths must match the DOM's). */
+  const intentResolvers = { resolveClassName, resolveMentionName };
+
+  /**
+   * Execute an intent plan's ops through the ordinary write path, IN ORDER
+   * (the plan is pure — see editor/intents.ts; the ops are the same client
+   * calls the pre-extraction branches issued, awaiting each keeps the store
+   * order the fire-and-forget chain relied on).
+   */
+  const executeIntentOps = async (ops: readonly ClientWriteOp[]): Promise<void> => {
+    for (const op of ops) {
+      switch (op.kind) {
+        case "create":
+          await client.createObject(op.input);
+          break;
+        case "update":
+          await client.updateObject(op.id, op.fields);
+          break;
+        case "move":
+          await client.moveObject(op.id, op.parentId, op.afterId, op.beforeId);
+          break;
+        case "delete":
+          await client.deleteObject(op.id);
+          break;
+        default:
+          throw new Error(`editor intents never execute ${op.kind} ops`);
+      }
+    }
   };
 
   /**
@@ -1719,6 +1769,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     }, SAVE_DEBOUNCE_MS);
   };
 
+
   /**
    * Ctrl/Cmd+C with no selection: the clipboard gets this block's node link
    * (`<origin>/<uuid>`) and a toast confirms it. A range selection falls
@@ -1931,17 +1982,19 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       const siblings = client.getChildren(parentId);
       const index = siblings.findIndex((sibling) => sibling.id === id);
       if (index < 0) return;
-      if (event.key === "ArrowUp") {
-        if (index === 0) return; // already first
-        void client.moveObject(id, parentId, undefined, siblings[index - 1]!.id).catch((error: unknown) => {
-          console.warn(`[outliner] move up (${id}) failed:`, error);
-        });
-      } else {
-        if (index >= siblings.length - 1) return; // already last
-        void client.moveObject(id, parentId, siblings[index + 1]!.id).catch((error: unknown) => {
-          console.warn(`[outliner] move down (${id}) failed:`, error);
-        });
-      }
+      const plan = planReorder({
+        blockId: id,
+        placement: {
+          parentId,
+          previousSiblingId: index > 0 ? siblings[index - 1]!.id : null,
+          nextSiblingId: index < siblings.length - 1 ? siblings[index + 1]!.id : null,
+        },
+        direction: event.key === "ArrowUp" ? "up" : "down",
+      });
+      if (plan.kind === "noop") return; // already first/last, or date-chain lock
+      void executeIntentOps(plan.ops).catch((error: unknown) => {
+        console.warn(`[outliner] reorder (${id}) failed:`, error);
+      });
       return;
     }
     // Atomic pill gestures — a selected pill (or a caret adjacent to one)
@@ -2193,13 +2246,11 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         range !== null && range.start !== range.end
           ? spliceTokens(base, range.start, range.end, [], resolveClassName, resolveMentionName)
           : base;
-      const cutLen = proseFromAst(cut, resolveClassName, resolveMentionName).length;
       // Text-property carriers: multi Enter registers the new
       // sibling as the next VALUE; single Enter nests the new block as a
       // CHILD of the carrier (the value's lines). Ordinary blocks: the
       // default outliner semantics below.
       const carrier = carrierEnter?.carrierOf(currentId) ?? null;
-      const singleCarrier = carrier !== null && !carrier.multi;
       if (cut !== base) {
         // The cut commits BEFORE the fresh children read below so the
         // create lands after it (worker messages apply in send order).
@@ -2213,97 +2264,40 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         // only hazard: the in-process client's reads are always fresh, so
         // the suites alone could not see it (the ghost-fix act() trap).
         const childrenNow = await client.getChildrenFresh(currentId);
-        const firstChildId = childrenNow[0]?.id;
-        const childAnchor = firstChildId !== undefined ? { beforeId: firstChildId } : {};
-        if (caret !== null && caret < cutLen && (caret > 0 || rootEnterNests)) {
-          // MID-TEXT: split at the caret. The head stays in this block; the
-          // tail moves to a new block right after — a SIBLING normally, the
-          // FIRST CHILD when this block has children (the children stay with
-          // the head) or ALWAYS when this is the focused view's root row
-          // (rootEnterNests — the zoom grammar: the focused block is the
-          // parent of everything below it, so at caret 0 the whole text
-          // moves into the first child and the row is left empty). The head
-          // write supersedes the debounced flush — clear it so the unmount
-          // flush can't overwrite the split.
+        const plan = planEnter(
+          {
+            blockId: currentId,
+            parentId,
+            cut,
+            caret,
+            childIds: childrenNow.map((child) => child.id),
+            carrier,
+            rootEnterNests,
+            newId: uuidv7(),
+          },
+          intentResolvers,
+        );
+        if (plan.kind === "noop") return;
+        if (caret !== null && caret < proseFromAst(cut, resolveClassName, resolveMentionName).length && (caret > 0 || rootEnterNests)) {
+          // MID-TEXT: the head write supersedes the debounced flush — clear
+          // it so the unmount flush can't overwrite the split, and adopt the
+          // head as the committed base (the exit echo reads it).
           if (timerRef.current !== null) {
             clearTimeout(timerRef.current);
             timerRef.current = null;
           }
           dirtyRef.current = false;
-          const head = spliceTokens(cut, caret, cutLen, [], resolveClassName, resolveMentionName);
-          const tail = spliceTokens(cut, 0, caret, [], resolveClassName, resolveMentionName);
-          const nest = !singleCarrier && (firstChildId !== undefined || rootEnterNests);
-          const headCommitted = withCandidateSpans(head);
-          committedRef.current = headCommitted;
-          void client.updateObject(currentId, { contentAst: headCommitted });
-          void client
-            .createObject({
-              parentId: singleCarrier ? currentId : nest ? currentId : parentId,
-              contentAst: withCandidateSpans(tail),
-              ...(singleCarrier
-                ? childAnchor
-                : nest
-                  ? firstChildId !== undefined
-                    ? { beforeId: firstChildId }
-                    : {}
-                  : parentId !== null
-                    ? { afterId: currentId }
-                    : {}),
-            })
-            .then((id) => {
-              if (carrier?.multi === true) registerCarrierValue(client, carrier, id);
-              requestFocus(id, "start");
-            });
-          return;
+          const headOp = plan.ops[0];
+          if (headOp !== undefined && headOp.kind === "update") {
+            committedRef.current = headOp.fields.contentAst as ContentAst;
+          }
         }
-        if (caret === 0 && cutLen > 0 && !rootEnterNests) {
-          // START: a new empty block BEFORE this one (W1 beforeId) — or a
-          // first CHILD for a single-value carrier.
-          void client
-            .createObject({
-              parentId: singleCarrier ? currentId : parentId,
-              contentAst: [],
-              ...(singleCarrier ? childAnchor : parentId !== null ? { beforeId: currentId } : {}),
-            })
-            .then((id) => {
-              if (carrier?.multi === true) registerCarrierValue(client, carrier, id);
-              requestFocus(id, "start");
-            });
-          return;
+        await executeIntentOps(plan.ops);
+        const created = plan.ops.find((op) => op.kind === "create");
+        if (carrier?.multi === true && created !== undefined && created.kind === "create" && created.input.id !== undefined) {
+          registerCarrierValue(client, carrier, created.input.id);
         }
-        // END / EMPTY: a sibling after this block — but a block WITH CHILDREN
-        // takes the new block as its FIRST child instead (the Roam rule);
-        // the focused view's root row ALWAYS takes the child branch
-        // (rootEnterNests — never a sibling); a single-value carrier ALWAYS
-        // takes the child branch (its value is one block — Enter adds a line,
-        // never a sibling value).
-        if (singleCarrier || rootEnterNests || childrenNow.length > 0) {
-          void client
-            .createObject({
-              parentId: currentId,
-              contentAst: [],
-              ...(singleCarrier && firstChildId !== undefined
-                ? { beforeId: firstChildId }
-                : firstChildId !== undefined
-                  ? { beforeId: firstChildId }
-                  : {}),
-            })
-            .then((id) => {
-              if (carrier?.multi === true) registerCarrierValue(client, carrier, id);
-              requestFocus(id, "start");
-            });
-          return;
-        }
-        void client
-          .createObject({
-            parentId,
-            contentAst: [],
-            ...(parentId !== null ? { afterId: currentId } : {}),
-          })
-          .then((id) => {
-            if (carrier?.multi === true) registerCarrierValue(client, carrier, id);
-            requestFocus(id, "start");
-          });
+        if (plan.caret !== null) requestFocus(plan.caret.blockId, plan.caret.at);
       })().catch((error: unknown) => {
         console.warn(`[editor] enter split (${nodeRef.current.id}) failed:`, error);
       });
@@ -2326,31 +2320,23 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       }
       event.preventDefault();
       const children = client.getChildren(id);
-      if (children.length > 0) {
-        // EMPTY WITH CHILDREN (owner decision): promote the children into
-        // the block's place, then delete the block.
-        const parentId = nodeRef.current.parentId;
-        if (parentId === null) return; // page-level edge
-        children.forEach((child, index) => {
-          void client.moveObject(
-            child.id,
-            parentId,
-            index === 0 ? id : children[index - 1]!.id,
-          );
-        });
-        const position = positions.get(id);
-        const caretTarget = position?.previousSiblingId ?? parentId;
-        void client.deleteObject(id);
-        requestFocus(caretTarget, "end");
-        return;
-      }
-      flush(); // clears the block when the draft was just emptied
       const position = positions.get(id);
-      const caretTarget = position?.previousSiblingId ?? position?.parentId;
-      if (caretTarget !== undefined && caretTarget !== null) {
-        requestFocus(caretTarget, "end");
-      }
-      void client.deleteObject(id);
+      const plan = planBackspaceOnEmpty({
+        blockId: id,
+        parentId: nodeRef.current.parentId,
+        childIds: children.map((child) => child.id),
+        previousSiblingId: position?.previousSiblingId ?? null,
+      });
+      if (plan.kind === "noop") return;
+      // Childless: flush first — it clears the block when the draft was
+      // just emptied (the update must land before the delete).
+      if (children.length === 0) flush();
+      void (async () => {
+        await executeIntentOps(plan.ops);
+        if (plan.caret !== null) requestFocus(plan.caret.blockId, plan.caret.at);
+      })().catch((error: unknown) => {
+        console.warn(`[editor] backspace delete (${id}) failed:`, error);
+      });
       return;
     }
     if (event.key === "Delete" && variant !== "title") {
@@ -2368,8 +2354,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       // The reparent remounts this row under a different parent — React
       // drops the component instance and its edit state with it — so the
       // caret offset is captured NOW and the edit session is re-requested
-      // on the moved block. The request fires EAGERLY (not in the move
-      // RPC's .then): the durable pending-edit intent (outliner context)
+      // on the moved block. The request fires EAGERLY (not after the move
+      // resolves): the durable pending-edit intent (outliner context)
       // survives until the remount, so the refocus no longer serializes on
       // the round-trip and the post-move instance consumes it in either
       // message order. Indenting never leaves edit mode.
@@ -2386,14 +2372,21 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       if (!event.shiftKey) {
         // Indent: under the previous sibling (append as its last child).
         const target = position?.previousSiblingId;
-        if (target === undefined || target === null) return; // page-level edge
+        const plan = planIndent({
+          blockId: id,
+          placement: {
+            parentId: position?.parentId ?? null,
+            previousSiblingId: target ?? null,
+            nextSiblingId: null,
+          },
+          previousSiblingId: target ?? null,
+        });
+        if (plan.kind === "noop") return; // page-level edge / date-chain lock
         refocus();
-        void client
-          .moveObject(id, target)
-          .catch((error: unknown) => {
-            console.warn(`[outliner] indent (${id} → ${target}) failed:`, error);
-            abandonRefocus();
-          });
+        void executeIntentOps(plan.ops).catch((error: unknown) => {
+          console.warn(`[outliner] indent (${id} → ${target ?? "?"}) failed:`, error);
+          abandonRefocus();
+        });
         return;
       }
       // Outdent: to the grandparent, placed right after the current parent.
@@ -2402,35 +2395,28 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       // "direct" moves only the block.
       const parentId = position?.parentId;
       const grandParentId = position?.grandParentId;
-      if (parentId === undefined || parentId === null) return; // page-level edge
-      if (grandParentId === undefined || grandParentId === null) return;
       const mode = readDeviceSetting<"direct" | "logical">("treeEditMode", "logical");
-      refocus();
-      if (mode === "direct") {
-        void client
-          .moveObject(id, grandParentId, parentId)
-          .catch((error: unknown) => {
-            console.warn(`[outliner] outdent (${id} → ${grandParentId}) failed:`, error);
-            abandonRefocus();
-          });
-        return;
-      }
-      const siblings = client.getChildren(parentId);
+      const siblings =
+        parentId === undefined || parentId === null ? [] : client.getChildren(parentId);
       const index = siblings.findIndex((sibling) => sibling.id === id);
-      const followers = siblings.slice(index + 1);
-      void client
-        .moveObject(id, grandParentId, parentId)
-        .then(() => {
-          let after: string | undefined;
-          followers.forEach((follower) => {
-            void client.moveObject(follower.id, id, after);
-            after = follower.id;
-          });
-        })
-        .catch((error: unknown) => {
-          console.warn(`[outliner] logical outdent (${id} → ${grandParentId}) failed:`, error);
-          abandonRefocus();
-        });
+      const followers = index >= 0 ? siblings.slice(index + 1).map((sibling) => sibling.id) : [];
+      const plan = planOutdent({
+        blockId: id,
+        placement: {
+          parentId: parentId ?? null,
+          previousSiblingId: position?.previousSiblingId ?? null,
+          nextSiblingId: null,
+        },
+        grandParentId: grandParentId ?? null,
+        followerIds: followers,
+        mode,
+      });
+      if (plan.kind === "noop") return; // page-level edge / date-chain lock
+      refocus();
+      void executeIntentOps(plan.ops).catch((error: unknown) => {
+        console.warn(`[outliner] outdent (${id} → ${grandParentId ?? "?"}) failed:`, error);
+        abandonRefocus();
+      });
     }
   };
 
