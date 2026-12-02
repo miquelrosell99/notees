@@ -192,3 +192,17 @@
   color: var(--md-sys-color-on-surface-variant);
   font-size: var(--font-size-sm);
 }
+
+.sync-details-storage {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-tiny);
+  margin: 0;
+  padding-block-start: var(--spacing-tiny);
+  border-block-start: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+}
+
+.sync-details-storage-detail {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}

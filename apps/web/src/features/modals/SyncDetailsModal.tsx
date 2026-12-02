@@ -98,6 +98,12 @@ export function SyncDetailsModal({
   onClose: () => void;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
+  // The worker's boot-time durability probe (null before it lands, and on
+  // the in-process fallback client — that path has its own banner).
+  const storageHealth =
+    "storageHealth" in client && typeof client.storageHealth === "function"
+      ? client.storageHealth()
+      : null;
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [tab, setTab] = useState<"queue" | "conflicts">("queue");
   const [resyncing, setResyncing] = useState(false);
@@ -366,6 +372,18 @@ export function SyncDetailsModal({
             </Tabs.Panel>
           )}
         </Tabs>
+        {storageHealth !== null && (
+          <p className="sync-details-storage">
+            <Badge size="xs" variant={storageHealth.durable ? "neutral" : "warning"}>
+              {storageHealth.durable ? "Local storage: persistent" : "Local storage: NOT persisting"}
+            </Badge>
+            <span className="sync-details-storage-detail">
+              {storageHealth.durable
+                ? `the device copy lives in OPFS (${storageHealth.backend === "sqlite-wasm-opfs" ? "sqlite-wasm VFS" : "sql.js whole-file"}), verified by a write/read-back probe at boot`
+                : `the boot probe could not verify durable storage${storageHealth.detail !== undefined ? ` (${storageHealth.detail})` : ""} — changes may not survive a browser restart; sync to the server before closing`}
+            </span>
+          </p>
+        )}
       </div>
     </Modal>
   );

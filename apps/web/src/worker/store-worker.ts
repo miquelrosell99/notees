@@ -30,6 +30,7 @@ import { HttpTransport, OfflineTransport } from "@notees/sync";
 import { sqliteWasmBackend, type SqliteWasmModule } from "@notees/store/sqlitewasm";
 
 import { opfsStore } from "./opfs.js";
+import { probeOpfsDurability } from "./storage-probe.js";
 import {
   WorkerCore,
   handleMessage,
@@ -103,6 +104,10 @@ const ctx: WorkerContext = {
             // The VFS persists pages through — no whole-file export saves.
             persistent: true,
           });
+          workerScope.postMessage({
+            type: "storageHealth",
+            ...(await probeOpfsDurability(opfs, "sqlite-wasm-opfs")),
+          });
           return;
         }
       } catch (error: unknown) {
@@ -115,6 +120,10 @@ const ctx: WorkerContext = {
 
     const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
     ctx.core = await WorkerCore.create({ SQL, ...common });
+    workerScope.postMessage({
+      type: "storageHealth",
+      ...(await probeOpfsDurability(opfs, "sqljs-opfs")),
+    });
   },
 };
 
