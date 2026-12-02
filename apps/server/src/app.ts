@@ -31,6 +31,10 @@ import { registerAuthRoutes, resolvePrincipal } from "./routes-auth.js";
 import { registerCaptureRoutes } from "./routes-capture.js";
 import { registerKosyncRoutes } from "./routes-kosync.js";
 import { registerCalendarRoutes } from "./routes-calendars.js";
+import {
+  registerCalendarFeedRoutes,
+  registerPublicCalendarFeedRoute,
+} from "./routes-calendar-feeds.js";
 import { CalendarPoller } from "./calendar-subscriptions.js";
 import { registerFeatureRoutes } from "./routes-features.js";
 import { registerMetaRoutes } from "./routes-meta.js";
@@ -248,6 +252,7 @@ export async function buildServer(
       registerGrantRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);
       registerCalendarRoutes(api, ctx);
+      registerCalendarFeedRoutes(api, ctx);
     },
     { prefix: "/api" },
   );
@@ -265,6 +270,9 @@ export async function buildServer(
   // OpenAPI coverage stays stable — an unset directory answers 404.
   registerWordAddinRoutes(app, config);
   registerPublicShareRoute(app, ctx);
+  // READ-ONLY public ICS calendar feeds: a root-level GET, unauthenticated
+  // BY DESIGN (unguessable digest-stored tokens — routes-calendar-feeds.ts).
+  registerPublicCalendarFeedRoute(app, ctx);
 
   // Operator-key maintenance surface: migration appends through the one
   // write path (instant derived convergence) and per-workspace convergence
