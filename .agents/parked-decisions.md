@@ -174,3 +174,26 @@ Recorded from the owner's answers after the portfolio landed:
   pin this and the header/SCHEMA now say so. Value-distinct filtering
   would be a deliberate behavior change with its own vector update — not
   a bug fix — and is not currently wanted.
+
+## Graph renderer lineage — the circle is closed (2026-12-02)
+
+The renderer question has now been through three generations, each decided
+by measurement, and both exits from the current design have already been
+tried and lost:
+
+1. **Canvas2D** (v1 `GraphRenderer.tsx`, 1,122 lines) — abandoned
+   2026-02-24 for performance after worker-offloading the 2D context
+   (`transferControlToOffscreen`) proved insufficient (commit `4a903c88a`
+   landed WebGL2, `4a93dff5f` deleted the Canvas2D renderer the same day).
+2. **Custom WebGL2** (position-texture architecture, ported to v2 as
+   §34.80) — hit the hard 16k-node position-texture wall; lost the 50k
+   bake-off to Pixi (~2× pan/zoom, ~5× hover) and was deleted 2026-10-14.
+3. **Pixi** (current) — the measured winner twice over.
+
+Consequence: a Canvas2D adapter PoC is RETIRED as a proposal — it is a
+return to generation 1 with a workload that has only grown. The graph
+proposal's trigger rule stands: a renderer change requires a measured Pixi
+limitation that cannot be fixed BEHIND the existing adapter. The one
+measured miss (zoom p95 166.7 ms at 10k nodes,
+`.audits/graph-baseline-browser-2026-12-02.md`) routes to a Pixi-internal
+zoom-tail investigation first, not to a replacement.
