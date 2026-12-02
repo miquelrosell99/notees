@@ -818,7 +818,7 @@ describe("GraphView component", () => {
       expect(glStub.instances).toHaveLength(1);
       const live = glStub.instances[0]! as unknown as { edgesCalls: number };
       expect(live.edgesCalls).toBeGreaterThan(0);
-      expect(screen.queryByText("Warming up the layout…")).toBeNull();
+      await vi.waitFor(() => expect(screen.queryByText("Warming up the layout…")).toBeNull(), WAIT);
 
       // A node-set change (hiding orphans while the linked pages stay linked)
       // still owns the full rebuild. Mentions goes back on first so the two
