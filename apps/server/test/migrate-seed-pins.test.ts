@@ -216,17 +216,20 @@ describe("migrate-seed-pins.mts", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it("derives the pin target set from the manifests: 13 rows, no duplicates", () => {
+  it("derives the pin target set from the manifests: 15 rows, no duplicates", () => {
     // The pinned roster: DECLARED 2026-10-27 (the source base family, the
     // meeting family's location, the task family's status/scheduled/deadline),
     // AMENDED 2026-11-02 for pmid (the resolver's PMID support) and — the full
     // Zotero alignment, same pass — for pmcid (a PubMed Central identifier is
     // a first-class base identifier the same way; it rides the source base
     // like pmid, never the per-class table), AMENDED 2026-11-24 for
-    // taskPriority (the priority-surfacing slice).
+    // taskPriority (the priority-surfacing slice), AMENDED 2026-12-02 for the
+    // contacts family's agent-base email/phone (contacts-management slice 1 —
+    // their schema + binding + flags land together via
+    // scripts/migrate-contact-properties.mts).
     const targets = deriveSeedPinTargets();
-    expect(targets).toHaveLength(13);
-    expect(new Set(targets.map((t) => `${t.classId}/${t.propertySchemaId}`)).size).toBe(13);
+    expect(targets).toHaveLength(15);
+    expect(new Set(targets.map((t) => `${t.classId}/${t.propertySchemaId}`)).size).toBe(15);
     // The base-family identifiers pin on `source` only…
     expect(
       targets.some((t) => t.classId === SOURCE_ID && t.propertySchemaId === SYSTEM_PROPERTY_UUIDS.pmcid),
@@ -261,8 +264,13 @@ describe("migrate-seed-pins.mts", () => {
     // (the pins script only flips EXISTING rows). pmcid joins the same
     // missing list (the 2026-11-02 full-alignment slice pins it onto the base
     // family alongside pmid): its schema + binding + pin land together via
-    // scripts/migrate-zotero-full-alignment.mts.
+    // scripts/migrate-zotero-full-alignment.mts. The contacts family's
+    // agent-base email/phone join it too (contacts-management slice 1):
+    // their schema + binding + flags land together via
+    // scripts/migrate-contact-properties.mts.
     expect(plan.missing.map((t) => t.propertySchemaId)).toEqual([
+      SYSTEM_PROPERTY_UUIDS.email,
+      SYSTEM_PROPERTY_UUIDS.phone,
       SYSTEM_PROPERTY_UUIDS.pmid,
       SYSTEM_PROPERTY_UUIDS.pmcid,
       SYSTEM_PROPERTY_UUIDS.taskDeadline,

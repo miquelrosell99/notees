@@ -627,6 +627,24 @@ export const SYSTEM_PROPERTY_UUIDS = {
   cardEase: "00000000-0000-0000-0004-000000000004",
   cardDifficulty: "00000000-0000-0000-0004-000000000005",
   cardStability: "00000000-0000-0000-0004-000000000006",
+  // The contacts family (contacts-management slice 1): the agent/person
+  // contact-channel roster at the …0005- property block (…0003- is the
+  // task/meeting/event family, …0004- the card family). email/phone/address
+  // are MULTI text and website single text, all bound to the `agent` base
+  // (person/organization inherit through the extends chain); jobTitle and
+  // the worksAt relation are person-only. email/phone seed PINNED and
+  // node-row-previewed (the contact channels read at a glance); address/
+  // website/jobTitle/worksAt seed unpinned and unpreviewed. The seeded
+  // `email` SOURCE class (…0001-…0051) is a citation type, never a contact
+  // channel — the property shares the wire key by design, the namespaces
+  // never meet. Live workspaces converge by
+  // scripts/migrate-contact-properties.mts.
+  email: "00000000-0000-0000-0005-000000000001",
+  phone: "00000000-0000-0000-0005-000000000002",
+  address: "00000000-0000-0000-0005-000000000003",
+  website: "00000000-0000-0000-0005-000000000004",
+  jobTitle: "00000000-0000-0000-0005-000000000005",
+  worksAt: "00000000-0000-0000-0005-000000000006",
   // Bibliographic property pool (source-library slice 1
   // task 4): ONE reusable schema per Zotero field, every entry seeded at the
   // family base (`bindTo: "source"` — the schema's scope; RULING 2026-10-24:
@@ -944,6 +962,26 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   highlightAsset: { type: "object", bindTo: "highlight", targetClassFilter: ["asset"] },
   givenName: { type: "text", bindTo: "person" },
   familyName: { type: "text", bindTo: "person" },
+  // The contacts family (contacts-management slice 1 — the …0005- block;
+  // see the UUID map comment). The channel roster binds the `agent` BASE so
+  // person and organization both carry it through the extends chain (the
+  // source-family binding precedent); the schemas seed LOCAL to the bound
+  // class per the 2026-10-20 seed-scope audit (family-identity fields —
+  // the given/family split precedent). email/phone are the at-a-glance
+  // channels: PINNED + node-row-previewed (the declared rosters below).
+  // Work/personal typing rides per-value metadata qualifiers (SCHEMA.md
+  // "Contacts"), never separate properties. `worksAt` is the person→
+  // organization employment relation: object-typed {nodeId} refs, multi,
+  // `targetClassFilter: ["organization"]` (PG6 extends-aware apply-time
+  // validation — accepts organization subclasses; the linkedAuthors
+  // precedent). No reverse storage (an organization's employees derive from
+  // backlinks).
+  email: { type: "text", multi: true, bindTo: "agent", pinned: true, showInNodeRows: true },
+  phone: { type: "text", multi: true, bindTo: "agent", pinned: true, showInNodeRows: true },
+  address: { type: "text", multi: true, bindTo: "agent" },
+  website: { type: "text", bindTo: "agent" },
+  jobTitle: { type: "text", bindTo: "person" },
+  worksAt: { type: "object", multi: true, bindTo: "person", targetClassFilter: ["organization"] },
   citekey: { type: "text", bindTo: "source", defaultValue: "", pinned: true },
   // url is a DEFAULT PROPERTY of the source family (a
   // source of any kind carries a link), not web_page-only — bindTo moves to
@@ -1235,6 +1273,13 @@ export const SYSTEM_PROPERTY_DISPLAY_NAMES: Record<SystemPropertyName, string> =
   highlightAsset: "Highlight asset",
   givenName: "Given name",
   familyName: "Family name",
+  // The contacts family (contacts-management slice 1) — the …0005- block.
+  email: "Email",
+  phone: "Phone",
+  address: "Address",
+  website: "Website",
+  jobTitle: "Job title",
+  worksAt: "Works at",
   citekey: "Citekey",
   url: "URL",
   hasTemplate: "Templates",

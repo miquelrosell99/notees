@@ -1965,6 +1965,151 @@
     {
       "opType": "propertySchema.create",
       "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000001",
+        "name": "Email",
+        "type": "text",
+        "multi": true,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000029"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000029",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000001",
+        "pinned": true,
+        "showInNodeRows": true
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000029"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000002",
+        "name": "Phone",
+        "type": "text",
+        "multi": true,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000029"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000029",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000002",
+        "pinned": true,
+        "showInNodeRows": true
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000029"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000003",
+        "name": "Address",
+        "type": "text",
+        "multi": true,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000029"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000029",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000003"
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000029"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000004",
+        "name": "Website",
+        "type": "text",
+        "multi": false,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000029"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000029",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000004"
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000029"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000005",
+        "name": "Job title",
+        "type": "text",
+        "multi": false,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000030"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000030",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000005"
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000030"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
+        "propertySchemaId": "00000000-0000-0000-0005-000000000006",
+        "name": "Works at",
+        "type": "object",
+        "multi": true,
+        "scopeClassIds": [
+          "00000000-0000-0000-0001-000000000030"
+        ],
+        "targetClassFilter": [
+          "00000000-0000-0000-0001-000000000031"
+        ]
+      },
+      "affectedNodeIds": []
+    },
+    {
+      "opType": "class.property.set",
+      "payload": {
+        "classId": "00000000-0000-0000-0001-000000000030",
+        "propertySchemaId": "00000000-0000-0000-0005-000000000006"
+      },
+      "affectedNodeIds": [
+        "00000000-0000-0000-0001-000000000030"
+      ]
+    },
+    {
+      "opType": "propertySchema.create",
+      "payload": {
         "propertySchemaId": "00000000-0000-0000-0000-000000000023",
         "name": "Citekey",
         "type": "text",
