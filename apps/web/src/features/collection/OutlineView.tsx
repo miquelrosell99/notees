@@ -518,7 +518,10 @@ export function OutlineView(props: NodeCollectionProps) {
   // the exact zoom grammar (parent row + rail + indented children), the
   // parentTrailing affordance riding the children container (the focused
   // view's "+ Add block" ghost). Rendered even with zero items — an empty
-  // focused block still owns its row and the ghost.
+  // focused block still owns its row and the ghost. The root row also keeps
+  // its tags row mounted even with zero tags (showTagsWhenEmpty): the
+  // zoomed block's Add-tag affordance is always reachable, while every
+  // nested row keeps the only-when-set rule.
   if (props.parent !== undefined) {
     return (
       <div className={`nt-block-tree ${editable ? "" : "nt-block-tree--readonly"}`.trim()}>
@@ -531,6 +534,7 @@ export function OutlineView(props: NodeCollectionProps) {
             client={client}
             resolveName={resolveName}
             readOnly={!editable}
+            showTagsWhenEmpty
             hideBacklinks={props.hideBacklinkCount}
             condensed={props.condensed}
             trailingGhost={props.parentTrailing}
