@@ -53,6 +53,7 @@ function makeClient(overrides: {
   conflicts?: ConflictHistoryEntry[];
   queue?: SyncQueueItem[];
   sync?: () => Promise<void>;
+  storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
   const queue = overrides.queue ?? [];
@@ -63,6 +64,9 @@ function makeClient(overrides: {
     subscribe: () => () => {},
     getNode: () => undefined,
     getDisplayName: (id: string) => `Node ${id}`,
+    ...(overrides.storageHealth !== undefined
+      ? { storageHealth: () => overrides.storageHealth }
+      : {}),
   } as unknown as AnyClient;
 }
 
@@ -79,6 +83,38 @@ describe("SyncDetailsModal", () => {
     // tab does not exist at all (it appears with its badge on the first one).
     expect(screen.getByText("Queue is empty")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Conflicts/ })).toBeNull();
+    // No storage line when the client never reported a probe (in-process
+    // fallback, or the probe push has not landed yet).
+    expect(screen.queryByText(/Local storage:/)).toBeNull();
+  });
+
+  it("shows the verified-persistent storage line when the boot probe passed", () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient({ storageHealth: { backend: "sqlite-wasm-opfs", durable: true } })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Local storage: persistent")).toBeTruthy();
+    expect(screen.getByText(/sqlite-wasm VFS/)).toBeTruthy();
+  });
+
+  it("warns loudly when the boot probe could not verify durable storage", () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient({
+          storageHealth: { backend: "sqljs-opfs", durable: false, detail: "QuotaExceededError" },
+        })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Local storage: NOT persisting")).toBeTruthy();
+    expect(screen.getByText(/QuotaExceededError/)).toBeTruthy();
+    expect(screen.getByText(/may not survive a browser restart/)).toBeTruthy();
   });
 
   it("shows the restore-point upload as a top progress bar with byte counts", () => {

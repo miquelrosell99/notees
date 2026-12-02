@@ -72,6 +72,7 @@ import {
 import { fetchAndOpenAsset, fetchAssetDataUrl, sealAndUploadAsset } from "./workspace-client/asset-transport.js";
 import { pullServerPrefs, pushServerPrefs } from "./workspace-client/prefs-rest.js";
 import { primeGrantAccess } from "./grant-access.js";
+import type { StorageHealth } from "../worker/storage-probe.js";
 import {
   readDevicePrefList,
   readDevicePrefScalar,
@@ -288,6 +289,8 @@ export class WorkerClient {
   }
 
   private readonly onSyncPhase: ((phase: string, message: string) => void) | undefined;
+  /** Latest boot-time OPFS durability probe (the {type:"storageHealth"} push). */
+  private lastStorageHealth: StorageHealth | null = null;
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
 
   /** Spawn the worker, post init, and wait until the store is booted. */
@@ -321,6 +324,15 @@ export class WorkerClient {
     return this.workspaceId;
   }
 
+  /**
+   * The worker's boot-time OPFS durability probe, or null before it lands
+   * (or on a client whose store never probes — the in-process fallback,
+   * which has its own banner). Read by the sync details modal.
+   */
+  storageHealth(): StorageHealth | null {
+    return this.lastStorageHealth;
+  }
+
   // --- RPC plumbing ------------------------------------------------------------
 
   private handleMessage = (event: MessageEvent): void => {
@@ -328,9 +340,19 @@ export class WorkerClient {
       | WorkerResponseMessage
       | (ChangeNotification & { type: "changed" })
       | { type: "syncPhase"; phase: string; message: string }
-      | { type: "syncProgress"; applied: number; total: number };
+      | { type: "syncProgress"; applied: number; total: number }
+      | ({ type: "storageHealth" } & StorageHealth);
     if ("type" in message && message.type === "changed") {
       this.handleChanged(message);
+      return;
+    }
+    if ("type" in message && message.type === "storageHealth") {
+      // Boot-time durability probe push — NOT an RPC response either.
+      this.lastStorageHealth = {
+        backend: message.backend,
+        durable: message.durable,
+        ...(message.detail !== undefined ? { detail: message.detail } : {}),
+      };
       return;
     }
     if ("type" in message && message.type === "syncPhase") {
