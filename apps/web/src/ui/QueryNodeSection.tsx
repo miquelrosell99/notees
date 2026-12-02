@@ -35,6 +35,7 @@ import { parseQueryAst, type QueryAst } from "@notees/query";
 
 import { NodeCollectionTabs, NodeCollectionTopBar, SECTION_DEFAULT_TAB, useAvailableViewModes, ViewSwitcher } from "../features/collection/index.js";
 import { NodeCollectionToolbar } from "../features/collection/NodeCollectionToolbar.js";
+import { analyzeBuilderSupport } from "../features/collection/builderSupport.js";
 import { containingPageIdOf } from "../features/collection/sectionViewResolve.js";
 import {
   updateSectionViewAst,
@@ -138,6 +139,12 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
   // The empty match-all never runs — the user has not said what they are
   // looking for.
   const unspecified = isUnspecifiedQueryAst(effectiveAst);
+  // The builder's versioned subset: a stored AST riding a scope/sort/
+  // aggregation the draft cannot carry is never overwritten from the block
+  // builder — Apply withholds and the reasons render beside the toolbar.
+  const builderSupport = analyzeBuilderSupport(
+    effectiveAst ?? { version: 2, scope: { type: "entire_workspace" }, root: { type: "group", logic: "and", children: [] } },
+  );
 
   // The SELF anchor: the page hosting the query block — the containing page
   // of the block node, never the block itself (nothing usefully points at
@@ -175,6 +182,11 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
 
   /** The per-tab builder commit: rewrite the SELECTED tab's query. */
   const applyToTab = async (ast: QueryAst): Promise<boolean> => {
+    // The preservation law: an unsupported stored AST is never overwritten
+    // from the block builder (the commit would drop the parts the draft
+    // cannot carry). The toolbar withholds Apply in this state — this is the
+    // backstop, not the UX.
+    if (!builderSupport.editable) return false;
     if (selectedView !== null) {
       return updateSectionViewAst(client, nodeId, "", selectedView.id, ast);
     }
@@ -231,11 +243,22 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
               totalCount={null}
               defaultPanelOpen={builderAutoOpen}
               {...(selfNodeId !== undefined ? { selfNodeId } : {})}
-              applyTarget={{
-                tabLabel: selectedView?.name ?? "Default",
-                onApply: applyToTab,
-              }}
+              {...(builderSupport.editable
+                ? {
+                    applyTarget: {
+                      tabLabel: selectedView?.name ?? "Default",
+                      onApply: applyToTab,
+                    },
+                  }
+                : {})}
             />
+            {!builderSupport.editable && (
+              <p className="nt-query-node__builder-note" role="status">
+                The visual builder can’t edit this query without losing conditions:{" "}
+                {builderSupport.reasons.join("; ")}. The stored query is untouched — edit it
+                through the raw register instead.
+              </p>
+            )}
             <ViewSwitcher
               modes={viewModes}
               value={viewMode}
