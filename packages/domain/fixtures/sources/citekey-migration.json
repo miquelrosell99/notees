@@ -1,0 +1,75 @@
+{
+  "contract": "The legacy stored-citekey inventory (the pin-or-reset report of the derived-citekey cutover). Classification per source node: pinned (the authored override — never touched) → unpinned-match (stored equals the derivation — a cache candidate, ignored) → conflict (stored differs — the owner decides pin or reset; never silently discarded) → unkeyed (nothing stored, a derivation exists) → no-derivation (nothing stored, nothing derivable). Stored values compare trimmed, exact (a case-only difference IS a conflict — the report shows both values). Rows sort by node id; counts cover every class.",
+  "vectors": [
+    {
+      "name": "a pinned value is the override whatever the derivation says",
+      "rows": [
+        { "nodeId": "b-node-000000000000000000000000", "stored": "hand-typed-key", "pinned": true, "derived": "lovelace1843notesonthe" }
+      ],
+      "expect": { "classes": ["pinned"], "counts": { "pinned": 1, "unpinned-match": 0, "conflict": 0, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "a stored value equal to its derivation is a cache candidate",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "lovelace1843notesonthe", "pinned": false, "derived": "lovelace1843notesonthe" }
+      ],
+      "expect": { "classes": ["unpinned-match"], "counts": { "pinned": 0, "unpinned-match": 1, "conflict": 0, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "surrounding whitespace still reads as a match",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "  lovelace1843notesonthe ", "pinned": false, "derived": "lovelace1843notesonthe" }
+      ],
+      "expect": { "classes": ["unpinned-match"], "counts": { "pinned": 0, "unpinned-match": 1, "conflict": 0, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "a differing stored value is a conflict (pin-or-reset decision)",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "old2019legacy", "pinned": false, "derived": "old2024current" }
+      ],
+      "expect": { "classes": ["conflict"], "counts": { "pinned": 0, "unpinned-match": 0, "conflict": 1, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "a case-only difference IS a conflict (the report shows both values)",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "Lovelace1843NotesOnThe", "pinned": false, "derived": "lovelace1843notesonthe" }
+      ],
+      "expect": { "classes": ["conflict"], "counts": { "pinned": 0, "unpinned-match": 0, "conflict": 1, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "a stored value with no derivation at all is a conflict",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "hand2019key", "pinned": false, "derived": "" }
+      ],
+      "expect": { "classes": ["conflict"], "counts": { "pinned": 0, "unpinned-match": 0, "conflict": 1, "unkeyed": 0, "no-derivation": 0 } }
+    },
+    {
+      "name": "nothing stored with a derivation is unkeyed",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": null, "pinned": false, "derived": "lovelace1843notesonthe" }
+      ],
+      "expect": { "classes": ["unkeyed"], "counts": { "pinned": 0, "unpinned-match": 0, "conflict": 0, "unkeyed": 1, "no-derivation": 0 } }
+    },
+    {
+      "name": "nothing stored and nothing derivable is no-derivation",
+      "rows": [
+        { "nodeId": "a-node-000000000000000000000000", "stored": "", "pinned": false, "derived": "" }
+      ],
+      "expect": { "classes": ["no-derivation"], "counts": { "pinned": 0, "unpinned-match": 0, "conflict": 0, "unkeyed": 0, "no-derivation": 1 } }
+    },
+    {
+      "name": "the inventory sorts by node id and counts every class",
+      "rows": [
+        { "nodeId": "e-node-000000000000000000000000", "stored": "legacy-key", "pinned": false, "derived": "derived-key" },
+        { "nodeId": "a-node-000000000000000000000000", "stored": "same-key", "pinned": false, "derived": "same-key" },
+        { "nodeId": "d-node-000000000000000000000000", "stored": null, "pinned": false, "derived": "some-key" },
+        { "nodeId": "c-node-000000000000000000000000", "stored": "mine", "pinned": true, "derived": "derived-key" },
+        { "nodeId": "b-node-000000000000000000000000", "stored": null, "pinned": false, "derived": "" }
+      ],
+      "expect": {
+        "classes": ["unpinned-match", "no-derivation", "pinned", "unkeyed", "conflict"],
+        "counts": { "pinned": 1, "unpinned-match": 1, "conflict": 1, "unkeyed": 1, "no-derivation": 1 }
+      }
+    }
+  ]
+}

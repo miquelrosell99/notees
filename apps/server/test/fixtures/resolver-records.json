@@ -1,0 +1,470 @@
+{
+  "contract": "Resolver provider normalization — each provider's raw response body normalizes into the ONE unified record ({classKey, title, authors[], editors[], fields{}, doi?, isbn?, pmid?, pmcid?, url?, year?, publisher?, pdf?}). fields carries the resolved class's OWN bindings only; base-bound properties and creators never appear there. The harness stubs fetch by URL substring (in vector order), passes an ADS token for ads vectors, and compares the FULL record (or the pinned error). Egress stays one GET per provider; the Unpaywall enrichment only ever sees the resolved DOI.",
+  "vectors": [
+    {
+      "name": "crossref journal-article normalizes to the full record",
+      "kind": "doi",
+      "identifier": "10.1000/xyz123",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/xyz123",
+              "type": "journal-article",
+              "title": ["The Test Article"],
+              "author": [
+                { "family": "Curie", "given": "Marie" },
+                { "family": "Lovelace", "given": "Ada" }
+              ],
+              "editor": [{ "family": "Editor", "given": "Eve" }],
+              "container-title": ["Journal of Testing"],
+              "volume": "7",
+              "issue": "2",
+              "page": "123-145",
+              "ISSN": ["1234-5678"],
+              "publisher": "Test Press",
+              "publisher-location": "Testville",
+              "URL": "https://doi.org/10.1000/xyz123",
+              "issued": { "date-parts": [[2023, 4, 1]] }
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "The Test Article",
+        "authors": ["Curie, Marie", "Lovelace, Ada"],
+        "editors": ["Editor, Eve"],
+        "fields": {
+          "publicationTitle": "Journal of Testing",
+          "volume": "7",
+          "issue": "2",
+          "pages": "123-145",
+          "issn": "1234-5678",
+          "place": "Testville"
+        },
+        "doi": "10.1000/xyz123",
+        "url": "https://doi.org/10.1000/xyz123",
+        "year": 2023,
+        "publisher": "Test Press"
+      }
+    },
+    {
+      "name": "crossref posted-content with the preprint subtype lands on preprint",
+      "kind": "doi",
+      "identifier": "10.1000/preprint",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/preprint",
+              "type": "posted-content",
+              "subtype": "preprint",
+              "title": ["A Preprint"],
+              "author": [{ "family": "Curie", "given": "Marie" }],
+              "issued": { "date-parts": [[2024]] }
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "preprint",
+        "title": "A Preprint",
+        "authors": ["Curie, Marie"],
+        "editors": [],
+        "fields": {},
+        "doi": "10.1000/preprint",
+        "year": 2024
+      }
+    },
+    {
+      "name": "an unmapped crossref type falls back to document",
+      "kind": "doi",
+      "identifier": "10.1000/monograph",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/monograph",
+              "type": "monograph",
+              "title": ["A Monograph"],
+              "author": []
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "document",
+        "title": "A Monograph",
+        "authors": [],
+        "editors": [],
+        "fields": {},
+        "doi": "10.1000/monograph"
+      }
+    },
+    {
+      "name": "a crossref 404 delegates to doi.org content negotiation (mEDRA shape)",
+      "kind": "doi",
+      "identifier": "10.5555/medra.1",
+      "responses": [
+        { "urlContains": "api.crossref.org", "status": 404 },
+        {
+          "urlContains": "doi.org",
+          "status": 200,
+          "json": {
+            "type": "article-journal",
+            "title": "Rivista Article",
+            "author": [{ "family": "Rossi", "given": "Mario" }],
+            "container-title": ["Rivista di Test"],
+            "volume": "12",
+            "issue": "3",
+            "page": "55-70",
+            "ISSN": "1234-5678, 8765-4321",
+            "publisher-place": "Milano",
+            "publisher": "Casa Editrice",
+            "DOI": "10.5555/medra.1",
+            "URL": "https://doi.org/10.5555/medra.1",
+            "issued": { "date-parts": [[2020]] }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "Rivista Article",
+        "authors": ["Rossi, Mario"],
+        "editors": [],
+        "fields": {
+          "publicationTitle": "Rivista di Test",
+          "volume": "12",
+          "issue": "3",
+          "pages": "55-70",
+          "issn": "1234-5678",
+          "place": "Milano"
+        },
+        "doi": "10.5555/medra.1",
+        "url": "https://doi.org/10.5555/medra.1",
+        "year": 2020,
+        "publisher": "Casa Editrice"
+      }
+    },
+    {
+      "name": "a crossref provider error answers 502 resolver_unavailable",
+      "kind": "doi",
+      "identifier": "10.1000/broken",
+      "responses": [{ "urlContains": "api.crossref.org", "status": 500 }],
+      "expectError": { "status": 502, "code": "resolver_unavailable" }
+    },
+    {
+      "name": "a DOI no agency serves answers 404 not_found",
+      "kind": "doi",
+      "identifier": "10.9999/nowhere",
+      "responses": [
+        { "urlContains": "api.crossref.org", "status": 404 },
+        { "urlContains": "doi.org", "status": 404 }
+      ],
+      "expectError": { "status": 404, "code": "not_found" }
+    },
+    {
+      "name": "openlibrary edition normalizes to a book (first author fetched, year from publish_date)",
+      "kind": "isbn",
+      "identifier": "978-0-441-17271-9",
+      "responses": [
+        {
+          "urlContains": "openlibrary.org/isbn/",
+          "status": 200,
+          "json": {
+            "title": "The Left Hand of Darkness",
+            "publish_date": "March 1965",
+            "publishers": [{ "name": "Ace Books" }],
+            "publish_places": ["New York"],
+            "number_of_pages": 412,
+            "isbn_13": ["9780441172719"],
+            "authors": [{ "key": "/authors/OL27963A" }]
+          }
+        },
+        {
+          "urlContains": "openlibrary.org/authors/",
+          "status": 200,
+          "json": { "name": "Ursula K. Le Guin" }
+        }
+      ],
+      "expect": {
+        "classKey": "book",
+        "title": "The Left Hand of Darkness",
+        "authors": ["Guin, Ursula K. Le"],
+        "editors": [],
+        "fields": { "numPages": "412", "place": "New York" },
+        "isbn": "9780441172719",
+        "url": "https://openlibrary.org/isbn/9780441172719",
+        "year": 1965,
+        "publisher": "Ace Books"
+      }
+    },
+    {
+      "name": "an unknown ISBN answers 404 not_found",
+      "kind": "isbn",
+      "identifier": "9780000000002",
+      "responses": [{ "urlContains": "openlibrary.org/isbn/", "status": 404 }],
+      "expectError": { "status": 404, "code": "not_found" }
+    },
+    {
+      "name": "an arXiv entry normalizes to a preprint (authors inverted, abstract collapsed)",
+      "kind": "arxiv",
+      "identifier": "2103.12345",
+      "responses": [
+        {
+          "urlContains": "export.arxiv.org",
+          "status": 200,
+          "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\">\n  <entry>\n    <id>http://arxiv.org/abs/2103.12345v2</id>\n    <published>2021-03-23T00:00:00Z</published>\n    <title>  A Study of\n      Testing   </title>\n    <summary>  We test\n      things.  </summary>\n    <author><name>Marie Curie</name></author>\n    <author><name>Ada Lovelace</name></author>\n    <arxiv:doi xmlns:arxiv=\"http://arxiv.org/schemas/atom\">10.1000/arxiv.doi</arxiv:doi>\n  </entry>\n</feed>"
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "preprint",
+        "title": "A Study of Testing",
+        "authors": ["Curie, Marie", "Lovelace, Ada"],
+        "editors": [],
+        "fields": { "abstract": "We test things.", "repository": "arXiv" },
+        "doi": "10.1000/arxiv.doi",
+        "url": "http://arxiv.org/abs/2103.12345v2",
+        "year": 2021
+      }
+    },
+    {
+      "name": "an arXiv id with no entry answers 404 not_found",
+      "kind": "arxiv",
+      "identifier": "9999.99999",
+      "responses": [
+        {
+          "urlContains": "export.arxiv.org",
+          "status": 200,
+          "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>"
+        }
+      ],
+      "expectError": { "status": 404, "code": "not_found" }
+    },
+    {
+      "name": "a PubMed esummary normalizes (family-first authors, articleids DOI + PMCID)",
+      "kind": "pmid",
+      "identifier": "31452104",
+      "responses": [
+        {
+          "urlContains": "eutils.ncbi.nlm.nih.gov",
+          "status": 200,
+          "json": {
+            "result": {
+              "31452104": {
+                "uid": "31452104",
+                "title": "A Clinical Trial of Testing.",
+                "authors": [{ "name": "Derks J" }, { "name": "van der Meer JJW" }],
+                "source": "J Clin Test",
+                "fulljournalname": "Journal of Clinical Testing",
+                "pubdate": "2023 Apr",
+                "volume": "42",
+                "issue": "Suppl 16",
+                "pages": "S158-S171",
+                "articleids": [
+                  { "idtype": "doi", "value": "10.1000/pubmed.doi" },
+                  { "idtype": "pmc", "value": "PMC4321079" }
+                ]
+              }
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "A Clinical Trial of Testing.",
+        "authors": ["Derks, J", "van der Meer, JJW"],
+        "editors": [],
+        "fields": {
+          "publicationTitle": "Journal of Clinical Testing",
+          "volume": "42",
+          "issue": "Suppl 16",
+          "pages": "S158-S171"
+        },
+        "doi": "10.1000/pubmed.doi",
+        "pmid": "31452104",
+        "pmcid": "PMC4321079",
+        "url": "https://pubmed.ncbi.nlm.nih.gov/31452104/",
+        "year": 2023
+      }
+    },
+    {
+      "name": "an unknown PMID answers 404 not_found",
+      "kind": "pmid",
+      "identifier": "99999999",
+      "responses": [
+        {
+          "urlContains": "eutils.ncbi.nlm.nih.gov",
+          "status": 200,
+          "json": { "result": {} }
+        }
+      ],
+      "expectError": { "status": 404, "code": "not_found" }
+    },
+    {
+      "name": "an ADS bibcode normalizes (authors verbatim, pub_raw venue, year string)",
+      "kind": "ads",
+      "identifier": "2023ApJ...942L..10S",
+      "adsApiToken": "test-ads-token",
+      "responses": [
+        {
+          "urlContains": "api.adsabs.harvard.edu",
+          "status": 200,
+          "json": {
+            "response": {
+              "docs": [
+                {
+                  "title": ["An ADS Paper"],
+                  "author": ["Curie, M.", "Lovelace, A."],
+                  "pub": "ApJ",
+                  "pub_raw": "The Astrophysical Journal",
+                  "year": "2023",
+                  "volume": "942",
+                  "page": ["L10"],
+                  "doi": ["10.1000/ads.doi"],
+                  "abstract": "An abstract."
+                }
+              ]
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "An ADS Paper",
+        "authors": ["Curie, M.", "Lovelace, A."],
+        "editors": [],
+        "fields": {
+          "publicationTitle": "The Astrophysical Journal",
+          "volume": "942",
+          "pages": "L10",
+          "abstract": "An abstract."
+        },
+        "doi": "10.1000/ads.doi",
+        "url": "https://ui.adsabs.harvard.edu/abs/2023APJ...942L..10S",
+        "year": 2023
+      }
+    },
+    {
+      "name": "an ADS 403 answers 502 naming the rejected token",
+      "kind": "ads",
+      "identifier": "2023ApJ...942L..10S",
+      "adsApiToken": "bad-token",
+      "responses": [{ "urlContains": "api.adsabs.harvard.edu", "status": 403 }],
+      "expectError": { "status": 502, "code": "resolver_unavailable", "messageContains": "ADS rejected the API token" }
+    },
+    {
+      "name": "an ads lookup without a token answers 422 before any egress",
+      "kind": "ads",
+      "identifier": "2023ApJ...942L..10S",
+      "responses": [],
+      "expectError": { "status": 422, "code": "validation_failed" }
+    },
+    {
+      "name": "the Unpaywall enrichment attaches the open-access PDF link",
+      "kind": "doi",
+      "identifier": "10.1000/oa",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/oa",
+              "type": "journal-article",
+              "title": ["An Open Access Paper"],
+              "author": []
+            }
+          }
+        },
+        {
+          "urlContains": "api.unpaywall.org",
+          "status": 200,
+          "json": { "best_oa_location": { "url_for_pdf": "https://example.org/paper.pdf", "url": "https://example.org/landing" } }
+        }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "An Open Access Paper",
+        "authors": [],
+        "editors": [],
+        "fields": {},
+        "doi": "10.1000/oa",
+        "pdf": { "url": "https://example.org/paper.pdf" }
+      }
+    },
+    {
+      "name": "a failing Unpaywall degrades to no pdf block, never a failed resolve",
+      "kind": "doi",
+      "identifier": "10.1000/oa-fail",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/oa-fail",
+              "type": "journal-article",
+              "title": ["An Open Access Paper"],
+              "author": []
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 500 }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "An Open Access Paper",
+        "authors": [],
+        "editors": [],
+        "fields": {},
+        "doi": "10.1000/oa-fail"
+      }
+    },
+    {
+      "name": "XML-escaped provider text decodes at the funnel",
+      "kind": "doi",
+      "identifier": "10.1000/escaped",
+      "responses": [
+        {
+          "urlContains": "api.crossref.org",
+          "status": 200,
+          "json": {
+            "message": {
+              "DOI": "10.1000/escaped",
+              "type": "journal-article",
+              "title": ["Fish &amp; Chips"],
+              "author": [{ "family": "Salt &amp; Pepper", "given": "S." }],
+              "container-title": ["Journal of &lt;Testing&gt;"],
+              "publisher": "Pub &amp; Co"
+            }
+          }
+        },
+        { "urlContains": "api.unpaywall.org", "status": 200, "json": { "best_oa_location": null } }
+      ],
+      "expect": {
+        "classKey": "journal_article",
+        "title": "Fish & Chips",
+        "authors": ["Salt & Pepper, S."],
+        "editors": [],
+        "fields": { "publicationTitle": "Journal of <Testing>" },
+        "doi": "10.1000/escaped",
+        "publisher": "Pub & Co"
+      }
+    }
+  ]
+}

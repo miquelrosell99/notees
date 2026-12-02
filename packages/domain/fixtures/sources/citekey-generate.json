@@ -1,0 +1,118 @@
+{
+  "contract": "Citekey generation — render the pattern (uncompilable/absent pattern falls back to the workspace default; a valid pattern rendering EMPTY stays empty, never falls back), then disambiguate against the existing citekeys CASE-INSENSITIVELY with the deterministic a/b/…/z/aa… suffix. Existing keys are trimmed; empty entries are ignored.",
+  "sampleEntry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+  "vectors": [
+    {
+      "name": "no collision renders the bare base",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": [],
+      "expect": "lovelace1843notesonthe"
+    },
+    {
+      "name": "a taken base gains the -a suffix",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["lovelace1843notesonthe"],
+      "expect": "lovelace1843notesonthea"
+    },
+    {
+      "name": "taken base and -a walk to -b",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["lovelace1843notesonthe", "lovelace1843notesonthea"],
+      "expect": "lovelace1843notesontheb"
+    },
+    {
+      "name": "the collision compare is case-insensitive",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["LOVELACE1843NOTESONTHE"],
+      "expect": "lovelace1843notesonthea"
+    },
+    {
+      "name": "existing keys are trimmed before the compare",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["  lovelace1843notesonthe  "],
+      "expect": "lovelace1843notesonthea"
+    },
+    {
+      "name": "empty existing entries are ignored",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["", "   "],
+      "expect": "lovelace1843notesonthe"
+    },
+    {
+      "name": "a free suffixed candidate does not force the base to suffix",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": ["lovelace1843notesonthea"],
+      "expect": "lovelace1843notesonthe"
+    },
+    {
+      "name": "a custom pattern renders its own base",
+      "pattern": "[auth:lower]",
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes" },
+      "existing": ["lovelace"],
+      "expect": "lovelacea"
+    },
+    {
+      "name": "an uncompilable stored pattern falls back to the workspace default",
+      "pattern": "[foo]",
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": [],
+      "expect": "lovelace1843notesonthe"
+    },
+    {
+      "name": "a valid pattern rendering EMPTY stays empty (no default fallback, no suffix)",
+      "pattern": "[auth:lower]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "existing": [],
+      "expect": ""
+    },
+    {
+      "name": "the suffix sequence rolls over z → aa",
+      "pattern": null,
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "existing": [
+        "lovelace1843notesonthe",
+        "lovelace1843notesonthea",
+        "lovelace1843notesontheb",
+        "lovelace1843notesonthec",
+        "lovelace1843notesonthed",
+        "lovelace1843notesonthee",
+        "lovelace1843notesonthef",
+        "lovelace1843notesontheg",
+        "lovelace1843notesontheh",
+        "lovelace1843notesonthei",
+        "lovelace1843notesonthej",
+        "lovelace1843notesonthek",
+        "lovelace1843notesonthel",
+        "lovelace1843notesonthem",
+        "lovelace1843notesonthen",
+        "lovelace1843notesontheo",
+        "lovelace1843notesonthep",
+        "lovelace1843notesontheq",
+        "lovelace1843notesonther",
+        "lovelace1843notesonthes",
+        "lovelace1843notesonthet",
+        "lovelace1843notesontheu",
+        "lovelace1843notesonthev",
+        "lovelace1843notesonthew",
+        "lovelace1843notesonthex",
+        "lovelace1843notesonthey",
+        "lovelace1843notesonthez"
+      ],
+      "expect": "lovelace1843notesontheaa"
+    },
+    {
+      "name": "literal text in the pattern rides the base",
+      "pattern": "x[year]",
+      "entry": { "authors": [], "year": 1843, "title": "" },
+      "existing": [],
+      "expect": "x1843"
+    }
+  ]
+}
