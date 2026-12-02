@@ -13,3 +13,12 @@
   padding: var(--spacing-1-5) var(--spacing-2-5);
   background: var(--md-sys-color-surface-container-high);
 }
+
+/* The builder-subset explanation (the preservation law): a stored AST the
+   block builder cannot edit without dropping conditions names why, beside
+   the toolbar — token-only, quiet chrome. */
+.nt-query-node__builder-note {
+  margin: var(--spacing-1) 0 0;
+  font: var(--typeface-body-medium);
+  color: var(--md-sys-color-on-surface-variant);
+}
