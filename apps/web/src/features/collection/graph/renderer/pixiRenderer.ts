@@ -42,10 +42,17 @@
  *     engine frame rewrote all N sprites and rebuilt all E edges), and
  *     edges incident to moved nodes draw in a small dynamic overlay — the
  *     full-E bucket geometry only redraws on overlay membership transitions
- *     or wide-motion throttle ticks, because sustained per-frame
- *     clear+rebuild of stroked Graphics is what hung the software-GL load
- *     test. Hover/selection/mask/time-lapse changes still force the full
- *     rebuild.
+ *     or through the rolling wide-motion rebuild, because sustained
+ *     per-frame clear+rebuild of stroked Graphics is what hung the
+ *     software-GL load test. Wide motion (a global reheat settling) rolls
+ *     the bucket ring at STREAMED_REBUILD_BUCKET_BUDGET buckets per frame
+ *     (a full cycle ≈ 22 streamed frames), decides its tier by
+ *     incidence count without materializing the moved-edge set, treats a
+ *     frame-less rAF as mid-stream rather than stream-end (STREAM_QUIET_MS
+ *     of silence ends it, with one exact full rebuild so the resting
+ *     geometry is pixel-identical), and strides the Culler pass
+ *     (BIG_MOTION_CULL_INTERVAL) while every sprite is dirty. Hover/
+ *     selection/mask/time-lapse changes still force the full rebuild.
  *   • u_communityDim is stored and accepted but inert, matching the GL
  *     adapter: the same-community flag is hard-wired to 1 in the data path.
  *   • Zoom-geometry hysteresis (the 2026-12-02 zoom-tail fix): three
@@ -123,7 +130,36 @@ const CULL_MARGIN_PX = 64;
  * second are a slideshow.
  */
 const BIG_MOTION_FRACTION = 1 / 8;
-const STREAMED_REBUILD_MIN_MS = 150;
+/**
+ * Rolling wide-motion rebuild: buckets re-stroked per streamed frame. A
+ * full rebuild of ~38k edges is one 60–90ms long frame; spread across the
+ * bucket ring it is ~1ms per bucket, so a few per frame ride inside the
+ * vsync budget (measured 2026-12-02 at 10k: 12 buckets ≈ 5.5–8ms of
+ * streamed work per frame — over the quantum once the ~10k moving sprites
+ * are paid for; 6 buckets ≈ 3–4ms fits). A full cycle completes in
+ * EDGE_BUCKETS/BUDGET streamed frames (~22 ≈ 360ms at 60fps) — that cycle
+ * IS the staleness bound during wide motion, in the same envelope the old
+ * 150ms throttle nominally gave (and the throttle collapsed into per-frame
+ * full rebuilds in practice). The stream-quiet pass restores exact
+ * geometry at rest.
+ */
+export const STREAMED_REBUILD_BUCKET_BUDGET = 6;
+/**
+ * Ms without a position frame after which a wide-motion stream counts as
+ * ended (the worker self-ticks at ~16ms; even a loaded main thread sees
+ * frames far closer than this). Frame-less rAFs inside the window keep the
+ * rolling cycle going instead of triggering the settle pass — the old code
+ * ran a FULL rebuild on the first quiet rAF after every throttled window,
+ * which is what made every storm frame a long frame.
+ */
+export const STREAM_QUIET_MS = 250;
+/**
+ * Cull stride during wide motion: with every sprite moving, the full
+ * Culler pass recomputes ~10k bounds per frame. It runs every Nth frame
+ * instead — a sprite entering the view mid-storm pops in at most N−1
+ * frames late, and the first calm frame culls exactly again.
+ */
+export const BIG_MOTION_CULL_INTERVAL = 6;
 /**
  * Zoom-geometry hysteresis: the zoom-dependent geometry (min-width clamp,
  * class-link sine amplitude, min-radius node clamp) rebuilds when the zoom
@@ -506,10 +542,22 @@ export class GraphPixiRenderer implements GraphRenderer {
   /** Edges incident to the nodes that moved in the PREVIOUS streamed
    *  frame — the one-frame survival window against flapping. */
   private prevMovedEdges = new Set<number>();
-  /** True while the moved set is large (a settling graph): full rebuilds
-   *  run throttled instead of the overlay path. */
+  /** True while the moved set is large (a settling graph): bucket
+   *  re-strokes roll through the ring a budget per frame instead of the
+   *  overlay path. */
   private bigMotion = false;
-  private lastStreamedRebuildMs = 0;
+  /** True once wide motion has left any bucket mid-cycle stale; only a
+   *  full rebuild clears it. The stream-quiet pass reads this (not just
+   *  bigMotion) so a storm that calmed through the small-motion path still
+   *  gets its exact resting rebuild. */
+  private bucketsStale = false;
+  /** Next bucket the rolling wide-motion rebuild re-strokes. */
+  private streamCursor = 0;
+  /** The last time a streamed position frame arrived — the stream-quiet
+   *  clock (frame-less rAFs mid-storm are not the stream ending). */
+  private lastStreamFrameMs = 0;
+  /** Frames until the next full Culler pass while bigMotion is active. */
+  private bigMotionCullCountdown = 0;
 
   private opts: Required<Omit<RendererOptions, "cullMargin" | "initialCapacity">>;
 
@@ -1133,6 +1181,8 @@ export class GraphPixiRenderer implements GraphRenderer {
    * the streamed-frame path.
    */
   private rebuildEdges(): void {
+    this.streamCursor = 0;
+    this.bucketsStale = false;
     for (let b = 0; b < EDGE_BUCKETS; b++) {
       this.edgeBuckets[b]!.clear();
       this.arrowBuckets[b]!.clear();
@@ -1179,8 +1229,12 @@ export class GraphPixiRenderer implements GraphRenderer {
    * still-recent ones) draw in the dynamic overlay, re-stroked per frame
    * bounded by the moved set; buckets redraw only on membership
    * transitions — a steady drag churns nothing. Wide motion (a settling
-   * graph): throttled full rebuilds. Stream idle: everything returns to
-   * the buckets in one redraw pass.
+   * graph): the buckets re-stroke on a rolling budget (a full cycle ≈ 22
+   * streamed frames — the staleness envelope the old 150ms throttle
+   * nominally gave), so a global reheat costs a few ms per frame
+   * instead of one 60–90ms full rebuild per throttle tick. Stream idle:
+   * everything returns to the buckets in one redraw pass — after wide
+   * motion that pass is a full rebuild, so the resting geometry is exact.
    */
   private syncStreamedEdges(changed: number[]): void {
     const lod = lodLevelForZoom(this.camera.zoom);
@@ -1189,9 +1243,10 @@ export class GraphPixiRenderer implements GraphRenderer {
 
     const settleAll = (): void => {
       this.clearOverlay();
-      if (this.bigMotion) {
+      if (this.bigMotion || this.bucketsStale) {
         this.bigMotion = false;
-        this.lastStreamedRebuildMs = 0;
+        // Wide motion leaves buckets up to a cycle stale — one exact full
+        // pass restores the resting geometry (pixel parity at rest).
         this.rebuildEdges();
         return;
       }
@@ -1209,31 +1264,56 @@ export class GraphPixiRenderer implements GraphRenderer {
       return;
     }
 
-    const movedEdges = new Set<number>();
+    // Which tier? The incidence sum (every changed node's incident-edge
+    // count) bounds the unique moved-edge count within 2× — an edge has at
+    // most two endpoints — so the tier decision almost never needs the set
+    // itself. Materializing it for a wide-motion frame was the storm's
+    // biggest per-frame cost (~70ms of Set adds at 10k, measured
+    // 2026-12-02) — spent on a value the wide path then threw away.
+    const bigFloor = this.edgePlan.keep.length * BIG_MOTION_FRACTION;
+    let incidence = 0;
     for (const idx of changed) {
       const incident = this.incidentEdges.get(this.nodeIdOrder[idx]!);
-      if (incident === undefined) continue;
-      for (const ei of incident) movedEdges.add(ei);
+      if (incident !== undefined) incidence += incident.length;
+    }
+    let movedEdges: Set<number> | null = null;
+    let big: boolean;
+    if (incidence <= bigFloor) {
+      big = false; // the unique count never exceeds the incidence sum
+    } else if (incidence > bigFloor * 2) {
+      big = true; // each edge is counted at most twice
+    } else {
+      movedEdges = this.collectMovedEdges(changed);
+      big = movedEdges.size > bigFloor;
     }
 
-    if (movedEdges.size > this.edgePlan.keep.length * BIG_MOTION_FRACTION) {
-      // Wide motion: the overlay would carry a large share of the graph —
-      // throttled full rebuilds are the honest cost of that motion.
-      this.bigMotion = true;
-      this.dynamicEdges.clear();
-      this.prevMovedEdges = movedEdges;
-      const now = Date.now();
-      if (now - this.lastStreamedRebuildMs >= STREAMED_REBUILD_MIN_MS) {
-        this.lastStreamedRebuildMs = now;
-        this.rebuildEdges();
+    if (big) {
+      if (!this.bigMotion) {
+        // Entering wide motion: overlay edges return to bucket membership
+        // NOW — the rolling cycle refreshes buckets, and a cleared overlay
+        // must not leave its edges drawn stale (or nowhere) until their
+        // bucket's turn comes.
+        this.bigMotion = true;
+        this.streamCursor = 0;
+        this.bigMotionCullCountdown = 0;
+        if (this.dynamicEdges.size > 0) {
+          const dirty = new Set<number>();
+          for (const ei of this.dynamicEdges) dirty.add(ei % EDGE_BUCKETS);
+          this.dynamicEdges.clear();
+          this.prevMovedEdges.clear();
+          this.clearOverlay();
+          this.redrawBuckets(dirty, new Set());
+        }
       }
+      this.rollStreamedRebuild();
       return;
     }
     this.bigMotion = false;
 
     // Small moved set: overlay membership = moved ∪ (dynamic ∩ recently
     // moved) — an edge survives one still frame before returning.
-    const nextDynamic = new Set<number>(movedEdges);
+    const moved = movedEdges ?? this.collectMovedEdges(changed);
+    const nextDynamic = new Set<number>(moved);
     for (const ei of this.dynamicEdges) {
       if (this.prevMovedEdges.has(ei)) nextDynamic.add(ei);
     }
@@ -1245,9 +1325,38 @@ export class GraphPixiRenderer implements GraphRenderer {
       if (!nextDynamic.has(ei)) dirty.add(ei % EDGE_BUCKETS); // edge returns to the bucket
     }
     this.dynamicEdges = nextDynamic;
-    this.prevMovedEdges = movedEdges;
+    this.prevMovedEdges = moved;
     this.redrawBuckets(dirty, this.dynamicEdges);
     this.redrawOverlay();
+  }
+
+  /** The unique edges incident to the changed nodes (the small-motion
+   *  path's working set — callers bound its size by the incidence gate). */
+  private collectMovedEdges(changed: number[]): Set<number> {
+    const movedEdges = new Set<number>();
+    for (const idx of changed) {
+      const incident = this.incidentEdges.get(this.nodeIdOrder[idx]!);
+      if (incident === undefined) continue;
+      for (const ei of incident) movedEdges.add(ei);
+    }
+    return movedEdges;
+  }
+
+  /**
+   * One rolling-rebuild step during wide motion: re-stroke the next
+   * STREAMED_REBUILD_BUCKET_BUDGET buckets at the current positions. A
+   * full ring cycle completes in ~EDGE_BUCKETS/BUDGET frames — about the
+   * old throttle window — so geometry staleness stays inside the envelope
+   * the throttled full rebuilds gave, at a bounded per-frame cost.
+   */
+  private rollStreamedRebuild(): void {
+    this.bucketsStale = true;
+    const dirty = new Set<number>();
+    for (let k = 0; k < STREAMED_REBUILD_BUCKET_BUDGET; k++) {
+      dirty.add(this.streamCursor);
+      this.streamCursor = (this.streamCursor + 1) % EDGE_BUCKETS;
+    }
+    this.redrawBuckets(dirty, this.dynamicEdges);
   }
 
   /** Bucket redraws on membership transitions only; skips overlay edges. */
@@ -1571,11 +1680,23 @@ export class GraphPixiRenderer implements GraphRenderer {
       this.rebuildEdges();
       this.geometryZoom = zoom;
     } else if (streamedChanged.length > 0) {
+      this.lastStreamFrameMs = now;
       this.syncStreamedEdges(streamedChanged);
-    } else if (this.dynamicEdges.size > 0 || this.bigMotion) {
-      // Stream went quiet: return the dynamic edges to their buckets /
-      // run the pending big-motion rebuild, one pass.
-      this.syncStreamedEdges([]);
+    } else if (this.dynamicEdges.size > 0 || this.bigMotion || this.bucketsStale) {
+      if ((this.bigMotion || this.bucketsStale) && now - this.lastStreamFrameMs < STREAM_QUIET_MS) {
+        // A frame-less rAF mid-stream (the worker's next tick is in
+        // flight): keep rolling the rebuild cycle, or hold the calm-phase
+        // state. Treating this as stream-end ran a FULL rebuild on the
+        // first quiet rAF of every throttle window — with rebuilds slower
+        // than the window, every storm frame rebuilt everything (the
+        // 2026-12-02 settling-storm profile).
+        if (this.bigMotion) this.rollStreamedRebuild();
+      } else {
+        // Stream genuinely quiet: return the dynamic edges to their
+        // buckets — after wide motion, one exact full rebuild so the
+        // resting geometry is pixel-identical.
+        this.syncStreamedEdges([]);
+      }
     }
     this.positionsChanged = false;
 
@@ -1603,8 +1724,20 @@ export class GraphPixiRenderer implements GraphRenderer {
     }
 
     // Cull off-screen sprites/geometry before the render walk — at 50k
-    // nodes only a sliver of the graph is on screen at lod 1+.
-    Culler.shared.cull(this.world, app.renderer.screen, false);
+    // nodes only a sliver of the graph is on screen at lod 1+. During wide
+    // motion every sprite's bounds are dirty every frame (~30ms at 10k), so
+    // the pass runs every BIG_MOTION_CULL_INTERVAL frames instead; a sprite
+    // entering the view mid-storm pops in a few frames late, and the first
+    // calm frame culls exactly again.
+    if (this.bigMotion) {
+      this.bigMotionCullCountdown -= 1;
+      if (this.bigMotionCullCountdown <= 0) {
+        this.bigMotionCullCountdown = BIG_MOTION_CULL_INTERVAL;
+        Culler.shared.cull(this.world, app.renderer.screen, false);
+      }
+    } else {
+      Culler.shared.cull(this.world, app.renderer.screen, false);
+    }
 
     app.render();
   }

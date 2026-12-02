@@ -446,3 +446,96 @@ describe("graph engine", () => {
     });
   });
 });
+
+describe("topology-change reheat scoping (the family-toggle settling storm)", () => {
+  function settle(engine: GraphEngine): void {
+    for (let t = 0; t < 6000 && !engine.settled; t++) engine.step();
+    expect(engine.settled).toBe(true);
+  }
+
+  it("adding edges to an unchanged node set reheats only their neighborhoods", () => {
+    const { nodes, edges } = chain(120);
+    const engine = new GraphEngine(nodes, edges, physics());
+    settle(engine);
+    const snapshot = new Map(nodes.map((n) => [n.nodeUuid, engine.getNodePosition(n.nodeUuid)!]));
+
+    // A link family switches on: the node set is unchanged, one edge joins.
+    engine.setTopology(nodes, [...edges, { source: "n0", target: "n60", type: "cooccurrence" }]);
+    expect(engine.settled).toBe(false);
+    const s = engine.getState();
+    expect(engine.alphaArr[s.nodeIdArr.indexOf("n0")]!).toBeGreaterThan(0);
+    expect(engine.alphaArr[s.nodeIdArr.indexOf("n60")]!).toBeGreaterThan(0);
+
+    run(engine, 30);
+
+    // Everything outside both endpoints' influence radius stayed at alpha 0
+    // and did not move a bit — the drag-reheat semantics, batched.
+    const radius = engine.config.influenceRadius;
+    const p0 = snapshot.get("n0")!;
+    const p60 = snapshot.get("n60")!;
+    let frozen = 0;
+    for (const nd of nodes) {
+      const before = snapshot.get(nd.nodeUuid)!;
+      const near =
+        Math.hypot(before.x - p0.x, before.y - p0.y) <= radius ||
+        Math.hypot(before.x - p60.x, before.y - p60.y) <= radius;
+      if (near) continue;
+      const after = engine.getNodePosition(nd.nodeUuid)!;
+      expect(engine.alphaArr[s.nodeIdArr.indexOf(nd.nodeUuid)]!).toBe(0);
+      expect(after.x).toBe(before.x);
+      expect(after.y).toBe(before.y);
+      frozen++;
+    }
+    expect(frozen).toBeGreaterThan(0);
+  });
+
+  it("re-sending an unchanged topology reheats nothing — the resting layout stands", () => {
+    const { nodes, edges } = chain(40);
+    const engine = new GraphEngine(nodes, edges, physics());
+    settle(engine);
+    const before = engine.getState();
+    const positions = new Float32Array(before.nodeCount * 2);
+    for (let i = 0; i < before.nodeCount; i++) {
+      positions[i * 2] = before.posX[i]!;
+      positions[i * 2 + 1] = before.posY[i]!;
+    }
+
+    engine.setTopology(nodes, edges); // identical topology, default reheat
+    expect(engine.settled).toBe(true); // never woke
+    run(engine, 5);
+    expect(engine.settled).toBe(true);
+    const after = engine.getState();
+    for (let i = 0; i < after.nodeCount; i++) {
+      expect(engine.alphaArr[i]!).toBe(0);
+      expect(after.posX[i]).toBe(positions[i * 2]);
+      expect(after.posY[i]).toBe(positions[i * 2 + 1]);
+    }
+  });
+
+  it("a node-set change reheats globally", () => {
+    const { nodes, edges } = chain(40);
+    const engine = new GraphEngine(nodes, edges, physics());
+    settle(engine);
+    engine.setTopology(
+      [...nodes, { nodeUuid: "n40" }],
+      [...edges, { source: "n39", target: "n40" }],
+    );
+    expect(engine.settled).toBe(false);
+    expect(engine.alphaArr[0]).toBe(1);
+  });
+
+  it("adding most of the web at once falls back to the global reheat", () => {
+    const { nodes, edges } = chain(40);
+    const engine = new GraphEngine(nodes, edges, physics());
+    settle(engine);
+    // 40 added chords against a 79-edge result — over the global fraction.
+    const chords = Array.from({ length: 40 }, (_, i) => ({
+      source: `n${i}`,
+      target: `n${(i + 2) % 40}`,
+      type: "cooccurrence" as const,
+    }));
+    engine.setTopology(nodes, [...edges, ...chords]);
+    expect(engine.settled).toBe(false);
+    expect(engine.alphaArr[0]).toBe(1);
+  });
+});
