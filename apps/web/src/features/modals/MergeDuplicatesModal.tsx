@@ -31,7 +31,7 @@ import { Dropdown } from "../../components/ui/kit/Dropdown.js";
 import type { AnyClient } from "../../ui/app/clients.js";
 import type { SourceDuplicateGroup } from "../sources/duplicates.js";
 import { summarizeMerge, summaryLineOf, mergeErrorMessage } from "./mergeSummary.js";
-import { applyMerge, previewMerge } from "./mergeClient.js";
+import { applyMerge, assertMergePreviewsCurrent, previewMerge } from "./mergeClient.js";
 import "./MergeDuplicatesModal.css";
 
 export interface MergeDuplicatesModalProps {
@@ -56,6 +56,7 @@ export function MergeDuplicatesModal({
 }: MergeDuplicatesModalProps) {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [summary, setSummary] = useState<MergePlanSummary | null>(null);
+  const [fingerprints, setFingerprints] = useState<string[]>([]);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
@@ -89,13 +90,17 @@ export function MergeDuplicatesModal({
     let cancelled = false;
     setSummary(null);
     setSummaryError(null);
+    setFingerprints([]);
     void (async () => {
       try {
-        const summaries: MergePlanSummary[] = [];
+        const previews: Array<{ summary: MergePlanSummary; fingerprint: string }> = [];
         for (const loser of group.members.filter((member) => member.id !== targetId)) {
-          summaries.push(await previewMerge(client, loser.id, targetId));
+          previews.push(await previewMerge(client, loser.id, targetId));
         }
-        if (!cancelled) setSummary(summarizeMerge(summaries));
+        if (!cancelled) {
+          setSummary(summarizeMerge(previews.map((preview) => preview.summary)));
+          setFingerprints(previews.map((preview) => preview.fingerprint));
+        }
       } catch (err: unknown) {
         if (!cancelled) setSummaryError(mergeErrorMessage(err));
       }
@@ -116,6 +121,17 @@ export function MergeDuplicatesModal({
     setIsMerging(true);
     setError(null);
     try {
+      // The stale-state gate: every pair re-previews against the displayed
+      // fingerprint before ANY op applies (apply equals preview, or the
+      // conflict surfaces and nothing merges).
+      await assertMergePreviewsCurrent(
+        client,
+        losers.map((loser, index) => ({
+          sourceId: loser.id,
+          targetId,
+          fingerprint: fingerprints[index]!,
+        })),
+      );
       for (const loser of losers) {
         await applyMerge(client, loser.id, targetId);
       }
@@ -132,7 +148,7 @@ export function MergeDuplicatesModal({
     } finally {
       setIsMerging(false);
     }
-  }, [targetId, losers, client, onMerged, handleClose]);
+  }, [targetId, losers, client, fingerprints, onMerged, handleClose]);
 
   const summaryText = summary !== null ? summaryLineOf(summary) : null;
 

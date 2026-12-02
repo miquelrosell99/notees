@@ -341,6 +341,46 @@ describe("object merge", () => {
     expect(children.length).toBe(1);
   });
 
+  it("--dry-run reports the plan fingerprint; --expect applies only when the library is unchanged", async () => {
+    const h = harness;
+    const source = await h.createPage("merge-fp-source", [{ type: "text", text: "a block" }]);
+    const target = await h.createPage("merge-fp-target", []);
+
+    // The dry run carries the fingerprint (human + --json).
+    expect(await h.runCli("--json", "object", "merge", source, target, "--dry-run")).toBe(EXIT.ok);
+    const dry = JSON.parse(h.io.stdoutText) as { fingerprint: string };
+    expect(typeof dry.fingerprint).toBe("string");
+    expect(dry.fingerprint.length).toBeGreaterThan(0);
+
+    // A matching --expect applies.
+    expect(
+      await h.runCli("--json", "object", "merge", source, target, "--yes", "--expect", dry.fingerprint),
+    ).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText).merged).toBe(true);
+
+    // A stale --expect refuses with exit 4 and writes nothing (a tampered
+    // fingerprint stands in for any library change since the preview — the
+    // re-plan no longer matches).
+    const source2 = await h.createPage("merge-fp-source-2", [{ type: "text", text: "another block" }]);
+    const target2 = await h.createPage("merge-fp-target-2", []);
+    expect(await h.runCli("--json", "object", "merge", source2, target2, "--dry-run")).toBe(EXIT.ok);
+    const dry2 = JSON.parse(h.io.stdoutText) as { fingerprint: string };
+    const stale = await h.runCli(
+      "--json",
+      "object",
+      "merge",
+      source2,
+      target2,
+      "--yes",
+      "--expect",
+      dry2.fingerprint.slice(0, -2) + "xx",
+    );
+    expect(stale).toBe(EXIT.conflict);
+    expect(h.io.stderrText).toContain("changed since the merge preview");
+    expect(await h.runCli("--json", "object", "get", source2)).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText).object.isActive).toBe(true);
+  });
+
   it("guard failures surface the server's 422 → exit 1 (self-merge and descendant target)", async () => {
     const h = harness;
     const page = await h.createPage("merge-same", []);

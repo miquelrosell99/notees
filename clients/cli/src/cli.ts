@@ -634,7 +634,7 @@ async function objectMerge(
   ctx: CommandContext,
   sourceRef: string,
   targetRef: string,
-  options: { dryRun?: boolean; yes?: boolean },
+  options: { dryRun?: boolean; yes?: boolean; expect?: string },
 ): Promise<void> {
   // No client-side guard for source === target: the server's merge planner
   // owns the guards (self-merge, descendant target, class/trashed roles) and
@@ -652,13 +652,16 @@ async function objectMerge(
   if (options.dryRun === true) {
     const res = (await local.mergeObjects(source.id, target.id, {
       dryRun: true,
-    })) as { dryRun: boolean; summary: MergeSummary };
+    })) as { dryRun: boolean; summary: MergeSummary; fingerprint: string };
     const human =
-      `dry run: ${preview}\n` + renderMergeSummaryLines(res.summary).map((line) => `  ${line}`).join("\n") + "\n";
+      `dry run: ${preview}\n` +
+      renderMergeSummaryLines(res.summary).map((line) => `  ${line}`).join("\n") +
+      `\n  fingerprint: ${res.fingerprint}\n`;
     emit(ctx, human, {
       ...plan,
       dryRun: true,
       summary: res.summary,
+      fingerprint: res.fingerprint,
     });
     return;
   }
@@ -668,6 +671,7 @@ async function objectMerge(
   }
   const res = (await local.mergeObjects(source.id, target.id, {
     dryRun: false,
+    ...(options.expect !== undefined ? { expectFingerprint: options.expect } : {}),
   })) as { merged: boolean; targetId: string; summary: MergeSummary };
   await warnIfPushPending(ctx, local);
   const human =
@@ -5295,12 +5299,15 @@ function buildProgram(): Command {
     .description(
       "merge one object into another: the source's children move, its class/tag bindings and authored properties remap " +
         "(the target keeps values it already has), references to the source (mentions, property references, aliases, " +
-        "collections) retarget, and the source moves to the trash. Preview-first: --dry-run shows the plan, --yes proceeds. " +
-        "Planner guards (self-merge, a target inside the source's subtree, a class or trashed endpoint) fail as 422 → exit 1",
+        "collections) retarget, and the source moves to the trash. Preview-first: --dry-run shows the plan and its " +
+        "fingerprint, --yes proceeds, --expect <fingerprint> refuses the merge when the library changed since the " +
+        "preview (exit 4). Planner guards (self-merge, a target inside the source's subtree, a class or trashed " +
+        "endpoint) fail as 422 → exit 1",
     )
     .option("--dry-run", "print the merge plan without writing", false)
     .option("--yes", "proceed without prompting (required — destructive)", false)
-    .action(async (source: string, target: string, options: { dryRun?: boolean; yes?: boolean }, command: Command) => {
+    .option("--expect <fingerprint>", "apply only when the re-planned merge matches this preview fingerprint (the stale-state guard)", undefined)
+    .action(async (source: string, target: string, options: { dryRun?: boolean; yes?: boolean; expect?: string }, command: Command) => {
       await objectMerge(ctxOf(command), source, target, options);
     });
   const property = object.command("property").description("typed property operations");
