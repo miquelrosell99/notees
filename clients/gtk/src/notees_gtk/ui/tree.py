@@ -50,12 +50,14 @@ class NodeTreeSidebar(Gtk.Box):
         on_node_selected: Callable[[str], None],
         on_cards_selected: Callable[[], None],
         on_graph_selected: Callable[[], None],
+        on_tasks_selected: Callable[[], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._on_workspace_selected = on_workspace_selected
         self._on_node_selected = on_node_selected
         self._on_cards_selected = on_cards_selected
         self._on_graph_selected = on_graph_selected
+        self._on_tasks_selected = on_tasks_selected
         self._workspaces: list[WorkspaceRef] = []
         self._workspace_locked_ids: frozenset[str] = frozenset()
         self._rows: list[NodeRow] = []
@@ -63,6 +65,7 @@ class NodeTreeSidebar(Gtk.Box):
         self._updating_dropdown = False
         self._selecting_cards = False
         self._selecting_graph = False
+        self._selecting_tasks = False
 
         self._dropdown = Gtk.DropDown(hexpand=True)
         workspace_factory = Gtk.SignalListItemFactory()
@@ -74,9 +77,9 @@ class NodeTreeSidebar(Gtk.Box):
         dropdown_frame.append(self._dropdown)
         self.append(dropdown_frame)
 
-        # The pinned hub nav rows (the CardsHub / graph surfaces' sidebar
-        # entries): a two-item list above a separator, above the scrollable
-        # node list.
+        # The pinned hub nav rows (the CardsHub / Tasks hub / graph
+        # surfaces' sidebar entries): single-row lists above a separator,
+        # above the scrollable node list.
         self._cards_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self._cards_list.connect("row-selected", self._on_cards_row_selected)
         cards_row = Gtk.ListBoxRow()
@@ -86,6 +89,15 @@ class NodeTreeSidebar(Gtk.Box):
         cards_label = Gtk.Label(label="Memorization cards", xalign=0, hexpand=True)
         cards_row_box.append(cards_label)
         self._cards_list.append(cards_row)
+        self._tasks_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self._tasks_list.connect("row-selected", self._on_tasks_row_selected)
+        tasks_row = Gtk.ListBoxRow()
+        tasks_row_box = Gtk.Box(spacing=6, margin_start=12, margin_end=12, margin_top=3, margin_bottom=3)
+        tasks_row.set_child(tasks_row_box)
+        tasks_row_box.append(Gtk.Image(icon_name="checkbox-checked-symbolic"))
+        tasks_label = Gtk.Label(label="Tasks", xalign=0, hexpand=True)
+        tasks_row_box.append(tasks_label)
+        self._tasks_list.append(tasks_row)
         self._graph_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self._graph_list.connect("row-selected", self._on_graph_row_selected)
         graph_row = Gtk.ListBoxRow()
@@ -96,6 +108,7 @@ class NodeTreeSidebar(Gtk.Box):
         graph_row_box.append(graph_label)
         self._graph_list.append(graph_row)
         self.append(self._cards_list)
+        self.append(self._tasks_list)
         self.append(self._graph_list)
         self.append(Gtk.Separator())
 
@@ -188,6 +201,7 @@ class NodeTreeSidebar(Gtk.Box):
             return False
         self.unselect_cards()
         self.unselect_graph()
+        self.unselect_tasks()
         # Expand the ancestor chain (cycle-guarded like _visible_rows) so the
         # target row is actually built, then rebuild the list.
         expanded_any = False
@@ -215,6 +229,7 @@ class NodeTreeSidebar(Gtk.Box):
         self._selecting_cards = True
         self._list.unselect_all()
         self._graph_list.unselect_all()
+        self._tasks_list.unselect_all()
         self._selecting_cards = False
         row = self._cards_list.get_row_at_index(0)
         if row is not None and self._cards_list.get_selected_row() is not row:
@@ -230,6 +245,7 @@ class NodeTreeSidebar(Gtk.Box):
         self._selecting_graph = True
         self._list.unselect_all()
         self._cards_list.unselect_all()
+        self._tasks_list.unselect_all()
         self._selecting_graph = False
         row = self._graph_list.get_row_at_index(0)
         if row is not None and self._graph_list.get_selected_row() is not row:
@@ -240,6 +256,23 @@ class NodeTreeSidebar(Gtk.Box):
         over)."""
         self._graph_list.unselect_all()
 
+    def select_tasks(self) -> None:
+        """Select the pinned Tasks row (unselecting the node list and the
+        other hub rows) — the window's programmatic hub entry."""
+        self._selecting_tasks = True
+        self._list.unselect_all()
+        self._cards_list.unselect_all()
+        self._graph_list.unselect_all()
+        self._selecting_tasks = False
+        row = self._tasks_list.get_row_at_index(0)
+        if row is not None and self._tasks_list.get_selected_row() is not row:
+            self._tasks_list.select_row(row)
+
+    def unselect_tasks(self) -> None:
+        """Drop the pinned tasks row's selection (a node selection takes
+        over)."""
+        self._tasks_list.unselect_all()
+
     # ----------------------------------------------------------------- private
 
     def _on_cards_row_selected(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
@@ -248,8 +281,19 @@ class NodeTreeSidebar(Gtk.Box):
         self._selecting_cards = True
         self._list.unselect_all()
         self._graph_list.unselect_all()
+        self._tasks_list.unselect_all()
         self._selecting_cards = False
         self._on_cards_selected()
+
+    def _on_tasks_row_selected(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        if row is None or self._selecting_tasks:
+            return
+        self._selecting_tasks = True
+        self._list.unselect_all()
+        self._cards_list.unselect_all()
+        self._graph_list.unselect_all()
+        self._selecting_tasks = False
+        self._on_tasks_selected()
 
     def _on_graph_row_selected(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None or self._selecting_graph:
@@ -257,6 +301,7 @@ class NodeTreeSidebar(Gtk.Box):
         self._selecting_graph = True
         self._list.unselect_all()
         self._cards_list.unselect_all()
+        self._tasks_list.unselect_all()
         self._selecting_graph = False
         self._on_graph_selected()
 
@@ -273,6 +318,8 @@ class NodeTreeSidebar(Gtk.Box):
                 self.unselect_cards()
             if not self._selecting_graph:
                 self.unselect_graph()
+            if not self._selecting_tasks:
+                self.unselect_tasks()
             self._on_node_selected(str(row.node_id))
 
     def _visible_rows(self) -> list[tuple[NodeRow, int, bool]]:

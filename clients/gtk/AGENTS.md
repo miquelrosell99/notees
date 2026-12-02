@@ -43,7 +43,9 @@ AGENTS.md
 - `src/notees_gtk/core/protocol/` — wire models: envelopes (envelope v3),
   strict op payload schemas (zod `.strict()` parity), the strict query-AST v2
   model (`query_ast.py` — the `query` content token's grammar), content grammar,
-  deterministic date-node ids, HLC clock, feature map. No GTK imports.
+  deterministic date-node ids, the RR5 recurrence grammar (`recurrence.py` —
+  the `packages/domain/src/recurrence.ts` port), HLC clock, feature map. No
+  GTK imports.
 - `src/notees_gtk/core/api/` — synchronous REST client (`/api/relay/v2` +
   login/2FA), typed error taxonomy, threaded WebSocket client (WS framing v2).
 - `src/notees_gtk/core/sync/` — the two-way sync engine (outbox drain,
@@ -72,7 +74,11 @@ AGENTS.md
   through the content-update op path (`query_tokens.py`, headless); the
   graph surface (`graph_view.py`) draws the headless `core/graph/`
   projection (topology, deterministic layout, viewport, color groups — all
-  GTK-free and unit-tested) behind the "Graph" sidebar row.
+  GTK-free and unit-tested) behind the "Graph" sidebar row; the Tasks hub
+  (`tasks_hub.py` over the headless `core/tasks.py` reads — sections,
+  Review queue, Projects grouping, reminder moments, postpone eligibility)
+  writes through the pure `task_ops.py`
+  envelope builders (the shared close/reopen command, postpone).
 - `tests/` — pytest suite; `tests/fixtures/wire/` is the GTK copy of the
   canonical protocol fixture corpus (see the lockstep law below — never
   edit those bytes).
