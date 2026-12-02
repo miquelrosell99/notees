@@ -932,8 +932,12 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // in the type (an explicit targetClassFilter is redundant — dropped here;
   // live rows retype via scripts/migrate-attachments-asset-type.mts, values
   // already point at asset nodes and need no rewrite). attachments leads the
-  // type out of `object`.
-  attachments: { type: "asset", multi: true, bindTo: "source" },
+  // type out of `object`. GLOBAL since 2026-12-02 (the file-drop slice —
+  // amends the 2026-10-20 seed-scope audit's local ruling): dropping a file
+  // on ANY node attaches it, so every node is eligible; the source binding
+  // row stays (bindings are per-class config — the url→source precedent).
+  // Live workspaces converge by scripts/migrate-attachments-global.mts.
+  attachments: { type: "asset", multi: true, bindTo: "source", global: true },
   // RETYPED 2026-10-23 (source-library slice 1 task 4):
   // object→text, multi — authors are free-text strings on the source
   // family; the node-typed experiment is reinstated as `linkedAuthors`
