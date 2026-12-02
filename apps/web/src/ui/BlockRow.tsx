@@ -277,6 +277,14 @@ interface BlockRowProps {
    */
   hideTags?: boolean | undefined;
   /**
+   * Keep the tags row mounted even with zero tags — the focused block
+   * view's root row sets it (OutlineView's parent branch) so the zoomed
+   * block's "Add tag" affordance is always reachable. Inert in read-only
+   * projections: an empty row with no add affordance is noise, so the
+   * only-when-set rule still applies there.
+   */
+  showTagsWhenEmpty?: boolean | undefined;
+  /**
    * A trailing affordance rendered as the LAST CHILD of this row's children
    * container (the child indent level — never a sibling of the row): the
    * focused block view's "+ Add block" ghost (GhostRow over this node).
@@ -303,7 +311,7 @@ interface BlockRowProps {
   autoEdit?: boolean | undefined;
 }
 
-export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, inertClickOpens = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideTags = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
+export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, readOnlyInert = false, inertClickOpens = false, suppressWidgets = false, proseMode = false, tableRow = false, variant = "block", hideBacklinks = false, hideProperties = false, hidePropertySection = false, hideTags = false, showTagsWhenEmpty = false, condensed = false, trailingGhost = undefined, rootEnterNests = false, autoEdit = false }: BlockRowProps) {
 
   const [gripMenu, setGripMenu] = useState<{ x: number; y: number } | null>(null);
   const { node, children } = tree;
@@ -1285,13 +1293,16 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
         <QueryNodeSection client={client} nodeId={node.id} onOpenNode={openNode} />
       )}
       {/* Tags: dedicated row below the block row, only when set (assignment
-          rides the `#` trigger). Read-only projections render the same row
-          with static pills (edit/read alignment). Focus mode (#12) hides
-          them with the rest of the block metadata. */}
+          rides the `#` trigger) — except the focused block view's root row
+          (showTagsWhenEmpty), which keeps the row mounted even empty so the
+          zoomed block's add affordance is always reachable. Read-only
+          projections render the same row with static pills (edit/read
+          alignment) and never show it empty. Focus mode (#12) hides them
+          with the rest of the block metadata. */}
       {!focusMode && !hideProperties && (
         <PillsRow client={client} nodeId={node.id} classIds={node.classIds} readOnly={readOnly} />
       )}
-      {!focusMode && !hideTags && node.tagIds.length > 0 && (
+      {!focusMode && !hideTags && (node.tagIds.length > 0 || (showTagsWhenEmpty && !readOnly)) && (
         <div className="nt-block-tags">
           <TagsRow client={client} nodeId={node.id} tagIds={node.tagIds} onOpenPage={openNode} readOnly={readOnly} />
         </div>
@@ -1546,6 +1557,7 @@ function areBlockRowPropsEqual(prev: BlockRowProps, next: BlockRowProps): boolea
     prev.hideBacklinks === next.hideBacklinks &&
     prev.hideProperties === next.hideProperties &&
     prev.hideTags === next.hideTags &&
+    prev.showTagsWhenEmpty === next.showTagsWhenEmpty &&
     prev.autoEdit === next.autoEdit &&
     prev.trailingGhost === next.trailingGhost &&
     prev.rootEnterNests === next.rootEnterNests &&

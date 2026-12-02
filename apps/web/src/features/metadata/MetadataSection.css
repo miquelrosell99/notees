@@ -698,6 +698,15 @@ button.nt-property-value:focus-visible {
   flex: 0 0 var(--layout-size-md);
 }
 
+/* The tags row's label is a cue, not a table column: no fixed-width register
+   — the pills ride one row-gap after "Tags:" (the page header's own override
+   lands on the same values in its register). */
+.node-metadata-row.nt-tags-row > .section-label:first-child {
+  width: auto;
+  flex: 0 0 auto;
+  margin-right: 0;
+}
+
 /* Vertical divider between the label column and the value column (Notion /
    Capacities). The label stretches to the row height so the line is
    continuous down the table; classes/tags sit above, outside it. */

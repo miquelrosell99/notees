@@ -103,11 +103,23 @@
   min-height: var(--height-md);
 }
 
-/* Block tags / properties: dedicated rows under the block row, aligned with
+/* Block properties: the dedicated section under the block row, aligned with
    the content column (past the 18px bullet grip + the row gap). */
-.nt-block-tags,
 .nt-block > .node-metadata-section {
   margin-left: calc(2 * var(--nt-grip-half) + var(--spacing-2));
+}
+
+/* Block tags: the dedicated row under the block row rides the CHILD indent
+   level — a grid child starting at the centerline track with the children
+   container's own padding (the outliner level grid: no margin arithmetic),
+   so the "Tags:" label sits at the child blocks' level and clears the
+   indent rail that reaches from the bullet down across the metadata
+   sections. (Selector ties `.nt-block > :not(.nt-block-children)` on
+   specificity and wins by load order — BlockRowDnD.css imports after
+   BlockRow.css.) */
+.nt-block > .nt-block-tags {
+  grid-column: 3 / -1;
+  padding-left: var(--spacing-2);
 }
 
 /* Drop indicator (the fallback layer): the line rides the BLOCK ELEMENT's
