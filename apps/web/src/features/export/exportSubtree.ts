@@ -77,6 +77,7 @@ import { nodeIcon } from "../../ui/iconFor.js";
 import { getExportFormat as getWebExportFormat } from "./registerExportFormats.js";
 import type { WebExportFormatId } from "./registerExportFormats.js";
 import { blobBytes } from "../../core/workspace-client/asset-transport.js";
+import { assetFileExtension } from "../metadata/assetDownloadName.js";
 
 import type {
   ClientNode,
@@ -980,35 +981,18 @@ export interface SubtreeAssetFile {
   bytes: Uint8Array;
 }
 
-/** Extension fallback for asset filenames without a usable original one. */
-const ASSET_MIME_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "application/pdf": "pdf",
-  "application/epub+zip": "epub",
-  "audio/mpeg": "mp3",
-  "audio/ogg": "ogg",
-  "audio/flac": "flac",
-  "audio/wav": "wav",
-  "audio/mp4": "m4a",
-};
-
 /**
  * Zip file naming for one asset — the same policy the E5 server zip uses
  * (`routes-auth.ts`): the original name slug (extension stripped) plus the
  * content hash's first 8 hex chars, so identical names from different bytes
- * stay unique. The extension prefers the upload's original name (sanitized
- * to a short alphanumeric token), then the sniffed mime mapping, then `bin`.
+ * stay unique. The extension resolution is the shared one (the original
+ * name's, then the sniffed-mime mapping, then `bin` — assetDownloadName.ts).
  * The content hash is already in the local node_asset row, so no extra
  * digest is computed client-side.
  */
 function assetZipFileName(originalName: string, hash: string, mimeType: string): string {
   const slug = slugifyName(originalName.replace(/\.[A-Za-z0-9]{1,8}$/, ""));
-  const dot = originalName.lastIndexOf(".");
-  const rawExt = dot > 0 ? originalName.slice(dot + 1).toLowerCase() : "";
-  const ext = /^[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : (ASSET_MIME_EXTENSIONS[mimeType] ?? "bin");
-  return `${slug.length > 0 ? `${slug}-` : ""}${hash.slice(0, 8)}.${ext}`;
+  return `${slug.length > 0 ? `${slug}-` : ""}${hash.slice(0, 8)}.${assetFileExtension(originalName, mimeType)}`;
 }
 
 /**

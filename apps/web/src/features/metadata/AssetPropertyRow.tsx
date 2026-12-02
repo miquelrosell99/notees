@@ -11,6 +11,8 @@ import { AssetUploadModal } from "../modals/AssetUploadModal.js";
 import { isCitationFamilyClass, readSourceSettings } from "../modals/quickCreate.js";
 import { resolveSourceInput } from "../sources/resolver.js";
 import { resolveCoordinates } from "../sources/resolveCoordinates.js";
+import { derivedCitekeyFor } from "../sources/derivedCitekey.js";
+import { citekeyTextOf } from "../sources/citekeyValue.js";
 import { AssetItemRow } from "./AssetItemRow.js";
 import type { AnyClient } from "./shared.js";
 import { nodeRefOf } from "./shared.js";
@@ -18,8 +20,11 @@ import { nodeRefOf } from "./shared.js";
 /**
  * One asset-typed property (the `asset` type — a node reference whose target
  * must carry the ASSET class, the filter implicit in the type): the values
- * render as a list of the linked assets (thumbnail + file name + remove) and
- * the row carries the authoring buttons — Upload (the AssetUploadModal
+ * render as a list of the linked assets (thumbnail + file name opening in a
+ * tab + the hover-only Download/Remove action pair — downloads save under
+ * the derived name: citekey naming on a citation family's attachments,
+ * original filename otherwise) and the row carries the authoring buttons —
+ * Upload (the AssetUploadModal
  * flow: CAS upload → asset node → the property value), Link (the node
  * picker scoped to asset-classed nodes, create disabled), and — ONLY on a
  * source node's `attachments` row, with the resolver on and online — Fetch
@@ -183,6 +188,26 @@ export function AssetPropertyRow({
   const allDefault = rows.length > 0 && rows.every((row) => row.source === "default");
   const classSourced = rows.some((row) => row.boundBy !== null) || classBound;
 
+  // Citekey download naming (the Zotero convention): ONLY on a citation
+  // family's `attachments` row — the downloads save as `<citekey>.<ext>`
+  // (+ `-2`, `-3`… ordinals). The effective citekey reads the derivation
+  // under the derived authority (a derived "" is a real answer — original
+  // naming), the stored row under the legacy authority.
+  const downloadCitekey = useMemo((): string | null => {
+    if (propertySchemaId !== SYSTEM_PROPERTY_UUIDS.attachments) return null;
+    const node = client.getNode?.(nodeId);
+    if (node === undefined) return null;
+    if (!node.classIds.some((classId) => isCitationFamilyClass(client, classId))) return null;
+    const derived = derivedCitekeyFor(client, nodeId);
+    if (derived !== null) return derived === "" ? null : derived;
+    const citekeyRow = (client.getEffectiveProperties?.(nodeId) ?? []).find(
+      (entry) => entry.propertySchemaId === SYSTEM_PROPERTY_UUIDS.citekey,
+    );
+    const text = citekeyRow === undefined ? "" : citekeyTextOf(client, citekeyRow.value);
+    return text === "" ? null : text;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the citekey reads live client state; rows re-render the panel on any property write.
+  }, [client, nodeId, propertySchemaId, rows]);
+
   return (
     <li
       className={
@@ -199,7 +224,7 @@ export function AssetPropertyRow({
       <div className="nt-property-assets">
         {items.length > 0 && (
           <ul className="nt-asset-list">
-            {items.map(({ row, ref }) => (
+            {items.map(({ row, ref }, position) => (
               <AssetItemRow
                 key={`${propertySchemaId}:${row.idx}`}
                 client={client}
@@ -207,6 +232,8 @@ export function AssetPropertyRow({
                 dimmed={row.source === "default"}
                 removable={!readOnly && row.source === "authored"}
                 onRemove={() => void client.unsetProperty(nodeId, propertySchemaId, row.idx)}
+                citekey={downloadCitekey}
+                ordinal={position}
               />
             ))}
           </ul>
