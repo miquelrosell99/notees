@@ -47,6 +47,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { EmptyState, Badge } from "../../components/ui/kit/index.js";
+import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { Icon } from "../../ui/Icon.js";
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { OutlinerContext, useOutlinerValue } from "../../ui/outliner-context.js";
@@ -238,11 +239,13 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   const [coverLayout, setCoverLayout] = useCoverLayoutPreference("no-cover");
   /** The rank binding persists device-locally per surface (`board.order.*`)
    *  — a stored id that no longer names a number property reads as unbound. */
-  const [orderSchemaId] = useBoardOrderPreference(props.boardKey, (schemaId) =>
+  const [orderSchemaId, setOrderSchemaId] = useBoardOrderPreference(props.boardKey, (schemaId) =>
     client
       .listPropertySchemas()
       .some((schema) => schema.id === schemaId && (schema.type === "number" || schema.type === "integer")),
   );
+  /** The opt-in schema creation in flight (the toggle disables meanwhile). */
+  const [rankBusy, setRankBusy] = useState(false);
   /** Selection export — the same affordance the table toolbar has. */
   const selection = useViewSelection();
   // Hosted collections: the toolbar portals into the tab bar's right-hand
@@ -418,9 +421,49 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
       });
   };
 
+  /**
+   * The ranking opt-in: "Ranked" creates the board's own ordinary
+   * finite-number order schema (global-scope, unpinned, unpreviewed — an
+   * op, so every device can write ranks) and binds it device-locally;
+   * "Automatic" removes the binding — fallback sorting returns and the
+   * saved ranks survive as ordinary property values.
+   */
+  const handleRankModeChange = (value: string) => {
+    if (value === "ranked") {
+      if (orderSchemaId !== null || rankBusy) return;
+      setRankBusy(true);
+      void client
+        .createPropertySchema({ name: "Board rank", type: "number" })
+        .then((schemaId) => {
+          setOrderSchemaId(schemaId);
+          setAnnouncement("Card order is ranked now — drags save the order on every device.");
+        })
+        .catch(() => {
+          setAnnouncement("Ranking couldn't be enabled — the order property couldn't be created.");
+        })
+        .finally(() => setRankBusy(false));
+      return;
+    }
+    setOrderSchemaId(null);
+    setAnnouncement("Ranking is off — the board keeps its stable fallback order. Saved ranks are kept.");
+  };
+
   const toolbar = (
     <div className="board-toolbar">
       <SelectionExportControls client={client} selection={selection} />
+      {props.boardKey !== undefined && (
+        <SelectionButton
+          options={[
+            { value: "auto", icon: "mdi-sort", label: "Automatic" },
+            { value: "ranked", icon: "mdi-sort-numeric-ascending", label: "Ranked" },
+          ]}
+          value={orderSchemaId !== null ? "ranked" : "auto"}
+          onChange={handleRankModeChange}
+          size="sm"
+          disabled={rankBusy}
+          aria-label="Card order"
+        />
+      )}
       <CoverLayoutToggle value={coverLayout} onChange={setCoverLayout} />
     </div>
   );
