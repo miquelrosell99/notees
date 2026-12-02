@@ -1,0 +1,200 @@
+{
+  "contract": "The unified source reconcile planner — Notees-wins fills from a resolver record against ONE node's gates (held / known / eligible / roster). Candidates: the record's fields in order, then the base extras (doi, isbn, pmid, pmcid, url, publisher). The publication date fills on the held gate alone; creators fill only when the node holds none, value-distinct normalized (trim, drop empties, first-seen dedupe). Every refused candidate is reported with its reason. Gate sets below name pool properties; the harness maps them to the reserved schema ids.",
+  "vectors": [
+    {
+      "name": "an empty node fills everything, in candidate order",
+      "record": {
+        "fields": { "publicationTitle": "Journal of Testing", "volume": "7" },
+        "doi": "10.1000/xyz123",
+        "url": "https://doi.org/10.1000/xyz123",
+        "publisher": "Test Press",
+        "year": 2023,
+        "authors": ["Curie, Marie", "Lovelace, Ada"],
+        "editors": ["Editor, Eve"]
+      },
+      "gates": { "held": [] },
+      "expect": {
+        "fills": [
+          { "name": "publicationTitle", "value": "Journal of Testing" },
+          { "name": "volume", "value": "7" },
+          { "name": "doi", "value": "10.1000/xyz123" },
+          { "name": "url", "value": "https://doi.org/10.1000/xyz123" },
+          { "name": "publisher", "value": "Test Press" }
+        ],
+        "dateYear": 2023,
+        "authors": ["Curie, Marie", "Lovelace, Ada"],
+        "editors": ["Editor, Eve"],
+        "excluded": []
+      }
+    },
+    {
+      "name": "held values never fill (Notees-wins)",
+      "record": {
+        "fields": { "publicationTitle": "Resolver Journal" },
+        "doi": "10.1000/new",
+        "year": 2023,
+        "authors": ["Curie, Marie"],
+        "editors": []
+      },
+      "gates": { "held": ["doi", "publicationDate", "authors"] },
+      "expect": {
+        "fills": [{ "name": "publicationTitle", "value": "Resolver Journal" }],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": [
+          { "name": "doi", "reason": "held", "value": "10.1000/new" },
+          { "name": "publicationDate", "reason": "held", "value": "2023" },
+          { "name": "authors", "reason": "held" }
+        ]
+      }
+    },
+    {
+      "name": "an authored-but-EMPTY value does not count as held (the fill lands)",
+      "record": {
+        "fields": {},
+        "doi": "10.1000/xyz123",
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [] },
+      "expect": {
+        "fills": [{ "name": "doi", "value": "10.1000/xyz123" }],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": []
+      }
+    },
+    {
+      "name": "a schema the registry does not know is excluded unknown-schema",
+      "record": {
+        "fields": { "publicationTitle": "Journal of Testing" },
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [], "known": [] },
+      "expect": {
+        "fills": [],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": [{ "name": "publicationTitle", "reason": "unknown-schema", "value": "Journal of Testing" }]
+      }
+    },
+    {
+      "name": "a schema outside the node's eligibility closure is excluded ineligible",
+      "record": {
+        "fields": { "publicationTitle": "Journal of Testing", "volume": "7" },
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [], "eligible": ["volume"] },
+      "expect": {
+        "fills": [{ "name": "volume", "value": "7" }],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": [{ "name": "publicationTitle", "reason": "ineligible", "value": "Journal of Testing" }]
+      }
+    },
+    {
+      "name": "a property the node's class does not bind is excluded not-bound",
+      "record": {
+        "fields": { "abstract": "…", "volume": "7" },
+        "pmcid": "PMC4321079",
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [], "roster": ["volume", "pmcid"] },
+      "expect": {
+        "fills": [
+          { "name": "volume", "value": "7" },
+          { "name": "pmcid", "value": "PMC4321079" }
+        ],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": [{ "name": "abstract", "reason": "not-bound", "value": "…" }]
+      }
+    },
+    {
+      "name": "the date fill rides the held gate alone (no eligibility gate)",
+      "record": {
+        "fields": {},
+        "year": 1843,
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [], "eligible": [] },
+      "expect": {
+        "fills": [],
+        "dateYear": 1843,
+        "authors": null,
+        "editors": null,
+        "excluded": []
+      }
+    },
+    {
+      "name": "empty-string field values are not candidates at all",
+      "record": {
+        "fields": { "volume": "" },
+        "doi": "",
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": [] },
+      "expect": { "fills": [], "dateYear": null, "authors": null, "editors": null, "excluded": [] }
+    },
+    {
+      "name": "creator lists normalize value-distinct (trim + first-seen dedupe)",
+      "change": {
+        "note": "The pre-planner surfaces wrote creator literals verbatim (no trim, no dedupe); the unified planner normalizes. Intentional change, owner-visible only when a provider returns padded or duplicated names.",
+        "superseded": { "authors": [" Curie, Marie", "Curie, Marie", "Lovelace, Ada"] }
+      },
+      "record": {
+        "fields": {},
+        "authors": [" Curie, Marie", "Curie, Marie", "", "Lovelace, Ada"],
+        "editors": []
+      },
+      "gates": { "held": [] },
+      "expect": {
+        "fills": [],
+        "dateYear": null,
+        "authors": ["Curie, Marie", "Lovelace, Ada"],
+        "editors": null,
+        "excluded": [{ "name": "authors", "reason": "duplicate", "value": "Curie, Marie" }]
+      }
+    },
+    {
+      "name": "a whitespace-only creator literal drops out",
+      "change": {
+        "note": "Pre-planner, a whitespace-only literal passed the length filter and wrote an empty-looking row; the planner drops it.",
+        "superseded": { "authors": ["   "] }
+      },
+      "record": {
+        "fields": {},
+        "authors": ["   "],
+        "editors": []
+      },
+      "gates": { "held": [] },
+      "expect": { "fills": [], "dateYear": null, "authors": null, "editors": null, "excluded": [] }
+    },
+    {
+      "name": "gate order reports held before ineligible",
+      "record": {
+        "fields": { "volume": "7" },
+        "authors": [],
+        "editors": []
+      },
+      "gates": { "held": ["volume"], "eligible": [] },
+      "expect": {
+        "fills": [],
+        "dateYear": null,
+        "authors": null,
+        "editors": null,
+        "excluded": [{ "name": "volume", "reason": "held", "value": "7" }]
+      }
+    }
+  ]
+}
