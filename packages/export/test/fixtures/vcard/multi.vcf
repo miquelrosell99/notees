@@ -1,0 +1,23 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:aaaa0001-0000-4000-8000-000000000001
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+EMAIL;TYPE=work:ada@engines.example
+ORG:Analytical Engines Ltd
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:aaaa0002-0000-4000-8000-000000000002
+FN:Analytical Engines Ltd
+KIND:org
+ORG:Analytical Engines Ltd
+EMAIL:hello@engines.example
+URL:https://engines.example
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+FN:Katherine Johnson
+N:Johnson;Katherine;;;
+TEL;TYPE=work:+1 757 864 1000
+END:VCARD

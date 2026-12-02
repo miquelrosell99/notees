@@ -1,0 +1,15 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:7a8b9c0d-2222-4333-8444-555566667777
+FN:Grace Hopper
+N:Hopper;Grace;;;Rear Admiral
+KIND:individual
+ORG:United States Navy
+TITLE:Rear Admiral
+REV:2026-02-20T08:00:00Z
+EMAIL;TYPE="work":grace@navy.example
+TEL;TYPE="cell, voice":+1 202 555 0100
+ADR;TYPE=home:;;3800 Fairfax Dr;Arlington;VA;22203;USA
+URL:https://hopper.example
+BDAY:1906-12-09
+END:VCARD
