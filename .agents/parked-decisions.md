@@ -150,3 +150,27 @@ Recorded from the owner's answers after the portfolio landed:
   authority — no consumer changes.
 - **Graph renderer replacement — still trigger-gated**; the owner is
   reviewing the details before deciding whether to commission the PoC.
+
+## Post-portfolio register decisions (2026-12-02, second pass)
+
+- **Calendar detached-exception export — ACCEPTED as documented.** The model
+  stores a detached occurrence as (series exdate + standalone ordinary
+  event) with no exception→series link, so the ICS feed exports exactly
+  that (series EXDATE + standalone VEVENT with its own stable UID) and
+  never guesses a RECURRENCE-ID — a guessed link could merge unrelated
+  events in consumers. Revisit only if a real feed consumer needs
+  RECURRENCE-ID semantics; the fix would be a model change (an explicit
+  exception link), not an export tweak.
+- **Share old-path retirement — window running.** The unified sharing API
+  landed 2026-12-02 with legacy tables/aliases dual-written and retained
+  for rollback. The retirement slice (drop aliases, then tables — its own
+  reversible migration) un-parks after a clean verification window:
+  `compareWithLegacy` empty across reboots, all clients on the unified
+  API, the pending-reseal register empty, and a fresh backup. Earliest
+  revisit: ~2026-12-30.
+- **Node merge multi-value appends — unconditional, deliberately.** The
+  merge planner appends every source multi-value element under fresh PG5
+  element ids (a value both nodes carry lands twice); the golden vectors
+  pin this and the header/SCHEMA now say so. Value-distinct filtering
+  would be a deliberate behavior change with its own vector update — not
+  a bug fix — and is not currently wanted.
