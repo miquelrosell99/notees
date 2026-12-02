@@ -23,7 +23,9 @@
  *     target + class.unassign/tag.unassign on the source (OR-Set remap).
  *  3. properties — authored values copy source → target: single-value slots
  *     only when the target has none (target wins), multi-value slots append
- *     value-distinct elements under fresh PG5 element ids. Node references
+ *     every source element under fresh PG5 element ids (unconditional — a
+ *     value both nodes carry ends up on the target twice; pinned by the
+ *     merge-plan golden vectors). Node references
  *     to the source inside copied values/metadata rewrite to the target.
  *  4. content links — every active node's contentAst gets its mention
  *     tokens pointing at the source retargeted to the target
@@ -394,8 +396,10 @@ export function planMerge(db: StoreDatabase, sourceId: string, targetId: string)
   summary.tagsRemapped = sourceTagIds.length;
 
   // 3. authored properties — single-value slots fill only empty target slots
-  //    (target wins); multi-value slots append value-distinct elements under
-  //    fresh element ids. Self-references rewrite to the target.
+  //    (target wins); multi-value slots append every source element under
+  //    fresh element ids (unconditional — the golden vectors pin this;
+  //    value-distinct filtering would be a behavior change, not a fix).
+  //    Self-references rewrite to the target.
   const schemas = new Map(
     (
       db
