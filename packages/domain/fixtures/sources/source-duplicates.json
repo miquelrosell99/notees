@@ -90,6 +90,16 @@
       "expect": [["b-source-0000000000000000000000", "c-source-0000000000000000000000"]]
     },
     {
+      "name": "concatenated bucket keys never collide across fields (the separators are load-bearing)",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "A", "authorsText": "bc, X", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "AB", "authorsText": "c, Y", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "c-source-0000000000000000000000", "title": "Chapter 3", "authorsText": "P, Q", "year": 2021, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "d-source-0000000000000000000000", "title": "Chapter 32", "authorsText": "R, S", "year": null, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": []
+    },
+    {
       "name": "a null year and an empty author token never land in a bucket",
       "rows": [
         { "id": "a-source-0000000000000000000000", "title": "Draft", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "" },
