@@ -110,7 +110,32 @@ export function registerConfidentialShareRoutes(app: FastifyInstance, ctx: Serve
     const { id } = request.params as { id: string };
     const row = ctx.auth.confidentialShareForReader(id, resolved.principal.userId);
     if (row === null) {
+      // Access audit: when the id names a real share (revoked, or addressed
+      // to someone else) the denial is recorded against it — the owner's
+      // only window into failed artifact access. Unknown ids audit nothing.
+      const envelope = ctx.shareEnvelope.get(id);
+      if (envelope !== null) {
+        ctx.shareEnvelope.recordAudit({
+          shareId: id,
+          kind: "sealed",
+          workspaceId: envelope.workspaceId,
+          event: "access_denied",
+          actorId: resolved.principal.userId,
+          outcome: "denied",
+        });
+      }
       throw new AppError(404, "not_found", "no such live confidential share for this account");
+    }
+    const envelope = ctx.shareEnvelope.get(id);
+    if (envelope !== null) {
+      ctx.shareEnvelope.recordAudit({
+        shareId: id,
+        kind: "sealed",
+        workspaceId: envelope.workspaceId,
+        event: "access_ok",
+        actorId: resolved.principal.userId,
+        outcome: "ok",
+      });
     }
     return { artifact: row.artifact, salt: row.salt, kdf: JSON.parse(row.kdf) as unknown };
   });

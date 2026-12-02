@@ -594,7 +594,7 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
   }
 
   /** Management listing, newest first; includes revoked rows (history). */
-  list(workspaceId: string, filter: { kind?: ShareKind; nodeId?: string } = {}): ShareEnvelopeRow[] {
+  list(workspaceId: string, filter: { kind?: ShareKind | undefined; nodeId?: string | undefined } = {}): ShareEnvelopeRow[] {
     const clauses = ["workspace_id = ?"];
     const params: unknown[] = [workspaceId];
     if (filter.kind !== undefined) {

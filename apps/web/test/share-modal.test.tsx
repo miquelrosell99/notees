@@ -1,8 +1,11 @@
 /**
- * Shares tests (jsdom): the SharePageModal talks to the
- * /api/shares surface (list on open, create, revoke via the inline confirm,
- * copy through the clipboard seam) and the node menus surface the "Share…"
- * item only where it belongs — pages with a share target, never classes.
+ * Shares tests (jsdom): the SharePageModal talks to the unified
+ * digest-only sharing surface (list on open via /api/sharing/shares, mint
+ * via POST /api/shares — the one response that carries the raw token —
+ * revoke via the unified DELETE by envelope id, copy through the clipboard
+ * seam for session-minted links only) and the node menus surface the
+ * "Share…" item only where it belongs — pages with a share target, never
+ * classes.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +18,7 @@ import type {
 import type { CloneWriteSurface } from "../src/core/clone.js";
 import { NodeContextMenu } from "../src/features/node-menu/NodeContextMenu.js";
 import { SharePageModal } from "../src/features/sharing/SharePageModal.js";
-import type { ShareEntry } from "../src/features/sharing/shareApi.js";
+import type { UnifiedShareEntry } from "../src/features/sharing/shareApi.js";
 
 
 
@@ -42,12 +45,14 @@ function stubFetch(routes: Record<string, () => unknown>) {
 }
 
 const SERVER = "https://notees.example.com";
+const LIST_SUFFIX = "/api/sharing/shares?kind=link&nodeId=page-1";
 
 const SEALED_URL = `${SERVER}/s/tok_sealed_000000000000000000000#AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA`;
 let clipboardText = "";
 vi.mock("../src/features/sharing/sealShare.js", () => ({
   publishSealedShare: vi.fn(async () => ({
     entry: {
+      id: "env-sealed-1",
       token: "tok_sealed_000000000000000000000",
       urlPath: "/s/tok_sealed_000000000000000000000",
       nodeId: "page-1",
@@ -62,16 +67,45 @@ vi.mock("../src/features/sharing/sealShare.js", () => ({
   })),
 }));
 
-const EXISTING = {
-  token: "tok_existing_00000000000000000000",
-  urlPath: "/s/tok_existing_00000000000000000000",
+/** A pre-existing link as the unified (digest-only) list serves it: no token. */
+const EXISTING: UnifiedShareEntry = {
+  id: "env-existing-1",
+  kind: "link",
   nodeId: "page-1",
   workspaceId: "ws1",
+  capability: "read",
+  subjectUserId: null,
+  subjectEmail: null,
+  displayName: null,
   createdBy: null,
   createdAt: 1_727_200_000_000,
   expiresAt: null,
   revokedAt: null,
+  hasArtifact: true,
+  sealedAt: 1_727_200_000_000,
+  replacesId: null,
 };
+
+/** The mint response for a fresh link (the one surface that carries the token). */
+function mintResponse(id: string, token: string) {
+  return {
+    share: {
+      id,
+      token,
+      urlPath: `/s/${token}`,
+      nodeId: "page-1",
+      workspaceId: "ws1",
+      createdBy: null,
+      createdAt: 1_727_200_100_000,
+      expiresAt: null,
+      revokedAt: null,
+    },
+  };
+}
+
+function unifiedRow(id: string, overrides: Partial<UnifiedShareEntry> = {}): UnifiedShareEntry {
+  return { ...EXISTING, id, ...overrides };
+}
 
 function renderModal() {
   return render(
@@ -87,31 +121,33 @@ function renderModal() {
 }
 
 describe("SharePageModal", () => {
-  it("lists the page's shares on open and composes the full URL", async () => {
+  it("lists the page's shares on open — lifecycle only, no URL and no Copy for pre-existing links", async () => {
     const calls = stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares: [EXISTING] }),
+      [LIST_SUFFIX]: () => ({ shares: [EXISTING] }),
     });
     renderModal();
 
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findByText(/Sealed snapshot/);
     expect(screen.getByText('Share "Quarterly plan"')).toBeInTheDocument();
-    expect(calls[0]?.url).toBe(`${SERVER}/api/shares?nodeId=page-1`);
+    expect(calls[0]?.url).toBe(`${SERVER}/api/sharing/shares?kind=link&nodeId=page-1`);
     expect(calls[0]?.method).toBe("GET");
+    // Digest-only: the row shows no URL and offers no Copy.
+    expect(document.querySelector(".nt-share__url")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
-  it("creates a new link on demand and refreshes the list", async () => {
-    let shares = [EXISTING];
-    const fresh = { ...EXISTING, token: "tok_fresh_0000000000000000000000", urlPath: "/s/tok_fresh_0000000000000000000000" };
+  it("creates a new link on demand, shows its URL once, and refreshes the list", async () => {
+    let shares: UnifiedShareEntry[] = [EXISTING];
     const calls = stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares }),
+      [LIST_SUFFIX]: () => ({ shares }),
       "/api/shares": () => {
-        shares = [fresh, ...shares];
-        return { share: fresh };
+        shares = [unifiedRow("env-fresh-1", { createdAt: 1_727_200_100_000 }), ...shares];
+        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
       },
     });
 
     renderModal();
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findByText(/Sealed snapshot/);
     fireEvent.click(screen.getByText("Create another link"));
 
     await screen.findByText(`${SERVER}/s/tok_fresh_0000000000000000000000`);
@@ -120,58 +156,63 @@ describe("SharePageModal", () => {
     expect(JSON.parse(post!.body!)).toEqual({ nodeId: "page-1" });
   });
 
-  it("revokes through the inline confirm and shows the row dimmed", async () => {
-    let shares: ShareEntry[] = [{ ...EXISTING }];
+  it("revokes through the inline confirm by envelope id and shows the row dimmed", async () => {
+    let shares: UnifiedShareEntry[] = [{ ...EXISTING }];
     const calls = stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares }),
-      [`/api/shares/${EXISTING.token}`]: () => {
+      [LIST_SUFFIX]: () => ({ shares }),
+      [`/api/sharing/shares/${EXISTING.id}`]: () => {
         shares = shares.map((s) => ({ ...s, revokedAt: 1_727_200_200_000 }));
         return { ok: true };
       },
     });
 
     renderModal();
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findByText(/Sealed snapshot/);
     fireEvent.click(screen.getByText("Revoke"));
     // InlineConfirmButton: the trigger arms, the check confirms.
     fireEvent.click(await screen.findByLabelText(/revoke now/i));
 
     await waitFor(() => {
       expect(calls.find((c) => c.method === "DELETE")?.url).toBe(
-        `${SERVER}/api/shares/${EXISTING.token}`,
+        `${SERVER}/api/sharing/shares/${EXISTING.id}`,
       );
     });
     await screen.findByText("Revoked");
     // The Modal portals to document.body — query the document, not the container.
     expect(document.querySelector(".nt-share__row--revoked")).not.toBeNull();
-    // A revoked row keeps its URL on screen (history) with no live actions.
+    // A revoked row keeps its status on screen (history) with no live actions.
     expect(screen.queryByText("Revoke")).toBeNull();
   });
 
-  it("copies the link through the clipboard seam and flips the button label", async () => {
+  it("copies a session-minted link through the clipboard seam and flips the button label", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...globalThis.navigator, clipboard: { writeText } });
+    let shares: UnifiedShareEntry[] = [];
     stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares: [EXISTING] }),
+      [LIST_SUFFIX]: () => ({ shares }),
+      "/api/shares": () => {
+        shares = [unifiedRow("env-fresh-1")];
+        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
+      },
     });
 
     renderModal();
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
-    fireEvent.click(screen.getByText("Copy"));
+    fireEvent.click(await screen.findByText("Create link"));
+    fireEvent.click(await screen.findByText("Copy"));
 
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(`${SERVER}/s/tok_existing_00000000000000000000`),
+      expect(writeText).toHaveBeenCalledWith(`${SERVER}/s/tok_fresh_0000000000000000000000`),
     );
     await screen.findByText("Copied");
   });
 
   it("shows the empty state with a create action when no links exist", async () => {
-    let shares: unknown[] = [];
+    let shares: UnifiedShareEntry[] = [];
     stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares }),
+      [LIST_SUFFIX]: () => ({ shares }),
       "/api/shares": () => {
-        shares = [EXISTING];
-        return { share: EXISTING };
+        shares = [unifiedRow("env-fresh-1")];
+        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
       },
     });
 
@@ -186,7 +227,7 @@ describe("SharePageModal", () => {
     );
 
     fireEvent.click(await screen.findByText("Create link"));
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findByText(`${SERVER}/s/tok_fresh_0000000000000000000000`);
   });
 });
 
@@ -302,11 +343,7 @@ describe("NodeContextMenu Share… item", () => {
 });
 
 describe("SharePageModal — sealed links (plan 08)", () => {
-  const SEALED_ENTRY: ShareEntry = {
-    ...EXISTING,
-    token: "tok_sealed_000000000000000000000",
-    urlPath: "/s/tok_sealed_000000000000000000000",
-  };
+  const SEALED_ROW: UnifiedShareEntry = unifiedRow("env-sealed-1");
 
   function stubSealedFetch() {
     // The sealed row always lists (the mocked publishSealedShare bypasses the
@@ -315,7 +352,7 @@ describe("SharePageModal — sealed links (plan 08)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.endsWith("/api/shares?nodeId=page-1")) return Response.json({ shares: [SEALED_ENTRY, EXISTING] });
+        if (url.endsWith(LIST_SUFFIX)) return Response.json({ shares: [SEALED_ROW, EXISTING] });
         if (url.endsWith("/artifact")) return new Response(null, { status: 204 });
         return new Response("unexpected", { status: 500 });
       }),
@@ -350,7 +387,7 @@ describe("SharePageModal — sealed links (plan 08)", () => {
     stubSealedFetch();
     renderSealedModal();
 
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findAllByText(/Sealed snapshot/);
     fireEvent.click(screen.getByText("Create another link"));
 
     // The row shows the #key URL…
@@ -366,7 +403,7 @@ describe("SharePageModal — sealed links (plan 08)", () => {
     stubSealedFetch();
     renderSealedModal();
 
-    await screen.findByText(`${SERVER}/s/tok_existing_00000000000000000000`);
+    await screen.findAllByText(/Sealed snapshot/);
     fireEvent.click(screen.getByText("Create another link"));
     await screen.findByText(SEALED_URL);
 
@@ -391,7 +428,7 @@ describe("SharePageModal — people grants (trusted-circle v1)", () => {
       },
     ];
     const calls = stubFetch({
-      "/api/shares?nodeId=page-1": () => ({ shares: [] }),
+      [LIST_SUFFIX]: () => ({ shares: [] }),
       "/api/grants?nodeId=page-1": () => ({ grants }),
       "/api/grants": () => {
         grants = [
