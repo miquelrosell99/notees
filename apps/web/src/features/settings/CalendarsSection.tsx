@@ -30,6 +30,13 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { Card } from "../../components/ui/kit/Card.js";
 import { readStored, STORAGE_KEYS } from "../../ui/app/storage.js";
 
+interface MissingEvent {
+  uid: string;
+  nodeId: string;
+  title: string | null;
+  missedCount: number;
+}
+
 interface Subscription {
   id: string;
   url: string;
@@ -38,6 +45,8 @@ interface Subscription {
   refreshMinutes: number;
   lastFetchedAt: number | null;
   lastStatus: string | null;
+  missingCount: number;
+  missing: MissingEvent[];
 }
 
 interface Feed {
@@ -310,6 +319,14 @@ export function CalendarsSection({
                 {subscription.url} · every {subscription.refreshMinutes} min ·{" "}
                 {subscription.lastStatus ?? "never refreshed"}
               </p>
+              {subscription.missingCount > 0 && (
+                <p className="settings-item__description">
+                  Missing from the feed (kept here):{" "}
+                  {subscription.missing
+                    .map((event) => event.title ?? event.uid)
+                    .join(", ")}
+                </p>
+              )}
             </div>
             <Button size="sm" variant="ghost" onClick={() => void refresh(subscription.id)}>
               Refresh
