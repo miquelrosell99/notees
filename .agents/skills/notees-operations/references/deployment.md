@@ -80,7 +80,7 @@ The bind-mounted data dir needs uid-1000 ownership (images run `USER node`).
 | `NOTEES_RELAY_BATCH_PER_MINUTE` | 30000 | |
 | `NOTEES_GLOBAL_REQ_PER_MINUTE` | 10000 | |
 | `NOTEES_MAX_MEDIA_BYTES` / `NOTEES_MAX_DOCUMENT_BYTES` | 50 MB / 100 MB | |
-| `NOTEES_CORS_ORIGIN` | absent = no CORS | compose defaults `*` |
+| `NOTEES_CORS_ORIGIN` | desktop origins always on | compose defaults `*`; the Tauri webview origins need no entry |
 | `NOTEES_SERVER_URL` | empty | optional web prefill; the web client guesses `protocol//hostname:8377` from its origin |
 
 CLI env: `NOTEES_SERVER`, `NOTEES_API_KEY`, `NOTEES_WORKSPACE`,

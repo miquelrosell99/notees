@@ -85,10 +85,11 @@ export async function buildServer(
     }
   });
 
-  // Cross-origin browser access (web client on another origin/port). Disabled
-  // by default: with an empty corsOrigins no CORS headers are sent, so
-  // same-origin and non-browser clients (CLI) are unaffected and browsers are
-  // denied. Preflight (OPTIONS) is answered by the plugin before auth hooks.
+  // Cross-origin browser access: the desktop shell's webview origins are
+  // always allowed (config.ts DESKTOP_CORS_ORIGINS); NOTEES_CORS_ORIGIN adds
+  // web-client origins on top. Non-browser clients (CLI) are unaffected, and
+  // origins outside the list get no allow-origin header — browsers deny.
+  // Preflight (OPTIONS) is answered by the plugin before auth hooks.
   if (config.corsOrigins.length > 0) {
     await app.register(fastifyCors, {
       origin: config.corsOrigins.includes("*") ? "*" : config.corsOrigins,

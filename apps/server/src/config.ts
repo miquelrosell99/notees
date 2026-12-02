@@ -63,8 +63,9 @@ export interface ServerConfig {
    */
   requireKeyed: boolean;
   /**
-   * Browser origins allowed to call the API cross-origin (parsed from
-   * NOTEES_CORS_ORIGIN). Empty means no CORS headers are sent at all.
+   * Browser origins allowed to call the API cross-origin: the desktop
+   * shell's fixed webview origins (DESKTOP_CORS_ORIGINS, always present)
+   * plus any NOTEES_CORS_ORIGIN entries (web client on another origin/port).
    */
   corsOrigins: string[];
   /**
@@ -157,7 +158,8 @@ function boolFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: boolean): b
 
 /**
  * Parse NOTEES_CORS_ORIGIN: a comma (or whitespace) separated origin list.
- * An entry of `*` becomes the wildcard origin. Absent/empty → no CORS.
+ * An entry of `*` becomes the wildcard origin. Absent/empty → no extra
+ * origins (the desktop origins below still apply).
  */
 export function parseCorsOrigins(raw: string | undefined): string[] {
   if (raw === undefined) return [];
@@ -167,9 +169,23 @@ export function parseCorsOrigins(raw: string | undefined): string[] {
     .filter((origin) => origin.length > 0);
 }
 
+/**
+ * The Tauri desktop shell's webview origins — fixed by the platform, and
+ * unspoofable from a regular browser (the origin exists only inside a Tauri
+ * webview; a website cannot mint it). Always allowed: the desktop app is a
+ * first-class client like the CLI, and header-based auth carries no ambient
+ * browser credentials, so this opens nothing a non-browser client could not
+ * already do.
+ */
+export const DESKTOP_CORS_ORIGINS: readonly string[] = [
+  "http://tauri.localhost",
+  "tauri://localhost",
+];
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig & { generatedKey: boolean } {
   const dataDir = resolve(env.NOTEES_DATA_DIR ?? "./data");
   const { apiKey, generated } = resolveApiKey(dataDir, env);
+  const envCorsOrigins = parseCorsOrigins(env.NOTEES_CORS_ORIGIN);
   return {
     dataDir,
     apiKey,
@@ -186,7 +202,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig &
     // Keying is unconditional — no env switch (the test suites inject
     // requireKeyed: false through the config object directly, see test/helpers.ts).
     requireKeyed: true,
-    corsOrigins: parseCorsOrigins(env.NOTEES_CORS_ORIGIN),
+    corsOrigins: [
+      ...envCorsOrigins,
+      ...DESKTOP_CORS_ORIGINS.filter((origin) => !envCorsOrigins.includes(origin)),
+    ],
     resolverTimeoutMs: intFromEnv(env, "NOTEES_RESOLVER_TIMEOUT_MS", 10_000),
     wordAddinDir: env.NOTEES_WORD_ADDIN_DIR ?? "",
     shareReads: env.NOTEES_SHARE_READS?.trim().toLowerCase() === "legacy" ? "legacy" : "envelope",

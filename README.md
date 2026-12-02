@@ -45,9 +45,10 @@ For a source checkout: Node 22+, pnpm 9, `pnpm install`, then `pnpm --filter @no
 
 `src-tauri/` is a Tauri v2 shell that bundles the web client as a native desktop app (Windows .msi/.exe, macOS .dmg, Linux .deb/.rpm/AppImage). Because the app shell ships inside the installer, the desktop app keeps working — opening the device-local copy and queueing edits — even when the machine serving the web client is down; only sync waits for the server.
 
-- **Installers** are built by the `desktop` workflow: a `v*` tag uploads them to a draft GitHub release; a manual dispatch (`gh workflow run desktop.yml`) builds them as workflow artifacts. Builds are unsigned — expect the OS's unknown-publisher warning.
+- **Installers** are built by the `desktop` workflow: a `v*` tag uploads them to a draft GitHub release; a manual dispatch (`gh workflow run desktop.yml`) builds them as workflow artifacts. Builds are unsigned at the OS level — expect the OS's unknown-publisher warning.
+- **Updates are built in**: on launch the app checks the latest GitHub release (signed updater artifacts, minisign-verified) and offers to install + restart; the check is silent when offline or when no release exists yet. Reinstalling over the top always works too.
 - **First run** is the web client's own boot flow: enter your server's URL, then sign in. Everything after that (workspace picker, sync, offline work) is identical to the browser.
-- **CORS**: the desktop webview calls the API cross-origin (`http://tauri.localhost` on Windows, `tauri://localhost` on macOS/Linux). The compose default `NOTEES_CORS_ORIGIN=*` already allows it; a stack that pins origins must add the desktop origin(s) to `NOTEES_CORS_ORIGIN`.
+- **CORS**: nothing to configure — the server always allows the desktop webview's fixed origins (`http://tauri.localhost` on Windows, `tauri://localhost` on macOS/Linux); `NOTEES_CORS_ORIGIN` is only for web clients served from other origins.
 - **From source**: `pnpm tauri:dev` (dev shell against the vite dev server) or `pnpm tauri:build` (local installer; needs the Rust toolchain + platform webview deps).
 
 ## Development
