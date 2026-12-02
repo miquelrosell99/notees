@@ -85,6 +85,7 @@ async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 
 export class HttpTransport implements Transport {
   private readonly base: string;
+  private readonly apiRoot: string;
   private readonly apiKey: string;
   private readonly workspaceId: string;
   private readonly fetchImpl: typeof fetch;
@@ -93,7 +94,8 @@ export class HttpTransport implements Transport {
   private readonly wsReconnectDelaysMs: readonly number[];
 
   constructor(options: HttpTransportOptions) {
-    this.base = `${options.baseUrl.replace(/\/$/, "")}/api/relay/v2`;
+    this.apiRoot = options.baseUrl.replace(/\/$/, "");
+    this.base = `${this.apiRoot}/api/relay/v2`;
     this.apiKey = options.apiKey;
     this.workspaceId = options.workspaceId;
     // Bind explicitly: a bare `fetch` reference loses its `this` (Illegal
@@ -162,8 +164,7 @@ export class HttpTransport implements Transport {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): Promise<void> {
-    const params = new URLSearchParams({
+  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): Promise<void> {    const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       physical: String(hlc.physical),
       logical: String(hlc.logical),
@@ -188,6 +189,27 @@ export class HttpTransport implements Transport {
       // Both Node ≥18 and DOM fetch accept it at runtime.
       body,
     });
+  }
+
+  /**
+   * POST /api/admin/prune — lives outside the relay base (the admin
+   * surface); the server authorizes the operator key or the workspace
+   * owner. Best-effort by contract: the engine swallows failures.
+   */
+  async pruneLog(retentionDays: number): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const response = await this.fetchImpl(`${this.apiRoot}/api/admin/prune`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", "X-API-Key": this.apiKey },
+        body: JSON.stringify({ workspaceId: this.workspaceId, retentionDays }),
+      });
+      if (!response.ok) throw await toTransportError(response);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

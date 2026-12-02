@@ -152,20 +152,38 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 
   /**
-   * Operator log prune — the trigger the WIRE.md compaction design never
-   * had. Deletes envelopes a stored snapshot already covers (the snapshot's
+   * Log prune — the trigger the WIRE.md compaction design never had.
+   * Deletes envelopes a stored snapshot already covers (the snapshot's
    * sealed bytes rebuild everything pruned), keeping a retention tail so
-   * recent value history stays readable. Refuses when no snapshot exists:
-   * the snapshot row is the safety proof, resolved server-side from
-   * latestSnapshot — never from client input.
+   * recent value history stays readable. Authorized for the operator key OR
+   * the workspace's owner (the web client's auto-prune rides the owner
+   * path). Refuses when no snapshot exists: the snapshot row is the safety
+   * proof, resolved server-side from latestSnapshot — never from client
+   * input.
    */
   app.post("/admin/prune", async (request) => {
-    requireOperator(ctx, request);
+    const resolved = resolvePrincipal(ctx, request);
+    if (resolved === null) {
+      throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+    }
+    if (resolved.scopes !== null) {
+      throw new AppError(403, "scope_denied", "scoped API keys are object-API credentials");
+    }
     const parsed = pruneBodySchema.safeParse(request.body);
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid prune request");
     }
     const { workspaceId } = parsed.data;
+    if (resolved.principal.kind !== "apikey") {
+      const role = ctx.auth.membership(workspaceId, resolved.principal.userId);
+      if (role !== "owner") {
+        throw new AppError(
+          403,
+          "forbidden",
+          "log prune requires the workspace owner or the operator key",
+        );
+      }
+    }
     const retentionDays = parsed.data.retentionDays ?? 30;
     const vacuum = parsed.data.vacuum ?? true;
     const snapshot = ctx.relay.latestSnapshot(workspaceId);
