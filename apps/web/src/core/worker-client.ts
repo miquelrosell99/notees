@@ -1328,8 +1328,22 @@ export class WorkerClient {
     return (await this.call("planMergeSummary", [sourceId, targetId])) as MergePlanSummary;
   }
 
-  async mergeNodes(sourceId: string, targetId: string): Promise<MergePlanSummary> {
-    return (await this.call("mergeNodes", [sourceId, targetId])) as MergePlanSummary;
+  async planMergePreview(
+    sourceId: string,
+    targetId: string,
+  ): Promise<{ summary: MergePlanSummary; fingerprint: string }> {
+    return (await this.call("planMergePreview", [sourceId, targetId])) as {
+      summary: MergePlanSummary;
+      fingerprint: string;
+    };
+  }
+
+  async mergeNodes(
+    sourceId: string,
+    targetId: string,
+    options?: { expectFingerprint?: string },
+  ): Promise<MergePlanSummary> {
+    return (await this.call("mergeNodes", [sourceId, targetId, options])) as MergePlanSummary;
   }
 
   // --- content migrations (the keyed-side runner — F3; uncached RPCs) -------------
