@@ -1,0 +1,77 @@
+/**
+ * VCardImportModal styles — the import preview's sectioned report. Token-only.
+ */
+
+.nt-vcard-import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.nt-vcard-import__summary {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-vcard-import__sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.nt-vcard-import__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.nt-vcard-import__heading {
+  margin: 0;
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-vcard-import__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface);
+}
+
+.nt-vcard-import__sublist {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--spacing-4);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-2xs);
+}
+
+.nt-vcard-import__meta {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-vcard-import__clean,
+.nt-vcard-import__done {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-vcard-import__busy {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-4) 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}

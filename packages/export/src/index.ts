@@ -18,3 +18,7 @@ export * from "./import/markdown-ast.js";
 export * from "./import/logseq-db/decode.js";
 export * from "./import/logseq-db/model.js";
 export { deriveDisplayName } from "@notees/domain";
+export * from "./vcard/parse.js";
+export * from "./vcard/contact.js";
+export * from "./vcard/fingerprint.js";
+export * from "./vcard/plan.js";
