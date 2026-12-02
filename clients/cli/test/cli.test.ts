@@ -95,7 +95,7 @@ async function bootServer(): Promise<Harness> {
       globalRequestsPerMinute: 10_000,
       maxMediaBytes: 50 * 1024 * 1024,
       maxDocumentBytes: 100 * 1024 * 1024,
-      loginPerMinute: 10,
+      loginPerMinute: 30,
       signupEnabled: false,
       requireKeyed: false,
       shareReads: "envelope",
@@ -3584,6 +3584,129 @@ describe("auth store (existing API keys)", () => {
     const afterIo = new Capture();
     expect(await run(["--server", h.baseUrl, "--profile", "revprobe", "auth", "status"], afterIo)).toBe(EXIT.ok);
     expect(afterIo.stdoutText).toContain("not logged in");
+  });
+});
+
+describe("interactive prompts (fake TTY)", () => {
+  /** A Capture whose stdout AND stdin claim to be terminals — canPrompt opens. */
+  function fakeTtyIo(...chunks: string[]): Capture {
+    const io = new Capture();
+    io.isTty = true;
+    const stdin = Readable.from(chunks);
+    (stdin as Readable & { isTTY?: boolean }).isTTY = true;
+    io.stdin = stdin;
+    return io;
+  }
+
+  // One minted key serves every store test — the login limiter is per-IP,
+  // so each extra /api/auth/login spends the whole file's budget.
+  let cachedToken: string | undefined;
+  async function mintUserKey(): Promise<string> {
+    if (cachedToken !== undefined) return cachedToken;
+    const h = harness;
+    const login = await h.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json" },
+      payload: { email: "cli-ws@example.test", password: "correct horse battery staple" },
+    });
+    expect(login.statusCode).toBe(200);
+    const session = login.json().token as string;
+    const minted = await h.app.inject({
+      method: "POST",
+      url: "/api/api-keys",
+      headers: { "x-api-key": session, "content-type": "application/json" },
+      payload: { name: "interactive-prompt-test" },
+    });
+    expect(minted.statusCode).toBe(201);
+    cachedToken = minted.json().token as string;
+    return cachedToken;
+  }
+
+  it("auth store --key-stdin on a TTY prompts for one hidden line instead of reading silently to EOF", async () => {
+    const h = harness;
+    const token = await mintUserKey();
+    const io = fakeTtyIo(`${token}\n`);
+    const code = await run(["--server", h.baseUrl, "--profile", "tty-stdin", "auth", "store", "--key-stdin"], io);
+    expect(code).toBe(EXIT.ok);
+    expect(io.stderrText).toContain("Paste the API key");
+    expect(io.stdoutText).toContain("stored API key");
+    // Hidden input: the key never echoes to either stream.
+    expect(io.stdoutText + io.stderrText).not.toContain(token);
+  });
+
+  it("bare auth store on a TTY prompts for the key; a pipe stays a usage error", async () => {
+    const h = harness;
+    const token = await mintUserKey();
+    const io = fakeTtyIo(`${token}\n`);
+    const code = await run(["--server", h.baseUrl, "--profile", "tty-bare", "auth", "store"], io);
+    expect(code).toBe(EXIT.ok);
+    expect(io.stderrText).toContain("Paste the API key");
+    expect(io.stdoutText).toContain("stored API key");
+
+    // stdin as a pipe (no TTY) never prompts — the historical usage error.
+    const pipeIo = new Capture();
+    pipeIo.isTty = true;
+    pipeIo.stdin = Readable.from([`${token}\n`]);
+    expect(await run(["--server", h.baseUrl, "--profile", "tty-pipe", "auth", "store"], pipeIo)).toBe(EXIT.usage);
+    expect(pipeIo.stderrText).toContain("--key");
+  });
+
+  it("auth login on a TTY prompts for the missing email (visible) and password (hidden)", async () => {
+    const h = harness;
+    const io = fakeTtyIo("cli-ws@example.test\n", "correct horse battery staple\n");
+    const code = await run(["--server", h.baseUrl, "--profile", "tty-login", "auth", "login"], io);
+    expect(code).toBe(EXIT.ok);
+    expect(io.stderrText).toContain("Email: ");
+    expect(io.stderrText).toContain("Password: ");
+    expect(io.stdoutText).toContain("logged in as cli-ws@example.test");
+    expect(io.stdoutText + io.stderrText).not.toContain("correct horse battery staple");
+  });
+
+  it("--password-stdin on a TTY prompts for one hidden line", async () => {
+    const h = harness;
+    const io = fakeTtyIo("correct horse battery staple\n");
+    const code = await run(
+      ["--server", h.baseUrl, "--profile", "tty-pwstdin", "auth", "login", "--email", "cli-ws@example.test", "--password-stdin"],
+      io,
+    );
+    expect(code).toBe(EXIT.ok);
+    expect(io.stderrText).toContain("Password: ");
+    expect(io.stdoutText).toContain("logged in as cli-ws@example.test");
+    expect(io.stdoutText + io.stderrText).not.toContain("correct horse battery staple");
+  });
+
+  it("object delete on a TTY asks y/N: yes deletes, no aborts with exit 2", async () => {
+    const h = harness;
+    expect(await h.runCli("--json", "object", "create", "--name", "tty-confirm-yes")).toBe(EXIT.ok);
+    const yesId = (JSON.parse(h.io.stdoutText) as { id: string }).id;
+    const yesIo = fakeTtyIo("y\n");
+    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "object", "delete", yesId], yesIo)).toBe(EXIT.ok);
+    expect(yesIo.stderrText).toContain("About to move to trash");
+    expect(yesIo.stderrText).toContain("Proceed? [y/N] ");
+    expect(yesIo.stdoutText).toContain("deleted");
+
+    expect(await h.runCli("--json", "object", "create", "--name", "tty-confirm-no")).toBe(EXIT.ok);
+    const noId = (JSON.parse(h.io.stdoutText) as { id: string }).id;
+    const noIo = fakeTtyIo("n\n");
+    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "object", "delete", noId], noIo)).toBe(EXIT.usage);
+    expect(noIo.stderrText).toContain("aborted");
+    expect(noIo.stderrText).toContain("not confirmed");
+    // The declined delete never happened.
+    const getIo = new Capture();
+    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "--json", "object", "get", noId], getIo)).toBe(EXIT.ok);
+    expect((JSON.parse(getIo.stdoutText) as { object: { isActive: boolean } }).object.isActive).toBe(true);
+  });
+
+  it("--json never prompts, even on a full TTY — the refusal stays byte-identical", async () => {
+    const h = harness;
+    expect(await h.runCli("--json", "object", "create", "--name", "tty-json-noprompt")).toBe(EXIT.ok);
+    const id = (JSON.parse(h.io.stdoutText) as { id: string }).id;
+    const io = fakeTtyIo("y\n");
+    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "--json", "object", "delete", id], io)).toBe(EXIT.usage);
+    expect(io.stderrText).toContain("Refusing to move to trash");
+    expect(io.stderrText).toContain("Re-run with --yes to proceed");
+    expect(io.stderrText).not.toContain("Proceed? [y/N]");
   });
 });
 
