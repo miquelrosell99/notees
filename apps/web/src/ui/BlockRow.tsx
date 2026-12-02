@@ -995,6 +995,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
         <span
           className="nt-block-grip"
           title="Drag to move"
+          aria-label="Drag to move"
           {...attributes}
           {...listeners}
           onContextMenu={(event) => {
