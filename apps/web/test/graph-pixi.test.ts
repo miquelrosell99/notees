@@ -103,6 +103,8 @@ import {
   syncIndicesForView,
   timeLapseVisible,
   viewCullRect,
+  zoomGeometryExitDue,
+  ZOOM_GEOMETRY_SETTLE_MS,
 } from "../src/features/collection/graph/renderer/pixiRenderer.js";
 
 const ACCENT: readonly [number, number, number] = [0.1, 0.2, 0.3];
@@ -164,6 +166,24 @@ describe("node min-radius clamp + time-lapse discard", () => {
     expect(timeLapseVisible(2_000, false, 1_500)).toBe(true);
     // The cutoff itself stays visible (strictly-greater rule).
     expect(timeLapseVisible(1_500, true, 1_500)).toBe(true);
+  });
+});
+
+describe("zoom-geometry exit ratio (the zoom-tail fix)", () => {
+  it("a single wheel tick (×1.12) never forces a rebuild; two ticks (×1.2544) always do", () => {
+    expect(zoomGeometryExitDue(1, 1.12)).toBe(false);
+    expect(zoomGeometryExitDue(1, 1 / 1.12)).toBe(false);
+    expect(zoomGeometryExitDue(1, 1.2544)).toBe(true);
+    expect(zoomGeometryExitDue(1, 1 / 1.2544)).toBe(true);
+  });
+
+  it("an alternating in/out oscillation never ping-pongs (the band-boundary trap)", () => {
+    // Built at z0; the gesture rocks ±1.12 around it — every intermediate
+    // zoom stays inside the exit ratio, so no rebuild fires mid-gesture.
+    const z0 = 0.014;
+    expect(zoomGeometryExitDue(z0, z0 * 1.12)).toBe(false);
+    expect(zoomGeometryExitDue(z0, z0)).toBe(false);
+    expect(zoomGeometryExitDue(z0, z0 * 1.12 * 1.12)).toBe(true); // drifted two ticks
   });
 });
 
@@ -756,6 +776,83 @@ describe("streamed-frame gates (the 50k left-drag hang)", () => {
 
     expect(sprites.filter((s) => s.mock.calls.length > 0)).toHaveLength(200);
     expect(buckets.filter((b) => b.mock.calls.length > 0).length).toBe(EDGE_BUCKETS_INTERNAL);
+    vi.restoreAllMocks();
+  });
+
+  it("a within-ratio zoom change rides the world transform — no sprite sync, no edge rebuild", async () => {
+    stubWebgl2();
+    vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const { renderer } = await dragRenderer();
+    const sprites = (
+      renderer as unknown as { spriteByIndex: SpriteLike[] }
+    ).spriteByIndex.map((s) => vi.spyOn(s.position, "set"));
+    const buckets = (
+      renderer as unknown as { edgeBuckets: BucketLike[] }
+    ).edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+
+    // zoom 1 → 1.1 stays inside the exit ratio (1.125): the camera
+    // transform carries it, no geometry work fires.
+    renderer.setCamera(95, 45, 1.1);
+    renderer.render();
+
+    expect(sprites.filter((s) => s.mock.calls.length > 0)).toHaveLength(0);
+    expect(buckets.filter((b) => b.mock.calls.length > 0)).toHaveLength(0);
+    // The world transform still tracks the camera exactly (pan parity).
+    const world = (
+      renderer as unknown as { world: { scale: { x: number; y: number } } }
+    ).world;
+    expect(world.scale.x).toBeCloseTo(1.1, 6);
+    vi.restoreAllMocks();
+  });
+
+  it("a settled within-ratio gesture rebuilds the geometry at the exact zoom", async () => {
+    stubWebgl2();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { renderer } = await dragRenderer();
+    const buckets = (
+      renderer as unknown as { edgeBuckets: BucketLike[] }
+    ).edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+
+    renderer.setCamera(95, 45, 1.1); // within the exit ratio: deferred
+    renderer.render();
+    expect(buckets.filter((b) => b.mock.calls.length > 0)).toHaveLength(0);
+
+    // The gesture ends; the settle window passes with the zoom unchanged.
+    now += ZOOM_GEOMETRY_SETTLE_MS + 1;
+    renderer.render();
+
+    expect(buckets.filter((b) => b.mock.calls.length > 0).length).toBe(EDGE_BUCKETS_INTERNAL);
+    const internals = renderer as unknown as { geometryZoom: number };
+    expect(internals.geometryZoom).toBeCloseTo(1.1, 6);
+    vi.restoreAllMocks();
+  });
+
+  it("the edge render plan is not recomputed for zoom or hover re-strokes", async () => {
+    stubWebgl2();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { renderer } = await dragRenderer();
+    const internals = renderer as unknown as {
+      edgePlan: { keep: number[] };
+      edgePlanDirty: boolean;
+    };
+    const planBefore = internals.edgePlan;
+
+    // A hover re-stroke and a settled zoom rebuild both reuse the cached plan.
+    renderer.setHoverNeighborhood("n0");
+    renderer.render();
+    expect(internals.edgePlan).toBe(planBefore);
+
+    renderer.setCamera(95, 45, 2); // exit-ratio drift → rebuild, same plan object
+    renderer.render();
+    expect(internals.edgePlan).toBe(planBefore);
+
+    // New edges DO invalidate the plan.
+    renderer.setEdges([{ source: "n0", target: "n1", linkType: 0 }]);
+    expect(internals.edgePlanDirty).toBe(true);
+    renderer.render();
+    expect(internals.edgePlan).not.toBe(planBefore);
     vi.restoreAllMocks();
   });
 });
