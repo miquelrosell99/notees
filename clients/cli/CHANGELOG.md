@@ -8,6 +8,9 @@ history.
 
 ## 2026-12-02
 
+- **chore(release): cli-v4.6.8 — the interactive TTY surface (4.6.7's checksum misfire corrected).** cli-v4.6.7's release run failed its PKGBUILD checksum gate before publishing (no GitHub Release exists for it): the recorded hash came from a CLI-only `pnpm build` against stale `packages/*` dists in the releasing checkout, while CI builds the full recursive tree first — the bundle bytes differ. The releases runbook now names the full recursive build as the only valid hash source. Same content as 4.6.7: TTY credential prompts (`auth store`/`auth login`, hidden input) and y/N destructive confirms, scripts byte-identical. `CLI_VERSION` 4.6.7 → 4.6.8; the PKGBUILD records the 4.6.8 bundle hash from the full recursive build.
+  - Files: `src/cli.ts` (CLI_VERSION), `packaging/arch/PKGBUILD`, `.agents/skills/notees-cli-operations/references/releases.md`, `CHANGELOG.md`.
+
 - **chore(release): cli-v4.6.7 — the interactive TTY surface.** Since 4.6.6: `notees auth store --key-stdin` / `auth login --password-stdin` on a terminal prompt for one hidden line instead of reading stdin silently until Ctrl-D, a bare `auth store` prompts for the key, `auth login` prompts for a missing email (visible) and password (hidden), and the destructive commands (`object delete`/`merge`, `class remap`/`set-extends`/`delete-members`, `property delete`) ask `Proceed? [y/N]` over the printed blast radius — pipes, `--json`, and the exit-code contract byte-identical. `CLI_VERSION` 4.6.6 → 4.6.7; the PKGBUILD records the 4.6.7 bundle hash.
   - Files: `src/cli.ts` (CLI_VERSION), `packaging/arch/PKGBUILD`, `CHANGELOG.md`.
 
