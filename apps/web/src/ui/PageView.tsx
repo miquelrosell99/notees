@@ -101,6 +101,8 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, typ
 
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 
+import { useFileAttachDrop } from "./useFileAttachDrop.js";
+
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import type { WorkerClient } from "@/core/worker-client.js";
@@ -316,6 +318,14 @@ export function PageView({
    * and focus mode keep the compact in-flow chrome.
    */
   const variant = pageVariantOf(client, pageId);
+  // The OS-file drop gesture: files dropped on a block row attach to that
+  // block, anywhere else on the page attaches to the page node (the seeded
+  // attachments property is global — every node is eligible).
+  const fileAttachDrop = useFileAttachDrop({
+    client,
+    containerNodeId: pageId,
+    rowAttribute: "data-block-id",
+  });
   const [sidePanelCollapsed, setSidePanelCollapsed] = useDeviceSetting(
     "pageSidePanelCollapsed",
     false,
@@ -1044,6 +1054,7 @@ export function PageView({
             ].filter(Boolean).join(" ")
           }
           ref={pageRootRef}
+          {...fileAttachDrop}
         >
           {/* Classes: compact layouts pin the pills to the card's top-left
               corner; the panelled main layout carries them in the nodeview
