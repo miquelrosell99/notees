@@ -926,12 +926,25 @@ button.nt-property-value:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.nt-asset-item__remove {
+.nt-asset-item__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--motion-duration-short) ease;
+}
+
+.nt-asset-item:hover .nt-asset-item__actions,
+.nt-asset-item:focus-within .nt-asset-item__actions {
+  opacity: var(--opacity-100);
+}
+
+.nt-asset-item__action {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border-radius: var(--shape-medium);
   padding: 0 var(--spacing-1);
   border: none;
   background: none;
@@ -940,12 +953,16 @@ button.nt-property-value:focus-visible {
   line-height: 1;
   cursor: pointer;
   border-radius: var(--shape-small);
-  opacity: var(--opacity-60);
 }
 
-.nt-asset-item:hover .nt-asset-item__remove,
-.nt-asset-item__remove:focus-visible {
-  opacity: var(--opacity-100);
+.nt-asset-item__action:hover {
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.nt-asset-item__action:disabled {
+  cursor: default;
+  opacity: var(--opacity-60);
 }
 
 .nt-asset-actions {

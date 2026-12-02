@@ -800,3 +800,123 @@ describe("OA-PDF Fetch (the attachments row's third button)", () => {
     ).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// The hover-only Download/Remove action pair + the download naming policy
+// ---------------------------------------------------------------------------
+
+describe("Attachment downloads (the action pair + naming)", () => {
+  /** Capture the anchor-download filenames (downloadBlob's a[download] path). */
+  function stubAnchorDownloads(): string[] {
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: () => "blob:notees-test",
+      revokeObjectURL: () => {},
+    });
+    return downloads;
+  }
+
+  /** Author the citekey text schema (the seed relay carries only attachments). */
+  async function authorCitekeySchema(client: WorkspaceClient): Promise<void> {
+    await client.createPropertySchema({
+      id: SYSTEM_PROPERTY_UUIDS.citekey,
+      name: "citekey",
+      type: "text",
+      scopeClassIds: [SOURCE_CLASS],
+    });
+  }
+
+  it("each attachment item carries the Download and Remove actions", async () => {
+    const client = await seedClient();
+    const sourceId = await createSource(client, "The Book");
+    const assetNode = await client.createObject({ isEmbedded: false, name: "Asset node", classIds: [ASSET_CLASS] });
+    await attachFile(client, assetNode, { assetId: ASSET_ID_A, hash: HASH_A, originalName: "a.pdf" });
+    await client.setProperty(sourceId, ATTACHMENTS, { nodeId: assetNode }, 0);
+
+    render(<PageView client={client} pageId={sourceId} />);
+    const item = attachmentsRow().querySelector(".nt-asset-item") as HTMLElement;
+    const actions = item.querySelector(".nt-asset-item__actions") as HTMLElement;
+    expect(within(actions).getByLabelText("Download a.pdf")).not.toBeNull();
+    expect(within(actions).getByLabelText("Remove a.pdf")).not.toBeNull();
+  });
+
+  it("Download saves the bytes under the original filename outside citation contexts", async () => {
+    const client = await seedClient({ rest: true });
+    // A non-source class with its own asset property: no citekey context,
+    // no citekey backfill — the original filename rules.
+    const holderClass = await client.createClass("holder");
+    const holderSchema = await client.createPropertySchema({
+      name: "files",
+      type: "asset",
+      multi: true,
+    });
+    await client.setClassProperty(holderClass, holderSchema, {});
+    const holderId = await client.createObject({ isEmbedded: false, name: "Holder" });
+    await client.assignClass(holderId, holderClass);
+    const assetNode = await client.createObject({ isEmbedded: false, name: "Asset node", classIds: [ASSET_CLASS] });
+    await attachFile(client, assetNode, { assetId: ASSET_ID_A, hash: HASH_A, originalName: "Chapter 1 — scan.pdf" });
+    await client.setProperty(holderId, holderSchema, { nodeId: assetNode }, 0);
+    const calls = stubFetch();
+    const downloads = stubAnchorDownloads();
+
+    render(<PageView client={client} pageId={holderId} />);
+    expandProperties();
+    fireEvent.click(screen.getByLabelText("Download Chapter 1 — scan.pdf"));
+
+    await waitFor(() => expect(downloads).toEqual(["Chapter 1 — scan.pdf"]));
+    // The bytes rode the workspace-keyed GET (never a URL-borne key).
+    const download = calls.find((c) => c.url === `${SERVER}/api/assets/${ASSET_ID_A}`);
+    expect(download).toBeDefined();
+    expect((download!.init.headers as Record<string, string>)["X-API-Key"]).toBe(API_KEY);
+  });
+
+  it("a source's attachments save under the (pinned) citekey, ordinals past the first file", async () => {
+    const client = await seedClient({ rest: true });
+    await authorCitekeySchema(client);
+    const sourceId = await createSource(client, "The Book");
+    // Pinned: the authored override the legacy tracker's regen respects (an
+    // unpinned value would be re-derived from the title on page open).
+    await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.citekey, "doe2020", 0, { pinned: true });
+    const nodeA = await client.createObject({ isEmbedded: false, name: "Asset node A", classIds: [ASSET_CLASS] });
+    const nodeB = await client.createObject({ isEmbedded: false, name: "Asset node B", classIds: [ASSET_CLASS] });
+    await attachFile(client, nodeA, { assetId: ASSET_ID_A, hash: HASH_A, originalName: "front.pdf" });
+    await attachFile(client, nodeB, { assetId: ASSET_ID_B, hash: HASH_B, originalName: "back.pdf" });
+    await client.setProperty(sourceId, ATTACHMENTS, { nodeId: nodeA }, 0);
+    await client.setProperty(sourceId, ATTACHMENTS, { nodeId: nodeB }, 1);
+    stubFetch();
+    const downloads = stubAnchorDownloads();
+
+    render(<PageView client={client} pageId={sourceId} />);
+    fireEvent.click(screen.getByLabelText("Download front.pdf"));
+    await waitFor(() => expect(downloads).toEqual(["doe2020.pdf"]));
+    fireEvent.click(screen.getByLabelText("Download back.pdf"));
+    await waitFor(() => expect(downloads).toEqual(["doe2020.pdf", "doe2020-2.pdf"]));
+  });
+
+  it("citekey naming stays on the attachments row — another asset property downloads the original name", async () => {
+    const client = await seedClient({ rest: true });
+    await authorCitekeySchema(client);
+    const sourceId = await createSource(client, "The Book");
+    await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.citekey, "doe2020", 0);
+    // A second, non-attachments asset property on the same source.
+    const schemaId = await client.createPropertySchema({ name: "figures", type: "asset", multi: true });
+    const holderClass = await client.createClass("figure-holder");
+    await client.setClassProperty(holderClass, schemaId, {});
+    await client.assignClass(sourceId, holderClass);
+    const assetNode = await client.createObject({ isEmbedded: false, name: "Figure", classIds: [ASSET_CLASS] });
+    await attachFile(client, assetNode, { assetId: ASSET_ID_A, hash: HASH_A, originalName: "figure-1.pdf" });
+    await client.setProperty(sourceId, schemaId, { nodeId: assetNode }, 0);
+    stubFetch();
+    const downloads = stubAnchorDownloads();
+
+    render(<PageView client={client} pageId={sourceId} />);
+    fireEvent.click(screen.getByLabelText("Download figure-1.pdf"));
+    await waitFor(() => expect(downloads).toEqual(["figure-1.pdf"]));
+  });
+});
