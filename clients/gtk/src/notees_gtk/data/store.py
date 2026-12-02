@@ -291,7 +291,7 @@ _log = logging.getLogger(__name__)
 #: no log rewrite, existing rows converge by the default). Purely additive
 #: guarded ALTER — a no-op for fresh databases whose canonical aux DDL
 #: already carries the column (the v24 precedent).
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -6572,17 +6572,20 @@ CREATE TABLE IF NOT EXISTS edge (
 CREATE INDEX IF NOT EXISTS idx_edge_source ON edge (source_id, type);
 CREATE INDEX IF NOT EXISTS idx_edge_target ON edge (target_id, type);
 
--- Link analytics assertions, keyed by the mention token's optional linkId
--- (SCHEMA.md, decided 2026-09-26). Anonymous mentions (no linkId) get no row.
+-- Link identity assertions, keyed by the mention token's optional linkId
+-- (SCHEMA.md, decided 2026-09-26; reshaped 2026-12-01). Anonymous mentions
+-- (no linkId) get no row. The row carries link IDENTITY only — click
+-- counts, last-navigation stamps, and visit history are DEVICE-LOCAL
+-- navigation state (the web client's per-device overlay), never derived:
+-- the retired click_count / last_navigated_at columns left in v30 (nothing
+-- ever wrote them; web schema v37→v38 parity).
 CREATE TABLE IF NOT EXISTS node_link (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
     source_id TEXT NOT NULL,
     target_id TEXT NOT NULL,
     created_at TEXT,
-    updated_at TEXT,
-    click_count INTEGER NOT NULL DEFAULT 0,
-    last_navigated_at TEXT
+    updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_node_link_source ON node_link (source_id);
 CREATE INDEX IF NOT EXISTS idx_node_link_target ON node_link (target_id);
@@ -7208,6 +7211,39 @@ def _migrate_v29(conn: sqlite3.Connection) -> None:
     LocalStore._add_column_if_missing(conn, "class_property", "show_in_node_rows", "INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_v30(conn: sqlite3.Connection) -> None:
+    """v30 — link analytics authority moves device-local (web schema
+    v37→v38 parity, 2026-12-01): ``node_link`` drops the never-written
+    ``click_count`` / ``last_navigated_at`` columns — the derived row carries
+    link identity only; visits live in the web client's per-device overlay
+    (SCHEMA.md "Link analytics"). Table rebuild guarded by column presence
+    (a no-op for fresh v30 creates, whose canonical DDL already lacks the
+    columns); identity rows are preserved and the link indexes recreated."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(node_link)")}
+    if "click_count" not in columns:
+        return
+    conn.executescript(
+        """
+        CREATE TABLE node_link_v30 (
+            id TEXT PRIMARY KEY,
+            workspace_id TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            created_at TEXT,
+            updated_at TEXT
+        );
+        INSERT INTO node_link_v30 (id, workspace_id, source_id, target_id, created_at, updated_at)
+        SELECT id, workspace_id, source_id, target_id, created_at, updated_at FROM node_link;
+        DROP TABLE node_link;
+        ALTER TABLE node_link_v30 RENAME TO node_link;
+        CREATE INDEX IF NOT EXISTS idx_node_link_source ON node_link (source_id);
+        CREATE INDEX IF NOT EXISTS idx_node_link_target ON node_link (target_id);
+        CREATE INDEX IF NOT EXISTS idx_node_link_source_target
+            ON node_link (source_id, target_id);
+        """
+    )
+
+
 #: Ordered migration chain; each entry bumps ``PRAGMA user_version`` to its target.
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
@@ -7239,4 +7275,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (27, _migrate_v27),
     (28, _migrate_v28),
     (29, _migrate_v29),
+    (30, _migrate_v30),
 )

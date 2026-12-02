@@ -143,6 +143,16 @@ export interface InlineTokensProps {
   /** Effective-color resolver: tints mention underlines with the target's color. */
   resolveColor?: ((nodeId: string) => string | null) | undefined;
   /**
+   * Link-target liveness resolver (broken-reference rendering): "live"
+   * renders the ordinary link; "trashed" keeps the resolved name and
+   * navigation but wears the broken affordance (the raw id stays on the
+   * tooltip); "missing" (no row at all — permanently deleted or never
+   * existed) renders the raw id with the broken affordance and NO
+   * navigation gesture. Absent = every target reads "live" (unwired
+   * projections keep the pre-existing look).
+   */
+  resolveLinkState?: ((nodeId: string) => "live" | "trashed" | "missing") | undefined;
+  /**
    * Effective-icon resolver for node links: a mention
    * whose target carries an icon — its own or its first class's (the
    * definedNodeIcon semantics, NO display-default fallback, so iconless
@@ -265,6 +275,7 @@ function renderToken(
   assetAlone: boolean,
   onOpenNode: InlineTokensProps["onOpenNode"],
   resolveColor: InlineTokensProps["resolveColor"],
+  resolveLinkState: InlineTokensProps["resolveLinkState"],
   resolveIcon: InlineTokensProps["resolveIcon"],
   resolveClassColor: InlineTokensProps["resolveClassColor"],
   resolveClassAssigned: InlineTokensProps["resolveClassAssigned"],
@@ -355,6 +366,13 @@ function renderToken(
     case "mention": {
       const targetNodeId = typeof t.targetNodeId === "string" ? t.targetNodeId : "";
       const customLabel = typeof t.customLabel === "string" ? t.customLabel : undefined;
+      // Broken-reference rendering: a missing target (no row at all)
+      // renders the raw id with the broken affordance and no navigation; a
+      // trashed target keeps its resolved name + navigation and wears the
+      // same affordance (the raw id stays on the tooltip).
+      const linkState =
+        targetNodeId !== "" ? (resolveLinkState?.(targetNodeId) ?? "live") : "live";
+      const brokenClass = linkState === "live" ? "" : " nt-link--broken";
       const name =
         customLabel ??
         (targetNodeId
@@ -408,6 +426,24 @@ function renderToken(
           </span>
         );
       }
+      if (linkState === "missing" && !inert) {
+        // No row at all (permanently deleted / never existed): the raw id
+        // with the broken affordance, never a healthy-looking link and no
+        // navigation gesture — there is nothing to open. The hover preview
+        // stays: it raises the honest broken-reference card.
+        return (
+          <span
+            key={key}
+            className="nt-link nt-link--broken"
+            title={targetNodeId || undefined}
+            onMouseEnter={(event) => notifyNodeHover(targetNodeId, "enter", event.currentTarget, event.buttons)}
+            onMouseLeave={(event) => notifyNodeHover(targetNodeId, "leave", event.currentTarget)}
+          >
+            {iconNode}
+            {labelNode}
+          </span>
+        );
+      }
       const mentionMenuProps =
         onMentionMenu === undefined
           ? undefined
@@ -429,7 +465,7 @@ function renderToken(
           <button
             key={key}
             type="button"
-            className="nt-link"
+            className={`nt-link${brokenClass}`}
             title={targetNodeId}
             style={linkColor !== null ? { borderBottomColor: cssColorFor(linkColor) } : undefined}
             onClick={(event) => {
@@ -452,7 +488,7 @@ function renderToken(
       return (
         <span
           key={key}
-          className="nt-chip nt-mention"
+          className={`nt-chip nt-mention${brokenClass}`}
           title={targetNodeId || undefined}
           onMouseEnter={(event) => notifyNodeHover(targetNodeId, "enter", event.currentTarget, event.buttons)}
           onMouseLeave={(event) => notifyNodeHover(targetNodeId, "leave", event.currentTarget)}
@@ -607,7 +643,7 @@ function renderToken(
   }
 }
 
-export function InlineTokens({ tokens, resolveName, resolveFullTitle, resolveLabelTokens, labelDepth = 0, inert = false, resolveVerb, renderEmbed, renderEmbedCard, renderWhiteboard, renderAsset, onOpenNode, resolveColor, resolveIcon, resolveClassColor, resolveClassAssigned, onAssignClass, onMentionMenu }: InlineTokensProps) {
+export function InlineTokens({ tokens, resolveName, resolveFullTitle, resolveLabelTokens, labelDepth = 0, inert = false, resolveVerb, renderEmbed, renderEmbedCard, renderWhiteboard, renderAsset, onOpenNode, resolveColor, resolveLinkState, resolveIcon, resolveClassColor, resolveClassAssigned, onAssignClass, onMentionMenu }: InlineTokensProps) {
   // SCHEMA.md:61 — an asset_ref alone in its stream renders full-bleed; the
   // flag reaches only the (single) asset token in that stream.
   const assetAlone =
@@ -618,7 +654,7 @@ export function InlineTokens({ tokens, resolveName, resolveFullTitle, resolveLab
     (tokens[0] as { type?: unknown }).type === "asset_ref";
   return (
     <>
-      {tokens.map((token, index) => renderToken(token, index, resolveName, resolveFullTitle, resolveVerb, renderEmbed, renderEmbedCard, renderWhiteboard, renderAsset, assetAlone, onOpenNode, resolveColor, resolveIcon, resolveClassColor, resolveClassAssigned, onAssignClass, onMentionMenu, resolveLabelTokens, labelDepth, inert))}
+      {tokens.map((token, index) => renderToken(token, index, resolveName, resolveFullTitle, resolveVerb, renderEmbed, renderEmbedCard, renderWhiteboard, renderAsset, assetAlone, onOpenNode, resolveColor, resolveLinkState, resolveIcon, resolveClassColor, resolveClassAssigned, onAssignClass, onMentionMenu, resolveLabelTokens, labelDepth, inert))}
     </>
   );
 }

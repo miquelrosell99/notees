@@ -31,6 +31,23 @@
   text-decoration-color: var(--md-sys-color-primary);
 }
 
+/* Broken reference: the target is trashed or gone. The affordance mutes
+   the link and swaps the underline to the dashed outline look the property
+   pills already wear for broken refs — the raw id stays on the tooltip,
+   and a missing target (no row) drops the pointer cursor because there is
+   nothing to open. */
+.nt-link--broken,
+.nt-link--broken:hover {
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration-color: var(--md-sys-color-outline);
+}
+
+/* The missing-target case renders as a plain span — there is nothing to
+   open, so the pointer cursor goes with the navigation. */
+span.nt-link--broken {
+  cursor: default;
+}
+
 /* Inert link elements (inside a node-link chip's rich label): they carry no
    own click — the whole chip opens the target. They also carry no own
    underline: the chip's own line names the WHOLE label one link, and a

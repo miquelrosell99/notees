@@ -386,7 +386,11 @@ describe("node hover preview", () => {
     const { container } = renderHosted(client, pageId);
     vi.useFakeTimers();
 
-    fireEvent.mouseEnter(mentionLink(container));
+    // The broken mention renders as the non-navigating broken span — the
+    // hover preview still raises honestly.
+    const broken = container.querySelector<HTMLElement>(".nt-link--broken");
+    expect(broken).not.toBeNull();
+    fireEvent.mouseEnter(broken!);
     advance(HOVER_DWELL_MS);
     const card = previewCard();
     expect(card).not.toBeNull();

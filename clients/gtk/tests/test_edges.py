@@ -196,8 +196,8 @@ class TestMentionEdges:
         assert rows == [("mention", target, target, None, None, 1, BASE_TS.isoformat())]
         with sqlite3.connect(store._conn.execute("PRAGMA database_list").fetchone()[2]) as raw:  # noqa: SLF001
             assert raw.execute(
-                "SELECT id, target_id, click_count FROM node_link WHERE source_id = ?", (source,)
-            ).fetchall() == [(link, target, 0)]
+                "SELECT id, target_id FROM node_link WHERE source_id = ?", (source,)
+            ).fetchall() == [(link, target)]
         # The assertion dies with the token (stale rows are swept).
         store.apply_remote(update_env(source, hlc=(5, 0), contentAst=[mention(target, label="anon")]))
         with sqlite3.connect(store._conn.execute("PRAGMA database_list").fetchone()[2]) as raw:  # noqa: SLF001
