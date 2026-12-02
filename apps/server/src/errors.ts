@@ -30,6 +30,7 @@ export type ErrorCode =
   | "feature_disabled"
   | "e2ee_required"
   | "invalid_timezone"
+  | "no_snapshot"
   | "internal";
 
 export class AppError extends Error {
@@ -110,6 +111,7 @@ export const ERROR_TAXONOMY: Readonly<
   // POST /api/calendars: the subscription's timezone must be a real IANA
   // zone (the feed's times convert into it).
   invalid_timezone: { status: 422, description: "the calendar subscription's timezone is not a valid IANA zone" },
+  no_snapshot: { status: 409, description: "a log prune was requested for a workspace no stored snapshot covers — upload a restore point first" },
   internal: { status: 500, description: "unclassified server failure (the only code not thrown by route code)" },
 };
 

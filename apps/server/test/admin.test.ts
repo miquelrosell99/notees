@@ -27,6 +27,7 @@ import { betterSqlite3Backend } from "../../../packages/store/src/adapters/bette
 import {
   closeTestServer,
   makeTestServer,
+  TEST_ACTOR,
   testEnvelope,
   ingest,
   type TestServer,
@@ -274,5 +275,88 @@ describe("the self-heal sweep", () => {
     expect(after.json().envelopes[externalBatch[0]!.id]).toBe(true);
     expect(after.json().envelopes[externalBatch[1]!.id]).toBe(true);
     expect(after.json().pending).toBe(0);
+  });
+});
+
+describe("POST /api/admin/prune", () => {
+  const DAY = 86_400_000;
+
+  function envelopeAt(physical: number, name: string): Envelope {
+    return newEnvelope({
+      workspaceId: WORKSPACE,
+      actorId: TEST_ACTOR,
+      deviceId: "prune-test",
+      client: "test",
+      hlc: { physical, logical: 0 },
+      affectedNodeIds: [],
+      opType: "propertySchema.create",
+      payload: {
+        propertySchemaId: crypto.randomUUID(),
+        name,
+        type: "text",
+      },
+    });
+  }
+
+  it("refuses 409 no_snapshot when no snapshot covers the workspace", async () => {
+    const res = await admin("POST", "/api/admin/prune", { workspaceId: WORKSPACE });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("no_snapshot");
+  });
+
+  it("prunes covered envelopes older than the retention tail and keeps the rest", async () => {
+    const now = Date.now();
+    const old = envelopeAt(now - 40 * DAY, "prune-old");
+    const recent = envelopeAt(now - 1 * DAY, "prune-recent");
+    const { seqs } = server!.ctx.relay.ingest([old, recent]);
+    const watermark = Math.max(...Object.values(seqs));
+    server!.ctx.relay.saveSnapshot(
+      WORKSPACE,
+      crypto.randomUUID(),
+      { physical: now, logical: 0 },
+      watermark,
+      Buffer.from("sealed-snapshot-bytes"),
+      true,
+    );
+    const res = await admin("POST", "/api/admin/prune", { workspaceId: WORKSPACE, retentionDays: 30 });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.watermarkSeq).toBe(watermark);
+    // The beforeEach envelope (tiny test-clock physical) and prune-old are
+    // covered + older than the tail; prune-recent survives.
+    expect(body.prunedCount).toBe(2);
+    expect(body.keptCount).toBe(1);
+    expect(body.vacuumed).toBe(true);
+    expect(server!.ctx.relay.stats(WORKSPACE).envelopeCount).toBe(1);
+    expect(server!.ctx.relay.stats(WORKSPACE).compactedOperationCount).toBeGreaterThanOrEqual(2);
+  });
+
+  it("retentionDays 0 prunes everything covered; post-watermark envelopes survive", async () => {
+    const now = Date.now();
+    const coveredEnv = envelopeAt(now - 1 * DAY, "prune-covered");
+    const { seqs } = server!.ctx.relay.ingest([coveredEnv]);
+    const watermark = Math.max(...Object.values(seqs));
+    server!.ctx.relay.saveSnapshot(
+      WORKSPACE,
+      crypto.randomUUID(),
+      { physical: now, logical: 0 },
+      watermark,
+      Buffer.from("sealed-snapshot-bytes"),
+      true,
+    );
+    const after = envelopeAt(now, "prune-after-watermark");
+    server!.ctx.relay.ingest([after]);
+    const res = await admin("POST", "/api/admin/prune", {
+      workspaceId: WORKSPACE,
+      retentionDays: 0,
+      vacuum: false,
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.vacuumed).toBe(false);
+    // Everything at or below the watermark is pruned (beforeEach + covered);
+    // the post-watermark envelope is not covered and survives.
+    expect(body.prunedCount).toBe(2);
+    expect(body.keptCount).toBe(1);
   });
 });
