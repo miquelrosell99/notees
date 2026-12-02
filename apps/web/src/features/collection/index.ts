@@ -6,6 +6,7 @@
 import "./OutlineView.js";
 import "./ProseView.js";
 import "./CardsView.js";
+import "./BoardView.js";
 import "./TableView.js";
 import "./graph/GraphView.js";
 import "./pivot/PivotView.js";
