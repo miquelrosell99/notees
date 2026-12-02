@@ -48,6 +48,25 @@
  *     rebuild.
  *   • u_communityDim is stored and accepted but inert, matching the GL
  *     adapter: the same-community flag is hard-wired to 1 in the data path.
+ *   • Zoom-geometry hysteresis (the 2026-12-02 zoom-tail fix): three
+ *     geometry inputs are zoom-dependent — the 1px min-screen-width clamp
+ *     (1/zoom), the class-link sine amplitude (2/zoom), and the
+ *     min-screen-radius node clamp — so every wheel tick used to force a
+ *     full O(N) sprite sync + O(E) edge re-stroke (~165ms at 10k
+ *     nodes/38k edges, the measured zoom p95 tail). A camera-only zoom now
+ *     rides the GPU world transform like a pan; the zoom-dependent
+ *     geometry rebuilds only when the zoom has drifted past
+ *     ZOOM_GEOMETRY_EXIT_RATIO from the built zoom or when the gesture
+ *     settles (ZOOM_GEOMETRY_SETTLE_MS), always at the EXACT current
+ *     zoom — the resting frame is pixel-identical to the pre-fix
+ *     renderer; the drift-bounded deviation (≤ the exit ratio on clamped
+ *     widths/amplitudes) exists only mid-gesture. The exit ratio sits just
+ *     above the v1 wheel factor (1.12) so a single tick — and an
+ *     alternating in/out oscillation, which a hard band boundary would
+ *     ping-pong across — never forces a rebuild; two same-direction ticks
+ *     (×1.2544) always do. The edge render plan (planEdgeRender) is
+ *     zoom-independent and is now recomputed only when the edge set or
+ *     node order changes, never per zoom/hover frame.
  */
 
 import { Application, Container, Culler, Graphics, Sprite, type Texture } from "pixi.js";
@@ -105,6 +124,28 @@ const CULL_MARGIN_PX = 64;
  */
 const BIG_MOTION_FRACTION = 1 / 8;
 const STREAMED_REBUILD_MIN_MS = 150;
+/**
+ * Zoom-geometry hysteresis: the zoom-dependent geometry (min-width clamp,
+ * class-link sine amplitude, min-radius node clamp) rebuilds when the zoom
+ * has drifted past this ratio from the built zoom, or when the gesture
+ * settles — never per zoom frame. The ratio sits just above the v1 wheel
+ * factor (1.12): a single tick never rebuilds, an alternating in/out
+ * oscillation never ping-pongs across a boundary, and two same-direction
+ * ticks (×1.2544) always do. 1.125 bounds the mid-gesture deviation of a
+ * clamped stroke to ±12.5%.
+ */
+export const ZOOM_GEOMETRY_EXIT_RATIO = 1.125;
+/** Ms of zoom stability after which the geometry rebuilds at the exact zoom. */
+export const ZOOM_GEOMETRY_SETTLE_MS = 150;
+
+/** True when `zoom` has drifted past the exit ratio from `builtZoom` (a
+ *  geometry rebuild is due). */
+export function zoomGeometryExitDue(builtZoom: number, zoom: number): boolean {
+  return (
+    zoom > builtZoom * ZOOM_GEOMETRY_EXIT_RATIO ||
+    zoom < builtZoom / ZOOM_GEOMETRY_EXIT_RATIO
+  );
+}
 
 // ─── Pure helpers (unit-tested without a GPU) ───────────────────────────────
 
@@ -378,6 +419,15 @@ export class GraphPixiRenderer implements GraphRenderer {
   private canvasW = 1;
   private canvasH = 1;
   private lastZoom = -1;
+  /**
+   * The zoom the current edge geometry + sprite scale pass was built at.
+   * Camera-only zoom frames ride the world transform; the zoom-dependent
+   * geometry rebuilds on exit-ratio drift or on gesture settle (see the
+   * header's hysteresis entry). -1 = never built.
+   */
+  private geometryZoom = -1;
+  /** The last time the camera zoom actually changed — the settle clock. */
+  private lastZoomChangeMs = 0;
 
   // --- Node metadata ---
   private nodeIndex = new Map<string, number>();
@@ -390,6 +440,12 @@ export class GraphPixiRenderer implements GraphRenderer {
   private edges: RendererEdge[] = [];
   private edgePlan: { keep: number[]; arrows: Array<{ edge: number; i1: number; i2: number }> } =
     { keep: [], arrows: [] };
+  /**
+   * The edge render plan is zoom/hover/mask-independent — it is recomputed
+   * only when its inputs change (the edge set or the node order), never on
+   * a zoom frame or a hover/selection/mask re-stroke.
+   */
+  private edgePlanDirty = true;
   private edgeDrawCount = 0;
   private arrowDrawCount = 0;
 
@@ -575,6 +631,7 @@ export class GraphPixiRenderer implements GraphRenderer {
     }
     this.nodesDirty = true;
     this.edgesDirty = true; // indices changed
+    this.edgePlanDirty = true;
   }
 
   /**
@@ -602,6 +659,7 @@ export class GraphPixiRenderer implements GraphRenderer {
       }
       this.edgesDirty = true;
       this.nodesDirty = true;
+      this.edgePlanDirty = true;
       this.changedNodeIndices.clear();
       this.pendingPositionSync.clear();
       this.positions = positions;
@@ -660,6 +718,7 @@ export class GraphPixiRenderer implements GraphRenderer {
     this.rebuildAdjacency();
     this.recomputeHighlighted();
     this.edgesDirty = true;
+    this.edgePlanDirty = true;
   }
 
   setNodeTimes(secondsByIndex: Float32Array): void {
@@ -1477,18 +1536,40 @@ export class GraphPixiRenderer implements GraphRenderer {
     // Streamed position frames (a node drag, a settling graph) take the
     // delta paths — a changed node captured before the sprite sync consumes
     // the set. Unchanged frames leave every gate false and cost nothing.
-    const zoomChanged = zoom !== this.lastZoom;
+    //
+    // Zoom is NOT a geometry invalidation of its own: the world transform
+    // above carries a camera-only zoom on the GPU exactly like a pan. The
+    // zoom-dependent geometry (min-width clamp, class-link sine amplitude,
+    // min-radius node clamp) rebuilds only when the zoom has drifted past
+    // the exit ratio or the gesture settles — always at the exact current
+    // zoom, so the resting frame is identical to a per-frame rebuild. The
+    // pre-fix path re-stroked every edge on every wheel tick (the 10k zoom
+    // p95 tail).
+    const now = performance.now();
+    if (zoom !== this.lastZoom) {
+      this.lastZoom = zoom;
+      this.lastZoomChangeMs = now;
+    }
+    const zoomGeometryDue =
+      zoom !== this.geometryZoom &&
+      (this.geometryZoom <= 0 ||
+        zoomGeometryExitDue(this.geometryZoom, zoom) ||
+        now - this.lastZoomChangeMs >= ZOOM_GEOMETRY_SETTLE_MS);
     const streamedChanged = this.positionsChanged ? [...this.changedNodeIndices] : [];
-    if (this.nodesDirty || zoomChanged) {
+    if (this.nodesDirty || zoomGeometryDue) {
       this.nodesDirty = false;
       this.syncNodes();
     } else if (this.positionsChanged || this.pendingPositionSync.size > 0) {
       this.syncNodePositions();
     }
-    if (this.edgesDirty || zoomChanged) {
+    if (this.edgesDirty || zoomGeometryDue) {
       this.edgesDirty = false;
-      this.edgePlan = planEdgeRender(this.edges, this.nodeIndex);
+      if (this.edgePlanDirty) {
+        this.edgePlanDirty = false;
+        this.edgePlan = planEdgeRender(this.edges, this.nodeIndex);
+      }
       this.rebuildEdges();
+      this.geometryZoom = zoom;
     } else if (streamedChanged.length > 0) {
       this.syncStreamedEdges(streamedChanged);
     } else if (this.dynamicEdges.size > 0 || this.bigMotion) {
@@ -1497,7 +1578,6 @@ export class GraphPixiRenderer implements GraphRenderer {
       this.syncStreamedEdges([]);
     }
     this.positionsChanged = false;
-    this.lastZoom = zoom;
 
     // The dragged node's ring follows the live positions (overridePosition
     // and streamed frames both write this.positions, so the sprite and the

@@ -1,0 +1,336 @@
+{
+  "tool": "graph zoom-tail investigation — diagnosis + Pixi-seam fix",
+  "date": "2026-12-02",
+  "companionTo": ".audits/graph-zoomtail-2026-12-02.md",
+  "environment": {
+    "host": "the development workstation — AMD Ryzen 7 5800X (16 threads), 32 GB RAM, Linux 7.3.6 (x64), NVIDIA GeForce RTX 3080",
+    "worktree": ".worktrees/gf3-zoomtail (branch gf3-zoomtail, off origin/main 24ae23c08)",
+    "stack": "throwaway compose project 'zoomtail' (notees-sync:dev + zoomtail-web:base|fix built from the worktree), ports 127.0.0.1:8393/8394, data dir /tmp/zoomtail/data wiped per size, torn down after; dev/prod stacks untouched",
+    "browser": "chromium 153.0.8010.12 (playwright), headless, --enable-gpu --use-angle=gl-egl → hardware WebGL2 (ANGLE, RTX 3080)",
+    "probes": "committed scripts/screenshots/graph-baseline-probe.mjs (unchanged) + uncommitted diagnostic harnesses (renderer phase timing; continuous-gesture probe: one wheel tick per 50ms for 6s)"
+  },
+  "diagnosis": {
+    "mechanism": "every camera zoom change invalidated all geometry in pixiRenderer.render(): syncNodes O(N) + planEdgeRender O(E) (zoom-independent — pure waste) + rebuildEdges O(E) re-stroke (1px min-width clamp 1/zoom and class-link sine amplitude 2/zoom make geometry zoom-dependent; at the 10k fit zoom ~0.014 every edge is width-clamped)",
+    "zoomSweepPhaseTotalsMs": {
+      "frames": 284,
+      "syncNodes": 26,
+      "planEdgeRender": 175,
+      "rebuildEdges": 848,
+      "cull": 777,
+      "appRender": 808,
+      "labels": 0,
+      "minimap": 262,
+      "longFrames": 13
+    },
+    "perLongFrameMs": {
+      "plan": "12-17",
+      "rebuild": "57-81",
+      "cull": "28-51",
+      "appRender": "50-62",
+      "syncNodes": "2-5"
+    },
+    "excludedHypotheses": "label canvas (0 ms at the fit zoom — below the label floor), sprite batch re-flushes (syncNodes 2-5 ms), LOD tier thrash (the zoom mask is constant every-zoom)",
+    "variability": "the committed probe ticks are 500ms apart (isolated gestures) → ~12-13 rebuild frames per ~280-frame sweep; p95 catches them only under load/cold — baseline cold run 166.7ms, this audit quiet warm runs 16.8ms before AND after; a contended first run (pan p95 300ms) was discarded"
+  },
+  "fix": {
+    "shape": "zoom-geometry hysteresis (ZOOM_GEOMETRY_EXIT_RATIO 1.125 — just above the 1.12 wheel factor — + ZOOM_GEOMETRY_SETTLE_MS 150 settle rebuild, always at the exact current zoom) + planEdgeRender cache (edgePlanDirty: recomputed only on edge-set/node-order change)",
+    "rejectedDraft": "hard geometric bands (ratio 1.25): an alternating oscillation straddling a band boundary rebuilds every tick — gesture probe 121/345 frames >33ms; replaced by the exit ratio before landing",
+    "files": [
+      "apps/web/src/features/collection/graph/renderer/pixiRenderer.ts",
+      "apps/web/test/graph-pixi.test.ts"
+    ]
+  },
+  "committedProbe": {
+    "7000": {
+      "before": {
+        "pan": {
+          "frames": 378,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 200,
+          "mean": 17.15
+        },
+        "zoom": {
+          "frames": 308,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 150,
+          "mean": 21.21
+        }
+      },
+      "after": {
+        "pan": {
+          "frames": 389,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "mean": 16.67
+        },
+        "zoom": {
+          "frames": 321,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 116.8,
+          "mean": 19.94
+        }
+      },
+      "togglesBefore": {
+        "mentionsOff": {
+          "frames": 92,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 133.3,
+          "mean": 17.93
+        },
+        "mentionsOn": {
+          "frames": 28,
+          "p50": 16.7,
+          "p95": 133.3,
+          "max": 166.6,
+          "mean": 57.74
+        },
+        "semanticOn": {
+          "frames": 28,
+          "p50": 16.7,
+          "p95": 150,
+          "max": 150,
+          "mean": 63.09
+        },
+        "semanticOff": {
+          "frames": 30,
+          "p50": 16.7,
+          "p95": 150,
+          "max": 166.7,
+          "mean": 53.89
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      },
+      "togglesAfter": {
+        "mentionsOff": {
+          "frames": 91,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 133.4,
+          "mean": 17.95
+        },
+        "mentionsOn": {
+          "frames": 35,
+          "p50": 16.7,
+          "p95": 149.9,
+          "max": 150,
+          "mean": 46.19
+        },
+        "semanticOn": {
+          "frames": 29,
+          "p50": 16.7,
+          "p95": 116.7,
+          "max": 149.9,
+          "mean": 54.02
+        },
+        "semanticOff": {
+          "frames": 36,
+          "p50": 16.7,
+          "p95": 116.7,
+          "max": 149.9,
+          "mean": 52.31
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      }
+    },
+    "10000": {
+      "before": {
+        "pan": {
+          "frames": 389,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 16.8,
+          "mean": 16.67
+        },
+        "zoom": {
+          "frames": 276,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 183.3,
+          "mean": 23.19
+        }
+      },
+      "after": {
+        "pan": {
+          "frames": 389,
+          "p50": 16.7,
+          "p95": 16.7,
+          "max": 16.8,
+          "mean": 16.67
+        },
+        "zoom": {
+          "frames": 282,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 183.4,
+          "mean": 22.69
+        }
+      },
+      "togglesBefore": {
+        "mentionsOff": {
+          "frames": 91,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 200,
+          "mean": 18.68
+        },
+        "mentionsOn": {
+          "frames": 10,
+          "p50": 166.7,
+          "p95": 216.6,
+          "max": 216.6,
+          "mean": 158.33
+        },
+        "semanticOn": {
+          "frames": 14,
+          "p50": 166.7,
+          "p95": 283.3,
+          "max": 283.3,
+          "mean": 180.94
+        },
+        "semanticOff": {
+          "frames": 15,
+          "p50": 166.6,
+          "p95": 233.4,
+          "max": 233.4,
+          "mean": 168.89
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      },
+      "togglesAfter": {
+        "mentionsOff": {
+          "frames": 91,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 199.9,
+          "mean": 18.68
+        },
+        "mentionsOn": {
+          "frames": 10,
+          "p50": 166.7,
+          "p95": 216.7,
+          "max": 216.7,
+          "mean": 171.65
+        },
+        "semanticOn": {
+          "frames": 15,
+          "p50": 166.7,
+          "p95": 266.7,
+          "max": 266.7,
+          "mean": 172.22
+        },
+        "semanticOff": {
+          "frames": 14,
+          "p50": 166.7,
+          "p95": 233.3,
+          "max": 233.3,
+          "mean": 176.19
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      }
+    }
+  },
+  "continuousGesture": {
+    "7000": {
+      "before": {
+        "frames": 351,
+        "p50": 16.7,
+        "p95": 116.6,
+        "max": 133.4,
+        "mean": 46.67,
+        "over33": 119
+      },
+      "after": {
+        "frames": 600,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "mean": 16.67,
+        "over33": 0
+      }
+    },
+    "10000": {
+      "before": {
+        "frames": 346,
+        "p50": 16.7,
+        "p95": 166.7,
+        "max": 200,
+        "mean": 64.26,
+        "over33": 119
+      },
+      "after": {
+        "frames": 597,
+        "p50": 16.7,
+        "p95": 16.8,
+        "max": 83.3,
+        "mean": 16.78,
+        "over33": 1
+      }
+    }
+  },
+  "visualParity": {
+    "7000": {
+      "levels": [
+        "fit",
+        "in2",
+        "in5",
+        "out3",
+        "out6"
+      ],
+      "diffPixels": 0,
+      "totalPixels": 1238484
+    },
+    "10000": {
+      "levels": [
+        "fit",
+        "in2",
+        "in5",
+        "out3",
+        "out6"
+      ],
+      "diffPixels": 0,
+      "totalPixels": 1238484
+    },
+    "method": "settled stage screenshots at five zoom levels (fit, +2, +5, -3, -6 wheel ticks from the fit camera, 1.5s settle), DPR 1, base vs fix image, pixel-diffed in a headless page"
+  }
+}

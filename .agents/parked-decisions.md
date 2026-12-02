@@ -197,3 +197,13 @@ limitation that cannot be fixed BEHIND the existing adapter. The one
 measured miss (zoom p95 166.7 ms at 10k nodes,
 `.audits/graph-baseline-browser-2026-12-02.md`) routes to a Pixi-internal
 zoom-tail investigation first, not to a replacement.
+
+**Outcome (2026-12-02): fixed in Pixi.** The zoom-tail investigation
+(`.audits/graph-zoomtail-2026-12-02.md`) named the mechanism (every zoom
+frame re-stroked all ~26k edges + re-planned the zoom-independent edge
+plan) and fixed it behind the GraphRenderer seam — zoom-geometry
+hysteresis (exit ratio 1.125 + 150 ms settle, always exact at rest) plus a
+cached edge plan. Continuous zoom at 10k: p95 166.7 → 16.8 ms, frames >33
+ms 119/346 → 1/597; 7k: 116.6 → 16.7 ms, 119/351 → 0/600; pixel-identical
+settled frames at five zoom levels both sizes. The renderer-replacement
+trigger returns to its resting state: no measured Pixi limitation stands.
