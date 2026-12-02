@@ -1,0 +1,28 @@
+{
+  "contract": "Add-source input classification — one pasted string classifies as arXiv id/URL, DOI (bare or doi.org URL, trailing punctuation stripped), PMID (explicit prefix, PubMed URL, or a bare ≤8-digit number — never ISBN-shaped), ADS bibcode (bare 19-char or adsabs URL), ISBN (10/13, separators tolerated), or a plain http(s) URL (the PDF-link flow). Anything else answers null.",
+  "vectors": [
+    { "name": "a bare DOI", "input": "10.1000/xyz123", "expect": { "kind": "doi", "value": "10.1000/xyz123" } },
+    { "name": "a doi.org URL unwraps to the bare DOI (case preserved)", "input": "https://doi.org/10.1000/XYZ123", "expect": { "kind": "doi", "value": "10.1000/XYZ123" } },
+    { "name": "a dx.doi.org URL unwraps", "input": "https://dx.doi.org/10.5555/abcde", "expect": { "kind": "doi", "value": "10.5555/abcde" } },
+    { "name": "trailing punctuation strips off a pasted DOI", "input": "10.1000/xyz123.", "expect": { "kind": "doi", "value": "10.1000/xyz123" } },
+    { "name": "an arxiv: prefixed id", "input": "arxiv:2103.12345", "expect": { "kind": "arxiv", "value": "2103.12345" } },
+    { "name": "an arXiv abs URL drops the version suffix", "input": "https://arxiv.org/abs/2103.12345v2", "expect": { "kind": "arxiv", "value": "2103.12345" } },
+    { "name": "an arXiv pdf URL drops the .pdf tail", "input": "https://arxiv.org/pdf/2103.12345.pdf", "expect": { "kind": "arxiv", "value": "2103.12345" } },
+    { "name": "an old-style arXiv id keeps its archive prefix", "input": "arxiv:hep-th/9901001", "expect": { "kind": "arxiv", "value": "hep-th/9901001" } },
+    { "name": "a PMID: prefixed number", "input": "PMID: 31452104", "expect": { "kind": "pmid", "value": "31452104" } },
+    { "name": "a pubmed-space prefixed number", "input": "pubmed 12345", "expect": { "kind": "pmid", "value": "12345" } },
+    { "name": "a PubMed URL", "input": "https://pubmed.ncbi.nlm.nih.gov/31452104/", "expect": { "kind": "pmid", "value": "31452104" } },
+    { "name": "a bare ≤8-digit number is a PMID", "input": "31452104", "expect": { "kind": "pmid", "value": "31452104" } },
+    { "name": "an 8-digit number is never ISBN-shaped", "input": "12345678", "expect": { "kind": "pmid", "value": "12345678" } },
+    { "name": "a 9-digit bare number classifies as nothing", "input": "123456789", "expect": null },
+    { "name": "a 13-digit ISBN", "input": "9780134685991", "expect": { "kind": "isbn", "value": "9780134685991" } },
+    { "name": "an ISBN with hyphen separators keeps its typed form", "input": "978-0-13-468599-1", "expect": { "kind": "isbn", "value": "978-0-13-468599-1" } },
+    { "name": "a 10-char ISBN-10 with an X check digit", "input": "013468599X", "expect": { "kind": "isbn", "value": "013468599X" } },
+    { "name": "a bare 19-char ADS bibcode", "input": "2023ApJ...942L..10S", "expect": { "kind": "ads", "value": "2023ApJ...942L..10S" } },
+    { "name": "an adsabs abstract URL", "input": "https://ui.adsabs.harvard.edu/abs/2023ApJ...942L..10S/abstract", "expect": { "kind": "ads", "value": "2023ApJ...942L..10S" } },
+    { "name": "a plain http(s) URL is the PDF-link flow", "input": "https://example.com/paper.pdf", "expect": { "kind": "url", "url": "https://example.com/paper.pdf" } },
+    { "name": "unrecognized text answers null", "input": "not an identifier", "expect": null },
+    { "name": "the empty string answers null", "input": "", "expect": null },
+    { "name": "whitespace-only input answers null", "input": "   ", "expect": null }
+  ]
+}

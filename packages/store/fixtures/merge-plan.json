@@ -1,0 +1,182 @@
+{
+  "contract": "The node merge planner (packages/store/src/merge.ts — SCHEMA.md 'Node merge'). One deterministic plan of EXISTING op types: children move in order (standalone children relocate under the target's nearest page-role ancestor when the target renders as a block), class/tag bindings remap as add-carrier + unassign, authored single-value properties fill only empty target slots (target wins), multi-value elements append under fresh element ids, mention links and node-typed property references rewrite to the target, aliases repoint, collection memberships remap, wire fields copy only into empty target fields, and the source trashes LAST. Guards fail loud before any op is emitted. The harness replays `setup` envelopes through Store.apply (better-sqlite3), plans, and compares the op-type sequence, the summary, and any payload subsets (multi-value element ids are minted per plan and never asserted).",
+  "vectors": [
+    {
+      "name": "the canonical merge: every leg in order, the source trash last",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "contentAst": [{ "type": "text", "text": "Source page" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "contentAst": [{ "type": "text", "text": "Target page" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b3", "parentId": "0192a000-0000-7000-8000-0000000000b1", "isEmbedded": true, "contentAst": [{ "type": "text", "text": "A block" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b4", "parentId": "0192a000-0000-7000-8000-0000000000b1", "contentAst": [{ "type": "text", "text": "A child page" }] } },
+        { "op": "class.create", "payload": { "classId": "0192a000-0000-7000-8000-0000000000b9", "contentAst": [{ "type": "text", "text": "Book" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "classIds": ["0192a000-0000-7000-8000-0000000000b9"] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "tagIds": ["0192a000-0000-7000-8000-0000000000ba"] } },
+        { "op": "propertySchema.create", "payload": { "propertySchemaId": "0192a000-0000-7000-8000-0000000000d1", "name": "Status", "type": "text" } },
+        { "op": "propertySchema.create", "payload": { "propertySchemaId": "0192a000-0000-7000-8000-0000000000d2", "name": "Notes", "type": "text", "multi": true } },
+        { "op": "propertySchema.create", "payload": { "propertySchemaId": "0192a000-0000-7000-8000-0000000000d3", "name": "Related", "type": "object", "multi": true } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d1", "value": "draft", "idx": 0 } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d2", "value": "first note", "idx": 0, "elementId": "0192a000-0000-7000-8000-0000000000e1" } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d2", "value": "self note", "idx": 1, "elementId": "0192a000-0000-7000-8000-0000000000e2" } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d3", "value": { "nodeId": "0192a000-0000-7000-8000-0000000000b1" }, "idx": 0, "elementId": "0192a000-0000-7000-8000-0000000000e3" } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d1", "value": "final", "idx": 0 } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b5" } },
+        { "op": "object.update", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b5", "contentAst": [{ "type": "text", "text": "see " }, { "type": "mention", "targetNodeId": "0192a000-0000-7000-8000-0000000000b1", "text": "Source page" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b6", "contentAst": [{ "type": "text", "text": "other page" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b7" } },
+        { "op": "object.update", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b7", "aliasedNodeId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b8" } },
+        { "op": "collection.member.add", "payload": { "collectionId": "0192a000-0000-7000-8000-0000000000b8", "objectId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "op": "property.set", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b6", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d3", "value": { "nodeId": "0192a000-0000-7000-8000-0000000000b1" }, "idx": 0, "elementId": "0192a000-0000-7000-8000-0000000000e4" } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expect": {
+        "opTypes": [
+          "object.move",
+          "object.move",
+          "object.create",
+          "class.unassign",
+          "object.create",
+          "tag.unassign",
+          "property.set",
+          "property.set",
+          "property.set",
+          "object.update",
+          "object.update",
+          "property.set",
+          "collection.member.add",
+          "collection.member.remove",
+          "object.delete"
+        ],
+        "opPayloads": [
+          { "index": 0, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000b3", "parentId": "0192a000-0000-7000-8000-0000000000b2" } },
+          { "index": 1, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000b4", "parentId": "0192a000-0000-7000-8000-0000000000b2", "afterId": "0192a000-0000-7000-8000-0000000000b3" } },
+          { "index": 8, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "propertySchemaId": "0192a000-0000-7000-8000-0000000000d3", "value": { "nodeId": "0192a000-0000-7000-8000-0000000000b2" } } },
+          { "index": 14, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "permanent": false } }
+        ],
+        "summary": {
+          "childrenMoved": 2,
+          "classesRemapped": 1,
+          "tagsRemapped": 1,
+          "propertiesCopied": 3,
+          "propertiesSkipped": 1,
+          "contentLinksRewritten": 1,
+          "propertyValuesRewritten": 1,
+          "aliasesRepointed": 1,
+          "collectionsRemapped": 1,
+          "fieldsCopied": 0,
+          "standaloneChildrenRelocated": 0
+        }
+      }
+    },
+    {
+      "name": "wire fields copy into an empty target field only",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "contentAst": [{ "type": "text", "text": "Source" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "contentAst": [{ "type": "text", "text": "Target" }] } },
+        { "op": "object.update", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "coverAssetId": "0192a000-0000-7000-8000-0000000000a5", "description": "the source's description" } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expect": {
+        "opTypes": ["object.update", "object.delete"],
+        "opPayloads": [
+          { "index": 0, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "coverAssetId": "0192a000-0000-7000-8000-0000000000a5", "description": "the source's description" } }
+        ],
+        "summary": { "fieldsCopied": 2, "childrenMoved": 0 }
+      }
+    },
+    {
+      "name": "the target's own wire fields win (nothing copies)",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2" } },
+        { "op": "object.update", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "coverAssetId": "0192a000-0000-7000-8000-0000000000a5" } },
+        { "op": "object.update", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2", "coverAssetId": "0192a000-0000-7000-8000-0000000000a6" } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expect": {
+        "opTypes": ["object.delete"],
+        "summary": { "fieldsCopied": 0 }
+      }
+    },
+    {
+      "name": "a standalone child relocates under the embedded target's nearest page-role ancestor",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000c1", "contentAst": [{ "type": "text", "text": "List page" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000c3", "parentId": "0192a000-0000-7000-8000-0000000000c1", "isEmbedded": true, "contentAst": [{ "type": "text", "text": "Embedded target" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000c2", "contentAst": [{ "type": "text", "text": "Embedded source" }] } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000c5", "parentId": "0192a000-0000-7000-8000-0000000000c2", "isEmbedded": false, "contentAst": [{ "type": "text", "text": "Standalone child" }] } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000c2",
+      "target": "0192a000-0000-7000-8000-0000000000c3",
+      "expect": {
+        "opTypes": ["object.move", "object.delete"],
+        "opPayloads": [
+          { "index": 0, "subset": { "objectId": "0192a000-0000-7000-8000-0000000000c5", "parentId": "0192a000-0000-7000-8000-0000000000c1" } }
+        ],
+        "summary": { "childrenMoved": 1, "standaloneChildrenRelocated": 1 }
+      }
+    }
+  ],
+  "guardVectors": [
+    {
+      "name": "self-merge fails loud",
+      "setup": [{ "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1" } }],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b1",
+      "expectError": "must be different nodes"
+    },
+    {
+      "name": "a target inside the source's subtree fails loud",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b3", "parentId": "0192a000-0000-7000-8000-0000000000b1", "isEmbedded": true } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b3",
+      "expectError": "inside the source's subtree"
+    },
+    {
+      "name": "a class endpoint fails loud",
+      "setup": [
+        { "op": "class.create", "payload": { "classId": "0192a000-0000-7000-8000-0000000000b9" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2" } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b9",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expectError": "is a class"
+    },
+    {
+      "name": "a trashed endpoint fails loud",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2" } },
+        { "op": "object.delete", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b1", "permanent": false } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expectError": "is trashed"
+    },
+    {
+      "name": "a non-empty collection source fails loud",
+      "setup": [
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b8" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2" } },
+        { "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b3", "isEmbedded": true, "parentId": "0192a000-0000-7000-8000-0000000000b2" } },
+        { "op": "collection.member.add", "payload": { "collectionId": "0192a000-0000-7000-8000-0000000000b8", "objectId": "0192a000-0000-7000-8000-0000000000b3" } }
+      ],
+      "source": "0192a000-0000-7000-8000-0000000000b8",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expectError": "non-empty collection"
+    },
+    {
+      "name": "a missing endpoint fails loud",
+      "setup": [{ "op": "object.create", "payload": { "objectId": "0192a000-0000-7000-8000-0000000000b2" } }],
+      "source": "0192a000-0000-7000-8000-0000000000b1",
+      "target": "0192a000-0000-7000-8000-0000000000b2",
+      "expectError": "does not exist"
+    }
+  ]
+}

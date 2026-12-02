@@ -1,0 +1,132 @@
+{
+  "contract": "Source display derivation. YEAR: the publicationDate value's chain year — a date-node id's fixed payload layout (00bb-YYYY… / 00aa-YYYYMM… / 00dd-YYYYMMDD…, any content-addressed year, pre-1900 included), a point's nodeId, a range's start, or a plain string's first 4-digit run (years < 1000 read null). ENTRY (the dual-track citation read): authors text literals first; when none resolve, the linkedAuthors agent derivation (an agent's citation name is \"Family, Given\" from its givenName/familyName rows, either half optional, falling back to its display title); the year from the first publicationDate row with an extractable year; the title passes through.",
+  "yearVectors": [
+    { "name": "a year chain node id", "value": "00000000-0000-0000-00bb-184300000000", "expect": 1843 },
+    { "name": "a month chain node id", "value": "00000000-0000-0000-00aa-184303000000", "expect": 1843 },
+    { "name": "a day chain node id", "value": "00000000-0000-0000-00dd-184303040000", "expect": 1843 },
+    { "name": "a point ref to a year node", "value": { "nodeId": "00000000-0000-0000-00bb-202300000000" }, "expect": 2023 },
+    { "name": "a range reads its start", "value": { "start": { "nodeId": "00000000-0000-0000-00dd-199912310000" }, "end": { "nodeId": "00000000-0000-0000-00dd-200001010000" } }, "expect": 1999 },
+    { "name": "a plain year string", "value": "1843", "expect": 1843 },
+    { "name": "the first 4-digit run of a prose string", "value": "ca. 1843", "expect": 1843 },
+    { "name": "a full ISO string reads its year", "value": "2023-04-01", "expect": 2023 },
+    { "name": "a 3-digit string is not a year", "value": "998", "expect": null },
+    { "name": "a zero-padded sub-1000 year reads null", "value": "0998", "expect": null },
+    { "name": "a bare number is not a date value", "value": 1843, "expect": null },
+    { "name": "an empty object carries no year", "value": {}, "expect": null },
+    { "name": "a point ref to a non-date node reads null (no string fallback)", "value": { "nodeId": "0192a000-0000-7000-8000-0000000000b1" }, "expect": null },
+    { "name": "a null value carries no year", "value": null, "expect": null }
+  ],
+  "venueVectors": [
+    {
+      "name": "a journal article's venue is its publicationTitle value",
+      "classKey": "journal_article",
+      "rows": [{ "schema": "publicationTitle", "value": "Journal of Testing" }],
+      "expect": "Journal of Testing"
+    },
+    {
+      "name": "a book section's venue is its bookTitle value",
+      "classKey": "book_section",
+      "rows": [{ "schema": "bookTitle", "value": "The Collected Works" }],
+      "expect": "The Collected Works"
+    },
+    {
+      "name": "an unbound candidate never names the venue (book_section ignores a carried publicationTitle)",
+      "classKey": "book_section",
+      "rows": [
+        { "schema": "publicationTitle", "value": "Misfiled Journal" },
+        { "schema": "bookTitle", "value": "The Collected Works" }
+      ],
+      "expect": "The Collected Works"
+    },
+    {
+      "name": "a class binding no container candidate has no venue",
+      "classKey": "artwork",
+      "rows": [{ "schema": "publicationTitle", "value": "Misfiled Journal" }],
+      "expect": ""
+    },
+    {
+      "name": "a bound candidate with no value reads empty",
+      "classKey": "journal_article",
+      "rows": [],
+      "expect": ""
+    },
+    {
+      "name": "the candidate order is the contract (a conference's proceedingsTitle beats its seriesTitle)",
+      "classKey": "conference",
+      "rows": [
+        { "schema": "seriesTitle", "value": "Lecture Notes" },
+        { "schema": "proceedingsTitle", "value": "Proc. of the Test Conf." }
+      ],
+      "expect": "Proc. of the Test Conf."
+    }
+  ],
+  "entryVectors": [
+    {
+      "name": "authors text literals win over linkedAuthors",
+      "title": "The Analytical Engine",
+      "rows": [
+        { "schema": "authors", "value": "Lovelace, Ada" },
+        { "schema": "linkedAuthors", "value": { "nodeId": "agent-1" } }
+      ],
+      "agents": { "agent-1": { "title": "Ada Lovelace", "rows": [{ "schema": "familyName", "value": "Lovelace" }, { "schema": "givenName", "value": "Ada" }] } },
+      "expect": { "authors": ["Lovelace, Ada"], "year": null, "title": "The Analytical Engine" }
+    },
+    {
+      "name": "no authors rows derives from linkedAuthors (family+given, then title fallback)",
+      "title": "Sketch of the Analytical Engine",
+      "rows": [
+        { "schema": "linkedAuthors", "value": { "nodeId": "agent-1" } },
+        { "schema": "linkedAuthors", "value": { "nodeId": "agent-2" } }
+      ],
+      "agents": {
+        "agent-1": { "title": "Ada Lovelace", "rows": [{ "schema": "familyName", "value": "Lovelace" }, { "schema": "givenName", "value": "Ada" }] },
+        "agent-2": { "title": "Menabrea", "rows": [] }
+      },
+      "expect": { "authors": ["Lovelace, Ada", "Menabrea"], "year": null, "title": "Sketch of the Analytical Engine" }
+    },
+    {
+      "name": "an agent with only a given name contributes it alone",
+      "title": "Notes",
+      "rows": [{ "schema": "linkedAuthors", "value": { "nodeId": "agent-1" } }],
+      "agents": { "agent-1": { "title": "Ada", "rows": [{ "schema": "givenName", "value": "Ada" }] } },
+      "expect": { "authors": ["Ada"], "year": null, "title": "Notes" }
+    },
+    {
+      "name": "a stale non-string authors row reads empty and the fallback engages",
+      "title": "Migrated Source",
+      "rows": [
+        { "schema": "authors", "value": { "nodeId": "agent-1" } },
+        { "schema": "linkedAuthors", "value": { "nodeId": "agent-1" } }
+      ],
+      "agents": { "agent-1": { "title": "Curie", "rows": [{ "schema": "familyName", "value": "Curie" }, { "schema": "givenName", "value": "Marie" }] } },
+      "expect": { "authors": ["Curie, Marie"], "year": null, "title": "Migrated Source" }
+    },
+    {
+      "name": "the year comes from the first publicationDate row with an extractable year",
+      "title": "Dated Work",
+      "rows": [
+        { "schema": "publicationDate", "value": { "nodeId": "00000000-0000-0000-00bb-184300000000" } },
+        { "schema": "publicationDate", "value": "1901" }
+      ],
+      "agents": {},
+      "expect": { "authors": [], "year": 1843, "title": "Dated Work" }
+    },
+    {
+      "name": "an extractable-less first date row falls through to the next",
+      "title": "Partly Dated",
+      "rows": [
+        { "schema": "publicationDate", "value": { "nodeId": "0192a000-0000-7000-8000-0000000000b1" } },
+        { "schema": "publicationDate", "value": "1901" }
+      ],
+      "agents": {},
+      "expect": { "authors": [], "year": 1901, "title": "Partly Dated" }
+    },
+    {
+      "name": "empty author literals are skipped",
+      "title": "Sparse",
+      "rows": [{ "schema": "authors", "value": "   " }],
+      "agents": {},
+      "expect": { "authors": [], "year": null, "title": "Sparse" }
+    }
+  ]
+}
