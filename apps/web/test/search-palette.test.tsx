@@ -513,6 +513,41 @@ describe("CommandPalette date affordances", () => {
     expect(await screen.findByText("2026-03-05")).not.toBeNull();
   });
 
+  it("a numeric date typed in any supported format offers every valid reading", async () => {
+    const { client } = await seedPaletteWorld();
+    renderPalette(client);
+    // 13/03 is unambiguous (no month 13): the day-first reading only.
+    typeInPalette("13/03/2026");
+    expect(await screen.findByText("Create date page: March 13, 2026")).not.toBeNull();
+    // An ambiguous numeric date offers BOTH readings (the default YYYY-MM-DD
+    // format orders day-first).
+    typeInPalette("05/03/2026");
+    expect(await screen.findByText("Create date page: March 5, 2026")).not.toBeNull();
+    expect(screen.getByText("Create date page: May 3, 2026")).not.toBeNull();
+  });
+
+  it("an existing date page is reachable from a query typed in a different format than the viewer's", async () => {
+    const { client } = await seedPaletteWorld();
+    await client.ensureDateChain("2026-03-05");
+    renderPalette(client);
+    // The viewer's format is the YYYY-MM-DD default; the query is DD/MM/YYYY.
+    // The parsed-date suggestion owns the row (the pool dedupes the plain
+    // page hit for the same node into it).
+    typeInPalette("05/03/2026");
+    expect(await screen.findByText("Open date page: March 5, 2026")).not.toBeNull();
+  });
+
+  it("a partial date in another format fuzzy-matches the existing page's all-format keywords", async () => {
+    const { client } = await seedPaletteWorld();
+    await client.ensureDateChain("2026-03-05");
+    renderPalette(client);
+    // "05/03" is no complete date (no suggestion row) — the page's
+    // DD/MM/YYYY keyword carries the match.
+    typeInPalette("05/03");
+    expect(await screen.findByText("Date Pages")).not.toBeNull();
+    expect(await screen.findByText("2026-03-05")).not.toBeNull();
+  });
+
   it("the is_daily: prefix scopes the palette to date pages", async () => {
     const { client } = await seedPaletteWorld();
     await client.ensureDateChain("2026-03-05");
