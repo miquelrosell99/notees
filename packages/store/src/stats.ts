@@ -102,11 +102,24 @@ function getAncestorClosure(db: StoreDatabase, nodeIds: string[]): string[] {
  * descendant counts stay correct all the way up to the roots). Ids without
  * a live node row (e.g. just hard-deleted) are skipped by the node join.
  */
-export function rebuildNodeStats(db: StoreDatabase, nodeIds: string[]): void {
+export function rebuildNodeStats(
+  db: StoreDatabase,
+  nodeIds: string[],
+  options?: { includeAncestors?: boolean },
+): void {
   let ids = Array.from(new Set(nodeIds)).filter((id) => id.length > 0);
   if (ids.length === 0) return;
   if (deferredConnections.has(db)) return;
-  ids = Array.from(new Set(getAncestorClosure(db, ids).concat(ids)));
+  // The ancestor closure exists ONLY for descendant_count: child/backlink/
+  // reference counts live on the node/target rows themselves. Content-only
+  // rebuilds (an object.update's edge re-derive) change no tree shape, so
+  // their ancestors' counts cannot move — and recomputing them walks every
+  // ancestor's FULL subtree (the replay bench measured that one statement
+  // at 93% of replay SQL time, superlinear in tree size). Structural
+  // callers keep the default closure; content-only callers pass false.
+  if (options?.includeAncestors !== false) {
+    ids = Array.from(new Set(getAncestorClosure(db, ids).concat(ids)));
+  }
   replaceStatsRows(db, ids);
 }
 
