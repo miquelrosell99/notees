@@ -414,7 +414,7 @@ function chainYearOf(id: string): number | null {
 /** The publicationDate year: the year-node ref's chain year — a point's
  *  nodeId, a range's start, a plain string's first 4-digit run, a legacy
  *  bare date-uuid's payload. */
-function publicationYear(value: unknown): number | null {
+export function publicationYear(value: unknown): number | null {
   if (typeof value === "string") {
     const fromId = chainYearOf(value);
     if (fromId !== null) return fromId;
@@ -477,6 +477,25 @@ function citekeyEntryFromRows(
   return { authors, year, title: deriveDisplayName(node) };
 }
 
+/**
+ * The venue read for ONE class key over ONE node's effective rows — the
+ * FIRST container candidate the class's binding list carries, the node's
+ * value for it ("" when unset; the class may bind no container field at
+ * all — artwork, email, …). Exported for the parity harness; projectRow
+ * rides the same function so the row and the contract never drift.
+ */
+export function sourceVenueFor(
+  classKey: SystemClassName,
+  rows: readonly EffectiveProperty[],
+): string {
+  const bindings = SYSTEM_SOURCE_CLASS_BINDINGS[classKey];
+  const boundNames = bindings?.map(sourceBindingPropertyOf);
+  const venueKey = VENUE_CANDIDATES.find(
+    (candidate) => boundNames !== undefined && boundNames.includes(candidate),
+  );
+  return venueKey !== undefined ? (textLiterals(rows, SYSTEM_PROPERTY_UUIDS[venueKey])[0] ?? "") : "";
+}
+
 function projectRow(
   client: SourcesReadSurface,
   node: ClientNode,
@@ -493,12 +512,7 @@ function projectRow(
   // Venue — the FIRST container candidate the class's binding list carries
   //, the node's value for it ("" when unset; the class may
   // bind no container field at all — artwork, email, …).
-  const bindings = SYSTEM_SOURCE_CLASS_BINDINGS[classKey];
-  const boundNames = bindings?.map(sourceBindingPropertyOf);
-  const venueKey = VENUE_CANDIDATES.find(
-    (candidate) => boundNames !== undefined && boundNames.includes(candidate),
-  );
-  const venue = venueKey !== undefined ? (textLiterals(rows, SYSTEM_PROPERTY_UUIDS[venueKey])[0] ?? "") : "";
+  const venue = sourceVenueFor(classKey, rows);
 
   // Year + citekey + attachments.
   const year = entry.year;

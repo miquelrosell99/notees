@@ -1,0 +1,109 @@
+{
+  "contract": "Source duplicate grouping — identifier equality (DOI case-insensitive trimmed; ISBN stripped to digits+X uppercase; citekey case-insensitive trimmed) OR the fuzzy key (normalized title — lowercase, diacritic-fold, punctuation stripped, whitespace collapsed — AND the publication year OR the first-author family token) link rows through ONE union-find. Only ≥2-member groups surface; members sort by node id, groups by their first member, so shuffled input yields identical output. The title alone never links; a null year / empty author token never buckets.",
+  "rowShape": { "id": "string", "title": "string", "authorsText": "string", "year": "number|null", "doi": "string", "isbn": "string", "citekey": "string" },
+  "vectors": [
+    {
+      "name": "DOI equality groups case-insensitively",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Paper One", "authorsText": "", "year": null, "doi": "10.1000/XYZ", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "A Different Title", "authorsText": "", "year": null, "doi": "10.1000/xyz", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    },
+    {
+      "name": "ISBN equality strips separators",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Book One", "authorsText": "", "year": null, "doi": "", "isbn": "978-0-13-468599-1", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Book Two", "authorsText": "", "year": null, "doi": "", "isbn": "9780134685991", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    },
+    {
+      "name": "citekey equality is case-insensitive",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "One", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "Lovelace1843" },
+        { "id": "b-source-0000000000000000000000", "title": "Two", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "lovelace1843" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    },
+    {
+      "name": "the fuzzy key folds diacritics and punctuation on the title",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Café Studies", "authorsText": "", "year": 2020, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "cafe studies!", "authorsText": "", "year": 2020, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    },
+    {
+      "name": "the fuzzy key's first-author token folds diacritics too",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Field Notes", "authorsText": "García, J; Lovelace, Ada", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Field Notes", "authorsText": "garcia, somebody", "year": null, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    },
+    {
+      "name": "the title alone never links (no shared year, no shared author)",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Untitled Draft", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Untitled Draft", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": []
+    },
+    {
+      "name": "the same title with different years stays apart",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Annual Review", "authorsText": "", "year": 2019, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Annual Review", "authorsText": "", "year": 2020, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": []
+    },
+    {
+      "name": "transitive links land in ONE group (A shares a DOI with B, B shares a title with C)",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Paper A", "authorsText": "", "year": null, "doi": "10.1000/shared", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Shared Title", "authorsText": "", "year": 2021, "doi": "10.1000/shared", "isbn": "", "citekey": "" },
+        { "id": "c-source-0000000000000000000000", "title": "shared title", "authorsText": "", "year": 2021, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000", "c-source-0000000000000000000000"]]
+    },
+    {
+      "name": "groups order by their smallest member id; members sort by id",
+      "rows": [
+        { "id": "d-source-0000000000000000000000", "title": "Later Group One", "authorsText": "", "year": null, "doi": "10.1000/later", "isbn": "", "citekey": "" },
+        { "id": "e-source-0000000000000000000000", "title": "Later Group Two", "authorsText": "", "year": null, "doi": "10.1000/later", "isbn": "", "citekey": "" },
+        { "id": "a-source-0000000000000000000000", "title": "Earlier Group One", "authorsText": "", "year": null, "doi": "10.1000/earlier", "isbn": "", "citekey": "" },
+        { "id": "c-source-0000000000000000000000", "title": "Earlier Group Two", "authorsText": "", "year": null, "doi": "10.1000/earlier", "isbn": "", "citekey": "" }
+      ],
+      "expect": [
+        ["a-source-0000000000000000000000", "c-source-0000000000000000000000"],
+        ["d-source-0000000000000000000000", "e-source-0000000000000000000000"]
+      ]
+    },
+    {
+      "name": "singletons never surface",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Alone", "authorsText": "Solo, Author", "year": 2001, "doi": "10.1000/alone", "isbn": "9780134685991", "citekey": "alone2001" },
+        { "id": "b-source-0000000000000000000000", "title": "Together One", "authorsText": "", "year": null, "doi": "10.1000/pair", "isbn": "", "citekey": "" },
+        { "id": "c-source-0000000000000000000000", "title": "Together Two", "authorsText": "", "year": null, "doi": "10.1000/pair", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["b-source-0000000000000000000000", "c-source-0000000000000000000000"]]
+    },
+    {
+      "name": "a null year and an empty author token never land in a bucket",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Draft", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Draft", "authorsText": "", "year": null, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": []
+    },
+    {
+      "name": "the first-author token is the first comma/semicolon/space-delimited segment",
+      "rows": [
+        { "id": "a-source-0000000000000000000000", "title": "Shared Work", "authorsText": "Curie, Marie; Lovelace, Ada", "year": null, "doi": "", "isbn": "", "citekey": "" },
+        { "id": "b-source-0000000000000000000000", "title": "Shared Work", "authorsText": "Curie, Someone Else", "year": null, "doi": "", "isbn": "", "citekey": "" }
+      ],
+      "expect": [["a-source-0000000000000000000000", "b-source-0000000000000000000000"]]
+    }
+  ]
+}
