@@ -564,6 +564,48 @@ export type DatetimeValueInput =
   | DatetimePointInput
   | { start: DatetimePointInput | null; end: DatetimePointInput | null };
 
+/**
+ * The board drop gesture (WorkspaceClient.moveBoardCard — the kanban
+ * card-columns write): the column value and the card's rank land in ONE
+ * undo-journal batch. Membership and ranks are re-read from the store at
+ * apply time (the stale-column contract), so the board's snapshot only
+ * NAMES the candidates and the drop anchor.
+ */
+export interface MoveBoardCardInput {
+  /** The dragged card. */
+  nodeId: string;
+  /** The board's group-by (column) property schema id. */
+  columnSchemaId: string;
+  /**
+   * The board's rank schema id — an ordinary finite-number property.
+   * null = the board carries no ranking: the move writes the column value
+   * only (a same-column drag is a no-op).
+   */
+  orderSchemaId: string | null;
+  /** The target column's option id; null = the None column (clears the column value AND the rank). */
+  targetOptionId: string | null;
+  /** Multi-select column semantics (merge the option into the carried set). */
+  multi: boolean;
+  /**
+   * The target column's cards in display order WITHOUT the dragged card —
+   * the board's snapshot. Membership and ranks re-read at apply time; a
+   * card another device moved out is skipped, never overwritten blindly.
+   */
+  columnNodeIds: string[];
+  /**
+   * The drop anchor: the card lands immediately AFTER this card in the
+   * target column (null = at the top). A stale anchor (no longer in the
+   * column) retries as an append against the fresh snapshot.
+   */
+  afterNodeId: string | null;
+}
+
+/** The drop's outcome: whether anything was written, and whether a precision-exhaustion rebalance rewrote the column's ranks. */
+export interface MoveBoardCardResult {
+  status: "moved" | "noop";
+  rebalanced: boolean;
+}
+
 export interface CreatePropertySchemaInput {
   /**
    * Defaults to a fresh UUIDv7. Pass the reserved system id to author a
