@@ -1,14 +1,18 @@
 /**
  * SharePageModal — create / list / revoke a page's READ-ONLY public share
- * links (the shipped share slice).
+ * links over the unified digest-only API.
  *
  * Anyone holding a link gets a static, read-only render of the page (the
  * server's `GET /s/<token>` — no app, no account, no write path); revocation
  * is immediate and an optional server-side expiry exists for agents (the
- * modal keeps the one honest default: links live until revoked). The URL is
- * shown once per row with the shared copy pattern (clipboard + transient
- * "Copied" state), and revoke rides the Button primitive's built-in
- * confirm. Kit primitives only (Modal / Button / Spinner / EmptyState).
+ * modal keeps the one honest default: links live until revoked). The listing
+ * rides GET /api/sharing/shares (kind=link): rows carry lifecycle only —
+ * tokens are digest-only at rest, so the full URL is shown ONLY for links
+ * minted in this session (the mint response is the one and only time the
+ * raw token exists server-side). Older links list with their status and
+ * stay revocable, but cannot be re-copied — re-mint instead. Revoke rides
+ * the unified DELETE by envelope id. Kit primitives only (Modal / Button /
+ * Spinner / EmptyState).
  *
  * Plan 08 (key-in-fragment): when a store client is present, creating a link
  * publishes a SEALED artifact — the subtree renders client-side, seals with
@@ -27,7 +31,12 @@ import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
 import { copyToClipboard } from "../modals/clipboard.js";
-import { createShare, listShares, revokeShare, type ShareEntry } from "./shareApi.js";
+import {
+  createShare,
+  listUnifiedShares,
+  revokeUnifiedShare,
+  type UnifiedShareEntry,
+} from "./shareApi.js";
 import { GrantPeopleSection } from "./GrantPeopleSection.js";
 import { ConfidentialSection } from "./ConfidentialSection.js";
 import { publishSealedShare } from "./sealShare.js";
@@ -48,27 +57,23 @@ export interface SharePageModalProps {
   client?: import("../export/exportSubtree.js").ExportClient | undefined;
 }
 
-function shareUrl(serverUrl: string, entry: ShareEntry): string {
-  return `${serverUrl.replace(/\/$/, "")}${entry.urlPath}`;
-}
-
-function statusLabel(entry: ShareEntry): string {
+function statusLabel(entry: UnifiedShareEntry): string {
   if (entry.revokedAt !== null) return "Revoked";
   if (entry.expiresAt !== null) return `Expires ${new Date(entry.expiresAt).toLocaleDateString()}`;
   return `Created ${new Date(entry.createdAt).toLocaleDateString()}`;
 }
 
 export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, nodeName, client }: SharePageModalProps) {
-  /** Sealed links minted this session: token → the full #key URL. */
-  const [sealedUrls, setSealedUrls] = useState<Record<string, string>>({});
-  const [shares, setShares] = useState<ShareEntry[]>([]);
+  /** Links minted this session: envelope id → the full URL (sealed carries #key). */
+  const [sessionUrls, setSessionUrls] = useState<Record<string, { url: string; sealed: boolean }>>({});
+  const [shares, setShares] = useState<UnifiedShareEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const { shares: list } = await listShares(serverUrl, token, nodeUuid);
+    const { shares: list } = await listUnifiedShares(serverUrl, token, { kind: "link", nodeId: nodeUuid });
     setShares(list);
   }, [serverUrl, token, nodeUuid]);
 
@@ -77,7 +82,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setCopiedToken(null);
+    setCopiedId(null);
     refresh()
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -98,9 +103,17 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
         // Plan 08: render + seal client-side; the server stores ciphertext
         // only and the key travels in the link's #fragment.
         const sealed = await publishSealedShare(client, serverUrl, token, nodeUuid);
-        setSealedUrls((prev) => ({ ...prev, [sealed.entry.token]: sealed.url }));
+        if (sealed.entry.id != null) {
+          setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
+        }
       } else {
-        await createShare(serverUrl, token, nodeUuid);
+        const { share } = await createShare(serverUrl, token, nodeUuid);
+        if (share.id != null) {
+          setSessionUrls((prev) => ({
+            ...prev,
+            [share.id as string]: { url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}`, sealed: false },
+          }));
+        }
       }
       await refresh();
     } catch (err) {
@@ -110,29 +123,30 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     }
   }
 
-  async function handleRevoke(shareToken: string) {
+  async function handleRevoke(shareId: string) {
     setError(null);
     try {
-      await revokeShare(serverUrl, token, shareToken);
+      await revokeUnifiedShare(serverUrl, token, shareId);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
 
-  async function handleCopy(entry: ShareEntry, options: { withKey?: boolean } = {}) {
-    const sealed = sealedUrls[entry.token];
+  async function handleCopy(entry: UnifiedShareEntry, options: { withKey?: boolean } = {}) {
+    const session = sessionUrls[entry.id];
+    if (session === undefined) return;
     try {
-      if (sealed !== undefined && options.withKey === false) {
+      if (session.sealed && options.withKey === false) {
         // The fragment-less link: the ciphertext share is undecryptable
         // without the key — copy it, but say so.
-        await copyToClipboard(shareUrl(serverUrl, entry));
-        setCopiedToken(null);
+        await copyToClipboard(session.url.split("#")[0] as string);
+        setCopiedId(null);
         setError("Copied the link WITHOUT its key — anyone opening it alone cannot decrypt the share. Send the full link (with #…) instead.");
         return;
       }
-      await copyToClipboard(sealed ?? shareUrl(serverUrl, entry));
-      setCopiedToken(entry.token);
+      await copyToClipboard(session.url);
+      setCopiedId(entry.id);
       setError(null);
     } catch {
       setError("Clipboard access was denied — select the link text and copy manually.");
@@ -155,7 +169,8 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     >
       <p className="nt-share__hint">
         Anyone with the link can read this page — a static, read-only view. Links work until
-        revoked.
+        revoked. A link's full URL is shown once, when it is created — older links stay listed
+        and revocable, but cannot be re-copied (re-mint instead).
       </p>
 
       {loading ? (
@@ -174,22 +189,32 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
         <ul className="nt-share__list">
           {shares.map((entry) => (
             <li
-              key={entry.token}
+              key={entry.id}
               className={entry.revokedAt !== null ? "nt-share__row nt-share__row--revoked" : "nt-share__row"}
             >
               <span className="nt-share__meta">{statusLabel(entry)}</span>
-              <code className="nt-share__url">{sealedUrls[entry.token] ?? shareUrl(serverUrl, entry)}</code>
+              {sessionUrls[entry.id] !== undefined ? (
+                <code className="nt-share__url">{sessionUrls[entry.id]!.url}</code>
+              ) : (
+                <span className="nt-share__meta">
+                  {entry.hasArtifact
+                    ? `Sealed snapshot${entry.sealedAt !== null ? ` · exported ${new Date(entry.sealedAt).toLocaleDateString()}` : ""}`
+                    : "Legacy plaintext link"}
+                </span>
+              )}
               <span className="nt-share__actions">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon="mdi mdi-content-copy"
-                  disabled={entry.revokedAt !== null}
-                  onClick={() => void handleCopy(entry)}
-                >
-                  {copiedToken === entry.token ? "Copied" : "Copy"}
-                </Button>
-                {sealedUrls[entry.token] !== undefined && entry.revokedAt === null && (
+                {sessionUrls[entry.id] !== undefined && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="mdi mdi-content-copy"
+                    disabled={entry.revokedAt !== null}
+                    onClick={() => void handleCopy(entry)}
+                  >
+                    {copiedId === entry.id ? "Copied" : "Copy"}
+                  </Button>
+                )}
+                {sessionUrls[entry.id]?.sealed === true && entry.revokedAt === null && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -206,7 +231,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
                     title="Revoke this link"
                     confirmTitle="Revoke now — anyone holding the link loses access immediately"
                     cancelTitle="Keep the link"
-                    onConfirm={() => handleRevoke(entry.token)}
+                    onConfirm={() => handleRevoke(entry.id)}
                   >
                     Revoke
                   </InlineConfirmButton>

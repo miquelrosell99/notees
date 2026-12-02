@@ -1,25 +1,31 @@
 /**
  * SharesHub — the Shares management hub behind the account popup's Shares
- * entry: lists the workspace's live public share links (node names resolved
- * through the local projection), copy / open / revoke per row, the honest
- * empty state, and the load-failure retry.
+ * entry, over the unified digest-only API: lists the workspace's live shares
+ * across kinds (node names resolved through the local projection), open /
+ * revoke per row, the snapshot-exported and legacy-plaintext markers, the
+ * honest empty state, and the load-failure retry. Links are NOT re-copyable
+ * here — tokens are digest-only at rest, so the raw URL exists only at mint.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { SharesHub } from "../src/features/sharing/SharesHub.js";
-import { fetchConfidentialInbox, fetchGrantInbox, listShares, revokeShare, type ShareEntry } from "../src/features/sharing/shareApi.js";
+import {
+  fetchUnifiedInbox,
+  listUnifiedShares,
+  revokeUnifiedShare,
+  type UnifiedShareEntry,
+} from "../src/features/sharing/shareApi.js";
 
 vi.mock("../src/features/sharing/shareApi.js", () => ({
-  listShares: vi.fn(),
-  revokeShare: vi.fn(),
-  fetchGrantInbox: vi.fn(),
-  fetchConfidentialInbox: vi.fn(),
+  listUnifiedShares: vi.fn(),
+  revokeUnifiedShare: vi.fn(),
+  fetchUnifiedInbox: vi.fn(),
 }));
 
 vi.mock("../src/features/modals/clipboard.js", () => ({
@@ -38,13 +44,11 @@ beforeAll(async () => {
 const clients: WorkspaceClient[] = [];
 
 beforeEach(() => {
-  vi.mocked(listShares).mockReset();
-  vi.mocked(revokeShare).mockReset();
-  vi.mocked(fetchGrantInbox).mockReset();
-  // No grants in the inbox unless a test opts in — full peers see no section.
-  vi.mocked(fetchGrantInbox).mockResolvedValue({ grants: [] });
-  vi.mocked(fetchConfidentialInbox).mockReset();
-  vi.mocked(fetchConfidentialInbox).mockResolvedValue({ shares: [] });
+  vi.mocked(listUnifiedShares).mockReset();
+  vi.mocked(revokeUnifiedShare).mockReset();
+  vi.mocked(fetchUnifiedInbox).mockReset();
+  // No inbox rows unless a test opts in — full peers see no section.
+  vi.mocked(fetchUnifiedInbox).mockResolvedValue({ grants: [], confidential: [] });
 });
 
 afterEach(() => {
@@ -63,60 +67,79 @@ async function seedClient(): Promise<WorkspaceClient> {
   return client;
 }
 
-function share(partial: Partial<ShareEntry> & { token: string; nodeId: string }): ShareEntry {
+function share(partial: Partial<UnifiedShareEntry> & { id: string; nodeId: string }): UnifiedShareEntry {
   return {
-    urlPath: `/public/n/${partial.token}`,
+    kind: "link",
     workspaceId: WS,
+    capability: "read",
+    subjectUserId: null,
+    subjectEmail: null,
+    displayName: null,
     createdBy: null,
     createdAt: 1_800_000_000_000,
     expiresAt: null,
     revokedAt: null,
+    hasArtifact: true,
+    sealedAt: 1_800_000_000_000,
+    replacesId: null,
     ...partial,
   };
 }
 
 describe("SharesHub", () => {
-  it("lists live shares with resolved node names; revoked links are filtered out", async () => {
+  it("lists live shares with resolved node names; revoked shares are filtered out", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
     const beta = await client.createObject({ isEmbedded: false, name: "Beta" });
-    vi.mocked(listShares).mockResolvedValue({
+    vi.mocked(listUnifiedShares).mockResolvedValue({
       shares: [
-        share({ token: "t1", nodeId: alpha }),
-        share({ token: "t2", nodeId: beta, revokedAt: 1_800_100_000_000 }),
+        share({ id: "s1", nodeId: alpha }),
+        share({ id: "s2", nodeId: beta, revokedAt: 1_800_100_000_000 }),
       ],
     });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
 
     expect(await screen.findByText("Alpha")).not.toBeNull();
     expect(screen.queryByText("Beta")).toBeNull();
-    // The live link count rides the header.
+    // The live share count rides the header.
     expect(document.querySelector(".surface-topbar__count")?.textContent).toBe("1");
-    // The absolute URL prefixes the server origin.
-    expect(screen.getByText("http://server/public/n/t1")).not.toBeNull();
+    // The snapshot export time is visible (the artifact's coverage label).
+    expect(screen.getByText(/Snapshot exported/)).not.toBeNull();
   });
 
-  it("revoke confirms inline, then calls the API and refreshes", async () => {
+  it("marks legacy plaintext links honestly", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
-    vi.mocked(listShares).mockResolvedValue({ shares: [share({ token: "t1", nodeId: alpha })] });
-    vi.mocked(revokeShare).mockResolvedValue({ ok: true });
+    vi.mocked(listUnifiedShares).mockResolvedValue({
+      shares: [share({ id: "s1", nodeId: alpha, hasArtifact: false, sealedAt: null })],
+    });
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    expect(await screen.findByText(/Legacy plaintext link/)).not.toBeNull();
+    expect(screen.queryByText(/Snapshot exported/)).toBeNull();
+  });
+
+  it("revoke confirms inline, then calls the unified API by id and refreshes", async () => {
+    const client = await seedClient();
+    const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [share({ id: "s1", nodeId: alpha })] });
+    vi.mocked(revokeUnifiedShare).mockResolvedValue({ ok: true });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
     // Inline confirm: the danger aria-label names the consequence.
     fireEvent.click(
-      screen.getByRole("button", { name: "Revoke now — anyone holding the link loses access immediately" }),
+      screen.getByRole("button", { name: "Revoke now — anyone holding the link or grant loses access immediately" }),
     );
-    expect(vi.mocked(revokeShare)).toHaveBeenCalledWith("http://server", "tok", "t1");
+    expect(vi.mocked(revokeUnifiedShare)).toHaveBeenCalledWith("http://server", "tok", "s1");
     await act(async () => {});
-    expect(vi.mocked(listShares).mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(vi.mocked(listUnifiedShares).mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it("Open rides the node id through the host callback", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
-    vi.mocked(listShares).mockResolvedValue({ shares: [share({ token: "t1", nodeId: alpha })] });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [share({ id: "s1", nodeId: alpha })] });
     const onOpenNode = vi.fn();
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={onOpenNode} />);
 
@@ -126,22 +149,22 @@ describe("SharesHub", () => {
 
   it("renders the honest empty state and the failure retry", async () => {
     const client = await seedClient();
-    vi.mocked(listShares).mockResolvedValue({ shares: [] });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
     const { unmount } = render(
       <SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />,
     );
-    expect(await screen.findByText("No shared links yet")).not.toBeNull();
+    expect(await screen.findByText("No shares yet")).not.toBeNull();
     unmount();
 
-    vi.mocked(listShares).mockRejectedValue(new Error("relay unreachable"));
+    vi.mocked(listUnifiedShares).mockRejectedValue(new Error("relay unreachable"));
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
-    expect(await screen.findByText("Failed to load shared links")).not.toBeNull();
+    expect(await screen.findByText("Failed to load shares")).not.toBeNull();
     expect(screen.getByText("relay unreachable")).not.toBeNull();
 
     // Try again re-runs the load.
-    vi.mocked(listShares).mockResolvedValue({ shares: [] });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("No shared links yet")).not.toBeNull();
+    expect(await screen.findByText("No shares yet")).not.toBeNull();
   });
 });
 
@@ -149,8 +172,8 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
   it("renders a Shared-with-me section with role and granter when the inbox has grants", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Proyecto" });
-    vi.mocked(listShares).mockResolvedValue({ shares: [] });
-    vi.mocked(fetchGrantInbox).mockResolvedValue({
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
+    vi.mocked(fetchUnifiedInbox).mockResolvedValue({
       grants: [
         {
           id: "g1",
@@ -166,6 +189,7 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
           workspaceRole: "member",
         },
       ],
+      confidential: [],
     });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
 
@@ -178,7 +202,7 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
   it("renders no inbox section for a full peer (empty inbox)", async () => {
     const client = await seedClient();
     await client.createObject({ isEmbedded: false, name: "Alpha" });
-    vi.mocked(listShares).mockResolvedValue({ shares: [] });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
     await act(async () => {});
     expect(screen.queryByText("Shared with me")).toBeNull();
@@ -188,9 +212,10 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
 describe("SharesHub — the confidential inbox (password-sealed reads)", () => {
   it("lists a confidential share with its lock + password-required copy; opening prompts for the password", async () => {
     const client = await seedClient();
-    vi.mocked(listShares).mockResolvedValue({ shares: [] });
-    vi.mocked(fetchConfidentialInbox).mockResolvedValue({
-      shares: [
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
+    vi.mocked(fetchUnifiedInbox).mockResolvedValue({
+      grants: [],
+      confidential: [
         {
           id: "cs1",
           workspaceId: WS,

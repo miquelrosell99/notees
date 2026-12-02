@@ -38,6 +38,7 @@ export function makeConfig(dataDir: string, overrides: Partial<ServerConfig> = {
     // here. The gate itself is pinned in keying-gate.test.ts, which overrides
     // this to true.
     requireKeyed: false,
+    shareReads: "envelope",
     corsOrigins: [],
     resolverTimeoutMs: 10_000,
     ...overrides,

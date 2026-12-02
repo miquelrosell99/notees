@@ -6,6 +6,8 @@
  */
 
 export interface ShareEntry {
+  /** The unified envelope id (additive) — the digest-only management surface addresses rows by it. */
+  id?: string | null;
   token: string;
   /** The public route's path — prefix the server origin for the full link. */
   urlPath: string;
@@ -16,6 +18,70 @@ export interface ShareEntry {
   /** Epoch millis after which the link stops resolving; null = no expiry. */
   expiresAt: number | null;
   revokedAt: number | null;
+}
+
+// --- The unified sharing surface (the consolidation's digest-only API) --------
+
+/**
+ * One row of the unified management list: lifecycle and shape ONLY — never
+ * the token (digest-only at rest, so a listing cannot leak a live
+ * capability) and never artifact bytes. The raw token exists exactly once:
+ * in the mint response.
+ */
+export interface UnifiedShareEntry {
+  id: string;
+  kind: "link" | "grant" | "sealed";
+  nodeId: string;
+  workspaceId: string;
+  capability: "read" | "edit";
+  subjectUserId: string | null;
+  subjectEmail: string | null;
+  /** The sealed kind's owner-written label; null for links and grants. */
+  displayName: string | null;
+  createdBy: string | null;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  hasArtifact: boolean;
+  /** Snapshot export time — when the client sealed the attached artifact. */
+  sealedAt: number | null;
+  /** Refresh chain: the row this one replaced (a reseal's predecessor). */
+  replacesId: string | null;
+}
+
+/** The unified management list across all three share kinds (owner/admin only). */
+export function listUnifiedShares(
+  serverUrl: string,
+  token: string,
+  filter: { kind?: "link" | "grant" | "sealed"; nodeId?: string } = {},
+): Promise<{ shares: UnifiedShareEntry[] }> {
+  const params = new URLSearchParams();
+  if (filter.kind !== undefined) params.set("kind", filter.kind);
+  if (filter.nodeId !== undefined) params.set("nodeId", filter.nodeId);
+  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  return request<{ shares: UnifiedShareEntry[] }>(serverUrl, `/sharing/shares${suffix}`, {}, token);
+}
+
+/** Revoke any share by its unified id — effective on the next request. */
+export function revokeUnifiedShare(
+  serverUrl: string,
+  token: string,
+  shareId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(serverUrl, `/sharing/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" }, token);
+}
+
+/** The aggregated Shares Inbox — pending grants AND confidential shares in one read. */
+export function fetchUnifiedInbox(
+  serverUrl: string,
+  token: string,
+): Promise<{ grants: InboxGrantEntry[]; confidential: ConfidentialShareEntry[] }> {
+  return request<{ grants: InboxGrantEntry[]; confidential: ConfidentialShareEntry[] }>(
+    serverUrl,
+    "/sharing/inbox",
+    {},
+    token,
+  );
 }
 
 async function request<T>(

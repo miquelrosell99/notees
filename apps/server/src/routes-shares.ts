@@ -35,6 +35,7 @@ import { AppError } from "./errors.js";
 import { resolvePrincipal, type ResolvedRequest } from "./routes-auth.js";
 import { renderSharedNode } from "./share-render.js";
 import { renderShareViewer } from "./share-viewer.js";
+import { envelopeIsLive, type ShareEnvelopeRow } from "./share-envelope.js";
 import type { ShareRow } from "./shares.js";
 import { shareIsLive } from "./shares.js";
 
@@ -83,9 +84,13 @@ export function requireShareAdmin(ctx: ServerContext, request: FastifyRequest): 
   throw new AppError(403, "forbidden", "managing shares is owner/admin only");
 }
 
-function shareView(row: ShareRow): Record<string, unknown> {
+function shareView(ctx: ServerContext, row: ShareRow): Record<string, unknown> {
   return {
     token: row.token,
+    /** The unified envelope id (additive — the digest-only management surface
+     *  addresses rows by this id; the token rides the mint/list responses
+     *  only during the transition). */
+    id: ctx.shareEnvelope.findByToken(row.token)?.id ?? null,
     /** The public route's path — clients prefix their own server origin. */
     urlPath: `/s/${row.token}`,
     nodeId: row.nodeId,
@@ -122,7 +127,7 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
       expiresAt: parsed.data.expiresAt ?? null,
     });
     reply.code(201);
-    return { share: shareView(share) };
+    return { share: shareView(ctx, share) };
   });
 
   app.get("/shares", async (request) => {
@@ -132,7 +137,7 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid shares query");
     }
     const shares = ctx.shares.list(ctx.defaultWorkspace, parsed.data.nodeId);
-    return { shares: shares.map(shareView) };
+    return { shares: shares.map((row) => shareView(ctx, row)) };
   });
 
   app.delete("/shares/:token", async (request) => {
@@ -166,10 +171,26 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
 /**
  * The public share view. Unauthenticated GET-only by design (see module
  * header); the answer carries privacy-sane cache + content headers.
+ *
+ * Token lookup is BY DIGEST against the consolidated envelope
+ * (NOTEES_SHARE_READS=legacy is the rollback switch back to the retained
+ * table); a token the envelope does not know falls through to the legacy
+ * table (the pre-backfill race). Liveness is re-evaluated per request —
+ * revocation is immediate. Artifact serves record access audit (the owner's
+ * only window into capability use); revoked/expired hits record
+ * access_denied, and the first observed expiry records `expire` once.
  */
 export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/s/:token", async (request, reply) => {
     const { token } = request.params as { token: string };
+    if (ctx.config.shareReads !== "legacy") {
+      const row = ctx.shareEnvelope.findByToken(token);
+      if (row !== null) {
+        return serveEnvelopeShare(ctx, row, reply);
+      }
+      // Fall through: the legacy table still answers for anything the
+      // envelope lacks (a mint that predates the boot backfill).
+    }
     const share = ctx.shares.get(token);
     if (share === null || !shareIsLive(share)) {
       throw new AppError(404, "not_found", "share link not found");
@@ -208,4 +229,73 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       )
       .send(html);
   });
+}
+
+/** The envelope arm of the public view — byte-identical responses to the legacy arm. */
+async function serveEnvelopeShare(
+  ctx: ServerContext,
+  row: ShareEnvelopeRow,
+  reply: import("fastify").FastifyReply,
+): Promise<unknown> {
+  const now = Date.now();
+  if (!envelopeIsLive(row, now)) {
+    if (row.revokedAt === null && !ctx.shareEnvelope.hasEvent(row.id, "expire")) {
+      ctx.shareEnvelope.recordAudit({
+        shareId: row.id,
+        kind: "link",
+        workspaceId: row.workspaceId,
+        event: "expire",
+        outcome: "ok",
+        at: now,
+      });
+    }
+    ctx.shareEnvelope.recordAudit({
+      shareId: row.id,
+      kind: "link",
+      workspaceId: row.workspaceId,
+      event: "access_denied",
+      outcome: "denied",
+      at: now,
+    });
+    throw new AppError(404, "not_found", "share link not found");
+  }
+  if (row.artifact !== null) {
+    ctx.shareEnvelope.recordAudit({
+      shareId: row.id,
+      kind: "link",
+      workspaceId: row.workspaceId,
+      event: "access_ok",
+      outcome: "ok",
+      at: now,
+    });
+    return reply
+      .header("content-type", "text/html; charset=utf-8")
+      .header("cache-control", "no-store")
+      .header("x-content-type-options", "nosniff")
+      .header("referrer-policy", "no-referrer")
+      .header(
+        "content-security-policy",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      )
+      .send(renderShareViewer(row.artifact));
+  }
+  // The legacy plaintext arm (retiring — the sealed-only migration reseals
+  // or cutoff-revokes these rows): the server renders the live subtree.
+  await ctx.ensureSeeded(row.workspaceId);
+  const store = ctx.workspaces.storeFor(row.workspaceId);
+  const node = store.getNode(row.nodeId);
+  if (node === undefined || node.is_active !== 1) {
+    throw new AppError(404, "not_found", "share link not found");
+  }
+  const html = renderSharedNode(store, node);
+  return reply
+    .header("content-type", "text/html; charset=utf-8")
+    .header("cache-control", "no-store")
+    .header("x-content-type-options", "nosniff")
+    .header("referrer-policy", "no-referrer")
+    .header(
+      "content-security-policy",
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    )
+    .send(html);
 }
