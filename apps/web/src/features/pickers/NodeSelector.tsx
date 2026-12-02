@@ -98,7 +98,7 @@ import type { WorkspaceFeature } from "@notees/protocol";
 import { foldSearchText } from "@notees/store";
 
 import { MAX_SYNCED_RECENTS, type ClientNode } from "@/core/workspace-client/index.js";
-import { titleOfNode } from "../../ui/dateDisplay.js";
+import { titleOfNode, dateFormatFieldOrder } from "../../ui/dateDisplay.js";
 import {
   parentlessBlockResolverOf,
   rendersAsInlineBlockOf,
@@ -107,7 +107,7 @@ import {
 import { Icon } from "../../ui/Icon.js";
 import { coloredPillStyle } from "../../components/ui/kit/colorPresets.js";
 import "../../components/ui/kit/Pill.css";
-import { parseDate, isPlainYearQuery } from "../date-pickers/dateParser.js";
+import { parseDateCandidates, isPlainYearQuery } from "../date-pickers/dateParser.js";
 import { NodePill } from "../metadata/NodePill.js";
 import { NodeResultItem } from "./NodeResultItem.js";
 import {
@@ -1031,59 +1031,56 @@ export function NodeSelector({
     resetFilters();
   };
 
-  // Parse the query for date formats and offer the date-page suggestion
-  // (hidden in the classes picker — the original boundary).
-  const parsedDate = useMemo(() => {
-    if (searchMode === "classes") return null;
-    return parseDate(inlineFilters.query.trim());
+  // Parse the query for date formats and offer the date-page suggestions
+  // (hidden in the classes picker — the original boundary). Every valid
+  // interpretation of an ambiguous all-numeric date gets its own row (the
+  // user's dateFormat setting orders them), so a DD/MM/YYYY user typing
+  // 02/12/2026 reaches December 2 and a US user reaches February 12 — no
+  // reading is ever swallowed.
+  const parsedDates = useMemo(() => {
+    if (searchMode === "classes") return [];
+    return parseDateCandidates(inlineFilters.query.trim(), dateFormatFieldOrder());
   }, [inlineFilters.query, searchMode]);
 
   // The chain ids are pure (derived from the iso date); existence is read
-  // live each render so the suggestion label tracks graph changes under an
-  // open picker (the chain can appear while the popup is up).
-  const dateTarget = useMemo(() => {
-    if (!parsedDate) return null;
-    const iso =
-      parsedDate.type === "day" && parsedDate.month !== undefined && parsedDate.day !== undefined
-        ? toIso(parsedDate.year, parsedDate.month, parsedDate.day)
-        : parsedDate.type === "month" && parsedDate.month !== undefined
-          ? toIso(parsedDate.year, parsedDate.month, 1)
-          : toIso(parsedDate.year, 1, 1);
-    const ids = chainNodeIds(iso);
-    return {
-      iso,
-      refId:
-        parsedDate.type === "year" ? ids.year : parsedDate.type === "month" ? ids.month : ids.day,
-    };
-  }, [parsedDate]);
-  const dateTargetExists =
-    dateTarget !== null && client.getNodeRaw(dateTarget.refId) !== undefined;
-
-  const dateSuggestion = useMemo(() => {
-    if (!parsedDate || dateTarget === null) return undefined;
-    const dateTypeLabel =
-      parsedDate.type === "day" ? "daily" : parsedDate.type === "month" ? "monthly" : "yearly";
-    const label = dateTargetExists
-      ? `Link to ${dateTypeLabel} page: ${parsedDate.label}`
-      : `Create ${dateTypeLabel} page: ${parsedDate.label}`;
-    return {
-      key: `${dateTarget.iso}:${dateTarget.refId}`,
-      label,
-      onSelect: () => {
-        void (async () => {
-          await client.ensureDateChain(dateTarget.iso);
-          // The chain lands through the projection's async notify — reading
-          // the node synchronously after the RPC resolves can answer with
-          // undefined (the worker's sync push has not arrived), which dropped
-          // the pick and left the row flipped to "Link to" (create-and-link
-          // is ONE gesture: the mention inserts on this same click). Wait
-          // for the node to appear, then hand it to the pick.
-          const node = await waitForNode(client, dateTarget.refId);
-          if (node !== undefined) handleAdd(node);
-        })();
-      },
-    };
-  }, [parsedDate, dateTarget, dateTargetExists, client]); // eslint-disable-line react-hooks/exhaustive-deps -- handleAdd reads stable state setters only.
+  // live at RENDER (below) so the suggestion labels track graph changes
+  // under an open picker (the chain can appear while the popup is up).
+  const dateSuggestions = useMemo(
+    () =>
+      parsedDates.map((parsed) => {
+        const iso =
+          parsed.type === "day" && parsed.month !== undefined && parsed.day !== undefined
+            ? toIso(parsed.year, parsed.month, parsed.day)
+            : parsed.type === "month" && parsed.month !== undefined
+              ? toIso(parsed.year, parsed.month, 1)
+              : toIso(parsed.year, 1, 1);
+        const ids = chainNodeIds(iso);
+        const refId =
+          parsed.type === "year" ? ids.year : parsed.type === "month" ? ids.month : ids.day;
+        const dateTypeLabel =
+          parsed.type === "day" ? "daily" : parsed.type === "month" ? "monthly" : "yearly";
+        return {
+          key: `${iso}:${refId}`,
+          refId,
+          dateTypeLabel,
+          parsedLabel: parsed.label,
+          onSelect: () => {
+            void (async () => {
+              await client.ensureDateChain(iso);
+              // The chain lands through the projection's async notify — reading
+              // the node synchronously after the RPC resolves can answer with
+              // undefined (the worker's sync push has not arrived), which dropped
+              // the pick and left the row flipped to "Link to" (create-and-link
+              // is ONE gesture: the mention inserts on this same click). Wait
+              // for the node to appear, then hand it to the pick.
+              const node = await waitForNode(client, refId);
+              if (node !== undefined) handleAdd(node);
+            })();
+          },
+        };
+      }),
+    [parsedDates, client], // eslint-disable-line react-hooks/exhaustive-deps -- handleAdd reads stable state setters only.
+  );
 
   // Scope-tab filter: Main keeps classes plus every document-chrome node
   // (top-level or present-as-main children); Blocks keeps only parented
@@ -1511,13 +1508,13 @@ export function NodeSelector({
   }, [isPickerOpen, position]);
 
   // Total selectable items. The optional empty-query escape rides before the
-  // date suggestion; both offset the ordinary result list. With a non-empty
+  // date suggestions; both offset the ordinary result list. With a non-empty
   // query the create row takes one slot right after the exact title matches
   // — right after the leading rows when there are none — shifting the
   // results below it down by one.
-  const leadingOffset = dateSuggestion ? 1 : 0;
+  const leadingOffset = dateSuggestions.length;
   const archivedCount = archivedMatches.length;
-  // Row order: [dateSuggestion] ([create — hoisted])
+  // Row order: [dateSuggestions] ([create — hoisted])
   // results (the create row spliced in after the partial-exact matches
   // when there are any), then the archived-class Enable rows, the create
   // row (only on an empty-query listing), the paste-URL source row, the
@@ -1552,8 +1549,8 @@ export function NodeSelector({
       if (option !== undefined) applyFilterOption(option);
       return;
     }
-    if (dateSuggestion && index === 0) {
-      dateSuggestion.onSelect();
+    if (index < dateSuggestions.length) {
+      dateSuggestions[index]!.onSelect();
       return;
     }
     const offset = index - leadingOffset;
@@ -1666,17 +1663,23 @@ export function NodeSelector({
           Recently created
         </div>
       )}
-      {dateSuggestion && (
-        <NodeResultItem
-          key={dateSuggestion.key}
-          node={{ name: dateSuggestion.label }}
-          isHighlighted={selectedIndex === 0}
-          onClick={dateSuggestion.onSelect}
-          onMouseEnter={() => setSelectedIndex(0)}
-          className="node-result-item--date"
-          iconOverride={<Icon path="mdi-calendar" size={0.7} />}
-        />
-      )}
+      {dateSuggestions.map((suggestion, suggestionIndex) => {
+        // Existence reads live per render: the chain can land while the
+        // popup is up, flipping the row from "Create" to "Link to".
+        const exists = client.getNodeRaw(suggestion.refId) !== undefined;
+        const label = `${exists ? "Link to" : "Create"} ${suggestion.dateTypeLabel} page: ${suggestion.parsedLabel}`;
+        return (
+          <NodeResultItem
+            key={suggestion.key}
+            node={{ name: label }}
+            isHighlighted={selectedIndex === suggestionIndex}
+            onClick={suggestion.onSelect}
+            onMouseEnter={() => setSelectedIndex(suggestionIndex)}
+            className="node-result-item--date"
+            iconOverride={<Icon path="mdi-calendar" size={0.7} />}
+          />
+        );
+      })}
       {createFirst && renderCreateRow(createIconSize)}
       {visibleResults.map((node, index) => {
         const globalIndex =

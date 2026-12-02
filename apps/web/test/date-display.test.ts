@@ -14,6 +14,8 @@ import {
   formatDateName,
   isDatePageNode,
   readDateFormat,
+  dateFormatFieldOrder,
+  dateSearchKeywordsOf,
 } from "../src/ui/dateDisplay.js";
 
 const DAY_ID = "00000000-0000-0000-00dd-202906270000";
@@ -217,5 +219,42 @@ describe("isDatePageNode / readDateFormat", () => {
     expect(readDateFormat()).toBe("YYYY-MM-DD");
     localStorage.setItem("notees.settings.dateFormat", JSON.stringify("garbage"));
     expect(readDateFormat()).toBe("YYYY-MM-DD");
+  });
+});
+
+describe("dateFormatFieldOrder", () => {
+  it("DD-led layouts read day-first, MM-led month-first, the locale-neutral YYYY-led day-first", () => {
+    expect(dateFormatFieldOrder("DD/MM/YYYY")).toBe("day-first");
+    expect(dateFormatFieldOrder("DD-MM-YYYY")).toBe("day-first");
+    expect(dateFormatFieldOrder("MM/DD/YYYY")).toBe("month-first");
+    expect(dateFormatFieldOrder("MM-DD-YYYY")).toBe("month-first");
+    expect(dateFormatFieldOrder("YYYY/MM/DD")).toBe("day-first");
+    expect(dateFormatFieldOrder("YYYY-MM-DD")).toBe("day-first");
+  });
+
+  it("defaults from the device setting", () => {
+    localStorage.setItem("notees.settings.dateFormat", JSON.stringify("MM/DD/YYYY"));
+    expect(dateFormatFieldOrder()).toBe("month-first");
+    localStorage.clear();
+    expect(dateFormatFieldOrder()).toBe("day-first"); // the YYYY-MM-DD default
+  });
+});
+
+describe("dateSearchKeywordsOf", () => {
+  it("a day page answers its compact label plus every supported display format", () => {
+    expect(dateSearchKeywordsOf({ id: DAY_ID })).toBe(
+      "20290627 2029/06/27 2029-06-27 27/06/2029 27-06-2029 06/27/2029 06-27-2029",
+    );
+  });
+
+  it("a month page answers the deduped month layouts; a year page the bare compact label", () => {
+    expect(dateSearchKeywordsOf({ id: "00000000-0000-0000-00aa-202906000000" })).toBe(
+      "20290600 2029/06 2029-06 06/2029 06-2029",
+    );
+    expect(dateSearchKeywordsOf({ id: "00000000-0000-0000-00bb-202900000000" })).toBe("20290000");
+  });
+
+  it("non-date nodes answer empty (the rawDateKeywordOf contract)", () => {
+    expect(dateSearchKeywordsOf({ id: "some-uuid" })).toBe("");
   });
 });
