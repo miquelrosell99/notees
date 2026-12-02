@@ -303,6 +303,19 @@ snapshot patch — the shape is the additive-table one:
    `replaces_id`); rows past the announced cutoff are revoked and listed to
    the owner. The server never reseals content itself — for keyed workspaces
    it cannot.
+7. **The old-path retirement gate.** The legacy tables (`share_tokens`,
+   `node_grant`, `confidential_share`) and the legacy alias routes retire
+   ONLY in a separate, reversible migration slice, and only after ALL of:
+   (a) a complete verification window — the boot backfill plus
+   `compareWithLegacy` empty across reboots for the window's whole span,
+   with dual-write active throughout; (b) every client reads the unified
+   API (no shipped client calls the legacy list/inbox routes); (c) the
+   legacy-plaintext register is empty of `pending-reseal` rows (resealed or
+   cutoff-revoked); (d) a fresh backup of relay.db immediately before the
+   drop (the reversibility story — restore the backup to roll back). The
+   retirement slice drops the legacy tables and the alias routes together
+   and removes the dual-write sinks; until it ships, the legacy paths stay
+   live and byte-compatible.
 
 The security contract the schema enforces (digest-only tokens, the audit
 privacy column set, the honest write-guard boundary) lives in

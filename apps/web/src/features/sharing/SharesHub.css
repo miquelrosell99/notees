@@ -157,3 +157,24 @@
   border-radius: var(--radius-sm);
   background: var(--md-sys-color-surface);
 }
+
+/* The audit disclosure — lifecycle/access events, never secrets or content. */
+.nt-shares-hub__audit {
+  margin-top: var(--spacing-6);
+  padding-top: var(--spacing-4);
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.nt-shares-hub__audit-rows {
+  margin: var(--spacing-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+
+.nt-shares-hub__audit-row {
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface-variant);
+}
