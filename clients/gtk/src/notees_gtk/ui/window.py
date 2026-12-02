@@ -43,7 +43,7 @@ from notees_gtk.core.protocol.crypto import (
     unwrap_workspace_key,
     wrap_workspace_key,
 )
-from notees_gtk.core.protocol.features import card_property_uuid
+from notees_gtk.core.protocol.features import card_property_uuid, task_property_uuid
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
@@ -51,6 +51,13 @@ from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_langu
 from notees_gtk.core.query.search import search_wire
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
 from notees_gtk.core.sync.engine import SyncEngine
+from notees_gtk.core.tasks import (
+    TaskFacts,
+    hub_model,
+    postpone_target_of,
+    task_facts_of,
+    task_members,
+)
 from notees_gtk.data.errors import CycleError, MoveGuardError
 from notees_gtk.data.store import LocalStore, NodeRow
 from notees_gtk.ui import config_store
@@ -74,6 +81,8 @@ from notees_gtk.ui.tag_ops import (
     tag_unassign_envelope,
 )
 from notees_gtk.ui.tags import build_tags_row
+from notees_gtk.ui.task_ops import checkbox_target_option, postpone_task_envelopes, task_status_envelopes
+from notees_gtk.ui.tasks_hub import TasksHubView
 from notees_gtk.ui.tree import NodeTreeSidebar, node_display_name
 from notees_gtk.ui.unlock_dialog import UnlockWorkspaceDialog
 from notees_gtk.ui.worker import run_in_worker
@@ -135,6 +144,10 @@ class NoteesWindow(Adw.ApplicationWindow):
         )
         self._locked_banner.connect("button-clicked", self._on_locked_sign_in)
         self._workspace_locked = False
+        # Sync reachability for the hubs' offline banner: set on a failed
+        # sync round, cleared on the next success. Reads never gate on it
+        # (the local mirror answers offline — the offline-first contract).
+        self._sync_offline = False
         # The account email, captured at login (None on key-only configs) —
         # it decides between the in-session unlock re-prompt and a full
         # sign-out/sign-in.
@@ -231,6 +244,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_node_selected=self._show_node,
             on_cards_selected=self._show_cards_hub,
             on_graph_selected=self._show_graph,
+            on_tasks_selected=self._show_tasks_hub,
         )
         sidebar_view = Adw.ToolbarView()
         sidebar_header = Adw.HeaderBar(show_title=False)
@@ -270,6 +284,18 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_algorithm_selected=self.set_cards_algorithm,
         )
         self._content_stack.add_named(self._cards_hub, "cards")
+        # The Tasks hub: a fifth content-stack sibling (the cards-hub
+        # pattern) — the pinned sidebar row selects it, a node selection
+        # switches back. Fully derived from the local mirror on every
+        # refresh; the write gestures ride the shared task command seam.
+        self._tasks_hub = TasksHubView(
+            on_scope_selected=self._on_task_scope_selected,
+            on_toggle=self._on_task_toggle,
+            on_status_selected=self._on_task_status_selected,
+            on_postpone=self._on_task_postpone,
+            on_open=self._open_node,
+        )
+        self._content_stack.add_named(self._tasks_hub, "tasks")
         # The login-time prefs fetch may resolve after the hub was built —
         # keep the selector honest when it does.
         self.connect_cards_algorithm(self._cards_hub.set_algorithm)
@@ -396,6 +422,178 @@ class NoteesWindow(Adw.ApplicationWindow):
         buckets = partition_cards_into_buckets(bucket_rows, today)
         names = {member.id: node_display_name(member) for member in members}
         self._cards_hub.show_hub(buckets=buckets, names=names, algorithm=self.cards_algorithm())
+
+    # ------------------------------------------------------------- tasks hub
+
+    def _show_tasks_hub(self) -> None:
+        """The tasks surface: a sibling of view/edit/cards in the content
+        stack, never a node — the pinned sidebar row selects it, a node
+        selection switches back (``_show_node``)."""
+        self._refresh_tasks_hub()
+        self._sidebar.select_tasks()
+        self._content_stack.set_visible_child_name("tasks")
+
+    def _tasks_facts(self) -> tuple[list[TaskFacts], dict[str, NodeRow], dict[str, str]]:
+        """The hub's derived inputs: the member facts, the live node rows by
+        id, and the status schema's option id → label map. The pure
+        :func:`task_facts_of` adapter reads each member's effective
+        properties (derived Pending included — the class supplies it)."""
+        store = self._require_store()
+        assert store is not None and self._workspace_id is not None
+        rows = store.nodes(self._workspace_id)
+        by_id = {row.id: row for row in rows}
+        members = task_members(rows, store.class_extends_edges())
+        summaries = {schema.id: schema for schema in store.property_schema_summaries(self._workspace_id)}
+        status_summary = summaries.get(task_property_uuid("taskStatus"))
+        status_options = dict(status_summary.options) if status_summary is not None else {}
+        live_ids = frozenset(by_id)
+        facts = [
+            task_facts_of(
+                member.id,
+                store.get_effective_properties(member.id),
+                status_options=status_options,
+                live_node_ids=live_ids,
+                rows_by_id=by_id,
+            )
+            for member in members
+        ]
+        return facts, by_id, status_options
+
+    def _refresh_tasks_hub(self) -> None:
+        """Recompute the hub from the live mirror (workspace sync, interval
+        sync, post-write). The selected scope persists device-locally
+        (``tasks_section`` — never an op); the model sanitizes a stale key."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        facts, by_id, status_options = self._tasks_facts()
+        selected = config_store.load_tasks_section()
+        today = datetime.now().date().isoformat()
+        model = hub_model(facts, selected=selected, today_iso=today)
+        titles = {task.id: node_display_name(by_id[task.id]) for task in facts if task.id in by_id}
+        project_names = {
+            project_id: node_display_name(by_id[project_id])
+            for project_id, _count in model.project_buckets
+            if project_id in by_id
+        }
+        self._tasks_hub.set_offline(self._sync_offline)
+        self._tasks_hub.show_hub(
+            model=model,
+            selected=model.selected,
+            titles=titles,
+            project_names=project_names,
+            status_options=tuple(sorted(status_options.items(), key=lambda entry: entry[1])),
+        )
+
+    def _on_task_scope_selected(self, key: str) -> None:
+        """The panel's scope pick — device-local persistence, then a
+        re-render (the model re-derives; nothing writes)."""
+        config_store.save_tasks_section(key)
+        self._refresh_tasks_hub()
+
+    def _on_task_toggle(self, task_id: str, done: bool) -> None:
+        """The checkbox gesture: the shared close/reopen command with the
+        Done/Pending target resolved against the LIVE options (a renamed
+        option is an honest decline, never a designed-UUID write)."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        summaries = {schema.id: schema for schema in store.property_schema_summaries(self._workspace_id)}
+        status_summary = summaries.get(task_property_uuid("taskStatus"))
+        status_options = dict(status_summary.options) if status_summary is not None else {}
+        option_id = checkbox_target_option(done, status_options)
+        if option_id is None:
+            self.show_toast(f'No "{"Done" if done else "Pending"}" option on the status schema')
+            return
+        self._write_task_status(task_id, option_id, status_options, closed_present=task_property_uuid("taskClosedDate") in summaries)
+
+    def _on_task_status_selected(self, task_id: str, option_id: str) -> None:
+        """The direct Status selection — the SAME shared command as the
+        checkbox (identical status + Closed-stamp batch)."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        summaries = {schema.id: schema for schema in store.property_schema_summaries(self._workspace_id)}
+        status_summary = summaries.get(task_property_uuid("taskStatus"))
+        status_options = dict(status_summary.options) if status_summary is not None else {}
+        self._write_task_status(task_id, option_id, status_options, closed_present=task_property_uuid("taskClosedDate") in summaries)
+
+    def _write_task_status(
+        self,
+        task_id: str,
+        option_id: str,
+        status_options: dict[str, str],
+        *,
+        closed_present: bool,
+    ) -> None:
+        """The one close/reopen write path: build the batch (status +
+        Closed stamp/clear), enqueue with the optimistic mirror apply, one
+        sync — the web's single undo entry is the GTK batch."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelopes = task_status_envelopes(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            task_id=task_id,
+            target_option_id=option_id,
+            props=store.get_effective_properties(task_id),
+            status_options=status_options,
+            closed_schema_present=closed_present,
+            clock=self._clock,
+            at=datetime.now(),
+        )
+        self._enqueue_task_write(envelopes, "Task updated")
+
+    def _on_task_postpone(self, task_id: str) -> None:
+        """Push to tomorrow: the Scheduled rewrite (the clock time
+        preserved), never a deadline, never a recurring task — the
+        eligibility read gates the affordance, this is the write."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        facts_list, _by_id, _options = self._tasks_facts()
+        facts = next((task for task in facts_list if task.id == task_id), None)
+        if facts is None:
+            return
+        target = postpone_target_of(facts)
+        if target is None:
+            return  # the affordance never renders ineligible — belt and braces
+        envelopes = postpone_task_envelopes(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            task_id=task_id,
+            target=target,
+            props=store.get_effective_properties(task_id),
+            store_reads=lambda node_id: store.node(self._workspace_id or "", node_id),
+            clock=self._clock,
+            today_iso=datetime.now().date().isoformat(),
+        )
+        self._enqueue_task_write(envelopes, "Pushed to tomorrow")
+
+    def _enqueue_task_write(self, envelopes: list[RelayEnvelope], message: str) -> None:
+        """The task-write outbox seam — the ``_enqueue_tag_write`` flow: one
+        batch enqueued with the optimistic mirror apply (op-id dedupe makes
+        the server echo harmless), then one sync on a worker thread. A
+        structural guard failure toasts and stops the loop."""
+        store = self._require_store()
+        if store is None:
+            return
+        for envelope in envelopes:
+            store.enqueue(envelope)
+            try:
+                store.apply_remote(envelope)
+            except (CycleError, MoveGuardError) as exc:
+                self.show_toast(str(exc))
+                return
+        self.show_toast(f"{message} — syncing…")
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._refresh_tasks_hub(), on_error=self._on_sync_error)
+        else:
+            self._refresh_tasks_hub()
 
     def _start_review(self, card_ids: list[str]) -> None:
         """Open the review session over the hand-off ids (the hub's Review
@@ -628,6 +826,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         if locked:
             _log.warning("Workspace %s is encrypted and locked; content sync refused", workspace_id)
             return
+        self._sync_offline = False
         self._refresh_sidebar()
         if restored:
             self.show_toast("Restored the latest workspace snapshot")
@@ -642,8 +841,16 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _on_interval_sync(self) -> bool:
         engine = self._engine
         if engine is not None and not self._workspace_locked:
-            run_in_worker(engine.sync, on_done=lambda _result: self._refresh_sidebar(), on_error=self._on_sync_error)
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)
         return True  # keep the GLib timeout source alive (GLib.SOURCE_CONTINUE)
+
+    def _on_sync_ok(self) -> None:
+        """A sync round succeeded: clear the offline flag and refresh."""
+        self._sync_offline = False
+        tasks_hub = getattr(self, "_tasks_hub", None)
+        if tasks_hub is not None:
+            tasks_hub.set_offline(False)
+        self._refresh_sidebar()
 
     def _on_editor_saved(self, node_id: str) -> None:
         # The editor already applied the envelope to the local mirror before
@@ -667,6 +874,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         if isinstance(exc, AuthenticationError):
             self._show_login("Session expired — please sign in again")
         elif isinstance(exc, ApiError):
+            # A failed round marks the hubs' offline banner; reads keep
+            # answering from the local mirror.
+            self._sync_offline = True
+            tasks_hub = getattr(self, "_tasks_hub", None)
+            if tasks_hub is not None:
+                tasks_hub.set_offline(True)
             self.show_toast(exc.detail)
         else:
             self.show_toast(str(exc))
@@ -755,6 +968,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             return
         self._sidebar.set_nodes(store.nodes(self._workspace_id))
         self._refresh_hub()
+        self._refresh_tasks_hub()
 
     def _show_node(self, node_id: str) -> None:
         store = self._require_store()
@@ -765,6 +979,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             return
         self._sidebar.unselect_cards()
         self._sidebar.unselect_graph()
+        self._sidebar.unselect_tasks()
         self._content_stack.set_visible_child_name("view")
         title = node_display_name(row)
         self._page_view.show_page(
