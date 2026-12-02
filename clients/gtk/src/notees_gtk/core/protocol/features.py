@@ -704,6 +704,12 @@ _TASK_PROPERTY_UUIDS: dict[str, str] = {
     # precedent). The next genuinely-free slot in the workflow-properties
     # block (…001–…011 used).
     "project": "00000000-0000-0000-0003-000000000012",
+    # The dedicated Repeat property (seeds.ts ``SYSTEM_PROPERTY_UUIDS.repeat``
+    # …0013 — TEXT, single-value, scope [event, task]): the RR5 rule rides
+    # its value, the recurrence exceptions its metadata. Seeded through the
+    # domain seed envelopes (never the TASK_FAMILY_SEED ensure); the hub
+    # reads authored rows at this fixed id.
+    "repeat": "00000000-0000-0000-0003-000000000013",
 }
 
 

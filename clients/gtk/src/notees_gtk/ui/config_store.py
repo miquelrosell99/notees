@@ -29,11 +29,13 @@ __all__ = [
     "load_cards_algorithm",
     "load_config",
     "load_graph_color_groups",
+    "load_tasks_section",
     "save_actor_id",
     "save_api_key",
     "save_cards_algorithm",
     "save_config",
     "save_graph_color_groups",
+    "save_tasks_section",
 ]
 
 #: Directory name used under ``$XDG_CONFIG_HOME`` / ``$XDG_DATA_HOME``.
@@ -202,6 +204,22 @@ def save_cards_algorithm(value: CardsAlgorithm) -> None:
         raise ValueError(f"cards algorithm must be 'sm2' or 'fsrs', got {value!r}")
     raw = _read_raw()
     raw["cards_algorithm"] = value
+    _write_raw(raw)
+
+
+def load_tasks_section() -> str:
+    """The device-local Tasks-hub scope selection (the web's
+    ``tasksHubSection`` device key): a section id or ``project:<id>``,
+    ``"today"`` when never persisted — the fresh-device default. The value
+    is opaque here; the hub sanitizes stale keys against the live model."""
+    value = _read_raw().get("tasks_section")
+    return value if isinstance(value, str) and value else "today"
+
+
+def save_tasks_section(value: str) -> None:
+    """Persist the Tasks-hub scope selection (device state, never an op)."""
+    raw = _read_raw()
+    raw["tasks_section"] = value
     _write_raw(raw)
 
 

@@ -40,6 +40,8 @@ The task semantics are one normative contract every client implements (the full 
 - **Reminders are device-local** end to end: the moment derives from ordinary property values, the fired-state lives on the device, nothing syncs.
 - **Project membership and outline placement are independent**: the Project property is the relation, nesting is placement. Task capture against a chosen project/page writes ordinary ops against that target with a confirmation preview — ambiguous targets require an explicit choice, and there is no inferred targeting.
 
+The GTK desktop client implements the same contract: its **Tasks** hub (a pinned sidebar row) lists the same sweeps — All tasks, Overdue, Today, Upcoming, Unscheduled, plus the **Review** queue and the **Projects** group — derived from the local mirror, with the done checkbox, a per-row Status dropdown (both riding the shared close/reopen command), and Push to tomorrow on eligible rows. Reminder moments derive identically on both clients; firing them (toasts/notifications) is currently the web client's surface.
+
 ## The task Status property
 
 The built-in task **Status** is a selection property whose options are circles: gray Backlog, yellow Pending, orange Doing, blue Reviewing, green Done, red Cancelled. It can pin onto the block itself as an inline button (Next to bullet / Before content), rides every task row in list views as the clickable circle, and its option icons and colors are edited in the property settings — [properties.md](properties.md#inline-property-buttons) has the inline-button ruling.
