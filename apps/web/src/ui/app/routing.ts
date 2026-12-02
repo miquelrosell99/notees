@@ -37,6 +37,7 @@ const NAV_PATHS: Record<string, NavKey> = {
   tasks: "tasks",
   cards: "cards",
   sources: "sources",
+  contacts: "contacts",
   assets: "assets",
   graph: "graph",
   trash: "trash",

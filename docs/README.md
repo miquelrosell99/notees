@@ -33,6 +33,7 @@ Documentation for people — using the app, and developing or operating it. One 
 - **[Views and collections](features/views.md)** — list/cards/board, the sort button, pagination, custom views as tabs.
 - **[Search and the command palette](features/search.md)** — ranking, query modes, in-page find, the global chords.
 - **[Classes](features/classes.md)** — the class view and classed-nodes collection.
+- **[Contacts](features/contacts.md)** — people and organizations as ordinary pages: the channel properties, the Contacts hub, quick-add.
 - **[The graph view](features/graph.md)** — the workspace as a map: families, layouts, colors, time lapse.
 - **[Read later](features/read-it-later.md)** — the read-it-later toggle and the "Read later" collection the connector's captures land in.
 
