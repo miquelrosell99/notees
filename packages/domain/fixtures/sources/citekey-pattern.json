@@ -1,0 +1,191 @@
+{
+  "contract": "Citekey pattern language — compile + render. Tokens in square brackets, literals pass through; an unrecognized token/modifier, a malformed :N, or an unbalanced bracket fails the compile (render returns null).",
+  "vectors": [
+    {
+      "name": "the default pattern renders the sample entry",
+      "pattern": "[auth:lower][year][title:lower:3]",
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "expect": { "ok": true, "rendered": "lovelace1843notesonthe" }
+    },
+    {
+      "name": "[auth] takes the family of the first author (text before the first comma)",
+      "pattern": "[auth]",
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes" },
+      "expect": { "ok": true, "rendered": "Lovelace" }
+    },
+    {
+      "name": "[auth] an author without a comma contributes the whole string",
+      "pattern": "[auth]",
+      "entry": { "authors": ["Ada"], "year": 1843, "title": "Notes" },
+      "expect": { "ok": true, "rendered": "Ada" }
+    },
+    {
+      "name": "[auth] only the FIRST author drives the token",
+      "pattern": "[auth]",
+      "entry": { "authors": ["Lovelace, Ada", "Menabrea, Luigi"], "year": 1843, "title": "Notes" },
+      "expect": { "ok": true, "rendered": "Lovelace" }
+    },
+    {
+      "name": "[auth] no authors renders empty (not an error)",
+      "pattern": "[auth]",
+      "entry": { "authors": [], "year": 1843, "title": "Notes" },
+      "expect": { "ok": true, "rendered": "" }
+    },
+    {
+      "name": "[auth] without :lower strips whitespace from the family but keeps case",
+      "pattern": "[auth]",
+      "entry": { "authors": ["van der Berg, Sem"], "year": 2001, "title": "T" },
+      "expect": { "ok": true, "rendered": "vanderBerg" }
+    },
+    {
+      "name": "[auth:lower] lowercases and ASCII-folds (NFD diacritic strip)",
+      "pattern": "[auth:lower]",
+      "entry": { "authors": ["Müller, Jörg"], "year": 2001, "title": "T" },
+      "expect": { "ok": true, "rendered": "muller" }
+    },
+    {
+      "name": "[auth:lower] a letter without NFD decomposition survives the fold",
+      "pattern": "[auth:lower]",
+      "entry": { "authors": ["Łukasiewicz, Jan"], "year": 1920, "title": "T" },
+      "expect": { "ok": true, "rendered": "łukasiewicz" }
+    },
+    {
+      "name": "[year] an unknown year renders EMPTY (not an error)",
+      "pattern": "[year]",
+      "entry": { "authors": [], "year": null, "title": "Notes" },
+      "expect": { "ok": true, "rendered": "" }
+    },
+    {
+      "name": "[year] a string year renders verbatim",
+      "pattern": "[year]",
+      "entry": { "authors": [], "year": "1843", "title": "Notes" },
+      "expect": { "ok": true, "rendered": "1843" }
+    },
+    {
+      "name": "[title] joins every word, dropping punctuation inside words",
+      "pattern": "[title]",
+      "entry": { "authors": [], "year": null, "title": "Notes on the Analytical Engine" },
+      "expect": { "ok": true, "rendered": "NotesontheAnalyticalEngine" }
+    },
+    {
+      "name": "[title] punctuation-only words drop out entirely",
+      "pattern": "[title]",
+      "entry": { "authors": [], "year": null, "title": "Étude: Op. 25/2 (Revised!)" },
+      "expect": { "ok": true, "rendered": "ÉtudeOp252Revised" }
+    },
+    {
+      "name": "[title:lower] folds the joined words",
+      "pattern": "[title:lower]",
+      "entry": { "authors": [], "year": null, "title": "Étude: Op. 25/2 (Revised!)" },
+      "expect": { "ok": true, "rendered": "etudeop252revised" }
+    },
+    {
+      "name": "[title] keeps non-Latin letters (Unicode-aware word characters)",
+      "pattern": "[title]",
+      "entry": { "authors": [], "year": null, "title": "日本語 の テスト" },
+      "expect": { "ok": true, "rendered": "日本語のテスト" }
+    },
+    {
+      "name": "[title:N] takes the first N words only",
+      "pattern": "[title:2]",
+      "entry": { "authors": [], "year": null, "title": "Notes on the Analytical Engine" },
+      "expect": { "ok": true, "rendered": "Noteson" }
+    },
+    {
+      "name": "[title:lower:N] folds and limits",
+      "pattern": "[title:lower:3]",
+      "entry": { "authors": [], "year": null, "title": "Notes on the Analytical Engine" },
+      "expect": { "ok": true, "rendered": "notesonthe" }
+    },
+    {
+      "name": "literals pass through between tokens",
+      "pattern": "[auth:lower]-[year]-[title:lower:1]",
+      "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" },
+      "expect": { "ok": true, "rendered": "lovelace-1843-notes" }
+    },
+    {
+      "name": "a literal-only pattern renders the literal",
+      "pattern": "key",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": true, "rendered": "key" }
+    },
+    {
+      "name": "the empty pattern compiles and renders empty",
+      "pattern": "",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": true, "rendered": "" }
+    },
+    {
+      "name": "a title of pure punctuation renders empty",
+      "pattern": "[title]",
+      "entry": { "authors": [], "year": null, "title": "!!!" },
+      "expect": { "ok": true, "rendered": "" }
+    },
+    {
+      "name": "unbalanced open bracket fails the compile",
+      "pattern": "key[auth",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Unbalanced \"[\"" }
+    },
+    {
+      "name": "unbalanced close bracket fails the compile",
+      "pattern": "key]auth",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Unbalanced \"]\"" }
+    },
+    {
+      "name": "the empty token is invalid",
+      "pattern": "[]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Invalid token" }
+    },
+    {
+      "name": "an unknown token name fails the compile",
+      "pattern": "[foo]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Unknown token" }
+    },
+    {
+      "name": "an unknown modifier fails the compile",
+      "pattern": "[auth:upper]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Unknown modifier" }
+    },
+    {
+      "name": "a zero word count fails the compile",
+      "pattern": "[title:0]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "word count of at least 1" }
+    },
+    {
+      "name": "[year] takes no modifier",
+      "pattern": "[year:lower]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "does not take a modifier" }
+    },
+    {
+      "name": "[auth] takes no word count",
+      "pattern": "[auth:2]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "does not take a word count" }
+    },
+    {
+      "name": "[auth:lower:N] still rejects the word count",
+      "pattern": "[auth:lower:2]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "does not take a word count" }
+    },
+    {
+      "name": "a non-numeric :N fails the compile",
+      "pattern": "[title:lower:x]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Invalid modifier" }
+    },
+    {
+      "name": "more than two modifiers fail the compile",
+      "pattern": "[title:lower:2:extra]",
+      "entry": { "authors": [], "year": null, "title": "" },
+      "expect": { "ok": false, "errorContains": "Invalid token" }
+    }
+  ]
+}
