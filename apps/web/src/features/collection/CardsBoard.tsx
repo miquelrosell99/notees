@@ -6,18 +6,25 @@
  * items with no (or no valid) value; multi-select schemas make the board
  * multi-membership (a card rides every column whose option it carries).
  *
- * Dragging a card onto a column writes the property through
- * client.setProperty/unsetProperty (drop on "None" clears) — single-select
- * sets, multi-select merges. Columns collapse via their header chevron
- * (session state); cards reorder within a column by dragging (session
- * order — persisting card order needs an order property, parked as a
- * designed-not-built follow-up). Cards reuse the flat NodeCard, cover
- * layouts included.
+ * Card order: when the surface carries a rank binding (the device-local
+ * `board.order.<boardKey>` preference naming an ordinary finite-number
+ * property schema — `useBoardOrderPreference`), within-column order is the
+ * persisted (rank ASC, nodeId ASC) sort with missing ranks trailing by
+ * (createdAt, nodeId) — the boardRank engine. A drag then writes through
+ * `client.moveBoardCard`: the column value and the rank land as ONE
+ * undo-journal batch (exactly one undo entry); a same-column drag writes
+ * only the rank; a drop on "None" clears column AND rank. Without a binding
+ * the board keeps the stable fallback order (the container's input order):
+ * cross-column drops still write the column value, and a same-column drag
+ * is an honest no-op with an explanation — per-device order is never
+ * presented as synchronized order.
  *
- * Each column windows its card list independently (the shared
- * useWindowed + ShowMoreButton convention) — the column count badge and the
- * drop logic read the FULL bucket; only the rendering is windowed, and the
- * "Show more" affordance names the hidden count at the column's end.
+ * Columns collapse via their header chevron (session state); cards reuse
+ * the flat NodeCard, cover layouts included. Each column windows its card
+ * list independently (the shared useWindowed + ShowMoreButton convention) —
+ * the column count badge and the drop logic read the FULL bucket; only the
+ * rendering is windowed, and the "Show more" affordance names the hidden
+ * count at the column's end.
  */
 
 import { useContext, useState } from "react";
@@ -34,7 +41,6 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
-  arrayMove,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
@@ -44,13 +50,14 @@ import { EmptyState, Badge } from "../../components/ui/kit/index.js";
 import { Icon } from "../../ui/Icon.js";
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { OutlinerContext, useOutlinerValue } from "../../ui/outliner-context.js";
-import { useCoverLayoutPreference } from "../../ui/viewPrefs.js";
+import { useBoardOrderPreference, useCoverLayoutPreference } from "../../ui/viewPrefs.js";
 import { NodeCard, CoverLayoutToggle } from "./CardsView.js";
 import { useViewSelection, SelectionExportControls } from "./selectionExport.js";
 import { useWindowed } from "./useWindowed.js";
 import { ShowMoreButton } from "./ShowMoreButton.js";
 import { useViewChromeTarget } from "./viewChrome.js";
 import { groupsForSpec } from "./grouping.js";
+import { compareBoardCards, finiteRankOf, type BoardCardSortKey } from "./boardRank.js";
 import type { AnyClient, CoverLayout, NodeCollectionItem, NodeCollectionProps } from "./types.js";
 import type { ViewSelection } from "./selectionExport.js";
 import "./CardsBoard.css";
@@ -75,9 +82,9 @@ function currentValues(
 }
 
 /**
- * The drop write: land a card on a column. Single-select: set the option
- * (null = the None column clears). Multi-select: merge the option in (null
- * = clear all values). Extracted for direct testing.
+ * The unranked drop write (a board with no order binding): land a card on a
+ * column — single-select sets the option (null = the None column clears),
+ * multi-select merges. Extracted for direct testing.
  */
 export async function applyCardGroupDrop(
   client: AnyClient,
@@ -223,12 +230,19 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const [dragging, setDragging] = useState<NodeCollectionItem | null>(null);
   const [collapsedColumns, setCollapsedColumns] = useState<ReadonlySet<string>>(new Set());
-  /** Within-column order overrides (session — see the persistence note). */
-  const [columnOrder, setColumnOrder] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
+  /** The polite announcer: honest no-ops and failed writes name themselves. */
+  const [announcement, setAnnouncement] = useState<string | null>(null);
   /** The cover layout persists device-locally — never an op. The board
    *  rides no card-flow preference: its columns are the property groupBy,
    *  not a visual layout. */
   const [coverLayout, setCoverLayout] = useCoverLayoutPreference("no-cover");
+  /** The rank binding persists device-locally per surface (`board.order.*`)
+   *  — a stored id that no longer names a number property reads as unbound. */
+  const [orderSchemaId] = useBoardOrderPreference(props.boardKey, (schemaId) =>
+    client
+      .listPropertySchemas()
+      .some((schema) => schema.id === schemaId && (schema.type === "number" || schema.type === "integer")),
+  );
   /** Selection export — the same affordance the table toolbar has. */
   const selection = useViewSelection();
   // Hosted collections: the toolbar portals into the tab bar's right-hand
@@ -284,15 +298,24 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
     for (const item of group.items) bucketOf.set(item.node.id, columnId);
   }
   if (!buckets.has(NONE_COLUMN_ID)) buckets.set(NONE_COLUMN_ID, []);
-  /** Column items with the session reorder applied (order override wins). */
+  /**
+   * Column items in display order: with a rank binding, the persisted
+   * (rank, nodeId) sort with missing ranks trailing by (createdAt, nodeId);
+   * unbound, the stable fallback — the container's input order.
+   */
   const ordered = (columnId: string): NodeCollectionItem[] => {
     const bucket = buckets.get(columnId) ?? [];
-    const override = columnOrder.get(columnId);
-    if (override === undefined) return bucket;
-    const byId = new Map(bucket.map((item) => [item.node.id, item]));
-    const orderedItems = override.map((id) => byId.get(id)).filter((item): item is NodeCollectionItem => item !== undefined);
-    // Cards added after the override was taken keep their input order at the end.
-    return [...orderedItems, ...bucket.filter((item) => !override.includes(item.node.id))];
+    if (orderSchemaId === null) return bucket;
+    const keyOf = (item: NodeCollectionItem): BoardCardSortKey => ({
+      rank: finiteRankOf(
+        client
+          .getPropertyRowShells(item.node.id)
+          .find((row) => row.propertySchemaId === orderSchemaId)?.value,
+      ),
+      createdAt: item.node.createdAt,
+      nodeId: item.node.id,
+    });
+    return [...bucket].sort((a, b) => compareBoardCards(keyOf(a), keyOf(b)));
   };
   const columns = [
     ...schema.options.map((option) => ({ id: option.id, label: option.label })),
@@ -326,22 +349,73 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
 
     const { values, idx } = currentValues(props, schema.id, nodeId);
     const target = targetColumn === NONE_COLUMN_ID ? null : targetColumn;
+    const sameColumn = targetColumn === sourceColumn && target !== null;
 
-    if (targetColumn === sourceColumn && target !== null) {
-      // Same column (and not None): reorder within the column (session).
-      const list = ordered(sourceColumn);
-      const oldIndex = list.findIndex((item) => item.node.id === nodeId);
-      const newIndex = overId !== targetColumn ? list.findIndex((item) => item.node.id === overId) : list.length - 1;
-      if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
-      const reordered = arrayMove(list, oldIndex, newIndex).map((item) => item.node.id);
-      setColumnOrder((prev) => new Map(prev).set(sourceColumn, reordered));
+    if (orderSchemaId === null) {
+      // Unbound board: cross-column drops still write the column value; a
+      // same-column drag is an honest no-op — per-device order is never
+      // presented as synchronized order.
+      if (sameColumn) {
+        setAnnouncement(
+          "Card order can't be saved on this board — it has no order property. Cards keep their stable fallback order.",
+        );
+        return;
+      }
+      if (multi ? target === null && values.length === 0 : values[0] === target) return;
+      void applyCardGroupDrop(client, nodeId, schema.id, target, idx, multi).catch(() => {
+        setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
+      });
       return;
     }
-    if (multi ? target === null && values.length === 0 : values[0] === target) return;
-    void applyCardGroupDrop(client, nodeId, schema.id, target, idx, multi).catch(() => {
-      // The write surfaces through the client notification path; a rejected
-      // drop leaves the card where it was (no local mutation happened).
-    });
+
+    // The drop anchor: the card lands immediately AFTER `afterNodeId` in the
+    // target column (null = at the top). Landing on a card takes that card's
+    // place — a same-column drag moving DOWN lands after the covered card
+    // (the arrayMove register the session reorder used); every other landing
+    // on a card inserts before it; landing on the column body appends.
+    const targetList = ordered(targetColumn).filter((item) => item.node.id !== nodeId);
+    let afterNodeId: string | null;
+    if (overId === targetColumn) {
+      afterNodeId = targetList.length > 0 ? targetList[targetList.length - 1]!.node.id : null;
+    } else {
+      const overIndex = targetList.findIndex((item) => item.node.id === overId);
+      if (overIndex === -1) return; // the covered card left the column — nothing honest to write
+      if (sameColumn) {
+        const original = ordered(sourceColumn);
+        const oldIndex = original.findIndex((item) => item.node.id === nodeId);
+        const overOriginalIndex = original.findIndex((item) => item.node.id === overId);
+        if (oldIndex !== -1 && overOriginalIndex !== -1 && oldIndex < overOriginalIndex) {
+          afterNodeId = overId;
+        } else {
+          afterNodeId = overIndex > 0 ? targetList[overIndex - 1]!.node.id : null;
+        }
+      } else {
+        afterNodeId = overIndex > 0 ? targetList[overIndex - 1]!.node.id : null;
+      }
+    }
+
+    void client
+      .moveBoardCard({
+        nodeId,
+        columnSchemaId: schema.id,
+        orderSchemaId,
+        targetOptionId: target,
+        multi,
+        columnNodeIds: targetList.map((item) => item.node.id),
+        afterNodeId,
+      })
+      .then((result) => {
+        if (result.status === "noop") {
+          setAnnouncement("The card is already there — nothing to move.");
+        } else {
+          setAnnouncement(null);
+        }
+      })
+      .catch(() => {
+        // The write surfaces through the client notification path; a rejected
+        // drop leaves the card where it was (no local mutation happened).
+        setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
+      });
   };
 
   const toolbar = (
@@ -376,6 +450,9 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
                 selection={selection}
               />
             ))}
+          </div>
+          <div className="board-announcer" role="status" aria-live="polite">
+            {announcement}
           </div>
         </OutlinerContext.Provider>
         <DragOverlay dropAnimation={null}>

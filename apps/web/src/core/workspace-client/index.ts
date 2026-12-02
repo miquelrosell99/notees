@@ -32,6 +32,8 @@ export type {
   DatetimePointInput,
   DatetimeValueInput,
   EffectiveProperty,
+  MoveBoardCardInput,
+  MoveBoardCardResult,
   OperationFeedEntry,
   PageSummary,
   PropertyDisplay,
