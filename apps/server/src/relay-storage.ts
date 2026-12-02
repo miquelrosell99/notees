@@ -557,6 +557,50 @@ export class RelayStorage {
     return { snapshotId, segmentId, operationCount: covered.n, upToSeq: covered.maxSeq };
   }
 
+  // --- operator prune (admin route) ------------------------------------------------
+
+  /**
+   * Delete envelopes covered by a stored snapshot's watermark, keeping a
+   * retention tail: only rows with seq <= upToSeq AND physical < cutoffPhysical
+   * are removed (the tail keeps recent value-history readable). The snapshot
+   * row is the safety proof — its sealed bytes rebuild everything pruned —
+   * so the caller (the admin route) must resolve the watermark from
+   * latestSnapshot, never from client input. Records a compaction_segment
+   * row like the WIRE.md compact path.
+   */
+  pruneEnvelopes(
+    workspaceId: string,
+    segmentId: string,
+    upToSeq: number,
+    cutoffPhysical: number,
+  ): { prunedCount: number; keptCount: number } {
+    const covered = this.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM envelope WHERE workspace_id = ? AND seq <= ? AND physical < ?",
+      )
+      .get(workspaceId, upToSeq, cutoffPhysical) as { n: number };
+    const run = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO compaction_segment
+             (id, workspace_id, up_to_hlc_physical, up_to_hlc_logical, operation_count, pruned, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        )
+        .run(segmentId, workspaceId, cutoffPhysical, 0, covered.n, new Date().toISOString());
+      this.db
+        .prepare("DELETE FROM envelope WHERE workspace_id = ? AND seq <= ? AND physical < ?")
+        .run(workspaceId, upToSeq, cutoffPhysical);
+    });
+    run();
+    return { prunedCount: covered.n, keptCount: this.envelopeCount(workspaceId) };
+  }
+
+  /** Reclaim free pages after a prune (delete alone never shrinks the file). */
+  vacuum(): void {
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+    this.db.exec("VACUUM");
+  }
+
   // --- stats ----------------------------------------------------------------------
 
   stats(workspaceId: string): RelayStats {
