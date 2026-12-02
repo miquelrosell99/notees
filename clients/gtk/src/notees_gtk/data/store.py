@@ -4931,6 +4931,30 @@ class LocalStore:
         ).fetchone()
         return self._to_node_row(row) if row is not None else None
 
+    @_synchronized
+    def class_members(self, workspace_id: str, class_id: str) -> list[NodeRow]:
+        """Active nodes with present OR-Set membership in the class OR any of
+        its extends-descendants (the class_hierarchy closure) — port of
+        ``packages/store/src/store.ts`` ``classMembers``: the family-membership
+        projection the derived-citekey read (and any family-wide sweep) walks.
+        """
+        rows = self._conn.execute(
+            """SELECT DISTINCT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids,
+                      n.tag_ids, n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style,
+                      n.parentless_role
+               FROM nodes n
+               JOIN class_member_set m ON m.node_id = n.id
+               WHERE n.workspace_id = ?
+                 AND (m.class_id = ? OR m.class_id IN (
+                     SELECT class_id FROM class_hierarchy WHERE ancestor_id = ?
+                   ))
+                 AND m.present = 1 AND n.is_active = 1
+               ORDER BY COALESCE((SELECT name FROM class WHERE id = n.id), n.id), n.id""",
+            (workspace_id, class_id, class_id),
+        ).fetchall()
+        return [self._to_node_row(row) for row in rows]
+
     @staticmethod
     def _to_node_row(row: tuple[Any, ...]) -> NodeRow:
         raw_class_ids = row[6]
