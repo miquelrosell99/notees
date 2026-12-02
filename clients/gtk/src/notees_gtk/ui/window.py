@@ -81,6 +81,8 @@ from notees_gtk.ui.tag_ops import (
     tag_unassign_envelope,
 )
 from notees_gtk.ui.tags import build_tags_row
+from notees_gtk.ui.task_capture import CaptureTarget, capture_candidates, resolve_capture_target, task_capture_envelopes
+from notees_gtk.ui.task_capture_dialog import TaskCaptureDialog
 from notees_gtk.ui.task_ops import checkbox_target_option, postpone_task_envelopes, task_status_envelopes
 from notees_gtk.ui.tasks_hub import TasksHubView
 from notees_gtk.ui.tree import NodeTreeSidebar, node_display_name
@@ -294,6 +296,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_status_selected=self._on_task_status_selected,
             on_postpone=self._on_task_postpone,
             on_open=self._open_node,
+            on_capture=self._on_task_capture,
         )
         self._content_stack.add_named(self._tasks_hub, "tasks")
         # The login-time prefs fetch may resolve after the hub was built —
@@ -594,6 +597,47 @@ class NoteesWindow(Adw.ApplicationWindow):
             run_in_worker(engine.sync, on_done=lambda _result: self._refresh_tasks_hub(), on_error=self._on_sync_error)
         else:
             self._refresh_tasks_hub()
+
+    # --------------------------------------------------------- task capture
+
+    def _on_task_capture(self) -> None:
+        """The New-task flow: the capture dialog over the explicit target
+        search (SCHEMA.md "Task management" — explicit targets only, no
+        inferred targeting; the confirmation preview names the destination
+        before anything writes)."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        workspace_id = self._workspace_id
+        dialog = TaskCaptureDialog(
+            candidates_for=lambda query: capture_candidates(
+                store.nodes(workspace_id), store.class_extends_edges(), query
+            ),
+            on_create=self._on_task_capture_create,
+        )
+        dialog.present(self)
+
+    def _on_task_capture_create(self, title: str, target: CaptureTarget | None) -> None:
+        """The confirmed capture: revalidate the pick (a stale target falls
+        back honestly to the standalone default), then write the ordinary
+        ops — the parent for a page target, the Project property for a
+        project target."""
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        effective, stale = resolve_capture_target(target, lambda node_id: store.node(self._workspace_id or "", node_id))
+        if stale:
+            self.show_toast("The chosen target is gone — created as a standalone task")
+        envelopes = task_capture_envelopes(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            task_id=new_uuid7(),
+            title=title,
+            target=effective,
+            clock=self._clock,
+        )
+        self._enqueue_task_write(envelopes, "Task created")
 
     def _start_review(self, card_ids: list[str]) -> None:
         """Open the review session over the hand-off ids (the hub's Review
