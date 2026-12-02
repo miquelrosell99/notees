@@ -22,6 +22,7 @@ import { KosyncStorage } from "./routes-kosync.js";
 import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 import { seedWorkspace, type SeedResult } from "./seed.js";
+import { ShareEnvelopeStorage } from "./share-envelope.js";
 import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
 import { CalendarFeedStorage } from "./calendar-feeds.js";
@@ -47,6 +48,13 @@ export class ServerContext {
   readonly kosync: KosyncStorage;
   /** Read-only public share tokens (server coordination). */
   readonly shares: ShareStorage;
+  /**
+   * The unified share envelope + audit (server coordination): one table for
+   * all three share kinds (digest-only tokens, CHECK-constrained shapes) plus
+   * the privacy-contracted audit trail. Legacy tables dual-write into it and
+   * backfill idempotently at boot; they stay intact for rollback.
+   */
+  readonly shareEnvelope: ShareEnvelopeStorage;
   /** One-way iCal calendar subscriptions (server coordination — the shares ruling). */
   readonly calendars: CalendarSubscriptionStorage;
   /** Read-only public ICS calendar feeds (server coordination — digest-only
@@ -100,10 +108,11 @@ export class ServerContext {
       `${config.dataDir}/relay.db`,
       `${config.dataDir}/snapshots`,
     );
-    this.auth = new AuthStorage(`${config.dataDir}/relay.db`);
+    this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
+    this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
     this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
-    this.shares = new ShareStorage(`${config.dataDir}/relay.db`);
+    this.shares = new ShareStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
     this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
@@ -129,6 +138,15 @@ export class ServerContext {
     this.idempotency = new IdempotencyStore();
     this.tickets = new TicketStore(config.wsTicketTtlMs);
     this.defaultWorkspace = defaultWorkspaceId();
+    // Boot-time envelope backfill: idempotent (the legacy unique index +
+    // INSERT OR IGNORE — a re-run inserts nothing and records no duplicate
+    // audit events), additive, and the legacy tables stay intact and
+    // dual-written, so rollback is "keep reading the old tables".
+    this.shareEnvelope.backfill({
+      links: this.shares.listAll(),
+      grants: this.auth.listAllGrants(),
+      sealed: this.auth.listAllConfidentialShares(),
+    });
     void hashPassword(randomBytesForDummy()).then((hash) => {
       this.dummyPasswordHash = hash;
     });
@@ -246,6 +264,7 @@ export class ServerContext {
     await this.workspaces.close();
     this.plugins.close();
     this.shares.close();
+    this.shareEnvelope.close();
     this.calendars.close();
     this.calendarFeeds.close();
     this.externalRefs.close();

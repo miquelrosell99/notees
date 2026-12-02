@@ -26,6 +26,7 @@ import Database from "better-sqlite3";
 import { uuidv7 } from "uuidv7";
 
 import type { ServerConfig } from "./config.js";
+import type { ShareDualWriteSink } from "./share-envelope.js";
 
 const scrypt = promisify(scryptCb) as unknown as (
   password: string,
@@ -548,8 +549,10 @@ function parseIdList(raw: string | null | undefined): string[] {
 
 export class AuthStorage {
   private readonly db: Db;
+  private readonly shareSink: ShareDualWriteSink | null;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, shareSink?: ShareDualWriteSink) {
+    this.shareSink = shareSink ?? null;
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
@@ -949,6 +952,15 @@ export class AuthStorage {
         input.createdBy,
         Date.now(),
       );
+    this.shareSink?.grantMinted({
+      id,
+      workspaceId: input.workspaceId,
+      nodeId: input.nodeId,
+      granteeUserId: input.granteeUserId ?? null,
+      granteeEmail: input.granteeEmail ?? null,
+      role: input.role,
+      createdBy: input.createdBy,
+    });
     return {
       id,
       workspaceId: input.workspaceId,
@@ -963,11 +975,12 @@ export class AuthStorage {
 
   /** Revoke one grant; false when the id names no LIVE grant. Immediate. */
   revokeGrant(id: string): boolean {
-    return (
+    const changed =
       this.db
         .prepare("UPDATE node_grant SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-        .run(Date.now(), id).changes > 0
-    );
+        .run(Date.now(), id).changes > 0;
+    if (changed) this.shareSink?.grantRevoked(id);
+    return changed;
   }
 
   /**
@@ -1123,6 +1136,17 @@ export class AuthStorage {
         input.createdBy,
         createdAt,
       );
+    this.shareSink?.sealedMinted({
+      id,
+      workspaceId: input.workspaceId,
+      nodeId: input.nodeId,
+      recipientEmail: input.recipientEmail,
+      displayName: input.displayName,
+      artifact: input.artifact,
+      salt: input.salt,
+      kdf: input.kdf,
+      createdBy: input.createdBy,
+    });
     return { id, createdAt };
   }
 
@@ -1142,11 +1166,12 @@ export class AuthStorage {
   }
 
   revokeConfidentialShare(id: string): boolean {
-    return (
+    const changed =
       this.db
         .prepare("UPDATE confidential_share SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-        .run(Date.now(), id).changes > 0
-    );
+        .run(Date.now(), id).changes > 0;
+    if (changed) this.shareSink?.sealedRevoked(id);
+    return changed;
   }
 
   /** The LIVE confidential shares addressed to the user — the inbox surface. */
@@ -1187,6 +1212,94 @@ export class AuthStorage {
       grantedByEmail: row.granter_email,
       grantedByDisplayName: row.granter_display_name,
       createdAt: row.created_at,
+    }));
+  }
+
+  /** Every grant row across workspaces (revoked included) — the envelope backfill's source. */
+  listAllGrants(): Array<{
+    id: string;
+    workspaceId: string;
+    nodeId: string;
+    granteeUserId: string | null;
+    granteeEmail: string | null;
+    role: string;
+    createdBy: string;
+    createdAt: number;
+    revokedAt: number | null;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, workspace_id, node_id, grantee_user_id, grantee_email, role, created_by, created_at, revoked_at
+         FROM node_grant ORDER BY created_at DESC`,
+      )
+      .all() as Array<{
+      id: string;
+      workspace_id: string;
+      node_id: string;
+      grantee_user_id: string | null;
+      grantee_email: string | null;
+      role: string;
+      created_by: string;
+      created_at: number;
+      revoked_at: number | null;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      nodeId: row.node_id,
+      granteeUserId: row.grantee_user_id,
+      granteeEmail: row.grantee_email,
+      role: row.role,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      revokedAt: row.revoked_at,
+    }));
+  }
+
+  /** Every confidential-share row across workspaces (revoked included) — the envelope backfill's source. */
+  listAllConfidentialShares(): Array<{
+    id: string;
+    workspaceId: string;
+    nodeId: string;
+    recipientEmail: string;
+    displayName: string;
+    artifact: string;
+    salt: string;
+    kdf: string;
+    createdBy: string;
+    createdAt: number;
+    revokedAt: number | null;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT id, workspace_id, node_id, recipient_email, display_name, artifact, salt, kdf, created_by, created_at, revoked_at
+         FROM confidential_share ORDER BY created_at DESC`,
+      )
+      .all() as Array<{
+      id: string;
+      workspace_id: string;
+      node_id: string;
+      recipient_email: string;
+      display_name: string;
+      artifact: string;
+      salt: string;
+      kdf: string;
+      created_by: string;
+      created_at: number;
+      revoked_at: number | null;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      nodeId: row.node_id,
+      recipientEmail: row.recipient_email,
+      displayName: row.display_name,
+      artifact: row.artifact,
+      salt: row.salt,
+      kdf: row.kdf,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      revokedAt: row.revoked_at,
     }));
   }
 
