@@ -71,6 +71,64 @@ export function revokeUnifiedShare(
   return request<{ ok: boolean }>(serverUrl, `/sharing/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" }, token);
 }
 
+/**
+ * The legacy-plaintext register (owner/admin): links still serving
+ * server-rendered plaintext (the reseal candidates) plus the rows the
+ * announced cutoff already revoked — reported, never silently deleted.
+ */
+export interface LegacyPlaintextEntry {
+  id: string;
+  nodeId: string;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  status: "pending-reseal" | "revoked-by-cutoff" | "revoked";
+}
+
+export function listLegacyPlaintext(
+  serverUrl: string,
+  token: string,
+): Promise<{ cutoffAt: number | null; shares: LegacyPlaintextEntry[] }> {
+  return request<{ cutoffAt: number | null; shares: LegacyPlaintextEntry[] }>(
+    serverUrl,
+    "/sharing/legacy-plaintext",
+    {},
+    token,
+  );
+}
+
+/**
+ * Reseal a link: store the client-sealed replacement artifact, mint the
+ * replacement link (the fresh token rides THIS response only), and revoke
+ * the predecessor. The server never reseals content itself.
+ */
+export function resealShare(
+  serverUrl: string,
+  token: string,
+  shareId: string,
+  artifact: string,
+  expiresAt?: number,
+): Promise<{
+  share: {
+    id: string;
+    token: string;
+    urlPath: string;
+    nodeId: string;
+    workspaceId: string;
+    createdAt: number;
+    expiresAt: number | null;
+    sealedAt: number | null;
+    replacesId: string;
+  };
+}> {
+  return request(
+    serverUrl,
+    `/sharing/shares/${encodeURIComponent(shareId)}/reseal`,
+    { method: "POST", body: JSON.stringify(expiresAt === undefined ? { artifact } : { artifact, expiresAt }) },
+    token,
+  );
+}
+
 /** The aggregated Shares Inbox — pending grants AND confidential shares in one read. */
 export function fetchUnifiedInbox(
   serverUrl: string,
