@@ -162,6 +162,18 @@
  *                  the selection.
  * - Right-click a node link → Open / Open in sidebar / Edit link… /
  *                  Remove link (keeps the text) / Delete link.
+ * - IME composition → the save pipeline and the capture popups stand down
+ *                  for the whole composition (intermediate text never
+ *                  reaches the op log); composition keys belong to the input
+ *                  method, never to the gestures above; the remote-edit
+ *                  rehydration queues without clobbering the composing DOM.
+ * - Rich (HTML) paste → sanitized to honest plain text BEFORE it can touch
+ *                  the editable (editor/paste.ts): block boundaries become
+ *                  line breaks (multi-line then splits per the paste rule
+ *                  above), styling/script/style content never lands.
+ * - Shift+←/→ across a node link → extends the text selection across the
+ *                  pill (one atomic step); only a collapsed-caret arrow
+ *                  selects the pill.
  *
  * Structural gestures plan through the pure intent engine
  * (editor/intents.ts — (snapshot, caret, gesture) → {ops, inverseOps,
@@ -238,6 +250,8 @@ import {
   type TemplateStageState,
 } from "./captureModel.js";
 import { applyTextEdit, spliceTokens } from "@/editor/edit-apply.js";
+import { htmlToPlainText } from "@/editor/paste.js";
+import { resolveTrigger } from "@/editor/triggers.js";
 import {
   planBackspaceOnEmpty,
   planDeleteAtEnd,
@@ -405,6 +419,9 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   );
   const draftRef = useRef(proseFromAst(node.contentAst, resolveClassName, resolveMentionName));
   const dirtyRef = useRef(false);
+  /** Live IME composition (slice 2): the save pipeline and the remote-edit
+   *  rehydration stand down while true — see handleCompositionStart. */
+  const composingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Range captured by the first "*" of the `**`-over-selection shortcut. */
   const starRef = useRef<{ start: number; end: number } | null>(null);
@@ -711,7 +728,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   // same-prose token change (a link inserted elsewhere) still rebuilds.
   useEffect(() => {
     const el = spanRef.current;
-    if (el === null || document.activeElement === el || dirtyRef.current) return;
+    if (el === null || document.activeElement === el || dirtyRef.current || composingRef.current) return;
     // Not mid-draft: the prop is the freshest known content — adopt it as
     // the committed base (a remote edit lands here; our own echo is
     // value-equal and harmless).
@@ -783,27 +800,24 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       }
       if (caret === null || caret === 0) return null;
       const ch = draft[caret - 1]!;
-      // Boundary rule: any non-word char (or the start of the text) before
-      // the sigil opens the picker; a word char means mid-word typing
-      // (isTriggerBoundary — the email `a@b` case stays silent).
-      if (!isTriggerBoundary(caret === 1 ? undefined : draft[caret - 2]!)) return null;
-      if (ch === "@") {
-        const anchor = caretLineAnchor();
-        return { kind: "mention", start: caret - 1, query: "", index: 0, anchor: { top: anchor.top, left: anchor.left } };
-      }
-      if (ch === "#") {
-        const anchor = caretLineAnchor();
-        return { kind: "tag", start: caret - 1, query: "", index: 0, anchor: { top: anchor.top, left: anchor.left } };
-      }
-      if (ch === "+") {
-        // Date-chain class lock (SCHEMA.md "Datetime"): the class set is
-        // fixed — the "+" capture never opens on a date node.
-        if (parseDateNodeId(nodeRef.current.id) !== null) return null;
-        const anchor = caretLineAnchor();
-        return { kind: "class", start: caret - 1, query: "", index: 0, anchor: { top: anchor.top, left: anchor.left } };
-      }
-      if (ch === "/") return { kind: "slash", start: caret - 1, query: "", index: 0 };
-      return null;
+      // The trigger registry owns the sigil → capture mapping, the boundary
+      // rule, and the availability gates (editor/triggers.ts — one char, one
+      // trigger; the date-chain class lock lives on the `+` entry).
+      const spec = resolveTrigger(
+        ch,
+        caret === 1 ? undefined : draft[caret - 2]!,
+        { blockId: nodeRef.current.id },
+      );
+      if (spec === null) return null;
+      if (spec.kind === "slash") return { kind: "slash", start: caret - 1, query: "", index: 0 };
+      const anchor = caretLineAnchor();
+      return {
+        kind: spec.kind,
+        start: caret - 1,
+        query: "",
+        index: 0,
+        anchor: { top: anchor.top, left: anchor.left },
+      };
     });
   };
 
@@ -1761,6 +1775,16 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     draftRef.current = el.textContent ?? "";
     dirtyRef.current = true;
     setSelectedAtomKey(null);
+    if (composingRef.current) {
+      // IME composition: track the draft but NEVER schedule a save and never
+      // touch the capture popups — intermediate composition text is not
+      // content. compositionend commits through this same path.
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
+    }
     updateCapture(draftRef.current, caretOffset(el));
     if (timerRef.current !== null) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
@@ -1769,6 +1793,29 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     }, SAVE_DEBOUNCE_MS);
   };
 
+  /**
+   * IME composition (slice 2): compositionstart suspends the save pipeline
+   * (a pending debounce is cancelled — no intermediate composition text ever
+   * reaches the op log); compositionend resumes it through the ordinary
+   * input path. The remote-edit rehydration effect also stands down while a
+   * composition is live, so a sync landing mid-composition queues without
+   * clobbering the composing DOM (the next idle rehydrate reconciles).
+   */
+  const handleCompositionStart = () => {
+    composingRef.current = true;
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const handleCompositionEnd = () => {
+    composingRef.current = false;
+    // Commit through the ordinary input path (draft + capture + debounce).
+    // Browser event order varies (the trailing input event may precede or
+    // follow compositionend) — handleInput is idempotent across both.
+    handleInput();
+  };
 
   /**
    * Ctrl/Cmd+C with no selection: the clipboard gets this block's node link
@@ -1784,6 +1831,23 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   };
 
   /**
+   * Insert sanitized plain text at the caret/selection as ordinary prose
+   * (the single-line / no-split half of the HTML-paste path): newlines
+   * become hard_break tokens through the same projection Shift+Enter uses.
+   */
+  const insertPlainText = (value: string) => {
+    const el = spanRef.current;
+    if (el === null) return;
+    const range = selectionOffsets(el) ?? {
+      start: draftRef.current.length,
+      end: draftRef.current.length,
+    };
+    const tokens = astFromProse(value, []);
+    applySplice(range.start, range.end, tokens, range.start + value.length);
+    el.focus();
+  };
+
+  /**
    * Paste: a clipboard holding a node link (`<origin>/<uuid>` or a bare
    * uuid) that resolves in the local graph becomes a mention token spliced
    * at the caret/selection instead of the raw text; an unresolvable id
@@ -1796,15 +1860,29 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
    * under it, so the source outline survives the paste; blank lines (the
    * source's paragraph separators) are dropped, never minted as empty
    * blocks. The whole gesture is ONE write batch — one undo, one worker
-   * round-trip. Everything else — single-line text, the title row, code
-   * blocks, text-property carrier values — keeps the contentEditable
-   * default (plain text through the normal draft flow).
+   * round-trip.
+   *
+   * Rich clipboard payloads (slice 2): a text/html payload is SANITIZED to
+   * honest plain text first (editor/paste.ts — block boundaries become
+   * newlines, script/style content is dropped, nothing executes) and rides
+   * the plain-text paths below; the browser's default markup-inserting
+   * paste is always suppressed for HTML payloads, so foreign markup never
+   * enters the editable. Everything else — single-line plain text, the
+   * title row, code blocks, text-property carrier values — keeps the
+   * contentEditable default (plain text through the normal draft flow).
    * (Paste events carry no modifier state, so even Ctrl/Cmd+Shift+V takes
    * this path — a bare uuid as plain text is never the useful outcome.)
    */
   const handlePaste = (event: ClipboardEvent<HTMLSpanElement>) => {
     if (event.clipboardData === null) return;
-    const text = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+    const html = event.clipboardData.getData("text/html");
+    const plainText = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+    // Sanitized-or-plain: the HTML payload wins when it carries prose (its
+    // markup never reaches the editable); an empty sanitize falls back to
+    // the plain-text payload.
+    const sanitized = html !== "" ? htmlToPlainText(html) : "";
+    const text = sanitized !== "" ? sanitized : plainText;
+    const suppressDefault = html !== "";
     const targetId = parseNodeLink(text);
     if (targetId !== null) {
       const name = captureApi.displayName(targetId);
@@ -1830,22 +1908,44 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         return;
       }
     }
-    if (!text.includes("\n")) return; // single-line: the default plain-text paste
+    if (!text.includes("\n")) {
+      // Single-line: plain text keeps the default paste; a sanitized HTML
+      // payload is inserted as plain text (the default would paste markup).
+      if (suppressDefault) {
+        event.preventDefault();
+        insertPlainText(text);
+      }
+      return;
+    }
+    // Structural no-splits: the title row (it IS the page — the header
+    // contract never creates nodes from it), code blocks, and text-property
+    // carrier values (their Enter semantics are value-local; a paste there
+    // stays plain text). A sanitized HTML payload still must not paste
+    // markup — it inserts as plain text instead.
+    if (variant === "title" || codeToken !== null || carrierEnter?.carrierOf(nodeRef.current.id) != null) {
+      if (suppressDefault) {
+        event.preventDefault();
+        insertPlainText(text);
+      }
+      return;
+    }
     // Blank lines are paragraph separators in the source text — copy noise
     // for an outliner. Drop them wholesale (trailing AND interior): an
     // interior blank line used to mint an empty block.
     const lines = text.split("\n").filter((line) => line.trim() !== "");
-    if (lines.length < 2) return; // one visual line ("only\n", "\n\n") — the default paste
-    // Structural no-splits: the title row (it IS the page — the header
-    // contract never creates nodes from it), code blocks, and text-property
-    // carrier values (their Enter semantics are value-local; a paste there
-    // stays plain text).
-    if (variant === "title" || codeToken !== null) return;
-    const currentId = nodeRef.current.id;
-    if (carrierEnter?.carrierOf(currentId) != null) return;
+    if (lines.length < 2) {
+      // One visual line ("only\n", "\n\n") — the default paste for plain
+      // text; a plain-text insert for sanitized HTML.
+      if (suppressDefault) {
+        event.preventDefault();
+        insertPlainText(text);
+      }
+      return;
+    }
     const el = spanRef.current;
     if (el === null) return;
     event.preventDefault();
+    const currentId = nodeRef.current.id;
     const range = selectionOffsets(el) ?? {
       start: draftRef.current.length,
       end: draftRef.current.length,
@@ -1945,6 +2045,10 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    // A live IME composition owns the keyboard — every key (Enter,
+    // Backspace, arrows, Escape) belongs to the input method, never to the
+    // editor's gestures (slice 2).
+    if (event.nativeEvent.isComposing) return;
     // Slash popup keys (the editor keeps the caret; the popup is visual).
     // The @/#/+ node pickers own their keyboard handling inside the popup's
     // search input — nothing to intercept here while one of those is open.
@@ -2044,7 +2148,10 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         if (el !== null && caret !== null) {
           const base = applyTextEdit(committedRef.current, draftRef.current, resolveClassName, resolveMentionName);
           const atoms = editableAtoms(base, resolveClassName, resolveMentionName);
-          if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+          // Shift+arrows are TEXT SELECTION: they extend across a pill
+          // boundary like any other range (the boundary-only selection
+          // model) — only a collapsed-caret arrow selects the atom.
+          if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && !event.shiftKey) {
             const hit =
               event.key === "ArrowRight"
                 ? atoms.find((a) => a.start === caret)
@@ -2441,6 +2548,8 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         onInput={handleInput}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
+        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={handleCompositionEnd}
         onMouseDown={handleMouseDown}
         onClick={handleClick}
         onDoubleClick={handleDoubleClick}
