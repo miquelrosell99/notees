@@ -479,9 +479,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "forbidden", "unauthenticated"],
   }],
   ["post", "/api/admin/prune", {
-    summary: "OPERATOR: prune log envelopes a stored snapshot covers, keeping a retention tail",
+    summary: "OPERATOR or workspace OWNER: prune log envelopes a stored snapshot covers, keeping a retention tail",
     description:
-      "The trigger the WIRE.md compaction design ships without: deletes envelopes with seq <= the latest stored snapshot's watermark AND physical older than retentionDays (default 30 — the tail keeps recent value-history readable), records a compaction_segment row, and VACUUMs (vacuum:false skips). Refuses 409 no_snapshot when no snapshot covers the workspace — upload a restore point first; the watermark resolves server-side from latestSnapshot, never from client input. OPERATOR API KEY ONLY.",
+      "The trigger the WIRE.md compaction design ships without: deletes envelopes with seq <= the latest stored snapshot's watermark AND physical older than retentionDays (default 30 — the tail keeps recent value-history readable), records a compaction_segment row, and VACUUMs (vacuum:false skips). Refuses 409 no_snapshot when no snapshot covers the workspace — upload a restore point first; the watermark resolves server-side from latestSnapshot, never from client input. Authorized for the operator API key or the workspace owner's session (the web client's auto-prune after a successful restore-point upload rides the owner path).",
     tags: ["Admin"],
     requiredScope: "admin",
     errors: ["validation_failed", "no_snapshot", "forbidden", "unauthenticated"],
