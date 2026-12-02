@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { DESKTOP_CORS_ORIGINS } from "../src/config.js";
 import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
@@ -75,5 +76,28 @@ describe("CORS (NOTEES_CORS_ORIGIN)", () => {
     expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:8080");
     expect(res.headers["access-control-allow-headers"]).toContain("x-api-key");
     expect(res.headers["access-control-expose-headers"]).toContain("x-notees-asset-iv");
+  });
+
+  it("the desktop shell's webview origins are always allowed, others are not", async () => {
+    server = await makeTestServer({ corsOrigins: [...DESKTOP_CORS_ORIGINS] });
+    for (const origin of DESKTOP_CORS_ORIGINS) {
+      const res = await server.app.inject({
+        method: "OPTIONS",
+        url: "/api/auth/login",
+        headers: {
+          origin,
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "authorization, content-type",
+        },
+      });
+      expect(res.statusCode).toBe(204);
+      expect(res.headers["access-control-allow-origin"]).toBe(origin);
+    }
+    const denied = await server.app.inject({
+      method: "GET",
+      url: "/api/version",
+      headers: { origin: "http://evil.example.com" },
+    });
+    expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });
