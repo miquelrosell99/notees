@@ -260,7 +260,6 @@ import {
   planMergeIntoPrevious,
   planOutdent,
   planReorder,
-  type IntentPlan,
 } from "@/editor/intents.js";
 import { mentionProse } from "@/editor/prose.js";
 import { applyMarkToRange, marksOnRange, removeMarkFromRange } from "@/editor/marks.js";
