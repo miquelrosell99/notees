@@ -5003,6 +5003,101 @@ describe.each(adapters)("$name: v16 -> v17 migration (resolved_target_id backfil
   });
 });
 
+// --- v38: link-analytics authority (device-local) + broken-ref acceptance ---------
+
+describe.each(adapters)("$name: v38 — node_link identity only + restore healing", ({ makeBackend }) => {
+  const TARGET = "0192a000-0000-7000-8000-0000000005c1";
+  const SOURCE = "0192a000-0000-7000-8000-0000000005c2";
+  const BLOCK = "0192a000-0000-7000-8000-0000000005c3";
+  const LINK_ID = "0192a000-0000-7000-8000-0000000005c4";
+
+  const envelopes = (): Envelope[] => [
+    createPage(TARGET, 1727200000000),
+    createPage(SOURCE, 1727200000100),
+    env("object.create", { objectId: BLOCK, parentId: SOURCE, isEmbedded: true }, 1727200000200),
+    env(
+      "object.update",
+      {
+        objectId: BLOCK,
+        contentAst: [
+          { type: "text", text: "see " },
+          { type: "mention", targetNodeId: TARGET, linkId: LINK_ID },
+        ],
+      },
+      1727200000300,
+    ),
+  ];
+
+  it("node_link carries identity only — no analytics columns (fresh create)", () => {
+    const store = Store.open(makeBackend());
+    store.applyMany(envelopes());
+    const columns = store.database.prepare("PRAGMA table_info(node_link)").all() as { name: string }[];
+    expect(columns.map((c) => c.name).sort()).toEqual([
+      "created_at",
+      "id",
+      "source_id",
+      "target_id",
+      "updated_at",
+      "workspace_id",
+    ]);
+    store.close();
+  });
+
+  it("v37 -> v38 migration drops the retired analytics columns, rows intact", () => {
+    const store = Store.open(makeBackend());
+    store.applyMany(envelopes());
+    const before = store.database.prepare("SELECT * FROM node_link").all();
+    expect(before.length).toBe(1);
+
+    // Simulate a pre-v38 database: the inert analytics columns + rewound version.
+    store.database.exec(`
+      ALTER TABLE node_link ADD COLUMN click_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE node_link ADD COLUMN last_navigated_at TEXT;
+    `);
+    store.database.pragma("user_version = 37");
+    migrate(store.database, "fts5");
+    expect(store.database.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
+    const columns = store.database.prepare("PRAGMA table_info(node_link)").all() as { name: string }[];
+    expect(columns.some((c) => c.name === "click_count")).toBe(false);
+    expect(columns.some((c) => c.name === "last_navigated_at")).toBe(false);
+    expect(store.database.prepare("SELECT * FROM node_link").all()).toEqual(before);
+    store.close();
+  });
+
+  it("trashing the target keeps the backlink; restoring heals it with NO source edit", () => {
+    const store = Store.open(makeBackend());
+    store.applyMany(envelopes());
+    const backlinkCount = () =>
+      (store.database.prepare("SELECT backlink_count FROM node_stats WHERE node_id = ?").get(TARGET) as
+        | { backlink_count: number }
+        | undefined)?.backlink_count ?? 0;
+    const edgeCount = () =>
+      (store.database
+        .prepare("SELECT COUNT(*) AS n FROM edge WHERE target_id = ? AND type = 'mention'")
+        .get(TARGET) as { n: number }).n;
+    expect(edgeCount()).toBe(1);
+    expect(backlinkCount()).toBe(1);
+
+    // Trash the target: PB1 — the edge survives (derived from the surviving
+    // source content, never from target liveness).
+    store.apply(env("object.delete", { objectId: TARGET }, 1727200000400));
+    expect(edgeCount()).toBe(1);
+
+    // Restore: the same surviving row IS the healed backlink — the source
+    // was never edited (its HLC stamp is unchanged).
+    const sourceBefore = store.database
+      .prepare("SELECT hlc_physical, hlc_logical FROM node WHERE id = ?")
+      .get(SOURCE);
+    store.apply(env("object.restore", { objectId: TARGET }, 1727200000500));
+    expect(edgeCount()).toBe(1);
+    expect(backlinkCount()).toBe(1);
+    expect(
+      store.database.prepare("SELECT hlc_physical, hlc_logical FROM node WHERE id = ?").get(SOURCE),
+    ).toEqual(sourceBefore);
+    store.close();
+  });
+});
+
 // --- v18: the page-subtitle wire node field (description) --------------------------
 
 describe.each(adapters)("$name: v18 — description wire node field", ({ makeBackend }) => {

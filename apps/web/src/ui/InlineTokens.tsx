@@ -47,6 +47,7 @@ import { Fragment, type ReactNode } from "react";
 
 import { cssColorFor } from "../components/ui/kit/colorPresets.js";
 import { notifyNodeHover } from "../features/node-menu/NodeHoverPreview.js";
+import { recordLinkVisit } from "../core/link-visits.js";
 import { Icon } from "./Icon.js";
 import { splitMarkdownLinks } from "@notees/domain";
 
@@ -433,6 +434,10 @@ function renderToken(
             style={linkColor !== null ? { borderBottomColor: cssColorFor(linkColor) } : undefined}
             onClick={(event) => {
               event.stopPropagation();
+              // Device-local navigation analytics (SCHEMA.md "Link
+              // analytics"): only linkId-bearing mentions record; the
+              // overlay is device state, never semantic.
+              if (typeof t.linkId === "string") recordLinkVisit(t.linkId);
               onOpenNode(targetNodeId);
             }}
             onMouseEnter={(event) => notifyNodeHover(targetNodeId, "enter", event.currentTarget, event.buttons)}
