@@ -152,6 +152,26 @@ export class WorkspaceClientWrites {
             );
             created.push(undefined);
             break;
+          case "attachAsset":
+            // The same envelope ClientServer.attachAsset enqueues — built
+            // here so the gesture rides the batch (local-first: the derived
+            // node_asset row exists immediately, the outbox pushes after).
+            this.ctx.enqueueLocal(
+              this.ctx.buildEnvelope(
+                "asset.attach",
+                {
+                  objectId: op.nodeId,
+                  assetId: op.asset.assetId,
+                  hash: op.asset.hash,
+                  mimeType: op.asset.mimeType,
+                  size: op.asset.size,
+                  originalName: op.asset.originalName,
+                },
+                [op.nodeId, op.asset.assetId],
+              ),
+            );
+            created.push(undefined);
+            break;
           case "unsetProperty":
             await this.unsetProperty(op.objectId, op.propertySchemaId, op.idx);
             created.push(undefined);
