@@ -223,6 +223,17 @@ class TestSqlShape:
         assert "json_extract(value, '$') = ?" in result.sql
         assert "UNION ALL" in result.sql
 
+    def test_the_derived_arm_resolves_bindings_extends_aware_and_gates_on_r4_scope(self) -> None:
+        result = compiled(ast(ENTIRE, [{"type": "property", "schemaId": PRIORITY, "op": "eq", "value": "high"}]))
+        # The PG4 diamond rule: the binding may live on any extends-ancestor
+        # of the node's class (the self-inclusive class_hierarchy closure).
+        assert "JOIN class_hierarchy ch ON ch.class_id = cms.class_id" in result.sql
+        assert "JOIN class_property cp ON cp.class_id = ch.ancestor_id" in result.sql
+        # R4: a schema whose scope_class_ids the node's closure misses
+        # derives nothing (NULL = global).
+        assert "ps.scope_class_ids IS NULL" in result.sql
+        assert "ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))" in result.sql
+
     def test_property_condition_include_defaults_false_is_authored_only(self) -> None:
         result = compiled(
             ast(ENTIRE, [{"type": "property", "schemaId": PRIORITY, "op": "exists", "includeDefaults": False}])

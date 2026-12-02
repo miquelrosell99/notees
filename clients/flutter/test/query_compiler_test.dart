@@ -350,6 +350,27 @@ void main() {
       expect(compiled.sql, contains('json_extract(value, \'\$\') = ?'));
     });
 
+    test('the derived arm resolves bindings extends-aware and gates on R4 scope', () {
+      final compiled = compile(ast(propertyAst('eq', {'value': 'needle'})));
+      // The PG4 diamond rule: the binding may live on any extends-ancestor of
+      // the node's class (the self-inclusive class_hierarchy closure).
+      expect(
+        compiled.sql,
+        contains('JOIN class_hierarchy ch ON ch.class_id = cms.class_id'),
+      );
+      expect(
+        compiled.sql,
+        contains('JOIN class_property cp ON cp.class_id = ch.ancestor_id'),
+      );
+      // R4: a schema whose scope_class_ids the node's closure misses derives
+      // nothing (NULL = global).
+      expect(compiled.sql, contains('ps.scope_class_ids IS NULL'));
+      expect(
+        compiled.sql,
+        contains('ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))'),
+      );
+    });
+
     test('includeDefaults false skips the derived CTE arm', () {
       final compiled = compile(
         ast(propertyAst('eq', {'value': 'needle', 'includeDefaults': false})),

@@ -62,7 +62,8 @@ CREATE TABLE class_property (
 );
 CREATE TABLE property_schema (
   id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'text',
-  default_value TEXT, options TEXT NOT NULL DEFAULT '[]'
+  default_value TEXT, options TEXT NOT NULL DEFAULT '[]',
+  scope_class_ids TEXT
 );
 CREATE TABLE property_value (
   id TEXT PRIMARY KEY, node_id TEXT NOT NULL, property_schema_id TEXT NOT NULL,
@@ -89,7 +90,7 @@ const insertEdge = db.prepare('INSERT INTO edge (source_id, target_id) VALUES (?
 const insertHierarchy = db.prepare('INSERT INTO class_hierarchy (class_id, ancestor_id) VALUES (?, ?)');
 const insertMember = db.prepare('INSERT INTO class_member_set (node_id, class_id, present, hlc_physical, hlc_logical) VALUES (?, ?, ?, ?, ?)');
 const insertBinding = db.prepare('INSERT INTO class_property (class_id, property_schema_id, active, pinned, hlc_physical, hlc_logical) VALUES (?, ?, ?, ?, ?, ?)');
-const insertSchema = db.prepare('INSERT INTO property_schema (id, type, default_value, options) VALUES (?, ?, ?, ?)');
+const insertSchema = db.prepare('INSERT INTO property_schema (id, type, default_value, options, scope_class_ids) VALUES (?, ?, ?, ?, ?)');
 const insertValue = db.prepare('INSERT INTO property_value (id, node_id, property_schema_id, value, idx, hlc_physical, hlc_logical) VALUES (?, ?, ?, ?, ?, ?, ?)');
 const insertTombstone = db.prepare('INSERT INTO property_value_tombstone (node_id, property_schema_id, idx, hlc_physical, hlc_logical) VALUES (?, ?, ?, ?, ?)');
 const insertFts = db.prepare('INSERT INTO search_index (content) VALUES (?)');
@@ -111,7 +112,7 @@ db.transaction(() => {
   for (const r of seed.class_hierarchy) insertHierarchy.run(r.class_id, r.ancestor_id);
   for (const r of seed.class_member_set) insertMember.run(r.node_id, r.class_id, r.present, r.hlc_physical, r.hlc_logical);
   for (const r of seed.class_property) insertBinding.run(r.class_id, r.property_schema_id, r.active, r.pinned, r.hlc_physical, r.hlc_logical);
-  for (const r of seed.property_schema) insertSchema.run(r.id, r.type, r.default_value, r.options);
+  for (const r of seed.property_schema) insertSchema.run(r.id, r.type, r.default_value, r.options, r.scope_class_ids ?? null);
   for (const r of seed.property_value) insertValue.run(r.id, r.node_id, r.property_schema_id, r.value, r.idx, r.hlc_physical, r.hlc_logical);
   for (const r of seed.property_value_tombstone) insertTombstone.run(r.node_id, r.property_schema_id, r.idx, r.hlc_physical, r.hlc_logical);
 })();

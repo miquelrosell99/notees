@@ -365,8 +365,10 @@ class _Compiler:
     def _effective_value_sql(self, schema_id: str) -> str:
         """The effective/authored value at idx 0 of a property for the filtered
         node (alias ``f``) — the same read model as the property conditions.
-        Params per call: three schema ids (authored filter, binding filter,
-        derived-shadow check)."""
+        The binding resolution is extends-aware (the ``class_hierarchy``
+        self-inclusive closure — the PG4 diamond rule) and R4 scope-gated,
+        exactly like the condition path's derived arm. Params per call: three
+        schema ids (authored filter, binding filter, derived-shadow check)."""
         authored = self._push(schema_id)
         binding = self._push(schema_id)
         shadow = self._push(schema_id)
@@ -383,10 +385,18 @@ class _Compiler:
             "             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n"
             "           ) AS rn\n"
             "    FROM class_member_set cms\n"
-            "    JOIN class_property cp ON cp.class_id = cms.class_id\n"
+            "    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n"
+            "    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n"
             "    JOIN property_schema ps ON ps.id = cp.property_schema_id\n"
             f"    WHERE cms.present = 1 AND cp.property_schema_id = {binding} AND cp.active = 1\n"
             "      AND ps.default_value IS NOT NULL\n"
+            "      AND (ps.scope_class_ids IS NULL\n"
+            "        OR EXISTS (\n"
+            "          SELECT 1 FROM class_member_set cm2\n"
+            "          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n"
+            "          WHERE cm2.node_id = cms.node_id AND cm2.present = 1\n"
+            "            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n"
+            "        ))\n"
             "  ) wb\n"
             "  WHERE wb.rn = 1 AND wb.node_id = f.id\n"
             "    AND NOT EXISTS (\n"
@@ -983,8 +993,13 @@ class _Compiler:
         return membership
 
     def _effective_value_ctes(self, schema_id: str, include_defaults: bool) -> tuple[str, str]:
-        """The effective-values CTE pair (``effectiveValueCtes`` verbatim —
-        no nodes/edge scans, D1 does not apply). Params push in CTE text
+        """The effective-values CTE pair (``effectiveValueCtes`` port —
+        no nodes/edge scans, D1 does not apply). The derived arm resolves
+        bindings EXTENDS-AWARE (the ``class_hierarchy`` self-inclusive
+        closure — the PG4 diamond rule: a binding anywhere in the node's
+        class closure supplies the schema default) and gates on R4 scope
+        eligibility (a schema whose ``scope_class_ids`` the node's closure
+        misses derives nothing, matching the panel). Params push in CTE text
         order (schema, then the two derived arms)."""
         schema_param = self._push(schema_id)
         tombstone = _Compiler._visible_value_predicate("pv")
@@ -1010,7 +1025,8 @@ class _Compiler:
                 "             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n"
                 "           ) AS rn\n"
                 "    FROM class_member_set cms\n"
-                "    JOIN class_property cp ON cp.class_id = cms.class_id\n"
+                "    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n"
+                "    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n"
                 "    JOIN property_schema ps ON ps.id = cp.property_schema_id\n"
                 f"    WHERE cms.present = 1 AND cp.property_schema_id = {binding_schema_id} AND cp.active = 1\n"
                 "      AND ps.default_value IS NOT NULL\n"
@@ -1021,6 +1037,17 @@ class _Compiler:
                 "        OR EXISTS (\n"
                 "          SELECT 1 FROM json_each(ps.options) je\n"
                 "          WHERE json_extract(je.value, '$.id') = json_extract(ps.default_value, '$')\n"
+                "        ))\n"
+                # R4 (the effective.ts rule): derived defaults never
+                # materialize for out-of-scope nodes — the node's
+                # extends-aware class closure must intersect the schema's
+                # scope_class_ids (NULL = global).
+                "      AND (ps.scope_class_ids IS NULL\n"
+                "        OR EXISTS (\n"
+                "          SELECT 1 FROM class_member_set cm2\n"
+                "          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n"
+                "          WHERE cm2.node_id = cms.node_id AND cm2.present = 1\n"
+                "            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n"
                 "        ))\n"
                 "  ) wb\n"
                 "  WHERE wb.rn = 1\n"

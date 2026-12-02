@@ -362,8 +362,10 @@ final class QueryCompiler {
   /// The effective/authored value at idx 0 of a property for the filtered
   /// node (alias `f`) — authored idx-0 rows (visible-set suppressed) UNION
   /// the winning ACTIVE binding's default when no authored row shadows it.
-  /// Params per call: three schema ids (authored filter, binding filter,
-  /// derived-shadow check).
+  /// The binding resolution is extends-aware (the `class_hierarchy`
+  /// self-inclusive closure — the PG4 diamond rule) and R4 scope-gated,
+  /// exactly like the condition path's derived arm. Params per call: three
+  /// schema ids (authored filter, binding filter, derived-shadow check).
   String _effectiveValueSql(String schemaId) {
     final authored = _push(schemaId);
     final binding = _push(schemaId);
@@ -383,10 +385,18 @@ final class QueryCompiler {
       '             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n'
       '           ) AS rn\n'
       '    FROM class_member_set cms\n'
-      '    JOIN class_property cp ON cp.class_id = cms.class_id\n'
+      '    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n'
+      '    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n'
       '    JOIN property_schema ps ON ps.${_NodeColumns.propertySchemaId} = cp.property_schema_id\n'
       '    WHERE cms.present = 1 AND cp.property_schema_id = $binding AND cp.active = 1\n'
       '      AND ps.default_value IS NOT NULL\n'
+      '      AND (ps.scope_class_ids IS NULL\n'
+      '        OR EXISTS (\n'
+      '          SELECT 1 FROM class_member_set cm2\n'
+      '          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n'
+      '          WHERE cm2.${_NodeColumns.classMemberNodeId} = cms.${_NodeColumns.classMemberNodeId} AND cm2.present = 1\n'
+      '            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n'
+      '        ))\n'
       '  ) wb\n'
       '  WHERE wb.rn = 1 AND wb.node_id = f.${_NodeColumns.id}\n'
       '    AND NOT EXISTS (\n'
@@ -1181,7 +1191,12 @@ final class QueryCompiler {
   }
 
   /// The effective-values CTE pair shared by every property-shaped
-  /// condition. Params push in CTE text order (schema, then the two
+  /// condition. The derived arm resolves bindings EXTENDS-AWARE (the
+  /// `class_hierarchy` self-inclusive closure — the PG4 diamond rule: a
+  /// binding anywhere in the node's class closure supplies the schema
+  /// default) and gates on R4 scope eligibility (a schema whose
+  /// `scope_class_ids` the node's closure misses derives nothing, matching
+  /// the panel). Params push in CTE text order (schema, then the two
   /// derived arms) — callers build the predicate AFTER this, so bound
   /// params always follow the CTE params.
   ({String ctes, String unions}) _effectiveValueCtes(
@@ -1210,7 +1225,8 @@ final class QueryCompiler {
         '             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n'
         '           ) AS rn\n'
         '    FROM class_member_set cms\n'
-        '    JOIN class_property cp ON cp.class_id = cms.class_id\n'
+        '    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n'
+        '    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n'
         '    JOIN property_schema ps ON ps.${_NodeColumns.propertySchemaId} = cp.property_schema_id\n'
         '    WHERE cms.present = 1 AND cp.property_schema_id = $bindingSchemaId AND cp.active = 1\n'
         '      AND ps.default_value IS NOT NULL\n'
@@ -1220,6 +1236,16 @@ final class QueryCompiler {
         '        OR EXISTS (\n'
         '          SELECT 1 FROM json_each(ps.options) je\n'
         '          WHERE json_extract(je.value, \'\$.id\') = json_extract(ps.default_value, \'\$\')\n'
+        '        ))\n'
+        // R4: derived defaults never materialize for out-of-scope nodes —
+        // the node's extends-aware class closure must intersect the
+        // schema's scope_class_ids (NULL = global).
+        '      AND (ps.scope_class_ids IS NULL\n'
+        '        OR EXISTS (\n'
+        '          SELECT 1 FROM class_member_set cm2\n'
+        '          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n'
+        '          WHERE cm2.${_NodeColumns.classMemberNodeId} = cms.${_NodeColumns.classMemberNodeId} AND cm2.present = 1\n'
+        '            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n'
         '        ))\n'
         '  ) wb\n'
         '  WHERE wb.rn = 1\n'

@@ -5,7 +5,8 @@ The France/Paris topology + classes + property bindings of
 GTK appliers, then the TS suite's result expectations are pinned here
 (hand-ported, not re-derived): scope isolation, the class family closure,
 title-is-content name conditions, the property effective read model
-(defaults surfacing, tombstone suppression, the option-membership rule),
+(defaults surfacing, extends-inherited bindings, the R4 scope gate,
+tombstone suppression, the option-membership rule),
 comparison operators, backlinksWithRollup, the hierarchy families, dynamic
 target sets, the self target arms, tags-as-links, composition, content
 contains vs the fts prefix-AND emulation, created/updated windows, soft
@@ -60,6 +61,7 @@ OUT_BLOCK = "0192a000-0000-7000-8000-000000000114"
 
 PLACE = "0192a000-0000-7000-8000-000000000201"
 CITY = "0192a000-0000-7000-8000-000000000202"
+SUBWAY = "0192a000-0000-7000-8000-000000000115"
 
 PRIORITY = "0192a000-0000-7000-8000-000000000301"
 RATING = "0192a000-0000-7000-8000-000000000302"
@@ -426,6 +428,33 @@ class TestPropertyConditions:
         assert list(run(conn, ast(ENTIRE, [{"type": "property", "schemaId": PRIORITY, "op": "eq", "value": "medium"}])).ids) == [PARIS]
         # Lone's AUTHORED "low" still matches.
         assert list(run(conn, ast(ENTIRE, [{"type": "property", "schemaId": PRIORITY, "op": "eq", "value": "low"}])).ids) == [LONE]
+
+    def test_an_extends_inherited_binding_derives_the_default(self, world: LocalStore) -> None:
+        # RATING binds Place only; a City member (City extends Place) inherits
+        # the binding per the extends-aware diamond rule (SCHEMA.md PG4).
+        world.apply_remote(
+            env("object.create", {"objectId": SUBWAY, "contentAst": text("Subway node"), "classIds": [CITY]}, T0 + 25 * STEP)
+        )
+        result = run(world._conn, ast(ENTIRE, [{"type": "property", "schemaId": RATING, "op": "eq", "value": 1}]))
+        # France derives through its direct Place binding, Subway through the
+        # inherited one; Paris's authored 3 shadows the default.
+        assert ids_of(result) == sorted([FRANCE, SUBWAY])
+
+    def test_a_scope_narrowed_after_the_bind_gates_the_derived_default(self, world: LocalStore) -> None:
+        # R4: derived defaults never materialize for out-of-scope nodes — the
+        # schema's scope narrowed to [City] after the Place bind.
+        world.apply_remote(
+            env("propertySchema.update", {"propertySchemaId": RATING, "scopeClassIds": [CITY]}, T0 + 26 * STEP)
+        )
+        world.apply_remote(
+            env("object.create", {"objectId": SUBWAY, "contentAst": text("Subway node"), "classIds": [CITY]}, T0 + 27 * STEP)
+        )
+        conn = world._conn
+        # France (Place closure) is out of scope and derives nothing; Subway
+        # (City extends Place) is in scope AND inherits the binding.
+        assert ids_of(run(conn, ast(ENTIRE, [{"type": "property", "schemaId": RATING, "op": "eq", "value": 1}]))) == [SUBWAY]
+        # The authored value survives the narrowing (never retroactive).
+        assert list(run(conn, ast(ENTIRE, [{"type": "property", "schemaId": RATING, "op": "eq", "value": 3}])).ids) == [PARIS]
 
     def test_an_element_tombstoned_authored_value_drops_out(self, world: LocalStore) -> None:
         elem = "0192a000-0000-7000-8000-0000000007e1"

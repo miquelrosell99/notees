@@ -347,9 +347,11 @@ class Compiler {
    * idx-0 rows (visible-set suppressed) UNION the winning ACTIVE binding's
    * default when no authored row at idx 0 shadows it
    * (first-class-applied-wins; PC4 inactive bindings never derive), surfaced
-   * as json_extract(value, '$'). Params per call: three schema ids (authored
-   * filter, binding filter, derived-shadow check), mirroring propertySql's
-   * parameter pattern.
+   * as json_extract(value, '$'). The binding resolution is extends-aware
+   * (class_hierarchy closure — the PG4 diamond rule) and R4 scope-gated,
+   * exactly like the condition path's derived arm. Params per call: three
+   * schema ids (authored filter, binding filter, derived-shadow check),
+   * mirroring propertySql's parameter pattern.
    */
   private effectiveValueSql(schemaId: string): string {
     const authored = this.push(schemaId);
@@ -368,10 +370,18 @@ class Compiler {
       "             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n" +
       "           ) AS rn\n" +
       "    FROM class_member_set cms\n" +
-      "    JOIN class_property cp ON cp.class_id = cms.class_id\n" +
+      "    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n" +
+      "    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n" +
       "    JOIN property_schema ps ON ps.id = cp.property_schema_id\n" +
       `    WHERE cms.present = 1 AND cp.property_schema_id = ${binding} AND cp.active = 1\n` +
       "      AND ps.default_value IS NOT NULL\n" +
+      "      AND (ps.scope_class_ids IS NULL\n" +
+      "        OR EXISTS (\n" +
+      "          SELECT 1 FROM class_member_set cm2\n" +
+      "          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n" +
+      "          WHERE cm2.node_id = cms.node_id AND cm2.present = 1\n" +
+      "            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n" +
+      "        ))\n" +
       "  ) wb\n" +
       "  WHERE wb.rn = 1 AND wb.node_id = f.id\n" +
       "    AND NOT EXISTS (\n" +
@@ -1201,9 +1211,14 @@ class Compiler {
    * The effective-values CTE pair shared by every property-shaped condition
    * (property, incl. the between/within ops): tombstone-suppressed
    * authored rows UNION bindings-derived defaults (the effective.ts
-   * semantics). Params push in CTE text order (schema, then the two derived
-   * arms) — callers build the predicate AFTER this, so bound params always
-   * follow the CTE params.
+   * semantics). The derived arm resolves bindings EXTENDS-AWARE (the PG4
+   * diamond rule: a binding anywhere in the node's class closure supplies
+   * the schema default — class_hierarchy is the applier-maintained
+   * self-inclusive extends closure) and gates on R4 scope eligibility (a
+   * schema whose scopeClassIds the node's closure misses derives nothing,
+   * matching the panel). Params push in CTE text order (schema, then the
+   * two derived arms) — callers build the predicate AFTER this, so bound
+   * params always follow the CTE params.
    */
   private effectiveValueCtes(
     schemaId: string,
@@ -1231,7 +1246,8 @@ class Compiler {
         `             ORDER BY cms.hlc_physical, cms.hlc_logical, cms.class_id\n` +
         `           ) AS rn\n` +
         `    FROM class_member_set cms\n` +
-        `    JOIN class_property cp ON cp.class_id = cms.class_id\n` +
+        `    JOIN class_hierarchy ch ON ch.class_id = cms.class_id\n` +
+        `    JOIN class_property cp ON cp.class_id = ch.ancestor_id\n` +
         `    JOIN property_schema ps ON ps.id = cp.property_schema_id\n` +
         `    WHERE cms.present = 1 AND cp.property_schema_id = ${bindingSchemaId} AND cp.active = 1\n` +
         `      AND ps.default_value IS NOT NULL\n` +
@@ -1242,6 +1258,16 @@ class Compiler {
         `        OR EXISTS (\n` +
         `          SELECT 1 FROM json_each(ps.options) je\n` +
         `          WHERE json_extract(je.value, '$.id') = json_extract(ps.default_value, '$')\n` +
+        `        ))\n` +
+        // R4 (the effective.ts rule): derived defaults never materialize for
+        // out-of-scope nodes — the node's extends-aware class closure must
+        // intersect the schema's scopeClassIds (NULL = global).
+        `      AND (ps.scope_class_ids IS NULL\n` +
+        `        OR EXISTS (\n` +
+        `          SELECT 1 FROM class_member_set cm2\n` +
+        `          JOIN class_hierarchy ch2 ON ch2.class_id = cm2.class_id\n` +
+        `          WHERE cm2.node_id = cms.node_id AND cm2.present = 1\n` +
+        `            AND ch2.ancestor_id IN (SELECT value FROM json_each(ps.scope_class_ids))\n` +
         `        ))\n` +
         `  ) wb\n` +
         `  WHERE wb.rn = 1\n` +
