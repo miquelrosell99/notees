@@ -1,17 +1,17 @@
 /**
  * SharesHub — the Shares management hub behind the account popup's Shares
- * entry: the v1 SharesUnifiedView's "Shared Out" tab,
- * ported to the v2 share surface. v2's server shares are read-only PUBLIC
- * LINKS only (routes-shares.ts: POST/GET/DELETE /api/shares) — there is no
- * user-share inbox endpoint, so the v1 Inbox tab has no v2 data to list;
- * this hub covers the whole v2 share register: every live link in the
- * workspace, newest first.
+ * entry: every share in the workspace across all three kinds, newest first,
+ * over the unified digest-only API (GET /api/sharing/shares).
  *
- * Rows: the shared node's icon + name (resolved through the local
- * projection — the server record carries no name), the link with the
- * shared copy pattern, created/expiry stamps, Open (the node) and Revoke
- * (the public view 404s from the next request on). Names re-render on
- * client notifications; the list refreshes after a revoke.
+ * Rows: the shared node's icon and name (resolved through the local
+ * projection — the server record carries no name), the kind/capability and
+ * lifecycle stamps, the snapshot export time for sealed artifacts (or the
+ * legacy-plaintext marker for links that predate sealing), Open (the node)
+ * and Revoke (by unified id — the public view 404s from the next request
+ * on). Links are NOT re-copyable here: tokens are digest-only at rest, so
+ * the raw URL exists only at mint time (the Share dialog shows it once) —
+ * that is the consolidation's security contract, not a missing feature.
+ * Names re-render on client notifications; the list refreshes after a revoke.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -30,10 +30,14 @@ import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton
 import { ListRow } from "../../components/ui/kit/index.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
-import { copyToClipboard } from "../modals/clipboard.js";
-import { listShares, revokeShare, type ShareEntry } from "./shareApi.js";
-import { fetchGrantInbox, type InboxGrantEntry } from "./shareApi.js";
-import { fetchConfidentialInbox, type ConfidentialShareEntry } from "./shareApi.js";
+import {
+  fetchUnifiedInbox,
+  listUnifiedShares,
+  revokeUnifiedShare,
+  type ConfidentialShareEntry,
+  type InboxGrantEntry,
+  type UnifiedShareEntry,
+} from "./shareApi.js";
 import { ConfidentialViewModal } from "./ConfidentialViewModal.js";
 import "./SharesHub.css";
 
@@ -50,34 +54,36 @@ export function SharesHub({
   credential: string;
   onOpenNode: (nodeId: string) => void;
 }) {
-  const [shares, setShares] = useState<ShareEntry[] | null>(null);
+  const [shares, setShares] = useState<UnifiedShareEntry[] | null>(null);
   /** The Shares Inbox — per-node grants pointing AT the caller (empty for full peers). */
   const [inbox, setInbox] = useState<InboxGrantEntry[] | null>(null);
   /** The confidential inbox — password-sealed reads addressed to the caller's email. */
   const [confidential, setConfidential] = useState<ConfidentialShareEntry[] | null>(null);
   const [openingConfidential, setOpeningConfidential] = useState<ConfidentialShareEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copiedToken, setCopiedToken] = useState<string | null>(null);
   /** Live node names/icons: re-render on any client notification. */
   const [, setVersion] = useState(0);
   useEffect(() => client.subscribe(() => setVersion((v) => v + 1)), [client]);
 
   const load = useCallback(() => {
     setError(null);
-    listShares(serverUrl, credential)
+    listUnifiedShares(serverUrl, credential)
       .then((result) => setShares(result.shares))
       .catch((err: unknown) => {
         setShares(null);
         setError(err instanceof Error ? err.message : String(err));
       });
-    // The inboxes fail silently to empty when the surfaces are unavailable —
-    // they are convenience lists, not the hub's reason to exist.
-    fetchGrantInbox(serverUrl, credential)
-      .then((result) => setInbox(result.grants))
-      .catch(() => setInbox([]));
-    fetchConfidentialInbox(serverUrl, credential)
-      .then((result) => setConfidential(result.shares))
-      .catch(() => setConfidential([]));
+    // The inbox fails silently to empty when the surface is unavailable —
+    // it is a convenience list, not the hub's reason to exist.
+    fetchUnifiedInbox(serverUrl, credential)
+      .then((result) => {
+        setInbox(result.grants);
+        setConfidential(result.confidential);
+      })
+      .catch(() => {
+        setInbox([]);
+        setConfidential([]);
+      });
   }, [serverUrl, credential]);
   useEffect(() => {
     load();
@@ -85,20 +91,31 @@ export function SharesHub({
 
   const liveShares = (shares ?? []).filter((entry) => entry.revokedAt === null);
 
-  async function handleCopy(entry: ShareEntry): Promise<void> {
-    try {
-      await copyToClipboard(shareUrl(serverUrl, entry));
-      setCopiedToken(entry.token);
-      window.setTimeout(() => setCopiedToken((current) => (current === entry.token ? null : current)), 1500);
-    } catch {
-      setError("Clipboard access was denied — select the link text and copy manually.");
-    }
-  }
-
-  function handleRevoke(token: string): void {
-    revokeShare(serverUrl, credential, token)
+  function handleRevoke(id: string): void {
+    revokeUnifiedShare(serverUrl, credential, id)
       .then(load)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  }
+
+  /** The lifecycle line: kind + capability + snapshot/plaintext state + stamps. */
+  function shareMeta(entry: UnifiedShareEntry): string {
+    const parts: string[] = [];
+    if (entry.kind === "link") {
+      parts.push(entry.hasArtifact ? "Sealed link" : "Legacy plaintext link");
+    } else if (entry.kind === "grant") {
+      parts.push(entry.capability === "edit" ? "Can edit" : "Can read");
+      parts.push(entry.subjectEmail ?? entry.subjectUserId ?? "member");
+    } else {
+      parts.push(`Confidential · ${entry.subjectEmail ?? ""}`.trim());
+    }
+    if (entry.sealedAt !== null) {
+      parts.push(`Snapshot exported ${relativeTime(new Date(entry.sealedAt).toISOString())}`);
+    }
+    parts.push(`Created ${relativeTime(new Date(entry.createdAt).toISOString())}`);
+    if (entry.expiresAt !== null) {
+      parts.push(`Expires ${relativeTime(new Date(entry.expiresAt).toISOString())}`);
+    }
+    return parts.join(" · ");
   }
 
   return (
@@ -117,7 +134,7 @@ export function SharesHub({
           ) : error !== null && shares === null ? (
             <EmptyState
               icon={<Icon path="mdi-cloud-off-outline" size={2} />}
-              title="Failed to load shared links"
+              title="Failed to load shares"
               description={error}
               actionLabel="Try again"
               onAction={load}
@@ -125,21 +142,28 @@ export function SharesHub({
           ) : liveShares.length === 0 ? (
             <EmptyState
               icon={<Icon path="mdi-share-variant" size={2} />}
-              title="No shared links yet"
-              description="Share a page from its Share dialog (the page menu → Share) to publish a read-only link; the link lands here."
+              title="No shares yet"
+              description="Share a page from its Share dialog (the page menu → Share) to publish a read-only link or grant access; the share lands here."
             />
           ) : (
             <ul className="nt-shares-hub__rows">
           {liveShares.map((entry) => {
             const node = client.getNode(entry.nodeId);
-            const name = node !== undefined ? titleOfNode(node) || "Untitled" : "Untitled";
+            const name =
+              entry.kind === "sealed" && entry.displayName !== null
+                ? entry.displayName
+                : node !== undefined
+                  ? titleOfNode(node) || "Untitled"
+                  : "Untitled";
             const icon =
-              node !== undefined
-                ? (nodeIcon(node, client.effectiveClassIcons()) ?? "mdi-file-outline")
-                : "mdi-share-variant";
+              entry.kind === "sealed"
+                ? "mdi-lock-outline"
+                : node !== undefined
+                  ? (nodeIcon(node, client.effectiveClassIcons()) ?? "mdi-file-outline")
+                  : "mdi-share-variant";
             return (
               <ListRow
-                key={entry.token}
+                key={entry.id}
                 className="nt-shares-hub__row"
                 leading={
                   <span aria-hidden="true">
@@ -157,36 +181,22 @@ export function SharesHub({
                       {name}
                     </button>
                     <span className="nt-shares-hub__meta">
-                      <code className="nt-shares-hub__url">{shareUrl(serverUrl, entry)}</code>
-                      <span className="nt-shares-hub__stamp">
-                        Created {relativeTime(new Date(entry.createdAt).toISOString())}
-                        {entry.expiresAt !== null && (
-                          <> · Expires {relativeTime(new Date(entry.expiresAt).toISOString())}</>
-                        )}
-                      </span>
+                      <span className="nt-shares-hub__stamp">{shareMeta(entry)}</span>
                     </span>
                   </>
                 }
                 trailing={
                   <span className="nt-shares-hub__actions">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="mdi mdi-content-copy"
-                      onClick={() => void handleCopy(entry)}
-                    >
-                      {copiedToken === entry.token ? "Copied" : "Copy"}
-                    </Button>
                     <Button variant="ghost" size="sm" icon="mdi mdi-open-in-app" onClick={() => onOpenNode(entry.nodeId)}>
                       Open
                     </Button>
                     <InlineConfirmButton
                       variant="danger"
                       size="sm"
-                      title="Revoke this link"
-                      confirmTitle="Revoke now — anyone holding the link loses access immediately"
-                      cancelTitle="Keep the link"
-                      onConfirm={() => handleRevoke(entry.token)}
+                      title="Revoke this share"
+                      confirmTitle="Revoke now — anyone holding the link or grant loses access immediately"
+                      cancelTitle="Keep the share"
+                      onConfirm={() => handleRevoke(entry.id)}
                     >
                       Revoke
                     </InlineConfirmButton>
@@ -308,9 +318,4 @@ export function SharesHub({
       )}
     </div>
   );
-}
-
-/** The public route's absolute URL — the server origin prefixes the path. */
-function shareUrl(serverUrl: string, entry: ShareEntry): string {
-  return `${serverUrl.replace(/\/$/, "")}${entry.urlPath}`;
 }
