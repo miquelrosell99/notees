@@ -1230,6 +1230,49 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     params: { id: { description: "the subscription uuid" } },
     errors: ["not_found", "forbidden"],
   }],
+  ["post", "/api/calendar-feeds", {
+    summary: "Mint a READ-ONLY public ICS feed over the workspace's event collection (owner/admin only)",
+    description:
+      "The outbound half of calendar interop: mints an unguessable public-read capability answering GET /cal/<token>.ics with a live ICS render of the event family (event + extenders) carrying an authored eventDate — titles, date/time/range, recurrence, and supported exception data ONLY (never notes, backlinks, other properties, or descendants). The raw token (24 random bytes, base64url) is revealed ONCE in this response; the table stores only its SHA-256 digest, and the row's created/rotated/revoked/expiry stamps are the lifecycle audit trail (no token, no content). The feed serializes timed values in the configured workspace timezone with a generated VTIMEZONE, all-day ranges with an exclusive DTEND, exdates as EXDATE, and the effective series end as UNTIL; a rule with no lossless ICS mapping skips its event with an explicit X-NOTEES-DIAGNOSTIC line — never a changed rule. UIDs are stable (urn:uuid:<nodeId>); SEQUENCE is 0 and LAST-MODIFIED carries the change signal. E2EE workspaces are refused (409 e2ee_required — no plaintext endpoint exists for a keyed store).",
+    tags: ["Calendars"],
+    requestBody: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: { type: "string", format: "uuid" },
+        name: { type: "string", description: "display name (default \"Notees calendar\") — becomes X-WR-CALNAME" },
+        timezone: { type: "string", description: "IANA zone timed values serialize in (default: the server's zone)" },
+        fromDate: { type: "string", description: "inclusive ISO day lower bound on the exported collection" },
+        toDate: { type: "string", description: "inclusive ISO day upper bound on the exported collection" },
+        expiresAt: { type: "integer", description: "epoch millis after which the feed URL stops resolving" },
+      },
+    },
+    success: { status: 201, description: "{ feed, token, urlPath } — the token appears only here and at rotate" },
+    errors: ["validation_failed", "forbidden", "e2ee_required", "invalid_timezone"],
+  }],
+  ["get", "/api/calendar-feeds", {
+    summary: "List the workspace's calendar feeds with their lifecycle stamps (owner/admin only)",
+    description:
+      "The audit trail: every feed's name, timezone, date range, created/rotated/revoked/expiry stamps — revoked rows included as history. Tokens and digests are never listed.",
+    tags: ["Calendars"],
+  }],
+  ["post", "/api/calendar-feeds/:id/rotate", {
+    summary: "Rotate a feed's token (owner/admin only) — the old URL dies immediately",
+    description:
+      "Mints a fresh token (revealed once in the response) and replaces the stored digest atomically; the previous URL 404s from the next request. Revoked feeds 404.",
+    tags: ["Calendars"],
+    params: { id: { description: "the feed uuid" } },
+    errors: ["not_found", "forbidden", "e2ee_required"],
+  }],
+  ["delete", "/api/calendar-feeds/:id", {
+    summary: "Revoke a feed (owner/admin only) — effective on the next request",
+    description:
+      "Sets revoked_at; the public route 404s from the next request. The row stays as the lifecycle audit record. Unknown or already-revoked ids 404.",
+    tags: ["Calendars"],
+    params: { id: { description: "the feed uuid" } },
+    errors: ["not_found", "forbidden"],
+  }],
   ["put", "/api/workspaces/:id/members/:userId", {
     summary: "Set a member's role — \"owner\" full peer | \"member\" RESTRICTED (owner-only)",
     description:
@@ -1308,6 +1351,16 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { description: "text/html — the standalone read-only share document" },
     public: true,
     errors: ["not_found"],
+  }],
+  ["get", "/cal/:file", {
+    summary: "The public ICS calendar feed: a live read-only render (UNAUTHENTICATED BY DESIGN)",
+    description:
+      "GET-only, no credentials — the event collection's ICS render for the feed capability minted by POST /api/calendar-feeds (`<token>.ics`). Unknown, revoked, expired tokens and workspaces keyed since the mint are indistinguishable 404s (no enumeration oracle, no plaintext endpoint for an E2EE workspace). Rate-limited per presented token (60/min, unknown tokens charge the same window); no-store, nosniff, and no-referrer ride along. There is no directory listing.",
+    tags: ["Calendars"],
+    params: { file: { description: "the feed token with its .ics suffix, from POST /api/calendar-feeds", format: "opaque" } },
+    success: { description: "text/calendar — the live ICS document" },
+    public: true,
+    errors: ["not_found", "rate_limited"],
   }],
 
   // --- workflows (issue #13 — server-side "when X on nodes matching Y, do Z") ----

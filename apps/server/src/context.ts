@@ -24,6 +24,7 @@ import { ResolveCache } from "./resolve-source.js";
 import { seedWorkspace, type SeedResult } from "./seed.js";
 import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
+import { CalendarFeedStorage } from "./calendar-feeds.js";
 import { ExternalRefStorage } from "./external-refs.js";
 import { SubscriptionBus } from "./bus.js";
 import { TicketStore } from "./tickets.js";
@@ -48,6 +49,9 @@ export class ServerContext {
   readonly shares: ShareStorage;
   /** One-way iCal calendar subscriptions (server coordination — the shares ruling). */
   readonly calendars: CalendarSubscriptionStorage;
+  /** Read-only public ICS calendar feeds (server coordination — digest-only
+   *  tokens; calendar-feeds.ts owns the capability contract). */
+  readonly calendarFeeds: CalendarFeedStorage;
   /** The shared external-identifier ↔ node mapping every connection-style
    *  integration consumes (calendar subscriptions first; the designed
    *  plugin-runtime service — external-refs.ts). */
@@ -101,6 +105,7 @@ export class ServerContext {
     this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
     this.shares = new ShareStorage(`${config.dataDir}/relay.db`);
     this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
+    this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
     this.resolverCache = new ResolveCache(`${config.dataDir}/relay.db`);
     this.lockout = new AccountLockout();
@@ -242,6 +247,7 @@ export class ServerContext {
     this.plugins.close();
     this.shares.close();
     this.calendars.close();
+    this.calendarFeeds.close();
     this.externalRefs.close();
     this.resolverCache.close();
     this.workflows.close();
