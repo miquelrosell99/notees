@@ -19,6 +19,8 @@ import type {
   CreateObjectInput,
   CreatePropertySchemaInput,
   DeleteObjectOptions,
+  MoveBoardCardInput,
+  MoveBoardCardResult,
   SetClassPropertyInput,
   UpdateObjectInput,
   UpdatePropertySchemaInput,
@@ -26,6 +28,15 @@ import type {
 import type { ClientContext } from "./client-context.js";
 import { WorkspaceClientReads } from "./client-reads.js";
 import { WorkspaceClientReadsProps } from "./client-reads-props.js";
+import {
+  assertWritableRank,
+  compareBoardCards,
+  finiteRankOf,
+  midpointRank,
+  rebalancedRanks,
+  BOARD_RANK_STEP,
+  type BoardCardSortKey,
+} from "../../features/collection/boardRank.js";
 
 /**
  * The system schemas' wire keys by schema id — the reverse of
@@ -828,5 +839,183 @@ export class WorkspaceClientWrites {
         this.ctx.buildEnvelope("object.restore", { objectId: carrier }, [objectId, carrier]),
       );
     });
+  }
+
+  /**
+   * The kanban board's drop gesture: the column (group-by select) value and
+   * the card's rank land as ONE undo-journal batch — exactly one undo entry
+   * per drop ("move card"). The batch lives INSIDE the client so the gesture
+   * survives the WorkerClient RPC boundary (the reviewCard precedent).
+   *
+   * Semantics (the board write contract):
+   *  - single-select columns SET the option; multi-select columns MERGE it
+   *    into the carried set; the None column (targetOptionId null) CLEARS
+   *    the column value AND the rank;
+   *  - a same-column drag writes only the rank; a drop that changes nothing
+   *    (same column, same anchors) writes nothing and journals nothing;
+   *  - the rank is the midpoint of the drop anchors' fresh ranks, or the
+   *    documented initial step at an open end; when no distinct finite
+   *    midpoint exists (equal/inverted neighbors, an unranked anchor, or
+   *    floating-point exhaustion) the WHOLE column rebalances to evenly
+   *    spaced ranks — preserving the snapshot's relative order — inside the
+   *    same batch;
+   *  - membership and ranks RE-READ from the store at apply time: the
+   *    board's columnNodeIds snapshot only names candidates, a card another
+   *    device moved out is skipped, and a stale anchor retries as an append
+   *    against the fresh snapshot — never a blind overwrite;
+   *  - one rank per card: a multi-select card appearing in several columns
+   *    carries the same rank everywhere in this board.
+   *
+   * Fails loud when the named order schema is missing or not a number
+   * property (the board guards this before calling; the write path never
+   * silently degrades).
+   */
+  async moveBoardCard(input: MoveBoardCardInput): Promise<MoveBoardCardResult> {
+    const result: MoveBoardCardResult = { status: "noop", rebalanced: false };
+    await this.ctx.undoJournal.batchAsync(async () => {
+      const orderSchemaId = input.orderSchemaId;
+      if (orderSchemaId !== null) {
+        const schema = this.props.listPropertySchemas().find((entry) => entry.id === orderSchemaId);
+        if (schema === undefined || (schema.type !== "number" && schema.type !== "integer")) {
+          throw new Error(
+            `moveBoardCard: order schema ${orderSchemaId} is missing or not a number property`,
+          );
+        }
+      }
+      const columnRowOf = (nodeId: string) =>
+        this.props
+          .getPropertyRowShells(nodeId)
+          .find((row) => row.propertySchemaId === input.columnSchemaId);
+      const columnValuesOf = (nodeId: string): string[] => {
+        const raw = columnRowOf(nodeId)?.value;
+        return Array.isArray(raw)
+          ? raw.filter((entry): entry is string => typeof entry === "string")
+          : typeof raw === "string"
+            ? [raw]
+            : [];
+      };
+      const rankRowOf = (nodeId: string) =>
+        orderSchemaId === null
+          ? undefined
+          : this.props.getPropertyRowShells(nodeId).find((row) => row.propertySchemaId === orderSchemaId);
+
+      // --- the column write -------------------------------------------------
+      if (input.targetOptionId === null) {
+        const row = columnRowOf(input.nodeId);
+        if (row !== undefined && row.value !== null && row.value !== undefined) {
+          await this.unsetProperty(input.nodeId, input.columnSchemaId, row.idx);
+          result.status = "moved";
+        }
+        // Dropping on None clears the rank with the column.
+        if (orderSchemaId !== null) {
+          const rankRow = rankRowOf(input.nodeId);
+          if (rankRow !== undefined && finiteRankOf(rankRow.value) !== null) {
+            await this.unsetProperty(input.nodeId, orderSchemaId, rankRow.idx);
+            result.status = "moved";
+          }
+        }
+        return;
+      }
+      const currentRow = columnRowOf(input.nodeId);
+      const currentValues = columnValuesOf(input.nodeId);
+      // Non-null past the None arm above; the local const narrows it for the
+      // closures below.
+      const targetOptionId = input.targetOptionId;
+      if (input.multi) {
+        if (!currentValues.includes(targetOptionId)) {
+          await this.setProperty(
+            input.nodeId,
+            input.columnSchemaId,
+            [...currentValues, targetOptionId],
+            currentRow?.idx ?? 0,
+          );
+          result.status = "moved";
+        }
+      } else if (currentValues[0] !== targetOptionId) {
+        await this.setProperty(input.nodeId, input.columnSchemaId, targetOptionId, currentRow?.idx ?? 0);
+        result.status = "moved";
+      }
+
+      // --- the rank write ----------------------------------------------------
+      if (orderSchemaId === null) return;
+      const keyOf = (nodeId: string): BoardCardSortKey => ({
+        rank: finiteRankOf(rankRowOf(nodeId)?.value),
+        createdAt: this.reads.getNode(nodeId)?.createdAt ?? null,
+        nodeId,
+      });
+      // The fresh column snapshot: the board's candidates, membership and
+      // ranks re-read at apply time, in the deterministic display order.
+      const members = input.columnNodeIds
+        .filter((id) => id !== input.nodeId)
+        .filter((id) => columnValuesOf(id).includes(targetOptionId))
+        .map(keyOf)
+        .sort(compareBoardCards);
+
+      // A drop that changes nothing writes nothing: the card already sits
+      // after the same anchor in the fresh order (and the column write, if
+      // any, did not fire).
+      if (result.status === "noop") {
+        const full = [...members, keyOf(input.nodeId)].sort(compareBoardCards);
+        const selfIndex = full.findIndex((card) => card.nodeId === input.nodeId);
+        const previousId = selfIndex > 0 ? full[selfIndex - 1]!.nodeId : null;
+        if (previousId === input.afterNodeId) return;
+      }
+
+      // The drop anchors against the fresh snapshot; a stale anchor (the
+      // card it named left the column) retries as an append.
+      let afterCard: BoardCardSortKey | null;
+      let beforeCard: BoardCardSortKey | null;
+      if (input.afterNodeId === null) {
+        afterCard = null;
+        beforeCard = members[0] ?? null;
+      } else {
+        const anchorIndex = members.findIndex((card) => card.nodeId === input.afterNodeId);
+        if (anchorIndex === -1) {
+          afterCard = members[members.length - 1] ?? null;
+          beforeCard = null;
+        } else {
+          afterCard = members[anchorIndex]!;
+          beforeCard = members[anchorIndex + 1] ?? null;
+        }
+      }
+
+      // Allocate the midpoint — unless an anchor carries no rank (it cannot
+      // bound a midpoint) or no distinct finite midpoint exists: then the
+      // whole column rebalances to evenly spaced ranks first.
+      let rank: number | null = null;
+      if ((afterCard === null || afterCard.rank !== null) && (beforeCard === null || beforeCard.rank !== null)) {
+        rank = midpointRank(afterCard?.rank ?? null, beforeCard?.rank ?? null);
+      }
+      if (rank === null) {
+        const assigned = rebalancedRanks(members.length);
+        for (let index = 0; index < members.length; index += 1) {
+          const card = members[index]!;
+          if (card.rank !== assigned[index]) {
+            await this.setProperty(
+              card.nodeId,
+              orderSchemaId,
+              assertWritableRank(assigned[index]!),
+              rankRowOf(card.nodeId)?.idx ?? 0,
+            );
+          }
+        }
+        result.rebalanced = true;
+        const afterRank = afterCard === null ? null : assigned[members.indexOf(afterCard)]!;
+        const beforeRank = beforeCard === null ? null : assigned[members.indexOf(beforeCard)]!;
+        rank =
+          midpointRank(afterRank, beforeRank) ??
+          (assigned.length > 0
+            ? assertWritableRank(assigned[assigned.length - 1]! + BOARD_RANK_STEP)
+            : BOARD_RANK_STEP);
+      }
+      await this.setProperty(
+        input.nodeId,
+        orderSchemaId,
+        assertWritableRank(rank),
+        rankRowOf(input.nodeId)?.idx ?? 0,
+      );
+      result.status = "moved";
+    }, "move card");
+    return result;
   }
 }

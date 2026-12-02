@@ -12,6 +12,8 @@
  *   - the flat cards flow (stack /     → `cards.flow` (one global preference
  *     grid / masonry; one global         per device; the board ignores it —
  *     preference per device)             its columns are the property groupBy)
+ *   - a board's rank binding (the      → `board.order.<boardKey>` (per
+ *     order property schema id)          surface; the rank VALUES are ops)
  *
  * Values are validated against the modes the surface currently offers, so a
  * stale or hand-edited localStorage entry can never select a mode the
@@ -121,6 +123,26 @@ export function useCoverLayoutPreference(fallback: CoverLayout = "no-cover"): [C
       ? (stored as CoverLayout)
       : fallback;
   return [layout, (next) => setStored(next)];
+}
+
+/**
+ * useBoardOrderPreference — the kanban board's rank binding, persisted per
+ * surface under `board.order.<boardKey>` (device-local, never an op — the
+ * same seam the group-by axis rides). The stored value is the order
+ * property's schema id; null = the board carries no ranking and keeps the
+ * stable fallback order. A persisted id that no longer names a usable
+ * number property (the schema retired or changed type) falls back to null —
+ * a dead binding never resurrects. The RANK VALUES are ordinary property
+ * values (ops) and sync; only this binding is per-device.
+ */
+export function useBoardOrderPreference(
+  boardKey: string | undefined,
+  validate?: (schemaId: string) => boolean,
+): [string | null, (schemaId: string | null) => void] {
+  const [stored, setStored] = useDeviceSetting<unknown>(`board.order.${boardKey ?? ""}`, null);
+  const schemaId =
+    typeof stored === "string" && stored !== "" && (validate?.(stored) ?? true) ? stored : null;
+  return [schemaId, (next) => setStored(next)];
 }
 
 /**

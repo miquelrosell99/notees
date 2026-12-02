@@ -44,6 +44,8 @@ import type {
   CreateObjectInput,
   CreatePropertySchemaInput,
   DeleteObjectOptions,
+  MoveBoardCardInput,
+  MoveBoardCardResult,
   DatetimeValueInput,
   EffectiveProperty,
   OperationFeedEntry,
@@ -1024,6 +1026,16 @@ export class WorkerClient {
     opts: { verb?: string } = {},
   ): Promise<Array<string | undefined>> {
     return (await this.call("applyOps", [ops, opts])) as Array<string | undefined>;
+  }
+
+  /**
+   * The kanban board's drop gesture as ONE RPC: the column value and the
+   * card's rank apply in one worker pass and journal as ONE undo entry
+   * ("move card") — the batch lives inside the worker-side client (the
+   * applyOps/reviewCard precedent).
+   */
+  async moveBoardCard(input: MoveBoardCardInput): Promise<MoveBoardCardResult> {
+    return (await this.call("moveBoardCard", [input])) as MoveBoardCardResult;
   }
 
   async updateObject(id: string, fields: UpdateObjectInput): Promise<void> {

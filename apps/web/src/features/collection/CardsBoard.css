@@ -111,3 +111,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The polite announcer (honest no-ops, failed writes): visually hidden,
+   clip pattern — the kit components' scoped .sr-only register. */
+.board-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

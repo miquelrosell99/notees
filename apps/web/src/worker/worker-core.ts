@@ -65,6 +65,7 @@ import {
   type DeleteObjectOptions,
   type DatetimeValueInput,
   type EffectiveProperty,
+  type MoveBoardCardInput,
   type PageSummary,
   type PrefsPatch,
   type PropertyRowShell,
@@ -1089,6 +1090,8 @@ export class WorkerCore {
           args[0] as ClientWriteOp[],
           (args[1] as { verb?: string } | undefined) ?? {},
         );
+      case "moveBoardCard":
+        return this.client.moveBoardCard(args[0] as MoveBoardCardInput);
       case "updateObject":
         return this.updateObject(args[0] as string, args[1] as UpdateObjectInput);
       case "setArchived":

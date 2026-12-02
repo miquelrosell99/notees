@@ -504,6 +504,16 @@ export interface NodeCollectionProps {
   groupByProperty?: string | undefined;
 
   /**
+   * The board's persistence identity for the rank binding (the kanban
+   * card-columns seam): the surface's stable key — hubs pass their
+   * `persistKey`. The device-local `board.order.<boardKey>` preference names
+   * the board's order property schema; without a key the board renders
+   * unranked (stable fallback order, same-column drags are honest no-ops).
+   * Device state, never an op.
+   */
+  boardKey?: string | undefined;
+
+  /**
    * The generic group-by (2026-11-25): any non-text property axis or a
    * structural pseudo-axis (page / parent / tag / class / created / edited),
    * date axes carrying a zoom. The outline and table views derive their
