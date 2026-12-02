@@ -339,7 +339,7 @@ function TasksHubBody({
         client={client}
         title={title}
         items={memberItems}
-        modes={["outline", "table", "cards", "pivot", "graph", "gantt", "calendar"]}
+        modes={["outline", "table", "cards", "board", "pivot", "graph", "gantt", "calendar"]}
         defaultMode="outline"
         persistKey="hub.tasks"
         // A subtask (a task-classed child of a task) nests under its parent

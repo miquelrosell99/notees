@@ -673,3 +673,111 @@ describe("cards board persisted order (the rank binding)", () => {
     expect(text.indexOf("First")).toBeLessThan(text.indexOf("Second"));
   });
 });
+
+/* ------------------------------------------------------------------------ */
+/* Slice 2 — the registry board view + the ranking opt-in                    */
+/* ------------------------------------------------------------------------ */
+
+describe("the registry board view", () => {
+  it("registers the board as a first-class view mode reusing the cards board", async () => {
+    const { getViewDefinition } = await import("../src/features/collection/index.js");
+    const entry = getViewDefinition("board");
+    expect(entry).toBeDefined();
+    expect(entry!.label).toBe("Board");
+    expect(entry!.capabilities.groupBy).toBe(true);
+    expect(entry!.capabilities.coverLayout).toBe(true);
+  });
+
+  it("the tasks hub offers the Board mode explicitly (its URL and title stay the hub's)", async () => {
+    const { HubView } = await import("../src/ui/app/HubView.js");
+    const client = await seedClient();
+    const { ensureTaskFamily } = await import("../src/features/classview/taskFamily.js");
+    await ensureTaskFamily(client);
+    const task = await seedCard(client, "Hub task");
+    const { SYSTEM_CLASS_UUIDS } = await import("@notees/domain");
+    await client.assignClass(task, SYSTEM_CLASS_UUIDS.task);
+
+    render(<HubView client={client} nav="tasks" onOpenNode={() => {}} />);
+    const { fireEvent, screen } = await import("@testing-library/react");
+    fireEvent.click(
+      within(screen.getByLabelText("Task sections")).getByRole("button", { name: /^All tasks/ }),
+    );
+    const bar = within(document.querySelector(".nt-hub__surface-bar") as HTMLElement);
+    fireEvent.click(bar.getByRole("radio", { name: "Board" }));
+    expect(document.querySelector(".board")).not.toBeNull();
+    // The board groups by the hub's default axis (the task status schema).
+    expect(within(column("__none__")).queryByText("Hub task")).toBeNull();
+  });
+
+  it("a board mode without a usable select group-by renders the honest empty state", async () => {
+    const { NodeCollection } = await import("../src/features/collection/index.js");
+    const client = await seedClient();
+    const card = await seedCard(client, "Loose card");
+    render(
+      <NodeCollection
+        viewMode="board"
+        client={client}
+        items={[{ node: client.getNode(card)! }]}
+      />,
+    );
+    expect(within(document.body).getByText("The board needs a select property")).not.toBeNull();
+  });
+});
+
+describe("the ranking opt-in", () => {
+  it("Ranked creates the board's own number schema and binds it; Automatic unbinds and keeps the ranks", async () => {
+    const { fireEvent, screen } = await import("@testing-library/react");
+    const { readDeviceSetting } = await import("../src/features/settings/deviceSettings.js");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const card = await seedCard(client, "Card");
+    await client.setProperty(card, statusId, OPTION_A, 0);
+
+    renderBoard(client, [card], statusId, "board-optin");
+    // Unbound by default: the toggle reads Automatic.
+    const rankRadio = (name: string) => screen.getByRole("radio", { name });
+    expect(rankRadio("Automatic").getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(rankRadio("Ranked"));
+    await flushWrites();
+    const bound = readDeviceSetting<string | null>("board.order.board-optin", null);
+    expect(bound).not.toBeNull();
+    const schema = client.listPropertySchemas().find((entry) => entry.id === bound);
+    expect(schema).toBeDefined();
+    expect(schema!.type).toBe("number");
+    expect(schema!.name).toBe("Board rank");
+    // Global scope, no options — an ordinary user-space schema.
+    expect(schema!.scopeClassIds).toBeNull();
+
+    fireEvent.click(rankRadio("Automatic"));
+    await flushWrites();
+    expect(readDeviceSetting<string | null>("board.order.board-optin", null)).toBeNull();
+    // The schema (and any ranks) survive the unbind — deletion is a separate
+    // confirmed data operation.
+    expect(client.listPropertySchemas().some((entry) => entry.id === bound)).toBe(true);
+  });
+
+  it("a hosted board derives its persistence identity from the (node, section) address", async () => {
+    const { NodeView } = await import("../src/ui/App.js");
+    const { fireEvent, screen } = await import("@testing-library/react");
+    const client = await seedClient();
+    const classId = await client.createClass("project");
+    await client.updateObject(classId, { contentAst: [{ type: "text", text: "project" }] });
+    const statusId = await seedStatusSchema(client);
+    await client.setClassProperty(classId, statusId, {});
+    const member = await seedCard(client, "Member");
+    await client.assignClass(member, classId);
+
+    render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
+    const header = screen.getByRole("button", { name: /classed nodes/i });
+    if (header.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(header);
+      await flushWrites();
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "Cards" }));
+    // The hosted section's board carries the ranking toggle (its boardKey
+    // derives from the hosted (node, section) address).
+    expect(screen.getByRole("radio", { name: "Ranked" })).not.toBeNull();
+    expect(screen.getByRole("radio", { name: "Automatic" })).not.toBeNull();
+  });
+});
