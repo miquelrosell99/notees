@@ -204,6 +204,10 @@ describe("READ_METHODS stamp coverage", () => {
       "getCoverReferences",
       "resolveExternalRef",
       "externalRefsOf",
+      // The prefix scan keys on an opaque namespace string that never appears
+      // in an affected set — any external_ref write may change its answer
+      // (the resolveExternalRef precedent).
+      "externalRefsByPrefix",
     ]);
     const r = new ReadRevisions(fakeWalk());
     const globalStamp = r.stampFor("definitely.not.a.method", []);
