@@ -265,3 +265,45 @@ server's
 `WorkspaceManager` self-heal sweep (20 s interval + `sweepNow`) converges
 open derived handles after a DIRECT external append, so even the legacy
 apply mode needs at most a restart nudge, never a cache wipe.
+
+## 5. Coordination-state migrations: the share-envelope consolidation
+
+Share/grant/confidential rows are relay COORDINATION state (never op-log
+state), so their consolidation rides no log migration, no epoch bump, no
+snapshot patch — the shape is the additive-table one:
+
+1. **Additive schema first.** The unified `share_envelope` table (one row per
+   share, all three kinds, CHECK constraints making invalid
+   kind/subject/capability/artifact combinations unrepresentable, tokens
+   digest-only) and the `share_audit` table are created alongside the legacy
+   `share_tokens` / `node_grant` / `confidential_share` tables, which stay
+   intact.
+2. **Dual-write.** Every legacy write path (the old routes' storages) also
+   writes the envelope in the same call — the sink is constructor-injected
+   into `ShareStorage` / `AuthStorage`, so no route can forget it.
+3. **Idempotent boot backfill.** Server start carries any legacy row the
+   envelope lacks (correlation rides a unique `(legacy_source, legacy_id)`
+   index + `INSERT OR IGNORE`): a re-run inserts nothing and records NO
+   duplicate audit events. Per-kind invariant violations are reported in the
+   backfill report, never inserted. `dryRun` reports counts without writing
+   (the rehearsal the test suite runs).
+4. **Read-compare.** `ShareEnvelopeStorage.compareWithLegacy` diffs the two
+   stores field-by-field (placement, revocation, expiry, artifact presence);
+   empty mismatch list = the old and new APIs read the same state. The
+   consolidation suites assert it after mixed operations and across a reboot.
+5. **Rollback = keep reading the old tables.** The legacy tables are never
+   written destructively during the transition (dual-write is additive on
+   both sides), so rolling back the read path restores the pre-consolidation
+   behavior with zero data movement. The legacy tables retire only in a
+   separate, reversible migration slice after a complete verification window
+   — never as a side effect of the consolidation.
+6. **Legacy plaintext links retire by revocation, never silent deletion.**
+   The sealed-only migration reseals them client-side into replacement
+   artifacts (mint replacement + revoke the predecessor, audit-chained via
+   `replaces_id`); rows past the announced cutoff are revoked and listed to
+   the owner. The server never reseals content itself — for keyed workspaces
+   it cannot.
+
+The security contract the schema enforces (digest-only tokens, the audit
+privacy column set, the honest write-guard boundary) lives in
+[sharing-threat-model.md](sharing-threat-model.md).
