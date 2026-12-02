@@ -22,3 +22,4 @@ export * from "./vcard/parse.js";
 export * from "./vcard/contact.js";
 export * from "./vcard/fingerprint.js";
 export * from "./vcard/plan.js";
+export * from "./vcard/serialize.js";
