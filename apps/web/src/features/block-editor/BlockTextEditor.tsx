@@ -181,6 +181,15 @@
  * the unflushed draft applied), allocates the ids, and executes the plan's
  * ops through the ordinary write path in order.
  *
+ * Advisory edit lease (core/edit-leases.ts): the mounted lifetime is the
+ * edit session — the editor acquires a server-side lease on its block on
+ * entry, renews it on an interval while the session lives, and releases it
+ * on exit; a one-shot probe on entry surfaces the "also being edited on
+ * another device — last write wins" notice (EditLeaseNotice) when ANOTHER
+ * device holds a fresh lease on the same block. Strictly advisory: no
+ * write is ever refused or delayed over a lease, and an unreachable server
+ * degrades to no leases and no notice (local-first failure honesty).
+ *
  * variant="title" (the page header's title row) relaxes the structural
  * contract where it would damage the page itself — the title IS the page
  * node's content, so nothing may split it or create/delete nodes from it:
@@ -274,6 +283,14 @@ import { titleOf } from "../../ui/dateDisplay.js";
 import { CarrierEnterContext, registerCarrierValue } from "../../ui/textCarrier.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import { readDeviceSetting } from "../settings/deviceSettings.js";
+import {
+  EDIT_LEASE_RENEW_MS,
+  acquireEditLease,
+  fetchForeignEditLeases,
+  releaseEditLease,
+  type EditLease,
+} from "../../core/edit-leases.js";
+import { EditLeaseNotice } from "./EditLeaseNotice.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { FloatingToolbar } from "../../ui/editor-popups/FloatingToolbar.js";
 import { TriggerPopup, SLASH_COMMANDS, bumpSlashCommandUsage, readSlashCommandUsage } from "../../ui/editor-popups/TriggerPopup.js";
@@ -454,6 +471,14 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   const datePickCommittedRef = useRef(false);
   /** Right-click menu over a mention token (null = closed). */
   const [linkMenu, setLinkMenu] = useState<LinkMenuState | null>(null);
+  /**
+   * The fresh edit lease ANOTHER device holds on this block (null = none /
+   * unknown — the probe failed or no server). Advisory only: it drives the
+   * notice below, never a write decision.
+   */
+  const [foreignLease, setForeignLease] = useState<EditLease | null>(null);
+  /** Session-local dismissal of the peer-editing notice (never persisted). */
+  const [leaseNoticeDismissed, setLeaseNoticeDismissed] = useState(false);
   /**
    * The atomic pill selected by click/arrow (data-atom-key from the build,
    * validated against the current atom list before every use — a stale key
@@ -721,6 +746,31 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
 
   // Unmount flush (dirty draft never dies with the editor).
   useEffect(() => () => flush(), [flush]);
+
+  // Advisory edit lease: the mounted lifetime IS the edit session (a blur
+  // that leaves the session exits edit mode and unmounts; a blur into an
+  // editor companion keeps both). Acquire on entry, renew while the session
+  // lives, release on exit — and probe once for a FRESH lease another
+  // device holds on this block (the peer-editing notice). Every call is
+  // fire-and-forget: the lease channel never blocks, delays, or refuses a
+  // write, and an unreachable server degrades to "no leases, no notice".
+  useEffect(() => {
+    const nodeId = node.id;
+    void acquireEditLease(nodeId);
+    const renewTimer = setInterval(() => {
+      void acquireEditLease(nodeId);
+    }, EDIT_LEASE_RENEW_MS);
+    let live = true;
+    void fetchForeignEditLeases([nodeId]).then((leases) => {
+      if (!live) return;
+      setForeignLease(leases.find((lease) => lease.nodeId === nodeId) ?? null);
+    });
+    return () => {
+      live = false;
+      clearInterval(renewTimer);
+      void releaseEditLease(nodeId);
+    };
+  }, [node.id]);
 
   // External edits (remote sync) rehydrate the DOM only while we are not
   // actively editing it. The signature covers prose AND pill structure, so a
@@ -2530,6 +2580,9 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
 
   return (
     <span ref={rootRef} className="nt-editor-root">
+      {foreignLease !== null && !leaseNoticeDismissed && (
+        <EditLeaseNotice onDismiss={() => setLeaseNoticeDismissed(true)} />
+      )}
       {codeToken !== null ? (
         <CodeBlockEditor node={node} client={client} onExit={onExitEdit} />
       ) : (
