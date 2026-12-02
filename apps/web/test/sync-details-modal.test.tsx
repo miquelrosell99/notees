@@ -53,6 +53,7 @@ function makeClient(overrides: {
   conflicts?: ConflictHistoryEntry[];
   queue?: SyncQueueItem[];
   sync?: () => Promise<void>;
+  updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
@@ -64,6 +65,7 @@ function makeClient(overrides: {
     subscribe: () => () => {},
     getNode: () => undefined,
     getDisplayName: (id: string) => `Node ${id}`,
+    updateObject: overrides.updateObject ?? (() => Promise.resolve()),
     ...(overrides.storageHealth !== undefined
       ? { storageHealth: () => overrides.storageHealth }
       : {}),
@@ -362,5 +364,65 @@ describe("SyncDetailsModal", () => {
     );
     fireEvent.click(screen.getByText("Resync now"));
     expect(await screen.findByText("relay unreachable")).toBeTruthy();
+  });
+});
+
+describe("SyncDetailsModal — content_conflict recovery", () => {
+  const LOSING_AST = [{ type: "text", text: "the losing draft" }];
+
+  function contentConflict(): ConflictHistoryEntry {
+    return {
+      at: 3,
+      nodeId: "n1",
+      conflictType: "content_conflict",
+      localEnvelopeIds: ["e1"],
+      remoteEnvelopeIds: ["e2"],
+      losingContent: { envelopeId: "e1", deviceId: "device-a", contentAst: LOSING_AST },
+    } as ConflictHistoryEntry;
+  }
+
+  it("shows the losing version's preview and restores it as a plain update", async () => {
+    const writes: Array<{ id: string; fields: { contentAst?: unknown } }> = [];
+    render(
+      <SyncDetailsModal
+        client={makeClient({
+          conflicts: [contentConflict()],
+          updateObject: (id, fields) => {
+            writes.push({ id, fields });
+            return Promise.resolve();
+          },
+        })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: /Conflicts/ }));
+    expect(await screen.findByText("Concurrent edits")).toBeTruthy();
+    expect(screen.getByText(/the losing draft/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore this version" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toEqual({ id: "n1", fields: { contentAst: LOSING_AST } });
+    // The button latches — one restore per losing version.
+    expect(screen.getByRole("button", { name: "Restored" })).toHaveProperty("disabled", true);
+  });
+
+  it("renders no recovery affordance on conflicts without a losing version", async () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient({
+          conflicts: [
+            { at: 1, nodeId: "n1", conflictType: "move_move", localEnvelopeIds: ["e1"], remoteEnvelopeIds: ["e2"] },
+          ],
+        })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: /Conflicts/ }));
+    expect(await screen.findByText("Concurrent moves")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore this version" })).toBeNull();
   });
 });

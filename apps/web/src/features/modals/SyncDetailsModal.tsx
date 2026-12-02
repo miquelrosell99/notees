@@ -21,6 +21,7 @@ import type {
   SyncQueueItem,
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
+import { excerptOf } from "@notees/domain";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
@@ -52,6 +53,7 @@ const CONFLICT_LABELS: Record<string, string> = {
   node_deleted: "Edit vs delete",
   class_conflict: "Class assignment clash",
   property_conflict: "Property set vs unset",
+  content_conflict: "Concurrent edits",
 };
 
 /** The queue card's state chip text (failed rows count down their backoff). */
@@ -98,6 +100,7 @@ export function SyncDetailsModal({
   onClose: () => void;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
+  const [restoredConflicts, setRestoredConflicts] = useState<ReadonlySet<string>>(new Set());
   // The worker's boot-time durability probe (null before it lands, and on
   // the in-process fallback client — that path has its own banner).
   const storageHealth =
@@ -354,20 +357,45 @@ export function SyncDetailsModal({
                 {conflicts
                   .slice()
                   .reverse()
-                  .map((conflict, index) => (
-                    <li key={`${conflict.at}-${index}`} className="sync-details-conflict">
-                      <span className="sync-details-conflict-name">
-                        {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled"}
-                      </span>
-                      <span className="sync-details-conflict-type">
-                        {CONFLICT_LABELS[conflict.conflictType] ?? conflict.conflictType}
-                      </span>
-                      <span className="sync-details-conflict-meta">
-                        {new Date(conflict.at).toLocaleString()} · {conflict.localEnvelopeIds.length} local /{" "}
-                        {conflict.remoteEnvelopeIds.length} remote ops
-                      </span>
-                    </li>
-                  ))}
+                  .map((conflict, index) => {
+                    const losing = conflict.losingContent;
+                    const losingKey = losing?.envelopeId ?? null;
+                    return (
+                      <li key={`${conflict.at}-${index}`} className="sync-details-conflict">
+                        <span className="sync-details-conflict-name">
+                          {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled"}
+                        </span>
+                        <span className="sync-details-conflict-type">
+                          {CONFLICT_LABELS[conflict.conflictType] ?? conflict.conflictType}
+                        </span>
+                        <span className="sync-details-conflict-meta">
+                          {new Date(conflict.at).toLocaleString()} · {conflict.localEnvelopeIds.length} local /{" "}
+                          {conflict.remoteEnvelopeIds.length} remote ops
+                        </span>
+                        {losing !== undefined && losingKey !== null && (
+                          <span className="sync-details-conflict-recovery">
+                            <span className="sync-details-conflict-preview">
+                              “{excerptOf(losing.contentAst).text || "empty block"}”
+                            </span>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              disabled={restoredConflicts.has(losingKey)}
+                              onClick={() => {
+                                // The losing version re-applies as a plain
+                                // object.update with a fresh HLC — a normal
+                                // write, no special recovery path.
+                                void client.updateObject(conflict.nodeId, { contentAst: losing.contentAst });
+                                setRestoredConflicts((prev) => new Set(prev).add(losingKey));
+                              }}
+                            >
+                              {restoredConflicts.has(losingKey) ? "Restored" : "Restore this version"}
+                            </Button>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
               </ul>
             </Tabs.Panel>
           )}
