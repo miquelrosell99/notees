@@ -55,10 +55,14 @@ jobs:
           workspaces: src-tauri
       - name: Install
         run: pnpm install --frozen-lockfile
-      - name: Build installer (unsigned)
+      - name: Build installer (unsigned OS-wise, updater-signed)
         uses: tauri-apps/tauri-action@2d793bf2c8c505b9b76211601b09aab48922225d # action v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater artifact signing (minisign). The public key lives in
+          # src-tauri/tauri.conf.json; the private key is a repo secret.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: .
           # Tag pushes build into a draft release for that tag; manual
@@ -69,4 +73,6 @@ jobs:
           releaseName: ${{ github.ref_type == 'tag' && format('Notees Desktop {0}', github.ref_name) || '' }}
           releaseDraft: true
           uploadWorkflowArtifacts: ${{ github.event_name == 'workflow_dispatch' }}
+          # The updater manifest prefers the NSIS bundle on Windows.
+          updaterJsonPreferNsis: true
           args: "--bundles ${{ matrix.bundles }}"

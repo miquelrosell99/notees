@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Notees",
-  "version": "0.1.0",
+  "version": "4.6.0",
   "identifier": "com.notees.app",
   "build": {
     "beforeDevCommand": "pnpm --filter @notees/web dev",
@@ -26,6 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "category": "Productivity",
     "shortDescription": "Self-hosted, local-first personal information environment",
     "longDescription": "Notees desktop shell — hosts the Notees web client against your own sync server.",
@@ -34,5 +35,13 @@
       "icons/icon.ico",
       "icons/icon.icns"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIwQTAzRDAxRDg4Mjk2MTkKUldRWmxvTFlBVDJnSUVLd1hqcSthdlhGZjRtWWVmdTRnYkhWbGZLemZKWVQ3cUliQVdUK3FpU0cK",
+      "endpoints": [
+        "https://github.com/miquelrosell99/notees/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
