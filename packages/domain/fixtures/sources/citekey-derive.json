@@ -1,0 +1,103 @@
+{
+  "contract": "Derived citekeys — the cutover authority model. An unpinned citekey computes on read from the entry + pattern + the library collision order; a pinned citekey is the authored override and reserves its key verbatim (case-insensitively) BEFORE any derivation. Unpinned nodes process in NODE-ID ORDER (the stable, replica-independent tie-break): the first free a/b/c… suffix against the pinned keys plus the already-assigned derived keys. An absent or uncompilable pattern falls back to the workspace default; a valid pattern rendering EMPTY yields no key (never a suffix). The same inputs yield the same map in any input order.",
+  "vectors": [
+    {
+      "name": "distinct bases derive their bare keys",
+      "pattern": null,
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" } },
+        { "nodeId": "b-node-000000000000000000000000", "entry": { "authors": ["Curie, Marie"], "year": 1903, "title": "Radioactive Substances" } }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "lovelace1843notesonthe",
+        "b-node-000000000000000000000000": "curie1903radioactivesubstances"
+      }
+    },
+    {
+      "name": "same-base collisions assign suffixes in node-id order",
+      "pattern": null,
+      "nodes": [
+        { "nodeId": "c-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" } },
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" } },
+        { "nodeId": "b-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" } }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "lovelace1843notesonthe",
+        "b-node-000000000000000000000000": "lovelace1843notesonthea",
+        "c-node-000000000000000000000000": "lovelace1843notesontheb"
+      }
+    },
+    {
+      "name": "a pinned key reserves its spelling even against a LOWER node id",
+      "pattern": "[auth:lower]",
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes" } },
+        { "nodeId": "z-node-000000000000000000000000", "entry": { "authors": ["Someone, Else"], "year": 2001, "title": "Other" }, "pinnedKey": "lovelace" }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "lovelacea",
+        "z-node-000000000000000000000000": "lovelace"
+      }
+    },
+    {
+      "name": "a pinned key is preserved verbatim (the authored override)",
+      "pattern": null,
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" }, "pinnedKey": "My-Hand-Typed Key" }
+      ],
+      "expect": { "a-node-000000000000000000000000": "My-Hand-Typed Key" }
+    },
+    {
+      "name": "the pin reservation compares case-insensitively",
+      "pattern": "[auth:lower]",
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes" } },
+        { "nodeId": "b-node-000000000000000000000000", "entry": { "authors": ["Other, A"], "year": 2001, "title": "T" }, "pinnedKey": "LOVELACE" }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "lovelacea",
+        "b-node-000000000000000000000000": "LOVELACE"
+      }
+    },
+    {
+      "name": "an empty render yields no key and never suffixes",
+      "pattern": null,
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": [], "year": null, "title": "" } },
+        { "nodeId": "b-node-000000000000000000000000", "entry": { "authors": ["Curie, Marie"], "year": 1903, "title": "Radioactive Substances" } }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "",
+        "b-node-000000000000000000000000": "curie1903radioactivesubstances"
+      }
+    },
+    {
+      "name": "an uncompilable pattern falls back to the workspace default",
+      "pattern": "[foo]",
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1843, "title": "Notes on the Analytical Engine" } }
+      ],
+      "expect": { "a-node-000000000000000000000000": "lovelace1843notesonthe" }
+    },
+    {
+      "name": "derived keys collide case-insensitively with each other",
+      "pattern": "[auth]",
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Key"], "year": null, "title": "" } },
+        { "nodeId": "b-node-000000000000000000000000", "entry": { "authors": ["key"], "year": null, "title": "" } }
+      ],
+      "expect": {
+        "a-node-000000000000000000000000": "Key",
+        "b-node-000000000000000000000000": "keya"
+      }
+    },
+    {
+      "name": "a metadata edit recomputes on the next derivation (no stored state)",
+      "pattern": null,
+      "nodes": [
+        { "nodeId": "a-node-000000000000000000000000", "entry": { "authors": ["Lovelace, Ada"], "year": 1844, "title": "Notes on the Analytical Engine" } }
+      ],
+      "expect": { "a-node-000000000000000000000000": "lovelace1844notesonthe" }
+    }
+  ]
+}
