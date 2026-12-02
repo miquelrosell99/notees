@@ -170,6 +170,8 @@ exit ratio, so the rebuild stays synchronous). New pins in
 - Family-toggle p95 (216–283 ms) is the engine-reheat settling storm
   (streamed position frames + throttled full rebuilds), not the zoom
   path; the plan cache shaves the rebuild frames but the storm is its own
-  slice (the big-motion path), out of scope here.
+  slice (the big-motion path), out of scope here. **CLOSED 2026-12-02 by
+  `.audits/graph-togglestorm-2026-12-02.md`** — toggle p95 16.8 ms at 10k
+  through the whole settle window.
 - 7k numbers are quiet-host single runs per image, same discipline as the
   baseline.

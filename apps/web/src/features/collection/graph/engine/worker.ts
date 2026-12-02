@@ -252,7 +252,9 @@ self.onmessage = (e: MessageEvent) => {
       ensureSABs(nodeIds.length);
       ensureFallbackBuffers(nodeIds.length);
       if (SAB_ENABLED) postSharedBufferRefs();
-      // setTopology reheats globally; restart the clock unless user-paused.
+      // setTopology reheats what the change disturbs (globally for a node-set
+      // change, scoped to added edges' neighborhoods otherwise); restart the
+      // clock unless user-paused.
       ensureTicking();
       break;
     }

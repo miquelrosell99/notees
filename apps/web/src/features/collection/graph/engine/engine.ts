@@ -401,6 +401,19 @@ function findConnectedComponents(
 
 // ─── Engine ───────────────────────────────────────────────────────────────────
 
+/** Identity of an engine edge for topology diffs (directed, typed). */
+function edgeKey(e: GraphEngineEdge): string {
+  return `${e.source} ${e.target} ${e.type ?? ""}`;
+}
+
+/**
+ * A topology update that ADDS more than this fraction of the new edge set
+ * re-heats globally — scoping is meaningless when most of the web is new
+ * (the first layout, a wholesale re-shape). Below it, only the added
+ * edges' neighborhoods wake (the drag-reheat semantics).
+ */
+const TOPOLOGY_GLOBAL_REHEAT_FRACTION = 0.5;
+
 export class GraphEngine {
   config: GraphEngineConfig;
   private rng: SeededRNG;
@@ -565,6 +578,22 @@ export class GraphEngine {
   setTopology(nodes: GraphEngineNode[], edges: GraphEngineEdge[], opts?: { reheat?: boolean }): void {
     const N = nodes.length;
     this.ensureCap(N);
+
+    // Diff inputs for the reheat decision, captured against the OLD
+    // topology before it is replaced: a display update that keeps the node
+    // set and only adds edges (a link family switched on) needs to wake
+    // just the added edges' neighborhoods, not the whole map.
+    const prevEdgeKeys = new Set<string>();
+    for (const e of this.edges) prevEdgeKeys.add(edgeKey(e));
+    let nodeSetChanged = nodes.length !== this.n;
+    if (!nodeSetChanged) {
+      for (const nd of nodes) {
+        if (!this.nodeIndex.has(nd.nodeUuid)) {
+          nodeSetChanged = true;
+          break;
+        }
+      }
+    }
     this.n = N;
 
     // Preserve positions of nodes that survive a topology change so that
@@ -644,11 +673,43 @@ export class GraphEngine {
     // Re-initialize forces with new topology
     for (const f of this.forces) f.initialize(this);
 
-    // A topology change re-animates the whole graph from full activity —
+    // A topology change re-animates what the change actually disturbs —
     // unless the caller asks for quiet (display filtering that only REMOVES
     // edges: the surviving layout is preserved and already at rest, so no
     // reheat is wanted or needed).
-    if (opts?.reheat !== false) this.reheat();
+    //   • Node-set change (or the first topology): global reheat — new
+    //     nodes need the full relax, exactly as before.
+    //   • Same node set, edges ADDED (a link family switched on): only the
+    //     added edges' neighborhoods wake, with the drag reheat's radius
+    //     and alpha — the 2026-12-02 settling-storm fix. The global reheat
+    //     woke every node for a family toggle, and the renderer paid for
+    //     ~10k moving sprites per streamed frame until the sim settled.
+    //     Adding most of the web at once falls back to global (scoping is
+    //     meaningless there).
+    //   • Nothing added: the surviving web is already at rest — stay quiet.
+    if (opts?.reheat !== false) {
+      if (nodeSetChanged) {
+        this.reheat();
+      } else {
+        const addedEndpoints: number[] = [];
+        let addedCount = 0;
+        for (const e of this.edges) {
+          if (prevEdgeKeys.has(edgeKey(e))) continue;
+          addedCount++;
+          const si = this.nodeIndex.get(e.source);
+          const ti = this.nodeIndex.get(e.target);
+          if (si !== undefined) addedEndpoints.push(si);
+          if (ti !== undefined) addedEndpoints.push(ti);
+        }
+        if (addedCount > 0) {
+          if (addedCount > this.edges.length * TOPOLOGY_GLOBAL_REHEAT_FRACTION) {
+            this.reheat();
+          } else {
+            this.reheatAroundPoints(addedEndpoints, this.config.influenceRadius, this.config.reheatAlpha);
+          }
+        }
+      }
+    }
   }
 
   private _rebuildEdgeArrays(): void {
@@ -927,6 +988,58 @@ export class GraphEngine {
     for (let i = 0; i < this.n; i++) {
       const dx = this.posX[i]! - x, dy = this.posY[i]! - y;
       if (dx * dx + dy * dy <= r2 && this.alphaArr[i]! < value) {
+        this.alphaArr[i] = value;
+        touched = true;
+      }
+    }
+    if (touched) {
+      this.settled = false;
+      this.settleStreak = 0;
+    }
+  }
+
+  /**
+   * Batched local reheat around a set of nodes (the added edges' endpoints
+   * on a family toggle): every node within `radius` of ANY of them gets at
+   * least `value` activity. One grid pass over the endpoints keeps this
+   * O(N + endpoints) — reheatLocal per endpoint would be O(N × endpoints).
+   * Same semantics as reheatLocal: everything outside stays exactly put.
+   */
+  private reheatAroundPoints(nodeIndices: number[], radius: number, value: number): void {
+    if (nodeIndices.length === 0) return;
+    const inv = 1 / radius;
+    const r2 = radius * radius;
+    // Cell key → endpoint indices whose position falls in that cell.
+    const cells = new Map<number, number[]>();
+    for (const i of nodeIndices) {
+      const cx = Math.floor(this.posX[i]! * inv) | 0;
+      const cy = Math.floor(this.posY[i]! * inv) | 0;
+      const key = ((cx * 73856093) ^ (cy * 19349663)) | 0;
+      const cell = cells.get(key);
+      if (cell === undefined) cells.set(key, [i]);
+      else cell.push(i);
+    }
+    let touched = false;
+    for (let i = 0; i < this.n; i++) {
+      if (this.alphaArr[i]! >= value) continue;
+      const cx = Math.floor(this.posX[i]! * inv) | 0;
+      const cy = Math.floor(this.posY[i]! * inv) | 0;
+      let hit = false;
+      for (let gx = cx - 1; gx <= cx + 1 && !hit; gx++) {
+        for (let gy = cy - 1; gy <= cy + 1 && !hit; gy++) {
+          const cell = cells.get(((gx * 73856093) ^ (gy * 19349663)) | 0);
+          if (cell === undefined) continue;
+          for (const e of cell) {
+            const dx = this.posX[i]! - this.posX[e]!;
+            const dy = this.posY[i]! - this.posY[e]!;
+            if (dx * dx + dy * dy <= r2) {
+              hit = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hit) {
         this.alphaArr[i] = value;
         touched = true;
       }

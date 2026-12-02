@@ -104,6 +104,9 @@ import {
   timeLapseVisible,
   viewCullRect,
   zoomGeometryExitDue,
+  BIG_MOTION_CULL_INTERVAL,
+  STREAM_QUIET_MS,
+  STREAMED_REBUILD_BUCKET_BUDGET,
   ZOOM_GEOMETRY_SETTLE_MS,
 } from "../src/features/collection/graph/renderer/pixiRenderer.js";
 
@@ -943,5 +946,198 @@ describe("pan regression (panning did nothing)", () => {
       () => 8,
     );
     expect(inside).toEqual([0]);
+  });
+});
+
+describe("wide-motion rolling rebuild (the family-toggle settling storm)", () => {
+  function stubWebgl2(): void {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      ((type: string) => (type === "webgl2" ? {} : null)) as typeof HTMLCanvasElement.prototype.getContext,
+    );
+  }
+
+  interface BucketLike {
+    clear: () => unknown;
+    strokes: unknown[];
+  }
+  interface StormInternals {
+    bigMotion: boolean;
+    bucketsStale: boolean;
+    dynamicEdges: Set<number>;
+    edgeBuckets: BucketLike[];
+    edgeOverlay: BucketLike;
+  }
+
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+  const EDGE_BUCKETS_INTERNAL = 128;
+
+  // 200 nodes in a grid, ~200 edges — every node carries at least one edge,
+  // so a frame that moves every node is wide motion by the incidence gate.
+  async function stormRenderer() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 800;
+    canvas.height = 600;
+    const renderer = new GraphPixiRenderer();
+    renderer.init(canvas);
+    await flush();
+    await flush();
+    const ids: string[] = [];
+    const positions = new Float32Array(200 * 2);
+    for (let i = 0; i < 200; i++) {
+      ids.push(`n${i}`);
+      positions[i * 2] = (i % 20) * 10;
+      positions[i * 2 + 1] = Math.floor(i / 20) * 10;
+    }
+    const edges: Array<{ source: string; target: string; linkType: number }> = [];
+    for (let k = 0; k < 199; k++) {
+      edges.push({ source: `n${k}`, target: `n${k + 1}`, linkType: 3 });
+    }
+    renderer.setNodeVisuals(ids, new Map());
+    renderer.updatePositions(positions, ids);
+    renderer.setEdges(edges);
+    renderer.setCamera(95, 45, 1);
+    renderer.render(); // first full pass
+    return { renderer, positions, ids };
+  }
+
+  // A streamed frame in which every node moved — the global-reheat shape.
+  function wideFrame(positions: Float32Array, ids: string[], renderer: GraphPixiRenderer, jitter: number): void {
+    const frame = positions.slice();
+    for (let i = 0; i < ids.length; i++) {
+      frame[i * 2] = frame[i * 2]! + jitter;
+      frame[i * 2 + 1] = frame[i * 2 + 1]! - jitter;
+    }
+    renderer.updatePositions(frame, ids);
+    renderer.render();
+  }
+
+  it("wide motion rolls the bucket ring a budget per frame — never a full rebuild", async () => {
+    stubWebgl2();
+    const { renderer, positions, ids } = await stormRenderer();
+    const internals = renderer as unknown as StormInternals;
+    const buckets = internals.edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+    const edgesBefore = renderer.stats.edgeInstCount;
+    const clearedSets: number[][] = [];
+
+    const framesToWrap = Math.ceil(EDGE_BUCKETS_INTERNAL / STREAMED_REBUILD_BUCKET_BUDGET);
+    for (let f = 0; f < framesToWrap; f++) {
+      for (const b of buckets) b.mockClear();
+      wideFrame(positions, ids, renderer, f % 2 === 0 ? 1 : -1);
+      expect(internals.bigMotion).toBe(true);
+      // The tier decision never materializes the moved-edge set: no overlay.
+      expect(internals.dynamicEdges.size).toBe(0);
+      expect(internals.edgeOverlay.strokes.length).toBe(0);
+      const cleared = buckets.map((b, i) => (b.mock.calls.length > 0 ? i : -1)).filter((i) => i >= 0);
+      expect(cleared.length).toBeLessThanOrEqual(STREAMED_REBUILD_BUCKET_BUDGET);
+      expect(cleared.length).toBeGreaterThan(0);
+      clearedSets.push(cleared);
+      // Every edge stays drawn through the roll (nothing skips, no overlay).
+      expect(renderer.stats.edgeInstCount).toBe(edgesBefore);
+    }
+    // One full cycle re-stroked every bucket exactly once (rolling coverage).
+    const union = new Set(clearedSets.flat());
+    expect(union.size).toBe(EDGE_BUCKETS_INTERNAL);
+    vi.restoreAllMocks();
+  });
+
+  it("a frame-less rAF mid-storm keeps rolling — it is not the stream ending", async () => {
+    stubWebgl2();
+    const { renderer, positions, ids } = await stormRenderer();
+    const internals = renderer as unknown as StormInternals;
+    const buckets = internals.edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+
+    wideFrame(positions, ids, renderer, 1);
+    expect(internals.bigMotion).toBe(true);
+
+    // No new position frame: the old code ran a FULL rebuild here (the
+    // storm's second engine). Now the cycle just rolls on.
+    for (const b of buckets) b.mockClear();
+    renderer.render();
+    const cleared = buckets.filter((b) => b.mock.calls.length > 0).length;
+    expect(cleared).toBeLessThanOrEqual(STREAMED_REBUILD_BUCKET_BUDGET);
+    expect(internals.bigMotion).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("the stream's end runs one exact full rebuild — the resting geometry is exact", async () => {
+    stubWebgl2();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { renderer, positions, ids } = await stormRenderer();
+    const internals = renderer as unknown as StormInternals;
+    const buckets = internals.edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+
+    wideFrame(positions, ids, renderer, 1);
+    wideFrame(positions, ids, renderer, -1);
+    expect(internals.bucketsStale).toBe(true);
+
+    // The worker went idle: STREAM_QUIET_MS of silence, then a frame-less rAF.
+    now += STREAM_QUIET_MS + 1;
+    for (const b of buckets) b.mockClear();
+    renderer.render();
+
+    expect(buckets.filter((b) => b.mock.calls.length > 0).length).toBe(EDGE_BUCKETS_INTERNAL);
+    expect(internals.bigMotion).toBe(false);
+    expect(internals.bucketsStale).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it("a storm that calms through the small-motion path still gets its exact resting rebuild", async () => {
+    stubWebgl2();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { renderer, positions, ids } = await stormRenderer();
+    const internals = renderer as unknown as StormInternals;
+    const buckets = internals.edgeBuckets.map((b) => vi.spyOn(b, "clear"));
+
+    wideFrame(positions, ids, renderer, 1);
+    expect(internals.bucketsStale).toBe(true);
+
+    // The storm calms: only one node still moves (relative to the last
+    // streamed frame) — the overlay path resumes.
+    const calm = positions.slice();
+    for (let i = 0; i < ids.length; i++) {
+      calm[i * 2] = calm[i * 2]! + 1;
+      calm[i * 2 + 1] = calm[i * 2 + 1]! - 1;
+    }
+    calm[0] = calm[0]! + 3;
+    renderer.updatePositions(calm, ids);
+    renderer.render();
+    expect(internals.bigMotion).toBe(false);
+    expect(internals.dynamicEdges.size).toBeGreaterThan(0);
+    expect(internals.bucketsStale).toBe(true); // the cycle never completed
+
+    // Quiet: the resting pass is the FULL rebuild, not the small-motion one.
+    now += STREAM_QUIET_MS + 1;
+    for (const b of buckets) b.mockClear();
+    renderer.render();
+    expect(buckets.filter((b) => b.mock.calls.length > 0).length).toBe(EDGE_BUCKETS_INTERNAL);
+    expect(internals.bucketsStale).toBe(false);
+    expect(internals.dynamicEdges.size).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("the cull pass strides during wide motion and returns to every-frame when calm", async () => {
+    stubWebgl2();
+    let now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { renderer, positions, ids } = await stormRenderer();
+    const pixi = await import("pixi.js");
+    const cullSpy = pixi.Culler.shared.cull as ReturnType<typeof vi.fn>;
+
+    cullSpy.mockClear();
+    for (let f = 0; f < BIG_MOTION_CULL_INTERVAL * 2; f++) {
+      wideFrame(positions, ids, renderer, f % 2 === 0 ? 1 : -1);
+    }
+    // One pass per BIG_MOTION_CULL_INTERVAL streamed frames, not one per frame.
+    expect(cullSpy).toHaveBeenCalledTimes(2);
+
+    // The stream ends; the exact pass culls, and calm frames cull every time.
+    now += STREAM_QUIET_MS + 1;
+    cullSpy.mockClear();
+    renderer.render(); // settle pass
+    renderer.render(); // plain calm frame
+    expect(cullSpy).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
   });
 });
