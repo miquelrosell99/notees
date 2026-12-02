@@ -271,6 +271,48 @@ describe("MergeDuplicatesModal (in-process client)", () => {
     expect(onMerged).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Merge 2 duplicates" })).not.toBeNull();
   });
+
+  it("a library change since the preview refuses the merge (the stale-state conflict) — nothing applies", async () => {
+    const client = await seedClient();
+    await seedSchema(client);
+    const { group, a1, a2 } = await pairGroup(client);
+
+    const onMerged = vi.fn();
+    render(
+      <MergeDuplicatesModal
+        isOpen
+        client={client}
+        group={group}
+        onClose={() => {}}
+        onMerged={onMerged}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Merge 2 duplicates" });
+    pickTarget("Rust Programming Language, 2nd ed.");
+    await within(dialog).findByText(/1 child moved/);
+
+    // The library moves AFTER the preview: a new child lands under the
+    // loser (a1) — the apply-time re-plan no longer equals the displayed plan.
+    await client.createObject({
+      isEmbedded: true,
+      parentId: a1,
+      contentAst: [{ type: "text", text: "a late child" }],
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+    const confirm = await screen.findByRole("dialog", { name: "Merge duplicates?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Merge" }));
+
+    await within(dialog).findByRole("alert");
+    expect(within(dialog).getByRole("alert").textContent).toContain(
+      "changed since the merge preview",
+    );
+    expect(onMerged).not.toHaveBeenCalled();
+    // Nothing applied: both members stay active.
+    expect(client.getNodeRaw(a1)?.isActive).toBe(true);
+    expect(client.getNodeRaw(a2)?.isActive).toBe(true);
+  });
 });
 
 describe("MergeDuplicatesModal (worker client — the local worker merge)", () => {
@@ -299,11 +341,11 @@ describe("MergeDuplicatesModal (worker client — the local worker merge)", () =
     // Plan-07: both legs run locally in the worker (the server merge route
     // is retired) — the stub speaks the worker RPC shape.
     const plan = vi.fn(async (_source: string, _target: string) => ({
-      ...EMPTY_SUMMARY,
-      childrenMoved: 1,
+      summary: { ...EMPTY_SUMMARY, childrenMoved: 1 },
+      fingerprint: "fp",
     }));
     const apply = vi.fn(async (_source: string, _target: string) => EMPTY_SUMMARY);
-    const client = { planMergeSummary: plan, mergeNodes: apply } as unknown as WorkerClient;
+    const client = { planMergePreview: plan, mergeNodes: apply } as unknown as WorkerClient;
     return { client, plan, apply };
   }
 
@@ -336,11 +378,14 @@ describe("MergeDuplicatesModal (worker client — the local worker merge)", () =
   });
 
   it("a rejected merge (the planner's guard) answers the error line and the modal stays open", async () => {
-    const plan = vi.fn(async (_source: string, _target: string) => EMPTY_SUMMARY);
+    const plan = vi.fn(async (_source: string, _target: string) => ({
+      summary: EMPTY_SUMMARY,
+      fingerprint: "fp",
+    }));
     const apply = vi.fn(async (_source: string, _target: string) => {
       throw new Error("merge failed: merge target is inside the source's subtree");
     });
-    const client = { planMergeSummary: plan, mergeNodes: apply } as unknown as WorkerClient;
+    const client = { planMergePreview: plan, mergeNodes: apply } as unknown as WorkerClient;
 
     render(
       <MergeDuplicatesModal

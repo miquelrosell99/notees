@@ -445,8 +445,8 @@ describe("MergeNodesModal (worker client — the local worker merge)", () => {
     // Plan-07: both legs run locally in the worker (the server merge route
     // is retired) — the stub speaks the worker RPC shape.
     const plan = vi.fn(async (_source: string, _target: string) => ({
-      ...EMPTY_SUMMARY,
-      childrenMoved: 1,
+      summary: { ...EMPTY_SUMMARY, childrenMoved: 1 },
+      fingerprint: "fp",
     }));
     const apply = vi.fn(async (_source: string, _target: string) => EMPTY_SUMMARY);
     const client = {
@@ -466,7 +466,7 @@ describe("MergeNodesModal (worker client — the local worker merge)", () => {
       getDisplayName: () => null,
       createClass: async () => "unused",
       updateObject: async () => {},
-      planMergeSummary: plan,
+      planMergePreview: plan,
       mergeNodes: apply,
     } as unknown as WorkerClient;
     return { client, plan, apply };

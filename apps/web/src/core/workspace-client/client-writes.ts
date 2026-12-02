@@ -9,7 +9,18 @@
  */
 
 import { uuidv7 } from "uuidv7";
-import { planMerge, type MergePlanSummary } from "@notees/store";
+import {
+  assertMergePlanCurrent,
+  mergePlanFingerprint,
+  planMerge,
+  type MergePlanSummary,
+} from "@notees/store";
+
+/** The dry-run merge preview: the summary plus its stale-state fingerprint. */
+export interface MergePlanPreview {
+  summary: MergePlanSummary;
+  fingerprint: string;
+}
 import { SYSTEM_PROPERTY_UUIDS, validateDisplayTemplate } from "@notees/domain";
 import type { ContentAst, OpPayload } from "@notees/protocol";
 
@@ -337,9 +348,19 @@ export class WorkspaceClientWrites {
    * client applies the whole plan as ONE undo-journal batch (a single undo
    * restores the merge). `MergeGuardError` fails loud before any op is
    * emitted; the wire is untouched (every op is an ordinary convergent op).
+   * With `expectFingerprint` (the preview's `mergePlanFingerprint`), the
+   * re-planned merge must equal the previewed one or the stale-state
+   * conflict (`MergeStalePreviewError`) fails loud before any op.
    */
-  async mergeNodes(sourceId: string, targetId: string): Promise<MergePlanSummary> {
+  async mergeNodes(
+    sourceId: string,
+    targetId: string,
+    options?: { expectFingerprint?: string },
+  ): Promise<MergePlanSummary> {
     const plan = planMerge(this.ctx.store.database, sourceId, targetId);
+    if (options?.expectFingerprint !== undefined) {
+      assertMergePlanCurrent(plan, options.expectFingerprint);
+    }
     this.ctx.undoJournal.batch(() => {
       for (const op of plan.ops) {
         this.ctx.enqueueLocal(
@@ -357,6 +378,16 @@ export class WorkspaceClientWrites {
    */
   planMergeSummary(sourceId: string, targetId: string): MergePlanSummary {
     return planMerge(this.ctx.store.database, sourceId, targetId).summary;
+  }
+
+  /**
+   * The dry-run preview WITH its fingerprint: the summary the modal renders
+   * plus the `mergePlanFingerprint` the apply compares against (the
+   * "apply equals preview or reports the stale-state conflict" contract).
+   */
+  planMergePreview(sourceId: string, targetId: string): MergePlanPreview {
+    const plan = planMerge(this.ctx.store.database, sourceId, targetId);
+    return { summary: plan.summary, fingerprint: mergePlanFingerprint(plan) };
   }
 
   /**

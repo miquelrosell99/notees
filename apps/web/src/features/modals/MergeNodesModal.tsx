@@ -32,7 +32,7 @@ import type { ClientNode } from "@/core/workspace-client/index.js";
 import type { AnyClient } from "../../ui/app/clients.js";
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { summarizeMerge, summaryLineOf, mergeErrorMessage } from "./mergeSummary.js";
-import { applyMerge, previewMerge } from "./mergeClient.js";
+import { applyMerge, assertMergePreviewsCurrent, previewMerge } from "./mergeClient.js";
 import "./MergeNodesModal.css";
 
 export interface MergeNodesModalProps {
@@ -62,6 +62,7 @@ export function MergeNodesModal({
   const [target, setTarget] = useState<ClientNode | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [summary, setSummary] = useState<MergePlanSummary | null>(null);
+  const [fingerprints, setFingerprints] = useState<string[]>([]);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
@@ -118,12 +119,16 @@ export function MergeNodesModal({
     let cancelled = false;
     setSummary(null);
     setSummaryError(null);
+    setFingerprints([]);
     void (async () => {
       try {
-        const summaries = await Promise.all(
+        const previews = await Promise.all(
           sourceIds.map((sourceId) => previewMerge(client, sourceId, targetId)),
         );
-        if (!cancelled) setSummary(summarizeMerge(summaries));
+        if (!cancelled) {
+          setSummary(summarizeMerge(previews.map((preview) => preview.summary)));
+          setFingerprints(previews.map((preview) => preview.fingerprint));
+        }
       } catch (err: unknown) {
         if (!cancelled) setSummaryError(mergeErrorMessage(err));
       }
@@ -144,6 +149,16 @@ export function MergeNodesModal({
     setIsMerging(true);
     setError(null);
     try {
+      // The stale-state gate: every pair re-previews against the displayed
+      // fingerprint before ANY op applies.
+      await assertMergePreviewsCurrent(
+        client,
+        sourceIds.map((sourceId, index) => ({
+          sourceId,
+          targetId: target.id,
+          fingerprint: fingerprints[index]!,
+        })),
+      );
       for (const sourceId of sourceIds) {
         await applyMerge(client, sourceId, target.id);
       }
@@ -158,7 +173,7 @@ export function MergeNodesModal({
     } finally {
       setIsMerging(false);
     }
-  }, [target, sourceIds, client, onMerged, handleClose]);
+  }, [target, sourceIds, client, fingerprints, onMerged, handleClose]);
 
   const title =
     sourceIds.length === 0
