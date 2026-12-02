@@ -50,7 +50,7 @@ import "./Sidebar.css";
 
 export type { AnyClient };
 
-export type NavKey = "today" | "journal" | "calendar" | "inbox" | "pages" | "classes" | "whiteboards" | "tasks" | "cards" | "sources" | "assets" | "graph" | "trash" | "archived" | "shares";
+export type NavKey = "today" | "journal" | "calendar" | "inbox" | "pages" | "classes" | "whiteboards" | "tasks" | "cards" | "sources" | "contacts" | "assets" | "graph" | "trash" | "archived" | "shares";
 
 /**
  * The nav register: labels, icons, and `/`-paths for every hub — the tab
@@ -70,6 +70,7 @@ export const NAV_ENTRIES: Array<{ key: NavKey; label: string; icon: string; menu
   { key: "tasks", label: "Tasks", icon: "mdi-format-list-checks" },
   { key: "cards", label: "Cards", icon: "mdi-cards-playing-outline" },
   { key: "sources", label: "Sources", icon: "mdi-bookshelf" },
+  { key: "contacts", label: "Contacts", icon: "mdi-account-multiple-outline" },
   { key: "assets", label: "Assets", icon: "mdi-folder-multiple-image" },
   { key: "graph", label: "Graph", icon: "mdi-graph-outline" },
   { key: "trash", label: "Trash", icon: "mdi-delete-outline", menuOnly: true },
@@ -230,6 +231,9 @@ export function Sidebar({
       // The Tasks hub is task-family chrome — hidden while
       // the family is off (live read; absent row = enabled).
       (entry.key !== "tasks" || client.isFeatureEnabled("tasks")) &&
+      // The Contacts hub is person-family chrome — hidden while the persons
+      // feature is off (the same live read).
+      (entry.key !== "contacts" || client.isFeatureEnabled("persons")) &&
       // The journal surfaces ride the journal toggle: the journal view AND Today-page management
       // hide while it is off — the date classes stay always-on.
       (entry.key !== "journal" && entry.key !== "today" || client.isFeatureEnabled("journal")),
