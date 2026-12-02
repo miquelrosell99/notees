@@ -252,6 +252,7 @@ export function CommandPalette({
   condensedActive = undefined,
   onToggleCondensed = undefined,
   onOpenSearch = undefined,
+  onOpenQueryBuilder = undefined,
   onSignOut,
   undoState,
   onUndo,
@@ -313,6 +314,11 @@ export function CommandPalette({
    * — a contribution point, like the class create.
    */
   onOpenSearch?: ((query: string) => void) | undefined;
+  /**
+   * The routed query builder: the "Open query builder" action row navigates
+   * to /query-builder — a contribution point, like the class create.
+   */
+  onOpenQueryBuilder?: (() => void) | undefined;
   onSignOut: () => void;
   /** The session undo journal state; rows appear only when available. */
   undoState: UndoUiState;
@@ -654,6 +660,17 @@ export function CommandPalette({
           keywords: "import logseq markdown dump restore sqlite workspace",
           run: () => requestImport(),
         },
+        ...(onOpenQueryBuilder !== undefined
+          ? [
+              {
+                key: "query-builder",
+                label: "Open query builder",
+                icon: "mdi-filter-variant",
+                keywords: "query builder filter visual build ast dsl search conditions",
+                run: () => onOpenQueryBuilder(),
+              },
+            ]
+          : []),
         ...(onOpenMergeGeneral !== undefined
           ? [
               {

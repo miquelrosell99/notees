@@ -107,8 +107,10 @@ import {
   cardsReviewFromPath,
   pathForCalendar,
   pathForNav,
+  pathForQueryBuilder,
   popStateNavHandler,
   pushSettingsSection,
+  queryBuilderFromPath,
   readStored,
   recordNavPop,
   recordNavPush,
@@ -479,6 +481,16 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(
     () => window.location.pathname === "/search",
   );
+  /**
+   * The routed query-builder surface: true while the URL is /query-builder
+   * (deep link at boot, the palette's "Open query builder" row, back/
+   * forward). Takes the PageCard slot beside the full-page search; an
+   * optional seed query rides the ?q=/?ast= params, read by the page on
+   * mount.
+   */
+  const [queryBuilderOpen, setQueryBuilderOpen] = useState(() =>
+    queryBuilderFromPath(window.location.pathname),
+  );
   const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot>(INITIAL_SYNC_STATUS);
   const [pagesVersion, setPagesVersion] = useState(0);
   /**
@@ -500,6 +512,7 @@ export function App() {
       selectedPageId,
       settingsSection,
       searchOpen,
+      queryBuilder: queryBuilderOpen,
       activeNav,
       calendarTitle,
       cardsReview,
@@ -517,7 +530,7 @@ export function App() {
             })()
           : "",
     });
-  }, [client, selectedPageId, pagesVersion, settingsSection, searchOpen, activeNav, calendarTitle, cardsReview, sourcesQuery.mode]);
+  }, [client, selectedPageId, pagesVersion, settingsSection, searchOpen, queryBuilderOpen, activeNav, calendarTitle, cardsReview, sourcesQuery.mode]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   // The global create-task chord's flow (Ctrl/Cmd+Alt+N) — the SAME
@@ -564,6 +577,7 @@ export function App() {
   function openPageAt(id: string): void {
     setSettingsSection(null);
     setSearchOpen(false);
+    setQueryBuilderOpen(false);
     setSelectedPageId(id);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -582,6 +596,7 @@ export function App() {
   function openSettingsSection(section: SettingsSection): void {
     setSettingsSection(section);
     setSearchOpen(false);
+    setQueryBuilderOpen(false);
     setSelectedPageId(null);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -611,6 +626,7 @@ export function App() {
   function openSearchPage(query?: string): void {
     setSearchOpen(true);
     setSettingsSection(null);
+    setQueryBuilderOpen(false);
     setSelectedPageId(null);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -618,6 +634,23 @@ export function App() {
     const path =
       query !== undefined && query !== "" ? `/search?q=${encodeURIComponent(query)}` : "/search";
     pushNav(path, { view: "search" });
+  }
+
+  /**
+   * Open the routed query builder: state + URL together (the
+   * openSearchPage precedent — the pushState seam the popstate handler maps
+   * back on back/forward). The in-app open carries no seed; a seed query
+   * arrives only through a hand-typed/shared ?q=/?ast= deep link.
+   */
+  function openQueryBuilder(): void {
+    setQueryBuilderOpen(true);
+    setSettingsSection(null);
+    setSearchOpen(false);
+    setSelectedPageId(null);
+    setCalendarRoute(null);
+    setCardsReview(false);
+    setSourcesQuery(DEFAULT_SOURCES_QUERY);
+    pushNav(pathForQueryBuilder(), { view: "query-builder" });
   }
 
   /**
@@ -632,6 +665,7 @@ export function App() {
     const toHub = (nav: NavKey, path: string) => {
       setSettingsSection(null);
       setSearchOpen(false);
+      setQueryBuilderOpen(false);
       setActiveNav(nav);
       setSelectedPageId(null);
       setCalendarRoute(null);
@@ -672,6 +706,7 @@ export function App() {
       setNode: setSelectedPageId,
       setSettingsSection,
       setSearch: setSearchOpen,
+      setQueryBuilder: setQueryBuilderOpen,
       setCalendarRoute,
       setCardsReview,
       setSourcesQuery,
@@ -1153,6 +1188,8 @@ export function App() {
         handleForgetServer={handleForgetServer}
         handleConnectServer={handleConnectServer}
         searchOpen={searchOpen}
+        queryBuilderOpen={queryBuilderOpen}
+        setQueryBuilderOpen={setQueryBuilderOpen}
         settingsSection={settingsSection}
         serverUrl={serverUrl}
         token={token}
@@ -1202,6 +1239,7 @@ export function App() {
         condensedActive={condensedActive}
         setCondensedPref={setCondensedPref}
         openSearchPage={openSearchPage}
+        openQueryBuilder={openQueryBuilder}
         handleSignOut={handleSignOut}
         undoUi={undoUi}
         runUndo={runUndo}

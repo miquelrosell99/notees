@@ -25,6 +25,7 @@ import { WorkspaceDndHost } from "../useWorkspaceDnd.js";
 import { PageCard } from "../../features/page-sections/PageCard.js";
 import { NodeView } from "../NodeView.js";
 import { SearchPage } from "../SearchPage.js";
+import { QueryBuilderPage } from "../QueryBuilderPage.js";
 import { SettingsPage, type SettingsSection } from "../../features/settings/SettingsPage.js";
 import { JournalsView } from "../../features/calendar/JournalsView.js";
 import { CalendarView } from "../../features/calendar/CalendarView.js";
@@ -69,6 +70,9 @@ export interface AppBodyProps {
   handleForgetServer: () => void;
   handleConnectServer: (url: string) => void;
   searchOpen: boolean;
+  /** The routed query-builder surface flag (law 9 — /query-builder owns its URL). */
+  queryBuilderOpen: boolean;
+  setQueryBuilderOpen: Dispatch<SetStateAction<boolean>>;
   settingsSection: SettingsSection | null;
   serverUrl: string;
   token: string;
@@ -135,6 +139,8 @@ export function AppBody(props: AppBodyProps) {
     handleForgetServer,
     handleConnectServer,
     searchOpen,
+    queryBuilderOpen,
+    setQueryBuilderOpen,
     settingsSection,
     serverUrl,
     token,
@@ -211,6 +217,7 @@ export function AppBody(props: AppBodyProps) {
           }
           setSettingsSection(null);
           setSearchOpen(false);
+          setQueryBuilderOpen(false);
           setActiveNav(key);
           setSelectedPageId(null);
           resetCalendarRoute();
@@ -293,6 +300,17 @@ export function AppBody(props: AppBodyProps) {
             client={client}
             onOpenNode={openPage}
             initialQuery={new URLSearchParams(window.location.search).get("q") ?? ""}
+          />
+        ) : queryBuilderOpen ? (
+          /* The routed query builder (law 9 — /query-builder owns its URL
+             AND its tab title): the standalone workbench hosting the
+             full-grammar block builder. A deep link's seed query rides the
+             ?q= (DSL) / ?ast= (JSON) params, read by the page on mount. */
+          <QueryBuilderPage
+            client={client}
+            onOpenNode={openPage}
+            initialDsl={new URLSearchParams(window.location.search).get("q") ?? undefined}
+            initialAst={new URLSearchParams(window.location.search).get("ast") ?? undefined}
           />
         ) : settingsSection !== null && user !== null ? (
           <SettingsPage

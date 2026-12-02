@@ -653,3 +653,106 @@ export const FAMILY_OPTIONS: readonly { value: ConditionKind; label: string }[] 
 export const FAMILY_LABELS: Record<ConditionKind, string> = Object.fromEntries(
   FAMILY_OPTIONS.map((option) => [option.value, option.label]),
 ) as Record<ConditionKind, string>;
+
+// --- the screen-reader condition announcement ---------------------------------
+
+/** The relative-period words (the date/property "is within" value). */
+const PERIOD_WORDS: Record<string, string> = {
+  today: "today",
+  this_week: "this week",
+  this_month: "this month",
+  this_year: "this year",
+};
+
+/** The value half of the announcement ("" when the operator says it all). */
+function valueSummaryOf(
+  condition: Condition,
+  resolveNodeName: (id: string) => string | undefined,
+): string {
+  switch (condition.type) {
+    case "member": {
+      // The op switch narrows the member union (the pruneMember precedent —
+      // TS discriminates the multi-literal member ops only through switch).
+      switch (condition.op) {
+        case "exists":
+        case "not-exists":
+          return "";
+        default:
+          if (condition.target.mode === "query") return "a nested query";
+          if (condition.target.mode === "self") return "this page";
+          if (condition.target.ids.length === 0) return "no nodes picked yet";
+          return condition.target.ids
+            .map((id: string) => resolveNodeName(id) ?? `node ${id.slice(0, 8)}`)
+            .join(", ");
+      }
+    }
+    case "content":
+    case "name": {
+      if (condition.op === "exists") return "";
+      const text = (condition.value ?? "").trim();
+      return text === "" ? "no text yet" : `“${text}”`;
+    }
+    case "property": {
+      if (condition.op === "exists") return "";
+      if (condition.op === "between") {
+        return `${String(condition.from ?? "?")} and ${String(condition.to ?? "?")}`;
+      }
+      if (condition.op === "within") {
+        return PERIOD_WORDS[condition.period ?? ""] ?? condition.period ?? "";
+      }
+      return condition.value === undefined ? "no value yet" : String(condition.value);
+    }
+    case "date": {
+      if (condition.op === "between") {
+        return `${condition.from ?? "?"} and ${condition.to ?? "?"}`;
+      }
+      if (condition.op === "within") {
+        return PERIOD_WORDS[condition.period ?? ""] ?? condition.period ?? "";
+      }
+      return (condition.timestamp ?? "").trim() === "" ? "no date yet" : (condition.timestamp ?? "");
+    }
+    case "nodeField": {
+      if (condition.field === "isClass") return condition.value === "true" ? "a class" : "not a class";
+      if (condition.field === "isEmbedded") return condition.value === "true" ? "block" : "page";
+      return "";
+    }
+  }
+}
+
+/**
+ * The condition row's screen-reader announcement: one line naming the field,
+ * the operator, and the value ("Class — contains Alpha, Beta"). The row
+ * carries it as its aria-label (role="group"), so a screen reader entering
+ * the row hears the whole condition instead of a bare cluster of controls.
+ * Picked names resolve through the caller's resolver (class names through
+ * the facts, node names through the client); an unresolvable id reads as a
+ * short prefix, never a lie. Half-typed rows say so ("no text yet").
+ */
+export function conditionSummary(
+  condition: Condition,
+  negated: boolean,
+  facts: BuilderFacts,
+  resolveNodeName: (id: string) => string | undefined,
+): string {
+  const family = familyOf(condition);
+  // The property row's identity IS the picked schema (the type slot carries
+  // the schema dropdown) — the announcement names it with the field.
+  const schemaName =
+    condition.type === "property"
+      ? facts.boundProperties.find((property) => property.id === condition.schemaId)?.name
+      : undefined;
+  const field =
+    condition.type === "property"
+      ? schemaName !== undefined
+        ? `Property ${schemaName}`
+        : "Property (none picked)"
+      : FAMILY_LABELS[family];
+  const opValue = operatorOf(condition, negated);
+  // The boolean rows (type/placement) offer NO operator column — their
+  // polarity reads as plain words instead of the raw register value.
+  const opLabel =
+    operatorOptions(family, condition, facts).find((option) => option.value === opValue)?.label ??
+    (opValue === "is-not" ? "is not" : opValue);
+  const value = valueSummaryOf(condition, (id) => facts.classNames.get(id) ?? resolveNodeName(id));
+  return value === "" ? `${field} — ${opLabel}` : `${field} — ${opLabel} ${value}`;
+}

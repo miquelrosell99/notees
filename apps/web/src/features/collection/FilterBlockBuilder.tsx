@@ -76,6 +76,7 @@ import {
 import type { AnyClient } from "./index.js";
 
 import { Icon } from "../../ui/Icon.js";
+import { titleOfNode } from "../../ui/dateDisplay.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { ButtonWithPanel } from "../../components/ui/kit/ButtonWithPanel.js";
 import { CodeTextarea } from "../../components/ui/kit/CodeTextarea.js";
@@ -97,6 +98,7 @@ import { BlockValue, PropertySchemaPick } from "./filterBlockValueControls.js";
 import {
   applyOperator,
   blockView,
+  conditionSummary,
   familyOf,
   FAMILY_LABELS,
   FAMILY_OPTIONS,
@@ -689,7 +691,17 @@ function BlockRow({
   const dynamic = mode === "query";
   return (
     <div className="nt-fb-block">
-      <div className="nt-fb-block__row">
+      {/* The row announces itself as ONE condition (role="group" + the
+          field/operator/value summary): a screen reader entering the row
+          hears "Class — contains Alpha" before the individual controls. */}
+      <div
+        className="nt-fb-block__row"
+        role="group"
+        aria-label={conditionSummary(condition, negated, facts, (id) => {
+          const node = client.getNode(id);
+          return node !== undefined ? titleOfNode(node) || undefined : undefined;
+        })}
+      >
         {/* The TYPE column — the row's IDENTITY, readonly once added (the Notion/Odoo register — no row morphing; changing
             a row's kind is delete + re-add through the add menu). The
             PROPERTY family is the exception the owner carved out: the
