@@ -1392,6 +1392,17 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId } } — the token rides this response only" },
     errors: ["validation_failed", "not_found"],
   }],
+  ["get", "/api/sharing/audit", {
+    summary: "The share audit trail (owner/admin only) — lifecycle and access events, never secrets or content",
+    description:
+      "Mint, refresh, revoke, expire, artifact access (ok/denied), backfill, and cutoff-revocation events for the default workspace, newest first; filter with ?shareId= / ?kind= / ?limit= (default 200, max 1000). A row carries the share id, kind, event, actor (where known), timestamp, and outcome — and NOTHING else: the audit table has no column that could hold a raw token, a digest, a fragment key, a password, an IP, a user agent, a title, or plaintext/ciphertext (the privacy contract in docs/developers/sharing-threat-model.md). Retention: rows live for the deployment's life; export is this route; deletion rides workspace deletion (no per-row deletion, so the trail cannot be selectively laundered).",
+    tags: ["Shares"],
+    query: {
+      shareId: { description: "filter to one share's events", type: "string" },
+      kind: { description: "filter to one share kind: link | grant | sealed", type: "string" },
+      limit: { description: "max events (default 200, cap 1000)", type: "integer" },
+    },
+  }],
   ["get", "/s/:token", {
     summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",
     description:

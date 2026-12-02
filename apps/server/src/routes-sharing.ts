@@ -57,6 +57,14 @@ const resealBodySchema = z
     message: "expiresAt must be in the future",
   });
 
+const auditQuerySchema = z
+  .object({
+    shareId: z.string().min(1).optional(),
+    kind: z.enum(["link", "grant", "sealed"]).optional(),
+    limit: z.coerce.number().int().min(1).max(1000).optional(),
+  })
+  .strict();
+
 /**
  * The management view of one envelope row: identity, lifecycle, and shape —
  * NEVER the token (digest-only at rest) and NEVER artifact bytes.
@@ -261,6 +269,37 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
         workspaceRole: ctx.auth.membership(grant.workspaceId, userId),
       }));
     return { grants, confidential: ctx.auth.confidentialShareInbox(userId) };
+  });
+
+  /**
+   * The audit read surface (owner/admin — the same gate as share
+   * management). Rows carry share id, kind, workspace, event, actor (where
+   * known), timestamp, outcome — and NOTHING else: the audit table has no
+   * column that could hold a token, a digest, a fragment key, a password,
+   * an IP, a user agent, a title, or content (the privacy contract).
+   */
+  app.get("/sharing/audit", async (request) => {
+    requireShareAdmin(ctx, request);
+    const parsed = auditQuerySchema.safeParse(request.query ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid audit query");
+    }
+    const events = ctx.shareEnvelope.listAudit(ctx.defaultWorkspace, {
+      ...(parsed.data.shareId !== undefined ? { shareId: parsed.data.shareId } : {}),
+      ...(parsed.data.kind !== undefined ? { kind: parsed.data.kind } : {}),
+      ...(parsed.data.limit !== undefined ? { limit: parsed.data.limit } : {}),
+    });
+    return {
+      events: events.map((event) => ({
+        id: event.id,
+        shareId: event.shareId,
+        kind: event.kind,
+        event: event.event,
+        actorId: event.actorId,
+        at: event.at,
+        outcome: event.outcome,
+      })),
+    };
   });
 
   // --- the sealed-only migration (slice 3) ------------------------------------
