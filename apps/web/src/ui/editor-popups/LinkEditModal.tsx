@@ -73,6 +73,12 @@ export interface LinkEditResult {
   verb?: string | { propertySchemaId: string } | undefined;
   /** Verb mode: the mark's locator (empty string clears it). */
   locator?: string | undefined;
+  /**
+   * Verb mode — target resolution (SCHEMA.md, decided 2026-12-02): the
+   * confirmed candidate. The host lowers it to an ordinary property write
+   * over the bound verb schema; the mark itself is never rewritten.
+   */
+  resolvedTargetId?: string | undefined;
   /** Custom label (null to clear). */
   label: string | null;
   /**
@@ -105,6 +111,9 @@ interface LinkEditModalProps {
   currentVerb?: string | undefined;
   /** Verb mode (PG1): the mark's current locator. */
   currentLocator?: string | undefined;
+  /** Verb mode: the mark's recorded candidateSpans, in their recorded
+   *  nearest-first order (the order IS the scoring — never re-ranked). */
+  currentCandidates?: readonly string[] | undefined;
   /** Modal title — defaults to "Edit Link". */
   title?: string;
   /** Override the initial link mode (default: node). */
@@ -123,6 +132,7 @@ export function LinkEditModal({
   currentLabel,
   currentVerb,
   currentLocator,
+  currentCandidates,
   title = "Edit Link",
   initialMode = "node",
   currentEmbedded = false,
@@ -143,6 +153,9 @@ export function LinkEditModal({
   /** The anchored target picker dropdown (node/block modes). */
   const [targetPickerOpen, setTargetPickerOpen] = useState(false);
   const targetTriggerRef = useRef<HTMLDivElement>(null);
+  /** Verb mode: the "choose another node" resolution picker. */
+  const [resolvePickerOpen, setResolvePickerOpen] = useState(false);
+  const resolveTriggerRef = useRef<HTMLDivElement>(null);
   const verbInputRef = useRef<HTMLInputElement>(null);
 
   /**
@@ -178,6 +191,7 @@ export function LinkEditModal({
       setVerb(currentVerb ?? "");
       setVerbLocator(currentLocator ?? "");
       setVerbError(null);
+      setResolvePickerOpen(false);
     }
   }, [isOpen, currentLabel, initialMode, currentVerb, currentLocator]);
 
@@ -259,7 +273,7 @@ export function LinkEditModal({
       // stays for either mounting; the broken-link heal row and the verb
       // create-and-bind row's buttons activate normally (click), they must
       // not fall into the save path.
-      if (target.closest(".node-selector") || target.closest(".link-edit-modal__broken") || target.closest(".link-edit-modal__verb-bind")) return;
+      if (target.closest(".node-selector") || target.closest(".link-edit-modal__broken") || target.closest(".link-edit-modal__verb-bind") || target.closest(".link-edit-modal__resolve")) return;
 
       e.preventDefault();
       e.stopPropagation();
@@ -350,6 +364,101 @@ export function LinkEditModal({
                     {verbError}
                   </div>
                 )}
+                {/* Target resolution (SCHEMA.md, decided 2026-12-02): the
+                    recorded candidateSpans in their recorded nearest-first
+                    order — never re-ranked, never auto-targeted. Confirming
+                    lowers to an ordinary property write over the bound verb
+                    schema; the mark stays targetless and its recorded
+                    candidates never change. */}
+                {verbMatch !== null ? (
+                  <div className="link-edit-modal__resolve">
+                    <span className="link-edit-modal__label">Target</span>
+                    {currentCandidates !== undefined && currentCandidates.length > 0 ? (
+                      <ul className="link-edit-modal__candidates">
+                        {currentCandidates.map((candidateId) => {
+                          const candidateNode = client.getNode(candidateId);
+                          const missing = candidateNode === undefined;
+                          const trashed = candidateNode !== undefined && !candidateNode.isActive;
+                          const candidateName = missing
+                            ? candidateId
+                            : (titleOf(client, candidateId, { read: "fallback", empty: "untitled" }) ?? "Untitled");
+                          return (
+                            <li key={candidateId} className="link-edit-modal__candidate">
+                              <span
+                                className={
+                                  missing
+                                    ? "link-edit-modal__candidate-name link-edit-modal__candidate-name--broken"
+                                    : "link-edit-modal__candidate-name"
+                                }
+                              >
+                                {candidateName}
+                                {missing ? " (missing)" : trashed ? " (trashed)" : ""}
+                              </span>
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() =>
+                                  onSave({
+                                    mode: "verb",
+                                    verb: { propertySchemaId: verbMatch.id },
+                                    locator: verbLocator.trim(),
+                                    label: null,
+                                    resolvedTargetId: candidateId,
+                                  })
+                                }
+                              >
+                                Confirm
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <span className="link-edit-modal__hint">
+                        No recorded candidates for this mark — choose a node explicitly.
+                      </span>
+                    )}
+                    <div className="link-edit-modal__target" ref={resolveTriggerRef}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setResolvePickerOpen((open) => !open)}
+                      >
+                        Choose another node…
+                      </Button>
+                    </div>
+                    {resolvePickerOpen && resolveTriggerRef.current !== null && (
+                      <NodeSelector
+                        client={client}
+                        anchorEl={resolveTriggerRef.current}
+                        searchMode="all"
+                        scopeTabs
+                        excludeNodeId={excludeNodeId}
+                        searchPlaceholder="Search nodes…"
+                        onClose={() => setResolvePickerOpen(false)}
+                        onAdd={(node) => {
+                          setResolvePickerOpen(false);
+                          onSave({
+                            mode: "verb",
+                            verb: { propertySchemaId: verbMatch.id },
+                            locator: verbLocator.trim(),
+                            label: null,
+                            resolvedTargetId: node.id,
+                          });
+                        }}
+                      />
+                    )}
+                    <span className="link-edit-modal__hint">
+                      Confirming records the target as a "{verbMatch.name}" value on this
+                      block — the mark itself stays a mark. Remove the value in the
+                      properties panel to un-resolve.
+                    </span>
+                  </div>
+                ) : verbTrimmed !== "" ? (
+                  <span className="link-edit-modal__hint">
+                    Bind the verb to a property to resolve its target.
+                  </span>
+                ) : null}
                 <span className="link-edit-modal__hint">
                   Save keeps a free-text verb unless the property bind row is used.
                 </span>
@@ -596,6 +705,55 @@ function writeVerbLink(
   void client.updateObject(target.blockId, { contentAst: next });
 }
 
+/** Read the typed_link token's recorded candidateSpans (ordered, deduped). */
+function candidatesOf(
+  client: WorkspaceClient | WorkerClient,
+  target: LinkEditTarget & { kind: "verb" },
+): readonly string[] {
+  const token = client.getNode(target.blockId)?.contentAst[target.tokenIndex];
+  if (typeof token !== "object" || token === null) return [];
+  const t = token as { type?: unknown; metadata?: { candidateSpans?: unknown } };
+  if (t.type !== "typed_link" || !Array.isArray(t.metadata?.candidateSpans)) return [];
+  return t.metadata.candidateSpans.filter((id): id is string => typeof id === "string");
+}
+
+/**
+ * Lower a confirmed resolution to an ordinary property write (SCHEMA.md,
+ * decided 2026-12-02): the confirmed target becomes a value of the bound
+ * verb schema on the mark's owning block. The mark itself is never
+ * rewritten — its recorded candidateSpans stay exactly as captured. A
+ * target the block already carries for the schema is an honest no-op.
+ * Multi schemas append at the next free idx (the panel's convention);
+ * single-value schemas replace slot 0.
+ */
+function resolveTypedLinkTarget(
+  client: WorkspaceClient | WorkerClient,
+  blockId: string,
+  propertySchemaId: string,
+  targetNodeId: string,
+): void {
+  const schema = client.listPropertySchemas().find((s) => s.id === propertySchemaId);
+  if (schema === undefined) return;
+  const rows = client
+    .getEffectiveProperties(blockId)
+    .filter((row) => row.propertySchemaId === propertySchemaId && row.source === "authored");
+  const already = rows.some((row) => {
+    const value = row.value;
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      (value as { nodeId?: unknown }).nodeId === targetNodeId
+    );
+  });
+  if (already) {
+    notificationStore.info("Already recorded", "This block already carries that target for the verb.");
+    return;
+  }
+  const nextIdx =
+    schema.multi && rows.length > 0 ? Math.max(...rows.map((row) => row.idx)) + 1 : 0;
+  void client.setProperty(blockId, propertySchemaId, { nodeId: targetNodeId }, nextIdx);
+}
+
 /** Renders the modal at the page level; children open it via context. */
 export function LinkEditModalHost({
   client,
@@ -613,7 +771,11 @@ export function LinkEditModalHost({
     (result: LinkEditResult) => {
       if (target === null) return;
       if (target.kind === "verb") {
-        if (result.verb !== undefined) {
+        if (result.resolvedTargetId !== undefined && result.verb !== undefined && typeof result.verb === "object") {
+          // Target resolution: an ordinary property write — the mark and
+          // its recorded candidates are never touched.
+          resolveTypedLinkTarget(client, target.blockId, result.verb.propertySchemaId, result.resolvedTargetId);
+        } else if (result.verb !== undefined) {
           writeVerbLink(client, target, result.verb, result.locator ?? "");
         }
       } else {
@@ -634,6 +796,7 @@ export function LinkEditModalHost({
           currentNodeId={target.kind === "node" ? target.initialNodeId : null}
           currentVerb={target.kind === "verb" ? target.initialVerb : undefined}
           currentLocator={target.kind === "verb" ? target.initialLocator : undefined}
+          currentCandidates={target.kind === "verb" ? candidatesOf(client, target) : undefined}
           excludeNodeId={target.blockId}
           currentLabel={target.kind === "node" ? target.initialLabel : null}
           currentEmbedded={target.kind === "node" ? target.initialEmbedded : false}
