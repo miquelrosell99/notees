@@ -29,8 +29,12 @@ import {
   SYSTEM_CLASS_UUIDS,
   SYSTEM_PROPERTY_UUIDS,
   SYSTEM_SOURCE_CLASS_BINDINGS,
+  agentCitationNameFromRows,
+  citationEntryFromRows,
   deriveDisplayName,
-  sourceBindingPropertyOf,
+  sourceNodeRefs,
+  sourceTextLiterals,
+  sourceVenueFor,
   type SystemClassName,
 } from "@notees/domain";
 import { renderCsv } from "@notees/export";
@@ -45,6 +49,12 @@ import type {
   EffectiveProperty,
 } from "../../core/workspace-client/index.js";
 import type { CitekeyEntry } from "./citekey.js";
+
+// The display derivation contracts live in @notees/domain (the shared,
+// client-replicated half — parity vectors: source-display.json);
+// re-exported here so the parity harness and existing imports keep their
+// path.
+export { publicationYear, sourceVenueFor } from "@notees/domain";
 
 /**
  * The table's sortable display columns (the URL grammar's five fields; the
@@ -183,19 +193,6 @@ const ROSTER_INDEX = new Map<SystemClassName, number>(
 const ROSTER_ID_TO_KEY = new Map<string, SystemClassName>(
   SOURCE_TYPE_ROSTER.map((name) => [SYSTEM_CLASS_UUIDS[name], name]),
 );
-
-/** The class's container binding, candidate-ordered: the
- *  FIRST binding of this list the class carries names its venue field. */
-const VENUE_CANDIDATES: readonly (keyof typeof SYSTEM_PROPERTY_UUIDS)[] = [
-  "publicationTitle",
-  "bookTitle",
-  "proceedingsTitle",
-  "websiteTitle",
-  "blogTitle",
-  "forumTitle",
-  "programTitle",
-  "seriesTitle",
-];
 
 /** A class row's liveness — the SAME active bit the gallery and the
  *  settings section read (an absent class row reads archived, the
@@ -345,92 +342,12 @@ export interface SourceRow {
   isActive: boolean;
 }
 
-/** The linkedAuthors fallback half of the read contract, mirrored from the
- *  export package's resolution (the accepted overlap — the web app does
- *  NOT import @notees/export here): an agent's citation name is
- *  "Family, Given" from its effective givenName/familyName property rows,
- *  either half optional, falling back to its display title. */
+/** The linkedAuthors fallback half of the read contract: the agent's
+ *  "Family, Given" derivation lives in @notees/domain
+ *  (`agentCitationNameFromRows` — the shared contract); the title fallback
+ *  is the client's own read. */
 function agentCitationName(client: SourcesReadSurface, agentId: string): string | null {
-  let family: string | undefined;
-  let given: string | undefined;
-  for (const row of client.getEffectiveProperties(agentId)) {
-    if (row.source !== "authored") continue;
-    if (typeof row.value !== "string") continue;
-    if (row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.familyName) family = row.value;
-    if (row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.givenName) given = row.value;
-  }
-  const parts = [family, given].filter(
-    (part): part is string => part !== undefined && part.trim().length > 0,
-  );
-  if (parts.length > 0) return parts.map((part) => part.trim()).join(", ");
-  return titleOf(client, agentId);
-}
-
-/** Every non-empty string an effective row carries for the schema, in row
- *  order (the export package's textLiterals shape). */
-function textLiterals(rows: readonly EffectiveProperty[], schemaId: string): string[] {
-  const literals: string[] = [];
-  for (const row of rows) {
-    if (row.propertySchemaId !== schemaId) continue;
-    if (typeof row.value === "string" && row.value.trim().length > 0) literals.push(row.value);
-  }
-  return literals;
-}
-
-/** Every {nodeId} ref an effective row carries for the schema, in row order. */
-function nodeRefs(rows: readonly EffectiveProperty[], schemaId: string): string[] {
-  const refs: string[] = [];
-  for (const row of rows) {
-    if (row.propertySchemaId !== schemaId) continue;
-    const value = row.value;
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      typeof (value as { nodeId?: unknown }).nodeId === "string"
-    ) {
-      refs.push((value as { nodeId: string }).nodeId);
-    }
-  }
-  return refs;
-}
-
-/**
- * The chain year straight off a date-node id's FIXED payload layout
- * (00bb-YYYY… / 00aa-YYYYMM… / 00dd-YYYYMMDD… — `dates.ts`, never
- * regenerated). Unlike `parseDateNodeId`'s 1900..2200 acceptance window
- * (the journal's display gate), this reads ANY content-addressed year —
- * a bibliography import mints pre-1900 chain refs (Lovelace 1843), and the
- * year column must read them.
- */
-const CHAIN_ID_PREFIX = /^00000000-0000-0000-00(?:bb|aa|dd)-(\d{4})/;
-
-function chainYearOf(id: string): number | null {
-  const match = CHAIN_ID_PREFIX.exec(id);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  return Number.isFinite(year) ? year : null;
-}
-
-/** The publicationDate year: the year-node ref's chain year — a point's
- *  nodeId, a range's start, a plain string's first 4-digit run, a legacy
- *  bare date-uuid's payload. */
-export function publicationYear(value: unknown): number | null {
-  if (typeof value === "string") {
-    const fromId = chainYearOf(value);
-    if (fromId !== null) return fromId;
-    const match = /(\d{4})/.exec(value);
-    const year = match !== null ? Number(match[1]) : NaN;
-    return Number.isFinite(year) && year >= 1000 ? year : null;
-  }
-  if (typeof value === "object" && value !== null) {
-    const point = (value as { nodeId?: unknown }).nodeId;
-    if (typeof point === "string") return chainYearOf(point);
-    const start = (value as { start?: { nodeId?: unknown } | null }).start;
-    if (start !== null && typeof start === "object" && typeof start.nodeId === "string") {
-      return chainYearOf(start.nodeId);
-    }
-  }
-  return null;
+  return agentCitationNameFromRows(client.getEffectiveProperties(agentId)) ?? titleOf(client, agentId);
 }
 
 /**
@@ -447,8 +364,8 @@ export function citekeyEntryOf(client: SourcesReadSurface, node: ClientNode): Ci
 
 /** The row-fetched half: the display projection already holds the node's
  *  effective rows — it passes them straight in instead of re-reading. The
- *  year narrows to the chain read's number-or-null (the pattern renderer
- *  accepts strings too, but a derived year is never one). */
+ *  dual-track derivation itself is the domain's `citationEntryFromRows`
+ *  (the shared contract); the agent-name resolution is the client read. */
 interface SourceCitekeyEntry extends CitekeyEntry {
   year: number | null;
 }
@@ -458,42 +375,10 @@ function citekeyEntryFromRows(
   node: ClientNode,
   rows: readonly EffectiveProperty[],
 ): SourceCitekeyEntry {
-  const authorLiterals = textLiterals(rows, SYSTEM_PROPERTY_UUIDS.authors);
-  const authors =
-    authorLiterals.length > 0
-      ? authorLiterals
-      : nodeRefs(rows, SYSTEM_PROPERTY_UUIDS.linkedAuthors)
-          .map((ref) => agentCitationName(client, ref))
-          .filter((name): name is string => name !== null && name.length > 0);
-  let year: number | null = null;
-  for (const row of rows) {
-    if (row.propertySchemaId !== SYSTEM_PROPERTY_UUIDS.publicationDate) continue;
-    const extracted = publicationYear(row.value);
-    if (extracted !== null) {
-      year = extracted;
-      break;
-    }
-  }
-  return { authors, year, title: deriveDisplayName(node) };
-}
-
-/**
- * The venue read for ONE class key over ONE node's effective rows — the
- * FIRST container candidate the class's binding list carries, the node's
- * value for it ("" when unset; the class may bind no container field at
- * all — artwork, email, …). Exported for the parity harness; projectRow
- * rides the same function so the row and the contract never drift.
- */
-export function sourceVenueFor(
-  classKey: SystemClassName,
-  rows: readonly EffectiveProperty[],
-): string {
-  const bindings = SYSTEM_SOURCE_CLASS_BINDINGS[classKey];
-  const boundNames = bindings?.map(sourceBindingPropertyOf);
-  const venueKey = VENUE_CANDIDATES.find(
-    (candidate) => boundNames !== undefined && boundNames.includes(candidate),
-  );
-  return venueKey !== undefined ? (textLiterals(rows, SYSTEM_PROPERTY_UUIDS[venueKey])[0] ?? "") : "";
+  return citationEntryFromRows(rows, {
+    agentName: (agentId) => agentCitationName(client, agentId),
+    title: deriveDisplayName(node),
+  });
 }
 
 function projectRow(
@@ -516,9 +401,9 @@ function projectRow(
 
   // Year + citekey + attachments.
   const year = entry.year;
-  const citekey = textLiterals(rows, SYSTEM_PROPERTY_UUIDS.citekey)[0] ?? "";
-  const doi = textLiterals(rows, SYSTEM_PROPERTY_UUIDS.doi)[0] ?? "";
-  const isbn = textLiterals(rows, SYSTEM_PROPERTY_UUIDS.isbn)[0] ?? "";
+  const citekey = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.citekey)[0] ?? "";
+  const doi = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.doi)[0] ?? "";
+  const isbn = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.isbn)[0] ?? "";
   // Count rows carrying a ref — the bound-but-empty synthesis reads value
   // null and never counts (an asset ref is an object value).
   const attachmentCount = rows.filter(
