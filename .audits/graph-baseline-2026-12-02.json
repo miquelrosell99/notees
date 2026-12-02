@@ -1,0 +1,73 @@
+{
+  "tool": "graph-baseline.mts",
+  "seed": 42,
+  "environment": {
+    "node": "v22.23.5",
+    "platform": "linux 7.3.6-arch1-2 x64",
+    "cpu": "AMD Ryzen 7 5800X 8-Core Processor (16 threads)",
+    "totalMemMB": 31984,
+    "gcExposed": true
+  },
+  "sizes": [
+    {
+      "nodes": 7000,
+      "edges": 35336,
+      "edgesByKind": {
+        "parent": 3374,
+        "class": 8944,
+        "tag": 5168,
+        "mention": 7700,
+        "property": 1750,
+        "semantic": 5600,
+        "temporal": 2800
+      },
+      "shapeDefaultMs": 18.31,
+      "shapeAllFamiliesMs": 15.76,
+      "displayNodesDefault": 7000,
+      "displayEdgesDefault": 29736,
+      "engineInitMs": 220.13,
+      "ticksToSettled": 1110,
+      "settled": true,
+      "tickMs": {
+        "mean": 3.43,
+        "p50": 3.19,
+        "p95": 4.16,
+        "max": 16.08
+      },
+      "settleSimMs": 3809.17,
+      "heapAfterSettleMB": 28.92,
+      "rssMB": 145.15,
+      "positionsHash": "8a98737844f73f04"
+    },
+    {
+      "nodes": 10000,
+      "edges": 50427,
+      "edgesByKind": {
+        "parent": 4809,
+        "class": 12747,
+        "tag": 7371,
+        "mention": 11000,
+        "property": 2500,
+        "semantic": 8000,
+        "temporal": 4000
+      },
+      "shapeDefaultMs": 17.88,
+      "shapeAllFamiliesMs": 15.71,
+      "displayNodesDefault": 10000,
+      "displayEdgesDefault": 42427,
+      "engineInitMs": 224.96,
+      "ticksToSettled": 1112,
+      "settled": true,
+      "tickMs": {
+        "mean": 4.87,
+        "p50": 4.7,
+        "p95": 5.53,
+        "max": 15.17
+      },
+      "settleSimMs": 5420.16,
+      "heapAfterSettleMB": 36.82,
+      "rssMB": 152.43,
+      "positionsHash": "a26e73c5be7df62f"
+    }
+  ]
+}
