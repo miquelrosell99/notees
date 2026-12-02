@@ -19,6 +19,7 @@ import { ensureCardFamily } from "../../features/classview/cardFamily.js";
 // The tasks hub's dedicated master–detail surface (the section panel + the
 // section-scoped collection) — HubView's tasks branch renders it directly.
 import { TasksHub } from "../../features/classview/TasksHub.js";
+import { ContactsHub } from "../../features/contacts/ContactsHub.js";
 import {
   CardBuckets,
   cardRowsOf,
@@ -150,6 +151,20 @@ export function HubView({
       <TasksHub
         client={client}
         title={entry?.label ?? "Tasks"}
+        onOpenNode={onOpenNode}
+        onOpenInSidebar={onOpenInSidebar}
+      />
+    );
+  }
+
+  if (nav === "contacts") {
+    // The contacts hub (contacts-management slice 2): the agent family as a
+    // manageable list — channel previews + inline editing, quick-add for
+    // persons and organizations. The family ensure lives in the hub.
+    return (
+      <ContactsHub
+        client={client}
+        title={entry?.label ?? "Contacts"}
         onOpenNode={onOpenNode}
         onOpenInSidebar={onOpenInSidebar}
       />
