@@ -58,7 +58,9 @@ export async function bootServer(): Promise<Harness> {
     loginPerMinute: 10,
     signupEnabled: false,
     requireKeyed: false,
-    resolverTimeoutMs: 10_000,
+    shareReads: "envelope",
+      legacyShareCutoff: null,
+      resolverTimeoutMs: 10_000,
     corsOrigins: [],
   });
   await app.listen({ port: 0, host: "127.0.0.1" });
