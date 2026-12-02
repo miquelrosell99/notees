@@ -87,6 +87,8 @@ async function boot(): Promise<Harness> {
       loginPerMinute: 10,
       signupEnabled: false,
       requireKeyed: false,
+      shareReads: "envelope",
+      legacyShareCutoff: null,
       resolverTimeoutMs: 10_000,
       corsOrigins: [],
     },
