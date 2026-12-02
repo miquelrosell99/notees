@@ -104,6 +104,57 @@ export class MergeGuardError extends Error {
   }
 }
 
+/**
+ * The stale-preview conflict: the library state moved between the dry-run
+ * preview and the apply, so the plan about to apply is NOT the plan the
+ * user approved. Fail loud — never apply a different merge than the one
+ * previewed (the "apply equals preview" contract).
+ */
+export class MergeStalePreviewError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MergeStalePreviewError";
+  }
+}
+
+/**
+ * The plan's preview fingerprint: canonical JSON of the source/target pair
+ * plus every op with its per-plan minted element ids STRIPPED (multi-value
+ * element ids are minted at plan time, so two plans of the SAME state
+ * differ only there). Two previews with the same fingerprint describe the
+ * same merge; any state change that alters the plan (a child moving, a
+ * value landing in a to-be-filled slot, a new reference to the source)
+ * changes it. Web and CLI compare the apply-time re-plan against the
+ * displayed preview's fingerprint — a mismatch is the stale-state conflict.
+ */
+export function mergePlanFingerprint(plan: MergePlan): string {
+  return canonicalJson({
+    sourceId: plan.sourceId,
+    targetId: plan.targetId,
+    ops: plan.ops.map((op) => {
+      const payload: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(op.payload)) {
+        if (key === "elementId") continue;
+        payload[key] = value;
+      }
+      return { opType: op.opType, payload };
+    }),
+  });
+}
+
+/**
+ * The apply-time guard: the freshly re-planned merge must equal the
+ * previewed one, or the stale-state conflict fails loud BEFORE any op is
+ * emitted.
+ */
+export function assertMergePlanCurrent(plan: MergePlan, expectedFingerprint: string): void {
+  if (mergePlanFingerprint(plan) !== expectedFingerprint) {
+    throw new MergeStalePreviewError(
+      "the library changed since the merge preview — review the merge again before applying",
+    );
+  }
+}
+
 interface NodeLite {
   id: string;
   workspace_id: string;

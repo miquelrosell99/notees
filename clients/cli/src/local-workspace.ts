@@ -56,7 +56,10 @@ import {
 import { parseQueryAst, runAggregate, runQuery } from "@notees/query";
 import {
   MergeGuardError,
+  MergeStalePreviewError,
   Store,
+  assertMergePlanCurrent,
+  mergePlanFingerprint,
   planMerge,
   visiblePropertyValueRows,
   type NodeRow,
@@ -1068,12 +1071,18 @@ export class LocalWorkspace {
     return { object: this.fullObject(this.requireNode(id)) };
   }
 
-  /** object merge: the store's planMerge, then the plan's ops in order. */
+  /** object merge: the store's planMerge, then the plan's ops in order. The
+   *  dry run reports the plan's fingerprint; an apply carrying
+   *  `expectFingerprint` refuses the stale-state conflict (the library
+   *  changed since the preview) with exit 4, never a different merge. */
   async mergeObjects(
     sourceId: string,
     targetId: string,
-    options: { dryRun?: boolean },
-  ): Promise<{ dryRun: true; summary: unknown } | { merged: boolean; targetId: string; summary: unknown }> {
+    options: { dryRun?: boolean; expectFingerprint?: string },
+  ): Promise<
+    | { dryRun: true; summary: unknown; fingerprint: string }
+    | { merged: boolean; targetId: string; summary: unknown }
+  > {
     this.requireNode(sourceId);
     let plan;
     try {
@@ -1085,7 +1094,17 @@ export class LocalWorkspace {
       throw error;
     }
     if (options.dryRun === true) {
-      return { dryRun: true, summary: plan.summary };
+      return { dryRun: true, summary: plan.summary, fingerprint: mergePlanFingerprint(plan) };
+    }
+    if (options.expectFingerprint !== undefined) {
+      try {
+        assertMergePlanCurrent(plan, options.expectFingerprint);
+      } catch (error) {
+        if (error instanceof MergeStalePreviewError) {
+          throw new CliError(EXIT.conflict, error.message);
+        }
+        throw error;
+      }
     }
     for (const op of plan.ops) {
       await this.submit(op.opType, op.payload, [sourceId, targetId]);
