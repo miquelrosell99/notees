@@ -167,6 +167,16 @@ export interface SyncEngineOptions {
    */
   snapshotUploadLimit?: number;
   /**
+   * Auto-prune the server log after a successful snapshot upload (default
+   * false): the engine calls transport.pruneLog, deleting envelopes the
+   * just-uploaded snapshot covers while keeping autoPruneRetentionDays of
+   * recent history readable. Best-effort — a prune failure never fails the
+   * upload or the sync cycle.
+   */
+  autoPrune?: boolean;
+  /** Retention tail for autoPrune (days, default 30). */
+  autoPruneRetentionDays?: number;
+  /**
    * Raw-image floor for compacting before an upload (bytes): at or above
    * this the image is VACUUMed before sealing so replay-derived free pages
    * don't ride along. Defaults to SNAPSHOT_COMPACT_THRESHOLD (32 MiB).
@@ -243,6 +253,9 @@ export class SyncEngine {
   private readonly snapshotUploadLimit: number;
   /** Raw-image compact floor; mirrors the SyncEngineOptions field. */
   private readonly snapshotCompactThreshold: number;
+  /** Auto-prune after a successful snapshot upload; mirrors SyncEngineOptions. */
+  private readonly autoPrune: boolean;
+  private readonly autoPruneRetentionDays: number;
   /** Sealed-image single-PUT ceiling; above it the multipart flow rides. */
   private readonly snapshotChunkThreshold: number;
   /** Part size for the multipart flow. */
@@ -375,6 +388,8 @@ export class SyncEngine {
     this.batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
     this.catchUpLimit = options.catchUpLimit ?? DEFAULT_CATCH_UP_LIMIT;
     this.snapshotUploadLimit = options.snapshotUploadLimit ?? SNAPSHOT_UPLOAD_BODY_LIMIT;
+    this.autoPrune = options.autoPrune ?? false;
+    this.autoPruneRetentionDays = options.autoPruneRetentionDays ?? 30;
     this.snapshotCompactThreshold = options.snapshotCompactThreshold ?? SNAPSHOT_COMPACT_THRESHOLD;
     this.snapshotUploadMinIntervalMs = options.snapshotUploadMinIntervalMs ?? SNAPSHOT_UPLOAD_MIN_INTERVAL_MS;
     this.snapshotUploadBehindOps = options.snapshotUploadBehindOps ?? SNAPSHOT_UPLOAD_BEHIND_OPS;
@@ -977,6 +992,19 @@ export class SyncEngine {
       this.snapshotQuarantineReported = false;
       this.snapshotUnverifiedReported = false;
       this.reportSnapshotUpload(null);
+      // Auto-prune rides a SUCCESSFUL upload only: the snapshot that now
+      // covers the log is the prune's safety proof. Best-effort — a failure
+      // (offline, forbidden, old server) must never fail the sync cycle.
+      if (this.autoPrune && this.transport.pruneLog !== undefined) {
+        try {
+          await this.transport.pruneLog(this.autoPruneRetentionDays);
+        } catch (error) {
+          console.warn(
+            "[sync] log prune after snapshot upload failed (best-effort):",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
       // Durable, not just session state: a short-lived client (a fresh engine
       // per invocation, CLI-style) restarts with this watermark intact, so a
       // relay checkpoint that carries a LOWER hlc than this device's watermark

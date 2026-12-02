@@ -1380,3 +1380,71 @@ describe("batch change-info", () => {
     });
   });
 });
+
+describe("snapshot upload — auto-prune", () => {
+  function makePruneDevice(
+    relay: MemoryRelay,
+    deviceId: string,
+    now: () => number,
+    autoPrune: boolean,
+    autoPruneRetentionDays?: number,
+  ): Device {
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    const engine = new SyncEngine(store, transport, new Clock(deviceId), {
+      workspaceId: WS,
+      now,
+      autoPrune,
+      ...(autoPruneRetentionDays !== undefined ? { autoPruneRetentionDays } : {}),
+    });
+    return { store, transport, engine };
+  }
+
+  it("prunes with the default tail after a successful snapshot upload; the override rides", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makePruneDevice(relay, DEVICE_A, () => nowMs, true);
+    const prunes: number[] = [];
+    (a.transport as Transport).pruneLog = (days: number) => {
+      prunes.push(days);
+      return Promise.resolve();
+    };
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+    expect(prunes).toEqual([30]);
+
+    const relayB = new MemoryRelay();
+    const b = makePruneDevice(relayB, DEVICE_A, () => nowMs, true, 7);
+    const overridePrunes: number[] = [];
+    (b.transport as Transport).pruneLog = (days: number) => {
+      overridePrunes.push(days);
+      return Promise.resolve();
+    };
+    for (const envelope of baseEnvelopes(DEVICE_A)) b.engine.enqueue(envelope);
+    await b.engine.syncOnce();
+    expect(overridePrunes).toEqual([7]);
+  });
+
+  it("stays silent without the flag, and a prune failure never fails the sync", async () => {
+    const relay = new MemoryRelay();
+    const nowMs = 100_000;
+    const off = makePruneDevice(relay, DEVICE_A, () => nowMs, false);
+    let offCalls = 0;
+    (off.transport as Transport).pruneLog = () => {
+      offCalls += 1;
+      return Promise.resolve();
+    };
+    for (const envelope of baseEnvelopes(DEVICE_A)) off.engine.enqueue(envelope);
+    await off.engine.syncOnce();
+    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
+    expect(offCalls).toBe(0);
+
+    const relay2 = new MemoryRelay();
+    const failing = makePruneDevice(relay2, DEVICE_A, () => nowMs, true);
+    (failing.transport as Transport).pruneLog = () => Promise.reject(new Error("relay too old"));
+    for (const envelope of baseEnvelopes(DEVICE_A)) failing.engine.enqueue(envelope);
+    await expect(failing.engine.syncOnce()).resolves.toBeUndefined();
+    expect(relay2.getSnapshotMeta().hasSnapshot).toBe(true);
+  });
+});

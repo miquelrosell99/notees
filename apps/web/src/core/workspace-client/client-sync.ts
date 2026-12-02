@@ -61,6 +61,10 @@ export class WorkspaceClientSync {
         : undefined;
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
+      // The web client auto-prunes the server log after each successful
+      // restore-point upload (30-day retention tail) — the operator prune's
+      // client-driven twin; syncOptions may override.
+      autoPrune: true,
       ...(this.ctx.syncOptions ?? {}),
       ...(crypto !== undefined ? { crypto } : {}),
       callbacks: {

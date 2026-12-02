@@ -211,7 +211,13 @@ curl -s -X POST -H "X-API-Key: $(cat <data-dir>/api_key.txt)" \
 
 The route refuses with `409 no_snapshot` when no restore point covers the
 workspace — upload one first (the client's restore-point upload runs every
-≥6 h while the app is open; the sync details panel shows its freshness).
+≥6 h while the app is open; the sync details panel shows its freshness). The
+route also accepts the workspace **owner's** session, and the web client uses
+exactly that path to **auto-prune after every successful restore-point
+upload** (30-day retention tail — `autoPrune` on the sync engine, on by
+default in the web client), so an active workspace's log stays bounded
+without any operator action; the manual route above remains the lever for
+retention overrides and older clients.
 Pruning is safe for lagging devices: they bootstrap from the snapshot plus
 the surviving tail, exactly the designed catch-up path. What pruning costs is
 **deep value history** — the per-property write history older than the

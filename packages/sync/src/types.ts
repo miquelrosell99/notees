@@ -90,6 +90,13 @@ export interface Transport {
    */
   uploadSnapshotStream?(hlc: Hlc, open: () => ReadableStream<Uint8Array>): Promise<void>;
   /**
+   * POST /api/admin/prune — the operator/owner log prune: deletes envelopes
+   * a stored snapshot already covers, keeping a retention tail (days) so
+   * recent value history stays readable. Optional — engines treat its
+   * absence (or failure) as "no auto-prune", never as a sync error.
+   */
+  pruneLog?(retentionDays: number): Promise<void>;
+  /**
    * PUT /snapshot/data/part — one chunk of a multipart snapshot upload
    * (index-addressed under the upload id). Parts are stored verbatim and
    * committed with `commitSnapshot`. Optional — engines fall back to the
