@@ -27,7 +27,14 @@
  *    UID-keyed, so applying it would overwrite the series' own node. The
  *    refresh status counts the skipped instances instead.
  *  - A UID vanishing from the feed NEVER deletes or archives the node — the
- *    feed is additive/updating; graph content is the user's.
+ *    feed is additive/updating; graph content is the user's. The vanish
+ *    BOOKKEEPING (the keep-forever-and-surface policy): a UID counts as
+ *    missing only after TWO consecutive successfully fetched AND fully
+ *    parsed feeds omit it (the external_ref missed_count — network errors,
+ *    HTTP failures, truncated bodies, partial parses, and 304s never
+ *    advance the counter, and never reset it either); the subscription's
+ *    status lists the missing refs, and a reappearing UID heals via
+ *    record()'s counter reset.
  *  - Removing a subscription removes the poller row only; ingested events
  *    stay (they are ordinary nodes now).
  *
@@ -289,7 +296,9 @@ function parseDateValue(raw: string, params: Map<string, string>): IcsDateValue 
 /**
  * Parse the feed's VEVENTs. Malformed EVENTS are skipped and counted (one
  * broken event never kills a feed); a body that is not an iCalendar stream
- * at all throws (fail loud at the subscription level).
+ * at all throws (fail loud at the subscription level), and so does a
+ * TRUNCATED stream (an unbalanced BEGIN/END — a cut-off body must read as a
+ * failed refresh, never as a feed that "omitted" its tail events).
  */
 export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: number } {
   const lines = unfoldLines(text);
@@ -299,8 +308,11 @@ export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: num
   const events: IcsEvent[] = [];
   let skipped = 0;
   let current: Partial<IcsEvent> | null = null;
+  let depth = 0;
   for (const line of lines) {
     const trimmed = line.trim();
+    if (trimmed.startsWith("BEGIN:")) depth += 1;
+    else if (trimmed.startsWith("END:")) depth -= 1;
     if (trimmed === "BEGIN:VEVENT") {
       current = {};
       continue;
@@ -358,6 +370,9 @@ export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: num
         break;
       }
     }
+  }
+  if (depth !== 0 || current !== null) {
+    throw new Error("truncated iCalendar stream (unbalanced BEGIN/END)");
   }
   return { events, skipped };
 }
@@ -558,6 +573,9 @@ export interface IngestResult {
   /** Detached instances (RECURRENCE-ID) parsed but not ingested — ingesting
    *  one would overwrite its own series' node (the mapping is UID-keyed). */
   detached: number;
+  /** UIDs at ≥ 2 consecutive fully-parsed omissions after this refresh
+   *  (0 when the sweep did not run — see below). */
+  missing: number;
 }
 
 /**
@@ -572,7 +590,7 @@ export async function ingestFeed(
 ): Promise<IngestResult> {
   const { events, skipped } = parseIcsEvents(icsText);
   const store = ctx.workspaces.storeFor(subscription.workspaceId);
-  const result: IngestResult = { created: 0, updated: 0, skipped, ruleless: 0, detached: 0 };
+  const result: IngestResult = { created: 0, updated: 0, skipped, ruleless: 0, detached: 0, missing: 0 };
 
   for (const event of events) {
     if (event.recurrenceId !== null) {
@@ -685,6 +703,23 @@ export async function ingestFeed(
     if (existing !== undefined) result.updated += 1;
     else result.created += 1;
   }
+
+  // The vanish sweep: a UID counts as MISSING only after two consecutive
+  // successfully fetched AND FULLY-PARSED feeds omit it. The sweep runs
+  // only when every VEVENT parsed (skipped === 0) — a feed with malformed
+  // events cannot prove which UIDs it really carried. Fetch/HTTP/parse
+  // failures never reach this line at all, and a 304 carries no new
+  // observation, so none of them move the counter (and none reset it).
+  // Missing UIDs are SURFACED, never trashed or edited — keep-forever is
+  // the policy; reappearance heals via record()'s counter reset.
+  if (skipped === 0) {
+    const presentUids = new Set(events.map((event) => event.uid));
+    result.missing = ctx.externalRefs.incrementMisses(
+      subscription.workspaceId,
+      calendarIntegrationKey(subscription.url),
+      presentUids,
+    ).length;
+  }
   return result;
 }
 
@@ -751,7 +786,8 @@ export async function refreshSubscription(
       `ok — ${result.created} new, ${result.updated} updated` +
       (result.skipped > 0 ? `, ${result.skipped} skipped (malformed)` : "") +
       (result.ruleless > 0 ? `, ${result.ruleless} without rule (unsupported RRULE)` : "") +
-      (result.detached > 0 ? `, ${result.detached} detached instance(s) skipped (RECURRENCE-ID)` : "");
+      (result.detached > 0 ? `, ${result.detached} detached instance(s) skipped (RECURRENCE-ID)` : "") +
+      (result.missing > 0 ? `, ${result.missing} missing from feed (kept)` : "");
     ctx.calendars.recordFetch(subscription.id, {
       etag: outcome.etag,
       lastModified: outcome.lastModified,

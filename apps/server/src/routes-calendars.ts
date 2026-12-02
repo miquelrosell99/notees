@@ -22,9 +22,13 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { uuidv7 } from "uuidv7";
 
+import { plainTextExcerpt } from "@notees/domain";
+import type { ContentAst } from "@notees/protocol";
+
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import {
+  calendarIntegrationKey,
   isValidTimeZone,
   refreshSubscription,
   type CalendarSubscriptionRow,
@@ -83,6 +87,33 @@ function present(row: CalendarSubscriptionRow) {
   };
 }
 
+/** The vanished-UID surface: refs at ≥ 2 consecutive fully-parsed
+ *  omissions, with the event's title resolved for the owner (never
+ *  trashed, never edited — the keep-forever policy; a reappearing UID
+ *  heals). */
+function presentWithMissing(ctx: ServerContext, row: CalendarSubscriptionRow) {
+  const missing = ctx.externalRefs.listMissing(row.workspaceId, calendarIntegrationKey(row.url));
+  const store = ctx.workspaces.storeFor(row.workspaceId);
+  return {
+    ...present(row),
+    missingCount: missing.length,
+    missing: missing.map((ref) => {
+      const node = store.database
+        .prepare("SELECT content FROM node WHERE id = ?")
+        .get(ref.nodeId) as { content: string } | undefined;
+      let title: string | null = null;
+      if (node !== undefined) {
+        try {
+          title = plainTextExcerpt(JSON.parse(node.content) as ContentAst).trim() || null;
+        } catch {
+          title = null;
+        }
+      }
+      return { uid: ref.externalId, nodeId: ref.nodeId, title, missedCount: ref.missedCount };
+    }),
+  };
+}
+
 export function registerCalendarRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.post("/calendars", async (request) => {
     requireShareAdmin(ctx, request as FastifyRequest);
@@ -101,13 +132,15 @@ export function registerCalendarRoutes(app: FastifyInstance, ctx: ServerContext)
       refreshMinutes: body.refreshMinutes ?? 60,
     });
     const status = await refreshSubscription(ctx, row);
-    return { subscription: present(ctx.calendars.get(row.id)!), status };
+    return { subscription: presentWithMissing(ctx, ctx.calendars.get(row.id)!), status };
   });
 
   app.get("/calendars", async (request) => {
     requireShareAdmin(ctx, request as FastifyRequest);
     const query = z.object({ workspaceId: z.string().uuid() }).parse(request.query);
-    return { subscriptions: ctx.calendars.list(query.workspaceId).map(present) };
+    return {
+      subscriptions: ctx.calendars.list(query.workspaceId).map((row) => presentWithMissing(ctx, row)),
+    };
   });
 
   app.post("/calendars/:id/refresh", async (request) => {
@@ -116,7 +149,7 @@ export function registerCalendarRoutes(app: FastifyInstance, ctx: ServerContext)
     const row = subscriptionFor(ctx, id);
     refuseKeyed(ctx, row.workspaceId);
     const status = await refreshSubscription(ctx, row);
-    return { subscription: present(ctx.calendars.get(id)!), status };
+    return { subscription: presentWithMissing(ctx, ctx.calendars.get(id)!), status };
   });
 
   app.delete("/calendars/:id", async (request) => {

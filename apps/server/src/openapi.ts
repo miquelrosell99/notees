@@ -1216,6 +1216,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   }],
   ["get", "/api/calendars", {
     summary: "List the workspace's calendar subscriptions with their last refresh status (owner/admin only)",
+    description:
+      "Each subscription carries its last refresh status line plus the vanished-UID surface: `missingCount` and `missing` — the refs at ≥ 2 consecutive successfully-fetched AND fully-parsed feeds omitting them (network/HTTP/parse/truncation failures and 304s never advance the counter; a reappearing UID heals). Missing events are listed with uid, nodeId, title, and consecutive-miss count — never trashed or edited (keep-forever is the policy).",
     tags: ["Calendars"],
   }],
   ["post", "/api/calendars/:id/refresh", {
