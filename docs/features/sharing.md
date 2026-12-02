@@ -37,6 +37,10 @@ Headless: `POST /api/confidential-shares {nodeId, recipientEmail, displayName, a
 
 Revocation is immediate: the next request on that link 404s. Trashing the page kills its links the same way. Minting may also set an `expiresAt` (API/CLI option) after which a link dies on its own.
 
+## Calendar feeds — the same capability shape, one notch harder
+
+A published calendar feed (Settings → Calendars → **Publish a calendar feed**, [calendar.md](calendar.md)) is a public-read capability like a share link, aimed at calendar apps instead of browsers: `GET /cal/<token>.ics` answers a live, read-only ICS render of the workspace's event collection — titles, dates/times, recurrence, and supported exception data only, never notes, backlinks, or other properties. The capability rules are the share rules, with one hardening: because a feed URL is long-lived and subscription-grade, **the server stores only the token's digest** — the raw URL is revealed once at mint (and once per rotation) and can never be read back, and the feed row's created/rotated/revoked/expiry stamps are the whole audit trail (no tokens, no event content). Rotate and revoke take effect on the next request; unknown, revoked, and expired URLs answer the same 404; the route is rate-limited per presented token; there is no directory listing. End-to-end-encrypted workspaces can neither mint nor serve a feed — no plaintext endpoint exists for a keyed store.
+
 ## The threat model, honestly
 
 Possession of the link IS the capability — treat a shared URL like a password: anyone it reaches can read the page until you revoke, and the server does not track viewers. There is no directory listing: tokens are 24 random bytes (base64url), and unknown, revoked, and expired links answer the *same* 404, so nothing can be enumerated or probed. Share state lives in the sync server's coordination database — it is deliberately NOT operation-log state (nothing about an expiry or a revocation belongs in the semantic graph every client converges on). Only the server's default workspace can be shared, and only its owner/admin (or the operator key) can mint, list, or revoke.
