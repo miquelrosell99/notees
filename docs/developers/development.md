@@ -381,6 +381,7 @@ but the data converges, it is a conflict report, not an apply failure.
 | Server | `apps/server/test/` (`relay-batch`, `relay-catchup`, `relay-snapshot`, `relay-ws`, `objects`, `assets`, `config`, `e2e`, `helpers.ts`) | `buildServer` against a temp data dir via fastify inject — real HTTP layer, no sockets needed; helpers in `helpers.ts` |
 | CLI e2e | `clients/cli/` (in-tree since the 2026-11-17 reunification), `test/cli.test.ts` | boots the real server on an ephemeral port, drives `run()` with captured IO/stdin, asserts `--json` output and exit codes |
 | Web client | `apps/web/test/` (`workspace-client.test.ts` over `MemoryTransport` + jsdom rendering tests) | the browser data path without a browser; slice-1 rendering |
+| Query differential corpus | `packages/query/test/differential/` | the compiled SQL (both adapters) vs an INDEPENDENT in-memory evaluator vs hand-reviewed expectations over one declarative fixture world — every compiler arm plus the adversarial register (NULL vs empty title, assigned-empty vs missing, authored vs derived defaults, OR-Set ties, tombstones, empty groups, injection strings, DST boundaries, injected-clock `{today}`). The evaluator never calls the compiler, the store's read helpers, or shared predicate helpers; `knownDivergence` cases pin a confirmed compiler↔normative gap loudly instead of certifying it |
 
 Convergence is asserted by comparing serialized database dumps, not row samples — the
 same standard everywhere. When adding sync behavior, extend the two-device MemoryRelay test,
