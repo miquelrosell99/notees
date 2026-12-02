@@ -20,7 +20,7 @@ void main() {
 
   const goldenPath = 'test/fixtures/query/query-golden.json';
   const goldenSha256 =
-      'be45ab94f65e0ad80900fd83fa2156cc4d7a021194e2202e2c063eaae3e214f4';
+      'fdfbac24e14c6de82c33bd138adb0e26623213e241f059c42a587d73e4360c7d';
 
   late AppDatabase database;
   late QueryRunner runner;
@@ -118,6 +118,7 @@ void main() {
         'type': row['type'],
         'default_value': row['default_value'],
         'options': row['options'],
+        'scope_class_ids': row['scope_class_ids'],
       });
     }
     for (final row

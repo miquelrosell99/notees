@@ -378,6 +378,22 @@
         "pinned": 0,
         "hlc_physical": 10,
         "hlc_logical": 0
+      },
+      {
+        "class_id": "10000000-0000-7000-8000-000000000020",
+        "property_schema_id": "20000000-0000-7000-8000-000000000003",
+        "active": 1,
+        "pinned": 0,
+        "hlc_physical": 10,
+        "hlc_logical": 0
+      },
+      {
+        "class_id": "10000000-0000-7000-8000-000000000020",
+        "property_schema_id": "20000000-0000-7000-8000-000000000004",
+        "active": 1,
+        "pinned": 0,
+        "hlc_physical": 10,
+        "hlc_logical": 0
       }
     ],
     "property_schema": [
@@ -392,6 +408,19 @@
         "type": "datetime",
         "default_value": null,
         "options": "[]"
+      },
+      {
+        "id": "20000000-0000-7000-8000-000000000003",
+        "type": "text",
+        "default_value": "\"inherited-default\"",
+        "options": "[]"
+      },
+      {
+        "id": "20000000-0000-7000-8000-000000000004",
+        "type": "text",
+        "default_value": "\"narrow-default\"",
+        "options": "[]",
+        "scope_class_ids": "[\"10000000-0000-7000-8000-000000000021\"]"
       }
     ],
     "property_value": [
@@ -2031,6 +2060,59 @@
       },
       "expectedIds": null,
       "expectedCount": 4
+    },
+    {
+      "name": "property eq derives a default through an extends-inherited binding",
+      "ast": {
+        "version": 2,
+        "scope": {
+          "type": "entire_workspace"
+        },
+        "root": {
+          "type": "group",
+          "logic": "and",
+          "children": [
+            {
+              "type": "property",
+              "schemaId": "20000000-0000-7000-8000-000000000003",
+              "op": "eq",
+              "value": "inherited-default"
+            }
+          ]
+        }
+      },
+      "expectedCount": 4,
+      "expectedIds": [
+        "10000000-0000-7000-8000-000000000040",
+        "10000000-0000-7000-8000-000000000041",
+        "10000000-0000-7000-8000-000000000042",
+        "10000000-0000-7000-8000-000000000044"
+      ]
+    },
+    {
+      "name": "property eq — a scope narrowed after the bind gates the derived default (R4)",
+      "ast": {
+        "version": 2,
+        "scope": {
+          "type": "entire_workspace"
+        },
+        "root": {
+          "type": "group",
+          "logic": "and",
+          "children": [
+            {
+              "type": "property",
+              "schemaId": "20000000-0000-7000-8000-000000000004",
+              "op": "eq",
+              "value": "narrow-default"
+            }
+          ]
+        }
+      },
+      "expectedCount": 1,
+      "expectedIds": [
+        "10000000-0000-7000-8000-000000000041"
+      ]
     }
   ]
 }
