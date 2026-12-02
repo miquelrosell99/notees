@@ -1,0 +1,322 @@
+{
+  "tool": "scripts/screenshots/graph-baseline-seed.mts + scripts/screenshots/graph-baseline-probe.mjs",
+  "date": "2026-12-02",
+  "companionTo": ".audits/graph-baseline-2026-12-02.md (engine-side baseline; this file is its deferred browser half)",
+  "environment": {
+    "host": "the development workstation \u2014 AMD Ryzen 7 5800X (16 threads), 32 GB RAM, Linux 7.3.6 (x64), NVIDIA GeForce RTX 3080",
+    "node": "v22.23.5",
+    "stack": "throwaway compose project 'graphbase' (notees-sync:dev 1f7f16faf925 + notees-web:dev fade71c21c86, built 2026-12-02 from main a2146eddd; zero graph-pipeline diff to e9ecbad55), ports 127.0.0.1:8391/8392, data dir /tmp/graphbase-data (wiped per size, torn down after)",
+    "browserChromium": "chromium 153.0.8010.12 (playwright 1.64.1), headless, --enable-gpu --use-angle=gl-egl \u2192 hardware WebGL2: ANGLE (NVIDIA GeForce RTX 3080/PCIe/SSE2, OpenGL ES 3.2)",
+    "browserFirefox": "firefox 155.0 (playwright 1.64.1), headless \u2014 NO WebGL context creatable on this host (AllowWebgl2:false; force-enable + software-render prefs still exhaust GL drivers) \u2014 no firefox numbers",
+    "storeMode": "worker store over OPFS (the shipped configuration; the fetch-bind shim only)"
+  },
+  "command": "GRAPH_SIZE=<7000|10000> pnpm --filter @notees/server exec tsx <repo>/scripts/screenshots/graph-baseline-seed.mts && cd scripts/screenshots && GRAPH_SIZE=<size> GRAPH_BROWSER=chromium node graph-baseline-probe.mjs",
+  "seedHistograms": {
+    "7000": {
+      "size": 7000,
+      "seed": 42,
+      "generator": {
+        "nodes": 7000,
+        "edges": 35336,
+        "byKind": {
+          "parent": 3374,
+          "class": 8944,
+          "tag": 5168,
+          "mention": 7700,
+          "property": 1750,
+          "semantic": 5600,
+          "temporal": 2800
+        }
+      },
+      "seeded": {
+        "nodes": 7379,
+        "dateChainNodes": 379,
+        "envelopes": 16464,
+        "byKind": {
+          "parent": 3373,
+          "class": 8944,
+          "tag": 5168,
+          "mention": 7700,
+          "property": 1750,
+          "semantic": 5966,
+          "temporal": 366
+        },
+        "notes": [
+          "semantic edges realize at weight 1 (generator spread 1-6 not reproduced)",
+          "temporal capped at 366 day pages (366 of 2800 generator edges)",
+          "node createdAt stamps are seed wall-clock, not the generator's 18-month spread",
+          "edge endpoint pairs are the generator's own; block/element ids are deterministic derivatives"
+        ]
+      }
+    },
+    "10000": {
+      "size": 10000,
+      "seed": 42,
+      "generator": {
+        "nodes": 10000,
+        "edges": 50427,
+        "byKind": {
+          "parent": 4809,
+          "class": 12747,
+          "tag": 7371,
+          "mention": 11000,
+          "property": 2500,
+          "semantic": 8000,
+          "temporal": 4000
+        }
+      },
+      "seeded": {
+        "nodes": 10379,
+        "dateChainNodes": 379,
+        "envelopes": 23514,
+        "byKind": {
+          "parent": 4808,
+          "class": 12747,
+          "tag": 7371,
+          "mention": 11000,
+          "property": 2500,
+          "semantic": 8366,
+          "temporal": 366
+        },
+        "notes": [
+          "semantic edges realize at weight 1 (generator spread 1-6 not reproduced)",
+          "temporal capped at 366 day pages (366 of 4000 generator edges)",
+          "node createdAt stamps are seed wall-clock, not the generator's 18-month spread",
+          "edge endpoint pairs are the generator's own; block/element ids are deterministic derivatives"
+        ]
+      }
+    }
+  },
+  "results": {
+    "chromium-7000": {
+      "tool": "graph-baseline-probe.mjs",
+      "size": "7000",
+      "web": "http://127.0.0.1:8392",
+      "sync": "http://127.0.0.1:8391",
+      "browser": "chromium",
+      "browserVersion": "153.0.8010.12",
+      "glRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3080/PCIe/SSE2, OpenGL ES 3.2)",
+      "gpuMode": "hardware",
+      "milestones": {
+        "shellReadyMs": 28010,
+        "graphCountsMs": 38840,
+        "overlayEvents": [
+          {
+            "present": false,
+            "t": 5.800000000745058
+          },
+          {
+            "present": true,
+            "t": 36852.40000000037
+          },
+          {
+            "present": false,
+            "t": 37366.699999999255
+          }
+        ],
+        "settledFirstPaintMs": 37367,
+        "overlayVisibleMs": 514,
+        "settleAfterPaintMs": 5038
+      },
+      "frameTimes": {
+        "pan": {
+          "frames": 378,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 183.4,
+          "mean": 17.11
+        },
+        "zoom": {
+          "frames": 311,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 133.4,
+          "mean": 21.01
+        }
+      },
+      "familyToggle": {
+        "mentionsOff": {
+          "frames": 91,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 133.3,
+          "mean": 17.95
+        },
+        "mentionsOn": {
+          "frames": 23,
+          "p50": 99.9,
+          "p95": 116.7,
+          "max": 149.9,
+          "mean": 68.11
+        },
+        "semanticOn": {
+          "frames": 28,
+          "p50": 99.9,
+          "p95": 133.3,
+          "max": 166.7,
+          "mean": 72.61
+        },
+        "semanticOff": {
+          "frames": 24,
+          "p50": 100,
+          "p95": 116.7,
+          "max": 150,
+          "mean": 65.97
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      },
+      "heapAfterSettleMB": 159.19,
+      "contextLoss": {
+        "supported": true,
+        "errorStateShown": false,
+        "errorsDuringLoss": 0,
+        "framesAfterRestore": 38,
+        "labelsRedrawn": false,
+        "recovered": true
+      },
+      "counts": "7000 nodes \u00b7 26481 edges",
+      "errors": [],
+      "screenshot": "/tmp/graph-baseline-7000-chromium.png"
+    },
+    "chromium-10000": {
+      "tool": "graph-baseline-probe.mjs",
+      "size": "10000",
+      "web": "http://127.0.0.1:8392",
+      "sync": "http://127.0.0.1:8391",
+      "browser": "chromium",
+      "browserVersion": "153.0.8010.12",
+      "glRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3080/PCIe/SSE2, OpenGL ES 3.2)",
+      "gpuMode": "hardware",
+      "milestones": {
+        "shellReadyMs": 38189,
+        "graphCountsMs": 54529,
+        "overlayEvents": [
+          {
+            "present": false,
+            "t": 7.099999999627471
+          },
+          {
+            "present": true,
+            "t": 51861.699999999255
+          },
+          {
+            "present": false,
+            "t": 52606
+          }
+        ],
+        "settledFirstPaintMs": 52606,
+        "overlayVisibleMs": 744,
+        "settleAfterPaintMs": 5052
+      },
+      "frameTimes": {
+        "pan": {
+          "frames": 367,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 233.4,
+          "mean": 18.16
+        },
+        "zoom": {
+          "frames": 125,
+          "p50": 16.7,
+          "p95": 166.7,
+          "max": 200,
+          "mean": 58.26
+        }
+      },
+      "familyToggle": {
+        "mentionsOff": {
+          "frames": 83,
+          "p50": 16.7,
+          "p95": 16.8,
+          "max": 200,
+          "mean": 20.68
+        },
+        "mentionsOn": {
+          "frames": 10,
+          "p50": 166.7,
+          "p95": 233.3,
+          "max": 233.3,
+          "mean": 161.66
+        },
+        "semanticOn": {
+          "frames": 14,
+          "p50": 166.7,
+          "p95": 250,
+          "max": 250,
+          "mean": 176.19
+        },
+        "semanticOff": {
+          "frames": 14,
+          "p50": 166.7,
+          "p95": 266.7,
+          "max": 266.7,
+          "mean": 178.56
+        },
+        "glContextCalls": {
+          "before": 4,
+          "after": 4
+        },
+        "workerConstructions": {
+          "before": 2,
+          "after": 2
+        },
+        "canvasElementStable": true,
+        "zeroRecreation": true
+      },
+      "heapAfterSettleMB": 225.36,
+      "contextLoss": {
+        "supported": true,
+        "errorStateShown": false,
+        "errorsDuringLoss": 0,
+        "framesAfterRestore": 93,
+        "labelsRedrawn": true,
+        "recovered": true
+      },
+      "counts": "10000 nodes \u00b7 37941 edges",
+      "errors": [],
+      "screenshot": "/tmp/graph-baseline-10000-chromium.png"
+    },
+    "firefox-7000": {
+      "tool": "graph-baseline-probe.mjs",
+      "size": "7000",
+      "web": "http://127.0.0.1:8392",
+      "sync": "http://127.0.0.1:8391",
+      "browser": "firefox",
+      "browserVersion": "155.0",
+      "glRenderer": null,
+      "gpuMode": "firefox-software",
+      "milestones": {
+        "shellReadyMs": 3406
+      },
+      "frameTimes": {},
+      "familyToggle": {},
+      "heapAfterSettleMB": null,
+      "contextLoss": {},
+      "counts": null,
+      "errors": [
+        "console.error: [sync] snapshot upload skipped: store content verified through seq 0 but the cursor is at 16516 (restored from a snapshot \u2014 the image is upstream trust). Re-uploading it could spread stale content; th",
+        "console.warning: [JavaScript Warning: \"Failed to create WebGL context: WebGL creation failed: \n* tryNativeGL ()\n* Exhausted GL driver options. (FEATURE_FAILURE_WEBGL_EXHAUSTED_DRIVERS)\" {file: \"debugger eval code\" lin",
+        "probe failure: Error: graph view never showed its counts line"
+      ],
+      "screenshot": "/tmp/graph-baseline-7000-firefox.png"
+    }
+  },
+  "gaps": [
+    "firefox: no WebGL context creatable headless on this host \u2014 the graph renderer requires WebGL2; no firefox frame/heap numbers",
+    "heap after settling: chromium performance.memory only (firefox exposes no equivalent)",
+    "temporal family seeded at 366 edges (one year of day pages) vs the generator's 2,800/4,000 \u2014 the date chain stays ~5% of the node count",
+    "semantic edges realize at weight 1 (the generator's 1-6 weight spread is not reproduced)",
+    "node createdAt stamps are seed wall-clock, not the generator's 18-month spread (time-lapse not measured)",
+    "screenshots/picking agreement at DPR 1 and 2 (from the engine baseline's deferred list) not captured"
+  ]
+}
