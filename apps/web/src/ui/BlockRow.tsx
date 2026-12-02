@@ -862,6 +862,10 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
       }
       onOpenNode={(targetId) => openNode(targetId)}
       onMentionMenu={(info) => openNodeLinkMenu({ blockId: node.id, ...info })}
+      resolveLinkState={(id) => {
+        if (outlinerClient.getNode(id) !== undefined) return "live";
+        return outlinerClient.getNodeRaw(id) !== undefined ? "trashed" : "missing";
+      }}
       resolveColor={(id) => {
         const target = outlinerClient.getNode(id);
         return target === undefined ? null : outlinerClient.effectiveNodeColor(target);

@@ -283,10 +283,15 @@ materialized) recomputed for the source and every affected target. `Store.backli
 (`store.ts:161`) returns the direct `edge` rows pointing at a node; `references(id)` the
 outgoing ones.
 
-**`node_link` analytics.** Assertion rows keyed by the mention token's optional `linkId`
-(decided 2026-09-26, SCHEMA.md): `source_id`, `target_id`, `created_at`, `updated_at`,
-`click_count`, `last_navigated_at`. Anonymous mentions (no `linkId`) get no row. Granular
-per-visit history (`link_visit`) is designed as a derived log with the statistics work.
+**`node_link` identity assertions.** Rows keyed by the mention token's optional `linkId`
+(decided 2026-09-26; reshaped 2026-12-02, SCHEMA.md): `source_id`, `target_id`,
+`created_at`, `updated_at` — link IDENTITY only. Anonymous mentions (no `linkId`) get no
+row. Click counts, last-navigation stamps, and the append-only per-visit history are
+**device-local navigation state** (the web client's `notees.linkVisits.v1.<workspaceId>`
+localStorage overlay, `apps/web/src/core/link-visits.ts`), never derived: replay does not
+reconstruct visits, a store wipe/rebuild neither loses nor invents them, and clearing the
+overlay never alters links. The retired derived `click_count`/`last_navigated_at` columns
+left in store schema v38 (TS) / v30 (GTK) — nothing ever wrote them.
 
 **Containment roll-up is implemented query-time; filter inheritance is not.**
 `Store.backlinksWithRollup(id)` (reconciled 2026-09-26) adds
