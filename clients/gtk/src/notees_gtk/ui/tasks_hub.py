@@ -54,6 +54,7 @@ class TasksHubView(Gtk.Box):
         on_status_selected: Callable[[str, str], None],
         on_postpone: Callable[[str], None],
         on_open: Callable[[str], None],
+        on_capture: Callable[[], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
         self._on_scope_selected = on_scope_selected
@@ -69,6 +70,11 @@ class TasksHubView(Gtk.Box):
         title = Gtk.Label(label="Tasks", xalign=0, hexpand=True)
         title.add_css_class("title-2")
         header.append(title)
+        new_button = Gtk.Button(label="New task")
+        new_button.add_css_class("suggested-action")
+        new_button.update_property([Gtk.AccessibleProperty.LABEL], ["New task"])
+        new_button.connect("clicked", lambda *_args: on_capture())
+        header.append(new_button)
         self.append(header)
 
         # The offline state: the hub keeps reading the local mirror (the
