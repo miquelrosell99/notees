@@ -291,7 +291,12 @@ export function deriveDesiredEdges(db: StoreDatabase, nodeId: string): DesiredEd
  * for the source and all affected targets. ``at`` is the applying envelope's
  * timestamp (deterministic derived rows).
  */
-export function rebuildEdges(db: StoreDatabase, nodeId: string, at: string): EdgeRebuildResult {
+export function rebuildEdges(
+  db: StoreDatabase,
+  nodeId: string,
+  at: string,
+  options?: { includeAncestorStats?: boolean },
+): EdgeRebuildResult {
   const nodeRow = db.prepare("SELECT workspace_id FROM node WHERE id = ?").get(nodeId) as
     | { workspace_id: string }
     | undefined;
@@ -418,7 +423,12 @@ export function rebuildEdges(db: StoreDatabase, nodeId: string, at: string): Edg
   const affected = new Set<string>([nodeId]);
   for (const t of previousTargets) if (t) affected.add(t);
   for (const edge of desired) if (edge.targetId) affected.add(edge.targetId);
-  rebuildNodeStats(db, [...affected]);
+  rebuildNodeStats(db, [...affected], {
+    // Content-only callers (an object.update's re-derive) change no tree
+    // shape — their ancestors' counts cannot move, and recomputing them
+    // walks every ancestor's full subtree (the replay quadratic).
+    includeAncestors: options?.includeAncestorStats !== false,
+  });
 
   return { affectedNodeIds: [...affected] };
 }
