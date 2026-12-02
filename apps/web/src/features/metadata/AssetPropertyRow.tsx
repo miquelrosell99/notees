@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import type { DragEvent } from "react";
 import { Icon } from "../../ui/Icon.js";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
@@ -6,6 +7,8 @@ import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
 import { Button } from "../../components/ui/kit/Button.js";
+import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js";
+import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { NodeSelector } from "../pickers/NodeSelector.js";
 import { AssetUploadModal } from "../modals/AssetUploadModal.js";
 import { isCitationFamilyClass, readSourceSettings } from "../modals/quickCreate.js";
@@ -14,6 +17,7 @@ import { resolveCoordinates } from "../sources/resolveCoordinates.js";
 import { derivedCitekeyFor } from "../sources/derivedCitekey.js";
 import { citekeyTextOf } from "../sources/citekeyValue.js";
 import { AssetItemRow } from "./AssetItemRow.js";
+import { attachFilesToProperty } from "./attachFiles.js";
 import type { AnyClient } from "./shared.js";
 import { nodeRefOf } from "./shared.js";
 
@@ -34,6 +38,11 @@ import { nodeRefOf } from "./shared.js";
  * no-OA-location, blocked downloads, and resolver failures). Multi rows keep
  * the buttons at the list's bottom; a single-value row renders the buttons
  * only while empty — replacement goes through clearing first.
+ *
+ * The row is also an OS-file DROP TARGET (the dashed picker-style
+ * highlight): a drop attaches through THIS property — multi appends, an
+ * empty single slot sets, an occupied single slot asks first (the
+ * ConfirmationModal replace gate — never a silent overwrite).
  */
 export function AssetPropertyRow({
   client,
@@ -70,6 +79,11 @@ export function AssetPropertyRow({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fetching, setFetching] = useState(false);
+  // The file-drop gesture on the row: the dashed highlight while a file
+  // drag is over the row, and the single-value replace confirmation's
+  // pending files (an occupied single slot never replaces silently).
+  const [dropActive, setDropActive] = useState(false);
+  const [pendingReplace, setPendingReplace] = useState<File[] | null>(null);
   const uploadButtonRef = useRef<HTMLButtonElement | null>(null);
   const linkButtonRef = useRef<HTMLButtonElement | null>(null);
   const fetchButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -188,6 +202,52 @@ export function AssetPropertyRow({
   const allDefault = rows.length > 0 && rows.every((row) => row.source === "default");
   const classSourced = rows.some((row) => row.boundBy !== null) || classBound;
 
+  // The row IS a drop target for OS files (the "binary property" gesture):
+  // the drop attaches through THIS property — multi appends, an empty
+  // single slot sets, an occupied single slot asks before replacing. The
+  // handlers stopPropagation so the page-level delegation (block/page
+  // attach) never double-handles the gesture.
+  const runAttach = async (files: File[]): Promise<void> => {
+    const outcome = await attachFilesToProperty(client, nodeId, propertySchemaId, files, { multi });
+    if (outcome.attached.length > 0) {
+      notificationStore.success(
+        outcome.attached.length === 1
+          ? "Attached 1 file"
+          : `Attached ${outcome.attached.length} files`,
+      );
+    }
+    for (const failure of outcome.failures) {
+      notificationStore.error("Couldn't attach file", failure.message);
+    }
+  };
+  const carriesFiles = (event: DragEvent): boolean =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  const onRowDragOver = (event: DragEvent): void => {
+    if (readOnly === true || !carriesFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+    setDropActive(true);
+  };
+  const onRowDragLeave = (event: DragEvent): void => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    setDropActive(false);
+  };
+  const onRowDrop = (event: DragEvent): void => {
+    if (readOnly === true || !carriesFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDropActive(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    if (!multi && items.length > 0) {
+      setPendingReplace(files);
+      return;
+    }
+    void runAttach(files);
+  };
+
   // Citekey download naming (the Zotero convention): ONLY on a citation
   // family's `attachments` row — the downloads save as `<citekey>.<ext>`
   // (+ `-2`, `-3`… ordinals). The effective citekey reads the derivation
@@ -211,10 +271,14 @@ export function AssetPropertyRow({
   return (
     <li
       className={
-        allDefault
+        (allDefault
           ? `nt-property nt-property-default nt-property-asset node-metadata-row${rowClassName}`
-          : `nt-property nt-property-asset node-metadata-row${rowClassName}`
+          : `nt-property nt-property-asset node-metadata-row${rowClassName}`) +
+        (dropActive ? " nt-filedrop-target" : "")
       }
+      onDragOver={onRowDragOver}
+      onDragLeave={onRowDragLeave}
+      onDrop={onRowDrop}
     >
       {!bare && (
         <>
@@ -295,6 +359,23 @@ export function AssetPropertyRow({
           assetClassId={SYSTEM_CLASS_UUIDS.asset}
           onClose={() => setUploadOpen(false)}
           onUploaded={(assetNodeId) => void linkUploadedAsset(assetNodeId)}
+        />
+      )}
+      {pendingReplace !== null && (
+        <ConfirmationModal
+          isOpen
+          title={`Replace ${label}?`}
+          message={`“${label}” already holds a file. Dropping replaces it with ${
+            pendingReplace.length === 1 ? `“${pendingReplace[0]!.name}”` : "the first dropped file"
+          }.`}
+          secondaryMessage="The current file stays in the workspace as an asset node — only the link is replaced."
+          confirmLabel="Replace"
+          onCancel={() => setPendingReplace(null)}
+          onConfirm={async () => {
+            const files = pendingReplace;
+            setPendingReplace(null);
+            await runAttach(files);
+          }}
         />
       )}
       {error !== null && (

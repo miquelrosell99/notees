@@ -275,3 +275,138 @@ describe("the file-drop gesture (useFileAttachDrop surfaces)", () => {
     await flushWrites();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Explicit drop targets: the page title, focused block rows, property rows
+// ---------------------------------------------------------------------------
+
+describe("explicit drop targets", () => {
+  /** Expand the page's "Properties" section (collapsed by default). */
+  function expandProperties(): void {
+    const header = screen.queryByRole("button", { name: /^Properties/ });
+    if (header !== null && header.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(header);
+    }
+  }
+
+  /** An asset-typed property row by its label — the li that owns the drop
+   *  handlers (the sidebar host carries the label outside it in bare mode). */
+  function propertyRow(label: string): HTMLElement {
+    expandProperties();
+    const host = screen.getByText(label).closest(".nt-props-sidebar__prop, .nt-property-asset") as HTMLElement;
+    return host.matches(".nt-property-asset") ? host : (host.querySelector(".nt-property-asset") as HTMLElement);
+  }
+
+  it("a drop on the page TITLE attaches to the page (the title row is the page's own BlockRow)", async () => {
+    const client = await seedClient({ rest: true });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Titled page" });
+    stubUploadFetch();
+
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    const titleRow = container.querySelector(`[data-block-id="${pageId}"]`) as HTMLElement;
+    expect(titleRow).not.toBeNull();
+
+    fireEvent.drop(titleRow, fileDrag([pdfFile("one.pdf")]));
+    await waitFor(() => expect(attachmentRefs(client, pageId)).toHaveLength(1));
+  });
+
+  it("a drop on a FOCUSED (editing) block row still attaches to that block", async () => {
+    const client = await seedClient({ rest: true });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Drop target" });
+    const blockId = await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "editable block" }],
+    });
+    stubUploadFetch();
+
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    const blockRow = container.querySelector(`[data-block-id="${blockId}"]`) as HTMLElement;
+    // Enter edit mode (the row's click-to-edit), then drop over the editor.
+    fireEvent.click(blockRow.querySelector(".nt-block-content") as HTMLElement);
+    await flushWrites();
+
+    fireEvent.drop(blockRow, fileDrag([pdfFile("one.pdf")]));
+    await waitFor(() => expect(attachmentRefs(client, blockId)).toHaveLength(1));
+    expect(attachmentRefs(client, pageId)).toEqual([]);
+  });
+
+  it("a drop on a MULTI asset property row appends through THAT property, not attachments", async () => {
+    const client = await seedClient({ rest: true });
+    const holderClass = await client.createClass("figure-holder");
+    const figuresSchema = await client.createPropertySchema({ name: "figures", type: "asset", multi: true });
+    await client.setClassProperty(holderClass, figuresSchema, {});
+    const pageId = await client.createObject({ isEmbedded: false, name: "Holder" });
+    await client.assignClass(pageId, holderClass);
+    stubUploadFetch();
+
+    render(<PageView client={client} pageId={pageId} />);
+    fireEvent.drop(propertyRow("figures"), fileDrag([pdfFile("one.pdf")]));
+
+    await waitFor(() =>
+      expect(
+        client
+          .getEffectiveProperties(pageId)
+          .filter((row) => row.propertySchemaId === figuresSchema && row.source === "authored"),
+      ).toHaveLength(1),
+    );
+    // The attachments property stayed untouched — the row owns the gesture.
+    expect(attachmentRefs(client, pageId)).toEqual([]);
+  });
+
+  it("a drop on an EMPTY single-value asset property sets its slot", async () => {
+    const client = await seedClient({ rest: true });
+    const heroClass = await client.createClass("heroed");
+    const heroSchema = await client.createPropertySchema({ name: "hero", type: "asset", multi: false });
+    await client.setClassProperty(heroClass, heroSchema, {});
+    const pageId = await client.createObject({ isEmbedded: false, name: "Heroed" });
+    await client.assignClass(pageId, heroClass);
+    stubUploadFetch();
+
+    render(<PageView client={client} pageId={pageId} />);
+    fireEvent.drop(propertyRow("hero"), fileDrag([pdfFile("one.pdf")]));
+
+    await waitFor(() =>
+      expect(
+        client
+          .getEffectiveProperties(pageId)
+          .filter((row) => row.propertySchemaId === heroSchema && row.source === "authored"),
+      ).toHaveLength(1),
+    );
+  });
+
+  it("a drop on an OCCUPIED single-value property asks first — confirm replaces, cancel keeps", async () => {
+    const client = await seedClient({ rest: true });
+    const heroClass = await client.createClass("heroed");
+    const heroSchema = await client.createPropertySchema({ name: "hero", type: "asset", multi: false });
+    await client.setClassProperty(heroClass, heroSchema, {});
+    const pageId = await client.createObject({ isEmbedded: false, name: "Heroed" });
+    await client.assignClass(pageId, heroClass);
+    const oldAsset = await client.createObject({ isEmbedded: false, name: "old.png", classIds: [ASSET_CLASS] });
+    await client.setProperty(pageId, heroSchema, { nodeId: oldAsset }, 0);
+    stubUploadFetch();
+    const heroRefs = () =>
+      client
+        .getEffectiveProperties(pageId)
+        .filter((row) => row.propertySchemaId === heroSchema && row.source === "authored")
+        .map((row) => (row.value as { nodeId: string }).nodeId);
+
+    render(<PageView client={client} pageId={pageId} />);
+
+    // Cancel: nothing changes.
+    fireEvent.drop(propertyRow("hero"), fileDrag([pdfFile("one.pdf")]));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Replace hero?");
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    await flushWrites();
+    expect(heroRefs()).toEqual([oldAsset]);
+
+    // Confirm: the slot's value is replaced; the old asset node survives.
+    fireEvent.drop(propertyRow("hero"), fileDrag([pdfFile("one.pdf")]));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: /replace/i }));
+    await waitFor(() => expect(heroRefs()[0]).not.toBe(oldAsset));
+    const replaced = heroRefs()[0]!;
+    expect(client.getNode(oldAsset)).toBeDefined();
+    expect(deriveDisplayName(client.getNode(replaced)!)).toBe("one.pdf");
+  });
+});

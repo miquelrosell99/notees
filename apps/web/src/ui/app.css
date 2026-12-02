@@ -96,13 +96,15 @@ select:focus-visible {
 }
 
 
-/* The OS-file drop target highlight (useFileAttachDrop): the block row,
-   table row, or page container under a dragged file. Token-only; the class
-   is toggled imperatively by the hook (the resolved row is not React
-   state). */
+/* The OS-file drop target highlight (useFileAttachDrop + the asset property
+   rows): the page title, block row, table row, or property row under a
+   dragged file — the FileDropZone picker's dashed language (primary dashed
+   edge + the pressed overlay) as an outline so arbitrary rows take it
+   without layout shift. Token-only; on delegated surfaces the class is
+   toggled imperatively (the resolved row is not React state). */
 .nt-filedrop-target {
-  outline: var(--border-width-thick) dashed var(--md-sys-color-primary);
-  outline-offset: calc(-1 * var(--border-width-thick));
-  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
+  outline: var(--border-width-default) dashed var(--md-sys-color-primary);
+  outline-offset: calc(-1 * var(--border-width-default));
+  background: var(--md-sys-color-pressed-overlay);
   border-radius: var(--shape-small);
 }
