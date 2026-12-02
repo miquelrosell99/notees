@@ -187,3 +187,13 @@ rule they override changes, the review trigger fires, or the owner re-rules.
 - **Scope**: components (buttons, modals, sections).
 - **Ruled**:.
 - **Review trigger**: a fleet-wide register revision in the skill.
+
+## Block grip: 18px visual, 24px hit (2026-12-02)
+
+- **Deviation**: the block drag grip renders 18px wide (the grid's two
+  half-tracks — the bullet centerline is load-bearing row geometry) while
+  the fleet touch-target floor is 24px.
+- **Resolution**: keep the visual width; expand the HIT area to 24×24 via a
+  centered pseudo-element on `.nt-block-grip` (BlockRowDnD.css). Visual
+  geometry unchanged; WCAG 2.5.8 satisfied at the pointer layer; the 4px
+  drag-activation distance keeps plain clicks untouched.

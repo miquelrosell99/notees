@@ -25,6 +25,17 @@
   cursor: grabbing;
 }
 
+/* Touch target (WCAG 2.5.8, 24px floor): the grip's VISUAL width stays the
+   18px grid column — the bullet centerline is load-bearing row geometry —
+   while the HIT area expands invisibly to 24×24 via a centered
+   pseudo-element (part of the element, so it rides the same pointer
+   events; the 4px drag-activation distance keeps plain clicks untouched). */
+.nt-block-grip::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--spacing-4-5) - var(--spacing-6)) / 2);
+}
+
 /* Right end of the row: the classes column and the backlink gutter toggle,
    pinned right as a group (either may be absent). */
 .nt-block-row-end {
