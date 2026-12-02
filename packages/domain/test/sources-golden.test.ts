@@ -14,11 +14,22 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildLegacyCitekeyInventory,
+  citationEntryFromRows,
+  classifySourceInput,
+  compileCitekeyPattern,
+  generateCitekey,
+  groupSourceDuplicates,
   planSourceFill,
+  publicationYear,
+  sourceVenueFor,
   SYSTEM_PROPERTY_UUIDS,
+  agentCitationNameFromRows,
+  type CitekeyEntry,
   type LegacyCitekeyRow,
+  type SourceDuplicateRow,
   type SourceFillGates,
   type SourceFillRecord,
+  type SystemClassName,
   type SystemPropertyName,
 } from "../src/index.js";
 
@@ -30,6 +41,151 @@ function fixture<T>(name: string): T {
 
 const schemaIds = (names: string[]): Set<string> =>
   new Set(names.map((name) => SYSTEM_PROPERTY_UUIDS[name as SystemPropertyName]));
+
+// --- citekey-pattern.json ------------------------------------------------------
+
+interface PatternVector {
+  name: string;
+  pattern: string;
+  entry: CitekeyEntry;
+  expect: { ok: true; rendered: string } | { ok: false; errorContains: string };
+}
+
+describe("golden: citekey pattern compile + render", () => {
+  const { vectors } = fixture<{ vectors: PatternVector[] }>("citekey-pattern.json");
+  for (const vector of vectors) {
+    it(vector.name, () => {
+      const compiled = compileCitekeyPattern(vector.pattern);
+      if (vector.expect.ok) {
+        if (!compiled.ok) throw new Error(`expected compile, got: ${compiled.error}`);
+        expect(compiled.render(vector.entry)).toBe(vector.expect.rendered);
+      } else {
+        if (compiled.ok) throw new Error("expected the compile to fail");
+        expect(compiled.error).toContain(vector.expect.errorContains);
+      }
+    });
+  }
+});
+
+// --- citekey-generate.json -----------------------------------------------------
+
+interface GenerateVector {
+  name: string;
+  pattern: string | null;
+  entry: CitekeyEntry;
+  existing: string[];
+  expect: string;
+}
+
+describe("golden: citekey generation + collision suffixing", () => {
+  const { vectors } = fixture<{ vectors: GenerateVector[] }>("citekey-generate.json");
+  for (const vector of vectors) {
+    it(vector.name, () => {
+      expect(
+        generateCitekey(vector.pattern ?? undefined, vector.entry, vector.existing),
+      ).toBe(vector.expect);
+    });
+  }
+});
+
+// --- source-input.json -----------------------------------------------------------
+
+interface ClassifyVector {
+  name: string;
+  input: string;
+  expect: { kind: string; value?: string; url?: string } | null;
+}
+
+describe("golden: add-source input classification", () => {
+  const { vectors } = fixture<{ vectors: ClassifyVector[] }>("source-input.json");
+  for (const vector of vectors) {
+    it(vector.name, () => {
+      expect(classifySourceInput(vector.input)).toEqual(vector.expect);
+    });
+  }
+});
+
+// --- source-duplicates.json ------------------------------------------------------
+
+interface DuplicatesVector {
+  name: string;
+  rows: SourceDuplicateRow[];
+  expect: string[][];
+}
+
+describe("golden: source duplicate grouping", () => {
+  const { vectors } = fixture<{ vectors: DuplicatesVector[] }>("source-duplicates.json");
+  for (const vector of vectors) {
+    it(vector.name, () => {
+      const groups = groupSourceDuplicates(vector.rows).map((group) =>
+        group.members.map((member) => member.id),
+      );
+      expect(groups).toEqual(vector.expect);
+      // Determinism: shuffled (reversed) input yields identical output.
+      const reversed = groupSourceDuplicates([...vector.rows].reverse()).map((group) =>
+        group.members.map((member) => member.id),
+      );
+      expect(reversed).toEqual(vector.expect);
+    });
+  }
+});
+
+// --- source-display.json ---------------------------------------------------------
+
+interface DisplayRow {
+  schema: string;
+  value: unknown;
+}
+
+const displayRows = (rows: DisplayRow[]): Array<{ propertySchemaId: string; value: unknown }> =>
+  rows.map((row) => ({
+    propertySchemaId: SYSTEM_PROPERTY_UUIDS[row.schema as SystemPropertyName],
+    value: row.value,
+  }));
+
+interface DisplayFixture {
+  yearVectors: Array<{ name: string; value: unknown; expect: number | null }>;
+  venueVectors: Array<{ name: string; classKey: string; rows: DisplayRow[]; expect: string }>;
+  entryVectors: Array<{
+    name: string;
+    title: string;
+    rows: DisplayRow[];
+    agents: Record<string, { title: string; rows: DisplayRow[] }>;
+    expect: { authors: string[]; year: number | null; title: string };
+  }>;
+}
+
+describe("golden: source display derivation", () => {
+  const fixtureData = fixture<DisplayFixture>("source-display.json");
+
+  for (const vector of fixtureData.yearVectors) {
+    it(`year: ${vector.name}`, () => {
+      expect(publicationYear(vector.value)).toBe(vector.expect);
+    });
+  }
+
+  for (const vector of fixtureData.venueVectors) {
+    it(`venue: ${vector.name}`, () => {
+      expect(
+        sourceVenueFor(vector.classKey as SystemClassName, displayRows(vector.rows)),
+      ).toBe(vector.expect);
+    });
+  }
+
+  for (const vector of fixtureData.entryVectors) {
+    it(`entry: ${vector.name}`, () => {
+      const entry = citationEntryFromRows(displayRows(vector.rows), {
+        agentName: (agentId) => {
+          const agent = vector.agents[agentId];
+          if (agent === undefined) return null;
+          return agentCitationNameFromRows(displayRows(agent.rows)) ?? agent.title;
+        },
+        title: vector.title,
+      });
+      expect(entry).toEqual(vector.expect);
+    });
+  }
+});
 
 // --- source-fill.json ----------------------------------------------------------
 

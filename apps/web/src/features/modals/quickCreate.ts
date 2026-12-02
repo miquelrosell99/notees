@@ -47,11 +47,11 @@ import type {
   SetClassPropertyInput,
   UserPrefs,
 } from "@/core/workspace-client/index.js";
-import {
-  DEFAULT_CITEKEY_PATTERN,
-  renderCitekeyPattern,
-  type CitekeyEntry,
-} from "../sources/citekey.js";
+import { generateCitekey } from "../sources/citekey.js";
+
+// The generation algorithm lives in @notees/domain (the shared contract);
+// re-exported here so the historical quick-create import path keeps working.
+export { generateCitekey } from "../sources/citekey.js";
 
 /**
  * The structural client surface the quick-create resolution + creator
@@ -1111,47 +1111,6 @@ export function readSourceSettings(client: AnyClient): SourceSettingsSnapshot {
     resolverEnabled: settings.resolverEnabled !== false,
     readingTracker: settings.readingTracker === true,
   };
-}
-
-/**
- * The deterministic collision suffix: 0 → "a", 25 → "z", 26 → "aa", … */
-function collisionSuffix(index: number): string {
-  let n = index;
-  let suffix = "";
-  do {
-    suffix = String.fromCharCode(97 + (n % 26)) + suffix;
-    n = Math.floor(n / 26) - 1;
-  } while (n >= 0);
-  return suffix;
-}
-
-/**
- * Auto-citekey generation: render the settings pattern from
- * the entry (first author's family + year + title), then disambiguate
- * against the live citekeys CASE-INSENSITIVELY — the first free a/b/c…
- * suffix appends deterministically ("key", "keya", "keyb", …). An absent or
- * UNCOMPILABLE pattern falls back to the workspace default; a valid pattern
- * that renders EMPTY stays empty (the caller skips the write — no data for
- * the tokens is not an error). A still-uncompilable default renders the
- * empty string, never throws — the settings UI refuses invalid patterns at
- * write time.
- */
-export function generateCitekey(
-  pattern: string | undefined,
-  entry: CitekeyEntry,
-  existing: readonly string[],
-): string {
-  const taken = new Set(existing.map((key) => key.trim().toLowerCase()).filter(Boolean));
-  // renderCitekeyPattern returns null ONLY when the pattern does not compile
-  // — an empty render is a legitimate answer and must not trigger the
-  // default-pattern fallback.
-  const stored = pattern !== undefined ? renderCitekeyPattern(pattern, entry) : null;
-  const base = stored ?? renderCitekeyPattern(DEFAULT_CITEKEY_PATTERN, entry) ?? "";
-  if (base === "" || !taken.has(base.toLowerCase())) return base;
-  for (let index = 0; ; index++) {
-    const candidate = `${base}${collisionSuffix(index)}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
 }
 
 /**
