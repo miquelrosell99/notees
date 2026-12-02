@@ -130,3 +130,23 @@ decisions.*
   `workspace_key` row gets 404s (content reads are client-side over the
   local derived store); keyless workspaces keep them for CLI/legacy
   compat. Same row gate as the seed shim — the gate IS the key row.
+
+## Greenfield-portfolio owner decisions (2026-12-02)
+
+Recorded from the owner's answers after the portfolio landed:
+
+- **iOS lane — permanently OUT OF SCOPE.** Not parked: rejected. The tasks
+  proposal's slice 4 and any future iOS surface (reminders, quick-add,
+  widget, lock screen) are closed; do not re-propose.
+- **Workspace-level timezone — REJECTED.** Placeholders keep resolving in
+  the viewer's device zone; calendar feeds keep their per-feed IANA zone
+  chosen at mint. No lockstep batch; do not re-propose without a new
+  concrete need.
+- **Saved queries as op-log nodes — APPROVED DIRECTION** (un-parks filters
+  slice 3). Saved views migrate from the server prefs store into the op
+  log as nodes: the node model spec is owed FIRST (how a saved-query node
+  carries its AST), then an additive, reversible migration, fixture +
+  client lockstep. Until the spec lands, the prefs store remains the
+  authority — no consumer changes.
+- **Graph renderer replacement — still trigger-gated**; the owner is
+  reviewing the details before deciding whether to commission the PoC.
