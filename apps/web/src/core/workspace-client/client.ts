@@ -123,6 +123,8 @@ export class WorkspaceClient {
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
     workspaceKey?: Uint8Array;
+    /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
+    deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
     onSyncProgress?: (applied: number, total: number) => void;
   }): Promise<WorkspaceClient> {
@@ -137,6 +139,7 @@ export class WorkspaceClient {
       apiKey: options.apiKey,
       sqlJsConfig: options.sqlJsConfig,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
     });
@@ -156,12 +159,15 @@ export class WorkspaceClient {
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
     workspaceKey?: Uint8Array;
+    /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
+    deviceId?: string;
   }): Promise<WorkspaceClient> {
     return WorkspaceClient.create({
       transport: new OfflineTransport(),
       ...(options.sqlJs !== undefined ? { sqlJs: options.sqlJs } : {}),
       ...(options.sqlJsConfig !== undefined ? { sqlJsConfig: options.sqlJsConfig } : {}),
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     });
   }
 
