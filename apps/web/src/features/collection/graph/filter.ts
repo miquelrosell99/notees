@@ -106,6 +106,18 @@ export const DEFAULT_GRAPH_SETTINGS: GraphSettings = {
   semanticMinWeight: 1,
 };
 
+/** Every link family on — the renderer's edge set is family-complete; the
+ *  chips gate them via the renderer's family mask, never the topology. */
+export const ALL_FAMILIES_ON: Record<GraphEdgeKind, boolean> = {
+  mention: true,
+  property: true,
+  tag: true,
+  parent: true,
+  class: true,
+  semantic: true,
+  temporal: true,
+};
+
 const JOURNAL_CLASS_IDS: Record<"year" | "month" | "day", string> = {
   year: SYSTEM_CLASS_UUIDS.year,
   month: SYSTEM_CLASS_UUIDS.month,
