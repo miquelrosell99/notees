@@ -82,4 +82,4 @@ jobs:
           releaseDraft: false
           prerelease: true
           updaterJsonPreferNsis: true
-          args: --bundles "msi nsis" --config src-tauri/nightly-version.json
+          args: --bundles msi nsis --config src-tauri/nightly-version.json
