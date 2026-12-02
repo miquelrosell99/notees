@@ -600,7 +600,7 @@ const tagMemberUpsert = db.prepare(
       // Tags project into the edge index (the "tags are links" ruling): a
       // tag add on the convergence carrier re-derives the node's edges even
       // though every other tree side effect stays skipped on the re-create.
-      const reEdges = rebuildEdges(db, p.objectId, env.timestamp);
+      const reEdges = rebuildEdges(db, p.objectId, env.timestamp, { includeAncestorStats: false });
       return summary(opType, [p.objectId, ...reEdges.affectedNodeIds], true);
     }
     return summary(opType, [p.objectId], true);
@@ -985,7 +985,9 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
   let contentEdgeAffected: string[] = [];
   if (p.contentAst !== undefined) {
     reindexNode(db, p.objectId);
-    contentEdgeAffected = rebuildEdges(db, p.objectId, env.timestamp).affectedNodeIds;
+    contentEdgeAffected = rebuildEdges(db, p.objectId, env.timestamp, {
+      includeAncestorStats: false,
+    }).affectedNodeIds;
   }
   // The content assertion lands with the write: every stored class_link
   // token is an OR-set membership add, so any writer converges (the inline
