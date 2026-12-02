@@ -193,6 +193,32 @@ workspace dump slated as the backup-grade format, Tier 2 Markdown projection).
 Until it ships, the snapshot endpoint plus the file layout above are the backup story;
 there is no `notees export`.
 
+### Log pruning (compaction)
+
+The operation log grows forever by design; pruning bounds it. `POST
+/api/admin/prune` (operator key) deletes envelopes a stored snapshot already
+covers — the snapshot's sealed bytes rebuild everything pruned — keeping a
+retention tail (default 30 days) so recent value history stays readable, then
+VACUUMs the file:
+
+```bash
+curl -s -X POST -H "X-API-Key: $(cat <data-dir>/api_key.txt)" \
+  -H "content-type: application/json" \
+  -d '{"workspaceId": "<workspace-id>"}' \
+  http://localhost:8377/api/admin/prune
+# optional: "retentionDays": 0 (prune everything covered), "vacuum": false
+```
+
+The route refuses with `409 no_snapshot` when no restore point covers the
+workspace — upload one first (the client's restore-point upload runs every
+≥6 h while the app is open; the sync details panel shows its freshness).
+Pruning is safe for lagging devices: they bootstrap from the snapshot plus
+the surviving tail, exactly the designed catch-up path. What pruning costs is
+**deep value history** — the per-property write history older than the
+retention tail is gone with the envelopes. Run it before log-rewriting
+migrations (they replay the log — pruning first makes that replay short) and
+whenever `relay.db` hygiene matters.
+
 ## 7. Upgrades
 
 - **Store schema migrations** are `PRAGMA user_version`-gated
