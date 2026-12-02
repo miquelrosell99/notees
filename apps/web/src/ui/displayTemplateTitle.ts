@@ -60,6 +60,23 @@ const SYSTEM_WIRE_KEY_BY_SCHEMA_ID = new Map<string, string>(
 const ACTIVE = new Set<string>();
 
 /**
+ * The citekey-authority override slot (SCHEMA.md "Citations — citekey
+ * authority"): under the derived authority an unpinned source's
+ * "{{citekey}}" placeholder reads the COMPUTED value, never a stale stored
+ * row. The sources feature registers the resolver at app boot
+ * (`ensureDerivedCitekeyTitleOverride`); absent (or answering null) the
+ * template's ordinary stored-row resolution stands — the legacy authority
+ * is the default and behaves exactly as before.
+ */
+let citekeyTitleOverride: ((client: TitleClient, nodeId: string) => string | null) | null = null;
+
+export function registerCitekeyTitleOverride(
+  resolver: ((client: TitleClient, nodeId: string) => string | null) | null,
+): void {
+  citekeyTitleOverride = resolver;
+}
+
+/**
  * The resolved templated display name of `node`, or null when the node is
  * not templated (class/date node, no class with a resolving template, an
  * empty-after-trim resolution, or the client lacks the template reads).
@@ -131,9 +148,13 @@ export function templatedTitleOf(node: NodeLike, client: TitleClient): string | 
         : {}),
       listPropertySchemas: client.listPropertySchemas?.bind(client) ?? (() => []),
     };
+    const derivedCitekey = citekeyTitleOverride?.(client, node.id) ?? null;
     const text = template.replace(PLACEHOLDER_RENDER_RE, (_match, raw: string) => {
       const name = raw.trim();
       if (name === "") return "";
+      // The citekey-authority override: under the derived authority an
+      // unpinned source's citekey placeholder reads the computed value.
+      if (derivedCitekey !== null && name.toLowerCase() === "citekey") return derivedCitekey;
       const prop = byName.get(name.toLowerCase());
       return prop === undefined ? "" : propertyDisplayText(displayClient, prop);
     });

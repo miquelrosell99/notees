@@ -23,6 +23,7 @@ import {
   generateCitekey,
   readSourceSettings,
 } from "../modals/quickCreate.js";
+import { derivedCitekeysFor } from "./derivedCitekey.js";
 import { citekeyEntryOf } from "./sourcesQuery.js";
 import { citekeyTextOf } from "./citekeyValue.js";
 
@@ -39,6 +40,14 @@ export function citekeyRegenerationFor(
   client: AnyClient,
   node: ClientNode,
 ): CitekeyRegeneration {
+  const settings = readSourceSettings(client);
+  // The derived authority: the regeneration IS the library derivation for
+  // this node (the collision order already accounted) — never a
+  // self-suffixing re-render against stale stored keys.
+  const derived = derivedCitekeysFor(client);
+  if (derived !== null) {
+    return { value: derived.get(node.id) ?? "" };
+  }
   const entry = citekeyEntryOf(client, node);
   // The collision scan covers the SIBLING sources: the node's own current
   // citekeys stay out, so regenerating over unchanged metadata is a
@@ -52,6 +61,5 @@ export function citekeyRegenerationFor(
     if (text !== "") own.add(text.toLowerCase());
   }
   const siblings = existingCitekeys(client).filter((key) => !own.has(key.toLowerCase()));
-  const settings = readSourceSettings(client);
   return { value: generateCitekey(settings.citekeyPattern, entry, siblings) };
 }

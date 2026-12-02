@@ -66,6 +66,11 @@ import { type NavKey } from "./app/Sidebar.js";
 import { recordRecent } from "../features/sidebar/recentPages.js";
 import { resolveAliasOpen } from "../features/metadata/aliasProperty.js";
 import { syncSourceCitekey } from "../features/sources/citekeyTrack.js";
+import { ensureDerivedCitekeyTitleOverride } from "../features/sources/derivedCitekey.js";
+
+// The derived-citekey authority's display-template override registers once
+// at app boot (a no-op read under the legacy authority — the default).
+ensureDerivedCitekeyTitleOverride();
 import { WorkspacesView } from "../features/workspaces/WorkspacesView.js";
 import {
   SettingsPage,
@@ -743,6 +748,8 @@ export function App() {
    * the source), an UNPINNED citekey re-renders from the current metadata
    * and the value is rewritten the moment the render drifts (the
    * `syncSourceCitekey` engine — the same one PageView's open guard rides).
+   * Under the derived citekey authority the engine retires (its own gate):
+   * unpinned keys compute on read and this watcher writes nothing.
    * Scoped notifications with no affected set (structural/scope-unknown)
    * skip: the next scoped change on the source, or opening it, covers the
    * mend. The engine idempotently no-ops on converged nodes, so its own
