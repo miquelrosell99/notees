@@ -26,7 +26,7 @@ The family binds one shared base set on `source` — `Authors` and `Editors` (fr
 
 - **`Linked authors`** — object-typed links to `person`/`organization` agent nodes (the target filter is implicit in the type), the manual curated relational form above. Nothing machine-writes it: not the resolver, not the add-source dialog, not the bibliography imports.
 - **`Publication date` and `Accessed`** — datetime values on the date chain: the value references the chain's year (or day) node, a date is a node, so both properties sort, query, and group like every other date.
-- **`Attachments`** — asset-typed values pointing at asset nodes (the type is the filter), rendered as the dedicated file row with **Upload** and **Link** ([assets.md](assets.md) covers the asset side).
+- **`Attachments`** — asset-typed values pointing at asset nodes (the type is the filter), rendered as the dedicated file row with **Upload** and **Link** — or attach by dragging files straight onto the source (its hub row or its page; the property is global, so any node accepts the drop — [assets.md](assets.md) covers the gesture and the asset side).
 - **Cover / Banner images** — not properties at all: wire node fields (`coverAssetId` / `bannerAssetId`) referencing asset nodes, exactly like any page's cover ([pages.md](pages.md#page-chrome--what-sticks-and-where)); the CLI's `notees cover set` composes the whole invariant in one gesture.
 
 Property panels render the set alphabetically by name, extends-aware (a journal article shows its own volume/issue/pages beside the family base's, never a sibling type's field) — the class machinery is [classes.md](classes.md)'s and [properties.md](properties.md)'s.

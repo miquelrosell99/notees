@@ -36,7 +36,9 @@ type UploadPhase = "idle" | "uploading" | "error";
 
 type AssetCategory = "image" | "audio" | "document";
 
-const ACCEPT =
+/** The server-sniffed upload set (exported for the file-drop attach
+ *  pipeline — pick, drop, and paste share one validation path). */
+export const ASSET_UPLOAD_ACCEPT =
   "image/jpeg,image/png,image/webp,audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/opus,audio/webm," +
   ".pdf,.epub";
 
@@ -44,7 +46,8 @@ const ACCEPT =
 const MEDIA_CAP_BYTES = 50 * 1024 * 1024;
 const DOCUMENT_CAP_BYTES = 100 * 1024 * 1024;
 
-function capFor(file: File): number {
+/** The per-category size cap (exported for the file-drop attach pipeline). */
+export function capFor(file: File): number {
   const category = categoryOf(file);
   return category === "document" ? DOCUMENT_CAP_BYTES : MEDIA_CAP_BYTES;
 }
@@ -113,7 +116,7 @@ export function AssetUploadModal({
   assetClassId,
   onUploaded,
   initialFile = null,
-  accept = ACCEPT,
+  accept = ASSET_UPLOAD_ACCEPT,
 }: AssetUploadModalProps) {
   const [file, setFile] = useState<File | null>(initialFile);
   const [phase, setPhase] = useState<UploadPhase>("idle");

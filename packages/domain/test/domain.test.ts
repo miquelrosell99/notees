@@ -92,7 +92,7 @@ describe("system seeds (ported)", () => {
     }
   });
 
-  it("the seed-scope audit flips: url is global; citekey stays local; the task family is global", async () => {
+  it("the seed-scope audit flips: url is global; citekey stays local; the task family is global; attachments is global since the file-drop slice", async () => {
     const { TASK_FAMILY_SEED } = await import("../src/index.js");
     // The url spec is bound (the source binding row lands —
     // url is a default source-family property, not web_page-only) but
@@ -115,10 +115,19 @@ describe("system seeds (ported)", () => {
     // membership relation is generically reusable — only the BINDING ROW on
     // `task` is task-local (the url→source precedent).
     expect(SYSTEM_PROPERTY_SPECS.project).toMatchObject({ bindTo: "task", global: true });
+    // `attachments` joins the global list (2026-12-02, the file-drop slice —
+    // amends the 2026-10-20 local ruling): dropping a file on ANY node
+    // attaches it; the source binding row stays (the url→source precedent).
+    expect(SYSTEM_PROPERTY_SPECS.attachments).toMatchObject({
+      type: "asset",
+      multi: true,
+      bindTo: "source",
+      global: true,
+    });
     // Every OTHER bound spec stays local (family-identity fields: the source
     // bibliographic family, the meeting identity pair, eventDate,
     // birthdayPerson, the person split, the asset/highlight fields).
-    const flipped = new Set<SystemPropertyName>(["url", "project"]);
+    const flipped = new Set<SystemPropertyName>(["url", "project", "attachments"]);
     for (const [name, spec] of Object.entries(SYSTEM_PROPERTY_SPECS)) {
       if (spec === undefined || spec.bindTo === undefined) continue;
       if (flipped.has(name as SystemPropertyName)) continue;

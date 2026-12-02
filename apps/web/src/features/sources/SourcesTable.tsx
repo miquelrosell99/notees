@@ -29,6 +29,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import type { AnyClient } from "../../ui/app/clients.js";
+import { useFileAttachDrop } from "../../ui/useFileAttachDrop.js";
 import { Icon } from "../../ui/Icon.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import { Badge, EmptyState, Spinner } from "../../components/ui/kit/index.js";
@@ -199,6 +200,14 @@ export function SourcesTable({
   onFocusDetail?: (() => void) | undefined;
 }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  // The OS-file drop gesture: files dropped on a source row attach to that
+  // source through the (global) attachments property — the library-manager
+  // gesture (Zotero's drag-onto-item).
+  const fileAttachDrop = useFileAttachDrop({
+    client,
+    rowAttribute: "data-node-id",
+    enabled: client !== undefined,
+  });
   // Right-edge clip cue: the table scrolls horizontally inside the pane, but
   // its scrollbar rides the BOTTOM of a tall region — off-screen where the
   // clip matters. A ground-colored fade at the pane's right edge names the
@@ -321,6 +330,7 @@ export function SourcesTable({
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       data-clip-right={clipRight}
+      {...fileAttachDrop}
     >
       {items.length === 0 ? (
         <EmptyState
