@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerContext } from "../src/context.js";
 import { AppError } from "../src/errors.js";
 import { resolveSourceMetadata } from "../src/resolve-source.js";
+import { RESOLVER_PROVIDERS } from "../src/resolver/registry.js";
 
 interface ResolverVector {
   name: string;
@@ -54,6 +55,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("the provider registry", () => {
+  it("covers exactly the five identifier kinds, each adapter keyed by its own kind", () => {
+    expect(Object.keys(RESOLVER_PROVIDERS).sort()).toEqual(["ads", "arxiv", "doi", "isbn", "pmid"]);
+    for (const [kind, provider] of Object.entries(RESOLVER_PROVIDERS)) {
+      expect(provider.kind).toBe(kind);
+      expect(provider.name.length).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe("golden: resolver provider normalization", () => {
