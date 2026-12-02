@@ -1,0 +1,26 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Example Corp//EN
+UID:urn:uuid:3f4a5b6c-1111-4222-8333-944455556666
+FN:Lovelace\, Ada
+N:Lovelace;Ada;Marie;Dr.;PhD
+ORG:Analytical Engines Ltd;Research
+TITLE:Chief Mathematician
+REV:2026-01-15T10:30:00Z
+TEL;WORK;VOICE:+44 20 7946 0000
+TEL;CELL:+44 7700 900000
+EMAIL;TYPE=WORK,INTERNET:ada@engines.example
+EMAIL;TYPE=HOME:ada@lovelace.example
+ADR;WORK:;;12 St James's Square;London;;SW1Y 4RB;United Kingdom
+URL:https://ada.example
+URL:https://blog.ada.example
+NOTE:First programmer — met at the 1843 salon.
+X-CUSTOM-FIELD:some value
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+UID:urn:uuid:3f4a5b6c-2222-4333-8444-666677778888
+FN;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:Jos=C3=A9 Garc=C3=ADa
+N;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:Garc=C3=ADa;Jos=C3=A9;;;
+EMAIL;TYPE=INTERNET:jose@example.es
+END:VCARD

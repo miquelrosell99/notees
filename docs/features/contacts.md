@@ -27,4 +27,30 @@ States, honestly: an empty workspace gets the empty state plus the quick-add bar
 
 ## Import and export
 
-vCard import and export land with the next slices of the contacts program; this page gains their sections when they ship.
+### Importing vCards
+
+The hub's **Import** action reads a `.vcf` file (vCard **3.x and 4.0**) and shows a **dry-run preview before anything is written**: new contacts, filled fields, conflicts, possible duplicates, entries that vanished from the file, malformed cards, and everything the file carries that Notees does not import. **Import** applies exactly the displayed plan as ONE undo step; **Cancel** writes nothing.
+
+The mapping (losses are always reported, never silently dropped):
+
+| vCard | Notees |
+|---|---|
+| `FN` | the display title (missing `FN` derives from `N`, else the first email — reported) |
+| `N` | Given name / Family name (the additional/prefix/suffix components report as losses) |
+| `ORG` | **Works at** — the organization found by exact name or created (the department component reports) |
+| `TITLE` | Job title |
+| `EMAIL` / `TEL` | the Email / Phone channels; `TYPE` maps to the label: work/home ride verbatim, `cell` → Mobile, fax/pager ride verbatim, custom types survive verbatim; the transport types (`internet`, `x400`, `voice`, `pref`) are documented non-losses |
+| `ADR` | Address (the structured components flatten to one line; `TYPE` as above) |
+| `URL` | Website — single value: the first URL maps, further URLs report |
+| `UID` | the import identity (below) — never a property |
+| `REV` | conflict-report context only — never stored, never an authority to overwrite |
+| `KIND` | `org` → an Organization; `individual`/absent → a Person; anything else imports as a bare Agent with a loss note |
+| everything else (`PHOTO`, `NOTE`, `BDAY`, `X-…`, …) | reported losses — photos/assets are out of scope for now |
+
+**Identity.** A contact's node id stays a Notees UUID; the import maps the card's `UID` to the node through the workspace's external-id mappings, so re-importing the same file **updates instead of duplicating** — an identical second import writes nothing at all. A card with no `UID` keys on a documented stable fingerprint of its normalized name, organization, emails, and phones; if those fields change enough to change the fingerprint, the import creates a **new candidate** and reports the possible duplicate — it never silently merges two contacts.
+
+**Conflicts.** The default is **Notees-wins, fills-empty**: only empty fields take the file's values; a field that differs on both sides is listed as a conflict and keeps your value. The preview's **source wins** checkbox is the explicit per-import override — the preview re-renders so you see exactly what will be replaced before you apply. A card's `REV` timestamp never authorizes an overwrite by itself.
+
+**Vanished cards never delete.** A contact whose card left the file is listed as vanished and kept. Multiple sources feeding one contact are never auto-merged — duplicate review is always yours.
+
+vCard export lands with the next slice; this section gains it when it ships.

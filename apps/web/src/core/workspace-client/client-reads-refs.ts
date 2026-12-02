@@ -458,6 +458,11 @@ export class WorkspaceClientReadsRefs {
     return this.ctx.store.externalRefsOf(this.ctx.workspaceId, nodeId);
   }
 
+  /** Every live external ref under a namespace prefix, sorted (the importer's ledger scan). */
+  externalRefsByPrefix(prefix: string): Array<{ ref: string; nodeId: string }> {
+    return this.ctx.store.externalRefsByPrefix(this.ctx.workspaceId, prefix);
+  }
+
   /** Write an external-id mapping (external_ref.set, LWW by HLC per ref). */
   async setExternalRef(ref: string, nodeId: string): Promise<void> {
     this.ctx.enqueueLocal(this.ctx.buildEnvelope("external_ref.set", { ref, nodeId }, [nodeId]));

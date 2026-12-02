@@ -1,0 +1,8 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:urn:uuid:aaaa0001-0000-4000-8000-000000000001
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+EMAIL;TYPE=work:ada@engines.example
+ORG:Analytical Engines Ltd
+END:VCARD

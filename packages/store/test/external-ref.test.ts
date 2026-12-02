@@ -132,6 +132,27 @@ for (const adapter of adapters) {
       store.close();
     });
 
+    it("externalRefsByPrefix scans one caller namespace, sorted, live rows only", () => {
+      const store = Store.open(adapter.makeBackend());
+      store.applyMany([createPage(NODE_A, 1727200001000), createPage(NODE_B, 1727200001100)]);
+      store.apply(env("external_ref.set", { ref: "vcard:contact:uid-1", nodeId: NODE_A }, 1727200002000));
+      store.apply(env("external_ref.set", { ref: "vcard:contact:uid-2", nodeId: NODE_B }, 1727200002100));
+      store.apply(env("external_ref.set", { ref: "gcal:event:abc", nodeId: NODE_A }, 1727200002200));
+      expect(store.externalRefsByPrefix(WS, "vcard:contact:")).toEqual([
+        { ref: "vcard:contact:uid-1", nodeId: NODE_A },
+        { ref: "vcard:contact:uid-2", nodeId: NODE_B },
+      ]);
+      expect(store.externalRefsByPrefix(WS, "gcal:")).toEqual([
+        { ref: "gcal:event:abc", nodeId: NODE_A },
+      ]);
+      // A deleted ref leaves the scan (live rows only).
+      store.apply(env("external_ref.delete", { ref: "vcard:contact:uid-1" }, 1727200003000));
+      expect(store.externalRefsByPrefix(WS, "vcard:contact:")).toEqual([
+        { ref: "vcard:contact:uid-2", nodeId: NODE_B },
+      ]);
+      store.close();
+    });
+
     it("a mapping may name a not-yet-synced node (no referential integrity)", () => {
       const store = Store.open(adapter.makeBackend());
       store.apply(env("external_ref.set", { ref: REF_GCAL, nodeId: NODE_C }, 1727200001000));

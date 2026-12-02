@@ -1133,6 +1133,27 @@ export class Store {
     return rows.map((row) => row.ref);
   }
 
+  /**
+   * Every LIVE ref under a caller namespace prefix (`vcard:contact:` …),
+   * sorted — the importer's ledger scan (a vCard re-import lists the refs it
+   * wrote before to report the entries that VANISHED from the source file;
+   * vanished never deletes). Plain prefix compare, never LIKE — a ref may
+   * carry LIKE metacharacters.
+   */
+  externalRefsByPrefix(
+    workspaceId: string,
+    prefix: string,
+  ): Array<{ ref: string; nodeId: string }> {
+    const rows = this.db
+      .prepare(
+        `SELECT ref, node_id FROM external_ref
+         WHERE workspace_id = ? AND substr(ref, 1, length(?)) = ?
+         ORDER BY ref`,
+      )
+      .all(workspaceId, prefix, prefix) as Array<{ ref: string; node_id: string }>;
+    return rows.map((row) => ({ ref: row.ref, nodeId: row.node_id }));
+  }
+
   // --- workspace features -------------------------------------------
 
   /**

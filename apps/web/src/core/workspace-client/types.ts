@@ -846,7 +846,11 @@ export type ClientWriteOp =
       value: unknown;
       idx?: number;
       metadata?: Record<string, unknown>;
+      /** PG5 multi-value element ADD (a writer-minted UUIDv7) — the vCard
+       *  importer's channel adds ride it so a re-run converges. */
+      elementId?: string;
     }
+  | { kind: "setExternalRef"; ref: string; nodeId: string }
   | { kind: "unsetProperty"; objectId: string; propertySchemaId: string; idx?: number }
   | { kind: "assignProperty"; objectId: string; propertySchemaId: string }
   | { kind: "unassignProperty"; objectId: string; propertySchemaId: string }

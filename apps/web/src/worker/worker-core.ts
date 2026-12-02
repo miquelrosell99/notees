@@ -254,6 +254,7 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   "getFeatureInstanceCount",
   "resolveExternalRef",
   "externalRefsOf",
+  "externalRefsByPrefix",
 ]);
 
 /** Default when no transport is configured: sync attempts fail without blocking local boot. */
@@ -747,6 +748,11 @@ export class WorkerCore {
     return this.client.externalRefsOf(nodeId);
   }
 
+  /** Every live external ref under a namespace prefix, sorted (the importer's ledger scan). */
+  externalRefsByPrefix(prefix: string): Array<{ ref: string; nodeId: string }> {
+    return this.client.externalRefsByPrefix(prefix);
+  }
+
   // --- writes (optimistic local apply + outbox push) -------------------------------------
 
   createObject(partial: CreateObjectInput): Promise<string> {
@@ -1023,6 +1029,8 @@ export class WorkerCore {
         return this.resolveExternalRef(args[0] as string);
       case "externalRefsOf":
         return this.externalRefsOf(args[0] as string);
+      case "externalRefsByPrefix":
+        return this.externalRefsByPrefix(args[0] as string);
       case "setExternalRef":
         return this.client.setExternalRef(args[0] as string, args[1] as string);
       case "removeExternalRef":

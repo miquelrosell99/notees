@@ -123,7 +123,22 @@ export class WorkspaceClientWrites {
             created.push(undefined);
             break;
           case "setProperty":
-            await this.setProperty(op.objectId, op.propertySchemaId, op.value, op.idx, op.metadata);
+            await this.setProperty(
+              op.objectId,
+              op.propertySchemaId,
+              op.value,
+              op.idx,
+              op.metadata,
+              op.elementId,
+            );
+            created.push(undefined);
+            break;
+          case "setExternalRef":
+            this.ctx.enqueueLocal(
+              this.ctx.buildEnvelope("external_ref.set", { ref: op.ref, nodeId: op.nodeId }, [
+                op.nodeId,
+              ]),
+            );
             created.push(undefined);
             break;
           case "unsetProperty":
