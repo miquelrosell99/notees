@@ -83,6 +83,8 @@ All server configuration is environment variables (`apps/server/src/config.ts`,
 | `NOTEES_MAX_DOCUMENT_BYTES` | `104857600` (100 MB) | Upload cap, documents (pdf/epub) |
 | `NOTEES_CORS_ORIGIN` | — (no CORS headers) | Comma-separated browser origins allowed to call the API cross-origin (web client served from another origin/port). `*` allows any origin — LAN-trusted deployments only. Absent → no CORS headers: same-origin and CLI clients unaffected, browsers denied |
 | `NOTEES_SIGNUP_ENABLED` | off | Open registration: `POST /api/auth/signup` creates non-admin accounts and the login screen shows "Create one". Accepts `1`/`true`/`yes`/`on`. Off → the route answers 404 and the client hides the link |
+| `NOTEES_SHARE_READS` | `envelope` | The share read source: `envelope` serves the unified share surface from the consolidated digest-only table; `legacy` is the rollback switch — reads come from the retained legacy tables while dual-write stays active, so flipping back is zero-data-movement |
+| `NOTEES_LEGACY_SHARE_CUTOFF` | — (none announced) | Epoch millis. Past it, link shares still serving server-rendered PLAINTEXT are revoked (never deleted) and listed to the owner at `GET /api/sharing/legacy-plaintext` — the sealed-only migration's enforcement arm. Resealing is client-side (`POST /api/sharing/shares/:id/reseal`); the server never reseals E2EE content |
 
 Workspace keying has **no** env row: `POST /workspaces` and the clone route always
 require a `wrappedKey` bundle (422 `keying_required` before anything is minted — the

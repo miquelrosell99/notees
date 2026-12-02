@@ -21,11 +21,16 @@ import {
   revokeUnifiedShare,
   type UnifiedShareEntry,
 } from "../src/features/sharing/shareApi.js";
+import { resealLegacyShare } from "../src/features/sharing/sealShare.js";
 
 vi.mock("../src/features/sharing/shareApi.js", () => ({
   listUnifiedShares: vi.fn(),
   revokeUnifiedShare: vi.fn(),
   fetchUnifiedInbox: vi.fn(),
+}));
+
+vi.mock("../src/features/sharing/sealShare.js", () => ({
+  resealLegacyShare: vi.fn(),
 }));
 
 vi.mock("../src/features/modals/clipboard.js", () => ({
@@ -47,6 +52,7 @@ beforeEach(() => {
   vi.mocked(listUnifiedShares).mockReset();
   vi.mocked(revokeUnifiedShare).mockReset();
   vi.mocked(fetchUnifiedInbox).mockReset();
+  vi.mocked(resealLegacyShare).mockReset();
   // No inbox rows unless a test opts in — full peers see no section.
   vi.mocked(fetchUnifiedInbox).mockResolvedValue({ grants: [], confidential: [] });
 });
@@ -117,6 +123,29 @@ describe("SharesHub", () => {
 
     expect(await screen.findByText(/Legacy plaintext link/)).not.toBeNull();
     expect(screen.queryByText(/Snapshot exported/)).toBeNull();
+  });
+
+  it("Re-publish sealed rotates a legacy plaintext link and shows the replacement URL once", async () => {
+    const client = await seedClient();
+    const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
+    const plaintext = share({ id: "s1", nodeId: alpha, hasArtifact: false, sealedAt: null });
+    const replacement = share({ id: "s2", nodeId: alpha, replacesId: "s1" });
+    vi.mocked(listUnifiedShares)
+      .mockResolvedValueOnce({ shares: [plaintext] })
+      .mockResolvedValue({ shares: [replacement] });
+    vi.mocked(resealLegacyShare).mockResolvedValue({
+      url: "http://server/s/newtoken#key",
+      replacementId: "s2",
+    });
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Re-publish sealed" }));
+    expect(vi.mocked(resealLegacyShare)).toHaveBeenCalledWith(expect.anything(), "http://server", "tok", alpha, "s1");
+    // The replacement row shows the full #key URL once, with Copy.
+    expect(await screen.findByText("http://server/s/newtoken#key")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Copy" })).not.toBeNull();
+    // The predecessor's plaintext marker is gone (the list refreshed).
+    expect(screen.queryByText(/Legacy plaintext link/)).toBeNull();
   });
 
   it("revoke confirms inline, then calls the unified API by id and refreshes", async () => {
