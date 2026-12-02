@@ -31,12 +31,15 @@ import {
   dateNodeId,
   dateNodeLabel,
   fullTitleOf,
+  gateSourceFillCandidates,
   parseDateNodeId,
   parseIsoDate,
+  planSourceFill,
   planWorkflowToggle,
   sourceBindingPropertyOf,
   workflowAnchorId,
   type FamilyFeature,
+  type SourceFillCandidate,
   type SystemClassName,
   type SystemPropertyName,
   type WorkflowId,
@@ -3471,21 +3474,23 @@ const VENUE_CONTAINER_PROPERTY: Partial<Record<string, SystemPropertyName>> = {
 
 function venueFillsOf(item: CslItem): SourceFieldFill[] {
   const className = cslTypeToClassName(item.type);
-  const allowed = sourceClassProperties(className);
-  const fills: SourceFieldFill[] = [];
-  const push = (name: SystemPropertyName, value: string | undefined): void => {
-    if (value !== undefined && value.length > 0 && allowed.has(name)) {
-      fills.push({ name, value });
-    }
-  };
+  const candidates: SourceFillCandidate[] = [];
   if (item["container-title"] !== undefined && item["container-title"].length > 0) {
-    push(VENUE_CONTAINER_PROPERTY[className] ?? "publicationTitle", item["container-title"]);
+    candidates.push({
+      name: VENUE_CONTAINER_PROPERTY[className] ?? "publicationTitle",
+      value: item["container-title"],
+    });
   }
-  push("volume", item.volume);
-  push("issue", item.issue);
-  push("pages", item.page);
-  push("issn", item.ISSN);
-  return fills;
+  if (item.volume !== undefined) candidates.push({ name: "volume", value: item.volume });
+  if (item.issue !== undefined) candidates.push({ name: "issue", value: item.issue });
+  if (item.page !== undefined) candidates.push({ name: "pages", value: item.page });
+  if (item.ISSN !== undefined) candidates.push({ name: "issn", value: item.ISSN });
+  // The shared gating core (the reconcile planner's): a field the class does
+  // not bind never becomes a fill.
+  return gateSourceFillCandidates(candidates, {
+    held: new Set(),
+    roster: sourceClassProperties(className),
+  }).fills.map(({ name, value }) => ({ name, value }));
 }
 
 /**
@@ -3502,12 +3507,9 @@ function venueFillsOf(item: CslItem): SourceFieldFill[] {
 function zoteroExtraFills(item: CslItem): SourceFieldFill[] {
   const z = item as ZoteroItem;
   const className = cslTypeToClassName(item.type);
-  const allowed = sourceClassProperties(className);
-  const fills: SourceFieldFill[] = [];
+  const candidates: SourceFillCandidate[] = [];
   const push = (name: SystemPropertyName, value: string | undefined): void => {
-    if (value !== undefined && value.length > 0 && allowed.has(name)) {
-      fills.push({ name, value });
-    }
+    if (value !== undefined) candidates.push({ name, value });
   };
   push("abstract", z.abstract);
   push("volume", z.volume);
@@ -3547,7 +3549,12 @@ function zoteroExtraFills(item: CslItem): SourceFieldFill[] {
       z["container-title"],
     );
   }
-  return fills;
+  // The shared gating core (the reconcile planner's): the class binding
+  // roster decides which parsed fields may become fills.
+  return gateSourceFillCandidates(candidates, {
+    held: new Set(),
+    roster: sourceClassProperties(className),
+  }).fills.map(({ name, value }) => ({ name, value }));
 }
 
 /**
@@ -3564,22 +3571,34 @@ function plannedFills(
   heldSchemaIds: Set<string>,
   fillOnlyEmpty: boolean,
 ): SourceFieldFill[] {
-  const candidates: SourceFieldFill[] = [];
-  if (spec.doi !== undefined) candidates.push({ name: "doi", value: spec.doi });
-  if (spec.isbn !== undefined) candidates.push({ name: "isbn", value: spec.isbn });
-  if (spec.url !== undefined) candidates.push({ name: "url", value: spec.url });
-  if (spec.publisher !== undefined) candidates.push({ name: "publisher", value: spec.publisher });
+  // The shared gating core (the reconcile planner's): Notees-wins filters
+  // against the held set when fillOnlyEmpty rides; the candidate ORDER is
+  // the historical one (spec fields, creators, then the Zotero extras) so
+  // the report and the write sequence read exactly as before.
+  const held = fillOnlyEmpty ? heldSchemaIds : new Set<string>();
+  const head: SourceFillCandidate[] = [];
+  if (spec.doi !== undefined) head.push({ name: "doi", value: spec.doi });
+  if (spec.isbn !== undefined) head.push({ name: "isbn", value: spec.isbn });
+  if (spec.url !== undefined) head.push({ name: "url", value: spec.url });
+  if (spec.publisher !== undefined) head.push({ name: "publisher", value: spec.publisher });
   if (spec.publicationDate !== undefined) {
-    candidates.push({ name: "publicationDate", value: spec.publicationDate });
+    head.push({ name: "publicationDate", value: spec.publicationDate });
   }
+  const creators: SourceFillCandidate<string[]>[] = [];
   const authorLiterals = spec.authors.filter((literal) => literal.length > 0);
-  if (authorLiterals.length > 0) candidates.push({ name: "authors", value: authorLiterals });
+  if (authorLiterals.length > 0) creators.push({ name: "authors", value: authorLiterals });
   if (spec.editors !== undefined && spec.editors.some((literal) => literal.length > 0)) {
-    candidates.push({ name: "editors", value: spec.editors.filter((literal) => literal.length > 0) });
+    creators.push({ name: "editors", value: spec.editors.filter((literal) => literal.length > 0) });
   }
-  candidates.push(...zoteroExtraFills(item));
-  if (!fillOnlyEmpty) return candidates;
-  return candidates.filter((fill) => !heldSchemaIds.has(SYSTEM_PROPERTY_UUIDS[fill.name]));
+  const tail: SourceFillCandidate[] = zoteroExtraFills(item).map(({ name, value }) => ({
+    name,
+    value: value as string,
+  }));
+  return [
+    ...gateSourceFillCandidates(head, { held }).fills,
+    ...gateSourceFillCandidates(creators, { held }).fills,
+    ...gateSourceFillCandidates(tail, { held }).fills,
+  ].map(({ name, value }) => ({ name, value }));
 }
 
 function readImportFile(filePath: string): string {
@@ -3943,30 +3962,21 @@ async function fetchSourceMetadata(
   const query = doi !== undefined ? `doi=${encodeURIComponent(doi)}` : `pmid=${encodeURIComponent(pmid!)}`;
   const record = await ctx.client.getJson<ResolverRecord>(`/api/resolve?${query}`);
 
-  const allowed = sourceClassProperties(className);
-  const filled: SourceFieldFill[] = [];
-  const push = (name: SystemPropertyName, value: string | number | undefined): void => {
-    if (value === undefined) return;
-    const text = String(value);
-    if (text.length === 0 || !allowed.has(name)) return;
-    if (heldSchemaIds.has(SYSTEM_PROPERTY_UUIDS[name])) return;
-    filled.push({ name, value: text });
-  };
-  for (const [key, value] of Object.entries(record.fields)) {
-    push(key as SystemPropertyName, value);
-  }
-  // A PMID-resolved record can still carry the DOI — and vice versa.
-  push("doi", record.doi);
-  push("isbn", record.isbn);
-  push("pmid", record.pmid);
-  push("pmcid", record.pmcid);
-  push("url", record.url);
-  push("publisher", record.publisher);
-  const fillDate = !heldSchemaIds.has(SYSTEM_PROPERTY_UUIDS.publicationDate) && record.year !== undefined;
-  const authorLiterals = record.authors.filter((literal) => literal.length > 0);
-  const fillAuthors = authorLiterals.length > 0 && !heldSchemaIds.has(SYSTEM_PROPERTY_UUIDS.authors);
-  const editorLiterals = record.editors.filter((literal) => literal.length > 0);
-  const fillEditors = editorLiterals.length > 0 && !heldSchemaIds.has(SYSTEM_PROPERTY_UUIDS.editors);
+  // The unified reconcile planner (the web detail pane's fetch-metadata
+  // rides the SAME plan): the record's fields (already the resolved class's
+  // own bindings server-side) gate through the NODE's class binding roster
+  // plus the Notees-wins held set; creators fill only when unheld,
+  // value-distinct normalized; the date rides the held gate alone.
+  const plan = planSourceFill(record, {
+    held: heldSchemaIds,
+    roster: sourceClassProperties(className),
+  });
+  const filled: SourceFieldFill[] = plan.fills.map(({ name, value }) => ({ name, value }));
+  const fillDate = plan.dateYear !== null;
+  const authorLiterals = plan.authors ?? [];
+  const fillAuthors = plan.authors !== null;
+  const editorLiterals = plan.editors ?? [];
+  const fillEditors = plan.editors !== null;
   const plannedNames = [
     ...filled.map((fill) => fill.name),
     ...(fillDate ? ["publicationDate"] : []),
