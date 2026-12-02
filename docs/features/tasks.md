@@ -24,9 +24,21 @@ Reminders are **device-local** end to end: the enable toggle, the all-day defaul
 
 ## The checkbox semantics
 
-The checkbox closes a task (and reopens it) everywhere it renders — the Tasks hub, the day page's Tasks section: one write, one meaning. Closing a task — **Done or Cancelled** — stamps the task's **Closed** datetime automatically (day + wall-clock time of the transition; the web client authors it together with the status write, one undo step for both), and reopening clears it again: one timestamp for both closed states, with the Status saying which. Off the day context (the Tasks hub), the checkbox means **the whole task**. On a day context, for a repeating task, completing one occurrence completes only that day: the toggle records the date in the Repeat value's metadata (`completedOccurrences`), the occurrence renders struck-through on its day while every other occurrence stays open, and reopening removes just that date — the full ruling is [calendar.md](calendar.md)'s.
+The checkbox closes a task (and reopens it) everywhere it renders — the Tasks hub, the day page's Tasks section: one write, one meaning. Closing a task — **Done or Cancelled** — stamps the task's **Closed** datetime automatically (day + wall-clock time of the transition; the client authors it together with the status write, one undo step for both), and reopening clears it again: one timestamp for both closed states, with the Status saying which. Every close/reopen path rides the SAME command — the checkbox and a direct Status selection produce the identical status + Closed batch, re-selecting the already-active closed status keeps the original stamp (a rewrite is not a transition), and no path writes a second closed flag or skips the stamp. Off the day context (the Tasks hub), the checkbox means **the whole task**. On a day context, for a repeating task, completing one occurrence completes only that day: the toggle records the date in the Repeat value's metadata (`completedOccurrences`), the occurrence renders struck-through on its day while every other occurrence stays open, and reopening removes just that date — the full ruling is [calendar.md](calendar.md)'s.
 
 A task appears on a day when its **Scheduled** property points at that day; Done and Cancelled tasks never list ([calendar.md](calendar.md)).
+
+## The task contract across clients
+
+The task semantics are one normative contract every client implements (the full text: `packages/protocol/SCHEMA.md` "Task management", pinned by shared golden vectors both reference test suites run). The load-bearing rules, in one place:
+
+- A task is an ordinary node carrying the `task` class — no task-specific storage anywhere; **Pending** is derived from the class, never stored, until you change it yourself.
+- **Closed means Done ∪ Cancelled.** The date sweeps filter the closed set out; the hub's unfiltered scope is where closed tasks list.
+- **Scheduled and Deadline stay distinct**: display and grouping drive off the earlier of the two days, reminders drive off Scheduled when set (else Deadline), and one-tap postpone rewrites Scheduled only — never a deadline, never a recurring task, never a range.
+- **Recurring tasks** compute their occurrences on read (nothing is materialized): the Review queue never lists them (a missed occurrence rolls forward), reminders fire per occurrence day, and completing one occurrence never closes the series.
+- The **Review queue** is the slipped-work sweep: open, non-recurring tasks whose driving day has passed — fully derived, nothing stores a "reviewed" bit.
+- **Reminders are device-local** end to end: the moment derives from ordinary property values, the fired-state lives on the device, nothing syncs.
+- **Project membership and outline placement are independent**: the Project property is the relation, nesting is placement. Task capture against a chosen project/page writes ordinary ops against that target with a confirmation preview — ambiguous targets require an explicit choice, and there is no inferred targeting.
 
 ## The task Status property
 
