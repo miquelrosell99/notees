@@ -61,7 +61,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: .
-          tagName: ${{ github.ref_name }}
-          releaseName: "Notees Desktop ${{ github.ref_name }}"
+          # Tag pushes build into a draft release for that tag; manual
+          # dispatches build only — no tag/release is created, the bundles
+          # land as workflow artifacts (empty tagName/releaseName skips
+          # release creation per tauri-action).
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Notees Desktop {0}', github.ref_name) || '' }}
           releaseDraft: true
+          uploadWorkflowArtifacts: ${{ github.event_name == 'workflow_dispatch' }}
           args: "--bundles ${{ matrix.bundles }}"
