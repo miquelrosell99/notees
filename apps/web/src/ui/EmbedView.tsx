@@ -30,6 +30,14 @@ import { useOutliner } from "./outliner-context.js";
 
 type AnyClient = WorkspaceClient | WorkerClient;
 
+/** Link-target liveness for mention chips (the InlineTokens broken
+ *  affordance): live row → ordinary link; inactive row → trashed; no row →
+ *  missing. */
+function linkStateOf(client: AnyClient, id: string): "live" | "trashed" | "missing" {
+  if (client.getNode(id) !== undefined) return "live";
+  return client.getNodeRaw(id) !== undefined ? "trashed" : "missing";
+}
+
 /** Backstop for embed chains: nesting deeper than this renders a placeholder. */
 export const EMBED_MAX_DEPTH = 5;
 
@@ -149,6 +157,7 @@ function EmbedBlock({
           resolveFullTitle={resolveFullTitle}
           resolveVerb={resolveVerb}
           resolveClassAssigned={(id) => tree.node.classIds.includes(id)}
+          resolveLinkState={(id) => linkStateOf(client, id)}
           renderEmbed={(id, _token, index) => (
             <EmbedView nodeId={id} hostId={tree.node.id} tokenIndex={index} />
           )}
@@ -252,6 +261,7 @@ export function EmbedView({
               resolveFullTitle={resolveFullTitle}
               resolveVerb={resolveVerb}
               resolveClassAssigned={(id) => node.classIds.includes(id)}
+              resolveLinkState={(id) => linkStateOf(client, id)}
               renderEmbed={(id, _token, index) => (
                 <EmbedView nodeId={id} hostId={nodeId} tokenIndex={index} />
               )}

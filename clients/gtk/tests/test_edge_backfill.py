@@ -28,7 +28,7 @@ import pytest
 from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import PROTOCOL_VERSION, RelayEnvelope
-from notees_gtk.data.store import LocalStore
+from notees_gtk.data.store import SCHEMA_VERSION, LocalStore
 
 WS_A = "ws-a"
 BASE_TS = datetime(2026, 1, 1, tzinfo=UTC)
@@ -254,7 +254,7 @@ class TestMigrationPath:
 
         reopened = LocalStore(path)
         try:
-            assert reopened._conn.execute("PRAGMA user_version").fetchone()[0] == 29  # noqa: SLF001
+            assert reopened._conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION  # noqa: SLF001
             assert all_edges(reopened) == expected
         finally:
             reopened.close()
@@ -263,7 +263,7 @@ class TestMigrationPath:
         path = tmp_path / "store.db"
         store = LocalStore(path)
         try:
-            assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 29  # noqa: SLF001
+            assert store._conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION  # noqa: SLF001
             assert all_edges(store) == []
         finally:
             store.close()
