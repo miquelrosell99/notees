@@ -9,8 +9,11 @@
  * key, or an account session token — the client sends it verbatim and maps
  * the server's 401; there is no client-side shape check. Exit codes: 0 ok,
  * 1 domain error, 2 usage, 3 auth, 4 conflict, 5 network. Destructive
- * commands require --yes: without it they print a blast-radius preview and
- * exit 2 (never an interactive prompt when --json or non-tty).
+ * commands require confirmation: --yes, or a y/N prompt on an interactive
+ * TTY. Non-interactive invocations (--json or no TTY) never prompt — they
+ * print a blast-radius preview and exit 2, byte-identical to before. The
+ * auth commands likewise prompt for missing credentials on a TTY (hidden
+ * input for secrets), so `auth login` / `auth store` work bare-handed.
  */
 
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -92,6 +95,7 @@ import { wordCacheDir, resolveWordStatics } from "./word/paths.js";
 import { startWordServe, type WordServeSession } from "./word/serve.js";
 import { openBridgeSession } from "./serve/session.js";
 import { runShell } from "./shell.js";
+import { canPrompt, confirm, promptLine, promptSecret, stdinIsTty } from "./prompt.js";
 import { cachedMasterKey, clearCachedMasterKey, defaultConfigPath, defaultStatePath, profileDefaults, serverState, updateProfileDefaults, updateServerState, type StoredCredential } from "./state.js";
 import { formatTable, readStdin } from "./util.js";
 import { DEFAULT_WORKSPACE_ID, deriveUuid, uuidv7 } from "./uuid.js";
@@ -170,6 +174,29 @@ function emit(ctx: CommandContext, human: string, machine: unknown): void {
 
 function failUsage(message: string): never {
   throw new CliError(EXIT.usage, message);
+}
+
+/**
+ * The destructive-confirmation seam. --yes proceeds. An interactive TTY
+ * (never --json, never a pipe) prints the preview and asks y/N — anything
+ * but an explicit yes aborts with exit 2. Everything else keeps the
+ * historical refusal byte-for-byte: the caller's refusal text on stderr +
+ * exit 2, so scripts see no behavior change.
+ */
+async function confirmDestructive(
+  ctx: CommandContext,
+  options: { yes?: boolean },
+  texts: { preview: string; refusal: string; detail: unknown },
+): Promise<void> {
+  if (options.yes === true) return;
+  if (canPrompt(ctx.io, ctx.opts)) {
+    ctx.io.stderr.write(`${texts.preview}\n`);
+    if (await confirm(ctx.io, "Proceed? [y/N] ")) return;
+    ctx.io.stderr.write("aborted\n");
+    throw new CliError(EXIT.usage, "destructive command not confirmed", texts.detail);
+  }
+  ctx.io.stderr.write(texts.refusal);
+  throw new CliError(EXIT.usage, "destructive command requires --yes", texts.detail);
 }
 
 /**
@@ -665,10 +692,11 @@ async function objectMerge(
     });
     return;
   }
-  if (options.yes !== true) {
-    ctx.io.stderr.write(`Refusing to merge: ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`);
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { plan });
-  }
+  await confirmDestructive(ctx, options, {
+    preview: `About to merge: ${preview}.`,
+    refusal: `Refusing to merge: ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`,
+    detail: { plan },
+  });
   const res = (await local.mergeObjects(source.id, target.id, {
     dryRun: false,
     ...(options.expect !== undefined ? { expectFingerprint: options.expect } : {}),
@@ -901,7 +929,8 @@ async function resolveNamelessDisplayNames(
 async function objectDelete(ctx: CommandContext, id: string, options: { permanent?: boolean; yes?: boolean }): Promise<void> {
   const permanent = options.permanent === true;
   if (options.yes !== true) {
-    // Blast-radius preview — never prompt when --json or non-tty.
+    // Blast-radius preview — the confirm seam prompts y/N only on an
+    // interactive TTY; --json / non-tty keep the byte-identical refusal.
     let preview: { name?: string | null; isClass?: boolean; isEmbedded?: boolean } = {};
     try {
       const fetched = await (await ctx.local()).getObject(id);
@@ -912,11 +941,13 @@ async function objectDelete(ctx: CommandContext, id: string, options: { permanen
     }
     const scope = permanent ? "permanently delete (unrecoverable)" : "move to trash";
     const label = preview.name !== null && preview.name !== undefined && preview.name.length > 0 ? `"${preview.name}"` : id;
-    ctx.io.stderr.write(
-      `Refusing to ${scope} ${label} (${renderKindLabel(preview)}) without confirmation.\n` +
+    await confirmDestructive(ctx, options, {
+      preview: `About to ${scope} ${label} (${renderKindLabel(preview)}).`,
+      refusal:
+        `Refusing to ${scope} ${label} (${renderKindLabel(preview)}) without confirmation.\n` +
         `Re-run with --yes to proceed. Deleted object id: ${id}\n`,
-    );
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { preview });
+      detail: { preview },
+    });
   }
   const local = await ctx.local();
   const result = await local.deleteObject(id, { permanent });
@@ -1192,8 +1223,9 @@ async function classMembers(ctx: CommandContext, classId: string, parentId?: str
  * every member of FROM to TO (assign + unassign, idempotent ops), remap
  * extends edges pointing at FROM onto TO, leave the emptied FROM class in
  * place (deletion is a separate, deliberate step). Preview-first like the
- * destructive commands: without --yes it prints the blast radius and exits 2;
- * --dry-run prints it and exits 0. `--parent` scopes the move to members whose
+ * destructive commands: without --yes an interactive TTY asks y/N over the
+ * printed blast radius, a non-interactive run exits 2; --dry-run prints it
+ * and exits 0. `--parent` scopes the move to members whose
  * direct parent is the given node (direct-children scope — subtree-wide
  * scoping rides the query language); `--jobs` parallelizes the per-member
  * moves (membership is an OR-Set, so moves are order-free).
@@ -1228,10 +1260,11 @@ async function classRemap(
     emit(ctx, `dry run: ${preview}\n`, { ...plan, dryRun: true });
     return;
   }
-  if (options.yes !== true) {
-    ctx.io.stderr.write(`Refusing to remap: ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`);
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { plan });
-  }
+  await confirmDestructive(ctx, options, {
+    preview: `About to remap: ${preview}.`,
+    refusal: `Refusing to remap: ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`,
+    detail: { plan },
+  });
   let moved = 0;
   const failures: Array<{ id: string; error: string }> = [];
   const queue = members.map((member) => member.id);
@@ -1274,9 +1307,9 @@ async function classRemap(
  * the class.setExtends op (otherwise reachable only through the shell's
  * makeOp). REPLACE semantics: the payload IS the class's full parent set —
  * parents not listed are detached (an empty list detaches all). Preview-first
- * like the bulk verbs: without --yes the resulting parent set prints and the
- * command exits 2; applier guards (cycles, the system-class extends lock)
- * fail loud server-side → exit 1.
+ * like the bulk verbs: without --yes an interactive TTY asks y/N over the
+ * printed resulting parent set, a non-interactive run exits 2; applier guards
+ * (cycles, the system-class extends lock) fail loud server-side → exit 1.
  */
 async function classSetExtends(
   ctx: CommandContext,
@@ -1299,10 +1332,11 @@ async function classSetExtends(
   const preview =
     `set the extends parents of "${klass.name}" to ${parents.length > 0 ? parents.map((p) => `"${p.name}"`).join(", ") : "(none)"}` +
     " — replaces the FULL parent set (unlisted parents detach)";
-  if (options.yes !== true) {
-    ctx.io.stderr.write(`Refusing to ${preview}.\nRe-run with --yes to proceed.\n`);
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { plan });
-  }
+  await confirmDestructive(ctx, options, {
+    preview: `About to ${preview}.`,
+    refusal: `Refusing to ${preview}.\nRe-run with --yes to proceed.\n`,
+    detail: { plan },
+  });
   // The envelope rides the local-first write seam, the same op-log path as
   // every other client.
   await submitEnvelope(ctx, "class.setExtends", { classId: klass.id, parentClassIds }, [klass.id]);
@@ -1772,8 +1806,8 @@ async function featureToggle(ctx: CommandContext, featureRaw: string, enabled: b
  * Shared bulk-membership verb behind `class empty` (unassign every member —
  * idempotent and non-destructive, no confirmation) and
  * `class delete-members` (trash every member node — preview-first like
- * remap: without --yes it prints the blast radius and exits 2, --dry-run
- * prints and exits 0).
+ * remap: without --yes an interactive TTY asks y/N over the printed blast
+ * radius, a non-interactive run exits 2; --dry-run prints and exits 0).
  */
 async function classBulkMembers(
   ctx: CommandContext,
@@ -1798,9 +1832,12 @@ async function classBulkMembers(
     emit(ctx, `dry run: ${preview}\n`, { ...plan, dryRun: true });
     return;
   }
-  if (action === "trash" && options.yes !== true) {
-    ctx.io.stderr.write(`Refusing to ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`);
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { plan });
+  if (action === "trash") {
+    await confirmDestructive(ctx, options, {
+      preview: `About to ${preview}.`,
+      refusal: `Refusing to ${preview}.\nRe-run with --yes to proceed (or --dry-run to inspect).\n`,
+      detail: { plan },
+    });
   }
   let done = 0;
   const failures: Array<{ id: string; error: string }> = [];
@@ -3288,12 +3325,11 @@ async function propertyDelete(
   options: { yes?: boolean },
 ): Promise<void> {
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  if (options.yes !== true) {
-    ctx.io.stderr.write(
-      `Refusing to delete property schema "${schema.name}": authored values survive, but every binding and the schema row go inactive.\nRe-run with --yes to proceed.\n`,
-    );
-    throw new CliError(EXIT.usage, "destructive command requires --yes", { schemaId: schema.id });
-  }
+  await confirmDestructive(ctx, options, {
+    preview: `About to delete property schema "${schema.name}": authored values survive, but every binding and the schema row go inactive.`,
+    refusal: `Refusing to delete property schema "${schema.name}": authored values survive, but every binding and the schema row go inactive.\nRe-run with --yes to proceed.\n`,
+    detail: { schemaId: schema.id },
+  });
   await ctx.client.deleteJson(`/api/property-schemas/${encodeURIComponent(schema.id)}`);
   emit(ctx, `deleted ${schema.id}\n`, { id: schema.id, deleted: true });
 }
@@ -4862,12 +4898,25 @@ async function authLogin(
   ctx: CommandContext,
   options: { email?: string; password?: string; passwordStdin?: boolean; unlock?: boolean },
 ): Promise<void> {
-  const email = options.email ?? process.env.NOTEES_EMAIL;
+  let email = options.email ?? process.env.NOTEES_EMAIL;
+  if ((email === undefined || email.length === 0) && canPrompt(ctx.io, ctx.opts)) {
+    email = await promptLine(ctx.io, "Email: ");
+  }
   if (email === undefined || email.length === 0) {
     failUsage("auth login requires --email <email> (or NOTEES_EMAIL)");
   }
   let password = options.password ?? process.env.NOTEES_PASSWORD;
-  if (options.passwordStdin === true) password = (await readStdin(ctx.io)).trim();
+  if (options.passwordStdin === true) {
+    // A piped stdin reads to EOF as before; a terminal gets the hidden
+    // single-line prompt instead of a silent read-until-Ctrl-D.
+    password =
+      stdinIsTty(ctx.io) && ctx.opts.json !== true
+        ? await promptSecret(ctx.io, "Password: ")
+        : (await readStdin(ctx.io)).trim();
+  }
+  if ((password === undefined || password.length === 0) && canPrompt(ctx.io, ctx.opts)) {
+    password = await promptSecret(ctx.io, "Password: ");
+  }
   if (password === undefined || password.length === 0) {
     failUsage("auth login requires a password: --password <pw>, NOTEES_PASSWORD, or --password-stdin");
   }
@@ -4910,12 +4959,14 @@ async function authLogin(
 
 /**
  * `notees auth store` — take an existing user API key (the global --key flag,
- * or --key-stdin), probe-verify it against the server (a 401 maps to exit 3,
- * network to 5), then write it per profile+server into the CLI state file
- * (mode 0600) — the same slot `auth login` writes. Unlike a login-minted key
- * there is no keyId, so `auth logout` clears it locally but cannot revoke it
- * server-side. The key is never printed; the machine output carries metadata
- * only.
+ * --key-stdin, or the hidden TTY prompt), probe-verify it against the server
+ * (a 401 maps to exit 3, network to 5), then write it per profile+server
+ * into the CLI state file (mode 0600) — the same slot `auth login` writes.
+ * Unlike a login-minted key there is no keyId, so `auth logout` clears it
+ * locally but cannot revoke it server-side. The key is never printed; the
+ * machine output carries metadata only. On a terminal --key-stdin prompts
+ * for one hidden line instead of reading silently until Ctrl-D; with no key
+ * flag at all an interactive TTY gets the same prompt.
  *
  * NB: the token comes from the root --key option on purpose — commander
  * matches options against the whole ancestor chain, so a `--key` after
@@ -4928,8 +4979,15 @@ async function authStore(ctx: CommandContext, options: { keyStdin?: boolean }): 
     failUsage("auth store takes either --key or --key-stdin, not both");
   }
   let token: string | undefined;
-  if (options.keyStdin === true) token = (await readStdin(ctx.io)).trim();
-  else if (flagKey !== undefined && flagKey.length > 0) token = flagKey;
+  if (options.keyStdin === true) {
+    token =
+      stdinIsTty(ctx.io) && ctx.opts.json !== true
+        ? await promptSecret(ctx.io, "Paste the API key (input hidden): ")
+        : (await readStdin(ctx.io)).trim();
+  } else if (flagKey !== undefined && flagKey.length > 0) token = flagKey;
+  if ((token === undefined || token.length === 0) && canPrompt(ctx.io, ctx.opts)) {
+    token = await promptSecret(ctx.io, "Paste the API key (input hidden): ");
+  }
   if (token === undefined || token.length === 0) {
     failUsage("auth store requires a key: --key <credential> or --key-stdin");
   }
@@ -5212,7 +5270,7 @@ function renderCommandOverview(program: Command): string {
     "Every command: --json (stable machine output) · --server <url> · --key <credential> ·",
     "               --workspace <name|id> · --profile <name>  (env: NOTEES_SERVER / NOTEES_API_KEY / NOTEES_WORKSPACE)",
     "Exit codes:    0 ok · 1 domain · 2 usage · 3 auth · 4 conflict · 5 network",
-    "Destructive commands refuse without --yes (they print a blast-radius preview and exit 2).",
+    "Destructive commands ask y/N on a TTY; non-interactive runs refuse without --yes (blast-radius preview, exit 2).",
     "",
     formatTable(rows),
     "",
@@ -5305,7 +5363,7 @@ function buildProgram(): Command {
         "endpoint) fail as 422 → exit 1",
     )
     .option("--dry-run", "print the merge plan without writing", false)
-    .option("--yes", "proceed without prompting (required — destructive)", false)
+    .option("--yes", "proceed without prompting (destructive; a TTY otherwise asks y/N)", false)
     .option("--expect <fingerprint>", "apply only when the re-planned merge matches this preview fingerprint (the stale-state guard)", undefined)
     .action(async (source: string, target: string, options: { dryRun?: boolean; yes?: boolean; expect?: string }, command: Command) => {
       await objectMerge(ctxOf(command), source, target, options);
@@ -5419,7 +5477,7 @@ function buildProgram(): Command {
     });
   schemaCmd
     .command("delete <schema>")
-    .description("delete a property schema — soft-delete: bindings go inactive, authored values survive (schema: uuid or name; requires --yes)")
+    .description("delete a property schema — soft-delete: bindings go inactive, authored values survive (schema: uuid or name; --yes or the TTY y/N prompt confirms)")
     .option("--yes", "confirm the destructive action", false)
     .action(async (schema: string, options: { yes?: boolean }, command: Command) => {
       await propertyDelete(ctxOf(command), schema, options);
@@ -5487,7 +5545,7 @@ function buildProgram(): Command {
     });
   object
     .command("delete <id>")
-    .description("delete an object (requires --yes)")
+    .description("delete an object (--yes or the TTY y/N prompt confirms)")
     .option("--permanent", "permanently delete (unrecoverable)", false)
     .option("--yes", "confirm the destructive action", false)
     .action(async (id: string, options: { permanent?: boolean; yes?: boolean }, command: Command) => {
@@ -5604,7 +5662,7 @@ function buildProgram(): Command {
     .command("set-extends <class> [parents...]")
     .description(
       "replace a class's FULL extends parent set with the given parents (class/parents: uuid or title; repeat parents for several, " +
-        "give none to detach all — unlisted parents detach; requires --yes, previews the resulting parent set without it)",
+        "give none to detach all — unlisted parents detach; --yes or the TTY y/N prompt confirms, previews the resulting parent set without it)",
     )
     .option("--yes", "confirm the replacement (the full parent set is replaced)", false)
     .action(async (classRef: string, parentRefs: string[], options: { yes?: boolean }, command: Command) => {
@@ -5624,7 +5682,7 @@ function buildProgram(): Command {
     .command("remap <from> <to>")
     .description(
       "move every member of a class to another class and remap extends edges (from/to: uuid or title; " +
-        "the emptied class stays; --parent scopes to members under one parent; requires --yes, preview without it, --dry-run to inspect)",
+        "the emptied class stays; --parent scopes to members under one parent; --yes or the TTY y/N prompt confirms, preview without it, --dry-run to inspect)",
     )
     .option("--dry-run", "print what would move and exit 0 without writing", false)
     .option("--yes", "confirm the bulk remap", false)
@@ -5644,7 +5702,7 @@ function buildProgram(): Command {
     .command("delete-members <class>")
     .description(
       "trash every member node of a class (recoverable from the trash; class: uuid or title; --parent scopes to one parent's members; " +
-        "requires --yes, preview without it, --dry-run to inspect)",
+        "--yes or the TTY y/N prompt confirms, preview without it, --dry-run to inspect)",
     )
     .option("--dry-run", "print what would be trashed and exit 0 without writing", false)
     .option("--yes", "confirm the bulk trash", false)
@@ -5727,13 +5785,14 @@ function buildProgram(): Command {
   auth
     .command("login")
     .description(
-      "log in with email + password and store a CLI API key (per profile). " +
+      "log in with email + password and store a CLI API key (per profile). Missing credentials prompt " +
+        "interactively on a TTY (the password hidden). " +
         "--unlock finishes the encrypted-workspace setup in the same gesture: the just-minted user credential " +
         "unwraps the workspace key and caches it (what `auth unlock` does on its own)",
     )
     .option("--email <email>", "account email (env NOTEES_EMAIL)")
     .option("--password <pw>", "account password (env NOTEES_PASSWORD) — prefer --password-stdin to keep it out of shell history")
-    .option("--password-stdin", "read the password from stdin", false)
+    .option("--password-stdin", "read the password from stdin (a TTY gets a hidden one-line prompt instead)", false)
     .option("--unlock", "after login, unlock an encrypted workspace in the same gesture (caches the workspace key)", false)
     .action(async (options: { email?: string; password?: string; passwordStdin?: boolean; unlock?: boolean }, command: Command) => {
       await authLogin(ctxOf(command, { allowMissingKey: true }), options);
@@ -5741,10 +5800,11 @@ function buildProgram(): Command {
   auth
     .command("store")
     .description(
-      "verify and store an existing API key as the standing credential (pass it with the global --key flag, or use " +
-        "--key-stdin); `auth logout` clears it locally (server-side revocation only for CLI-minted keys)",
+      "verify and store an existing API key as the standing credential (pass it with the global --key flag, use " +
+        "--key-stdin, or run bare on a TTY for a hidden prompt); `auth logout` clears it locally (server-side " +
+        "revocation only for CLI-minted keys)",
     )
-    .option("--key-stdin", "read the key from stdin (mutually exclusive with the global --key flag)", false)
+    .option("--key-stdin", "read the key from stdin (mutually exclusive with the global --key flag; a TTY gets a hidden one-line prompt instead)", false)
     .action(async (options: { keyStdin?: boolean }, command: Command) => {
       await authStore(ctxOf(command, { allowMissingKey: true }), options);
     });
