@@ -12,7 +12,7 @@
  * facts live in top-level extensions, all backed by code:
  *
  *  - `x-error-codes` — the pinned taxonomy (src/errors.ts).
- *  - `x-rate-limits`  — the three real fixed-window limiters.
+ *  - `x-rate-limits`  — the real fixed-window limiters.
  *  - `x-api-key-scopes` — the scope vocabulary and enforcement rules.
  *  - `x-revision-checks` — which mutations honor `baseRevision`, and
  *    the honest note that other mutating routes have no natural revision.
@@ -654,6 +654,91 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     },
     success: { status: 204, description: "stored" },
     errors: ["unauthenticated", "forbidden", "validation_failed", "conflict"],
+  }],
+  ["put", "/api/workspaces/:id/edit-leases/:nodeId", {
+    summary: "Acquire or renew this device's advisory edit lease on a node (upsert; TTL-extending)",
+    description:
+      "Advisory same-block edit leases are server COORDINATION state, never op-log state: a lease is a hint that one device of the account is editing the node right now, and it only feeds the web client's \"also being edited on another device — last write wins\" notice. Writes are NEVER refused because of a lease — the op log stays the only authority and LWW stays the merge semantic. One row per (workspace, node, device); a renew keeps acquiredAt and extends expiresAt (45 s TTL, server-side — a silent device simply ages out). The payload carries a device id ONLY (no content — safe for keyed workspaces). Membership-scoped: a non-member gets 404 (existence is not revealed); the operator key gets 401 (leases belong to user devices).",
+    tags: ["Workspaces"],
+    params: { nodeId: "the node being edited (uuid)" },
+    requestBody: {
+      type: "object",
+      additionalProperties: false,
+      required: ["deviceId"],
+      properties: { deviceId: { type: "string", minLength: 1, maxLength: 128 } },
+    },
+    success: {
+      description: "the fresh lease",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["lease"],
+        properties: {
+          lease: {
+            type: "object",
+            additionalProperties: false,
+            required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
+            properties: {
+              nodeId: { type: "string", format: "uuid" },
+              deviceId: { type: "string" },
+              acquiredAt: { type: "integer" },
+              expiresAt: { type: "integer" },
+            },
+          },
+        },
+      },
+    },
+    errors: ["validation_failed", "not_found"],
+  }],
+  ["delete", "/api/workspaces/:id/edit-leases/:nodeId", {
+    summary: "Release this device's advisory edit lease on a node (idempotent — a lease not held is still 204)",
+    description:
+      "Releasing a lease never touches content and never blocks anything; the row simply stops answering batch reads. Same membership scope as the acquire.",
+    tags: ["Workspaces"],
+    params: { nodeId: "the node whose lease to release (uuid)" },
+    requestBody: {
+      type: "object",
+      additionalProperties: false,
+      required: ["deviceId"],
+      properties: { deviceId: { type: "string", minLength: 1, maxLength: 128 } },
+    },
+    success: { status: 204, description: "released" },
+    errors: ["validation_failed", "not_found"],
+  }],
+  ["get", "/api/workspaces/:id/edit-leases", {
+    summary: "Batch-read fresh advisory edit leases on a set of nodes, excluding the caller's own device",
+    description:
+      "The peer-editing probe the web client runs when a block enters edit mode: returns only FRESH leases (server-side expiry) on the requested nodes, never the caller's own device (a device never warns about itself). Ids and device ids only — no content.",
+    tags: ["Workspaces"],
+    query: {
+      nodes: { description: "comma-separated node uuids (1..100)", type: "string", required: true },
+      deviceId: { description: "the caller's device id — excluded from the answer", type: "string", required: true },
+    },
+    success: {
+      description: "the fresh foreign leases",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["leases"],
+        properties: {
+          leases: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
+              properties: {
+                nodeId: { type: "string", format: "uuid" },
+                deviceId: { type: "string" },
+                acquiredAt: { type: "integer" },
+                expiresAt: { type: "integer" },
+              },
+            },
+          },
+        },
+      },
+    },
+    errors: ["validation_failed", "not_found"],
   }],
 
 
@@ -1588,6 +1673,11 @@ export function buildOpenApiDocument(serverVersion: string): JsonSchema {
         env: "NOTEES_LOGIN_PER_MINUTE",
         appliesTo: "POST /api/auth/login, POST /api/auth/signup",
         accountLockout: "5 failures within 15 min locks the account for 15 min (429 account_locked, in-memory)",
+      },
+      editLease: {
+        default: "240 req/min/workspace/device",
+        env: null,
+        appliesTo: "the /api/workspaces/:id/edit-leases* advisory lease routes (constant — generous for renew-every-15s across many blocks, tight enough to cut a runaway loop)",
       },
     },
     "x-api-key-scopes": {

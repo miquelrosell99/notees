@@ -16,6 +16,12 @@ export const STORAGE_KEYS = {
   localWorkspaceId: "notees.localWorkspaceId",
   /** The right rail's workspace card order (device-local UI chrome). */
   railCardOrder: "notees.sidebarCards",
+  /**
+   * This device's persistent identity — the value the sync layer stamps as
+   * the envelope `deviceId` (and the advisory edit leases key on). Minted
+   * once per browser profile; never rotates on its own.
+   */
+  deviceId: "notees.deviceId",
 } as const;
 
 export function readStored(key: string): string {
@@ -40,6 +46,21 @@ export function clearStored(key: string): void {
   } catch {
     // Ignore.
   }
+}
+
+/**
+ * This device's persistent identity (the sync layer's envelope `deviceId`,
+ * also the advisory edit-lease key): read the remembered value, minting and
+ * persisting one on first use. A storage-less session (private mode) gets a
+ * fresh id per boot — harmless: leases are ephemeral and the envelope stamp
+ * is informational.
+ */
+export function getDeviceId(): string {
+  const existing = readStored(STORAGE_KEYS.deviceId);
+  if (existing !== "") return existing;
+  const minted = crypto.randomUUID();
+  writeStored(STORAGE_KEYS.deviceId, minted);
+  return minted;
 }
 
 /**

@@ -500,6 +500,20 @@ client hook surface; no WS *client* ships.
   (property/fts/linkedTo) through one `runQueryAst` membership probe per
   leaf, scope and aggregation ignored (a tab refines rows; the AST
   round-trips verbatim).
+- **Advisory edit leases** (`src/edit-leases.ts`, `src/routes-edit-leases.ts`,
+  prefix `/api`, `requireUser` + workspace membership — non-members 404, the
+  operator key 401): ephemeral per-device "editing this node right now" hints
+  (`edit_lease` on relay.db — coordination state, never op-log state) that
+  only drive the web client's peer-editing notice. `PUT/DELETE
+  /workspaces/:id/edit-leases/:nodeId` acquire-renew (upsert keeping
+  `acquired_at`, extending a 45 s server-side TTL) / release (idempotent);
+  `GET /workspaces/:id/edit-leases?nodes=…&deviceId=…` batch-reads (≤100 ids)
+  returning only FRESH rows and excluding the caller's device; expired rows
+  sweep opportunistically on every acquire/read. Payloads are node + device
+  ids only (no content — keyed-workspace safe); a dedicated fixed-window
+  limiter (240 req/min per workspace+device) bounds the renew traffic. The
+  advisory contract is law: no route refuses a content write over a lease —
+  the op log stays the only authority and LWW the merge semantic.
 - **Developer self-description** (`src/routes-meta.ts`, prefix
   `/api`, per-route auth): `GET /meta` (version, wire protocol versions, default
   workspace, setup state — auth-free), `GET /openapi.json` (the OpenAPI 3.1

@@ -226,6 +226,8 @@ export interface WorkerClientOptions {
   offline?: boolean;
   /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
   workspaceKey?: Uint8Array;
+  /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
+  deviceId?: string;
   /**
    * Engine sync-phase messages from the worker ("Fetching latest
    * snapshot…", "Catching up… N operations", "Synced") — the connecting
@@ -315,6 +317,7 @@ export class WorkerClient {
       apiKey: options.apiKey,
       offline: options.offline === true,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     };
     await client.call("init", [init]);
     return client;

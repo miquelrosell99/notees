@@ -29,6 +29,7 @@ import { registerAdminRoutes } from "./routes-admin.js";
 import { registerIdempotencyHooks } from "./idempotency.js";
 import { registerAuthRoutes, resolvePrincipal } from "./routes-auth.js";
 import { registerCaptureRoutes } from "./routes-capture.js";
+import { registerEditLeaseRoutes } from "./routes-edit-leases.js";
 import { registerKosyncRoutes } from "./routes-kosync.js";
 import { registerCalendarRoutes } from "./routes-calendars.js";
 import {
@@ -195,6 +196,7 @@ export async function buildServer(
       registerAuthRoutes(api, ctx);
       registerPrefsRoutes(api, ctx);
       registerSectionViewRoutes(api, ctx);
+      registerEditLeaseRoutes(api, ctx);
       registerKosyncRoutes(api, ctx);
     },
     { prefix: "/api" },
