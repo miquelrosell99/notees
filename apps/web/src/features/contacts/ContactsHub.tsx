@@ -38,6 +38,7 @@ import { notificationStore } from "../../components/ui/kit/notificationStore.js"
 import { Icon } from "../../ui/Icon.js";
 import type { AnyClient } from "../collection/types.js";
 import { ensureContactFamily } from "./contactFamily.js";
+import { VCardImportModal } from "./VCardImportModal.js";
 import {
   CONTACT_KIND_OPTIONS,
   contactKindLabel,
@@ -96,6 +97,7 @@ export function ContactsHub({
 
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const rows = useMemo(() => listContactRows(client), [client, version]);
   const filtered = useMemo(() => filterContactRows(rows, search), [rows, search]);
@@ -106,13 +108,25 @@ export function ContactsHub({
         title={title}
         count={rows.length}
         actions={
-          <SearchField
-            size="sm"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search contacts"
-            aria-label="Search contacts"
-          />
+          <>
+            <SearchField
+              size="sm"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search contacts"
+              aria-label="Search contacts"
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="mdi-import"
+              aria-label="Import vCard"
+              disabled={readOnly}
+              onClick={() => setImportOpen(true)}
+            >
+              Import
+            </Button>
+          </>
         }
       />
       <div className="nt-contacts-hub__body">
@@ -149,6 +163,7 @@ export function ContactsHub({
           )}
         </div>
       </div>
+      {importOpen && <VCardImportModal client={client} onClose={() => setImportOpen(false)} />}
     </div>
   );
 }
