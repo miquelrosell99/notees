@@ -11,13 +11,15 @@
  * both the compiled SQL and the independent evaluator are held to, so a
  * misreading shared by the two implementations cannot certify itself.
  *
- * `knownDivergence` marks the two CONFIRMED gaps between the SQL compiler and
- * the normative effective-values read model (see the notes on the cases):
- * the evaluator is always asserted against the normative `expect`; the SQL
- * side is asserted against the documented CURRENT behavior so the gate stays
- * green while the divergence stays loud. Neither gap is an AST change; both
- * are compiler-arm fixes that need the GTK/Flutter lockstep review before
- * landing (clients/gtk has its own compiler port).
+ * `knownDivergence` marks a CONFIRMED gap between the SQL compiler and the
+ * normative effective-values read model: the evaluator is always asserted
+ * against the normative `expect`; the SQL side is asserted against the
+ * documented CURRENT behavior so the gate stays green while the divergence
+ * stays loud. The register is EMPTY today — the two gaps it carried (the
+ * extends-inherited binding default and the missing R4 scope gate in the
+ * derived arm) were fixed in the compiler 2026-12-02, in lockstep with the
+ * GTK and Flutter compiler ports; their cases are ordinary parity assertions
+ * now. Neither gap was an AST change; both were compiler-arm fixes.
  */
 
 import type { Condition, Group, MemberFamily, QueryAst, Scope, SortSpec, TargetRef } from "../../src/index.js";
@@ -290,56 +292,11 @@ export const CORPUS: CorpusCase[] = [
   { name: "property lte — a {today} placeholder resolves to the run day's date", world: "main", ast: ast(entire, [prop(MAIN.OPENED, "lte", { value: "{today}" })]), options: { now: NOW_SEP3 }, expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LONE] },
 
   // --- property: derived defaults -----------------------------------------------------------------
-  {
-    name: "property eq — the schema default derives through a DIRECT binding",
-    world: "main",
-    ast: ast(entire, [prop(MAIN.PRIORITY, "eq", { value: "medium" })]),
-    expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-    knownDivergence: {
-      sql: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.MULTI, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-      note: "the compiler's derived arm joins class_property on the node's OWN classes only — METRO_NODE (class Metro, extends City) inherits the binding per SCHEMA.md's extends-aware diamond rule but the SQL misses it",
-    },
-  },
-  {
-    name: "property exists — authored rows plus derived defaults",
-    world: "main",
-    ast: ast(entire, [prop(MAIN.PRIORITY, "exists")]),
-    expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.LONE, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-    knownDivergence: {
-      sql: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.LONE, MAIN.EXTRA_CITY, MAIN.MULTI, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-      note: "same extends-inheritance gap: METRO_NODE's derived Priority is invisible to the SQL",
-    },
-  },
-  {
-    name: "property eq — the number default derives through a direct binding",
-    world: "main",
-    ast: ast(entire, [prop(MAIN.RATING, "eq", { value: 1 })]),
-    expect: [MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-    knownDivergence: {
-      sql: [MAIN.LYON, MAIN.EXTRA_CITY, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-      note: "same extends-inheritance gap (Rating binds City; Metro extends City)",
-    },
-  },
-  {
-    name: "property eq — an INHERITED binding's default (the diamond rule)",
-    world: "main",
-    ast: ast(entire, [prop(MAIN.INHERITED, "eq", { value: "inherited-default" })]),
-    expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-    knownDivergence: {
-      sql: [MAIN.MULTI],
-      note: "the normative effective read (SCHEMA.md PG4, packages/store effective.ts) inherits bindings through extends — every Place-closure node derives the default; the compiler only sees Multi's direct Place membership",
-    },
-  },
-  {
-    name: "property eq — a scope NARROWED after the bind derives nothing (R4)",
-    world: "main",
-    ast: ast(entire, [prop(MAIN.SCOPEDNARROW, "eq", { value: "narrow-default" })]),
-    expect: [],
-    knownDivergence: {
-      sql: [MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE],
-      note: "R4: derived defaults never materialize for out-of-scope nodes (the schema's scope narrowed to [Country] after the City bind) — the panel shows nothing; the compiler's derived arm has no scope gate",
-    },
-  },
+  { name: "property eq — the schema default derives through a DIRECT binding", world: "main", ast: ast(entire, [prop(MAIN.PRIORITY, "eq", { value: "medium" })]), expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE] },
+  { name: "property exists — authored rows plus derived defaults", world: "main", ast: ast(entire, [prop(MAIN.PRIORITY, "exists")]), expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.LONE, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE] },
+  { name: "property eq — the number default derives through a direct binding", world: "main", ast: ast(entire, [prop(MAIN.RATING, "eq", { value: 1 })]), expect: [MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE] },
+  { name: "property eq — an INHERITED binding's default (the diamond rule)", world: "main", ast: ast(entire, [prop(MAIN.INHERITED, "eq", { value: "inherited-default" })]), expect: [MAIN.FRANCE, MAIN.PARIS, MAIN.LYON, MAIN.EXTRA_CITY, MAIN.METRO_NODE, MAIN.MULTI, MAIN.PROP_NODE, MAIN.DEFAULT_NODE, MAIN.ASSIGNED_NODE] },
+  { name: "property eq — a scope NARROWED after the bind derives nothing (R4)", world: "main", ast: ast(entire, [prop(MAIN.SCOPEDNARROW, "eq", { value: "narrow-default" })]), expect: [] },
   { name: "property — a select default outside the options derives nothing", world: "main", ast: ast(entire, [prop(MAIN.GHOSTDEF, "eq", { value: "ghost" })]), expect: [] },
   { name: "property — an INACTIVE binding derives nothing", world: "main", ast: ast(entire, [prop(MAIN.INACTIVE, "eq", { value: "inactive-default" })]), expect: [] },
   { name: "property exists — an ASSIGNED-but-empty declaration is panel-only, invisible to queries", world: "main", ast: ast(entire, [prop(MAIN.EMPTYASSIGN, "exists")]), expect: [] },
