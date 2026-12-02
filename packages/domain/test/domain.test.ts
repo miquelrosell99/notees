@@ -52,9 +52,9 @@ describe("system seeds (ported)", () => {
     }
   });
 
-  it("every property UUID lives in the reserved …-0000-…/…-0003-…/…-0004-…/…-0006-… blocks", () => {
+  it("every property UUID lives in the reserved …-0000-…/…-0003-…/…-0004-…/…-0005-…/…-0006-… blocks", () => {
     for (const id of Object.values(SYSTEM_PROPERTY_UUIDS)) {
-      expect(id).toMatch(/^00000000-0000-0000-0000-|^00000000-0000-0000-0003-|^00000000-0000-0000-0004-|^00000000-0000-0000-0006-/);
+      expect(id).toMatch(/^00000000-0000-0000-0000-|^00000000-0000-0000-0003-|^00000000-0000-0000-0004-|^00000000-0000-0000-0005-|^00000000-0000-0000-0006-/);
     }
   });
 
@@ -151,6 +151,12 @@ describe("system seeds (ported)", () => {
       // The meeting family (location; agenda stays unpinned — the withdrawn
       // meetingDate took its pin with it 2026-10-30).
       "location",
+      // The contacts family (contacts-management slice 1): the agent base's
+      // at-a-glance channels pin; address/website/jobTitle/worksAt stay
+      // unpinned. Live workspaces converge by
+      // scripts/migrate-contact-properties.mts.
+      "email",
+      "phone",
     ]);
     const pinnedTaskFamily = new Set<SystemPropertyName>([
       // AMENDED 2026-11-24 (the priority-surfacing slice): taskPriority joins
@@ -208,6 +214,11 @@ describe("system seeds (ported)", () => {
       // (meeting/trip inherit through extends — no per-subclass rows).
       "location",
       "eventDate",
+      // The contacts family (contacts-management slice 1): the agent base's
+      // email/phone preview in the node's row (person/organization inherit
+      // through the extends chain); the rest of the roster stays panel-only.
+      "email",
+      "phone",
     ]);
     const previewTaskFamily = new Set<SystemPropertyName>([
       "taskStatus",
@@ -268,8 +279,62 @@ describe("system seeds (ported)", () => {
         `${SYSTEM_CLASS_UUIDS.meeting}:${SYSTEM_PROPERTY_UUIDS.location}`,
         `${SYSTEM_CLASS_UUIDS.event}:${SYSTEM_PROPERTY_UUIDS.eventDate}`,
         `${SYSTEM_CLASS_UUIDS.birthday}:${SYSTEM_PROPERTY_UUIDS.eventDate}`,
+        `${SYSTEM_CLASS_UUIDS.agent}:${SYSTEM_PROPERTY_UUIDS.email}`,
+        `${SYSTEM_CLASS_UUIDS.agent}:${SYSTEM_PROPERTY_UUIDS.phone}`,
       ].sort(),
     );
+  });
+
+  it("contacts family roster (contacts-management slice 1): the exact …0005- block, shapes, and bindings", () => {
+    // The fixed UUIDs — stable identity, never renumbered (the …0005-
+    // contacts block between the …0004- card family and the …0006-
+    // bibliographic pool).
+    expect(SYSTEM_PROPERTY_UUIDS.email).toBe("00000000-0000-0000-0005-000000000001");
+    expect(SYSTEM_PROPERTY_UUIDS.phone).toBe("00000000-0000-0000-0005-000000000002");
+    expect(SYSTEM_PROPERTY_UUIDS.address).toBe("00000000-0000-0000-0005-000000000003");
+    expect(SYSTEM_PROPERTY_UUIDS.website).toBe("00000000-0000-0000-0005-000000000004");
+    expect(SYSTEM_PROPERTY_UUIDS.jobTitle).toBe("00000000-0000-0000-0005-000000000005");
+    expect(SYSTEM_PROPERTY_UUIDS.worksAt).toBe("00000000-0000-0000-0005-000000000006");
+    // The channel roster binds the agent BASE (person/organization inherit
+    // through the extends chain); the person-only pair binds person.
+    expect(SYSTEM_PROPERTY_SPECS.email).toEqual({
+      type: "text",
+      multi: true,
+      bindTo: "agent",
+      pinned: true,
+      showInNodeRows: true,
+    });
+    expect(SYSTEM_PROPERTY_SPECS.phone).toEqual({
+      type: "text",
+      multi: true,
+      bindTo: "agent",
+      pinned: true,
+      showInNodeRows: true,
+    });
+    expect(SYSTEM_PROPERTY_SPECS.address).toEqual({ type: "text", multi: true, bindTo: "agent" });
+    expect(SYSTEM_PROPERTY_SPECS.website).toEqual({ type: "text", bindTo: "agent" });
+    expect(SYSTEM_PROPERTY_SPECS.jobTitle).toEqual({ type: "text", bindTo: "person" });
+    // worksAt: the person→organization employment relation — object-typed
+    // multi refs filtered to organizations (extends-aware validation).
+    expect(SYSTEM_PROPERTY_SPECS.worksAt).toEqual({
+      type: "object",
+      multi: true,
+      bindTo: "person",
+      targetClassFilter: ["organization"],
+    });
+    // Family-identity locality (the 2026-10-20 seed-scope audit): no
+    // contacts spec is global — the given/family split precedent.
+    for (const name of ["email", "phone", "address", "website", "jobTitle", "worksAt"] as const) {
+      expect(SYSTEM_PROPERTY_SPECS[name]?.global, `spec ${name} must stay local`).toBeUndefined();
+    }
+    // Display names (sentence case; "Email" the property never collides
+    // with the seeded `email` SOURCE class — different namespaces).
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.email).toBe("Email");
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.phone).toBe("Phone");
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.address).toBe("Address");
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.website).toBe("Website");
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.jobTitle).toBe("Job title");
+    expect(SYSTEM_PROPERTY_DISPLAY_NAMES.worksAt).toBe("Works at");
   });
 
   it("never reuses withdrawn ids (locator …0018; linkedAuthors …0025; meetingDate …0003-…0007; cover class …0042; the `class` meta class …0001)", () => {
