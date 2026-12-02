@@ -68,6 +68,21 @@ export function pathForCardsReview(): string {
   return "/cards/review";
 }
 
+/** The routed visual query builder's path (law 9 — the surface owns its URL). */
+export function pathForQueryBuilder(): string {
+  return "/query-builder";
+}
+
+/**
+ * True while the URL is the query builder's route (the /search precedent —
+ * a standalone surface beside the hubs, not a nav key). Boot deep links and
+ * every popstate landing set the flag; an optional ?q=/?ast= param carries
+ * the seed query, read by the page on mount.
+ */
+export function queryBuilderFromPath(pathname: string): boolean {
+  return pathname.replace(/\/$/, "") === pathForQueryBuilder();
+}
+
 /**
  * The cards hub's subroute flag: true ONLY on the review surface's own
  * path. The review session rides /cards/review (law 9 — a view surface
@@ -214,6 +229,8 @@ export function popStateNavHandler(opts: {
   setSettingsSection: (section: SettingsSection | null) => void;
   /** The /search route flag; omitted by older callers (a no-op). */
   setSearch?: ((open: boolean) => void) | undefined;
+  /** The /query-builder route flag (law 9); omitted = no-op. */
+  setQueryBuilder?: ((open: boolean) => void) | undefined;
   /** The calendar's parsed route (null off the surface); omitted = no-op. */
   setCalendarRoute?: ((route: CalendarRoute | null) => void) | undefined;
   /** The cards-review subroute flag (law 9); omitted = no-op. */
@@ -230,6 +247,9 @@ export function popStateNavHandler(opts: {
     opts.onNavigated?.(path + window.location.search);
     opts.setSettingsSection(settingsSectionFromPath(path));
     opts.setCalendarRoute?.(calendarRouteFromPath(path));
+    // The query-builder route flag rides every landing (the calendar-route
+    // precedent — true on /query-builder, false everywhere else).
+    opts.setQueryBuilder?.(queryBuilderFromPath(path));
     // The cards-review subroute flag (law 9 — the surface owns its URL and
     // its tab title; the calendar-route precedent).
     opts.setCardsReview?.(cardsReviewFromPath(path));
@@ -254,6 +274,14 @@ export function popStateNavHandler(opts: {
       // section (the query itself rides the ?q= param, read on mount).
       opts.closeManager();
       opts.setSearch?.(true);
+      opts.setNode(null);
+      return;
+    }
+    if (queryBuilderFromPath(path)) {
+      // The routed query builder (law 9): the flag above carries it; the
+      // seed query rides the ?q=/?ast= params, read by the page on mount.
+      opts.closeManager();
+      opts.setSearch?.(false);
       opts.setNode(null);
       return;
     }
@@ -333,6 +361,8 @@ export function tabTitle(opts: {
   calendarTitle?: string | null;
   /** The cards-review subroute is showing (law 9 — "Review - Notees"). */
   cardsReview?: boolean | undefined;
+  /** The routed query builder is showing (law 9 — "Query builder - Notees"). */
+  queryBuilder?: boolean | undefined;
   /** The Sources hub's matrix mode is showing (law 9 — "Matrix - Notees"). */
   sourcesMatrix?: boolean | undefined;
 }): string {
@@ -346,6 +376,7 @@ export function tabTitle(opts: {
     return opts.nodeName !== "" ? `${opts.nodeName} - Notees` : "Notees";
   }
   if (opts.searchOpen) return "Search - Notees";
+  if (opts.queryBuilder === true) return "Query builder - Notees";
   if (opts.cardsReview === true) return "Review - Notees";
   if (opts.sourcesMatrix === true) return "Matrix - Notees";
   if (opts.activeNav === "calendar" && opts.calendarTitle) return `${opts.calendarTitle} - Notees`;

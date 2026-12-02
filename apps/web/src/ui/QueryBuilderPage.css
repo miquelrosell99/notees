@@ -1,0 +1,151 @@
+/**
+ * QueryBuilderPage styles — the routed visual query builder at
+ * /query-builder. The root's full-bleed layout (SurfaceTopBar pinned above a
+ * card-border scroller) is the shared hub-surface shape from PageCard.css;
+ * everything here is token-only (variables.css), adaptive values
+ * (em/rem/ch/%), no hard-coded px.
+ */
+
+/* The scrolling body: full card width so the scrollbar rides the card
+   border; the builder + results keep their measure via the capped content
+   column (the SearchPage register). */
+.nt-qb__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.nt-qb__content {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--layout-size-13xl);
+  margin-inline: auto;
+  padding: 0 var(--spacing-6) var(--spacing-6);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+@media (width <= 768px) {
+  .nt-qb__content {
+    padding: 0 var(--spacing-4) var(--spacing-6);
+  }
+}
+
+/* The failed deep-link seed (bad JSON / a DSL parse error): the alert
+   register — the seed is never silently dropped into a half-state. */
+.nt-qb__seed-error {
+  margin: 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: var(--border-width-default) solid var(--md-sys-color-error);
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-error);
+  font: var(--font-body-small);
+}
+
+/* The read-only register (an out-of-subset deep-linked AST): the
+   explanation note plus the verbatim AST. */
+.nt-qb__readonly {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+
+.nt-qb__readonly-note {
+  margin: 0;
+  font: var(--font-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* The verbatim AST view: a scrollable mono block, wrapping so a narrow
+   viewport never scrolls horizontally (the mobile contract). */
+.nt-qb__raw {
+  margin: 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--radius-md);
+  background: var(--md-sys-color-surface-container);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* The canonical DSL row: the label above, the read-only field + copy
+   button on one line (wrapping on narrow viewports). */
+.nt-qb__dsl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.nt-qb__dsl-label {
+  font: var(--font-label-medium);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-qb__dsl-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.nt-qb__dsl-row .input {
+  flex: 1 1 32ch;
+  min-width: 0;
+  font-family: var(--font-family-mono);
+}
+
+.nt-qb__dsl-note {
+  margin: 0;
+  font: var(--font-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* The actions row: copy/download (edit mode) or copy/download/start-new
+   (the read-only register). */
+.nt-qb__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+/* The copy/download feedback line (role="status"). */
+.nt-qb__notice {
+  margin: 0;
+  font: var(--font-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* The results section: the head row (title + the view switcher) above the
+   shared QueryResultsBody. */
+.nt-qb__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.nt-qb__results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.nt-qb__results-title {
+  margin: 0;
+  font: var(--font-title-small);
+  color: var(--md-sys-color-on-surface);
+}
