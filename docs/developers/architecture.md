@@ -633,6 +633,40 @@ thread `onPresent` from App through `NodeView` → `NodeMenuButton` / `PageView`
 `NodeContextMenu`, plus the global Ctrl/Cmd+Alt+Enter chord; the slide index resumes from
 `presentationSession.ts` — module memory, session-only, never an op.
 
+**The block editor's four layers (2026-12-02).** The per-block contentEditable
+editor is organized as a testable kernel under the React shell, behavior
+preserved behind the existing `BlockTextEditor` entry point: **(1) the token
+kernel** — pure `prose ⇄ contentAst` (`src/editor/prose.ts`), the structural
+diff (`edit-apply.ts`), mark splitting (`marks.ts`), capture metadata
+(`capture.ts`), and the atomic-token rules (mentions and class chips are
+never cut by a splice boundary); **(2) the intent engine**
+(`src/editor/intents.ts`) — every structural keyboard gesture (Enter split,
+Backspace merge/promote/delete, Delete merge, Tab/Shift+Tab, Alt+Shift
+reorder) plans as a pure `(tree snapshot, caret, gesture) → { ops,
+inverseOps, caret } | Noop(reason)`: ids are allocated BEFORE the planning
+call, guards reuse the domain predicates (the date-chain lock is a typed
+`Noop("date-chain-locked")`, with the store's `MoveGuardError` as the
+fail-loud backstop), and the inverse ops are computed from the same
+before-state snapshot — production undo still rides the session journal
+above, which captures the same inverses at apply time; **(3) the DOM
+adapter** — one contentEditable per block, prose-offset selection mapping
+(`selection.ts`, `editable-dom.ts`), IME composition (composition suspends
+the save pipeline and the remote-edit rehydration — intermediate composition
+text never reaches the op log), the capture-trigger registry
+(`triggers.ts` — `@`/`#`/`+`/`/` as registry entries under one
+char/boundary/availability contract), and paste normalization
+(`paste.ts` — text/html clipboards sanitize to honest plain text before they
+can touch the editable); **(4) the React shell** — rows, cross-row focus
+hand-off, popups, and kit-only chrome. The characterization record lives in
+`apps/web/test/editor-kernel-roundtrip.test.ts` (golden token round trips),
+`editor-gestures-golden.test.tsx` (gesture → op batch → replayed tree through
+the real write path), `editor-intents.test.ts` (the planner contract,
+including inverse replay restoring the before-state), and
+`apps/web/test/browser/` (a real-browser matrix — esbuild-bundled fixture
+driven by playwright over route interception, no dev server — covering caret
+boundaries, IME composition/cancel, paste, blur flush, and remote refresh on
+Chromium and Firefox).
+
 **The transient filter layer (2026-10-07; the panel is the v1 block builder
 2026-10-08)** rides the section data contract:
 `useSectionData` accepts a `SectionRowFilter` (`{ group, nodeOf }` — components/
