@@ -6,12 +6,19 @@ name: desktop-nightly
 # `desktop-nightly` prerelease; the desktop app's updater endpoint points
 # at that release's latest.json, so installed apps self-update to every
 # push. Stable v* tags still build all platforms into versioned releases
-# (desktop.yml). Windows-only here: it is the fleet's desktop platform and
-# macOS minutes cost 10x — a second desktop platform joins by adding a leg.
+# (desktop.yml).
 #
-# The rolling release is deleted and recreated each run (fresh assets, no
-# duplicate-name failures); superseded runs cancel via the concurrency
-# group, so a push storm builds once at the newest head.
+# NSIS only: the nightly version carries a -nightly.* prerelease suffix,
+# which the WiX/MSI bundler rejects (numeric-only prerelease identifiers,
+# each <= 65535); the updater prefers NSIS anyway. Stable tags carry plain
+# x.y.z versions and keep building msi + nsis.
+#
+# Gapless by construction: the release is NEVER deleted — new versioned
+# assets upload alongside the old ones (names carry the version), only the
+# latest.json asset is pre-deleted (name collision), and superseded assets
+# are pruned AFTER a successful upload. A failed build leaves the previous
+# channel state intact except latest.json, which a failed run leaves absent
+# — the updater treats that as "no update" (silent), never as an error.
 
 on:
   push:
@@ -22,6 +29,7 @@ on:
       - "packages/**"
       - "src-tauri/**"
       - "pnpm-lock.yaml"
+      - "scripts/desktop-nightly-version.mjs"
       - ".github/workflows/desktop-nightly.yml"
   workflow_dispatch:
 
@@ -52,22 +60,19 @@ jobs:
           workspaces: src-tauri
       - name: Install
         run: pnpm install --frozen-lockfile
-      - name: Compute the nightly version
+      - name: Compute the nightly version (tested script)
         shell: bash
         run: |
-          # Next patch over the tauri.conf version, so a nightly always
-          # sorts ABOVE the last stable (4.6.0 -> 4.6.1-nightly.*) and the
-          # next stable sorts above every nightly of its cycle.
-          BASE=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          NEXT=$(node -e "const [a,b,c]='$BASE'.split('.').map(Number); console.log(a+'.'+b+'.'+(c+1))")
-          VERSION="$NEXT-nightly.$(date +%Y%m%d).${{ github.run_number }}"
+          node --test scripts/desktop-nightly-version.test.mjs
+          VERSION=$(node scripts/desktop-nightly-version.mjs "${{ github.run_number }}" | sed 's/nightly version: //')
           echo "Nightly version: $VERSION"
-          echo "{\"version\": \"$VERSION\"}" > src-tauri/nightly-version.json
-      - name: Reset the rolling nightly release
+          echo "NIGHTLY_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Clear the way for latest.json (name collision only)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete desktop-nightly --yes --cleanup-tag || true
+        # No-op on the very first run (release does not exist yet).
+        run: gh release delete-asset desktop-nightly latest.json --yes || true
       - name: Build + publish the nightly installer (updater-signed)
         uses: tauri-apps/tauri-action@2d793bf2c8c505b9b76211601b09aab48922225d # action v1.0.0
         env:
@@ -82,4 +87,15 @@ jobs:
           releaseDraft: false
           prerelease: true
           updaterJsonPreferNsis: true
-          args: --bundles msi nsis --config src-tauri/nightly-version.json
+          args: --bundles nsis --config src-tauri/nightly-version.json
+      - name: Prune superseded assets (post-success only)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view desktop-nightly --json assets --jq '.assets[].name' | while read -r name; do
+            case "$name" in
+              *"$NIGHTLY_VERSION"*|latest.json) ;;
+              *) gh release delete-asset desktop-nightly "$name" --yes ;;
+            esac
+          done
