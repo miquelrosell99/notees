@@ -51,6 +51,18 @@ export function readDateFormat(): DateFormat {
 }
 
 /**
+ * The field order an ambiguous all-numeric typed date (02/12/2026) resolves
+ * to FIRST, derived from the user's format setting: a DD-led layout reads
+ * day-first, an MM-led layout month-first. The locale-neutral YYYY-led
+ * layouts read day-first (the ISO-8601 world's convention) — the other
+ * reading still rides as the second candidate everywhere candidates are
+ * offered, so no interpretation is ever lost.
+ */
+export function dateFormatFieldOrder(format: DateFormat = readDateFormat()): "day-first" | "month-first" {
+  return format.startsWith("MM") ? "month-first" : "day-first";
+}
+
+/**
  * Format an ISO timestamp (created_at/updated_at, UTC on the wire) as a
  * LOCAL calendar date in the user's display format — the single helper the
  * Created/Updated stamps ride everywhere (footer, tables). Null when the
@@ -379,6 +391,36 @@ export function rawDateKeywordOf(node: { id: string }): string {
     { year: parsed.year, month: parsed.month, day: parsed.day },
     parsed.precision,
   );
+}
+
+/**
+ * Every keyword a date page answers in search — the compact storage label
+ * PLUS the date rendered in each of the six supported display formats, so a
+ * query typed in any available format (a YYYY/MM/DD user typing
+ * 02/12/2026, a DD-MM-YYYY user typing 12-02-2026) finds the page
+ * regardless of the viewer's own format setting. The label itself only
+ * carries the VIEWER's format; these keywords carry them all. "" for
+ * non-date nodes (the rawDateKeywordOf contract).
+ */
+export function dateSearchKeywordsOf(node: { id: string }): string {
+  const parsed = parseDateNodeId(node.id);
+  if (parsed === null) return "";
+  const year = String(parsed.year);
+  const month = pad2(parsed.month);
+  const day = pad2(parsed.day);
+  const variants = new Set<string>([rawDateKeywordOf(node)]);
+  if (parsed.precision !== "year") {
+    // The year reads the same in every layout — nothing to add.
+    for (const format of DATE_FORMATS) {
+      variants.add(
+        parsed.precision === "month"
+          ? formatMonthName(year, month, format)
+          : (formatDateName(`${year}${month}${day}`, format) ?? ""),
+      );
+    }
+  }
+  variants.delete("");
+  return [...variants].join(" ");
 }
 
 // --- datetime property values (SCHEMA.md "Datetime" — the unified date type) ----

@@ -270,6 +270,48 @@ describe("capture: @ mention", () => {
     expect(ast[0]).toMatchObject({ type: "mention", targetNodeId: chain.day });
   });
 
+  it("a numeric date typed in any supported format offers every valid reading", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
+    await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "" }],
+    });
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+
+    const editor = clickIntoBlock(container);
+    typeWithCaret(editor, "@");
+    // The default device format (YYYY-MM-DD) orders day-first: 02/12 reads
+    // December 2, with the US reading still offered as the second row.
+    typeInPicker("02/12/2026");
+    expect(within(picker()!).getByText("Create daily page: December 2, 2026")).not.toBeNull();
+    expect(within(picker()!).getByText("Create daily page: February 12, 2026")).not.toBeNull();
+
+    // Enter picks the preferred (day-first) reading.
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await act(async () => {});
+    const dayId = chainNodeIds("2026-12-02").day;
+    const block = client.getChildren(pageId)[0]!;
+    const ast = client.getNode(block.id)?.contentAst as ContentAst;
+    expect(ast[0]).toMatchObject({ type: "mention", targetNodeId: dayId });
+  });
+
+  it("a day-first numeric date with no valid US reading still parses (13/02 → February 13)", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
+    await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "" }],
+    });
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+
+    const editor = clickIntoBlock(container);
+    typeWithCaret(editor, "@");
+    typeInPicker("13/02/2026");
+    expect(within(picker()!).getByText("Create daily page: February 13, 2026")).not.toBeNull();
+    expect(within(picker()!).queryAllByText(/daily page: /)).toHaveLength(1);
+  });
+
   it("clicking 'Create daily page' creates the chain AND inserts the mention in one gesture", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });

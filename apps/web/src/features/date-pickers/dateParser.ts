@@ -7,7 +7,10 @@
  * Supported formats:
  * - ISO: 20260804, 202604, 2026-02-09, 2026/02/09
  * - US: 02/09/2026, 02-09-2026
- * - EU: 09.02.2026
+ * - EU: 09/02/2026, 09-02-2026, 09.02.2026
+ *   (the slash/dash trailing-year forms are AMBIGUOUS between the US and EU
+ *   readings — `parseDateCandidates` returns both, preferred order first;
+ *   `parseDate` keeps the single best answer)
  * - Named months: Feb 9, 2026 / February 9 2026 / 9 Feb 2026 / Feb 2026
  *   (ordinal day suffixes ride: "Feb 9th", "9th February")
  * - Month only: February 2026 / Feb 2026
@@ -153,12 +156,37 @@ function parseMonthName(str: string): number | null {
 }
 
 /**
+ * The field order an ambiguous all-numeric trailing-year date resolves to
+ * first: "02/12/2026" reads month-first (US) or day-first (EU). Callers
+ * derive the preference from the user's dateFormat display setting
+ * (`dateFormatFieldOrder` in ui/dateDisplay.ts).
+ */
+export type DateFieldOrder = "day-first" | "month-first";
+
+/**
  * Parse a date string into structured date info.
  * Returns null if the string doesn't match any recognized date format.
+ * The single-answer seam: the first (preferred) candidate of
+ * `parseDateCandidates` under the default month-first order — every
+ * previously-parsing input keeps its exact result.
  */
 export function parseDate(input: string): ParsedDate | null {
+  return parseDateCandidates(input)[0] ?? null;
+}
+
+/**
+ * Every valid interpretation of the input, preferred field order first.
+ * Only the all-numeric slash/dash trailing-year forms are ambiguous (both
+ * the day-first and the month-first reading are returned when both are
+ * valid and distinct); every other arm answers at most one candidate. A
+ * trailing wall-clock time rides EVERY candidate.
+ */
+export function parseDateCandidates(
+  input: string,
+  prefer: DateFieldOrder = "month-first",
+): ParsedDate[] {
   const trimmed = input.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return [];
 
   // Split a trailing wall-clock time off the date expression; the time
   // rides the result when present. Accepted shapes: 24h "14:30", 12h with
@@ -192,19 +220,68 @@ export function parseDate(input: string): ParsedDate | null {
         if (hour <= 23) {
           time = `${String(hour).padStart(2, "0")}:${twentyFourHour[3]}`;
           dateText = twentyFourHour[1]!.trim();
-          if (dateText === "") return null;
+          if (dateText === "") return [];
         }
       }
     }
   }
 
-  const parsed = parseDateOnly(dateText);
-  if (parsed === null) return null;
-  return time !== undefined ? { ...parsed, time } : parsed;
+  const parsed = parseDateOnly(dateText, prefer);
+  return time !== undefined ? parsed.map((candidate) => ({ ...candidate, time })) : parsed;
 }
 
-function parseDateOnly(trimmed: string): ParsedDate | null {
+function parseDateOnly(trimmed: string, prefer: DateFieldOrder): ParsedDate[] {
+  const numeric = parseNumericTrailingYear(trimmed, prefer);
+  if (numeric !== null) return numeric;
+  const single = parseDateOnlySingle(trimmed);
+  return single === null ? [] : [single];
+}
 
+/**
+ * The all-numeric trailing-year forms. Slash/dash separators are AMBIGUOUS
+ * between the US (month-first) and EU (day-first) readings — both valid,
+ * distinct interpretations come back, the preferred order first; dots stay
+ * day-first only (the European convention, the pre-candidates behavior).
+ * Null when the shape doesn't match at all (the caller falls through to the
+ * other arms); an empty array when the shape matches but neither reading is
+ * a valid date.
+ */
+function parseNumericTrailingYear(trimmed: string, prefer: DateFieldOrder): ParsedDate[] | null {
+  // US + EU slash/dash: MM/DD/YYYY, DD/MM/YYYY (and the - variants).
+  const slashDash = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (slashDash !== null) {
+    const a = parseInt(slashDash[1]!, 10);
+    const b = parseInt(slashDash[2]!, 10);
+    const year = parseInt(slashDash[3]!, 10);
+    const dayFirst: ParsedDate | null = isValidDate(year, b, a)
+      ? { type: "day", year, month: b, day: a, label: formatLabel("day", year, b, a) }
+      : null;
+    const monthFirst: ParsedDate | null = isValidDate(year, a, b)
+      ? { type: "day", year, month: a, day: b, label: formatLabel("day", year, a, b) }
+      : null;
+    if (dayFirst !== null && monthFirst !== null) {
+      if (dayFirst.month === monthFirst.month && dayFirst.day === monthFirst.day) return [dayFirst];
+      return prefer === "day-first" ? [dayFirst, monthFirst] : [monthFirst, dayFirst];
+    }
+    if (dayFirst !== null) return [dayFirst];
+    if (monthFirst !== null) return [monthFirst];
+    return [];
+  }
+  // EU dot format: DD.MM.YYYY — day-first only.
+  const dot = trimmed.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (dot !== null) {
+    const day = parseInt(dot[1]!, 10);
+    const month = parseInt(dot[2]!, 10);
+    const year = parseInt(dot[3]!, 10);
+    if (isValidDate(year, month, day)) {
+      return [{ type: "day", year, month, day, label: formatLabel("day", year, month, day) }];
+    }
+    return [];
+  }
+  return null;
+}
+
+function parseDateOnlySingle(trimmed: string): ParsedDate | null {
   const dayLabel = (d: Date): string =>
     formatLabel("day", d.getFullYear(), d.getMonth() + 1, d.getDate());
 
@@ -358,28 +435,6 @@ function parseDateOnly(trimmed: string): ParsedDate | null {
     const month = parseInt(isoMonthMatch[2]!, 10);
     if (isValidDate(year, month)) {
       return { type: "month", year, month, label: formatLabel("month", year, month) };
-    }
-  }
-
-  // --- US format: MM/DD/YYYY or MM-DD-YYYY ---
-  const usMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (usMatch) {
-    const month = parseInt(usMatch[1]!, 10);
-    const day = parseInt(usMatch[2]!, 10);
-    const year = parseInt(usMatch[3]!, 10);
-    if (isValidDate(year, month, day)) {
-      return { type: "day", year, month, day, label: formatLabel("day", year, month, day) };
-    }
-  }
-
-  // --- EU dot format: DD.MM.YYYY ---
-  const euMatch = trimmed.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  if (euMatch) {
-    const day = parseInt(euMatch[1]!, 10);
-    const month = parseInt(euMatch[2]!, 10);
-    const year = parseInt(euMatch[3]!, 10);
-    if (isValidDate(year, month, day)) {
-      return { type: "day", year, month, day, label: formatLabel("day", year, month, day) };
     }
   }
 

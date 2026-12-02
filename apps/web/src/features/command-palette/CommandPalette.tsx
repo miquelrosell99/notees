@@ -25,10 +25,12 @@
  *               cold-cache convergence and post-pick deletions both land
  *               without a re-open. Empty query only; exempt from the
  *               seen-ids dedupe like Commands (#8)
- *  - Date Pages date pages matching the query: formatted/raw keywords plus a
- *               parsed-date suggestion ("feb 14" → the deterministic date
- *               chain). The `is_daily:` prefix and the Daily pages chip
- *               scope the whole palette to this section.
+ *  - Date Pages date pages matching the query: every-supported-format/raw
+ *               keywords plus parsed-date suggestions ("feb 14" → the
+ *               deterministic date chain; an ambiguous all-numeric date
+ *               offers every valid reading, the user's dateFormat setting
+ *               ordering them). The `is_daily:` prefix and the Daily pages
+ *               chip scope the whole palette to this section.
  *  - Pages      (client.listPages, asset-classed pages excluded)
  *  - Classes    (client.listClasses)
  *  - Properties (client.listPropertySchemas; the host's `onOpenProperty`
@@ -82,7 +84,7 @@ import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, PageSummary, SearchSnippetData, WorkspaceClient } from "@/core/workspace-client/index.js";
 import type { UndoUiState } from "@/core/undo-journal.js";
 
-import { titleOf, titleOfNode, isDatePageNode, rawDateKeywordOf } from "../../ui/dateDisplay.js";
+import { titleOf, titleOfNode, isDatePageNode, dateSearchKeywordsOf, dateFormatFieldOrder } from "../../ui/dateDisplay.js";
 import { Icon } from "../../ui/Icon.js";
 import {
   nearestDocumentChromeAncestor,
@@ -92,7 +94,7 @@ import {
 } from "../../ui/renderStateLabel.js";
 import { flipTheme, toggleFocusMode } from "../settings/deviceSettings.js";
 import { requestImport } from "../import/requestImport.js";
-import { parseDate, isPlainYearQuery } from "../date-pickers/dateParser.js";
+import { parseDateCandidates, isPlainYearQuery } from "../date-pickers/dateParser.js";
 import {
   bestScore,
   filterChipIcon,
@@ -220,7 +222,7 @@ function pickRandomRows(
       group: "Random",
       label: titleOfNode(page) || "Untitled",
       icon: client.effectiveNodeIcon(page) ?? "mdi-file-document-outline",
-      keywords: rawDateKeywordOf(page),
+      keywords: dateSearchKeywordsOf(page),
       run: () => onOpenNode(page.id),
       peek: onOpenInSidebar === undefined ? undefined : () => onOpenInSidebar(page.id),
     });
@@ -462,7 +464,7 @@ export function CommandPalette({
             group,
             label: titleOf(client, node.id) || "Untitled page",
             icon: client.effectiveNodeIcon(node) ?? "mdi-file-document-outline",
-            keywords: rawDateKeywordOf(node),
+            keywords: dateSearchKeywordsOf(node),
             run: () => onOpenNode(node.id),
             peek: onOpenInSidebar === undefined ? undefined : () => onOpenInSidebar?.(node.id),
           });
@@ -489,12 +491,15 @@ export function CommandPalette({
     }
 
     if (!chip.commands && !chip.classes && !chip.blocks && (dailyOnly || text !== "")) {
-      // Parsed-date suggestion: formatted keywords ("feb 14", "2026-02-09",
+      // Parsed-date suggestions: formatted keywords ("feb 14", "2026-02-09",
       // "yesterday") map onto the deterministic date chain — offered even
-      // when the chain nodes do not exist yet (ensureDateChain creates them).
-      const parsed = text === "" ? null : parseDate(text);
+      // when the chain nodes do not exist yet (ensureDateChain creates
+      // them). An ambiguous all-numeric date offers EVERY valid reading
+      // (the user's dateFormat setting orders them), so a DD/MM/YYYY user
+      // typing 02/12/2026 reaches December 2 and a US user February 12.
+      const parsedCandidates = text === "" ? [] : parseDateCandidates(text, dateFormatFieldOrder());
       const datePool: Array<{ id: string; label: string; keywords: string; icon: string; run: () => void; peek?: (() => void) | undefined }> = [];
-      if (parsed !== null) {
+      for (const parsed of parsedCandidates) {
         const iso = toIsoDate(parsed);
         const ids = chainNodeIds(iso);
         const refId = parsed.type === "year" ? ids.year : parsed.type === "month" ? ids.month : ids.day;
@@ -530,9 +535,11 @@ export function CommandPalette({
           // contentAst can lag a rename.
           label: titleOf(client, page.id) || "Untitled",
           icon: page.icon ?? "mdi-calendar",
-          // The raw compact label stays a keyword: display is formatted, but
-          // users still type YYYYMMDD to find a date page.
-          keywords: rawDateKeywordOf(page),
+          // Every supported display format stays a keyword: the label shows
+          // the viewer's format, but users type dates in ANY of the
+          // available formats (and the raw compact YYYYMMDD) to find a date
+          // page.
+          keywords: dateSearchKeywordsOf(page),
           run: () => onOpenNode(page.id),
           peek: onOpenInSidebar === undefined ? undefined : () => onOpenInSidebar?.(page.id),
         });
@@ -551,7 +558,7 @@ export function CommandPalette({
           // own contentAst can lag a rename (listPages is structure-classed).
           label: titleOf(client, page.id) || "Untitled page",
           icon: client.effectiveNodeIcon(page) ?? "mdi-file-document-outline",
-          keywords: rawDateKeywordOf(page),
+          keywords: dateSearchKeywordsOf(page),
           run: () => onOpenNode(page.id),
           peek: onOpenInSidebar === undefined ? undefined : () => onOpenInSidebar?.(page.id),
         })),
