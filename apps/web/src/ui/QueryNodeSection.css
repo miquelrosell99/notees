@@ -19,6 +19,6 @@
    the toolbar — token-only, quiet chrome. */
 .nt-query-node__builder-note {
   margin: var(--spacing-1) 0 0;
-  font: var(--typeface-body-medium);
+  font: var(--font-body-medium);
   color: var(--md-sys-color-on-surface-variant);
 }
