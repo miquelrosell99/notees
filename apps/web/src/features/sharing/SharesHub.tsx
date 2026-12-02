@@ -33,11 +33,13 @@ import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import type { ExportClient } from "../export/exportSubtree.js";
 import {
+  fetchShareAudit,
   fetchUnifiedInbox,
   listUnifiedShares,
   revokeUnifiedShare,
   type ConfidentialShareEntry,
   type InboxGrantEntry,
+  type ShareAuditEvent,
   type UnifiedShareEntry,
 } from "./shareApi.js";
 import { resealLegacyShare } from "./sealShare.js";
@@ -68,6 +70,9 @@ export function SharesHub({
   const [resealedUrls, setResealedUrls] = useState<Record<string, string>>({});
   const [resealingId, setResealingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  /** The audit disclosure — lifecycle/access events, never secrets or content. */
+  const [audit, setAudit] = useState<ShareAuditEvent[] | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
   /** Live node names/icons: re-render on any client notification. */
   const [, setVersion] = useState(0);
   useEffect(() => client.subscribe(() => setVersion((v) => v + 1)), [client]);
@@ -142,6 +147,17 @@ export function SharesHub({
     } catch {
       setError("Clipboard access was denied — select the link text and copy manually.");
     }
+  }
+
+  function handleToggleAudit(): void {
+    if (auditOpen) {
+      setAuditOpen(false);
+      return;
+    }
+    setAuditOpen(true);
+    fetchShareAudit(serverUrl, credential, { limit: 100 })
+      .then((result) => setAudit(result.events))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }
 
   /** The lifecycle line: kind + capability + snapshot/plaintext state + stamps. */
@@ -379,6 +395,36 @@ export function SharesHub({
           )}
         </div>
       </div>
+      {/* The audit disclosure — the owner's window into share lifecycle and
+          artifact access. Events carry kind, event, outcome, and time only:
+          never tokens, keys, titles, or content (the audit privacy
+          contract). */}
+      <div className="nt-shares-hub__audit">
+        <Button variant="ghost" size="sm" icon="mdi mdi-history" onClick={handleToggleAudit}>
+          {auditOpen ? "Hide activity" : "Show activity"}
+        </Button>
+        {auditOpen && (
+          <ul className="nt-shares-hub__audit-rows" aria-label="Share activity">
+            {audit === null ? (
+              <li className="nt-shares-hub__audit-row">
+                <Spinner />
+              </li>
+            ) : audit.length === 0 ? (
+              <li className="nt-shares-hub__audit-row">No share activity yet.</li>
+            ) : (
+              audit.map((event) => (
+                <li key={event.id} className="nt-shares-hub__audit-row">
+                  <span className="nt-shares-hub__stamp">
+                    {auditKindLabel(event.kind)} · {auditEventLabel(event.event)}
+                    {event.outcome !== "ok" ? ` (${event.outcome})` : ""} ·{" "}
+                    {relativeTime(new Date(event.at).toISOString())}
+                  </span>
+                </li>
+              ))
+            )}
+          </ul>
+        )}
+      </div>
       {error !== null && shares !== null && <p className="nt-error">{error}</p>}
       {openingConfidential !== null && (
         <ConfidentialViewModal
@@ -390,4 +436,33 @@ export function SharesHub({
       )}
     </div>
   );
+}
+
+function auditKindLabel(kind: ShareAuditEvent["kind"]): string {
+  if (kind === "link") return "Link";
+  if (kind === "grant") return "Grant";
+  return "Confidential";
+}
+
+function auditEventLabel(event: string): string {
+  switch (event) {
+    case "mint":
+      return "created";
+    case "refresh":
+      return "refreshed";
+    case "revoke":
+      return "revoked";
+    case "expire":
+      return "expired";
+    case "access_ok":
+      return "opened";
+    case "access_denied":
+      return "access denied";
+    case "backfill":
+      return "migrated";
+    case "cutoff_revoke":
+      return "revoked at the plaintext cutoff";
+    default:
+      return event;
+  }
 }

@@ -360,3 +360,90 @@ describe("legacy routes keep their transition behavior (thin aliases)", () => {
     expect(unified.body).not.toContain(link.token);
   });
 });
+
+describe("GET /api/sharing/audit", () => {
+  it("serves the lifecycle + access events with no secrets or content metadata anywhere", async () => {
+    server = await makeTestServer();
+    const nodeId = await createNode("Audited surface");
+    const link = await mintLink(nodeId);
+    await server.app.inject({
+      method: "PUT",
+      url: `/api/shares/${encodeURIComponent(link.token)}/artifact`,
+      headers: { ...json, ...server.authHeaders },
+      payload: { ciphertext: "YWFhLXNlY3JldC1jaXBoZXJ0ZXh0" },
+    });
+    await server.app.inject({ method: "GET", url: `/s/${link.token}` });
+    await server.app.inject({
+      method: "DELETE",
+      url: `/api/sharing/shares/${link.id}`,
+      headers: server.authHeaders,
+    });
+
+    const audit = await server.app.inject({ method: "GET", url: "/api/sharing/audit", headers: server.authHeaders });
+    expect(audit.statusCode).toBe(200);
+    const events = audit.json().events as Array<Record<string, unknown>>;
+    expect(events.map((e) => e.event)).toEqual(["revoke", "access_ok", "refresh", "mint"]);
+    for (const event of events) {
+      expect(Object.keys(event).sort()).toEqual(["actorId", "at", "event", "id", "kind", "outcome", "shareId"]);
+    }
+    // The privacy contract, on the wire: no token, no digest, no ciphertext,
+    // no node id, no title.
+    expect(audit.body).not.toContain(link.token);
+    expect(audit.body).not.toContain("YWFhLXNlY3JldC1jaXBoZXJ0ZXh0");
+    expect(audit.body).not.toContain(nodeId);
+  });
+
+  it("filters by shareId and kind, and caps the limit", async () => {
+    server = await makeTestServer();
+    const nodeId = await createNode("Filters");
+    const a = await mintLink(nodeId);
+    const b = await mintLink(nodeId);
+    await server.app.inject({
+      method: "POST",
+      url: "/api/grants",
+      headers: { ...json, ...server.authHeaders },
+      payload: { nodeId, granteeEmail: "g@example.com" },
+    });
+
+    const forA = await server.app.inject({
+      method: "GET",
+      url: `/api/sharing/audit?shareId=${a.id}`,
+      headers: server.authHeaders,
+    });
+    expect(forA.json().events.every((e: { shareId: string }) => e.shareId === a.id)).toBe(true);
+    expect(forA.json().events).toHaveLength(1);
+
+    const linksOnly = await server.app.inject({
+      method: "GET",
+      url: "/api/sharing/audit?kind=link",
+      headers: server.authHeaders,
+    });
+    expect(linksOnly.json().events).toHaveLength(2);
+    expect(linksOnly.json().events.every((e: { kind: string }) => e.kind === "link")).toBe(true);
+
+    const limited = await server.app.inject({
+      method: "GET",
+      url: "/api/sharing/audit?limit=1",
+      headers: server.authHeaders,
+    });
+    expect(limited.json().events).toHaveLength(1);
+
+    const bogus = await server.app.inject({
+      method: "GET",
+      url: "/api/sharing/audit?limit=notanumber",
+      headers: server.authHeaders,
+    });
+    expect(bogus.statusCode).toBe(422);
+    void b;
+  });
+
+  it("is owner/admin only", async () => {
+    server = await makeTestServer();
+    const member = await mintUser("audit-member@example.com", "member");
+    expect((await server.app.inject({ method: "GET", url: "/api/sharing/audit" })).statusCode).toBe(401);
+    expect(
+      (await server.app.inject({ method: "GET", url: "/api/sharing/audit", headers: asUser(member.token) })).statusCode,
+    ).toBe(403);
+    expect((await server.app.inject({ method: "GET", url: "/api/sharing/audit", headers: server.authHeaders })).statusCode).toBe(200);
+  });
+});

@@ -142,6 +142,35 @@ export function fetchUnifiedInbox(
   );
 }
 
+/**
+ * One audit event: lifecycle and access facts ONLY — the audit surface has
+ * no column that could carry a token, a key, a password, an IP, a user
+ * agent, a title, or content (the privacy contract).
+ */
+export interface ShareAuditEvent {
+  id: string;
+  shareId: string;
+  kind: "link" | "grant" | "sealed";
+  event: string;
+  actorId: string | null;
+  at: number;
+  outcome: "ok" | "denied" | "error";
+}
+
+/** The share audit trail (owner/admin only), newest first. */
+export function fetchShareAudit(
+  serverUrl: string,
+  token: string,
+  filter: { shareId?: string; kind?: "link" | "grant" | "sealed"; limit?: number } = {},
+): Promise<{ events: ShareAuditEvent[] }> {
+  const params = new URLSearchParams();
+  if (filter.shareId !== undefined) params.set("shareId", filter.shareId);
+  if (filter.kind !== undefined) params.set("kind", filter.kind);
+  if (filter.limit !== undefined) params.set("limit", String(filter.limit));
+  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  return request<{ events: ShareAuditEvent[] }>(serverUrl, `/sharing/audit${suffix}`, {}, token);
+}
+
 async function request<T>(
   serverUrl: string,
   path: string,
