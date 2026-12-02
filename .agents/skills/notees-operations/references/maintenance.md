@@ -10,7 +10,9 @@ Canonical: `docs/developers/deployment.md`.
 - **Re-check `.env`** against `.env.example` after pulls — LAN ports and
   `NOTEES_CORS_ORIGIN` defaults changed meaning over time; loopback-only
   defaults are intentional on a host shared with other services.
-- **Disk:** watch `config/notees/sync/relay.db` (append-only) and
+- **Disk:** watch `config/notees/sync/relay.db` (append-only — bound it with
+  `POST /api/admin/prune`, the snapshot-covered log prune with a retention
+  tail; runbook: `docs/developers/deployment.md` "Log pruning") and
   `workspaces/*/assets/` (CAS growth); clean up `/tmp` migration backups
   (`/tmp/notees-backup-*`) once a restore is no longer plausible.
 - **Compose hygiene:** both services `restart: unless-stopped`; after host
