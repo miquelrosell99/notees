@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { generateApiKey, isValidApiKeyShape, loadConfig, parseCorsOrigins } from "../src/config.js";
+import { generateApiKey, isValidApiKeyShape, loadConfig, parseCorsOrigins, DESKTOP_CORS_ORIGINS } from "../src/config.js";
 import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
@@ -64,7 +64,20 @@ describe("config / API key bootstrap", () => {
       expect(config.logger).toBe(true);
       expect(config.relayBatchPerMinute).toBe(30_000);
       expect(config.globalRequestsPerMinute).toBe(10_000);
-      expect(config.corsOrigins).toEqual([]);
+      expect(config.corsOrigins).toEqual([...DESKTOP_CORS_ORIGINS]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("NOTEES_CORS_ORIGIN entries union with the always-on desktop origins", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "notees-config-test-"));
+    try {
+      const config = loadConfig({
+        NOTEES_DATA_DIR: dataDir,
+        NOTEES_CORS_ORIGIN: "http://localhost:8378, http://tauri.localhost",
+      } as NodeJS.ProcessEnv);
+      expect(config.corsOrigins).toEqual(["http://localhost:8378", ...DESKTOP_CORS_ORIGINS]);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
@@ -100,6 +113,7 @@ describe("config / NOTEES_CORS_ORIGIN", () => {
       expect(config.corsOrigins).toEqual([
         "http://localhost:8080",
         "https://notees.example.com",
+        ...DESKTOP_CORS_ORIGINS,
       ]);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
