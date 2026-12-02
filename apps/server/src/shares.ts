@@ -19,6 +19,8 @@ import { dirname } from "node:path";
 
 import Database from "better-sqlite3";
 
+import type { ShareDualWriteSink } from "./share-envelope.js";
+
 const DDL = `
 CREATE TABLE IF NOT EXISTS share_tokens (
     token TEXT PRIMARY KEY,
@@ -84,10 +86,12 @@ export function shareIsLive(row: ShareRow, now = Date.now()): boolean {
 
 export class ShareStorage {
   private readonly db: Database.Database;
+  private readonly sink: ShareDualWriteSink | null;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, sink?: ShareDualWriteSink) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
+    this.sink = sink ?? null;
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("synchronous = NORMAL");
     this.db.pragma("busy_timeout = 5000");
@@ -117,6 +121,13 @@ export class ShareStorage {
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(token, input.workspaceId, input.nodeId, input.createdBy, createdAt, input.expiresAt);
+    this.sink?.linkMinted({
+      token,
+      workspaceId: input.workspaceId,
+      nodeId: input.nodeId,
+      createdBy: input.createdBy,
+      expiresAt: input.expiresAt,
+    });
     return {
       token,
       workspaceId: input.workspaceId,
@@ -134,6 +145,7 @@ export class ShareStorage {
     const result = this.db
       .prepare("UPDATE share_tokens SET artifact = ? WHERE token = ?")
       .run(ciphertext, token);
+    if (result.changes > 0) this.sink?.linkArtifactAttached(token, ciphertext);
     return result.changes > 0;
   }
 
@@ -165,7 +177,14 @@ export class ShareStorage {
     const result = this.db
       .prepare("UPDATE share_tokens SET revoked_at = ? WHERE token = ? AND revoked_at IS NULL")
       .run(Date.now(), token);
+    if (result.changes > 0) this.sink?.linkRevoked(token);
     return result.changes > 0;
+  }
+
+  /** Every row across workspaces — the envelope backfill's source. */
+  listAll(): ShareRow[] {
+    const rows = this.db.prepare("SELECT * FROM share_tokens ORDER BY created_at DESC").all() as ShareRowRaw[];
+    return rows.map(toShareRow);
   }
 
   close(): void {
