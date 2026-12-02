@@ -22,6 +22,10 @@
  *  - RRULE maps onto the repo's RR5 subset when it fits; an unmappable rule
  *    imports the base event rule-less and the subscription's status says so
  *    (never silently wrong).
+ *  - A VEVENT carrying RECURRENCE-ID (a detached instance edited in the
+ *    source calendar) is parsed but never ingested: the node mapping is
+ *    UID-keyed, so applying it would overwrite the series' own node. The
+ *    refresh status counts the skipped instances instead.
  *  - A UID vanishing from the feed NEVER deletes or archives the node — the
  *    feed is additive/updating; graph content is the user's.
  *  - Removing a subscription removes the poller row only; ingested events
@@ -219,6 +223,44 @@ export interface IcsEvent {
   start: IcsDateValue;
   end: IcsDateValue | null;
   rrule: string | null;
+  /**
+   * The RECURRENCE-ID of a detached instance (a single occurrence edited in
+   * the source calendar), null for a series master or standalone event.
+   * Detached instances are parsed but NOT ingested: the node mapping is keyed
+   * by UID, so ingesting an instance would overwrite its own series' node —
+   * the ingest counts and reports them instead (never a silently changed
+   * series).
+   */
+  recurrenceId: IcsDateValue | null;
+}
+
+/**
+ * RFC 5545 TEXT unescape (\\, \;, \,, \n/\N). An unknown escape is left
+ * verbatim — one producer's quirk never kills a feed (the malformed-EVENT
+ * skip is the parser's only drop).
+ */
+export function unescapeIcsText(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]!;
+    if (ch !== "\\" || i + 1 >= value.length) {
+      out += ch;
+      continue;
+    }
+    const next = value[i + 1]!;
+    if (next === "n" || next === "N") out += "\n";
+    else if (next === "\\" || next === ";" || next === ",") out += next;
+    else out += ch + next;
+    i += 1;
+  }
+  return out;
+}
+
+/** Strip the RFC 5545 quoted-string form from a parameter value. */
+function unquoteIcsParam(value: string): string {
+  return value.length >= 2 && value.startsWith('"') && value.endsWith('"')
+    ? value.slice(1, -1)
+    : value;
 }
 
 /** Unfold folded ICS lines (CRLF + space/tab continuation) into logical lines. */
@@ -271,6 +313,7 @@ export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: num
           start: current.start,
           end: current.end ?? null,
           rrule: current.rrule ?? null,
+          recurrenceId: current.recurrenceId ?? null,
         });
       } else {
         skipped += 1;
@@ -287,14 +330,14 @@ export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: num
     const params = new Map<string, string>();
     for (const part of paramParts) {
       const eq = part.indexOf("=");
-      if (eq > 0) params.set(part.slice(0, eq).toUpperCase(), part.slice(eq + 1));
+      if (eq > 0) params.set(part.slice(0, eq).toUpperCase(), unquoteIcsParam(part.slice(eq + 1)));
     }
     switch (name!.toUpperCase()) {
       case "UID":
-        current.uid = value.trim();
+        current.uid = unescapeIcsText(value.trim());
         break;
       case "SUMMARY":
-        current.summary = value.trim();
+        current.summary = unescapeIcsText(value.trim());
         break;
       case "DTSTART": {
         const parsed = parseDateValue(value, params);
@@ -309,6 +352,11 @@ export function parseIcsEvents(text: string): { events: IcsEvent[]; skipped: num
       case "RRULE":
         current.rrule = value.trim();
         break;
+      case "RECURRENCE-ID": {
+        const parsed = parseDateValue(value, params);
+        if (parsed !== null) current.recurrenceId = parsed;
+        break;
+      }
     }
   }
   return { events, skipped };
@@ -507,6 +555,9 @@ export interface IngestResult {
   updated: number;
   skipped: number;
   ruleless: number;
+  /** Detached instances (RECURRENCE-ID) parsed but not ingested — ingesting
+   *  one would overwrite its own series' node (the mapping is UID-keyed). */
+  detached: number;
 }
 
 /**
@@ -521,9 +572,15 @@ export async function ingestFeed(
 ): Promise<IngestResult> {
   const { events, skipped } = parseIcsEvents(icsText);
   const store = ctx.workspaces.storeFor(subscription.workspaceId);
-  const result: IngestResult = { created: 0, updated: 0, skipped, ruleless: 0 };
+  const result: IngestResult = { created: 0, updated: 0, skipped, ruleless: 0, detached: 0 };
 
   for (const event of events) {
+    if (event.recurrenceId !== null) {
+      // A detached instance shares its series' UID — ingesting it would
+      // overwrite the series' node. Counted and surfaced, never applied.
+      result.detached += 1;
+      continue;
+    }
     const start = icsValueToWallClock(event.start, subscription.timezone);
     const nodeId = eventNodeId(subscription.workspaceId, subscription.url, event.uid);
     // The shared external-ref mapping (external-refs.ts): provenance +
@@ -693,7 +750,8 @@ export async function refreshSubscription(
     const status =
       `ok — ${result.created} new, ${result.updated} updated` +
       (result.skipped > 0 ? `, ${result.skipped} skipped (malformed)` : "") +
-      (result.ruleless > 0 ? `, ${result.ruleless} without rule (unsupported RRULE)` : "");
+      (result.ruleless > 0 ? `, ${result.ruleless} without rule (unsupported RRULE)` : "") +
+      (result.detached > 0 ? `, ${result.detached} detached instance(s) skipped (RECURRENCE-ID)` : "");
     ctx.calendars.recordFetch(subscription.id, {
       etag: outcome.etag,
       lastModified: outcome.lastModified,

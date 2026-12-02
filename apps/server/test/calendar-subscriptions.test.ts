@@ -368,6 +368,64 @@ describe("calendar subscription routes", () => {
     expect(s.ctx.externalRefs.resolve(ws, "readlater:pocket", "item-42")).toBeUndefined();
   });
 
+  it("a feed's detached instances (RECURRENCE-ID) are counted, never ingested over their series", async () => {
+    const s = await makeServer();
+    const DETACHED = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//test//EN",
+      "BEGIN:VEVENT",
+      "UID:series@example.com",
+      "SUMMARY:Weekly review",
+      "DTSTART;TZID=Europe/Madrid:20261125T093000",
+      "DTEND;TZID=Europe/Madrid:20261125T101500",
+      "RRULE:FREQ=WEEKLY",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:series@example.com",
+      "SUMMARY:Weekly review (moved)",
+      "DTSTART;TZID=Europe/Madrid:20261202T100000",
+      "DTEND;TZID=Europe/Madrid:20261202T104500",
+      "RECURRENCE-ID;TZID=Europe/Madrid:20261202T093000",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const calls = { count: 0 };
+    stubGlobalFetch(DETACHED, calls);
+    const response = await s.app.inject({
+      method: "POST",
+      url: "/api/calendars",
+      headers: { "content-type": "application/json", ...s.authHeaders },
+      payload: {
+        workspaceId: s.ctx.defaultWorkspace,
+        url: "https://calendar.example.com/detached.ics",
+        timezone: "Europe/Madrid",
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as { subscription: { lastStatus: string } };
+    expect(body.subscription.lastStatus).toContain("1 new");
+    expect(body.subscription.lastStatus).toContain("1 detached instance(s) skipped (RECURRENCE-ID)");
+
+    // The series' node carries the MASTER's data — the instance never
+    // overwrote it (the mapping is UID-keyed; applying the instance would
+    // have stolen the node).
+    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const nodeId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/detached.ics", "series@example.com");
+    const node = store.database
+      .prepare("SELECT content FROM node WHERE id = ?")
+      .get(nodeId) as { content: string };
+    expect(node.content).toContain("Weekly review");
+    expect(node.content).not.toContain("moved");
+    const dateRow = store.database
+      .prepare("SELECT value FROM property_value WHERE node_id = ? AND property_schema_id = ?")
+      .get(nodeId, SYSTEM_PROPERTY_UUIDS.eventDate) as { value: string };
+    expect(JSON.parse(dateRow.value)).toEqual({
+      nodeId: chainNodeIds("2026-11-25").day,
+      time: "09:30",
+    });
+  });
+
   it("the poller sweep refreshes a due subscription and skips a fresh one", async () => {
     const s = await makeServer();
     const row = s.ctx.calendars.create({
