@@ -6,7 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { parseDate } from "../src/features/date-pickers/dateParser.js";
+import { parseDate, parseDateCandidates } from "../src/features/date-pickers/dateParser.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -100,5 +100,47 @@ describe("parseDate — the natural-language extension (2026-11-24)", () => {
   it("month names are not swallowed by the weekday arm", () => {
     expect(parseDate("may")).toMatchObject({ type: "month", month: 5 });
     expect(parseDate("march")).toMatchObject({ type: "month", month: 3 });
+  });
+});
+
+describe("parseDateCandidates — every reading of an ambiguous numeric date (2026-12-02)", () => {
+  it("slash/dash trailing-year dates return both readings, preferred order first", () => {
+    expect(parseDateCandidates("02/12/2026")).toMatchObject([day(2026, 2, 12), day(2026, 12, 2)]);
+    expect(parseDateCandidates("02/12/2026", "day-first")).toMatchObject([day(2026, 12, 2), day(2026, 2, 12)]);
+    expect(parseDateCandidates("02-12-2026", "day-first")).toMatchObject([day(2026, 12, 2), day(2026, 2, 12)]);
+  });
+
+  it("an unambiguous numeric date answers a single candidate (the day-first fallback parseDate lacked)", () => {
+    expect(parseDateCandidates("13/02/2026")).toMatchObject([day(2026, 2, 13)]);
+    expect(parseDateCandidates("02/13/2026", "day-first")).toMatchObject([day(2026, 2, 13)]);
+    expect(parseDateCandidates("31-12-2026", "month-first")).toMatchObject([day(2026, 12, 31)]);
+  });
+
+  it("equal readings dedupe to one candidate", () => {
+    expect(parseDateCandidates("05/05/2026")).toMatchObject([day(2026, 5, 5)]);
+  });
+
+  it("dots stay day-first only; ISO and named forms stay single", () => {
+    expect(parseDateCandidates("05.12.2026", "month-first")).toMatchObject([day(2026, 12, 5)]);
+    expect(parseDateCandidates("2026-12-05", "day-first")).toMatchObject([day(2026, 12, 5)]);
+    expect(parseDateCandidates("feb 14", "day-first")).toMatchObject([day(2026, 2, 14)]);
+  });
+
+  it("a trailing time rides every candidate", () => {
+    expect(parseDateCandidates("02/12/2026 14:30", "day-first")).toMatchObject([
+      { ...day(2026, 12, 2), time: "14:30" },
+      { ...day(2026, 2, 12), time: "14:30" },
+    ]);
+  });
+
+  it("neither reading valid is an honest empty", () => {
+    expect(parseDateCandidates("30/02/2026")).toEqual([]);
+    expect(parseDateCandidates("someday")).toEqual([]);
+  });
+
+  it("parseDate keeps its single-answer contract and gains the day-first fallback", () => {
+    expect(parseDate("02/12/2026")).toMatchObject(day(2026, 2, 12)); // month-first default, unchanged
+    expect(parseDate("13/02/2026")).toMatchObject(day(2026, 2, 13)); // was null before candidates
+    expect(parseDate("30/02/2026")).toBeNull();
   });
 });
