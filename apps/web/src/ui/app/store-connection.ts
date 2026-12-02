@@ -24,12 +24,13 @@ import {
 import { AuthRequestError, createWorkspace, fetchWorkspaceKey, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
 import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 import { WorkerClient } from "@/core/worker-client.js";
+import { configureEditLeases } from "@/core/edit-leases.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { configureLinkVisits } from "@/core/link-visits.js";
 import { localStoreHasContent } from "./local-store-content.js";
 import { settingsSectionFromPath } from "../../features/settings/SettingsPage.js";
 import { navFromPath } from "./routing.js";
-import { STORAGE_KEYS, clearStored, readStored, writeStored } from "./storage.js";
+import { STORAGE_KEYS, clearStored, getDeviceId, readStored, writeStored } from "./storage.js";
 import { detectStoreMode, type StoreMode } from "./storeMode.js";
 import type { AnyClient } from "./clients.js";
 
@@ -458,6 +459,15 @@ export async function openStoreConnection(
   }
   writeStored(STORAGE_KEYS.serverUrl, url);
   writeStored(STORAGE_KEYS.workspaceId, workspaceId);
+  // The device's persistent identity — the same value the sync layer stamps
+  // as the envelope deviceId — also keys the advisory edit leases below.
+  const deviceId = getDeviceId();
+  // The advisory edit-lease channel binds to the live connection (offline
+  // opens clear it: no server, no leases, editing unaffected — the feature
+  // is invisible without a server by contract).
+  configureEditLeases(
+    options.isOffline ? null : { serverUrl: url, credential, workspaceId, deviceId },
+  );
   const mode = detectStoreMode();
   let nextClient: AnyClient;
   if (mode === "worker") {
@@ -470,6 +480,7 @@ export async function openStoreConnection(
             sqlWasmUrl,
             sqliteWasmUrl,
             offline: true,
+            deviceId,
             // Offline workspaces are keyed at rest (Task 9): the restored
             // device-local key rides the init message exactly like the
             // online path.
@@ -481,6 +492,7 @@ export async function openStoreConnection(
             workspaceId,
             sqlWasmUrl,
             sqliteWasmUrl,
+            deviceId,
             ...(workspaceKey !== undefined ? { workspaceKey } : {}),
             ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
             ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
@@ -491,6 +503,7 @@ export async function openStoreConnection(
       ? await WorkspaceClient.createOffline({
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
+          deviceId,
           // Offline workspaces are keyed at rest (Task 9): the restored
           // device-local key threads into the engine's crypto provider
           // exactly like the online path.
@@ -501,6 +514,7 @@ export async function openStoreConnection(
           apiKey: credential,
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
+          deviceId,
           ...(workspaceKey !== undefined ? { workspaceKey } : {}),
           ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
           ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),

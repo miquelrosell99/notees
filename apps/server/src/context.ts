@@ -26,6 +26,7 @@ import { ShareEnvelopeStorage } from "./share-envelope.js";
 import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
 import { CalendarFeedStorage } from "./calendar-feeds.js";
+import { EditLeaseStorage } from "./edit-leases.js";
 import { ExternalRefStorage } from "./external-refs.js";
 import { SubscriptionBus } from "./bus.js";
 import { TicketStore } from "./tickets.js";
@@ -65,6 +66,13 @@ export class ServerContext {
    *  plugin-runtime service — external-refs.ts). */
   readonly externalRefs: ExternalRefStorage;
   /**
+   * Advisory same-block edit leases (server coordination, never op-log
+   * state): ephemeral per-device "editing now" hints that only drive the
+   * web client's peer-editing notice — writes are never refused over them
+   * (edit-leases.ts).
+   */
+  readonly editLeases: EditLeaseStorage;
+  /**
    * The metadata-resolver cache (GET /api/resolve egress): normalized
    * identifier → unified record, 24 h TTL. Server state, not log state
    * (the prefs/shares/plugins ruling) — the cache never changes the answer
@@ -85,6 +93,8 @@ export class ServerContext {
     relayBatch: FixedWindowLimiter;
     global: FixedWindowLimiter;
     login: FixedWindowLimiter;
+    /** Advisory edit-lease routes, keyed per (workspace, device). */
+    editLease: FixedWindowLimiter;
   };
   /** Idempotency-Key → first-successful-response replay store. */
   readonly idempotency: IdempotencyStore;
@@ -116,6 +126,7 @@ export class ServerContext {
     this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
     this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
+    this.editLeases = new EditLeaseStorage(`${config.dataDir}/relay.db`);
     this.resolverCache = new ResolveCache(`${config.dataDir}/relay.db`);
     this.lockout = new AccountLockout();
     // Seed the device clock from the log so server-stamped HLCs never regress
@@ -134,6 +145,7 @@ export class ServerContext {
       relayBatch: new FixedWindowLimiter(),
       global: new FixedWindowLimiter(),
       login: new FixedWindowLimiter(),
+      editLease: new FixedWindowLimiter(),
     };
     this.idempotency = new IdempotencyStore();
     this.tickets = new TicketStore(config.wsTicketTtlMs);
@@ -268,6 +280,7 @@ export class ServerContext {
     this.calendars.close();
     this.calendarFeeds.close();
     this.externalRefs.close();
+    this.editLeases.close();
     this.resolverCache.close();
     this.workflows.close();
     this.auth.close();

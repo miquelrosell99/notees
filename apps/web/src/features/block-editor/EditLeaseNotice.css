@@ -1,0 +1,34 @@
+/* EditLeaseNotice — the advisory peer-editing notice inside the block editor.
+   Tokens only; no animation (reduced-motion safe by construction). The
+   warning register: a peer edit is exactly the "you should know, nothing is
+   blocked" state. */
+
+.edit-lease-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-2);
+  background: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+  border: var(--border-width-default) solid var(--md-sys-color-warning);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.edit-lease-notice__icon {
+  font-size: var(--font-size-md);
+  opacity: var(--opacity-80);
+  flex-shrink: 0;
+}
+
+.edit-lease-notice__text {
+  min-width: 0;
+}
+
+.edit-lease-notice__dismiss {
+  flex-shrink: 0;
+}
