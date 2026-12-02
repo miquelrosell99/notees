@@ -1344,6 +1344,30 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     params: { id: { description: "the confidential share uuid" } },
     errors: ["not_found"],
   }],
+  ["get", "/api/sharing/shares", {
+    summary: "The unified share list across all three kinds (owner/admin only)",
+    description:
+      "The share-management consolidation's single management surface: every share of the default workspace — public links, member grants, and confidential shares — newest first, revoked included (history). Filter with ?kind=link|grant|sealed and/or ?nodeId=. Rows carry the internal id and lifecycle ONLY: never the token (digest-only at rest — the raw token exists exactly once, in the mint response) and never artifact bytes; hasArtifact/sealedAt describe the snapshot. Reads come from the consolidated envelope; NOTEES_SHARE_READS=legacy is the rollback switch to the retained tables (dual-write stays active either way).",
+    tags: ["Shares"],
+    query: {
+      kind: { description: "filter to one share kind: link | grant | sealed", type: "string" },
+      nodeId: { description: "filter to one node's shares", type: "string" },
+    },
+  }],
+  ["delete", "/api/sharing/shares/:id", {
+    summary: "Revoke any share by its internal id (owner/admin only; effective immediately)",
+    description:
+      "Revokes the envelope row and mirrors the revocation into the retained legacy table, so a rollback to legacy reads cannot resurrect the share. The next public/inbox/artifact read 404s. Unknown or already-revoked ids 404.",
+    tags: ["Shares"],
+    params: { id: { description: "the unified share id (or a legacy:<digest> rollback-mode id)" } },
+    errors: ["not_found"],
+  }],
+  ["get", "/api/sharing/inbox", {
+    summary: "The aggregated Shares Inbox: the caller's grants AND confidential shares in one read (any account session)",
+    description:
+      "The unified inbox: {grants, confidential} — the live member grants matching the caller (pending email grants included, with the granter's identity and the caller's workspace role) plus the confidential shares addressed to her email. Item shapes are byte-identical to the legacy GET /api/grants/inbox and GET /api/confidential-shares/inbox routes, which stay as thin aliases during the transition. The operator key answers empty lists.",
+    tags: ["Shares"],
+  }],
   ["get", "/s/:token", {
     summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",
     description:
