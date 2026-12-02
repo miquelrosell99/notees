@@ -79,7 +79,7 @@ import {
   migrateColorGroup,
   type GraphColorGroup,
 } from "./colorGroups.js";
-import { PREFS_KEY, loadPrefs, type GraphPrefs } from "./prefs.js";
+import { PREFS_KEY, PREFS_VERSION, loadPrefs, type GraphPrefs } from "./prefs.js";
 import { useGraphTopology } from "./useGraphTopology.js";
 import { useGraphStage } from "./useGraphStage.js";
 import { useGraphInteractions, type GraphHover } from "./useGraphInteractions.js";
@@ -99,7 +99,13 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
   local?: { anchorId: string; depth: number; onDepthChange?: ((depth: number) => void) | undefined } | undefined;
 }) {
   const prefsSurface = local !== undefined ? "local" : "full";
-  const [prefs, setPrefs] = useState<GraphPrefs>(() => loadPrefs(prefsSurface));
+  const [initialPrefsLoad] = useState(() => loadPrefs(prefsSurface));
+  const [prefs, setPrefs] = useState<GraphPrefs>(initialPrefsLoad.prefs);
+  /**
+   * False when the stored bag is a versioned envelope from a NEWER build —
+   * fail closed: run on defaults and never write back over it.
+   */
+  const persistPrefsRef = useRef(initialPrefsLoad.persist);
   /**
    * The rail's expanded section (session-local): which NodeViewSection is
    * open — the chips open the rail onto their section. Both collapsed
@@ -122,11 +128,15 @@ export function GraphView({ client, items, onNodeClick, local }: NodeCollectionP
 
   const { topology, scope } = useGraphTopology({ client, anchorId, depth, items });
 
-  // Settings persistence (device-local, never an op).
+  // Settings persistence (device-local, never an op): the versioned
+  // envelope — a legacy marker-key bag lands here re-shaped after its
+  // one-time load migration. Suppressed entirely while the stored bag is a
+  // NEWER build's envelope (fail closed, never overwrite).
   useEffect(() => {
+    if (!persistPrefsRef.current) return;
     const timer = setTimeout(() => {
       const { paused: _paused, ...persisted } = prefs;
-      writeDeviceSetting(PREFS_KEY(prefsSurface), persisted);
+      writeDeviceSetting(PREFS_KEY(prefsSurface), { version: PREFS_VERSION, prefs: persisted });
     }, 400);
     return () => clearTimeout(timer);
   }, [prefs, prefsSurface]);

@@ -3,9 +3,13 @@
  * shipped defaults, and the device-local load/save seam (localStorage via
  * deviceSettings — never an op, never a sync surface).
  *
- * The stored bags predate the marker era in the wild: loadPrefs carries the
- * one-time default-flip retirements (gravity, semantic) so a bag written
- * when those defaulted ON doesn't read the old default as an owner choice.
+ * The stored shape is a versioned envelope, `{ version, prefs }`. Loading
+ * migrates the pre-versioning marker-key bags exactly once (the gravity and
+ * semantic default flips of 2026-11-13 rode marker keys; the version number
+ * replaces them — a versioned envelope never re-runs the retirement). An
+ * envelope from a NEWER build fails closed: the view runs on defaults and
+ * never writes back over it. Corrupt values fall back per key with a
+ * non-blocking diagnostic. Everything here is device-local and idempotent.
  */
 
 import type { GraphEdgeKind } from "@notees/store";
@@ -15,6 +19,9 @@ import { DEFAULT_GRAPH_SETTINGS } from "./filter.js";
 import type { GraphLayoutMode } from "./layouts.js";
 import type { LinkDirection, NodeSizeMode } from "./nodeRadius.js";
 import type { GraphColorGroup } from "./colorGroups.js";
+
+/** The stored-envelope version this build reads and writes. */
+export const PREFS_VERSION = 1;
 
 export type PhysicsPreset = "sparse" | "balanced" | "compact" | "clustered";
 
@@ -41,20 +48,6 @@ export interface GraphPrefs {
   linkCountAttraction: boolean;
   /** Center gravity pulls components toward the middle (v1 toggle). */
   centralGravityOn: boolean;
-  /**
-   * Written on every prefs save since the gravity default flipped to off
-   * (2026-11-13). A stored bag WITHOUT the marker predates the flip, so its
-   * `centralGravityOn: true` records the old default, not an owner choice —
-   * loadPrefs retires it once. Flipping the toggle on writes the marker with
-   * it, so a genuine choice survives.
-   */
-  gravityDefaultMigrated: boolean;
-  /**
-   * Same one-time pattern for the semantic-links default flip (2026-11-13):
-   * a stored bag without the marker carries `families.semantic: true` from
-   * the old default, not an owner choice.
-   */
-  semanticDefaultMigrated: boolean;
   /** Mass accumulation: heavy parents resist movement (v1 toggle). */
   massAccumulation: boolean;
   /** Uniform-mode node radius (the v1 slider, 3–20). */
@@ -100,8 +93,6 @@ export function defaultPrefs(): GraphPrefs {
     // The deterministic seed already places the map; gravity is an opt-in
     // gatherer for strays.
     centralGravityOn: false,
-    gravityDefaultMigrated: true,
-    semanticDefaultMigrated: true,
     massAccumulation: true,
     baseNodeRadius: 8,
     nodeSize: "uniform",
@@ -120,33 +111,159 @@ export function defaultPrefs(): GraphPrefs {
   };
 }
 
-/** Stored prefs merge over the defaults so new keys appear. The persisted
- *  color groups may still hold pre-AST legacy rows (text-DSL strings) — the
- *  type is the post-migration shape; the one-time migration effect rewrites
- *  them in place on mount. */
-export function loadPrefs(surface: string): GraphPrefs {
-  const stored = readDeviceSetting<Partial<GraphPrefs> | null>(PREFS_KEY(surface), null);
-  const base = defaultPrefs();
-  if (stored === null) return base;
-  const prefs: GraphPrefs = {
-    ...base,
-    ...stored,
-    families: { ...base.families, ...(stored.families ?? {}) },
-    colorGroups: Array.isArray(stored.colorGroups) ? stored.colorGroups : [],
-    classColors: Array.isArray(stored.classColors) ? stored.classColors : [],
+export interface GraphPrefsLoad {
+  prefs: GraphPrefs;
+  /**
+   * False when the stored bag is an envelope from a NEWER build: the view
+   * fails closed (defaults) and must NEVER write back — persisting would
+   * destroy prefs a newer version owns. True otherwise (including the
+   * legacy-bag migration, whose re-persist lands the envelope).
+   */
+  persist: boolean;
+}
+
+const NODE_SIZES: readonly NodeSizeMode[] = ["uniform", "connections", "mass", "content"];
+const LINK_DIRECTIONS: readonly LinkDirection[] = ["all", "in", "out"];
+const PRESETS: readonly PhysicsPreset[] = ["sparse", "balanced", "compact", "clustered"];
+const LAYOUT_MODES: readonly GraphLayoutMode[] = ["force", "circle", "tree"];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Per-key validation over a stored bag: every known key applies only when
+ * its value has the right shape; anything else falls back to the default
+ * for THAT key and is named in one non-blocking diagnostic.
+ */
+function sanitizePrefs(source: Record<string, unknown>, base: GraphPrefs): GraphPrefs {
+  const dropped: string[] = [];
+  const prefs: GraphPrefs = { ...base, families: { ...base.families } };
+
+  const boolKey = (key: keyof GraphPrefs): void => {
+    const value = source[key];
+    if (value === undefined) return;
+    if (typeof value === "boolean") {
+      (prefs as unknown as Record<string, unknown>)[key] = value;
+    } else {
+      dropped.push(key);
+    }
   };
+  const numberKey = (key: keyof GraphPrefs): void => {
+    const value = source[key];
+    if (value === undefined) return;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      (prefs as unknown as Record<string, unknown>)[key] = value;
+    } else {
+      dropped.push(key);
+    }
+  };
+  const enumKey = (key: keyof GraphPrefs, allowed: readonly string[]): void => {
+    const value = source[key];
+    if (value === undefined) return;
+    if (typeof value === "string" && allowed.includes(value)) {
+      (prefs as unknown as Record<string, unknown>)[key] = value;
+    } else {
+      dropped.push(key);
+    }
+  };
+  const arrayKey = (key: "colorGroups" | "classColors"): void => {
+    const value = source[key];
+    if (value === undefined) return;
+    if (Array.isArray(value)) {
+      (prefs as unknown as Record<string, unknown>)[key] = value;
+    } else {
+      dropped.push(key);
+    }
+  };
+
+  boolKey("showClasses");
+  boolKey("journalYear");
+  boolKey("journalMonth");
+  boolKey("journalDay");
+  boolKey("showSystemPages");
+  boolKey("showOrphans");
+  boolKey("linkCountAttraction");
+  boolKey("centralGravityOn");
+  boolKey("massAccumulation");
+  boolKey("clustering");
+  boolKey("colorGroupsOn");
+  boolKey("railOpen");
+  boolKey("paused");
+  numberKey("semanticTopK");
+  numberKey("semanticMinWeight");
+  numberKey("baseNodeRadius");
+  numberKey("clusterSeparation");
+  enumKey("nodeSize", NODE_SIZES);
+  enumKey("linkDirection", LINK_DIRECTIONS);
+  enumKey("preset", PRESETS);
+  enumKey("layoutMode", LAYOUT_MODES);
+  arrayKey("colorGroups");
+  arrayKey("classColors");
+
+  const families = source["families"];
+  if (families !== undefined) {
+    if (isPlainObject(families)) {
+      for (const kind of Object.keys(base.families) as GraphEdgeKind[]) {
+        const value = families[kind];
+        if (value === undefined) continue;
+        if (typeof value === "boolean") prefs.families[kind] = value;
+        else dropped.push(`families.${kind}`);
+      }
+    } else {
+      dropped.push("families");
+    }
+  }
+
+  if (dropped.length > 0) {
+    // Non-blocking: the view runs on the per-key fallbacks; the diagnostic
+    // names exactly what was ignored.
+    console.warn(`[graph] ignoring corrupt stored prefs: ${dropped.join(", ")}`);
+  }
+  return prefs;
+}
+
+/**
+ * Load the stored prefs for a surface. Three arms:
+ *  - no bag (or an unreadable one) → defaults, persistable;
+ *  - a versioned envelope → per-key sanitize; a version NEWER than this
+ *    build fails closed (defaults, never re-persisted);
+ *  - a pre-versioning marker-key bag → the one-time default-flip
+ *    retirements (gravity, semantic — a bag saved when those defaulted ON
+ *    carries the old default, not an owner choice; the marker keys tell a
+ *    genuine re-enable apart), then the debounced save re-persists it as
+ *    the versioned envelope. Idempotent: a versioned bag never re-enters
+ *    this arm, so the migration runs exactly once.
+ */
+export function loadPrefs(surface: string): GraphPrefsLoad {
+  const raw = readDeviceSetting<unknown>(PREFS_KEY(surface), null);
+  const base = defaultPrefs();
+  if (!isPlainObject(raw)) return { prefs: base, persist: true };
+
+  const version = raw["version"];
+  if (typeof version === "number" && Number.isInteger(version)) {
+    if (version > PREFS_VERSION) {
+      return { prefs: base, persist: false };
+    }
+    const inner = raw["prefs"];
+    return {
+      prefs: sanitizePrefs(isPlainObject(inner) ? inner : {}, base),
+      persist: true,
+    };
+  }
+
+  // Legacy marker-key bag (pre-versioning).
+  const prefs = sanitizePrefs(raw, base);
   // One-time gravity-default flip: bags saved before the marker existed
   // carry centralGravityOn: true because it WAS the default — retire that
   // once. A post-flip save always carries the marker.
-  if (stored.gravityDefaultMigrated !== true && prefs.centralGravityOn === true) {
+  if (raw["gravityDefaultMigrated"] !== true && prefs.centralGravityOn === true) {
     prefs.centralGravityOn = false;
   }
-  prefs.gravityDefaultMigrated = true;
   // Same pattern for the semantic-default flip: a pre-marker bag carries
   // families.semantic: true from the old default, not an owner choice.
-  if (stored.semanticDefaultMigrated !== true && prefs.families.semantic === true) {
+  if (raw["semanticDefaultMigrated"] !== true && prefs.families.semantic === true) {
     prefs.families = { ...prefs.families, semantic: false };
   }
-  prefs.semanticDefaultMigrated = true;
-  return prefs;
+  return { prefs, persist: true };
 }
