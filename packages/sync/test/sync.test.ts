@@ -1448,3 +1448,56 @@ describe("snapshot upload — auto-prune", () => {
     expect(relay2.getSnapshotMeta().hasSnapshot).toBe(true);
   });
 });
+
+describe("detectConflicts — content_conflict (the offline same-block LWW window)", () => {
+  const NODE_C = "0192a000-0000-7000-8000-0000000000cc";
+
+  it("captures the losing side's content in both HLC directions", () => {
+    // Remote wrote later (higher HLC): the LOCAL text loses.
+    const remoteWins = detectConflicts(
+      [makeEnvelope(DEVICE_B, T0 + 9000, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "remote text" }] })],
+      [makeEnvelope(DEVICE_A, T0 + 8900, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "local text" }] })],
+    ).filter((c) => c.conflictType === "content_conflict");
+    expect(remoteWins).toHaveLength(1);
+    expect(remoteWins[0]!.losingContent?.deviceId).toBe(DEVICE_A);
+    expect(remoteWins[0]!.losingContent?.contentAst).toEqual([{ type: "text", text: "local text" }]);
+
+    // Local wrote later: the REMOTE text loses.
+    const localWins = detectConflicts(
+      [makeEnvelope(DEVICE_B, T0 + 8900, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "remote text" }] })],
+      [makeEnvelope(DEVICE_A, T0 + 9000, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "local text" }] })],
+    ).filter((c) => c.conflictType === "content_conflict");
+    expect(localWins).toHaveLength(1);
+    expect(localWins[0]!.losingContent?.deviceId).toBe(DEVICE_B);
+    expect(localWins[0]!.losingContent?.contentAst).toEqual([{ type: "text", text: "remote text" }]);
+  });
+
+  it("uses each side's LATEST content write and stays quiet on identical content or non-content updates", () => {
+    // Multiple local writes: the latest one contests (and loses).
+    const conflicts = detectConflicts(
+      [makeEnvelope(DEVICE_B, T0 + 9100, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "winner" }] })],
+      [
+        makeEnvelope(DEVICE_A, T0 + 9050, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "stale draft" }] }),
+        makeEnvelope(DEVICE_A, T0 + 9080, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "latest draft" }] }),
+      ],
+    ).filter((c) => c.conflictType === "content_conflict");
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]!.losingContent?.contentAst).toEqual([{ type: "text", text: "latest draft" }]);
+
+    // Identical content on both sides is convergence, not a clash.
+    expect(
+      detectConflicts(
+        [makeEnvelope(DEVICE_B, T0 + 9200, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "same" }] })],
+        [makeEnvelope(DEVICE_A, T0 + 9210, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "same" }] })],
+      ).filter((c) => c.conflictType === "content_conflict"),
+    ).toHaveLength(0);
+
+    // An icon-only update never clashes textually.
+    expect(
+      detectConflicts(
+        [makeEnvelope(DEVICE_B, T0 + 9300, "object.update", { objectId: NODE_C, icon: "star" })],
+        [makeEnvelope(DEVICE_A, T0 + 9310, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "text" }] })],
+      ).filter((c) => c.conflictType === "content_conflict"),
+    ).toHaveLength(0);
+  });
+});

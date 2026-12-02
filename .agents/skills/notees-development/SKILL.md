@@ -56,7 +56,9 @@ summary here.
    and the client lockstep.
 6. **Don't fake the designed-not-built register**
    (`docs/developers/development.md`) — typed-link resolution, citations,
-   plugins, TreeCrdt port, the outliner editor program, etc. are not shipped
+   plugins, the outliner editor program, a multi-writer sequence CRDT (the v1
+   Yjs "TreeCrdt" is retired as a port target — leases + conflict recovery
+   cover the solo era), etc. are not shipped
    (E2EE shipped 2026-11 and keying is unconditional — no plaintext path).
    Never document, test, or build against designed-only items as if they
    existed.
