@@ -10,10 +10,33 @@
  * reads empty, never as raw uuid text.
  */
 
-import { plainTextExcerpt } from "@notees/domain";
+import { plainTextExcerpt, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import type { AnyClient } from "../collection/types.js";
 import { carrierStateOf } from "../metadata/carrierState.js";
+
+/** The reserved per-value metadata key marking a citekey pinned. */
+export const CITEKEY_PINNED_METADATA_KEY = "pinned";
+
+/** The pin-write metadata: pin flips ride a value rewrite (LWW at the row). */
+export function citekeyPinMetadata(pinned: boolean): Record<string, unknown> {
+  return { [CITEKEY_PINNED_METADATA_KEY]: pinned };
+}
+
+/**
+ * The pinned read: true when ANY effective citekey row's authored metadata
+ * pins it. Only `true` pins — an explicit `false` (the unpin write) or
+ * absent metadata reads unpinned.
+ */
+export function citekeyIsPinned(
+  rows: ReadonlyArray<{ propertySchemaId: string; metadata: Record<string, unknown> | null }>,
+): boolean {
+  return rows.some(
+    (row) =>
+      row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.citekey &&
+      row.metadata?.[CITEKEY_PINNED_METADATA_KEY] === true,
+  );
+}
 
 /** The citekey's current text ("" when absent, dead, or whitespace-only). */
 export function citekeyTextOf(client: AnyClient, value: unknown): string {

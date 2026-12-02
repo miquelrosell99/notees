@@ -76,6 +76,9 @@ export interface SourcesFeatureSettings {
   resolverEnabled: boolean;
   /** The reading tracker (proposal 2026-11-26): off unless explicitly enabled. */
   readingTracker: boolean;
+  /** The citekey authority (the migration script owns the flip; the section
+   *  only LABELS it — "the UI labels its authority"). */
+  citekeyAuthority: "legacy" | "derived";
 }
 
 function readSourcesSettings(
@@ -89,6 +92,7 @@ function readSourcesSettings(
     // toggle mirrors that contract, not an absent-means-off reading.
     resolverEnabled: settings.resolverEnabled !== false,
     readingTracker: settings.readingTracker === true,
+    citekeyAuthority: settings.citekeyAuthority === "derived" ? "derived" : "legacy",
   };
 }
 
@@ -187,6 +191,13 @@ export function SourcesSettingsSection({
             words); anything else is a literal. A pinned citekey is never recomputed; an unpinned one
             follows the pattern as it tracks metadata.
           </p>
+          {settings.citekeyAuthority === "derived" ? (
+            <p className="settings-item__description">
+              Citekey authority: <strong>computed on read</strong> — an unpinned citekey derives from the
+              current metadata on every read (edits never rewrite stored values); a pinned citekey is the
+              authored override.
+            </p>
+          ) : null}
         </div>
         <div className="sources-settings__pattern-field">
           <TextField

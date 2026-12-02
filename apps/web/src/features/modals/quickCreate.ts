@@ -1002,6 +1002,11 @@ export function citationDraftOf(
   const trimmedCitekey = textOf("citekey").trim();
   const settings = readSourceSettings(client);
   const stagedDate = parseStagedDateText(textOf("publicationDate"));
+  // The collision scan's input: under the derived authority the live
+  // library's COMPUTED keys (the create flow's new node joins that order);
+  // under the legacy authority the stored values, as before.
+  const derived = derivedCitekeysFor(client);
+  const collisionSet = derived !== null ? [...derived.values()] : existingCitekeys(client);
   // Generation is unconditional while the feature is on (no autoCitekey
   // toggle — the owner ruling 2026-10-29); the duplicate-warning draft and
   // the flush share this, so what warns is exactly what would write. An
@@ -1016,7 +1021,7 @@ export function citationDraftOf(
             year: stagedDate === null ? null : Number(stagedDate.iso.slice(0, 4)),
             title,
           },
-          existingCitekeys(client),
+          collisionSet,
         );
   return {
     doi: textOf("doi").trim(),
@@ -1071,47 +1076,16 @@ export function existingCitekeys(client: AnyClient): string[] {
   return out;
 }
 
-/**
- * The citekey/resolver-surface snapshot of the sources feature settings.
- * Generation has NO toggle (the owner ruling 2026-10-29: citekeys always
- * generate while the Sources feature is on — the opt-out is pinning or a
- * hand-edit, never a default-off switch); the snapshot carries the feature
- * gate itself so every consumer keys off ONE read.
- */
-export interface SourceSettingsSnapshot {
-  citekeyPattern: string | undefined;
-  /** The feature gate: an absent row or an explicit enabled:false disables
-   *  every automatic citekey write (create-fill, backfill, auto-track). */
-  sourcesEnabled: boolean;
-  /**
-   * The resolver gate read (the add-source dialog): an absent row or absent
-   * key is the server default ON — only an explicit `false` disables.
-   */
-  resolverEnabled: boolean;
-  /** The reading tracker (proposal 2026-11-26): off unless explicitly enabled. */
-  readingTracker: boolean;
-}
+// The feature-settings snapshot lives in features/sources/sourceSettings.ts
+// (the derived-citekey engine shares it without an import cycle); re-exported
+// here so the historical quick-create import path keeps working.
+export {
+  readSourceSettings,
+  type SourceSettingsSnapshot,
+} from "../sources/sourceSettings.js";
 
-/**
- * The sources feature row read (task-5 settings write the same row): an
- * absent row or absent key is the server default — the pattern undefined
- * (the default pattern renders instead), the resolver ON (the egress gate,
- * only an explicit false disables), and generation governed by the FEATURE
- * toggle alone (enabled:false — the family off — is the only off switch;
- * the retired autoCitekey key is never read: rows carrying it converge by
- * idempotence, one whole-row settings write at a time).
- */
-export function readSourceSettings(client: AnyClient): SourceSettingsSnapshot {
-  const rows = client.listFeatureRows?.() ?? [];
-  const row = rows.find((entry) => entry.feature === "sources");
-  const settings = row?.settings ?? {};
-  return {
-    citekeyPattern: typeof settings.citekeyPattern === "string" ? settings.citekeyPattern : undefined,
-    sourcesEnabled: row === undefined || row.enabled !== false,
-    resolverEnabled: settings.resolverEnabled !== false,
-    readingTracker: settings.readingTracker === true,
-  };
-}
+import { readSourceSettings } from "../sources/sourceSettings.js";
+import { derivedCitekeysFor } from "../sources/derivedCitekey.js";
 
 /**
  * The duplicate-warning scan: the LIVE source node already carrying the

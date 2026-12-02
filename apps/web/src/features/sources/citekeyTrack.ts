@@ -55,28 +55,15 @@ import { isCitationFamilyClass, readSourceSettings } from "../modals/quickCreate
 import { citekeyRegenerationFor } from "./citekeyRegenerate.js";
 import { citekeyTextOf } from "./citekeyValue.js";
 
-/** The reserved per-value metadata key marking a citekey pinned. */
-export const CITEKEY_PINNED_METADATA_KEY = "pinned";
-
-/** The pin-write metadata: pin flips ride a value rewrite (LWW at the row). */
-export function citekeyPinMetadata(pinned: boolean): Record<string, unknown> {
-  return { [CITEKEY_PINNED_METADATA_KEY]: pinned };
-}
-
-/**
- * The pinned read: true when ANY effective citekey row's authored metadata
- * pins it. Only `true` pins — an explicit `false` (the unpin write) or
- * absent metadata reads unpinned.
- */
-export function citekeyIsPinned(
-  rows: ReadonlyArray<{ propertySchemaId: string; metadata: Record<string, unknown> | null }>,
-): boolean {
-  return rows.some(
-    (row) =>
-      row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.citekey &&
-      row.metadata?.[CITEKEY_PINNED_METADATA_KEY] === true,
-  );
-}
+// The pin contract lives beside the value-shape read (citekeyValue.ts) so
+// the derived-citekey engine shares it without a cycle; re-exported here
+// for the historical import path.
+export {
+  CITEKEY_PINNED_METADATA_KEY,
+  citekeyIsPinned,
+  citekeyPinMetadata,
+} from "./citekeyValue.js";
+import { citekeyIsPinned } from "./citekeyValue.js";
 
 /**
  * The sync engine — one recompute-and-mend pass over ONE node. Callers:
@@ -90,7 +77,13 @@ export async function syncSourceCitekey(client: AnyClient, nodeId: string): Prom
   if (node === undefined || node.isClass) return false;
   if (node.classIds.length === 0) return false;
   if (!node.classIds.some((classId) => isCitationFamilyClass(client, classId))) return false;
-  if (!readSourceSettings(client).sourcesEnabled) return false;
+  const settings = readSourceSettings(client);
+  if (!settings.sourcesEnabled) return false;
+  // The derived-authority cutover RETIRES the watcher: under
+  // `citekeyAuthority: "derived"` an unpinned citekey is computed on read
+  // and the engine must not keep rewriting unpinned semantic values. The
+  // open-backfill guard and the change watcher both ride this gate.
+  if (settings.citekeyAuthority === "derived") return false;
 
   const citekeyRows = client
     .getEffectiveProperties(nodeId)

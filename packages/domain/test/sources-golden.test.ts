@@ -17,6 +17,8 @@ import {
   citationEntryFromRows,
   classifySourceInput,
   compileCitekeyPattern,
+  deriveLibraryCitekeys,
+  derivedCitekeyFingerprint,
   generateCitekey,
   groupSourceDuplicates,
   planSourceFill,
@@ -25,6 +27,7 @@ import {
   SYSTEM_PROPERTY_UUIDS,
   agentCitationNameFromRows,
   type CitekeyEntry,
+  type DerivedCitekeyNode,
   type LegacyCitekeyRow,
   type SourceDuplicateRow,
   type SourceFillGates,
@@ -232,6 +235,71 @@ describe("golden: the unified reconcile planner", () => {
       }
     });
   }
+});
+
+// --- citekey-derive.json ---------------------------------------------------------
+
+interface DeriveVector {
+  name: string;
+  pattern: string | null;
+  nodes: DerivedCitekeyNode[];
+  expect: Record<string, string>;
+}
+
+describe("golden: derived citekeys (the cutover authority)", () => {
+  const { vectors } = fixture<{ vectors: DeriveVector[] }>("citekey-derive.json");
+  for (const vector of vectors) {
+    it(vector.name, () => {
+      const derived = deriveLibraryCitekeys(vector.pattern ?? undefined, vector.nodes);
+      expect(Object.fromEntries(derived)).toEqual(vector.expect);
+      // Determinism: any input order derives the identical map.
+      const shuffled = deriveLibraryCitekeys(vector.pattern ?? undefined, [
+        ...vector.nodes,
+      ].reverse());
+      expect(Object.fromEntries(shuffled)).toEqual(vector.expect);
+    });
+  }
+
+  it("the fingerprint covers every derivation input (cache-invalidation contract)", () => {
+    const base: DerivedCitekeyNode[] = [
+      { nodeId: "a", entry: { authors: ["Lovelace, Ada"], year: 1843, title: "Notes" } },
+      { nodeId: "b", entry: { authors: ["Curie, Marie"], year: 1903, title: "Radium" }, pinnedKey: "curie" },
+    ];
+    const fingerprint = derivedCitekeyFingerprint(undefined, base);
+    // Input order never changes the fingerprint.
+    expect(derivedCitekeyFingerprint(undefined, [...base].reverse())).toBe(fingerprint);
+    // The pattern is an input.
+    expect(derivedCitekeyFingerprint("[auth]", base)).not.toBe(fingerprint);
+    // A metadata edit is an input.
+    expect(
+      derivedCitekeyFingerprint(undefined, [
+        { ...base[0]!, entry: { ...base[0]!.entry, year: 1844 } },
+        base[1]!,
+      ]),
+    ).not.toBe(fingerprint);
+    // A pin flip is an input.
+    expect(
+      derivedCitekeyFingerprint(undefined, [base[0]!, { ...base[1]!, pinnedKey: null }]),
+    ).not.toBe(fingerprint);
+    // A member joining/leaving (the collision set) is an input.
+    expect(derivedCitekeyFingerprint(undefined, [base[0]!])).not.toBe(fingerprint);
+    expect(
+      derivedCitekeyFingerprint(undefined, [
+        ...base,
+        { nodeId: "c", entry: { authors: [], year: null, title: "" } },
+      ]),
+    ).not.toBe(fingerprint);
+  });
+
+  it("wiping the cache and recomputing yields identical output", () => {
+    const nodes: DerivedCitekeyNode[] = [
+      { nodeId: "a", entry: { authors: ["Lovelace, Ada"], year: 1843, title: "Notes" } },
+      { nodeId: "b", entry: { authors: ["Lovelace, Ada"], year: 1843, title: "Notes" } },
+    ];
+    const first = deriveLibraryCitekeys(undefined, nodes);
+    const recomputed = deriveLibraryCitekeys(undefined, nodes);
+    expect(Object.fromEntries(recomputed)).toEqual(Object.fromEntries(first));
+  });
 });
 
 // --- citekey-migration.json ------------------------------------------------------

@@ -29,7 +29,6 @@ import {
   SYSTEM_CLASS_UUIDS,
   SYSTEM_PROPERTY_UUIDS,
   SYSTEM_SOURCE_CLASS_BINDINGS,
-  agentCitationNameFromRows,
   citationEntryFromRows,
   deriveDisplayName,
   sourceNodeRefs,
@@ -49,6 +48,7 @@ import type {
   EffectiveProperty,
 } from "../../core/workspace-client/index.js";
 import type { CitekeyEntry } from "./citekey.js";
+import { derivedCitekeysFor, sourceAgentCitationName } from "./derivedCitekey.js";
 
 // The display derivation contracts live in @notees/domain (the shared,
 // client-replicated half — parity vectors: source-display.json);
@@ -342,12 +342,11 @@ export interface SourceRow {
   isActive: boolean;
 }
 
-/** The linkedAuthors fallback half of the read contract: the agent's
- *  "Family, Given" derivation lives in @notees/domain
- *  (`agentCitationNameFromRows` — the shared contract); the title fallback
- *  is the client's own read. */
+/** The linkedAuthors fallback half of the read contract: ONE glue shared
+ *  with the derived-citekey engine (`sourceAgentCitationName` — the
+ *  domain's "Family, Given" derivation + the client's title fallback). */
 function agentCitationName(client: SourcesReadSurface, agentId: string): string | null {
-  return agentCitationNameFromRows(client.getEffectiveProperties(agentId)) ?? titleOf(client, agentId);
+  return sourceAgentCitationName(client, agentId);
 }
 
 /**
@@ -385,6 +384,7 @@ function projectRow(
   client: SourcesReadSurface,
   node: ClientNode,
   ancestorCache: Map<string, string[]>,
+  derived: Map<string, string> | null,
 ): SourceRow {
   const rows = client.getEffectiveProperties(node.id);
   const classKey = primaryClassKey(client, node, ancestorCache);
@@ -401,7 +401,10 @@ function projectRow(
 
   // Year + citekey + attachments.
   const year = entry.year;
-  const citekey = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.citekey)[0] ?? "";
+  // Under the derived authority the row reads the COMPUTED key (a derived
+  // "" is a real answer — never a fallback to a stale stored row).
+  const citekey =
+    derived?.get(node.id) ?? sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.citekey)[0] ?? "";
   const doi = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.doi)[0] ?? "";
   const isbn = sourceTextLiterals(rows, SYSTEM_PROPERTY_UUIDS.isbn)[0] ?? "";
   // Count rows carrying a ref — the bound-but-empty synthesis reads value
@@ -482,6 +485,10 @@ export async function runSourcesQuery(
 ): Promise<SourceRow[]> {
   const result = await Promise.resolve(client.runQueryAst(buildSourcesAst({ classKey: filters.classKey })));
   const ancestorCache = new Map<string, string[]>();
+  // The derived-citekey authority (when the cutover flag is on): ONE library
+  // derivation per query, threaded into every row; null under the legacy
+  // authority (the stored values keep their authority).
+  const derived = derivedCitekeysFor(client);
   const seen = new Set<string>();
   const rows: SourceRow[] = [];
   for (const id of result.ids) {
@@ -489,7 +496,7 @@ export async function runSourcesQuery(
     seen.add(id);
     const node = client.getNode(id);
     if (node === undefined || node.isClass) continue;
-    rows.push(projectRow(client, node, ancestorCache));
+    rows.push(projectRow(client, node, ancestorCache, derived));
   }
   const q = (filters.q ?? "").trim().toLowerCase();
   const filtered = q === "" ? rows : rows.filter((row) => rowMatchesQ(row, q));

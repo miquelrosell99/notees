@@ -12,6 +12,7 @@ export * from "./markdownLinks.js";
 export * from "./zotero-types.js";
 export * from "./source-class-bindings.js";
 export * from "./citekey.js";
+export * from "./citekey-derive.js";
 export * from "./source-input.js";
 export * from "./source-duplicates.js";
 export * from "./source-display.js";
