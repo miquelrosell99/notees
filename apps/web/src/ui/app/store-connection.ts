@@ -25,6 +25,7 @@ import { AuthRequestError, createWorkspace, fetchWorkspaceKey, listWorkspaces, s
 import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 import { WorkerClient } from "@/core/worker-client.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
+import { configureLinkVisits } from "@/core/link-visits.js";
 import { localStoreHasContent } from "./local-store-content.js";
 import { settingsSectionFromPath } from "../../features/settings/SettingsPage.js";
 import { navFromPath } from "./routing.js";
@@ -540,6 +541,8 @@ export async function openStoreConnection(
   // workspace, so the offline registry may offer it while the server
   // can't answer.
   markLocalWorkspaceCopy(workspaceId);
+  // Bind the device-local link-navigation overlay to this workspace.
+  configureLinkVisits(workspaceId);
   return {
     client: nextClient,
     mode,
