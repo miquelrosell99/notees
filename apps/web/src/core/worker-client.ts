@@ -185,6 +185,9 @@ const READ_INVALIDATION: Record<string, "change" | "structure" | "scope"> = {
   // content-global one (the resolveAlias precedent).
   externalRefsOf: "scope",
   resolveExternalRef: "change",
+  // The prefix scan keys on an opaque namespace string that never appears in
+  // an affected set either — the same content-global class.
+  externalRefsByPrefix: "change",
   // Structural-global reads: definitions/membership/pure-of-args functions.
   listClasses: "structure",
   classIcons: "structure",
@@ -1005,6 +1008,11 @@ export class WorkerClient {
   /** Every live external ref mapped to the node, sorted (many refs per node). */
   externalRefsOf(nodeId: string): string[] {
     return this.cachedRead<string[]>("externalRefsOf", [nodeId], []);
+  }
+
+  /** Every live external ref under a namespace prefix, sorted (the importer's ledger scan). */
+  externalRefsByPrefix(prefix: string): Array<{ ref: string; nodeId: string }> {
+    return this.cachedRead<Array<{ ref: string; nodeId: string }>>("externalRefsByPrefix", [prefix], []);
   }
 
   // --- write API & sync (RPC; the worker's "changed" drives the cache refresh) --------

@@ -1,0 +1,18 @@
+BEGIN:VCARD
+VERSION:4.0
+FN:Good Card
+EMAIL:good@example.com
+END:VCARD
+BEGIN:VCARD
+FN:No Version
+EMAIL:nv@example.com
+END:VCARD
+BEGIN:VCARD
+VERSION:2.1
+FN:Ancient Card
+TEL;WORK:+1 555 0000
+END:VCARD
+BEGIN:VCARD
+VERSION:4.0
+FN:Unterminated Card
+EMAIL:ut@example.com

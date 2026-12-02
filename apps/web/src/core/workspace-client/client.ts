@@ -553,6 +553,10 @@ export class WorkspaceClient {
     return this.readsRefs.externalRefsOf(nodeId);
   }
 
+  externalRefsByPrefix(prefix: string) {
+    return this.readsRefs.externalRefsByPrefix(prefix);
+  }
+
   setExternalRef(ref: string, nodeId: string) {
     return this.readsRefs.setExternalRef(ref, nodeId);
   }
