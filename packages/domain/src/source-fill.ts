@@ -124,6 +124,56 @@ export function normalizeCreatorList(literals: readonly string[]): {
   return { values, duplicates };
 }
 
+/** One fill candidate (the gated unit every caller lowers onto). The value
+ *  is a string for scalar fills; the imports' creator fills carry the
+ *  literal list — the gate only ever drops EMPTY strings. */
+export interface SourceFillCandidate<V = string> {
+  name: SystemPropertyName;
+  value: V;
+}
+
+/**
+ * The gating core — every candidate passes the gates in the pinned order
+ * (held → unknown-schema → ineligible → not-bound); survivors keep their
+ * input order, refusals are reported with their reason. The bibliography
+ * imports lower their own candidate builders (the CSL spec fields, the
+ * Zotero extras, the venue set) onto THIS function, so the gating contract
+ * is one implementation across fetch-metadata and every import format.
+ */
+export function gateSourceFillCandidates<V>(
+  candidates: readonly SourceFillCandidate<V>[],
+  gates: SourceFillGates,
+): {
+  fills: Array<{ name: SystemPropertyName; schemaId: string; value: V }>;
+  excluded: SourceFillExclusion[];
+} {
+  const fills: Array<{ name: SystemPropertyName; schemaId: string; value: V }> = [];
+  const excluded: SourceFillExclusion[] = [];
+  for (const { name, value } of candidates) {
+    if (typeof value === "string" && value.length === 0) continue;
+    const schemaId = SYSTEM_PROPERTY_UUIDS[name];
+    const reported = typeof value === "string" ? value : undefined;
+    if (gates.held.has(schemaId)) {
+      excluded.push({ name, reason: "held", ...(reported !== undefined ? { value: reported } : {}) });
+      continue;
+    }
+    if (gates.known !== undefined && !gates.known(schemaId)) {
+      excluded.push({ name, reason: "unknown-schema", ...(reported !== undefined ? { value: reported } : {}) });
+      continue;
+    }
+    if (gates.eligible !== undefined && !gates.eligible(schemaId)) {
+      excluded.push({ name, reason: "ineligible", ...(reported !== undefined ? { value: reported } : {}) });
+      continue;
+    }
+    if (gates.roster !== undefined && !gates.roster.has(name)) {
+      excluded.push({ name, reason: "not-bound", ...(reported !== undefined ? { value: reported } : {}) });
+      continue;
+    }
+    fills.push({ name, schemaId, value });
+  }
+  return { fills, excluded };
+}
+
 /**
  * Plan the fills for ONE record against ONE node. Pure: same record + gates
  * → same plan. The candidate order is the record's `fields` order, then the
@@ -134,42 +184,24 @@ export function planSourceFill(
   record: SourceFillRecord,
   gates: SourceFillGates,
 ): SourceFillPlan {
-  const fills: SourceFillPlan["fills"] = [];
-  const excluded: SourceFillExclusion[] = [];
-
-  const push = (name: SystemPropertyName, value: string | undefined): void => {
-    if (value === undefined || value.length === 0) return;
-    const schemaId = SYSTEM_PROPERTY_UUIDS[name];
-    if (gates.held.has(schemaId)) {
-      excluded.push({ name, reason: "held", value });
-      return;
-    }
-    if (gates.known !== undefined && !gates.known(schemaId)) {
-      excluded.push({ name, reason: "unknown-schema", value });
-      return;
-    }
-    if (gates.eligible !== undefined && !gates.eligible(schemaId)) {
-      excluded.push({ name, reason: "ineligible", value });
-      return;
-    }
-    if (gates.roster !== undefined && !gates.roster.has(name)) {
-      excluded.push({ name, reason: "not-bound", value });
-      return;
-    }
-    fills.push({ name, schemaId, value });
-  };
-
+  const candidates: SourceFillCandidate[] = [];
   for (const [key, value] of Object.entries(record.fields)) {
-    push(key as SystemPropertyName, value);
+    candidates.push({ name: key as SystemPropertyName, value });
   }
   // Base-family extras the record carries top-level (a PMID-resolved record
   // may still hand back the DOI — and vice versa).
-  push("doi", record.doi);
-  push("isbn", record.isbn);
-  push("pmid", record.pmid);
-  push("pmcid", record.pmcid);
-  push("url", record.url);
-  push("publisher", record.publisher);
+  const extras: Array<[SystemPropertyName, string | undefined]> = [
+    ["doi", record.doi],
+    ["isbn", record.isbn],
+    ["pmid", record.pmid],
+    ["pmcid", record.pmcid],
+    ["url", record.url],
+    ["publisher", record.publisher],
+  ];
+  for (const [name, value] of extras) {
+    if (value !== undefined) candidates.push({ name, value });
+  }
+  const { fills, excluded } = gateSourceFillCandidates(candidates, gates);
 
   // The publication date rides the year date-chain node; its only gate is
   // the held check (the import/fetch surfaces never eligibility-gate it —
