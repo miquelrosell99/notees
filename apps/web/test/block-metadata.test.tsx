@@ -1,17 +1,20 @@
 /**
  * Block-level metadata tests (2026-10-01 layout): classes ride the block
- * row's right-hand column, tags a dedicated row below (only when set), and
+ * row's right-hand column, tags a dedicated row below (only when set — the
+ * focused block view's root row excepted: it stays mounted even empty so
+ * the zoomed block's Add-tag affordance is always reachable), and
  * properties the collapsed "Metadata N" section (hidden when empty). A
  * plain block shows none of the below-row chrome.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { FocusedBlockView } from "../src/ui/FocusedBlockView.js";
 import { PageView } from "../src/ui/PageView.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
@@ -178,6 +181,61 @@ describe("BlockRow metadata section", () => {
     const { container } = render(<PageView client={client} pageId={pageId} embedded />);
     expect(container.querySelector(".node-metadata-section")).not.toBeNull();
     expect(container.querySelector(".nt-metadata-divider")).not.toBeNull();
+  });
+});
+
+describe("focused block view tags row", () => {
+  /** Drain the microtasks the collection's child load runs on. */
+  async function flush(): Promise<void> {
+    for (let i = 0; i < 4; i += 1) await act(async () => {});
+  }
+
+  it("the zoomed block's root row keeps the tags row mounted even with zero tags; nested rows keep the only-when-set rule", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Zoom" });
+    const blockId = await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "zoomed block" }],
+    });
+    const childId = await client.createObject({
+      parentId: blockId,
+      contentAst: [{ type: "text", text: "child block" }],
+    });
+    const node = client.getNode(blockId);
+    expect(node).toBeDefined();
+
+    const { container } = render(
+      <FocusedBlockView client={client} node={node!} viewMode="outline" />,
+    );
+    await flush();
+    // The root row's tags row renders EMPTY — the "Tags:" cue plus the
+    // dashed Add-tag affordance, no pills.
+    const root = container.querySelector(`[data-block-id="${blockId}"]`)!;
+    const tags = root.querySelector(":scope > .nt-block-tags");
+    expect(tags).not.toBeNull();
+    expect(tags!.textContent).toContain("Tags:");
+    expect(tags!.querySelector(".pill--add")).not.toBeNull();
+    // A nested child block keeps the only-when-set rule.
+    const child = container.querySelector(`[data-block-id="${childId}"]`)!;
+    expect(child.querySelector(":scope > .nt-block-tags")).toBeNull();
+  });
+
+  it("a read-only focused projection never shows the empty tags row", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "ZoomRO" });
+    const blockId = await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "zoomed block" }],
+    });
+    const node = client.getNode(blockId);
+    expect(node).toBeDefined();
+
+    const { container } = render(
+      <FocusedBlockView client={client} node={node!} viewMode="outline" readOnly />,
+    );
+    await flush();
+    expect(container.querySelector(`[data-block-id="${blockId}"]`)).not.toBeNull();
+    expect(container.querySelector(".nt-block-tags")).toBeNull();
   });
 });
 
