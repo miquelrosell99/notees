@@ -16,6 +16,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { SharesHub } from "../src/features/sharing/SharesHub.js";
 import {
+  fetchShareAudit,
   fetchUnifiedInbox,
   listUnifiedShares,
   revokeUnifiedShare,
@@ -27,6 +28,7 @@ vi.mock("../src/features/sharing/shareApi.js", () => ({
   listUnifiedShares: vi.fn(),
   revokeUnifiedShare: vi.fn(),
   fetchUnifiedInbox: vi.fn(),
+  fetchShareAudit: vi.fn(),
 }));
 
 vi.mock("../src/features/sharing/sealShare.js", () => ({
@@ -53,6 +55,8 @@ beforeEach(() => {
   vi.mocked(revokeUnifiedShare).mockReset();
   vi.mocked(fetchUnifiedInbox).mockReset();
   vi.mocked(resealLegacyShare).mockReset();
+  vi.mocked(fetchShareAudit).mockReset();
+  vi.mocked(fetchShareAudit).mockResolvedValue({ events: [] });
   // No inbox rows unless a test opts in — full peers see no section.
   vi.mocked(fetchUnifiedInbox).mockResolvedValue({ grants: [], confidential: [] });
 });
@@ -235,6 +239,29 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
     await act(async () => {});
     expect(screen.queryByText("Shared with me")).toBeNull();
+  });
+});
+
+describe("SharesHub — the audit disclosure", () => {
+  it("loads and lists activity events — kind, event, outcome, time; never secrets or content", async () => {
+    const client = await seedClient();
+    const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [share({ id: "s1", nodeId: alpha })] });
+    vi.mocked(fetchShareAudit).mockResolvedValue({
+      events: [
+        { id: "e2", shareId: "s1", kind: "link", event: "access_denied", actorId: null, at: 1_800_000_100_000, outcome: "denied" },
+        { id: "e1", shareId: "s1", kind: "link", event: "mint", actorId: "u-owner", at: 1_800_000_000_000, outcome: "ok" },
+      ],
+    });
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show activity" }));
+    expect(vi.mocked(fetchShareAudit)).toHaveBeenCalledWith("http://server", "tok", { limit: 100 });
+    expect(await screen.findByText(/Link · access denied \(denied\)/)).not.toBeNull();
+    expect(screen.getByText(/Link · created/)).not.toBeNull();
+    // The disclosure toggles closed again.
+    fireEvent.click(screen.getByRole("button", { name: "Hide activity" }));
+    expect(screen.queryByText(/Link · created/)).toBeNull();
   });
 });
 
