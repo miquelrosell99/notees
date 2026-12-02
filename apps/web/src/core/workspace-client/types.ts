@@ -851,6 +851,14 @@ export type ClientWriteOp =
       elementId?: string;
     }
   | { kind: "setExternalRef"; ref: string; nodeId: string }
+  | {
+      /** Record already-uploaded CAS bytes on a node (the asset.attach
+       *  envelope) — the file-drop attach gesture composes it with the asset
+       *  node's create + the attachments property.set in ONE undo batch. */
+      kind: "attachAsset";
+      nodeId: string;
+      asset: AssetUploadResult;
+    }
   | { kind: "unsetProperty"; objectId: string; propertySchemaId: string; idx?: number }
   | { kind: "assignProperty"; objectId: string; propertySchemaId: string }
   | { kind: "unassignProperty"; objectId: string; propertySchemaId: string }
