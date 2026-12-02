@@ -91,9 +91,9 @@ function columnTitles(id: string): string[] {
 }
 
 /** Render the board over the given node ids through the shared hub. */
-function renderBoard(client: WorkspaceClient, ids: string[], schemaId: string, persistKey?: string): void {
+function renderBoard(client: WorkspaceClient, ids: string[], schemaId: string, persistKey?: string) {
   const items = ids.map((id) => ({ node: client.getNode(id)! }));
-  render(
+  return render(
     <CollectionHub
       client={client}
       title="Board"
@@ -779,5 +779,233 @@ describe("the ranking opt-in", () => {
     // derives from the hosted (node, section) address).
     expect(screen.getByRole("radio", { name: "Ranked" })).not.toBeNull();
     expect(screen.getByRole("radio", { name: "Automatic" })).not.toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+/* Slice 3 — chrome: column reorder, WIP limits, keyboard, read-only, a11y   */
+/* ------------------------------------------------------------------------ */
+
+describe("board chrome", () => {
+  it("column reorder writes the schema option order — one undo entry, synced like any schema edit", async () => {
+    const { fireEvent, screen } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const card = await seedCard(client, "Card");
+    await client.setProperty(card, statusId, OPTION_A, 0);
+
+    renderBoard(client, [card], statusId, "board-reorder");
+    const titles = () =>
+      [...document.querySelectorAll(".board-column__title")].map((el) => el.textContent);
+    expect(titles()).toEqual(["Backlog", "Doing", "Done", "None"]);
+
+    const depthBefore = client.undoDepth().undo;
+    const doing = column(OPTION_B);
+    fireEvent.click(within(doing).getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move column left" }));
+    await flushWrites();
+
+    expect(
+      client.listPropertySchemas().find((s) => s.id === statusId)!.options!.map((o) => o.label),
+    ).toEqual(["Doing", "Backlog", "Done"]);
+    expect(titles()).toEqual(["Doing", "Backlog", "Done", "None"]);
+    expect(client.undoDepth().undo).toBe(depthBefore + 1);
+    // The None column never reorders: no move actions on its header.
+    expect(within(column("__none__")).queryByRole("menuitem", { name: /Move column/ })).toBeNull();
+
+    expect(await client.undo()).toBe(true);
+    expect(
+      client.listPropertySchemas().find((s) => s.id === statusId)!.options!.map((o) => o.label),
+    ).toEqual(["Backlog", "Doing", "Done"]);
+  });
+
+  it("collapse persists device-locally per surface", async () => {
+    const { fireEvent, screen, cleanup } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const card = await seedCard(client, "Card");
+    await client.setProperty(card, statusId, OPTION_A, 0);
+
+    const view = renderBoard(client, [card], statusId, "board-collapse");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse column Backlog" }));
+    expect(screen.getByRole("button", { name: "Expand column Backlog" })).not.toBeNull();
+    view.unmount();
+    cleanup();
+
+    renderBoard(client, [card], statusId, "board-collapse");
+    // The collapsed state survived the remount (device-local, never an op).
+    expect(screen.getByRole("button", { name: "Expand column Backlog" })).not.toBeNull();
+    expect(within(column(OPTION_A)).queryByText("Card")).toBeNull();
+  });
+
+  it("a WIP excess is visible but never blocks a move", async () => {
+    const { fireEvent, screen } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "A");
+    const b = await seedCard(client, "B");
+    for (const id of [a, b]) await client.setProperty(id, statusId, OPTION_A, 0);
+    writeDeviceSetting("board.order.board-wip", rankId);
+
+    renderBoard(client, [a, b], statusId, "board-wip");
+    // Set a WIP limit of 1 on Backlog through the header's inline editor.
+    fireEvent.click(within(column(OPTION_A)).getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set WIP limit…" }));
+    const input = screen.getByRole("spinbutton", { name: "WIP limit for column Backlog" });
+    fireEvent.change(input, { target: { value: "1" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await flushWrites();
+
+    // Two cards over a limit of 1: the badge warns (2/1, warning variant)…
+    const badge = within(column(OPTION_A)).getByText("2/1");
+    expect(badge.className).toContain("board-column__count--over");
+
+    // …and the excess never blocks: a move within the column still lands.
+    const result = await client.moveBoardCard({
+      nodeId: b, columnSchemaId: statusId, orderSchemaId: rankId,
+      targetOptionId: OPTION_A, multi: false, columnNodeIds: [a], afterNodeId: null,
+    });
+    expect(result.status).toBe("moved");
+    expect(rankOf(client, b, rankId)).toBe(0);
+  });
+
+  it("keyboard move-before/move-after reorders within the column (bound board)", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "Alpha");
+    const b = await seedCard(client, "Beta");
+    for (const id of [a, b]) await client.setProperty(id, statusId, OPTION_A, 0);
+    await client.setProperty(a, rankId, BOARD_RANK_STEP, 0);
+    await client.setProperty(b, rankId, 2 * BOARD_RANK_STEP, 0);
+    writeDeviceSetting("board.order.board-kbd", rankId);
+
+    renderBoard(client, [a, b], statusId, "board-kbd");
+    const cardEl = (title: string) =>
+      within(column(OPTION_A)).getByText(title).closest(".board-card") as HTMLElement;
+
+    // Alt+ArrowDown: Alpha moves after Beta — a rank write, one undo entry.
+    const depthBefore = client.undoDepth().undo;
+    fireEvent.keyDown(cardEl("Alpha"), { key: "ArrowDown", altKey: true });
+    await flushWrites();
+    expect(rankOf(client, a, rankId)).toBe(3 * BOARD_RANK_STEP);
+    expect(client.undoDepth().undo).toBe(depthBefore + 1);
+    const announcer = document.querySelector(".board-announcer")!;
+    expect(announcer.textContent).toContain("Moved Alpha to Backlog, position 2 of 2");
+
+    // Alt+ArrowUp: Alpha returns to the top (the initial step below Beta).
+    fireEvent.keyDown(cardEl("Alpha"), { key: "ArrowUp", altKey: true });
+    await flushWrites();
+    expect(rankOf(client, a, rankId)).toBe(BOARD_RANK_STEP);
+    expect(announcer.textContent).toContain("position 1 of 2");
+  });
+
+  it("Alt+ArrowRight moves the card to the adjacent column", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "Alpha");
+    await client.setProperty(a, statusId, OPTION_A, 0);
+    writeDeviceSetting("board.order.board-kbd-x", rankId);
+
+    renderBoard(client, [a], statusId, "board-kbd-x");
+    const cardEl = within(column(OPTION_A)).getByText("Alpha").closest(".board-card") as HTMLElement;
+    fireEvent.keyDown(cardEl, { key: "ArrowRight", altKey: true });
+    await flushWrites();
+    expect(columnValueOf(client, a, statusId)).toBe(OPTION_B);
+    expect(rankOf(client, a, rankId)).toBe(BOARD_RANK_STEP);
+    expect(document.querySelector(".board-announcer")!.textContent).toContain("Moved Alpha to Doing");
+  });
+
+  it("keyboard reorder on an unbound board is an honest no-op with an explanation", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const a = await seedCard(client, "Alpha");
+    const b = await seedCard(client, "Beta");
+    for (const id of [a, b]) await client.setProperty(id, statusId, OPTION_A, 0);
+
+    renderBoard(client, [a, b], statusId, "board-kbd-unbound");
+    const depthBefore = client.undoDepth().undo;
+    const cardEl = within(column(OPTION_A)).getByText("Alpha").closest(".board-card") as HTMLElement;
+    fireEvent.keyDown(cardEl, { key: "ArrowDown", altKey: true });
+    await flushWrites();
+    expect(client.undoDepth().undo).toBe(depthBefore);
+    expect(document.querySelector(".board-announcer")!.textContent).toContain("has no order property");
+  });
+
+  it("a card in the None column has no ranked order — the keyboard says so", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "Floater");
+    writeDeviceSetting("board.order.board-kbd-none", rankId);
+
+    renderBoard(client, [a], statusId, "board-kbd-none");
+    const cardEl = within(column("__none__")).getByText("Floater").closest(".board-card") as HTMLElement;
+    fireEvent.keyDown(cardEl, { key: "ArrowDown", altKey: true });
+    await flushWrites();
+    expect(document.querySelector(".board-announcer")!.textContent).toContain("no column to order");
+  });
+
+  it("read-only boards render every row but no mutation chrome", async () => {
+    const { NodeCollection } = await import("../src/features/collection/index.js");
+    const { screen } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "Alpha");
+    await client.setProperty(a, statusId, OPTION_A, 0);
+    writeDeviceSetting("board.order.board-ro", rankId);
+
+    render(
+      <NodeCollection
+        viewMode="board"
+        client={client}
+        items={[{ node: client.getNode(a)! }]}
+        groupBy={{ kind: "property", schemaId: statusId }}
+        boardKey="board-ro"
+        readOnly
+      />,
+    );
+    // The card renders; the ranking toggle and the column actions do not.
+    expect(within(column(OPTION_A)).getByText("Alpha")).not.toBeNull();
+    expect(screen.queryByRole("radio", { name: "Ranked" })).toBeNull();
+    expect(within(column(OPTION_A)).queryByRole("button", { name: "More actions" })).toBeNull();
+    // The card carries no drag affordance.
+    expect(within(column(OPTION_A)).getByText("Alpha").closest(".board-card")!.className).toContain(
+      "board-card--readonly",
+    );
+  });
+
+  it("a failed write announces itself and leaves the card where it was", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const client = await seedClient();
+    const statusId = await seedStatusSchema(client);
+    const rankId = await seedRankSchema(client);
+    const a = await seedCard(client, "Alpha");
+    const b = await seedCard(client, "Beta");
+    for (const id of [a, b]) await client.setProperty(id, statusId, OPTION_A, 0);
+    await client.setProperty(a, rankId, BOARD_RANK_STEP, 0);
+    await client.setProperty(b, rankId, 2 * BOARD_RANK_STEP, 0);
+    writeDeviceSetting("board.order.board-fail", rankId);
+
+    const failing = new Proxy(client, {
+      get: (target, key, receiver) => {
+        if (key === "moveBoardCard") return () => Promise.reject(new Error("disk full"));
+        return Reflect.get(target, key, receiver);
+      },
+    }) as WorkspaceClient;
+    renderBoard(failing, [a, b], statusId, "board-fail");
+    const cardEl = within(column(OPTION_A)).getByText("Alpha").closest(".board-card") as HTMLElement;
+    fireEvent.keyDown(cardEl, { key: "ArrowDown", altKey: true });
+    await flushWrites();
+    expect(document.querySelector(".board-announcer")!.textContent).toContain("couldn't be moved");
+    // Nothing was written — the ranks stand.
+    expect(rankOf(client, a, rankId)).toBe(BOARD_RANK_STEP);
   });
 });

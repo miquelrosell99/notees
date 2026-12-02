@@ -122,3 +122,31 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* The card is keyboard-focusable (Alt+Arrow moves): the standard focus ring. */
+.board-card:focus-visible {
+  outline: var(--border-width-thick) solid var(--md-sys-color-primary);
+  outline-offset: 0;
+  border-radius: var(--radius-md);
+}
+
+.board-card--readonly {
+  cursor: default;
+}
+
+/* WIP excess: the count badge switches to the warning variant (kit); the
+   alert glyph rides beside it. */
+.board-column__wip-warning {
+  display: inline-flex;
+  align-items: center;
+  color: var(--md-sys-color-warning, var(--md-sys-color-error));
+}
+
+.board-column__wip-edit {
+  display: inline-flex;
+  width: 6ch;
+}
+
+.board-column__actions {
+  margin-inline-start: auto;
+}
