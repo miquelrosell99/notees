@@ -19,20 +19,38 @@
  * is an honest no-op with an explanation — per-device order is never
  * presented as synchronized order.
  *
- * Columns collapse via their header chevron (session state); cards reuse
- * the flat NodeCard, cover layouts included. Each column windows its card
- * list independently (the shared useWindowed + ShowMoreButton convention) —
- * the column count badge and the drop logic read the FULL bucket; only the
- * rendering is windowed, and the "Show more" affordance names the hidden
- * count at the column's end.
+ * Chrome (the kanban slice's register):
+ *  - COLUMN REORDER (the header overflow's Move left/right) writes the
+ *    schema's OPTION ORDER — an op, synced like any schema edit;
+ *  - COLLAPSE and WIP LIMITS are device-local prefs (`board.collapsed.*`,
+ *    `board.wip.*` — never ops); a WIP excess is a visible warning, never
+ *    a block (drops and writes always land);
+ *  - KEYBOARD moves mirror the drag: Alt+ArrowUp/Down reorders within the
+ *    column (move before/after), Alt+ArrowLeft/Right moves across columns —
+ *    the same performMove write path, the same one-undo batches;
+ *  - every outcome names itself in the polite announcer (moves with their
+ *    landing position, honest no-ops, failed writes);
+ *  - READ-ONLY boards (props.readOnly) render every row and keep the
+ *    display prefs, but no drag, no keyboard move, no ranking toggle, no
+ *    column actions;
+ *  - touch drags ride the TouchSensor (a short press delay so scrolling
+ *    stays scroll); pointer drags keep the 4px activation distance.
+ *
+ * Columns collapse via their header chevron; cards reuse the flat NodeCard,
+ * cover layouts included. Each column windows its card list independently
+ * (the shared useWindowed + ShowMoreButton convention) — the column count
+ * badge and the drop logic read the FULL bucket; only the rendering is
+ * windowed, and the "Show more" affordance names the hidden count at the
+ * column's end.
  */
 
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
@@ -46,12 +64,13 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
-import { EmptyState, Badge } from "../../components/ui/kit/index.js";
+import { EmptyState, Badge, MoreActions, TextField } from "../../components/ui/kit/index.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { Icon } from "../../ui/Icon.js";
 import { titleOfNode } from "../../ui/dateDisplay.js";
 import { OutlinerContext, useOutlinerValue } from "../../ui/outliner-context.js";
 import { useBoardOrderPreference, useCoverLayoutPreference } from "../../ui/viewPrefs.js";
+import { useDeviceSetting } from "../settings/deviceSettings.js";
 import { NodeCard, CoverLayoutToggle } from "./CardsView.js";
 import { useViewSelection, SelectionExportControls } from "./selectionExport.js";
 import { useWindowed } from "./useWindowed.js";
@@ -126,20 +145,26 @@ function DraggableCard({
   props,
   coverLayout,
   selection,
+  readOnly,
+  onKeyDown,
 }: {
   item: NodeCollectionItem;
   props: NodeCollectionProps;
   coverLayout: CoverLayout;
   selection?: { checked: boolean; onToggle: () => void } | undefined;
+  readOnly: boolean;
+  onKeyDown: (event: React.KeyboardEvent, item: NodeCollectionItem) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({
     id: item.node.id,
+    disabled: readOnly,
   });
   return (
     <div
       ref={setNodeRef}
-      className={`board-card${isDragging ? " board-card--dragging" : ""}`}
+      className={`board-card${isDragging ? " board-card--dragging" : ""}${readOnly ? " board-card--readonly" : ""}`}
       style={{ transform: CSS.Transform.toString(transform) }}
+      onKeyDown={(event) => onKeyDown(event, item)}
       {...attributes}
       {...listeners}
     >
@@ -159,6 +184,14 @@ function BoardColumn({
   coverLayout,
   selectable,
   selection,
+  readOnly,
+  reorderable,
+  canMoveLeft,
+  canMoveRight,
+  onMoveColumn,
+  wipLimit,
+  onSetWipLimit,
+  onCardKeyDown,
 }: {
   columnId: string;
   label: string;
@@ -171,14 +204,53 @@ function BoardColumn({
   /** Selection export: card checkboxes + the column's checked set. */
   selectable: boolean;
   selection: ViewSelection;
+  readOnly: boolean;
+  /** An option column (the None column never reorders — it always trails). */
+  reorderable: boolean;
+  canMoveLeft: boolean;
+  canMoveRight: boolean;
+  onMoveColumn: (direction: -1 | 1) => void;
+  /** The device-local WIP limit (null = none); an excess warns, never blocks. */
+  wipLimit: number | null;
+  onSetWipLimit: (limit: number | null) => void;
+  onCardKeyDown: (event: React.KeyboardEvent, item: NodeCollectionItem) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: columnId });
+  /** The WIP limit's inline editor (the header swaps the count for it). */
+  const [editingWip, setEditingWip] = useState(false);
+  const [wipDraft, setWipDraft] = useState("");
   // The column's cards are the windowed collection — the header
   // count above still names the FULL bucket, and drags resolve positions
   // against it (ordered() at the board level), so the window is display-only.
   const { visible, remaining, showMore } = useWindowed(items, {
     enabled: props.windowed ?? true,
   });
+  const overWip = wipLimit !== null && count > wipLimit;
+  const applyWipDraft = () => {
+    const parsed = Number.parseInt(wipDraft, 10);
+    if (Number.isFinite(parsed) && parsed > 0) onSetWipLimit(parsed);
+    setEditingWip(false);
+  };
+  const columnActions = [
+    ...(reorderable
+      ? [
+          { id: "move-left", icon: "mdi-arrow-left", label: "Move column left", disabled: !canMoveLeft, onSelect: () => onMoveColumn(-1) },
+          { id: "move-right", icon: "mdi-arrow-right", label: "Move column right", disabled: !canMoveRight, onSelect: () => onMoveColumn(1) },
+        ]
+      : []),
+    {
+      id: "set-wip",
+      icon: "mdi-speedometer",
+      label: wipLimit === null ? "Set WIP limit…" : `Change WIP limit (${wipLimit})…`,
+      onSelect: () => {
+        setWipDraft(wipLimit === null ? "" : String(wipLimit));
+        setEditingWip(true);
+      },
+    },
+    ...(wipLimit !== null
+      ? [{ id: "clear-wip", icon: "mdi-close-circle-outline", label: "Clear WIP limit", onSelect: () => onSetWipLimit(null) }]
+      : []),
+  ];
   return (
     <section className={`board-column${isOver ? " board-column--over" : ""}`} data-column-id={columnId}>
       <header className="board-column__header">
@@ -196,7 +268,40 @@ function BoardColumn({
           />
         </button>
         <span className="board-column__title">{label}</span>
-        <Badge className="board-column__count" size="xs">{count}</Badge>
+        {editingWip ? (
+          <span className="board-column__wip-edit">
+            <TextField
+              size="sm"
+              type="number"
+              min={1}
+              value={wipDraft}
+              aria-label={`WIP limit for column ${label}`}
+              onChange={(event) => setWipDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") applyWipDraft();
+                if (event.key === "Escape") setEditingWip(false);
+              }}
+              onBlur={applyWipDraft}
+              autoFocus
+            />
+          </span>
+        ) : (
+          <Badge
+            className={`board-column__count${overWip ? " board-column__count--over" : ""}`}
+            size="xs"
+            {...(overWip ? { variant: "warning" as const } : {})}
+          >
+            {wipLimit !== null ? `${count}/${wipLimit}` : count}
+          </Badge>
+        )}
+        {overWip && (
+          <span className="board-column__wip-warning" title={`Over the WIP limit of ${wipLimit}`}>
+            <Icon path="mdi-alert-outline" size={0.7} />
+          </span>
+        )}
+        {!readOnly && (
+          <MoreActions items={columnActions} className="board-column__actions" />
+        )}
       </header>
       {!collapsed && (
         <div className="board-column__body" ref={setNodeRef}>
@@ -207,6 +312,8 @@ function BoardColumn({
                 item={item}
                 props={props}
                 coverLayout={coverLayout}
+                readOnly={readOnly}
+                onKeyDown={onCardKeyDown}
                 selection={
                   selectable
                     ? {
@@ -228,10 +335,13 @@ function BoardColumn({
 
 export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   const { client, items = [], groupByProperty } = props;
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    // Touch drags: a short press delay keeps scroll gestures scrolling.
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+  );
   const [dragging, setDragging] = useState<NodeCollectionItem | null>(null);
-  const [collapsedColumns, setCollapsedColumns] = useState<ReadonlySet<string>>(new Set());
-  /** The polite announcer: honest no-ops and failed writes name themselves. */
+  /** The polite announcer: moves, honest no-ops, and failed writes name themselves. */
   const [announcement, setAnnouncement] = useState<string | null>(null);
   /** The cover layout persists device-locally — never an op. The board
    *  rides no card-flow preference: its columns are the property groupBy,
@@ -246,12 +356,22 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   );
   /** The opt-in schema creation in flight (the toggle disables meanwhile). */
   const [rankBusy, setRankBusy] = useState(false);
+  const spec =
+    props.groupBy ??
+    (groupByProperty !== undefined ? { kind: "property" as const, schemaId: groupByProperty } : undefined);
+  /** Collapse + WIP limits persist device-locally per surface (never ops);
+   *  the group-by schema is the fallback identity for keyless surfaces. */
+  const chromeKey = props.boardKey ?? (spec !== undefined && spec.kind === "property" ? `schema.${spec.schemaId}` : "");
+  const [collapsedList, setCollapsedList] = useDeviceSetting<string[]>(`board.collapsed.${chromeKey}`, []);
+  const collapsedColumns = useMemo(() => new Set(collapsedList), [collapsedList]);
+  const [wipLimits, setWipLimits] = useDeviceSetting<Record<string, number>>(`board.wip.${chromeKey}`, {});
   /** Selection export — the same affordance the table toolbar has. */
   const selection = useViewSelection();
   // Hosted collections: the toolbar portals into the tab bar's right-hand
   // cluster; un-hosted it rides the body top.
   const chromeTarget = useViewChromeTarget();
   const selectable = props.selectable ?? true;
+  const readOnly = props.readOnly === true;
   /**
    * The board's cards carry the v1 node-card body (child-block rows), which
    * consume the OutlinerContext — the board hosts its own (the FlatRows
@@ -264,9 +384,6 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
     openInSidebar: (id) => (props.onNodeShiftClick ?? outer?.openInSidebar ?? (() => {}))(id),
   });
 
-  const spec =
-    props.groupBy ??
-    (groupByProperty !== undefined ? { kind: "property" as const, schemaId: groupByProperty } : undefined);
   const schema =
     spec !== undefined && spec.kind === "property"
       ? client.listPropertySchemas().find((s) => s.id === spec.schemaId)
@@ -324,14 +441,120 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
     ...schema.options.map((option) => ({ id: option.id, label: option.label })),
     { id: NONE_COLUMN_ID, label: "None" },
   ];
+  const columnLabelOf = (columnId: string): string =>
+    columns.find((column) => column.id === columnId)?.label ?? columnId;
 
   const toggleCollapse = (columnId: string) => {
-    setCollapsedColumns((prev) => {
-      const next = new Set(prev);
-      if (next.has(columnId)) next.delete(columnId);
-      else next.add(columnId);
-      return next;
-    });
+    const next = new Set(collapsedColumns);
+    if (next.has(columnId)) next.delete(columnId);
+    else next.add(columnId);
+    setCollapsedList([...next]);
+  };
+
+  const wipLimitOf = (columnId: string): number | null => {
+    const raw = wipLimits[columnId];
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+  };
+
+  const setWipLimit = (columnId: string, limit: number | null) => {
+    const next = { ...wipLimits };
+    if (limit === null) delete next[columnId];
+    else next[columnId] = limit;
+    setWipLimits(next);
+    setAnnouncement(
+      limit === null
+        ? `WIP limit cleared for column ${columnLabelOf(columnId)}.`
+        : `WIP limit for column ${columnLabelOf(columnId)} set to ${limit}. An excess warns — it never blocks moves.`,
+    );
+  };
+
+  /**
+   * Column reorder writes the schema's OPTION ORDER (an op — synced like
+   * any schema edit, journaled like any write). The None column is not an
+   * option: it never moves and always trails.
+   */
+  const moveColumn = (columnId: string, direction: -1 | 1) => {
+    if (schema.options === null) return;
+    const index = schema.options.findIndex((option) => option.id === columnId);
+    const target = index + direction;
+    if (index === -1 || target < 0 || target >= schema.options.length) return;
+    const next = [...schema.options];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved!);
+    void client
+      .updatePropertySchema(schema.id, { options: next })
+      .then(() => {
+        setAnnouncement(`Column ${columnLabelOf(columnId)} moved ${direction === -1 ? "left" : "right"}.`);
+      })
+      .catch(() => {
+        setAnnouncement("The column order couldn't be saved — the write failed.");
+      });
+  };
+
+  /**
+   * The ONE move path (drag and keyboard alike): the drop lands the card
+   * after `afterNodeId` in `targetColumn` (null = at the top). Bound boards
+   * ride client.moveBoardCard (column + rank, one undo batch); unbound
+   * boards write the column value only, and a same-column move is an honest
+   * no-op with an explanation.
+   */
+  const performMove = (nodeId: string, targetColumn: string, afterNodeId: string | null): void => {
+    const sourceColumn = bucketOf.get(nodeId);
+    if (sourceColumn === undefined) return;
+    const target = targetColumn === NONE_COLUMN_ID ? null : targetColumn;
+    const targetList = ordered(targetColumn).filter((item) => item.node.id !== nodeId);
+    const node = items.find((entry) => entry.node.id === nodeId)?.node ?? client.getNode(nodeId);
+    const title = (node !== undefined ? titleOfNode(node) : null) || "Untitled";
+    const landing = () => {
+      const position = afterNodeId === null ? 1 : targetList.findIndex((item) => item.node.id === afterNodeId) + 2;
+      return `Moved ${title} to ${columnLabelOf(targetColumn)}, position ${position} of ${targetList.length + 1}.`;
+    };
+
+    if (orderSchemaId === null) {
+      if (targetColumn === sourceColumn && target !== null) {
+        setAnnouncement(
+          "Card order can't be saved on this board — it has no order property. Cards keep their stable fallback order.",
+        );
+        return;
+      }
+      const { values, idx } = currentValues(props, schema.id, nodeId);
+      const noop = multi
+        ? target === null
+          ? values.length === 0
+          : values.includes(target)
+        : target === null
+          ? values.length === 0
+          : values[0] === target;
+      if (noop) {
+        setAnnouncement("The card is already there — nothing to move.");
+        return;
+      }
+      void applyCardGroupDrop(client, nodeId, schema.id, target, idx, multi)
+        .then(() => setAnnouncement(landing()))
+        .catch(() => {
+          setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
+        });
+      return;
+    }
+
+    void client
+      .moveBoardCard({
+        nodeId,
+        columnSchemaId: schema.id,
+        orderSchemaId,
+        targetOptionId: target,
+        multi,
+        columnNodeIds: targetList.map((item) => item.node.id),
+        afterNodeId,
+      })
+      .then((result) => {
+        setAnnouncement(result.status === "noop" ? "The card is already there — nothing to move." : landing());
+      })
+      .catch(() => {
+        // The write surfaces through the client notification path; a rejected
+        // drop leaves the card where it was (no local mutation happened).
+        setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
+      });
   };
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -342,34 +565,14 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   const handleDragEnd = (event: DragEndEvent) => {
     const nodeId = String(event.active.id);
     setDragging(null);
-    if (event.over === null) return;
+    if (event.over === null || readOnly) return;
     const overId = String(event.over.id);
     const sourceColumn = bucketOf.get(nodeId);
     if (sourceColumn === undefined) return;
     // Landing on a card resolves to that card's column (and position).
     const targetColumn = validOptionIds.has(overId) || overId === NONE_COLUMN_ID ? overId : bucketOf.get(overId);
     if (targetColumn === undefined) return;
-
-    const { values, idx } = currentValues(props, schema.id, nodeId);
-    const target = targetColumn === NONE_COLUMN_ID ? null : targetColumn;
-    const sameColumn = targetColumn === sourceColumn && target !== null;
-
-    if (orderSchemaId === null) {
-      // Unbound board: cross-column drops still write the column value; a
-      // same-column drag is an honest no-op — per-device order is never
-      // presented as synchronized order.
-      if (sameColumn) {
-        setAnnouncement(
-          "Card order can't be saved on this board — it has no order property. Cards keep their stable fallback order.",
-        );
-        return;
-      }
-      if (multi ? target === null && values.length === 0 : values[0] === target) return;
-      void applyCardGroupDrop(client, nodeId, schema.id, target, idx, multi).catch(() => {
-        setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
-      });
-      return;
-    }
+    const sameColumn = targetColumn === sourceColumn && targetColumn !== NONE_COLUMN_ID;
 
     // The drop anchor: the card lands immediately AFTER `afterNodeId` in the
     // target column (null = at the top). Landing on a card takes that card's
@@ -396,29 +599,50 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
         afterNodeId = overIndex > 0 ? targetList[overIndex - 1]!.node.id : null;
       }
     }
+    performMove(nodeId, targetColumn, afterNodeId);
+  };
 
-    void client
-      .moveBoardCard({
-        nodeId,
-        columnSchemaId: schema.id,
-        orderSchemaId,
-        targetOptionId: target,
-        multi,
-        columnNodeIds: targetList.map((item) => item.node.id),
-        afterNodeId,
-      })
-      .then((result) => {
-        if (result.status === "noop") {
-          setAnnouncement("The card is already there — nothing to move.");
-        } else {
-          setAnnouncement(null);
-        }
-      })
-      .catch(() => {
-        // The write surfaces through the client notification path; a rejected
-        // drop leaves the card where it was (no local mutation happened).
-        setAnnouncement("The card couldn't be moved — the write failed. It stays where it was.");
-      });
+  /**
+   * The keyboard mirror of the drag: Alt+ArrowUp/Down moves the card before/
+   * after within its column, Alt+ArrowLeft/Right moves it to the adjacent
+   * column (appended). The None column holds no ranked order — moves within
+   * it are honest no-ops; moving OUT of it works like any cross-column move.
+   */
+  const handleCardKeyDown = (event: React.KeyboardEvent, item: NodeCollectionItem) => {
+    if (!event.altKey || readOnly) return;
+    const key = event.key;
+    if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "ArrowLeft" && key !== "ArrowRight") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const nodeId = item.node.id;
+    const sourceColumn = bucketOf.get(nodeId);
+    if (sourceColumn === undefined) return;
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      if (sourceColumn === NONE_COLUMN_ID) {
+        setAnnouncement("Cards in None have no column to order — move the card into a column first.");
+        return;
+      }
+      const list = ordered(sourceColumn);
+      const index = list.findIndex((entry) => entry.node.id === nodeId);
+      if (index === -1) return;
+      const without = list.filter((entry) => entry.node.id !== nodeId);
+      if (key === "ArrowUp") {
+        if (index === 0) return; // already at the top
+        const anchorIndex = index - 2; // the card it lands after, in `without`
+        performMove(nodeId, sourceColumn, anchorIndex >= 0 ? without[anchorIndex]!.node.id : null);
+      } else {
+        if (index === list.length - 1) return; // already at the bottom
+        performMove(nodeId, sourceColumn, without[index]!.node.id);
+      }
+      return;
+    }
+    const columnIds = columns.map((column) => column.id);
+    const columnIndex = columnIds.indexOf(sourceColumn);
+    const nextIndex = key === "ArrowLeft" ? columnIndex - 1 : columnIndex + 1;
+    if (nextIndex < 0 || nextIndex >= columnIds.length) return;
+    const targetColumn = columnIds[nextIndex]!;
+    const targetList = ordered(targetColumn).filter((entry) => entry.node.id !== nodeId);
+    performMove(nodeId, targetColumn, targetList.length > 0 ? targetList[targetList.length - 1]!.node.id : null);
   };
 
   /**
@@ -451,7 +675,7 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
   const toolbar = (
     <div className="board-toolbar">
       <SelectionExportControls client={client} selection={selection} />
-      {props.boardKey !== undefined && (
+      {props.boardKey !== undefined && !readOnly && (
         <SelectionButton
           options={[
             { value: "auto", icon: "mdi-sort", label: "Automatic" },
@@ -478,7 +702,7 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
       >
         <OutlinerContext.Provider value={outliner}>
           <div className="board">
-            {columns.map((column) => (
+            {columns.map((column, columnIndex) => (
               <BoardColumn
                 key={column.id}
                 columnId={column.id}
@@ -491,6 +715,14 @@ export function CardsBoard({ props }: { props: NodeCollectionProps }) {
                 coverLayout={coverLayout}
                 selectable={selectable}
                 selection={selection}
+                readOnly={readOnly}
+                reorderable={column.id !== NONE_COLUMN_ID}
+                canMoveLeft={columnIndex > 0}
+                canMoveRight={columnIndex < schema.options!.length - 1}
+                onMoveColumn={(direction) => moveColumn(column.id, direction)}
+                wipLimit={wipLimitOf(column.id)}
+                onSetWipLimit={(limit) => setWipLimit(column.id, limit)}
+                onCardKeyDown={handleCardKeyDown}
               />
             ))}
           </div>
