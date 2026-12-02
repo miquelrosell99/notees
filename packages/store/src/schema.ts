@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 37;
+export const SCHEMA_VERSION = 38;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -478,16 +478,18 @@ CREATE INDEX IF NOT EXISTS idx_edge_source ON edge (source_id, type);
 CREATE INDEX IF NOT EXISTS idx_edge_target ON edge (target_id, type);
 
 -- Link analytics assertions, keyed by the mention token's optional linkId
--- (SCHEMA.md, decided 2026-09-26). Anonymous mentions (no linkId) get no row.
+-- (SCHEMA.md, decided 2026-09-26; authority amended 2026-12-02). The row
+-- carries per-link IDENTITY only — navigation analytics (click counts,
+-- last navigation, visit history) are device-local state, never derived
+-- (store v38 retired the inert click_count / last_navigated_at columns).
+-- Anonymous mentions (no linkId) get no row.
 CREATE TABLE IF NOT EXISTS node_link (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
     source_id TEXT NOT NULL,
     target_id TEXT NOT NULL,
     created_at TEXT,
-    updated_at TEXT,
-    click_count INTEGER NOT NULL DEFAULT 0,
-    last_navigated_at TEXT
+    updated_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_node_link_source ON node_link (source_id);
@@ -1523,6 +1525,23 @@ export function migrate(
     }[];
     if (!classPropertyColumnsV37.some((c) => c.name === "show_in_node_rows")) {
       db.exec("ALTER TABLE class_property ADD COLUMN show_in_node_rows INTEGER NOT NULL DEFAULT 0;");
+    }
+  }
+  // v37 -> v38 (2026-12-02 — link-analytics authority, SCHEMA.md "Link
+  // analytics"): navigation analytics are device-local state, never
+  // derived — the inert `node_link.click_count` / `last_navigated_at`
+  // columns (nothing ever wrote them) are retired. A guarded DROP COLUMN
+  // per column; a no-op for fresh v38 creates. No row data is lost that
+  // any reader consumed.
+  {
+    const nodeLinkColumnsV38 = db.prepare("PRAGMA table_info(node_link)").all() as {
+      name: string;
+    }[];
+    if (nodeLinkColumnsV38.some((c) => c.name === "click_count")) {
+      db.exec("ALTER TABLE node_link DROP COLUMN click_count;");
+    }
+    if (nodeLinkColumnsV38.some((c) => c.name === "last_navigated_at")) {
+      db.exec("ALTER TABLE node_link DROP COLUMN last_navigated_at;");
     }
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);}
