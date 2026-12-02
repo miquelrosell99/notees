@@ -1,0 +1,236 @@
+/**
+ * ContactsHub styles — the /contacts surface. The root's full-bleed layout
+ * (SurfaceTopBar pinned above a card-border scroller) is the shared
+ * hub-surface shape; the rows, channel chips, quick-add bar, and the inline
+ * channel editor are this feature's own composition. Token-only.
+ */
+
+.nt-contacts-hub__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.nt-contacts-hub__content {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--layout-size-13xl);
+  margin-inline: auto;
+  padding: 0 var(--spacing-6) var(--spacing-6);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+@media (width <= 768px) {
+  .nt-contacts-hub__content {
+    padding: 0 var(--spacing-4) var(--spacing-6);
+  }
+}
+
+.nt-contacts-hub__notice {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--shape-small);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
+.nt-contacts-hub__no-match {
+  margin: 0;
+  padding: var(--spacing-4) var(--spacing-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
+/* --- quick-add bar ------------------------------------------------------- */
+
+.nt-contacts-quickadd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
+.nt-contacts-quickadd__name {
+  flex: 1 1 16ch;
+  min-width: 12ch;
+}
+
+/* --- the rows ------------------------------------------------------------ */
+
+.nt-contacts-hub__rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nt-contact-row {
+  border-radius: var(--shape-small);
+}
+
+.nt-contact-row:hover,
+.nt-contact-row:focus-within {
+  background: var(--md-sys-color-hover-overlay);
+}
+
+.nt-contact-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: var(--height-lg);
+  padding: 0 var(--spacing-2);
+}
+
+.nt-contact-row__icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+
+/* The title is the open affordance: a quiet text button that truncates —
+   the long-name state is ellipsis + the full title on hover/focus. */
+.nt-contact-row__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  padding: var(--spacing-1) 0;
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--shape-small);
+}
+
+.nt-contact-row__title:hover {
+  color: var(--md-sys-color-primary);
+}
+
+.nt-contact-row__kind {
+  flex-shrink: 0;
+}
+
+/* The channel preview cluster takes the remaining measure and truncates
+   inside each chip — a long address never pushes the row's controls out. */
+.nt-contact-row__channels {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  overflow: hidden;
+}
+
+.nt-contact-row__channel-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.nt-contact-channel {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-1);
+  min-width: 0;
+  max-width: 24ch;
+  padding: 0 var(--spacing-2);
+  border-radius: var(--shape-full);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-2xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.nt-contact-channel__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nt-contact-channel__kind {
+  flex-shrink: 0;
+  color: var(--md-sys-color-primary);
+  font-weight: 600;
+}
+
+.nt-contact-channel--more {
+  background: none;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* --- the inline channel editor ------------------------------------------- */
+
+.nt-contact-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-2) var(--spacing-2) var(--spacing-3) calc(var(--spacing-2) + 1lh);
+}
+
+.nt-contact-editor__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.nt-contact-editor__legend {
+  padding: 0;
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-contact-editor__empty {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-contact-editor__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
+.nt-contact-editor__value {
+  flex: 1 1 24ch;
+  min-width: 16ch;
+}
+
+.nt-contact-editor__kind {
+  flex: 0 0 auto;
+  min-width: 10ch;
+}
+
+/* Reduced motion: the row hover/focus fills are instant state layers, but
+   any transition the kit primitives carry is theirs; this surface adds no
+   motion of its own. */
+@media (prefers-reduced-motion: reduce) {
+  .nt-contact-row,
+  .nt-contact-row__title {
+    transition: none;
+  }
+}

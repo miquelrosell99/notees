@@ -28,6 +28,7 @@ describe("tabTitle", () => {
       ["classes", "Classes"],
       ["whiteboards", "Whiteboards"],
       ["tasks", "Tasks"],
+      ["contacts", "Contacts"],
       ["assets", "Assets"],
       ["graph", "Graph"],
       ["trash", "Trash"],
