@@ -24,6 +24,7 @@ in:
 | `source-duplicates.json` | Duplicate detection (identifier + fuzzy title keys, union-find, determinism) |
 | `source-display.json` | Publication-year extraction + the dual-track citation entry |
 | `source-fill.json` | Reconcile planner (Notees-wins fills, gating, exclusion reasons) |
+| `citekey-derive.json` | Derived citekeys — the cutover read (pin reservation, node-id-order collision assignment) |
 | `citekey-migration.json` | Legacy stored-citekey classification (the pin-or-reset inventory) |
 | `merge-plan.json` | Merge planner (op sequence, summary, guards) |
 
