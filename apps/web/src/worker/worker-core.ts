@@ -98,6 +98,8 @@ export interface WorkerInitMessage {
   offline?: boolean;
   /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
   workspaceKey?: Uint8Array;
+  /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
+  deviceId?: string;
 }
 
 export interface WorkerRequestMessage {
