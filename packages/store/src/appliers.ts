@@ -57,7 +57,7 @@ import { parseContentAst } from "./content.js";
 
 import { reindexNode, removeSearchIndexEntry } from "./search.js";
 import { rebuildEdges, reresolveEdgeTargets } from "./edges.js";
-import { rebuildNodeStats } from "./stats.js";
+import { adjustAncestorStats, getAncestorClosure, rebuildNodeStats, subtreeWeight } from "./stats.js";
 import {
   assertValueForSchema,
   isValidDefaultForType,
@@ -600,7 +600,7 @@ const tagMemberUpsert = db.prepare(
       // Tags project into the edge index (the "tags are links" ruling): a
       // tag add on the convergence carrier re-derives the node's edges even
       // though every other tree side effect stays skipped on the re-create.
-      const reEdges = rebuildEdges(db, p.objectId, env.timestamp, { includeAncestorStats: false });
+      const reEdges = rebuildEdges(db, p.objectId, env.timestamp);
       return summary(opType, [p.objectId, ...reEdges.affectedNodeIds], true);
     }
     return summary(opType, [p.objectId], true);
@@ -681,6 +681,11 @@ const tagMemberUpsert = db.prepare(
   recomputeTagIds(db, p.objectId);
 
   if (parentId !== null) {
+    // Incremental descendant_count (the stats.ts maintenance model): the new
+    // leaf adds weight 1 to every ancestor's count — applied BEFORE the
+    // child_order insert so a first-touch inside the adjustment still reads
+    // the pre-mutation state.
+    adjustAncestorStats(db, getAncestorClosure(db, [parentId]), 1);
     db.prepare(
       "INSERT OR REPLACE INTO node_child_order (parent_id, child_id, position) VALUES (?, ?, ?)",
     ).run(
@@ -985,9 +990,7 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
   let contentEdgeAffected: string[] = [];
   if (p.contentAst !== undefined) {
     reindexNode(db, p.objectId);
-    contentEdgeAffected = rebuildEdges(db, p.objectId, env.timestamp, {
-      includeAncestorStats: false,
-    }).affectedNodeIds;
+    contentEdgeAffected = rebuildEdges(db, p.objectId, env.timestamp).affectedNodeIds;
   }
   // The content assertion lands with the write: every stored class_link
   // token is an OR-set membership add, so any writer converges (the inline
@@ -1174,6 +1177,26 @@ function permanentlyDeleteSubtree(db: StoreDatabase, objectId: string, ts: strin
   // number, so the divergence never heals on its own).
   const lostBacklinkTargets: string[] = [];
   const ancestors = ancestorIds(db, objectId);
+  // Incremental descendant_count: every surviving parent of a deleted
+  // subtree-root loses that root's whole weight. Captured and applied BEFORE
+  // the child_order deletes (the stats.ts maintenance model's pre-adjustment).
+  {
+    const deletedIds = new Set(ids);
+    for (const chunk of inListChunks(ids)) {
+      const ph = chunk.map(() => "?").join(",");
+      const boundary = db
+        .prepare(`SELECT parent_id, child_id FROM node_child_order WHERE child_id IN (${ph})`)
+        .all(...chunk) as { parent_id: string; child_id: string }[];
+      for (const edge of boundary) {
+        if (deletedIds.has(edge.parent_id)) continue;
+        adjustAncestorStats(
+          db,
+          getAncestorClosure(db, [edge.parent_id]),
+          -subtreeWeight(db, edge.child_id),
+        );
+      }
+    }
+  }
   // Chunked + padded to canonical ladder shapes (inListChunks): one cache
   // key per rung instead of one per subtree size, and "" pads never match a
   // stored id, so IN-membership semantics are unchanged.
@@ -1499,6 +1522,18 @@ function applyObjectMove(db: StoreDatabase, env: Envelope): ChangeSummary {
     p.objectId,
   );
 
+  // Incremental descendant_count: the moved subtree's weight leaves the old
+  // chain and joins the new one — applied BEFORE the child_order mutation
+  // (the stats.ts maintenance model's pre-adjustment). Chains overlap when
+  // both parents share ancestors; only the differing segments adjust.
+  {
+    const weight = subtreeWeight(db, p.objectId);
+    const newChain = p.parentId !== null ? getAncestorClosure(db, [p.parentId]) : [];
+    const newChainSet = new Set(newChain);
+    const oldChainSet = new Set(oldAncestors);
+    adjustAncestorStats(db, oldAncestors.filter((id) => !newChainSet.has(id)), -weight);
+    adjustAncestorStats(db, newChain.filter((id) => !oldChainSet.has(id)), weight);
+  }
   // Carry the child_order row with the parent: delete the old one first —
   // without this the node renders under BOTH parents (the re-create
   // corruption class this op replaces) — then insert at the allocated slot.
@@ -1513,9 +1548,13 @@ function applyObjectMove(db: StoreDatabase, env: Envelope): ChangeSummary {
     );
   }
 
-  // Old ancestors lose the subtree, new ancestors gain it (child/descendant
-  // counts); rebuildNodeStats also recomputes the node's own closure.
-  const affected = [...new Set([p.objectId, ...oldAncestors])];
+  // Old ancestors lose the subtree, new ancestors gain it — descendant_count
+  // via the pre-adjusted deltas above; the cheap counts recompute exactly
+  // here. The NEW parent joins the rebuild set for its child_count (the
+  // retired ancestor closure used to reach it through the moved node).
+  const affected = [
+    ...new Set([p.objectId, ...oldAncestors, ...(p.parentId !== null ? [p.parentId] : [])]),
+  ];
   rebuildNodeStats(db, affected);
   return summary(opType, affected);
 }
@@ -1699,6 +1738,16 @@ function applyClassCreate(db: StoreDatabase, env: Envelope): ChangeSummary {
     )
     .run(env.timestamp, env.actorId, p.classId);
   if (converted.changes > 0) {
+    // Incremental descendant_count: the converted class (and its intact
+    // subtree) detaches from its parent chain — pre-adjusted BEFORE the
+    // child_order delete (the stats.ts maintenance model).
+    const priorParents = db
+      .prepare("SELECT parent_id FROM node_child_order WHERE child_id = ?")
+      .all(p.classId) as { parent_id: string }[];
+    const weight = subtreeWeight(db, p.classId);
+    for (const { parent_id } of priorParents) {
+      adjustAncestorStats(db, getAncestorClosure(db, [parent_id]), -weight);
+    }
     db.prepare("DELETE FROM node_child_order WHERE child_id = ?").run(p.classId);
   }
   // Hierarchy self-row: the `class` query condition matches via the closure,
