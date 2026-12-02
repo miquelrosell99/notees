@@ -1,16 +1,14 @@
 name: desktop-lockfile
 
-# Regenerates src-tauri/Cargo.lock and commits it back to the dispatched
-# ref. The development hosts carry no Rust toolchain (policy), so the
-# lockfile — committed for reproducible desktop builds — is maintained
-# here: dispatch after any src-tauri/Cargo.toml dependency change, then
-# rebase your branch onto the lockfile commit.
+# Regenerates src-tauri/Cargo.lock and uploads it as a workflow artifact.
+# The development hosts carry no Rust toolchain (policy), so the lockfile —
+# committed for reproducible desktop builds — is maintained here: dispatch,
+# download the `cargo-lock` artifact, commit it to src-tauri/Cargo.lock.
+# (The workflow cannot push to main itself: the repo ruleset requires pull
+# requests for the GITHUB_TOKEN actor.)
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   lockfile:
@@ -23,14 +21,8 @@ jobs:
       - name: Generate lockfile
         working-directory: src-tauri
         run: cargo generate-lockfile
-      - name: Commit if changed
-        run: |
-          if git diff --quiet src-tauri/Cargo.lock && git ls-files --error-unmatch src-tauri/Cargo.lock >/dev/null 2>&1; then
-            echo "Cargo.lock unchanged"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src-tauri/Cargo.lock
-          git commit -m "chore(desktop): regenerate src-tauri/Cargo.lock"
-          git push
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cargo-lock
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
