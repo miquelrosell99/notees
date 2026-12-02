@@ -39,6 +39,7 @@ import { Icon } from "../../ui/Icon.js";
 import type { AnyClient } from "../collection/types.js";
 import { ensureContactFamily } from "./contactFamily.js";
 import { VCardImportModal } from "./VCardImportModal.js";
+import { exportContactsVCard } from "./vcardExport.js";
 import {
   CONTACT_KIND_OPTIONS,
   contactKindLabel,
@@ -126,6 +127,22 @@ export function ContactsHub({
             >
               Import
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="mdi-export"
+              aria-label="Export vCard"
+              disabled={rows.length === 0}
+              onClick={() => {
+                const { text, losses } = exportContactsVCard(client);
+                if (losses.length > 0) {
+                  notificationStore.warning("Some values were not exported", losses.join(" · "));
+                }
+                downloadTextFile("contacts.vcf", text, "text/vcard");
+              }}
+            >
+              Export
+            </Button>
           </>
         }
       />
@@ -166,6 +183,16 @@ export function ContactsHub({
       {importOpen && <VCardImportModal client={client} onClose={() => setImportOpen(false)} />}
     </div>
   );
+}
+
+/** A client-side file download (object URL + anchor — no server round-trip). */
+function downloadTextFile(name: string, text: string, mime: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 /**
