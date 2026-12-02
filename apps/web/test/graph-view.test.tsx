@@ -439,12 +439,14 @@ describe("GraphView component", () => {
       // rail-open modifier (the toolbar's right edge pulls in).
       expect(document.querySelector(".nt-graph--rail-open")).toBeTruthy();
 
-      // The open state persists per device (the debounced prefs write).
+      // The open state persists per device (the debounced prefs write) —
+      // inside the versioned envelope.
       await vi.waitFor(() => {
         const persisted = JSON.parse(
           window.localStorage.getItem("notees.settings.graphPrefs.full")!,
-        ) as { railOpen?: boolean };
-        expect(persisted.railOpen).toBe(true);
+        ) as { version?: number; prefs?: { railOpen?: boolean } };
+        expect(persisted.version).toBe(1);
+        expect(persisted.prefs?.railOpen).toBe(true);
       });
 
       // Clicking the active section's chip again closes the rail.
@@ -546,12 +548,12 @@ describe("GraphView component", () => {
         const persisted = JSON.parse(
           window.localStorage.getItem("notees.settings.graphPrefs.full")!,
         ) as {
-          colorGroups: Array<Record<string, unknown>>;
+          prefs: { colorGroups: Array<Record<string, unknown>> };
         };
-        expect(persisted.colorGroups[0]!.ast).toBeDefined();
-        expect(persisted.colorGroups[0]!.query).toBeUndefined();
-        expect(persisted.colorGroups[1]!.ast).toBeNull();
-        expect(typeof persisted.colorGroups[1]!.error).toBe("string");
+        expect(persisted.prefs.colorGroups[0]!.ast).toBeDefined();
+        expect(persisted.prefs.colorGroups[0]!.query).toBeUndefined();
+        expect(persisted.prefs.colorGroups[1]!.ast).toBeNull();
+        expect(typeof persisted.prefs.colorGroups[1]!.error).toBe("string");
       });
     } finally {
       window.localStorage.clear();
@@ -588,17 +590,19 @@ describe("GraphView component", () => {
         const persisted = JSON.parse(
           window.localStorage.getItem("notees.settings.graphPrefs.full")!,
         ) as {
-          classColors: unknown[];
-          colorGroups: Array<{
-            label: string;
-            color: string;
-            ast: { type: string; children: Array<{ type: string; classId?: string }> } | null;
-          }>;
+          prefs: {
+            classColors: unknown[];
+            colorGroups: Array<{
+              label: string;
+              color: string;
+              ast: { type: string; children: Array<{ type: string; classId?: string }> } | null;
+            }>;
+          };
         };
-        expect(persisted.classColors).toEqual([]);
-        expect(persisted.colorGroups).toHaveLength(2);
-        expect(persisted.colorGroups[0]!.label).toBe("Existing");
-        const migrated = persisted.colorGroups[1]!;
+        expect(persisted.prefs.classColors).toEqual([]);
+        expect(persisted.prefs.colorGroups).toHaveLength(2);
+        expect(persisted.prefs.colorGroups[0]!.label).toBe("Existing");
+        const migrated = persisted.prefs.colorGroups[1]!;
         expect(migrated.color).toBe("sky");
         expect(migrated.label).toBe("books"); // the class's display name
         expect(migrated.ast).not.toBeNull();
