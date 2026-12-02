@@ -243,6 +243,12 @@ export function NodeCollection({
     // zoom root) never sibling-splits — Enter nests into its first child.
     // Only outline consumes it (prose renders the parent as the title row).
     rootEnterNests: props.parent !== undefined,
+    // The board's rank-binding persistence identity: an explicit boardKey
+    // (the hub's persistKey) wins; a hosted collection derives a stable one
+    // from its (node, section) address so hosted boards can rank too.
+    boardKey:
+      props.boardKey ??
+      (hosted !== null ? `${hosted.nodeId}|${hosted.sectionKey}` : undefined),
     items: resolvedItems,
     groups: resolvedGroups,
     ungroupedItems: resolvedUngrouped,
