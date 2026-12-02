@@ -29,7 +29,7 @@ import { Store, type StoreBackend } from "../src/index.js";
 import { betterSqlite3Backend } from "../src/adapters/better-sqlite3.js";
 import { sqljsBackend } from "../src/adapters/sqljs.js";
 import { sqliteWasmBackend } from "../src/adapters/sqlitewasm.js";
-import { schemaSql } from "../src/schema.js";
+import { SCHEMA_VERSION, schemaSql } from "../src/schema.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR_A = "0192a000-0000-7000-8000-000000000002";
@@ -663,7 +663,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       const store = Store.openFile(dbPath);
       const cols = store.database.prepare("PRAGMA table_info(class_property)").all() as { name: string }[];
       expect(cols.some((c) => c.name === "show_in_node_rows")).toBe(true);
-      expect(store.database.pragma("user_version", { simple: true })).toBe(37);
+      expect(store.database.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
       // A binding authored before the migration reads the convergent default.
       store.apply(env("class.property.set", { classId: CLASS_A, propertySchemaId: SCHEMA_SINGLE_TEXT }, 1727200038000));
       expect(previewRow(store, SCHEMA_SINGLE_TEXT)).toEqual({ show_in_node_rows: 0 });

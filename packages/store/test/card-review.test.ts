@@ -30,7 +30,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { MoveGuardError, NotFoundError, Store, type StoreBackend } from "../src/index.js";
 import { betterSqlite3Backend } from "../src/adapters/better-sqlite3.js";
 import { sqljsBackend } from "../src/adapters/sqljs.js";
-import { schemaSql } from "../src/schema.js";
+import { SCHEMA_VERSION, schemaSql } from "../src/schema.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -235,6 +235,6 @@ describe("v34 -> v36 migration (better-sqlite3)", () => {
       .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'card_review'")
       .get();
     expect(table).toBeDefined();
-    expect(store.database.pragma("user_version", { simple: true })).toBe(37);
+    expect(store.database.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
   });
 });

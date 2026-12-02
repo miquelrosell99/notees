@@ -39,6 +39,7 @@ import type { ClientNode, WorkspaceClient } from "@/core/workspace-client/index.
 import type { WorkerClient } from "@/core/worker-client.js";
 
 import { ContextMenu } from "../../components/ui/kit/ContextMenu.js";
+import { getLinkVisitStats, recordLinkVisit, type LinkVisitStats } from "../../core/link-visits.js";
 import { LinkEditModalHost, useLinkEditModalOpener } from "../../ui/editor-popups/LinkEditModal.js";
 import { refuseClassRemoval, removeClassDissolvingLinks } from "../metadata/classRemoval.js";
 import { titleOf } from "../../ui/dateDisplay.js";
@@ -94,7 +95,7 @@ function linkTokenAt(
   client: NodeLinkMenuHostProps["client"],
   request: NodeLinkMenuRequest,
 ):
-  | { kind: "mention"; targetNodeId: string; customLabel?: string; isEmbedded?: boolean }
+  | { kind: "mention"; targetNodeId: string; customLabel?: string; linkId?: string; isEmbedded?: boolean }
   | { kind: "class_link"; classId: string; displayText?: string }
   | null {
   const node = client.getNode(request.blockId);
@@ -106,6 +107,7 @@ function linkTokenAt(
       kind: "mention",
       targetNodeId: t.targetNodeId,
       ...(typeof t.customLabel === "string" ? { customLabel: t.customLabel } : {}),
+      ...(typeof t.linkId === "string" ? { linkId: t.linkId } : {}),
       ...(t.isEmbedded === true ? { isEmbedded: true } : {}),
     };
   }
@@ -222,6 +224,17 @@ function NodeLinkMenuInner({ client, openNode, openInSidebar, children }: NodeLi
   const convert = convertAction();
   const menuToken = request === null ? null : linkTokenAt(client, request);
   const kind = menuToken?.kind === "class_link" ? ("chip" as const) : ("mention" as const);
+  // Device-local navigation stats for this link instance (SCHEMA.md "Link
+  // analytics") — read fresh at menu open; null = never visited (no row).
+  const visitStats =
+    menuToken !== null && menuToken.kind === "mention" && menuToken.linkId !== undefined
+      ? getLinkVisitStats(menuToken.linkId)
+      : null;
+  const recordMenuVisit = () => {
+    if (menuToken !== null && menuToken.kind === "mention" && menuToken.linkId !== undefined) {
+      recordLinkVisit(menuToken.linkId);
+    }
+  };
 
   return (
     <>
@@ -233,13 +246,16 @@ function NodeLinkMenuInner({ client, openNode, openInSidebar, children }: NodeLi
           kind={kind}
           onClose={close}
           onOpen={(id) => {
+            recordMenuVisit();
             close();
             openNode(id);
           }}
           onOpenInSidebar={(id) => {
+            recordMenuVisit();
             close();
             openInSidebar(id);
           }}
+          visitStats={visitStats}
           onConvert={convert === null ? undefined : convert.run}
           convertLabel={convert?.label}
           // Edit is a NODE-link action: offered only when the
@@ -364,6 +380,9 @@ interface NodeLinkContextMenuProps {
   /** CLASS CHIPS only — unassign the class and dissolve its inline chips. */
   onRemoveClass?: (() => void) | undefined;
   onDelete(): void;
+  /** Device-local navigation stats for this link instance (null = never
+   *  visited or an anonymous mention — no row renders). */
+  visitStats?: LinkVisitStats | null | undefined;
 }
 
 export function NodeLinkContextMenu({
@@ -379,6 +398,7 @@ export function NodeLinkContextMenu({
   onUnlink,
   onRemoveClass,
   onDelete,
+  visitStats,
 }: NodeLinkContextMenuProps) {
   const target = client.getNode(state.targetNodeId);
   const openLabel =
@@ -403,6 +423,18 @@ export function NodeLinkContextMenu({
           icon: "mdi-dock-right",
           onClick: () => onOpenInSidebar(state.targetNodeId),
         },
+        // Device-local navigation stats (SCHEMA.md "Link analytics"): a
+        // read-only line, present only once the link has been visited.
+        ...(visitStats !== null && visitStats !== undefined
+          ? [
+              {
+                id: "visit-stats",
+                label: `Visited ${visitStats.count}× · last ${new Date(visitStats.lastAt).toLocaleString()}`,
+                icon: "mdi-history",
+                disabled: true,
+              } as const,
+            ]
+          : []),
         ...(onEdit !== undefined || onConvert !== undefined || kind === "chip"
           ? [
               { id: "sep-edit", label: "", separator: true } as const,
