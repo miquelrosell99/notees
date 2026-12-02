@@ -37,9 +37,12 @@ operate that stack with the root `notees-operations` skill, not this one.
 1. Land the change on `main` with its `CHANGELOG.md` entry and a green gate.
 2. Bump `CLI_VERSION` in `src/cli.ts` to match the server train version.
 3. Rebuild and update `packaging/arch/PKGBUILD` — `pkgver` and
-   `sha256sums[0]` must match the new tag's assets (the build is
-   deterministic: `pnpm build && sha256sum dist/cli.js` at the final tree
-   gives the value; the workflow re-verifies it before publishing).
+   `sha256sums[0]` must match the new tag's assets. The hash must come from
+   the FULL recursive build, the exact command CI runs —
+   `pnpm -r --workspace-concurrency=1 build && sha256sum clients/cli/dist/cli.js`
+   at the final tree. A CLI-only `pnpm build` against stale `packages/*`
+   dists in the releasing checkout bundles different bytes and fails the
+   release's checksum gate (the workflow re-verifies before publishing).
 4. `pnpm typecheck && pnpm test && pnpm build`.
 5. `git tag cli-vX.Y.Z && git push origin cli-vX.Y.Z` — the release
    workflow gates, checks the PKGBUILD checksum, creates the GitHub Release
