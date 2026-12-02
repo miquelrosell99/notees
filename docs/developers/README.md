@@ -22,6 +22,13 @@ change it describes.
 5. **[workflows.md](workflows.md)** — the server-side workflow-rules engine
    (issue #13): "when X on nodes matching Y, do Z" as coordination state,
    the evaluation point, the depth-1 loop policy, and the run audit.
+6. **[sharing-threat-model.md](sharing-threat-model.md)** — the normative
+   security contract for sharing (public links, member grants, confidential
+   shares): the three trust models, the threat register (token theft,
+   replay, enumeration, revocation races, artifact downloads, malicious
+   restricted members, expiry, cache behavior, legacy plaintext), the honest
+   honest-client write-guard boundary, and the audit privacy/retention
+   rules.
 
 [ui-primitives.md](ui-primitives.md) is the web client's component-library
 reference: the compose-from-the-library law, the primitive catalog, and the
