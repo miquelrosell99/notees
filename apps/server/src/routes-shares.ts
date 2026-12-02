@@ -217,6 +217,17 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       // The page was trashed/permanently deleted — the share dies with it.
       throw new AppError(404, "not_found", "share link not found");
     }
+    // The announced legacy-plaintext cutoff: past it, a plaintext link is
+    // revoked (never deleted) on its next hit — the sealed-only migration.
+    const cutoff = ctx.config.legacyShareCutoff;
+    if (cutoff !== null && Date.now() >= cutoff) {
+      const envelopeRow = ctx.shareEnvelope.findByToken(token);
+      if (envelopeRow !== null) {
+        ctx.shareEnvelope.revoke(envelopeRow.id, null, "cutoff_revoke");
+      }
+      ctx.shares.revoke(token);
+      throw new AppError(404, "not_found", "share link not found");
+    }
     const html = renderSharedNode(store, row);
     return reply
       .header("content-type", "text/html; charset=utf-8")
@@ -281,6 +292,13 @@ async function serveEnvelopeShare(
   }
   // The legacy plaintext arm (retiring — the sealed-only migration reseals
   // or cutoff-revokes these rows): the server renders the live subtree.
+  // Past the announced cutoff the row is REVOKED (never deleted) on this hit.
+  const cutoff = ctx.config.legacyShareCutoff;
+  if (cutoff !== null && now >= cutoff) {
+    ctx.shareEnvelope.revoke(row.id, null, "cutoff_revoke");
+    if (row.tokenDigest !== null) ctx.shares.revokeByDigest(row.tokenDigest);
+    throw new AppError(404, "not_found", "share link not found");
+  }
   await ctx.ensureSeeded(row.workspaceId);
   const store = ctx.workspaces.storeFor(row.workspaceId);
   const node = store.getNode(row.nodeId);

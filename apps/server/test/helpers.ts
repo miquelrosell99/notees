@@ -39,6 +39,7 @@ export function makeConfig(dataDir: string, overrides: Partial<ServerConfig> = {
     // this to true.
     requireKeyed: false,
     shareReads: "envelope",
+    legacyShareCutoff: null,
     corsOrigins: [],
     resolverTimeoutMs: 10_000,
     ...overrides,

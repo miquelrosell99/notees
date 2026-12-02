@@ -1368,6 +1368,30 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       "The unified inbox: {grants, confidential} — the live member grants matching the caller (pending email grants included, with the granter's identity and the caller's workspace role) plus the confidential shares addressed to her email. Item shapes are byte-identical to the legacy GET /api/grants/inbox and GET /api/confidential-shares/inbox routes, which stay as thin aliases during the transition. The operator key answers empty lists.",
     tags: ["Shares"],
   }],
+  ["get", "/api/sharing/legacy-plaintext", {
+    summary: "The legacy-plaintext register: links still serving server-rendered plaintext (owner/admin only)",
+    description:
+      "The sealed-only migration's owner surface: every link share carrying NO artifact (the reseal candidates) plus the rows the announced cutoff already revoked — REVOKED, never silently deleted, and reported here with status pending-reseal | revoked-by-cutoff | revoked. Reading this route runs the cutoff sweep (lazy enforcement — no background sweeper decides content access). cutoffAt echoes the announced NOTEES_LEGACY_SHARE_CUTOFF. Resealing is always client-side: the server never reseals E2EE content.",
+    tags: ["Shares"],
+  }],
+  ["post", "/api/sharing/shares/:id/reseal", {
+    summary: "Reseal a link share: mint the sealed replacement, revoke the predecessor (owner/admin only)",
+    description:
+      "The authorized owner CLIENT rendered the live subtree and sealed the replacement artifact (b64u iv‖tag‖ct — the fragment key never reaches any route); this route mints the replacement link (a fresh token, returned ONCE in this response), revokes the predecessor immediately, and chains them via replacesId under new audit events. The snapshot's export time is the new row's sealedAt; omit expiresAt to inherit the predecessor's. Both sides mirror into the retained legacy tables (rollback safety). Unknown, revoked, or non-link ids 404.",
+    tags: ["Shares"],
+    params: { id: { description: "the unified share id of the link to replace" } },
+    requestBody: {
+      type: "object",
+      additionalProperties: false,
+      required: ["artifact"],
+      properties: {
+        artifact: { type: "string", minLength: 1 },
+        expiresAt: { type: "integer", description: "epoch millis; omit to inherit the predecessor's expiry (must be in the future)" },
+      },
+    },
+    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId } } — the token rides this response only" },
+    errors: ["validation_failed", "not_found"],
+  }],
   ["get", "/s/:token", {
     summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",
     description:

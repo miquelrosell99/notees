@@ -17,7 +17,7 @@ import { b64uEncode } from "@notees/protocol";
 
 import { blobBytes } from "../../core/workspace-client/asset-transport.js";
 import { exportSubtreeFile, freshSubtreeSurface, type ExportClient } from "../export/exportSubtree.js";
-import { createShare, putShareArtifact, type ShareEntry } from "./shareApi.js";
+import { createShare, putShareArtifact, resealShare, type ShareEntry } from "./shareApi.js";
 
 export interface SealedShare {
   entry: ShareEntry;
@@ -77,4 +77,28 @@ async function defaultRender(client: ExportClient, nodeUuid: string): Promise<Ui
   const surface = await freshSubtreeSurface(client, [nodeUuid]);
   const exported = await exportSubtreeFile(surface, nodeUuid, { format: "html" });
   return blobBytes(exported.blob);
+}
+
+/**
+ * The sealed-only migration's client half: re-render the live subtree,
+ * seal a REPLACEMENT artifact, and rotate the share — the server mints the
+ * replacement link and revokes the legacy plaintext predecessor (the server
+ * never reseals content itself). Returns the full `#key` URL of the
+ * replacement — shown once, like any mint.
+ */
+export async function resealLegacyShare(
+  client: ExportClient,
+  serverUrl: string,
+  token: string,
+  nodeUuid: string,
+  shareId: string,
+  render: (client: ExportClient, nodeUuid: string) => Promise<Uint8Array> = defaultRender,
+): Promise<{ url: string; replacementId: string }> {
+  const html = await render(client, nodeUuid);
+  const { artifact, keyBytes } = await sealShareHtml(html);
+  const { share } = await resealShare(serverUrl, token, shareId, artifact);
+  return {
+    url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}#${b64uEncode(keyBytes)}`,
+    replacementId: share.id,
+  };
 }

@@ -20,6 +20,7 @@ import { dirname } from "node:path";
 import Database from "better-sqlite3";
 
 import type { ShareDualWriteSink } from "./share-envelope.js";
+import { digestShareToken } from "./share-envelope.js";
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS share_tokens (
@@ -181,10 +182,50 @@ export class ShareStorage {
     return result.changes > 0;
   }
 
+  /**
+   * Revoke by token DIGEST — the envelope-side revocation paths mirror into
+   * this retained table without ever holding the raw token.
+   */
+  revokeByDigest(digest: string): boolean {
+    const row = this.listAll().find((candidate) => digestShareToken(candidate.token) === digest);
+    return row === undefined ? false : this.revoke(row.token);
+  }
+
   /** Every row across workspaces — the envelope backfill's source. */
   listAll(): ShareRow[] {
     const rows = this.db.prepare("SELECT * FROM share_tokens ORDER BY created_at DESC").all() as ShareRowRaw[];
     return rows.map(toShareRow);
+  }
+
+  /**
+   * Mirror an envelope-minted link INTO the legacy table (the reseal path):
+   * during the transition the retained table must carry every live link so a
+   * rollback to legacy reads loses nothing. The sink call is idempotent
+   * (the envelope row already exists — it no-ops).
+   */
+  mirror(input: {
+    token: string;
+    workspaceId: string;
+    nodeId: string;
+    createdBy: string | null;
+    createdAt: number;
+    expiresAt: number | null;
+    artifact: string | null;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO share_tokens (token, workspace_id, node_id, created_by, created_at, expires_at, artifact)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.token,
+        input.workspaceId,
+        input.nodeId,
+        input.createdBy,
+        input.createdAt,
+        input.expiresAt,
+        input.artifact,
+      );
   }
 
   close(): void {
