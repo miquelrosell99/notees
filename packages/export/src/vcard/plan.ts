@@ -350,6 +350,24 @@ export function planVCardImport(
       continue;
     }
 
+    // A urn:uuid UID naming an EXISTING node (the exporter's native-contact
+    // shape): reconcile onto that node and map the ref — an export→import
+    // round-trip updates instead of duplicating.
+    if (mappedNodeId === null && contact.uid !== null) {
+      const selfMatch = /^urn:uuid:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
+        contact.uid,
+      );
+      if (selfMatch !== null) {
+        const selfContact = ctx.getContact(selfMatch[1]!);
+        if (selfContact !== null) {
+          resolved.set(ref, selfContact.nodeId);
+          plan.ops.push({ kind: "setExternalRef", ref, nodeId: selfContact.nodeId });
+          reconcile(card, contact, selfContact, ref, plan, onConflict, options, resolveOrg, fillFields);
+          continue;
+        }
+      }
+    }
+
     // Unmapped (or the mapping names a hard-deleted node): CREATE —
     // except an ORGANIZATION card, which first resolves by name (the
     // documented ORG semantics: organizations are found-or-created by
