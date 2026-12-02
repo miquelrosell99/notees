@@ -712,8 +712,12 @@ export class WorkspaceClient {
     return this.writes.moveObject(id, parentId, afterId, beforeId);
   }
 
-  mergeNodes(sourceId: string, targetId: string) {
-    return this.writes.mergeNodes(sourceId, targetId);
+  mergeNodes(sourceId: string, targetId: string, options?: { expectFingerprint?: string }) {
+    return this.writes.mergeNodes(sourceId, targetId, options);
+  }
+
+  planMergePreview(sourceId: string, targetId: string) {
+    return this.writes.planMergePreview(sourceId, targetId);
   }
 
   planMergeSummary(sourceId: string, targetId: string) {

@@ -1182,8 +1182,14 @@ export class WorkerCore {
         return this.client.bootstrapWorkspace(args[0] as string);
       case "planMergeSummary":
         return this.client.planMergeSummary(args[0] as string, args[1] as string);
+      case "planMergePreview":
+        return this.client.planMergePreview(args[0] as string, args[1] as string);
       case "mergeNodes":
-        return this.client.mergeNodes(args[0] as string, args[1] as string);
+        return this.client.mergeNodes(
+          args[0] as string,
+          args[1] as string,
+          args[2] as { expectFingerprint?: string } | undefined,
+        );
       case "isKeyedWorkspace":
         return this.client.isKeyedWorkspace();
       case "listPendingMigrations":

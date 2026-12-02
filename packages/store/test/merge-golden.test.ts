@@ -15,7 +15,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { newEnvelope } from "@notees/protocol";
 
-import { MergeGuardError, Store, planMerge } from "../src/index.js";
+import {
+  MergeGuardError,
+  MergeStalePreviewError,
+  Store,
+  assertMergePlanCurrent,
+  mergePlanFingerprint,
+  planMerge,
+} from "../src/index.js";
 import { betterSqlite3Backend } from "../src/adapters/better-sqlite3.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
@@ -121,4 +128,41 @@ describe("golden: the merge planner", () => {
       store.close();
     });
   }
+
+  it("the fingerprint is stable across re-plans of the SAME state (minted element ids stripped)", () => {
+    const vector = corpus.vectors[0]!;
+    const store = openStore();
+    replay(store, vector.setup);
+    const first = planMerge(store.database, vector.source, vector.target);
+    const second = planMerge(store.database, vector.source, vector.target);
+    // The plans differ in minted multi-value element ids…
+    expect(JSON.stringify(first.ops)).not.toBe(JSON.stringify(second.ops));
+    // …but the fingerprint — the preview/apply contract — is identical.
+    expect(mergePlanFingerprint(first)).toBe(mergePlanFingerprint(second));
+    assertMergePlanCurrent(second, mergePlanFingerprint(first));
+    store.close();
+  });
+
+  it("a state change between preview and apply is the stale-state conflict, failing loud", () => {
+    const vector = corpus.vectors[0]!;
+    const store = openStore();
+    replay(store, vector.setup);
+    const previewed = mergePlanFingerprint(planMerge(store.database, vector.source, vector.target));
+    // The library moves: a new child lands under the source.
+    replay(store, [
+      {
+        op: "object.create",
+        payload: {
+          objectId: "0192a000-0000-7000-8000-0000000000c9",
+          parentId: vector.source,
+          isEmbedded: true,
+          contentAst: [{ type: "text", text: "late child" }],
+        },
+      },
+    ]);
+    const replanned = planMerge(store.database, vector.source, vector.target);
+    expect(mergePlanFingerprint(replanned)).not.toBe(previewed);
+    expect(() => assertMergePlanCurrent(replanned, previewed)).toThrow(MergeStalePreviewError);
+    store.close();
+  });
 });
