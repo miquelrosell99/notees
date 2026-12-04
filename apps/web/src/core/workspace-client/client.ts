@@ -236,6 +236,10 @@ export class WorkspaceClient {
     return this.syncDomain.syncQueue();
   }
 
+  blockStats() {
+    return this.syncDomain.blockStats();
+  }
+
   status() {
     return this.syncDomain.status();
   }

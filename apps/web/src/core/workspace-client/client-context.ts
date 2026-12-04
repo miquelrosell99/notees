@@ -73,7 +73,14 @@ export class ClientContext {
   readonly userOnSyncPhase: ((phase: string, message: string) => void) | undefined;
   readonly userOnSyncProgress: ((applied: number, total: number) => void) | undefined;
   /** Sync-engine tuning overrides (WorkspaceClientOptions.sync); forwarded at bootstrap. */
-  readonly syncOptions: { snapshotUploadMinIntervalMs?: number; snapshotUploadBehindOps?: number } | undefined;
+  readonly syncOptions:
+    | {
+        snapshotUploadMinIntervalMs?: number;
+        snapshotUploadBehindOps?: number;
+        retryDelaysMs?: readonly number[];
+        waitForIdle?: () => Promise<void>;
+      }
+    | undefined;
   readonly clock: Clock;
   readonly listeners = new Set<(change: ChangeNotification) => void>();
   /** Server REST access (asset upload/download); null without serverUrl/apiKey. */

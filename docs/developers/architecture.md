@@ -390,8 +390,14 @@ from the server rather than from local durable state (see the Clients section).
 
 **Seq cursor pull.** Catch-up pages (default 1000, server clamps [1, 10000]); each page is
 validated (`validateEnvelope` fails loud on unknown opTypes/newer protocol versions
-*before* the transaction opens), applied in one store transaction, then the cursor
-advances and persists — a crash mid-backlog resumes from the last applied page. The
+*before* the transaction opens), applied in sub-batches of 100 envelopes
+(`SyncEngineOptions.applySubBatchSize`) with a macrotask yield between sub-batches —
+one page used to be ONE uninterruptible store transaction, and on the embedding worker
+that synchronous stretch queued every read RPC (search included) behind it; the page
+cursor still advances once per page, so a crash mid-page replays idempotently from the
+last applied page. The realtime drain breathes the same way: with crypto off the drain
+loop runs on microtasks, and microtasks never release posted worker messages, so the
+loop yields a macrotask every 8 frames or 8 ms. The
 cursor, the received-HLC watermark, the snapshot-upload watermark, and the
 restoreEpoch persist in the store's
 `app_meta` table under `sync:<workspaceId>:state` (`meta.ts`); the `sync_state` table in
@@ -400,6 +406,24 @@ watermark (`uploadedSnapshotHlc`) is durable so a short-lived client (a fresh en
 invocation, CLI-style) does not re-upload the whole projection after every restart when
 the relay's checkpoint carries a lower hlc than its own (a lagging device's upload, a
 backup restore); an epoch wipe resets it durably.
+
+**Worker scheduling contract (the search-starvation fix, 2026-12-04).** The web client's
+store worker is single-threaded: reads (search, the picker caches) and the sync writer
+share it, so any long synchronous stretch starves queued read RPCs. Three disciplines
+keep reads live during sync: (1) the sub-batch/yield applies above bound every apply
+transaction to ~100 envelopes; (2) the whole-file persist export (sql.js fallback
+backend) defers while read RPCs were served within a 250 ms quiet window (bounded at
+5 s — the local op log rides the same DB), and the main thread flushes on
+visibility-hidden/pagehide so the deferral never widens the crash window on a clean
+exit; (3) the snapshot seal (compact + export + encrypt — the engine's longest stretch)
+awaits a host read-idle gate (`SyncEngineOptions.waitForIdle`, wired by the worker to
+the same probe, 30 s bound) before starting. The instrumentation surface is
+`blockStats()`: the engine records every apply/seal stretch and the worker every
+persist export (`BlockSample`, console-warned at ≥100 ms), exposed over the worker RPC
+so diagnostics can name WHICH stretch blocked. The main-thread read drain paces itself
+under refill (a sync burst re-dirtying keys as fast as they land waits ≥100 ms between
+fetches), and the node pickers keep the last settled result list on screen (dimmed,
+non-interactive) while a fresh query's read is in flight.
 
 **Snapshot shortcut.** If the server's snapshot HLC is newer than the received watermark,
 the client restores the snapshot bytes (a serialized derived-state SQLite database,

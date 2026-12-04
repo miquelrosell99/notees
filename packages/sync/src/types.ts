@@ -126,6 +126,27 @@ export interface SyncPushProgress {
   total: number;
 }
 
+/**
+ * One measured synchronous stretch on the embedding thread (the worker, in
+ * the web client): an apply transaction, a snapshot seal. The engine records
+ * these so the host can surface WHICH stretch starves queued read RPCs —
+ * the measured-first contract for sync-side latency work.
+ */
+export interface BlockSample {
+  /**
+   * What ran: "apply" (a remote-apply transaction), "snapshot-seal"
+   * (compact + export + encrypt), "persist-export" (the host's whole-file
+   * OPFS save — recorded by the embedding worker, not the engine).
+   */
+  kind: "apply" | "snapshot-seal" | "persist-export";
+  /** Wall duration of the synchronous stretch (ms). */
+  ms: number;
+  /** Wall clock (engine clock) when the stretch ended. */
+  at: number;
+  /** Stretch-specific context (envelope count, byte size). */
+  detail?: string;
+}
+
 export interface SyncPullProgress {
   /** Running count of applied envelopes across the pull's pages. */
   applied: number;

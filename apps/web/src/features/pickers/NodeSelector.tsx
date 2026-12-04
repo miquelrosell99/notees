@@ -1364,6 +1364,19 @@ export function NodeSelector({
     [searchResults, assignedIds, effectiveQuery, excludeNodeId, canAdd],
   );
 
+  // Stale-while-revalidate: while the current query's read is in flight and
+  // has no cached hits yet (the async client's seeded []), keep the last
+  // settled result list on screen — dimmed and non-interactive — instead of
+  // collapsing to a bare spinner. Under a sync burst the pending window can
+  // stretch; the user keeps their context and the spinner says a search is
+  // in flight. Display-only: the keyboard/index machinery never sees these.
+  const lastSettledRef = useRef<ClientNode[]>([]);
+  useEffect(() => {
+    if (!searching && querySettled && !filterMode) lastSettledRef.current = filteredResults;
+  }, [searching, querySettled, filterMode, filteredResults]);
+  const staleResults =
+    searching && filteredResults.length === 0 ? lastSettledRef.current.slice(0, 8) : [];
+
   const visibleResults = useMemo(
     () => filteredResults.slice(0, displayLimit),
     [filteredResults, displayLimit],
@@ -1773,6 +1786,16 @@ export function NodeSelector({
       {searching && spinnerVisible && (
         <div className="node-selector__searching">
           <Spinner size="sm" label="Searching…" centered />
+        </div>
+      )}
+      {staleResults.length > 0 && (
+        <div className="node-selector__stale" aria-hidden="true">
+          <div className="node-selector__stale-caption">Previous results</div>
+          {staleResults.map((node) => (
+            <div key={node.id} className="node-selector__stale-row">
+              {titleOfNode(node) ?? node.id}
+            </div>
+          ))}
         </div>
       )}
       {totalItems === 0 && !searching && querySettled && (

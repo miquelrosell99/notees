@@ -1007,5 +1007,11 @@ export interface WorkspaceClientOptions {
     snapshotUploadBehindOps?: number;
     /** Outbox retry backoff schedule (tests shorten it — see SyncEngineOptions). */
     retryDelaysMs?: readonly number[];
+    /**
+     * Read-idle gate awaited once before a snapshot seal (the engine's
+     * longest synchronous stretch) — the worker host resolves it when its
+     * read RPCs have drained. See SyncEngineOptions.waitForIdle.
+     */
+    waitForIdle?: () => Promise<void>;
   };
 }

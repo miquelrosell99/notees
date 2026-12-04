@@ -170,6 +170,74 @@ describe("WorkerCore OPFS persistence", () => {
     }
   });
 
+  it("defers the debounced export while read RPCs are active; flush never defers", async () => {
+    vi.useFakeTimers();
+    try {
+      const { opfs, files } = createMemoryOpfs();
+      let saves = 0;
+      const counting: OpfsStore = {
+        loadFile: opfs.loadFile,
+        saveFile: async (name, bytes) => {
+          saves += 1;
+          await opfs.saveFile(name, bytes);
+        },
+      };
+
+      const core = await createCore({
+        opfs: counting,
+        fileName: FILE,
+        workspaceId: WS,
+        transport: new MemoryTransport(new MemoryRelay()),
+        debounceMs: 500,
+      });
+      await core.createObject({ isEmbedded: false, name: "A" });
+      await vi.advanceTimersByTimeAsync(0); // settle push acks (microtasks only)
+
+      // A read lands inside the persist quiet window: the 500 ms debounce
+      // fires at t=500 with the read at t=400 still within the 250 ms
+      // read-idle window → the export re-arms instead of jumping the queue.
+      await vi.advanceTimersByTimeAsync(400);
+      await core.invoke("search", ["A", null]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(saves).toBe(0);
+
+      // The read stream stops: the re-armed timer fires past the quiet
+      // window and the export rides.
+      await vi.advanceTimersByTimeAsync(300);
+      expect(saves).toBe(1);
+      expect(files.has(FILE)).toBe(true);
+
+      // flush() is the explicit save-and-close path — it never defers, even
+      // with a read served inside the quiet window.
+      await core.createObject({ isEmbedded: false, name: "B" });
+      await vi.advanceTimersByTimeAsync(0);
+      await core.invoke("search", ["B", null]);
+      await core.flush();
+      expect(saves).toBe(2);
+      await core.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("blockStats reports the host persist exports and the engine samples", async () => {
+    const { opfs } = createMemoryOpfs();
+    const core = await createCore({
+      opfs,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+    });
+    await core.createObject({ isEmbedded: false, name: "A" });
+    await core.flush();
+    const stats = core.blockStats();
+    expect(stats.persist).toHaveLength(1);
+    expect(stats.persist[0]).toMatchObject({ kind: "persist-export" });
+    expect(stats.persist[0]!.ms).toBeGreaterThanOrEqual(0);
+    expect(Array.isArray(stats.engine)).toBe(true);
+    await core.close();
+  });
+
   it("converges two cores over two OPFS instances against one MemoryRelay", async () => {
     const relay = new MemoryRelay();
     const a = createMemoryOpfs();
