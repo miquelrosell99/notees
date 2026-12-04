@@ -12,6 +12,22 @@ Two consequences matter for you:
 
 **Honesty about storage truth is a rule, not a vibe.** Anyone building on us — a plugin, an agent, a future you with `sqlite3` and a Sunday afternoon — should never have to reverse-engineer what is canonical. Semantic state lives only in the log; anything a client keeps locally that is not semantic (see *Semantic state vs device state* below) is explicitly client-local and never synced.
 
+## Why SQLite
+
+The derived store — the projection every view reads — is SQLite, on every platform: the browser worker, the desktop shell, the GTK and Flutter clients, the CLI, the server. That is a deliberate bet, and the reasoning is worth stating because the alternative guesses are always the same three.
+
+**The query model is relational, and it is load-bearing.** The read surface is not "fetch a document by key": it is full-text search with ranking, recursive graph traversal (ancestor closures, reference propagation), extends-aware property resolution, and a query compiler that targets SQL. That surface is the product's data semantics, not an implementation detail. An engine that cannot execute it natively forces a second implementation of the same semantics in another language — and two implementations of one semantics is a drift machine, whatever the tests say.
+
+**One semantics, five runtimes.** SQLite is the only query engine that runs with identical behavior in a browser WASM worker, on the desktop, on mobile, in the CLI, and on the server. The convergence guarantee — every client replays the same log and derives byte-comparable state — rests on that. There is no second candidate with the same property; there is not a close second.
+
+**End-to-end encryption keeps every read on the device.** The server cannot read a keyed workspace, so search and every other query must run client-side, offline included. That rules out the server-side-read architecture most sync products reach for, and it makes the client-side engine the *only* engine — there is no fallback query path to lean on.
+
+**The projection is disposable, so the engine stays swappable.** The log is the authority; the store is a rebuildable read model behind a backend seam (three backends today, plus the web client's read replica). If SQLite ever stops being the right answer, the architecture replaces the part, not the product. The bet is strong *because* it is reversible.
+
+The honest costs, stated so nobody discovers them later: SQLite is single-writer, which is why the web client serves reads from a separate worker holding its own replica of the projection rather than sharing one database file; the browser's file-system layer for WASM SQLite is young and moves fast (we track it — the read replica exists because the platform lacks WAL-on-OPFS today); and the relational projection needs real maintenance engineering (search reindexing, stats rebuilds) that a key-value store would not. These are operational costs with a trajectory — the local-first industry is investing in exactly that layer — not structural objections.
+
+And the alternatives, briefly: Postgres-in-WASM solves a server-parity problem this architecture does not have, at an order of magnitude more weight; analytical engines (DuckDB) answer a different workload; a hand-rolled key-value store re-implements search and graph traversal forever; CRDT-native stores fuse the data model with the sync protocol and replace conflict semantics four clients are built on. Each is the right answer to a different product. This one is a relational, offline-first, end-to-end-encrypted knowledge environment — and for that shape, the field's center of gravity spent the last three years moving to the same bet.
+
 ## The design law: predictions become defaults, never prohibitions
 
 > **Encode usage predictions as defaults, linter rules, and generated views — never as schema prohibitions.**
