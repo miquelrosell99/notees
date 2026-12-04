@@ -9,7 +9,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { newEnvelope, importWorkspaceKey, type Envelope } from "@notees/protocol";
+import { Store } from "@notees/store";
+import { sqljsBackend } from "@notees/store/sqljs";
+import { keyCryptoProvider, MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { ReaderCore } from "../src/worker/reader-core.js";
@@ -53,7 +56,7 @@ interface Rig {
   ready: () => boolean;
 }
 
-async function createRig(): Promise<Rig> {
+async function createRig(readerOptions: Partial<Parameters<typeof ReaderCore.create>[0]> = {}): Promise<Rig> {
   const channel = new MessageChannel();
   let ready = false;
   const writer = await WorkerCore.create({
@@ -68,9 +71,13 @@ async function createRig(): Promise<Rig> {
   const reader = await ReaderCore.create({
     SQL: sqlModule,
     port: channel.port2,
+    // The channel-driven tests bootstrap via the writer-export message; the
+    // relay path has its own pins below.
+    manualBootstrap: true,
     onReady: () => {
       ready = true;
     },
+    ...readerOptions,
   });
   cores.push(reader);
   return { writer, reader, channel, ready: () => ready };
@@ -136,5 +143,160 @@ describe("ReaderCore", () => {
     await expect(rig.reader.invoke("createObject", [{ isEmbedded: false, name: "Nope" }])).rejects.toThrow(
       /not served by the read replica/,
     );
+  });
+});
+
+// --- the relay-snapshot bootstrap (slice D) ------------------------------------
+
+const ACTOR = "0192a000-0000-7000-8000-000000000002";
+const T0 = 1_727_200_000_000;
+
+function makeEnvelope(physical: number, opType: string, payload: Record<string, unknown>): Envelope {
+  return newEnvelope({
+    workspaceId: WS,
+    actorId: ACTOR,
+    deviceId: "relay-writer",
+    hlc: { physical, logical: 0 },
+    opType,
+    payload,
+    timestamp: new Date(physical).toISOString(),
+  });
+}
+
+function createPageEnvelope(physical: number, id: string, text: string): Envelope {
+  return makeEnvelope(physical, "object.create", {
+    objectId: id,
+    contentAst: [{ type: "text", text }],
+  });
+}
+
+describe("ReaderCore relay bootstrap", () => {
+  it("restores the pinned relay snapshot and catches up to the live edge", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const pageA = "0192a000-0000-7000-8000-0000000000a1";
+    const pageB = "0192a000-0000-7000-8000-0000000000a2";
+    // Envelope A lands, then a snapshot covering it, then envelope B — the
+    // snapshot restores A, catch-up applies B.
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
+    const imageStore = Store.open(sqljsBackend(sqlModule));
+    imageStore.applyMany([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
+    await transport.uploadSnapshot(imageStore.snapshot(), { physical: T0 + 10, logical: 0 });
+    imageStore.close();
+    await transport.sendBatch([createPageEnvelope(T0 + 20, pageB, "Tail page")]);
+
+    const rig = await createRig({ transport, manualBootstrap: false });
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    expect(rig.reader.bootstrapState).toBe("streaming");
+
+    const hitsA = (await rig.reader.invoke("search", ["Snapshot", null])) as Array<{ id: string }>;
+    expect(hitsA.map((h) => h.id)).toContain(pageA);
+    const hitsB = (await rig.reader.invoke("search", ["Tail", null])) as Array<{ id: string }>;
+    expect(hitsB.map((h) => h.id)).toContain(pageB);
+  });
+
+  it("a keyed reader SKIPS a plaintext snapshot (the empty-store trap) and replays the log", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const keyBytes = new Uint8Array(32).fill(7);
+    const crypto = keyCryptoProvider(await importWorkspaceKey(keyBytes));
+    const pageA = "0192a000-0000-7000-8000-0000000000b1";
+    const plain = createPageEnvelope(T0 + 10, pageA, "Sealed page");
+    await transport.sendBatch([await crypto.encryptEnvelope(plain)]);
+    // A PLAINTEXT image on the relay — content-empty for a keyed workspace.
+    // Restoring it would blank the workspace; the reader must skip it.
+    await transport.uploadSnapshot(new Uint8Array([1, 2, 3, 4]), { physical: T0 + 10, logical: 0 }, false);
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const rig = await createRig({ transport, workspaceKey: keyBytes, manualBootstrap: false });
+      await vi.waitFor(() => expect(rig.ready()).toBe(true));
+      const hits = (await rig.reader.invoke("search", ["Sealed", null])) as Array<{ id: string }>;
+      expect(hits.map((h) => h.id)).toContain(pageA);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("skipping the plaintext snapshot"));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("buffers channel messages during the bootstrap and drains them in order at the live edge", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const pageA = "0192a000-0000-7000-8000-0000000000c1";
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Relay page")]);
+
+    // Gate the catch-up so the bootstrap stays in flight while the channel
+    // delivers a forwarded envelope.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gated = new MemoryTransport(relay);
+    const originalCatchUp = gated.catchUp.bind(gated);
+    gated.catchUp = async (afterSeq: number, limit?: number) => {
+      await gate;
+      return originalCatchUp(afterSeq, limit);
+    };
+
+    const rig = await createRig({ transport: gated, manualBootstrap: false });
+    const pageB = "0192a000-0000-7000-8000-0000000000c2";
+    rig.channel.port1.postMessage({
+      type: "envelopes",
+      envelopes: [createPageEnvelope(T0 + 20, pageB, "Forwarded page")],
+    });
+    release();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+
+    const hitsA = (await rig.reader.invoke("search", ["Relay", null])) as Array<{ id: string }>;
+    expect(hitsA.map((h) => h.id)).toContain(pageA);
+    const hitsB = (await rig.reader.invoke("search", ["Forwarded", null])) as Array<{ id: string }>;
+    expect(hitsB.map((h) => h.id)).toContain(pageB);
+  });
+
+  it("falls back to the writer export when the relay is unreachable", async () => {
+    const relay = new MemoryRelay();
+    const down = new MemoryTransport(relay);
+    down.getSnapshotMeta = async () => {
+      throw new Error("relay down");
+    };
+    let needWriter = false;
+    const rig = await createRig({
+      transport: down,
+      manualBootstrap: false,
+      onNeedWriterBootstrap: () => {
+        needWriter = true;
+      },
+    });
+    await vi.waitFor(() => expect(needWriter).toBe(true));
+
+    // Main brokers the export: the writer's bytes ride the channel.
+    const pageId = await rig.writer.createObject({ isEmbedded: false, name: "Fallback page" });
+    await rig.writer.exportForReader();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    const hits = (await rig.reader.invoke("search", ["Fallback", null])) as Array<{ id: string }>;
+    expect(hits.map((h) => h.id)).toContain(pageId);
+  });
+
+  it("reports failed when the brokered writer export also fails", async () => {
+    const down = new MemoryTransport(new MemoryRelay());
+    down.getSnapshotMeta = async () => {
+      throw new Error("relay down");
+    };
+    let needWriter = false;
+    let failed: string | null = null;
+    const rig = await createRig({
+      transport: down,
+      manualBootstrap: false,
+      onNeedWriterBootstrap: () => {
+        needWriter = true;
+      },
+      onFailed: (reason) => {
+        failed = reason;
+      },
+    });
+    await vi.waitFor(() => expect(needWriter).toBe(true));
+    rig.reader.writerBootstrapFailed("export exploded");
+    expect(rig.reader.bootstrapState).toBe("failed");
+    expect(failed).toContain("export exploded");
   });
 });
