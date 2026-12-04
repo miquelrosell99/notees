@@ -479,6 +479,23 @@ button.nt-property-value:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* A picker/write error must never squeeze beside the value cell as a
+   horizontal-flex sibling (the buttons-overflow-over-text bug): inside the
+   wrapping pills container it takes its own full-width line, and a
+   row-level error (the single-value select cell, the aliases rows — no
+   wrappable value span) wraps the row instead. */
+.node-metadata-pills > .nt-picker-error {
+  flex-basis: 100%;
+}
+
+.node-metadata-row:has(> .nt-picker-error) {
+  flex-wrap: wrap;
+}
+
+.node-metadata-row > .nt-picker-error {
+  flex-basis: 100%;
+}
+
 /* --- link qualifiers ------------------------------------------------------- */
 
 .nt-chip-qualifier {
