@@ -442,6 +442,13 @@ sources, so a read the main thread drains in response to a notify or write ack f
 the replica already converged (the read-your-writes edge); channel messages arriving
 during the bootstrap buffer and drain in order at the live edge, and reads outside that
 edge carry the same stale-tolerant convergence contract the read cache always had. The
+channel is BOUNDED (the flow-control contract): every forwarded batch carries the
+writer's applied watermark + cumulative forwarded bytes, the replica acks its own
+watermark after each batch, and when the unacked backlog crosses 5,000 envelopes / 64
+MiB (or no ack lands for 30 s while a backlog exists) the writer asks the replica to
+re-bootstrap — the recovery is a full drop + relay re-bootstrap, never a resume,
+because a dropped queue must never mean accepting envelopes against a half-restored
+state; the recovery's drain acks re-baseline the writer's counters. The
 main thread routes only the interactive, stale-tolerant surface to the replica —
 `multiRead` (the whole read cache), `searchPage`, `getSearchSnippet` — while writes,
 sync, status, and the UNCACHED fresh reads the write-time guards rely on stay on the

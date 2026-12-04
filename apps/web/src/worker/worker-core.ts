@@ -199,6 +199,18 @@ const IDLE_MAX_WAIT_MS = 30_000;
 const PERSIST_SAMPLE_CAP = 50;
 /** Stretches at or above this log a console warning (the loud-surface rule). */
 const BLOCK_WARN_MS = 100;
+
+/**
+ * Replication flow control (the bounded-channel contract): the writer asks
+ * the replica to re-bootstrap when the unacked backlog crosses any of these
+ * bounds — envelopes, forwarded bytes, or ack staleness while a backlog
+ * exists. A dropped queue must never mean "accepting envelopes against a
+ * half-restored state": the replica's recovery is a full re-bootstrap.
+ */
+const REPLICATION_MAX_UNACKED_ENVELOPES = 5_000;
+const REPLICATION_MAX_UNACKED_BYTES = 64 * 1024 * 1024;
+const REPLICATION_ACK_STALE_MS = 30_000;
+const REPLICATION_ACK_CHECK_MS = 10_000;
 /**
  * Notification coalescing window: the client notifies per applied
  * batch, and a sync burst (local apply + push + echo + ack) can fire hundreds
@@ -446,13 +458,82 @@ export class WorkerCore {
    * replica already has them; quarantined envelopes ARE (the replica
    * quarantines them identically — the same projection of the same log).
    */
+  /**
+   * The replication forwarders (the read-replica worker's feed): wrap the
+   * store's three state-changing seams so every freshly-applied envelope
+   * batch — and every wholesale state replacement — reaches the replica
+   * over the channel. Forwarding happens INSIDE the wrapped call, before
+   * the apply's change notification can reach the main thread, so the
+   * FIFO message order gives the replica's convergence edge: a read the
+   * main thread drains in response to a notify finds the replica already
+   * converged. Idempotent replays (`ignored`) are not forwarded — the
+   * replica already has them; quarantined envelopes ARE (the replica
+   * quarantines them identically — the same projection of the same log).
+   *
+   * Flow control (the bounded-replication contract): every forwarded batch
+   * carries the writer's applied watermark + cumulative forwarded bytes;
+   * the replica acks its own applied watermark after each batch. The
+   * unacked gap is the replica's backlog — when it crosses
+   * REPLICATION_MAX_UNACKED_ENVELOPES or REPLICATION_MAX_UNACKED_BYTES (or
+   * no ack lands for REPLICATION_ACK_STALE_MS while a backlog exists), the
+   * writer asks the replica to re-bootstrap (drop + relay snapshot) rather
+   * than letting the channel queue grow without bound. One request per
+   * recovery: the flag clears when the acks catch up.
+   */
   private static installReplication(store: Store, port: MessagePort): void {
+    let forwardedBytes = 0;
+    let lastAckedSeq = 0;
+    let lastAckedBytes = 0;
+    let lastAckAt = Date.now();
+    let rebootRequested = false;
+
+    const checkLag = (): void => {
+      if (rebootRequested) return;
+      const watermark = store.appliedWatermark();
+      const unackedEnvelopes = watermark - lastAckedSeq;
+      const unackedBytes = forwardedBytes - lastAckedBytes;
+      const stale = unackedEnvelopes > 0 && Date.now() - lastAckAt > REPLICATION_ACK_STALE_MS;
+      if (
+        unackedEnvelopes > REPLICATION_MAX_UNACKED_ENVELOPES ||
+        unackedBytes > REPLICATION_MAX_UNACKED_BYTES ||
+        stale
+      ) {
+        rebootRequested = true;
+        console.warn(
+          `[notees-worker] read replica lagging (${unackedEnvelopes} envelopes / ${unackedBytes} bytes unacked)` +
+            " — requesting a re-bootstrap instead of queueing without bound",
+        );
+        port.postMessage({ type: "rebootstrap" });
+      }
+    };
+    const ackTimer = setInterval(checkLag, REPLICATION_ACK_CHECK_MS);
+    // The timer must not keep a closing worker alive.
+    (ackTimer as unknown as { unref?: () => void }).unref?.();
+
+    port.onmessage = (event: MessageEvent) => {
+      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+      if (message?.type !== "applied") return;
+      lastAckedSeq = message.appliedSeq ?? lastAckedSeq;
+      lastAckedBytes = message.appliedBytes ?? lastAckedBytes;
+      lastAckAt = Date.now();
+      if (rebootRequested && store.appliedWatermark() - lastAckedSeq <= REPLICATION_MAX_UNACKED_ENVELOPES) {
+        rebootRequested = false;
+      }
+    };
+
     const originalApplyMany = store.applyMany.bind(store);
     store.applyMany = (inputs: unknown[], opts?: { quarantinePoisonOps?: boolean }) => {
       const summaries = originalApplyMany(inputs, opts);
       const fresh = inputs.filter((_, i) => summaries[i]?.ignored !== true);
       if (fresh.length > 0) {
-        port.postMessage({ type: "envelopes", envelopes: fresh });
+        forwardedBytes += JSON.stringify(fresh).length;
+        port.postMessage({
+          type: "envelopes",
+          envelopes: fresh,
+          appliedSeq: store.appliedWatermark(),
+          forwardedBytes,
+        });
+        checkLag();
       }
       return summaries;
     };

@@ -551,6 +551,23 @@ export class Store {
     return seq;
   }
 
+  /**
+   * The local apply watermark (MAX applied_envelope seq): the replication
+   * feed's lag baseline — the writer stamps it on every forwarded batch and
+   * the replica acks its own, so an unacked gap names the replica's backlog
+   * in envelopes. Same lazy cache as recordEnvelope (the store is the only
+   * writer; applies are serialized).
+   */
+  appliedWatermark(): number {
+    if (this.appliedSeqCache === null) {
+      const row = this.db
+        .prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM applied_envelope")
+        .get() as { seq: number };
+      this.appliedSeqCache = row.seq;
+    }
+    return this.appliedSeqCache;
+  }
+
   private advanceCursor(workspaceId: string, seq: number): void {
     this.db
       .prepare(
