@@ -247,11 +247,12 @@ CompiledCitekeyPattern _compileToken(String spec) {
   // title
   return CompiledCitekeyPattern.compiled((entry) {
     var words = _titleWords(entry.title);
-    if (wordLimit != null)
+    if (wordLimit != null) {
       words = words.sublist(
         0,
         wordLimit < words.length ? wordLimit : words.length,
       );
+    }
     final joined = words.join();
     return lower ? _foldLower(joined) : joined;
   });
