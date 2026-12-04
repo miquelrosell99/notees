@@ -441,13 +441,23 @@ export class Store {
    * authored against a snapshot-skipped history, 2026-10-27). The default
    * (local authoring, tests) stays fail-loud; data-quality failures
    * (PropertyValueShapeError et al.) always throw.
+   *
+   * `prevalidated` skips the per-envelope schema validation: ONLY for
+   * envelopes the caller has already validated — the read replica's
+   * forwarded stream (the writer validated them before applying; the
+   * replica is a projection of the writer's apply decisions, and
+   * re-validating buys nothing). Never for a trust boundary (the relay
+   * catch-up, imports, external injection) — the snapshot image and the
+   * relay stream keep full validation.
    */
   applyMany(
     inputs: unknown[],
-    options: { quarantinePoisonOps?: boolean } = {},
+    options: { quarantinePoisonOps?: boolean; prevalidated?: boolean } = {},
   ): ChangeSummary[] {
     const quarantine = options.quarantinePoisonOps === true;
-    const envelopes = inputs.map((input) => validateEnvelope(input));
+    const envelopes = options.prevalidated === true
+      ? (inputs as Envelope[])
+      : inputs.map((input) => validateEnvelope(input));
     const run = this.db.transaction(() => {
       const summaries: ChangeSummary[] = [];
       // The per-batch cursor watermark: one sync_state upsert per workspace

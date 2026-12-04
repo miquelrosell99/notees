@@ -24,7 +24,7 @@ import { default as initSqliteWasm } from "@sqlite.org/sqlite-wasm";
 
 import { b64uDecode, decryptEnvelope, envelopeSchema, importWorkspaceKey } from "@notees/protocol";
 import type { Aggregation } from "@notees/query";
-import { Store, type StoreBackend } from "@notees/store";
+import { Store, validateEnvelope, type StoreBackend } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 import { sqljsBackend } from "@notees/store/sqljs";
 import { sqliteWasmBackend, type SqliteWasmModule } from "@notees/store/sqlitewasm";
@@ -85,6 +85,10 @@ interface Rig {
   name: string;
   client: WorkspaceClient;
   store: Store;
+  /** Apply options for the fixture replay — the prevalidated rig proves the trusted-apply fast path. */
+  applyOptions: { quarantinePoisonOps: boolean; prevalidated?: boolean };
+  /** Mirror the writer's forwarding wrapper: validate (normalize) BEFORE the prevalidated apply. */
+  validateFirst?: boolean;
 }
 
 let sqlModule: SqlJsStatic;
@@ -96,18 +100,36 @@ beforeAll(async () => {
 });
 
 function makeRigs(): Rig[] {
-  const backends: Array<{ name: string; backend: StoreBackend }> = [
+  const backends: Array<{ name: string; backend: StoreBackend; applyOptions?: Rig["applyOptions"]; validateFirst?: boolean }> = [
     // The writer-shaped backend FIRST — it is the baseline every other
     // backend is diffed against. better-sqlite3 runs :memory: (the web test
     // environment's node:fs shim rules out temp dirs).
     { name: "sqlite-wasm", backend: sqliteWasmBackend(sqliteWasm, { kind: "memory" }) },
     { name: "sqljs (the read replica)", backend: sqljsBackend(sqlModule) },
     { name: "better-sqlite3 (server/CLI)", backend: betterSqlite3Backend(":memory:") },
+    {
+      // The trusted-apply fast path (the replica's forwarded stream): the
+      // same sql.js store, the corpus validated ONCE (the writer's wrapper
+      // normalizes — the schema's defaults ride) and then applied WITHOUT
+      // re-validation — the reads must be byte-identical to the validated
+      // baseline's. (Raw inputs + prevalidated is a loud crash, not a
+      // shortcut: validation carries the defaults the appliers rely on.)
+      name: "sqljs (prevalidated fast path)",
+      backend: sqljsBackend(sqlModule),
+      applyOptions: { quarantinePoisonOps: true, prevalidated: true },
+      validateFirst: true,
+    },
   ];
-  return backends.map(({ name, backend }) => {
+  return backends.map(({ name, backend, applyOptions, validateFirst }) => {
     const store = Store.open(backend);
     const client = WorkspaceClient.wrap(store, { transport: new NullTransport() });
-    return { name, client, store };
+    return {
+      name,
+      client,
+      store,
+      applyOptions: applyOptions ?? { quarantinePoisonOps: true },
+      ...(validateFirst !== undefined ? { validateFirst } : {}),
+    };
   });
 }
 
@@ -313,7 +335,7 @@ describe("read-surface differential harness (writer vs reader vs server backends
     expect(envelopes.length).toBeGreaterThan(100);
     const rigs = makeRigs();
     for (const rig of rigs) {
-      rig.store.applyMany(envelopes, { quarantinePoisonOps: true });
+      rig.store.applyMany(rig.validateFirst === true ? envelopes.map((envelope) => validateEnvelope(envelope)) : envelopes, rig.applyOptions);
     }
     const [baseline, ...others] = rigs;
     const corpus = buildReadCorpus(baseline!, envelopes);
@@ -354,7 +376,7 @@ describe("read-surface differential harness (writer vs reader vs server backends
     const envelopes = await allFixtureEnvelopes();
     const rigs = makeRigs();
     for (const rig of rigs) {
-      rig.store.applyMany(envelopes, { quarantinePoisonOps: true });
+      rig.store.applyMany(rig.validateFirst === true ? envelopes.map((envelope) => validateEnvelope(envelope)) : envelopes, rig.applyOptions);
     }
     const [baseline, ...others] = rigs;
     const queries = fixtureSearchQueries(envelopes).slice(0, 10);

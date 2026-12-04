@@ -10,7 +10,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { newEnvelope, importWorkspaceKey, type Envelope } from "@notees/protocol";
-import { Store } from "@notees/store";
+import { Store, validateEnvelope } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import { keyCryptoProvider, MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -242,7 +242,9 @@ describe("ReaderCore relay bootstrap", () => {
     const pageB = "0192a000-0000-7000-8000-0000000000c2";
     rig.channel.port1.postMessage({
       type: "envelopes",
-      envelopes: [createPageEnvelope(T0 + 20, pageB, "Forwarded page")],
+      // The writer forwards NORMALIZED envelopes (its wrapper validates
+      // before forwarding) — the replica's prevalidated path relies on it.
+      envelopes: [validateEnvelope(createPageEnvelope(T0 + 20, pageB, "Forwarded page"))],
       appliedSeq: 2,
       forwardedBytes: 128,
     });

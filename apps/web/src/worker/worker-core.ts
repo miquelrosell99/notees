@@ -523,8 +523,16 @@ export class WorkerCore {
 
     const originalApplyMany = store.applyMany.bind(store);
     store.applyMany = (inputs: unknown[], opts?: { quarantinePoisonOps?: boolean }) => {
-      const summaries = originalApplyMany(inputs, opts);
-      const fresh = inputs.filter((_, i) => summaries[i]?.ignored !== true);
+      // Validate HERE (the writer's one validation per envelope — the same
+      // count as the unwrapped path, which validated inside applyMany) so
+      // the forwarded stream carries NORMALIZED envelopes: the schema's
+      // defaults (tagIds et al.) are applied by validation, and the
+      // replica's prevalidated fast path relies on them. applyMany then
+      // skips its own pass (prevalidated) — validation happens exactly
+      // once, at the trust boundary.
+      const validated = inputs.map((input) => validateEnvelope(input));
+      const summaries = originalApplyMany(validated, { ...opts, prevalidated: true });
+      const fresh = validated.filter((_, i) => summaries[i]?.ignored !== true);
       if (fresh.length > 0) {
         forwardedBytes += JSON.stringify(fresh).length;
         port.postMessage({

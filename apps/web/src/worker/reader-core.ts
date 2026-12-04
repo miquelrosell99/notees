@@ -374,8 +374,15 @@ export class ReaderCore {
       case "envelopes":
         // The writer forwards only freshly-applied envelopes; poison ops it
         // quarantined ride along and quarantine here identically (the same
-        // derived projection of the same log).
-        this.client.store.applyMany(message.envelopes, { quarantinePoisonOps: true });
+        // derived projection of the same log). PREVALIDATED: the writer
+        // validated (normalized) these envelopes in its forwarding wrapper —
+        // the replica is a projection of the writer's apply decisions, so
+        // re-validating buys nothing (the relay catch-up path keeps full
+        // validation — that IS a trust boundary).
+        this.client.store.applyMany(message.envelopes, {
+          quarantinePoisonOps: true,
+          prevalidated: true,
+        });
         // The flow-control ack: the replica's own watermark + the writer's
         // cumulative byte counter at this batch — the writer's unacked gap
         // is the replica's backlog.
