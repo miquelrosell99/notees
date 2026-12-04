@@ -32,6 +32,7 @@ import { TransportError } from "./errors.js";
 import { SyncMeta } from "./meta.js";
 import { Outbox, type OutboxEntry } from "./outbox.js";
 import type {
+  BlockSample,
   EnvelopeCrypto,
   OutboxStatusCounts,
   SnapshotMeta,
@@ -60,7 +61,34 @@ function hasSqliteMagic(bytes: Uint8Array): boolean {
 const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000, 1_800_000] as const;
 const DEFAULT_BATCH_SIZE = 100;
 const DEFAULT_CATCH_UP_LIMIT = 1000;
+/**
+ * Catch-up pages apply in sub-batches of this many envelopes, with a
+ * macrotask yield between sub-batches: one page is ONE store transaction of
+ * up to catchUpLimit envelopes, and on the embedding worker that synchronous
+ * stretch queues every read RPC behind it (the search-starvation pathology).
+ * Sub-batching bounds the uninterruptible stretch; the page cursor still
+ * advances once per page, so a crash mid-page replays idempotently.
+ */
+const DEFAULT_APPLY_SUB_BATCH = 100;
+/**
+ * Realtime-drain breathing: the drain loop yields a macrotask after this
+ * many frames or this many ms of continuous applying, whichever comes
+ * first. `await` on an already-resolved promise only reaches the microtask
+ * queue — posted worker messages are macrotasks, so a long no-crypto drain
+ * would otherwise starve queued read RPCs for its whole duration.
+ */
+const WS_DRAIN_YIELD_FRAMES = 8;
+const WS_DRAIN_YIELD_MS = 8;
+/** Block samples retained for the host's starvation instrumentation. */
+const BLOCK_SAMPLE_CAP = 50;
+/** Stretches at or above this log a console warning (the loud-surface rule). */
+const BLOCK_WARN_MS = 100;
 const ZERO_HLC: Hlc = { physical: 0, logical: 0 };
+
+/** A macrotask yield — the ONLY await that releases posted worker messages. */
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 /**
  * The default pre-flight snapshot-upload limit, below the relay's route-local
@@ -161,6 +189,21 @@ export interface SyncEngineOptions {
   /** Catch-up page size. */
   catchUpLimit?: number;
   /**
+   * Sub-batch size for catch-up page applies (default 100): each sub-batch
+   * is its own store transaction followed by a macrotask yield, so queued
+   * read RPCs on the embedding worker interleave with a long replay. 0 or 1
+   * restores the one-transaction-per-page behavior.
+   */
+  applySubBatchSize?: number;
+  /**
+   * Host-provided read-idle gate awaited ONCE before a snapshot seal starts
+   * (the compact + export + encrypt stretch blocks the embedding thread for
+   * seconds on a large workspace). The web worker resolves it when no read
+   * RPC has run for a quiet window; absent → the seal runs inline (server,
+   * CLI, tests).
+   */
+  waitForIdle?: () => Promise<void>;
+  /**
    * Pre-flight snapshot-upload body limit (bytes): at or above this the
    * upload is skipped rather than transferred, mirroring the relay's own
    * body cap. Defaults to SNAPSHOT_UPLOAD_BODY_LIMIT (256 MiB — the tooling-safe margin, not the relay's 512 MiB cap).
@@ -245,6 +288,12 @@ export class SyncEngine {
   private readonly now: () => number;
   private readonly batchSize: number;
   private readonly catchUpLimit: number;
+  /** Catch-up sub-batch size; mirrors the SyncEngineOptions field. */
+  private readonly applySubBatchSize: number;
+  /** Host read-idle gate before a snapshot seal; mirrors SyncEngineOptions. */
+  private readonly waitForIdle: (() => Promise<void>) | undefined;
+  /** Measured synchronous stretches (apply transactions, snapshot seals) — the starvation instrumentation. */
+  private readonly blockSamples: BlockSample[] = [];
   /**
    * Pre-flight snapshot-upload body limit (bytes): at or above this the
    * upload is skipped rather than transferred, mirroring the relay's own
@@ -387,6 +436,8 @@ export class SyncEngine {
     this.now = options.now ?? (() => Date.now());
     this.batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
     this.catchUpLimit = options.catchUpLimit ?? DEFAULT_CATCH_UP_LIMIT;
+    this.applySubBatchSize = options.applySubBatchSize ?? DEFAULT_APPLY_SUB_BATCH;
+    this.waitForIdle = options.waitForIdle;
     this.snapshotUploadLimit = options.snapshotUploadLimit ?? SNAPSHOT_UPLOAD_BODY_LIMIT;
     this.autoPrune = options.autoPrune ?? false;
     this.autoPruneRetentionDays = options.autoPruneRetentionDays ?? 30;
@@ -451,6 +502,34 @@ export class SyncEngine {
 
   getOutboxCounts(): OutboxStatusCounts {
     return this.outbox.counts();
+  }
+
+  /**
+   * The recorded synchronous stretches (newest last, capped): the host's
+   * starvation instrumentation — WHICH apply/seal blocked the embedding
+   * thread and for how long. Read-only copy.
+   */
+  blockStats(): BlockSample[] {
+    return [...this.blockSamples];
+  }
+
+  /**
+   * Record one measured synchronous stretch. Stretches at or above
+   * BLOCK_WARN_MS also log loud — a silent multi-second block is how the
+   * search-starvation pathology hid.
+   */
+  private noteBlock(kind: BlockSample["kind"], ms: number, detail?: string): void {
+    const sample: BlockSample = { kind, ms, at: this.now(), ...(detail !== undefined ? { detail } : {}) };
+    this.blockSamples.push(sample);
+    if (this.blockSamples.length > BLOCK_SAMPLE_CAP) {
+      this.blockSamples.splice(0, this.blockSamples.length - BLOCK_SAMPLE_CAP);
+    }
+    if (ms >= BLOCK_WARN_MS) {
+      console.warn(
+        `[notees-sync] ${kind} blocked the embedding thread for ${Math.round(ms)} ms` +
+          (detail !== undefined ? ` (${detail})` : ""),
+      );
+    }
   }
 
   /**
@@ -738,9 +817,20 @@ export class SyncEngine {
         // The locked branch needs the page's first seq: catch-up pages carry
         // no per-envelope seqs, and the rewind marker (plan-04 W2 unlock)
         // is recorded from it.
-        const pageResult = await this.applyRemote(page.envelopes as Envelope[], null, afterSeq + 1);
-        appliedOps += pageResult.applied;
-        changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
+        // The page applies in sub-batches with a macrotask yield between:
+        // one page is otherwise ONE store transaction of up to
+        // catchUpLimit envelopes — an uninterruptible stretch that queues
+        // every read RPC on the embedding worker behind it. The page cursor
+        // still advances once, below, so a crash mid-page replays
+        // idempotently from the last applied page.
+        const subBatch = this.applySubBatchSize > 1 ? this.applySubBatchSize : page.envelopes.length;
+        for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
+          if (offset > 0) await yieldMacrotask();
+          const slice = page.envelopes.slice(offset, offset + subBatch) as Envelope[];
+          const pageResult = await this.applyRemote(slice, null, afterSeq + 1 + offset);
+          appliedOps += pageResult.applied;
+          changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
+        }
       }
       // totalRemaining counts THIS page too (relay-storage contract), so the
       // honest denominator subtracts the page's own envelopes — otherwise the
@@ -888,6 +978,12 @@ export class SyncEngine {
       const behind = meta.upToSeq === null ? Number.POSITIVE_INFINITY : this.cursorSeq - meta.upToSeq;
       if (behind < this.snapshotUploadBehindOps) return;
     }
+    // The seal below (compact + whole-image export + encrypt) is the
+    // engine's longest synchronous stretch — seconds on a large workspace.
+    // The host's read-idle gate holds it until queued read RPCs have drained
+    // (the web worker's search/read path shares this thread); absent a gate
+    // it runs inline, exactly as before.
+    if (this.waitForIdle !== undefined) await this.waitForIdle();
     try {
       if (this.crypto) {
         // E2EE: the streaming source would upload the RAW image (the OPFS
@@ -896,6 +992,7 @@ export class SyncEngine {
         // decision: compact first (VACUUM drops the replay's free pages),
         // then seal; when the sealed bytes still exceed the single-body
         // threshold the upload rides the part+commit multipart flow.
+        const sealStart = this.now();
         let bytes = this.store.snapshot();
         if (bytes.byteLength >= this.snapshotCompactThreshold) {
           this.store.compact();
@@ -903,6 +1000,7 @@ export class SyncEngine {
         }
         this.reportSnapshotUpload({ phase: "sealing", sentBytes: 0, totalBytes: bytes.byteLength });
         const sealed = await this.crypto.encryptSnapshot(bytes);
+        this.noteBlock("snapshot-seal", this.now() - sealStart, `${sealed.byteLength} bytes sealed`);
         if (sealed.byteLength >= this.snapshotUploadLimit) {
           this.reportSnapshotUpload(null);
           if (!this.snapshotOversizeReported) {
@@ -945,8 +1043,10 @@ export class SyncEngine {
       // file — the upload never materializes it. byteLength is the raw size,
       // a conservative bound for the pre-flight cap check (compressed is
       // smaller).
+      const sealStart = this.now();
       const streamed =
         this.transport.uploadSnapshotStream !== undefined ? await this.store.snapshotStream() : null;
+      if (streamed !== null) this.noteBlock("snapshot-seal", this.now() - sealStart, `${streamed.byteLength} bytes checkpointed`);
       const projectedSize = streamed !== null ? streamed.byteLength : 0;
       if (streamed !== null && projectedSize >= this.snapshotUploadLimit) {
         if (!this.snapshotOversizeReported) {
@@ -964,7 +1064,9 @@ export class SyncEngine {
         this.reportSnapshotUpload({ phase: "uploading", sentBytes: 0, totalBytes: projectedSize });
         await this.transport.uploadSnapshotStream!(this.receivedHlc, streamed.stream);
       } else {
+        const snapshotStart = this.now();
         const bytes = this.store.snapshot();
+        this.noteBlock("snapshot-seal", this.now() - snapshotStart, `${bytes.byteLength} bytes exported`);
         // Pre-flight guard mirroring the relay's route-local body cap: skip
         // the upload rather than transfer a body the relay would reject with
         // 413. The server-side snapshot keeps covering restore either way.
@@ -1233,7 +1335,9 @@ export class SyncEngine {
         ? [...plain].sort((a, b) => (seqs[a.id] ?? 0) - (seqs[b.id] ?? 0))
         : plain;
 
+    const applyStart = this.now();
     const summaries = this.store.applyMany(ordered, { quarantinePoisonOps: true });
+    this.noteBlock("apply", this.now() - applyStart, `${ordered.length} envelopes`);
     // The workflow evaluator's hook: only FRESHLY applied envelopes (the
     // idempotent replays carry `ignored` and must not re-fire rules).
     const freshApplied = ordered.filter((_envelope, i) => summaries[i]?.ignored !== true);
@@ -1353,9 +1457,22 @@ export class SyncEngine {
   private async drainWsBuffer(): Promise<void> {
     if (this.pullInFlight || this.wsDraining) return;
     this.wsDraining = true;
+    let framesSinceYield = 0;
+    let drainStartedAt = this.now();
     try {
       while (this.wsBuffer.length > 0 && !this.pullInFlight) {
+        // Breathe: with crypto off the whole drain runs on microtasks
+        // (applyRemotePlain is sync, the awaits below resolve immediately),
+        // and microtasks never release POSTED worker messages — a long
+        // buffered drain would starve queued read RPCs for its duration.
+        if (framesSinceYield >= WS_DRAIN_YIELD_FRAMES || this.now() - drainStartedAt >= WS_DRAIN_YIELD_MS) {
+          await yieldMacrotask();
+          framesSinceYield = 0;
+          drainStartedAt = this.now();
+          if (this.pullInFlight) break;
+        }
         const frame = this.wsBuffer.shift()!;
+        framesSinceYield += 1;
         try {
           // Deliberate branch split: with crypto OFF the whole drain runs
           // synchronously (applyRemotePlain is sync) and the realtime
