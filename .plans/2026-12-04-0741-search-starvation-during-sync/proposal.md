@@ -286,13 +286,19 @@ identically at the same log position).
    catch-up follows it) and now records a `reader-bootstrap` block sample
    (the measurement gap closed). The review's catch-up-phase correction
    applied to the relay path; the fallback needed none.
-3. **Bounded replication (flow control).** The forward channel is currently
-   unbounded — a slow reader turns a sync burst into memory growth. Adaptive
-   bounds (envelope count AND outstanding bytes AND time-lag — a metadata
-   op and a document mutation are not equivalent), plus an explicit recovery
-   state machine (streaming → suspect → re-bootstrapping → streaming) so a
-   dropped queue can never mean "accepting envelopes against a half-restored
-   state." Recovery = re-bootstrap per item 2.
+3. **Bounded replication (flow control).** **SHIPPED 2026-12-04**
+   (`reader-flow-control`): every forwarded batch carries the writer's
+   applied watermark (`Store.appliedWatermark()`) + cumulative forwarded
+   bytes; the replica acks its own watermark per batch; the writer's
+   unacked gap is the replica's backlog. Bounds: 5,000 envelopes / 64 MiB /
+   30 s ack staleness (checked per forward + a 10 s unref'd timer). A
+   breach posts `rebootstrap` — the replica drops + re-bootstraps from the
+   relay (never a resume), buffering inbound messages during the recovery
+   and draining at the live edge, where the drain's acks re-baseline the
+   writer's counters. One request per recovery. The review's adaptive-bound
+   refinement applied (envelopes AND bytes AND staleness); the explicit
+   recovery state machine is streaming → rebootstrapping → streaming, with
+   failed as the terminal loud state.
 4. **Trusted-apply fast path LAST** — skip re-validation on the reader for
    the FORWARDED stream only (the writer already validated those envelopes);
    halves the double-apply CPU. Gated on item 1 existing as the acceptance

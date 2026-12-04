@@ -67,10 +67,11 @@ export type ReaderChannelMessage =
   | { type: "bootstrap"; bytes: Uint8Array }
   | { type: "restore"; bytes: Uint8Array }
   | { type: "reset" }
-  | { type: "envelopes"; envelopes: Envelope[] };
+  | { type: "envelopes"; envelopes: Envelope[]; appliedSeq: number; forwardedBytes: number }
+  | { type: "rebootstrap" };
 
 /** How the replica's bootstrap is progressing (the recovery state machine's base). */
-export type ReaderBootstrapState = "bootstrapping" | "streaming" | "failed";
+export type ReaderBootstrapState = "bootstrapping" | "streaming" | "rebootstrapping" | "failed";
 
 export interface ReaderCoreOptions {
   SQL: SqlJsStatic;
@@ -333,12 +334,33 @@ export class ReaderCore {
       await this.handleWriterBootstrap(message.bytes);
       return;
     }
-    if (this.state === "bootstrapping") {
+    if (message.type === "rebootstrap") {
+      await this.rebootReplication();
+      return;
+    }
+    if (this.state === "bootstrapping" || this.state === "rebootstrapping") {
       this.pendingChannel.push(message);
       return;
     }
     if (this.state === "failed") return;
     await this.applyChannelMessage(message);
+  }
+
+  /**
+   * The flow-control recovery (the writer's lag bound tripped): drop the
+   * current state and re-bootstrap from the relay — a dropped queue must
+   * never mean "accepting envelopes against a half-restored state", so the
+   * recovery is a full re-bootstrap, never a resume. Channel messages
+   * arriving during the recovery buffer and drain at the live edge
+   * (idempotent overlap); the drain's acks re-baseline the writer's
+   * unacked counters.
+   */
+  private async rebootReplication(): Promise<void> {
+    if (this.state !== "streaming") return; // a recovery is already in flight
+    console.warn("reader-core: replication lag bound tripped — re-bootstrapping from the relay");
+    this.state = "rebootstrapping";
+    this.client.store.reset();
+    await this.bootstrap();
   }
 
   private async applyChannelMessage(message: ReaderChannelMessage): Promise<void> {
@@ -354,8 +376,17 @@ export class ReaderCore {
         // quarantined ride along and quarantine here identically (the same
         // derived projection of the same log).
         this.client.store.applyMany(message.envelopes, { quarantinePoisonOps: true });
+        // The flow-control ack: the replica's own watermark + the writer's
+        // cumulative byte counter at this batch — the writer's unacked gap
+        // is the replica's backlog.
+        this.port.postMessage({
+          type: "applied",
+          appliedSeq: this.client.store.appliedWatermark(),
+          appliedBytes: message.forwardedBytes,
+        });
         break;
       case "bootstrap":
+      case "rebootstrap":
         break; // handled by handleChannelMessage
     }
   }

@@ -243,6 +243,8 @@ describe("ReaderCore relay bootstrap", () => {
     rig.channel.port1.postMessage({
       type: "envelopes",
       envelopes: [createPageEnvelope(T0 + 20, pageB, "Forwarded page")],
+      appliedSeq: 2,
+      forwardedBytes: 128,
     });
     release();
     await vi.waitFor(() => expect(rig.ready()).toBe(true));
@@ -298,5 +300,106 @@ describe("ReaderCore relay bootstrap", () => {
     rig.reader.writerBootstrapFailed("export exploded");
     expect(rig.reader.bootstrapState).toBe("failed");
     expect(failed).toContain("export exploded");
+  });
+});
+
+// --- bounded replication + the recovery state machine (slice E) -----------------
+
+describe("ReaderCore flow control", () => {
+  it("acks every applied batch with its own watermark (the writer's lag baseline)", async () => {
+    const rig = await createRig();
+    const acks: Array<{ appliedSeq: number; appliedBytes: number }> = [];
+    rig.channel.port1.onmessage = (event) => {
+      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+      if (message?.type === "applied") {
+        acks.push({ appliedSeq: message.appliedSeq!, appliedBytes: message.appliedBytes! });
+      }
+    };
+    await rig.writer.createObject({ isEmbedded: false, name: "Alpha" });
+    await rig.writer.exportForReader();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    const betaId = await rig.writer.createObject({ isEmbedded: false, name: "Beta" });
+    await vi.waitFor(async () => {
+      const hits = (await rig.reader.invoke("search", ["Beta", null])) as Array<{ id: string }>;
+      expect(hits.map((h) => h.id)).toContain(betaId);
+    });
+    expect(acks.length).toBeGreaterThan(0);
+    expect(acks.at(-1)!.appliedSeq).toBeGreaterThan(0);
+    expect(acks.at(-1)!.appliedBytes).toBeGreaterThan(0);
+  });
+
+  it("a rebootstrap request drops the state and re-bootstraps from the relay", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay);
+    const pageA = "0192a000-0000-7000-8000-0000000000d1";
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Relay page")]);
+    const rig = await createRig({ transport, manualBootstrap: false });
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+
+    // The writer's lag bound tripped: the replica must drop + re-bootstrap.
+    rig.channel.port1.postMessage({ type: "rebootstrap" });
+    await vi.waitFor(() => expect(rig.reader.bootstrapState).toBe("streaming"));
+    const hits = (await rig.reader.invoke("search", ["Relay", null])) as Array<{ id: string }>;
+    expect(hits.map((h) => h.id)).toContain(pageA);
+  });
+});
+
+describe("WorkerCore replication flow control", () => {
+  it("requests a re-bootstrap when the unacked backlog crosses the envelope bound", async () => {
+    const channel = new MessageChannel();
+    const posted: Array<{ type?: string }> = [];
+    // The writer posts on port1; the replica's end (port2) receives.
+    channel.port2.onmessage = (event) => {
+      posted.push(event.data as { type?: string });
+    };
+    const writer = await WorkerCore.create({
+      SQL: sqlModule,
+      opfs: createMemoryOpfs(),
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+      readerPort: channel.port1,
+    } as WorkerCoreOptions);
+    cores.push(writer);
+
+    // No acks ever arrive: applying past the envelope bound must trigger the
+    // re-bootstrap request instead of queueing without bound.
+    const envelopes = Array.from({ length: 5_001 }, (_, i) =>
+      createPageEnvelope(T0 + 100 + i, `0192a000-0000-7000-8000-${String(i).padStart(12, "0")}`, `Bulk ${i}`),
+    );
+    const store = (writer as unknown as { client: { store: Store } }).client.store;
+    store.applyMany(envelopes, { quarantinePoisonOps: true });
+    await vi.waitFor(() => expect(posted.some((m) => m.type === "rebootstrap")).toBe(true));
+  }, 120_000);
+
+  it("stays quiet while the acks keep up", async () => {
+    const channel = new MessageChannel();
+    const posted: Array<{ type?: string }> = [];
+    channel.port2.onmessage = (event) => {
+      const message = event.data as { type?: string; appliedSeq?: number; appliedBytes?: number };
+      posted.push(message);
+      // The replica's ack rides back over the channel, like the real one.
+      if (message.type === "envelopes") {
+        channel.port2.postMessage({ type: "applied", appliedSeq: message.appliedSeq, appliedBytes: message.appliedBytes });
+      }
+    };
+    const writer = await WorkerCore.create({
+      SQL: sqlModule,
+      opfs: createMemoryOpfs(),
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+      readerPort: channel.port1,
+    } as WorkerCoreOptions);
+    cores.push(writer);
+    const store = (writer as unknown as { client: { store: Store } }).client.store;
+    store.applyMany(
+      Array.from({ length: 100 }, (_, i) =>
+        createPageEnvelope(T0 + 100 + i, `0192a000-0000-7000-8001-${String(i).padStart(12, "0")}`, `Bulk ${i}`),
+      ),
+      { quarantinePoisonOps: true },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(posted.some((m) => m.type === "rebootstrap")).toBe(false);
   });
 });
