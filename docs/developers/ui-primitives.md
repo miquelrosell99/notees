@@ -150,7 +150,21 @@ trails were the pattern's origin).
 
 Feedback & status: `Spinner`, `LoadingScreen`/`LoadingSkeleton`,
 `DataStateView`, `EmptyState`, `NotificationToast` (+ `NotificationToaster`
-and `notificationStore.ts`), `Badge`, `BackendDownLock` (the backend-down
+and `notificationStore.ts`), `Badge`, `Tooltip` (the styled hover/focus hint
+— an inverse-surface bubble portaled to the body, placed by the shared
+`useAnchoredPopup` pass (preferred side, flip, viewport clamp, follows
+scroll/resize); 300ms hover intent, immediate on keyboard focus, Escape
+dismisses, `aria-describedby` on the anchor while open, `pointer-events:
+none` so the bubble never steals hover. It replaces the native `title` on
+hint chrome: `Badge`'s `title` prop, `ButtonWithPanel`'s `tooltip` prop (so
+`MoreActions`, `SortMenuButton`, and every panel-trigger inherit it),
+`InlineConfirmButton`, the `Tabs` add button, `SidePanelToggle`, the
+`SearchField`/`CollapsibleSearchField` clears, the `FileDropZone` and
+`ImageModal` action buttons, and the `ColorButton` swatches all ride it.
+Deliberate native-title holds: menu rows that open submenus (a bubble would
+fight the flyout — `ContextMenu` keeps `title`) and plain text truncation
+reveals in feature code, which migrate opportunistically),
+`BackendDownLock` (the backend-down
 risk gate: full-screen lock with a "Continue anyway" escape once an outage
 outlasts the grace window or the local backlog crosses the risk threshold —
 the outage's at-a-glance signal is the avatar's sync badge, not a banner),
