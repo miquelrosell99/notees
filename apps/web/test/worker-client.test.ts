@@ -457,3 +457,129 @@ describe("WorkerClient write-through ack", () => {
     }
   });
 });
+
+describe("WorkerClient read-replica routing", () => {
+  /** A fake worker whose incoming messages the test can also push (the
+   *  readerReady push rides the worker→main channel, not an RPC response). */
+  function fakeWorkerWithPush(handler: (method: string, args: unknown[]) => unknown): {
+    worker: Worker;
+    push: (data: unknown) => void;
+    calls: string[];
+  } {
+    const listeners: Array<(event: MessageEvent) => void> = [];
+    const calls: string[] = [];
+    const worker = {
+      postMessage(message: { id: number; method: string; args: unknown[] }) {
+        calls.push(message.method);
+        const run =
+          message.method === "multiRead"
+            ? Promise.all(
+                (message.args[0] as string[]).map((key) => {
+                  const [method, args] = JSON.parse(key) as [string, unknown[]];
+                  return Promise.resolve(handler(method, args));
+                }),
+              )
+            : Promise.resolve(handler(message.method, message.args));
+        void run
+          .then(
+            (result) => ({ id: message.id, result }),
+            (error: unknown) => ({
+              id: message.id,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          )
+          .then((response) => {
+            for (const listener of listeners) listener({ data: response } as MessageEvent);
+          });
+      },
+      terminate() {},
+    };
+    Object.defineProperty(worker, "onmessage", {
+      set(listener: (event: MessageEvent) => void) {
+        listeners.length = 0;
+        listeners.push(listener);
+      },
+    });
+    return {
+      worker: worker as unknown as Worker,
+      push: (data) => {
+        for (const listener of listeners) listener({ data } as MessageEvent);
+      },
+      calls,
+    };
+  }
+
+  it("routes the interactive read surface to the replica once ready; writes and fresh reads stay on the writer", async () => {
+    const writer = fakeWorkerWithPush((method) => {
+      if (method === "search") return [{ id: "writer-hit" }];
+      return null;
+    });
+    const reader = fakeWorkerWithPush((method) => {
+      if (method === "search") return [{ id: "reader-hit" }];
+      return null;
+    });
+    const client = await WorkerClient.create({
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "3b30e070-039b-47bc-ad0d-2440a2f173c5",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    try {
+      // The replica booted (init + the writer's exportForReader rode the
+      // attach chain) but has not reported ready: reads ride the writer.
+      await vi.waitFor(() => expect(writer.calls).toContain("exportForReader"));
+      expect(client.search("a")).toEqual([]);
+      await vi.waitFor(() => expect(client.search("a").map((n) => n.id)).toEqual(["writer-hit"]));
+
+      // The replica reports converged: the interactive read surface flips.
+      reader.push({ type: "readerReady" });
+      expect(client.search("b")).toEqual([]);
+      await vi.waitFor(() => expect(client.search("b").map((n) => n.id)).toEqual(["reader-hit"]));
+
+      // Writes stay on the writer even with the replica ready.
+      await client.createObject({ isEmbedded: false, name: "X" });
+      expect(writer.calls).toContain("createObject");
+      expect(reader.calls).not.toContain("createObject");
+    } finally {
+      client.close();
+    }
+  });
+
+  it("falls back to writer-served reads when the replica fails", async () => {
+    const writer = fakeWorkerWithPush((method) => {
+      if (method === "search") return [{ id: "writer-hit" }];
+      return null;
+    });
+    const reader = fakeWorkerWithPush((method) => {
+      if (method === "search") return [{ id: "reader-hit" }];
+      return null;
+    });
+    const client = await WorkerClient.create({
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "3b30e070-039b-47bc-ad0d-2440a2f173c5",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await vi.waitFor(() => expect(writer.calls).toContain("exportForReader"));
+      reader.push({ type: "readerReady" });
+      expect(client.search("a")).toEqual([]);
+      await vi.waitFor(() => expect(client.search("a").map((n) => n.id)).toEqual(["reader-hit"]));
+
+      // The replica dies: routing flips back to the writer, loud.
+      const readerWorker = reader.worker as unknown as { onerror: (() => void) | null };
+      readerWorker.onerror?.();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("read replica unavailable"));
+      expect(client.search("c")).toEqual([]);
+      await vi.waitFor(() => expect(client.search("c").map((n) => n.id)).toEqual(["writer-hit"]));
+    } finally {
+      errorSpy.mockRestore();
+      client.close();
+    }
+  });
+});
