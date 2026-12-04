@@ -1,16 +1,19 @@
 /**
  * ContactsHub tests (contacts-management slice 2) — the /contacts surface:
  * the agent family listed with email/phone previews + qualifiers, the
- * quick-add bar creating persons AND organizations from a bare title, the
- * inline channel editor (add / edit / qualify / remove), search, and the
- * empty / no-match / read-only / failed-write / long-name states. Routing:
+ * quick-add bar creating a person from a bare title (the kind toggle
+ * retired — organizations arrive through import/worksAt/the class picker),
+ * the shared NodeCollectionToolbar in the top bar (quick text over title +
+ * channel, the structured query-builder draft through the run seam), the
+ * inline channel editor (add / edit / qualify / remove), and the empty /
+ * no-match / read-only / failed-write / long-name states. Routing:
  * /contacts owns its URL and its tab title (law 9 — the tab-title pin lives
  * in tab-title.test.ts).
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
@@ -58,6 +61,39 @@ async function seedClient(): Promise<WorkspaceClient> {
 /** Flush the microtasks an async client write runs on. */
 async function flushWrites(): Promise<void> {
   await act(async () => {});
+}
+
+/** The hub's SurfaceTopBar. */
+function hubBar(): HTMLElement {
+  const bar = document.querySelector(".nt-contacts-hub .surface-topbar");
+  if (bar === null) throw new Error("no hub bar");
+  return bar as HTMLElement;
+}
+
+/** The rendered contact row titles, in order. */
+function rowTitles(): string[] {
+  return [...document.querySelectorAll(".nt-contact-row__title")].map(
+    (el) => el.textContent ?? "",
+  );
+}
+
+/**
+ * The quick search COLLAPSES by default (the magnifier toggle) — expand it
+ * before typing into it, and hand back the field.
+ */
+function openQuickSearch(scope: HTMLElement): HTMLElement {
+  if (within(scope).queryByLabelText("Filter by text") === null) {
+    fireEvent.click(within(scope).getByRole("button", { name: "Search rows" }));
+  }
+  return within(scope).getByLabelText("Filter by text") as HTMLElement;
+}
+
+/** WORKAROUND(store applier): class.create's contentAst never lands — seed
+ * the title through object.update instead. */
+async function seedClass(client: WorkspaceClient, title: string): Promise<string> {
+  const classId = await client.createClass(title);
+  await client.updateObject(classId, { contentAst: [{ type: "text", text: title }] });
+  return classId;
 }
 
 describe("the contacts route (law 9)", () => {
@@ -145,7 +181,9 @@ describe("ContactsHub", () => {
     await flushWrites();
     expect(screen.getByText("No contacts yet.")).not.toBeNull();
     expect(screen.getByLabelText("Contact name")).not.toBeNull();
-    expect(screen.getByLabelText("Search contacts")).not.toBeNull();
+    const bar = hubBar();
+    expect(within(bar).getByRole("button", { name: "Structured filters" })).not.toBeNull();
+    expect(within(bar).getByRole("button", { name: "Search rows" })).not.toBeNull();
   });
 
   it("quick-add creates a person from a bare title — no name split required", async () => {
@@ -167,12 +205,14 @@ describe("ContactsHub", () => {
     expect(screen.getByText("Marie Curie")).not.toBeNull();
   });
 
-  it("quick-add creates an organization as a first-class path", async () => {
+  it("quick-add always creates a person — the kind toggle retired", async () => {
     const client = await seedClient();
     render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
     await flushWrites();
 
-    fireEvent.click(screen.getByText("Organization"));
+    // No Person/Organization picker rides the quick-add bar.
+    expect(screen.queryByLabelText("Contact kind")).toBeNull();
+
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "Warsaw Academy of Sciences" },
     });
@@ -181,10 +221,10 @@ describe("ContactsHub", () => {
 
     const rows = listContactRows(client);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ title: "Warsaw Academy of Sciences", kind: "organization" });
+    expect(rows[0]).toMatchObject({ title: "Warsaw Academy of Sciences", kind: "person" });
   });
 
-  it("search narrows the list; a no-match search says so", async () => {
+  it("quick search narrows the list; a no-match search says so", async () => {
     const client = await seedClient();
     await client.createObject({
       isEmbedded: false,
@@ -199,13 +239,63 @@ describe("ContactsHub", () => {
     await flushWrites();
     render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
     await flushWrites();
+    const bar = hubBar();
 
-    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "ada" } });
-    expect(screen.getByText("Ada Lovelace")).not.toBeNull();
-    expect(screen.queryByText("Alan Turing")).toBeNull();
+    fireEvent.change(openQuickSearch(bar), { target: { value: "ada" } });
+    expect(rowTitles()).toEqual(["Ada Lovelace"]);
+    expect(within(bar).getByText("1 of 2")).not.toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Search contacts"), { target: { value: "zzz" } });
+    fireEvent.change(openQuickSearch(bar), { target: { value: "zzz" } });
     expect(screen.getByText("No matching contacts.")).not.toBeNull();
+    expect(within(bar).getByText("0 of 2")).not.toBeNull();
+  });
+
+  it("the structured query-builder draft narrows the rows through the run seam", async () => {
+    const client = await seedClient();
+    await ensureContactFamily(client);
+    const vipId = await seedClass(client, "VIP");
+    await client.createObject({
+      isEmbedded: false,
+      classIds: [SYSTEM_CLASS_UUIDS.person, vipId],
+      name: "Ada Lovelace",
+    });
+    await client.createObject({
+      isEmbedded: false,
+      classIds: [SYSTEM_CLASS_UUIDS.person],
+      name: "Alan Turing",
+    });
+    await flushWrites();
+    render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
+    await flushWrites();
+    const bar = hubBar();
+    expect(rowTitles()).toHaveLength(2);
+
+    fireEvent.click(within(bar).getByRole("button", { name: "Structured filters" }));
+    // The panel portals into the full-width seat beneath the bar.
+    const panel = document.querySelector(".nt-node-collection-toolbar__panel") as HTMLElement;
+    expect(panel).not.toBeNull();
+    const host = document.querySelector(".nt-contacts-hub__bar-panel-host");
+    expect(host).not.toBeNull();
+    expect(host!.contains(panel)).toBe(true);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Add condition" }));
+    fireEvent.click(
+      within(document.querySelector(".btn-panel") as HTMLElement).getByRole("menuitem", {
+        name: /^Class/,
+      }),
+    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Add class" }));
+    fireEvent.change(screen.getByLabelText("Search..."), { target: { value: "VIP" } });
+    fireEvent.click(
+      document.querySelector(
+        ".node-result-item:not(.node-result-item--create):not(.node-result-item--date)",
+      )!,
+    );
+    // The run executes through the query-run seam — flush it.
+    await flushWrites();
+
+    expect(rowTitles()).toEqual(["Ada Lovelace"]);
+    expect(within(bar).getByText("1 of 2")).not.toBeNull();
   });
 
   it("the row previews channels with qualifier chips and opens the node from the title", async () => {

@@ -31,6 +31,19 @@
   }
 }
 
+/* The structured filter panel's full-width seat beneath the bar (the
+   CollectionHub bar-panel-host precedent — the panel portals out of the
+   actions cluster into this wrapped line). */
+.nt-contacts-hub__bar-panel-host {
+  padding: 0 var(--spacing-6) var(--spacing-2);
+}
+
+@media (width <= 768px) {
+  .nt-contacts-hub__bar-panel-host {
+    padding: 0 var(--spacing-4) var(--spacing-2);
+  }
+}
+
 .nt-contacts-hub__notice {
   margin: 0;
   padding: var(--spacing-2) var(--spacing-3);

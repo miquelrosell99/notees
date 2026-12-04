@@ -3,9 +3,15 @@
  * people and organizations (the agent family) as a manageable contact list.
  * Rows show the email/phone channel previews with their work/personal
  * qualifiers and expand into an inline channel editor; the quick-add bar
- * creates a person or an organization from a display title alone (the
- * given/family name split stays optional structured metadata on the node,
- * never a quick-add gate). Search filters title + channel text.
+ * creates a person from a display title alone (the given/family name split
+ * stays optional structured metadata on the node, never a quick-add gate;
+ * organizations arrive through vCard import, a Works at link, or the class
+ * picker). The top bar rides the shared NodeCollectionToolbar (the
+ * CollectionHub register): the quick text narrows through the contacts
+ * search (title + channel text — the ranked workspace search does not index
+ * channel values), the structured query-builder draft rides the query-run
+ * seam and intersects the contact rows, and the panel portals into the
+ * full-width seat beneath the bar.
  *
  * State honesty: the empty workspace gets the EmptyState + the quick-add
  * bar; a workspace whose contact family could not be authored (the ensure
@@ -16,9 +22,9 @@
  * truncate with the full title on the hover/focus title.
  *
  * Chrome composes ONLY fleet primitives (SurfaceTopBar / Button /
- * SelectionButton / Input / Dropdown / SearchField / EmptyState / Badge);
- * the row + editor layout is this feature's own component (the TrashHub
- * precedent), token-only CSS.
+ * Input / Dropdown / SearchField / EmptyState / Badge — the filter toolbar
+ * is the shared NodeCollectionToolbar); the row + editor layout is this
+ * feature's own component (the TrashHub precedent), token-only CSS.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -31,12 +37,20 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { Dropdown } from "../../components/ui/kit/Dropdown.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Input } from "../../components/ui/kit/Input.js";
-import { SearchField } from "../../components/ui/kit/SearchField.js";
-import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { Icon } from "../../ui/Icon.js";
+import { useQueryRun } from "../../ui/queryRun.js";
 import type { AnyClient } from "../collection/types.js";
+import { NodeCollectionToolbar } from "../collection/NodeCollectionToolbar.js";
+import { PanelHostContext } from "../collection/NodeCollectionTopBar.js";
+import {
+  EMPTY_FILTER_QUERY,
+  filterQueryToGroup,
+  isFilterInactive,
+  quickTextOf,
+  type FilterQuery,
+} from "../collection/filterQuery.js";
 import { ensureContactFamily } from "./contactFamily.js";
 import { VCardImportModal } from "./VCardImportModal.js";
 import { exportContactsVCard } from "./vcardExport.js";
@@ -96,92 +110,119 @@ export function ContactsHub({
     };
   }, [client]);
 
-  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<FilterQuery>(EMPTY_FILTER_QUERY);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // The structured panel's full-width seat beneath the bar (the
+  // CollectionHub precedent — the panel portals out of the actions cluster).
+  const [panelHost, setPanelHost] = useState<HTMLElement | null>(null);
 
   const rows = useMemo(() => listContactRows(client), [client, version]);
-  const filtered = useMemo(() => filterContactRows(rows, search), [rows, search]);
+  // The transient filter layer (the CollectionHub contract): the quick text
+  // narrows through the contacts search FIRST (title + channel text — the
+  // ranked workspace search does not index channel values), then the
+  // composed structured group intersects by the run's id set. While a
+  // structured run is in flight the pool reads empty.
+  const filterActive = !isFilterInactive(filter);
+  const filterGroup = filterActive ? filterQueryToGroup(filter) : null;
+  const filterRun = useQueryRun(
+    client,
+    filterGroup !== null
+      ? { version: 2, scope: { type: "entire_workspace" as const }, root: filterGroup }
+      : null,
+    { enabled: filterGroup !== null },
+  );
+  const filtered = useMemo(() => {
+    const pool = filterContactRows(rows, quickTextOf(filter));
+    if (filterGroup === null) return pool;
+    if (filterRun.result === null || filterRun.result.kind !== "query") return [];
+    const runIds = new Set(filterRun.result.ids);
+    return pool.filter((row) => runIds.has(row.id));
+  }, [rows, filter, filterGroup, filterRun.result]);
 
   return (
-    <div className="nt-contacts-hub">
-      <SurfaceTopBar
-        title={title}
-        count={rows.length}
-        actions={
-          <>
-            <SearchField
-              size="sm"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search contacts"
-              aria-label="Search contacts"
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="mdi-import"
-              aria-label="Import vCard"
-              disabled={readOnly}
-              onClick={() => setImportOpen(true)}
-            >
-              Import
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="mdi-export"
-              aria-label="Export vCard"
-              disabled={rows.length === 0}
-              onClick={() => {
-                const { text, losses } = exportContactsVCard(client);
-                if (losses.length > 0) {
-                  notificationStore.warning("Some values were not exported", losses.join(" · "));
-                }
-                downloadTextFile("contacts.vcf", text, "text/vcard");
-              }}
-            >
-              Export
-            </Button>
-          </>
-        }
-      />
-      <div className="nt-contacts-hub__body">
-        <div className="nt-contacts-hub__content">
-          {readOnly && (
-            <p className="nt-contacts-hub__notice" role="status">
-              Contact properties are unavailable in this workspace right now — channels are
-              read-only.
-            </p>
-          )}
-          <QuickAddBar client={client} readOnly={readOnly} />
-          {rows.length === 0 ? (
-            <EmptyState
-              icon={<Icon path="mdi-account-multiple-outline" size={2} />}
-              title="No contacts yet."
-              description="Add a person or an organization above — contacts are ordinary pages, so everything you know about them can live on their page."
-            />
-          ) : filtered.length === 0 ? (
-            <p className="nt-contacts-hub__no-match">No matching contacts.</p>
-          ) : (
-            <ul className="nt-contacts-hub__rows">
-              {filtered.map((row) => (
-                <ContactRowView
-                  key={row.id}
-                  client={client}
-                  row={row}
-                  expanded={expandedId === row.id}
-                  readOnly={readOnly}
-                  onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)}
-                  onOpenNode={onOpenNode}
-                />
-              ))}
-            </ul>
-          )}
+    <PanelHostContext.Provider value={panelHost}>
+      <div className="nt-contacts-hub">
+        <SurfaceTopBar
+          title={title}
+          count={rows.length}
+          actions={
+            <>
+              <NodeCollectionToolbar
+                client={client}
+                layout="inline"
+                value={filter}
+                onChange={setFilter}
+                matchCount={filtered.length}
+                totalCount={rows.length}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="mdi-import"
+                aria-label="Import vCard"
+                disabled={readOnly}
+                onClick={() => setImportOpen(true)}
+              >
+                Import
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="mdi-export"
+                aria-label="Export vCard"
+                disabled={rows.length === 0}
+                onClick={() => {
+                  const { text, losses } = exportContactsVCard(client);
+                  if (losses.length > 0) {
+                    notificationStore.warning("Some values were not exported", losses.join(" · "));
+                  }
+                  downloadTextFile("contacts.vcf", text, "text/vcard");
+                }}
+              >
+                Export
+              </Button>
+            </>
+          }
+        />
+        <div className="nt-contacts-hub__bar-panel-host" ref={setPanelHost} />
+        <div className="nt-contacts-hub__body">
+          <div className="nt-contacts-hub__content">
+            {readOnly && (
+              <p className="nt-contacts-hub__notice" role="status">
+                Contact properties are unavailable in this workspace right now — channels are
+                read-only.
+              </p>
+            )}
+            <QuickAddBar client={client} readOnly={readOnly} />
+            {rows.length === 0 ? (
+              <EmptyState
+                icon={<Icon path="mdi-account-multiple-outline" size={2} />}
+                title="No contacts yet."
+                description="Add a person above — contacts are ordinary pages, so everything you know about them can live on their page."
+              />
+            ) : filtered.length === 0 ? (
+              <p className="nt-contacts-hub__no-match">No matching contacts.</p>
+            ) : (
+              <ul className="nt-contacts-hub__rows">
+                {filtered.map((row) => (
+                  <ContactRowView
+                    key={row.id}
+                    client={client}
+                    row={row}
+                    expanded={expandedId === row.id}
+                    readOnly={readOnly}
+                    onToggle={() => setExpandedId(expandedId === row.id ? null : row.id)}
+                    onOpenNode={onOpenNode}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
+        {importOpen && <VCardImportModal client={client} onClose={() => setImportOpen(false)} />}
       </div>
-      {importOpen && <VCardImportModal client={client} onClose={() => setImportOpen(false)} />}
-    </div>
+    </PanelHostContext.Provider>
   );
 }
 
@@ -196,12 +237,12 @@ function downloadTextFile(name: string, text: string, mime: string): void {
 }
 
 /**
- * The quick-add bar: person or organization from a display title alone.
+ * The quick-add bar: a person from a display title alone (organizations
+ * arrive through vCard import, a Works at link, or the class picker).
  * Stays put after each add (rapid entry — the new row lands in the list
  * below); Enter submits.
  */
 function QuickAddBar({ client, readOnly }: { client: AnyClient; readOnly: boolean }) {
-  const [kind, setKind] = useState<"person" | "organization">("person");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -213,9 +254,7 @@ function QuickAddBar({ client, readOnly }: { client: AnyClient; readOnly: boolea
     void client
       .createObject({
         isEmbedded: false,
-        classIds: [
-          kind === "organization" ? SYSTEM_CLASS_UUIDS.organization : SYSTEM_CLASS_UUIDS.person,
-        ],
+        classIds: [SYSTEM_CLASS_UUIDS.person],
         name: title,
       })
       .then(() => {
@@ -239,23 +278,12 @@ function QuickAddBar({ client, readOnly }: { client: AnyClient; readOnly: boolea
         submit();
       }}
     >
-      <SelectionButton
-        options={[
-          { value: "person", icon: "mdi-account-outline", label: "Person" },
-          { value: "organization", icon: "mdi-domain", label: "Organization" },
-        ]}
-        value={kind}
-        onChange={(value) => setKind(value as "person" | "organization")}
-        size="sm"
-        showOptionLabels
-        aria-label="Contact kind"
-      />
       <Input
         ref={inputRef}
         size="sm"
         value={name}
         onChange={(event) => setName(event.target.value)}
-        placeholder={kind === "organization" ? "Organization name" : "Person's name"}
+        placeholder="Person's name"
         aria-label="Contact name"
         disabled={readOnly}
         className="nt-contacts-quickadd__name"
