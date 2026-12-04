@@ -247,3 +247,75 @@ lag management.
   `storageHealth` probe message answers this from the console.
 - Sub-batch size / yield cadence (100 envelopes vs. time-boxed 8 ms) — pick
   from slice-0 measurements.
+
+## Follow-up register (2026-12-04 design review — the next slices, in priority order)
+
+The review's framing: the architecture is the INVARIANT SET, not the replica
+topology (the replica is scaffolding; the read model is the durable idea).
+Four invariants, made testable, are the acceptance frame for everything
+below: **(1) read isolation** (a writer transaction never blocks a reader
+query — the spike harness is the test); **(2) monotonic replication WITH THE
+EPOCH QUALIFIER** (within an epoch the reader never serves an older position
+than one it served; across an epoch boundary it never serves a TORN state —
+reset + replay are atomic from consumers' perspective or the reader reports
+not-ready); **(3) recoverable divergence** (any replication discontinuity
+converges to a consistent reader from an authoritative snapshot); **(4)
+semantic equivalence** (writer and reader answer the same query corpus
+identically at the same log position).
+
+1. **Differential writer/reader semantic testing FIRST** — it is the
+   acceptance test for items 2–4. The harness shape already exists twice
+   (the fixture gate; the adapter-parametrized store suite). The gap is
+   precise: sqlite-wasm is not in the adapter matrix, and the diff runs at
+   the store level, not the read-method level. Extend the matrix and add a
+   read-method-level diff over the fixture corpus (writer sqlite-wasm vs
+   reader sql.js).
+2. **Relay-snapshot bootstrap for the replica** (replaces the writer
+   export — removes the last writer-blocking moment, the 133 MiB serialize
+   at replica boot). Verified against the code: the snapshot declares its
+   watermark (`upToSeq` + HLC — identifiable log position, with the known
+   poison caveat the verifiedSeq gate already contains). TWO design
+   corrections from the review: (a) the reader needs its OWN catch-up phase
+   — `Snapshot(v)` then relay catch-up pages from v+1 to the live edge —
+   the live forwarded feed alone leaves a gap (the writer applied v+1..w
+   before the reader connected); (b) the meta/data fetch race is inherited
+   from the writer's restore — verify whether `GET /snapshot/data` can pin
+   to the meta's snapshot id; if not, that is a small additive wire change
+   (fetch-by-id), the correct fix over retry-until-consistent. The trust
+   posture is UNCHANGED (the writer already extends upstream trust to the
+   same snapshot; sealed snapshots are AEAD-authenticated) — but the
+   trusted-apply fast path (item 4) must never extend to the snapshot
+   image. Note: this removes writer BLOCKING, not the 133 MiB of bootstrap
+   bytes.
+3. **Bounded replication (flow control).** The forward channel is currently
+   unbounded — a slow reader turns a sync burst into memory growth. Adaptive
+   bounds (envelope count AND outstanding bytes AND time-lag — a metadata
+   op and a document mutation are not equivalent), plus an explicit recovery
+   state machine (streaming → suspect → re-bootstrapping → streaming) so a
+   dropped queue can never mean "accepting envelopes against a half-restored
+   state." Recovery = re-bootstrap per item 2.
+4. **Trusted-apply fast path LAST** — skip re-validation on the reader for
+   the FORWARDED stream only (the writer already validated those envelopes);
+   halves the double-apply CPU. Gated on item 1 existing as the acceptance
+   test. Never applies to the snapshot image.
+
+Small gaps noticed during the live measurement (same register, no priority):
+
+- `exportForReader` records no block sample — the once-per-session bootstrap
+  export is invisible to blockStats (a 133 MiB serialize with no
+  instrumentation). One-line addition when touched next.
+- Optional: a reader self-memory debug RPC (`WebAssembly.Memory` size) —
+  Chrome exposes no per-worker heap, so the replica's RAM figure is currently
+  derived, not measured.
+
+Watch items (no action until the platform moves):
+
+- **`OPFSWriteAheadVFS`** (wa-sqlite, April 2026): the first browser VFS
+  with reads concurrent to a writer, no COOP/COEP needed — but Chrome-only
+  (`readwrite-unsafe`), months old, and a different SQLite distribution than
+  the repo's pinned official build. If it matures cross-browser, re-evaluate:
+  the replica collapses into plain read connections, and the SQLite
+  distribution question (official sqlite-wasm vs wa-sqlite) gets re-opened
+  at the same time.
+- **JSPI** (Chrome 137+, Firefox flagged): lowers the cost of async VFSes;
+  does not change the topology.
