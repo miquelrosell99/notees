@@ -373,6 +373,11 @@ export function ObjectPropertyRow({
             }}
           />
         )}
+        {error !== null && (
+          <p role="alert" className="nt-picker-error">
+            {error}
+          </p>
+        )}
       </span>
       {annotatingRef !== null && (
         <AnnotationsSection client={client} assetId={annotatingRef} onOpenPage={onOpenPage} />
@@ -417,11 +422,6 @@ export function ObjectPropertyRow({
           onClose={() => setUploadOpen(false)}
           onUploaded={(assetNodeId) => void linkUploadedAsset(assetNodeId)}
         />
-      )}
-      {error !== null && (
-        <p role="alert" className="nt-picker-error">
-          {error}
-        </p>
       )}
     </li>
   );

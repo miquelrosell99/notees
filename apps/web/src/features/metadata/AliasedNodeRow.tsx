@@ -132,6 +132,11 @@ export function AliasedNodeRow({
             </>
           )}
         </span>
+        {error !== null && (
+          <p role="alert" className="nt-picker-error">
+            {error}
+          </p>
+        )}
       </span>
       {pickerOpen && (
         <NodeSelector
@@ -144,11 +149,6 @@ export function AliasedNodeRow({
           searchPlaceholder="Search Aliased node"
           onAdd={(picked) => void repoint(picked.id)}
         />
-      )}
-      {error !== null && (
-        <p role="alert" className="nt-picker-error">
-          {error}
-        </p>
       )}
     </li>
   );
