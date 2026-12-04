@@ -1053,9 +1053,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/relay/v2/snapshot/data", {
     summary: "Snapshot bytes (application/octet-stream)",
     description:
-      "Served identity by default; when the request advertises gzip in Accept-Encoding the blob crosses gzipped with Content-Encoding: gzip (SQLite images compress ~4-5x). Clients that parse the body themselves without advertising gzip are unaffected.",
+      "Served identity by default; when the request advertises gzip in Accept-Encoding the blob crosses gzipped with Content-Encoding: gzip (SQLite images compress ~4-5x). Clients that parse the body themselves without advertising gzip are unaffected. An optional snapshotId pins the fetch to that snapshot — the relay serves exactly that image or 404s (superseded by retention or an epoch bump; retry from a fresh meta). Without the pin the latest image rides; the snapshot row only moves forward, so an unpinned fetch can be newer than the caller's meta, never older.",
     tags: ["Relay"],
-    query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
+    query: {
+      workspaceId: { description: "workspace uuid", type: "string", required: true },
+      snapshotId: { description: "optional snapshot pin — serve exactly this snapshot or 404", type: "string" },
+    },
     success: { description: "the serialized derived-state SQLite bytes", schema: { type: "string", format: "binary" } },
     errors: ["validation_failed", "not_found"],
   }],

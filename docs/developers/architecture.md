@@ -428,13 +428,19 @@ non-interactive) while a fresh query's read is in flight.
 **Read-replica worker (2026-12-04).** The structural fix on top of the scheduling
 contract: the interactive read surface no longer shares the writer's thread at all. A
 second worker (`reader-worker.ts` / `reader-core.ts`) runs its OWN in-memory sql.js
-store — a replica bootstrapped from a one-time read-idle-gated export of the writer's
-image and kept converged by the writer's replication feed: every freshly-applied
-envelope batch (plus `reset`/`restore` control messages for epoch wipes and snapshot
-restores) forwards over a dedicated MessageChannel INSIDE the store's apply wrapper,
-before the change notification reaches the main thread. Posted-message tasks are FIFO
-across sources, so a read the main thread drains in response to a notify or write ack
-finds the replica already converged (the read-your-writes edge); reads outside that
+store — a replica bootstrapped from the RELAY's snapshot (pinned by snapshotId, honoring
+the same restore contract as the engine: a keyed workspace restores only a sealed image,
+a keyless client skips sealed blobs) plus a catch-up from the snapshot's watermark to
+the live edge, with the writer's read-idle-gated export as the offline/fallback path
+(brokered by the main thread; the bytes ride the replication channel, never the main
+thread). The writer is never asked to serialize its store on the primary path. The
+replica stays converged by the writer's replication feed: every freshly-applied envelope
+batch (plus `reset`/`restore` control messages for epoch wipes and snapshot restores)
+forwards over a dedicated MessageChannel INSIDE the store's apply wrapper, before the
+change notification reaches the main thread. Posted-message tasks are FIFO across
+sources, so a read the main thread drains in response to a notify or write ack finds
+the replica already converged (the read-your-writes edge); channel messages arriving
+during the bootstrap buffer and drain in order at the live edge, and reads outside that
 edge carry the same stale-tolerant convergence contract the read cache always had. The
 main thread routes only the interactive, stale-tolerant surface to the replica —
 `multiRead` (the whole read cache), `searchPage`, `getSearchSnippet` — while writes,
@@ -448,7 +454,7 @@ to the same OPFS file: the OPFS VFSes have no WAL (the opfs-wl spike — a reade
 for the writer's whole transaction), so a shared-file reader would serialize behind
 every write transaction; the replica needs no COOP/COEP, no SharedArrayBuffer, and no
 VFS caveats, and runs on either writer backend. Costs: ~2× memory (the replica holds
-the projection in the WASM heap), double apply CPU, one read-gated export per session.
+the projection in the WASM heap), double apply CPU, one bootstrap fetch per session.
 
 **Snapshot shortcut.** If the server's snapshot HLC is newer than the received watermark,
 the client restores the snapshot bytes (a serialized derived-state SQLite database,
