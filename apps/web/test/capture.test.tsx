@@ -1214,6 +1214,64 @@ describe("node picker over an async client (worker-shaped reads)", () => {
     await act(async () => {});
   });
 
+  it("while a fresh query's read is pending the picker keeps the last settled results (dimmed, non-interactive)", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
+    const targetId = await client.createObject({ isEmbedded: false, name: "Target" });
+    await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: "see " }],
+    });
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    const shim = makeAsyncSearchShim(client);
+    const pendingFlag = { value: false };
+    (client as unknown as { searchPending: (query: string) => boolean }).searchPending = () =>
+      pendingFlag.value;
+
+    const editor = clickIntoBlock(container);
+    typeWithCaret(editor, "see @");
+
+    // Settle a first query with a real hit.
+    typeInPicker("Tar");
+    await act(async () => {
+      shim.land([client.getNode(targetId)!]);
+    });
+    await waitFor(() => expect(within(picker()!).getByText("Target")).not.toBeNull(), {
+      timeout: 2000,
+    });
+
+    // A new query whose read stays pending: the seeded [] must NOT collapse
+    // the list — the last settled results ride dimmed under the spinner.
+    pendingFlag.value = true;
+    await act(async () => {
+      shim.land([]); // the new query's seeded empty state
+    });
+    typeInPicker("Zz");
+    await waitFor(
+      () => expect(within(picker()!).getByRole("status")).not.toBeNull(),
+      { timeout: 2000 },
+    );
+    const stale = picker()!.querySelector(".node-selector__stale");
+    expect(stale).not.toBeNull();
+    expect(stale!.getAttribute("aria-hidden")).toBe("true");
+    expect(within(stale as HTMLElement).getByText("Target")).not.toBeNull();
+    expect(within(picker()!).queryByText("No matches found")).toBeNull();
+
+    // The read lands: the real results replace the stale list.
+    pendingFlag.value = false;
+    const otherId = await client.createObject({ isEmbedded: false, name: "Zzz node" });
+    await act(async () => {
+      shim.land([client.getNode(otherId)!]);
+    });
+    expect(within(picker()!).getByText("Zzz node")).not.toBeNull();
+    expect(picker()!.querySelector(".node-selector__stale")).toBeNull();
+
+    // Blur flushes the pending draft (and clears the save debounce) before
+    // teardown.
+    fireEvent.blur(editor);
+    await act(async () => {});
+  });
+
   it("the create row inserts the mention on the create's resolution (worker-shaped create), before the node is readable", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
