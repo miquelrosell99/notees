@@ -1644,6 +1644,14 @@ export class WorkerClient {
     await this.call("syncOnce", []);
   }
 
+  /**
+   * Full local rebuild from the relay (the sync modal's Resync): park unsent
+   * ops, wipe the derived store, replay the log from seq 0, requeue + push.
+   */
+  async rebuildFromServer(): Promise<void> {
+    await this.call("rebuildFromServer", []);
+  }
+
   async push(): Promise<void> {
     await this.call("push", []);
   }

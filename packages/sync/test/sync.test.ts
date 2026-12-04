@@ -426,6 +426,87 @@ describe("restoreEpoch change", () => {
   });
 });
 
+describe("rebuildFromServer — the manual wedge heal", () => {
+  const REF_SCHEMA = "0192a000-0000-7000-8000-0000000000a2";
+  const REF_TARGET = "0192a000-0000-7000-8000-0000000000e1";
+
+  it("heals a pull cursor wedged on an envelope the local projection cannot apply, losing no local work", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 60, "propertySchema.create", {
+        propertySchemaId: REF_SCHEMA,
+        name: "Related",
+        type: "object",
+      }),
+    );
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 70, "object.create", {
+        objectId: REF_TARGET,
+        contentAst: [{ type: "text", text: "Ref target" }],
+      }),
+    );
+    await a.engine.syncOnce();
+    expect(relay.envelopeCount).toBe(7);
+
+    // B converges, then its projection loses the ref target WITHOUT a delete
+    // op — the poisoned-checkpoint lineage (a restored image whose builder
+    // never applied the create; the cursor keeps the watermark regardless).
+    const b = makeDevice(relay, DEVICE_B, () => nowMs);
+    await b.engine.pull();
+    expect(b.engine.getCursorSeq()).toBe(7);
+    b.store.database.prepare("PRAGMA foreign_keys = OFF").run();
+    b.store.database.prepare("DELETE FROM node WHERE id = ?").run(REF_TARGET);
+    b.store.database.prepare("PRAGMA foreign_keys = ON").run();
+
+    // A new op referencing the lost node wedges B's sync: the apply fails
+    // loud and the cursor never advances — a plain push+pull retries this
+    // forever.
+    nowMs += 60_000;
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 80, "property.set", {
+        objectId: NODE,
+        propertySchemaId: REF_SCHEMA,
+        value: { nodeId: REF_TARGET },
+        idx: 0,
+      }),
+    );
+    await a.engine.syncOnce();
+    await expect(b.engine.syncOnce()).rejects.toThrow(
+      `value references node ${REF_TARGET}, which does not exist`,
+    );
+    expect(b.engine.getCursorSeq()).toBe(7);
+    expect(b.engine.getStatus()).toBe("error");
+
+    // An unsent local edit at rebuild time must survive (park → requeue → push).
+    b.engine.enqueue(
+      makeEnvelope(DEVICE_B, T0 + 90, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "edited-on-b" }],
+      }),
+    );
+
+    // The manual rebuild replays the log from seq 0 — the create precedes
+    // the reference — converges, and pushes the parked edit.
+    await b.engine.rebuildFromServer();
+    expect(b.engine.getStatus()).toBe("idle");
+    expect(b.engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
+    expect(titleOf(b.store, REF_TARGET)).toBe("Ref target");
+    expect(titleOf(b.store, NODE)).toBe("edited-on-b");
+    expect(b.engine.getCursorSeq()).toBe(relay.envelopeCount);
+
+    // A converges to B's edit — the parked op really re-pushed — and a fresh
+    // device restoring from the relay snapshot agrees byte-for-byte.
+    await a.engine.pull();
+    expect(titleOf(a.store, NODE)).toBe("edited-on-b");
+    const c = makeDevice(relay, "device-c", () => nowMs);
+    await c.engine.pull();
+    expect(dumpDb(c.store)).toEqual(dumpDb(b.store));
+  });
+});
+
 describe("snapshot upload — the content-verification gate", () => {
   it("a device that restored a snapshot does not re-upload until the log is replayed locally", async () => {
     const relay = new MemoryRelay();

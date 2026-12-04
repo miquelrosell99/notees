@@ -1,6 +1,8 @@
 /**
  * SyncDetailsModal — the sync indicator's click target. Shows the
- * engine state and backlog, a force resync (push + pull), and a tabbed
+ * engine state and backlog, a force resync (the full local rebuild: park
+ * unsent ops, wipe the derived store, replay the log from seq 0, requeue),
+ * and a tabbed
  * activity section: the Queue (default — live outbox rows with their state
  * machine: pending / pushing / failed / quarantined, then the session's
  * completed transfers, IN and OUT flagged; its tab carries a count badge for
@@ -141,9 +143,11 @@ export function SyncDetailsModal({
   const resync = () => {
     setResyncing(true);
     setResyncError(null);
-    // One push+pull cycle: local backlog out, seq catch-up in.
+    // The full local rebuild: park unsent ops, wipe the derived store,
+    // replay the log from seq 0, requeue — the heal for a wedged pull
+    // cursor, which a plain push+pull cycle would retry forever.
     client
-      .sync()
+      .rebuildFromServer()
       .then(() => {
         refreshActivity();
       })
