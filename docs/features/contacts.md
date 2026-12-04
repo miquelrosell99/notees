@@ -29,7 +29,7 @@ States, honestly: an empty workspace gets the empty state; a search with no hits
 
 ### Importing vCards
 
-The hub's **Import** action reads a `.vcf` file (vCard **3.x and 4.0**) and shows a **dry-run preview before anything is written**: new contacts, filled fields, conflicts, possible duplicates, entries that vanished from the file, malformed cards, and everything the file carries that Notees does not import. **Import** applies exactly the displayed plan as ONE undo step; **Cancel** writes nothing.
+The hub's **Import** action (the top bar's ⋮ More actions menu) reads a `.vcf` file (vCard **3.x and 4.0**) and shows a **dry-run preview before anything is written**: new contacts, filled fields, conflicts, possible duplicates, entries that vanished from the file, malformed cards, and everything the file carries that Notees does not import. **Import** applies exactly the displayed plan as ONE undo step; **Cancel** writes nothing.
 
 The mapping (losses are always reported, never silently dropped):
 
@@ -55,6 +55,6 @@ The mapping (losses are always reported, never silently dropped):
 
 ### Exporting vCards
 
-The hub's **Export** action downloads every listed contact as one **vCard 4.0** file (`contacts.vcf`, strict RFC 6350 — CRLF, folded lines, verified in the test suite against an independent parser). The mapping is the import table's inverse: the title becomes `FN`, the split becomes `N`, each **Works at** target an `ORG` line, Job title `TITLE`, the channels `EMAIL`/`TEL`/`ADR` with their labels riding `TYPE` (Mobile exports as the registered `cell`, custom labels verbatim — qualifiers round-trip), Website `URL`, and organizations carry `KIND:org`. `REV` stamps the export time.
+The hub's **Export** action (the top bar's ⋮ More actions menu) downloads every listed contact as one **vCard 4.0** file (`contacts.vcf`, strict RFC 6350 — CRLF, folded lines, verified in the test suite against an independent parser). The mapping is the import table's inverse: the title becomes `FN`, the split becomes `N`, each **Works at** target an `ORG` line, Job title `TITLE`, the channels `EMAIL`/`TEL`/`ADR` with their labels riding `TYPE` (Mobile exports as the registered `cell`, custom labels verbatim — qualifiers round-trip), Website `URL`, and organizations carry `KIND:org`. `REV` stamps the export time.
 
 **Identity survives the round-trip.** A contact that was imported keeps its original `UID`; a Notees-native contact exports `UID:urn:uuid:<its node id>`. Re-importing an export therefore **updates instead of duplicating** — the importer reconciles a `urn:uuid` UID onto the node with that exact id, and a fingerprint-keyed contact exports its fingerprint as the `UID`, so the same external mapping matches again. Anything the format cannot represent is reported in a notification (a contact with no title is skipped and named; an empty channel value is dropped and named) — never silently lost. The export is one bounded pass over the contact list — linear in the number of contacts, no server round-trip; it works offline.

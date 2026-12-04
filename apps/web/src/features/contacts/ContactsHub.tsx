@@ -20,9 +20,10 @@
  * truncate with the full title on the hover/focus title.
  *
  * Chrome composes ONLY fleet primitives (SurfaceTopBar / Button /
- * Input / Dropdown / SearchField / EmptyState / Badge — the filter toolbar
- * is the shared NodeCollectionToolbar); the row + editor layout is this
- * feature's own component (the TrashHub precedent), token-only CSS.
+ * Input / Dropdown / EmptyState / Badge / MoreActions — the filter toolbar
+ * is the shared NodeCollectionToolbar; Import/Export ride the "⋮ More
+ * actions" overflow, the secondary action tier); the row + editor layout is
+ * this feature's own component (the TrashHub precedent), token-only CSS.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -35,6 +36,7 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { Dropdown } from "../../components/ui/kit/Dropdown.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Input } from "../../components/ui/kit/Input.js";
+import { MoreActions, type MoreActionsItem } from "../../components/ui/kit/index.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { Icon } from "../../ui/Icon.js";
@@ -138,6 +140,32 @@ export function ContactsHub({
     return pool.filter((row) => runIds.has(row.id));
   }, [rows, filter, filterGroup, filterRun.result]);
 
+  // The secondary action tier (the CollectionHub register): Import/Export
+  // are low-frequency utilities — they ride the "⋮ More actions" overflow,
+  // never inline in the bar.
+  const secondaryActions: MoreActionsItem[] = [
+    {
+      id: "import",
+      icon: "mdi-import",
+      label: "Import vCard",
+      disabled: readOnly,
+      onSelect: () => setImportOpen(true),
+    },
+    {
+      id: "export",
+      icon: "mdi-export",
+      label: "Export vCard",
+      disabled: rows.length === 0,
+      onSelect: () => {
+        const { text, losses } = exportContactsVCard(client);
+        if (losses.length > 0) {
+          notificationStore.warning("Some values were not exported", losses.join(" · "));
+        }
+        downloadTextFile("contacts.vcf", text, "text/vcard");
+      },
+    },
+  ];
+
   return (
     <PanelHostContext.Provider value={panelHost}>
       <div className="nt-contacts-hub">
@@ -154,32 +182,7 @@ export function ContactsHub({
                 matchCount={filtered.length}
                 totalCount={rows.length}
               />
-              <Button
-                size="sm"
-                variant="ghost"
-                icon="mdi-import"
-                aria-label="Import vCard"
-                disabled={readOnly}
-                onClick={() => setImportOpen(true)}
-              >
-                Import
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon="mdi-export"
-                aria-label="Export vCard"
-                disabled={rows.length === 0}
-                onClick={() => {
-                  const { text, losses } = exportContactsVCard(client);
-                  if (losses.length > 0) {
-                    notificationStore.warning("Some values were not exported", losses.join(" · "));
-                  }
-                  downloadTextFile("contacts.vcf", text, "text/vcard");
-                }}
-              >
-                Export
-              </Button>
+              <MoreActions items={secondaryActions} />
             </>
           }
         />
