@@ -139,6 +139,20 @@ handling trivial (close + reopen the reader, never repair). Prerequisites:
   reader-during-writer behavior with our pinned 3.54.1 build (the VFS is
   new — upstream's own words: "much sweat and blood… caveats").
 
+**Dist recon (2026-12-04, pinned 3.54.1-build1):** the build registers BOTH
+VFSes at init — `sqlite3.oo1.OpfsDb` (classic "opfs") and
+`sqlite3.oo1.OpfsWlDb` ("opfs-wl", WebLocks-based xLock/xUnlock) — the
+latter only when `Atomics.waitAsync` exists (cross-origin isolation), and
+`sqlite3.config.disable.vfs["opfs-wl"]` opts out. The library spawns its
+async-proxy worker itself with the `?vfs=<name>` URL argument, so no worker
+URL surgery is needed on our side. The capability probe is
+`sqlite3.capi.sqlite3_vfs_find("opfs-wl") !== null && sqlite3.oo1.OpfsWlDb
+!== undefined` inside a `crossOriginIsolated` context. The spike harness
+(page + COOP/COEP static server + playwright runner) lives at
+`/tmp/opfs-wl-spike/` — writer holds a ~seconds-long write transaction while
+a second worker reads the same file; PASS = reader latency < 500 ms
+throughout, no uncommitted visibility, post-commit visibility.
+
 **Fallback — an envelope-fed read-replica worker.** If cross-origin
 isolation proves too invasive: a second worker applies the same envelope
 stream to its own in-memory sql.js DB and serves reads. The op log IS the
