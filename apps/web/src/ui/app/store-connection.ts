@@ -471,6 +471,13 @@ export async function openStoreConnection(
   const mode = detectStoreMode();
   let nextClient: AnyClient;
   if (mode === "worker") {
+    // The read-replica worker (reader-worker.ts): the interactive read
+    // surface routes to a second worker running its own in-memory replica,
+    // so picker search and page reads never queue behind the writer's sync
+    // applies, persist exports, or snapshot seals. Both store modes get it —
+    // the replica is sql.js in-memory on either backend.
+    const spawnReader = () =>
+      new Worker(new URL("../../worker/reader-worker.ts", import.meta.url), { type: "module" });
     nextClient = await WorkerClient.create(
       options.isOffline
         ? {
@@ -481,6 +488,7 @@ export async function openStoreConnection(
             sqliteWasmUrl,
             offline: true,
             deviceId,
+            spawnReader,
             // Offline workspaces are keyed at rest (Task 9): the restored
             // device-local key rides the init message exactly like the
             // online path.
@@ -493,6 +501,7 @@ export async function openStoreConnection(
             sqlWasmUrl,
             sqliteWasmUrl,
             deviceId,
+            spawnReader,
             ...(workspaceKey !== undefined ? { workspaceKey } : {}),
             ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
             ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),

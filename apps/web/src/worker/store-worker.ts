@@ -42,7 +42,7 @@ const workerScope = self as unknown as Worker;
 
 const ctx: WorkerContext = {
   core: null,
-  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, deviceId }) => {
+  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, deviceId }, readerPort) => {
     const transport = offline
       ? new OfflineTransport()
       : new HttpTransport({ baseUrl: serverUrl, apiKey, workspaceId });
@@ -66,6 +66,10 @@ const ctx: WorkerContext = {
       transport,
       ...(workspaceKey !== undefined ? { workspaceKey } : {}),
       ...(deviceId !== undefined ? { deviceId } : {}),
+      // The replication channel to the read-replica worker (when the main
+      // thread spawned one): every freshly-applied envelope batch forwards
+      // over it before the change notification reaches the main thread.
+      ...(readerPort !== undefined ? { readerPort } : {}),
       // The per-user prefs calls (getPrefs/patchPrefs) are plain REST
       // — the worker owns the REST config, so forward it into the client.
       serverUrl,
@@ -129,10 +133,13 @@ const ctx: WorkerContext = {
 };
 
 workerScope.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
+  // The replication port (when the main thread spawned a read replica)
+  // rides the init event's ports array (transferred), not the message data.
+  const port = event.ports[0] as MessagePort | undefined;
   // Both fulfillment and rejection must post a response: a caller awaits its
   // id forever otherwise (a silent hang — the read cache then strands its
   // in-flight refresh and every cached read stays at its seeded empty value).
-  void handleMessage(ctx, event.data).then(
+  void handleMessage(ctx, event.data, port).then(
     (response) => workerScope.postMessage(response),
     (error: unknown) => {
       console.error(

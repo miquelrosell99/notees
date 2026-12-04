@@ -425,6 +425,31 @@ under refill (a sync burst re-dirtying keys as fast as they land waits ≥100 ms
 fetches), and the node pickers keep the last settled result list on screen (dimmed,
 non-interactive) while a fresh query's read is in flight.
 
+**Read-replica worker (2026-12-04).** The structural fix on top of the scheduling
+contract: the interactive read surface no longer shares the writer's thread at all. A
+second worker (`reader-worker.ts` / `reader-core.ts`) runs its OWN in-memory sql.js
+store — a replica bootstrapped from a one-time read-idle-gated export of the writer's
+image and kept converged by the writer's replication feed: every freshly-applied
+envelope batch (plus `reset`/`restore` control messages for epoch wipes and snapshot
+restores) forwards over a dedicated MessageChannel INSIDE the store's apply wrapper,
+before the change notification reaches the main thread. Posted-message tasks are FIFO
+across sources, so a read the main thread drains in response to a notify or write ack
+finds the replica already converged (the read-your-writes edge); reads outside that
+edge carry the same stale-tolerant convergence contract the read cache always had. The
+main thread routes only the interactive, stale-tolerant surface to the replica —
+`multiRead` (the whole read cache), `searchPage`, `getSearchSnippet` — while writes,
+sync, status, and the UNCACHED fresh reads the write-time guards rely on stay on the
+writer (the authority). Until the replica reports ready (and for the rest of the
+session after a replica failure — loud, never silent) reads fall back to the writer.
+Both read paths serve through one shared dispatch (`read-dispatch.ts`) so the two
+stores cannot drift on read semantics, and the replica runs the same multiRead
+delta-stamp protocol against its own store. Why a replica and not a second connection
+to the same OPFS file: the OPFS VFSes have no WAL (the opfs-wl spike — a reader blocks
+for the writer's whole transaction), so a shared-file reader would serialize behind
+every write transaction; the replica needs no COOP/COEP, no SharedArrayBuffer, and no
+VFS caveats, and runs on either writer backend. Costs: ~2× memory (the replica holds
+the projection in the WASM heap), double apply CPU, one read-gated export per session.
+
 **Snapshot shortcut.** If the server's snapshot HLC is newer than the received watermark,
 the client restores the snapshot bytes (a serialized derived-state SQLite database,
 WIRE.md `GET /snapshot/data`), jumps its cursor to `upToSeq`, then catches up from there;
