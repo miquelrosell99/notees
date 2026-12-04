@@ -2,16 +2,14 @@
  * ContactsHub — the /contacts surface (contacts-management slice 2):
  * people and organizations (the agent family) as a manageable contact list.
  * Rows show the email/phone channel previews with their work/personal
- * qualifiers and expand into an inline channel editor; the quick-add bar
- * creates a person from a display title alone (the given/family name split
- * stays optional structured metadata on the node, never a quick-add gate;
- * organizations arrive through vCard import, a Works at link, or the class
- * picker). The top bar rides the shared NodeCollectionToolbar (the
- * CollectionHub register): the quick text narrows through the contacts
- * search (title + channel text — the ranked workspace search does not index
- * channel values), the structured query-builder draft rides the query-run
- * seam and intersects the contact rows, and the panel portals into the
- * full-width seat beneath the bar.
+ * qualifiers and expand into an inline channel editor. Creation rides the
+ * generic flows (Quick add note, the class picker, vCard import) — the hub
+ * carries no quick-add bar of its own. The top bar rides the shared
+ * NodeCollectionToolbar (the CollectionHub register): the quick text
+ * narrows through the contacts search (title + channel text — the ranked
+ * workspace search does not index channel values), the structured
+ * query-builder draft rides the query-run seam and intersects the contact
+ * rows, and the panel portals into the full-width seat beneath the bar.
  *
  * State honesty: the empty workspace gets the EmptyState + the quick-add
  * bar; a workspace whose contact family could not be authored (the ensure
@@ -27,10 +25,10 @@
  * feature's own component (the TrashHub precedent), token-only CSS.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { uuidv7 } from "uuidv7";
 
-import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
+import { SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -194,12 +192,11 @@ export function ContactsHub({
                 read-only.
               </p>
             )}
-            <QuickAddBar client={client} readOnly={readOnly} />
             {rows.length === 0 ? (
               <EmptyState
                 icon={<Icon path="mdi-account-multiple-outline" size={2} />}
                 title="No contacts yet."
-                description="Add a person above — contacts are ordinary pages, so everything you know about them can live on their page."
+                description="Create a contact with Quick add note (Ctrl/⌘+Shift+N) and give it the Person or Organization class — contacts are ordinary pages, so everything you know about them can live on their page."
               />
             ) : filtered.length === 0 ? (
               <p className="nt-contacts-hub__no-match">No matching contacts.</p>
@@ -234,72 +231,6 @@ function downloadTextFile(name: string, text: string, mime: string): void {
   anchor.download = name;
   anchor.click();
   URL.revokeObjectURL(url);
-}
-
-/**
- * The quick-add bar: a person from a display title alone (organizations
- * arrive through vCard import, a Works at link, or the class picker).
- * Stays put after each add (rapid entry — the new row lands in the list
- * below); Enter submits.
- */
-function QuickAddBar({ client, readOnly }: { client: AnyClient; readOnly: boolean }) {
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const submit = (): void => {
-    const title = name.trim();
-    if (title === "" || busy || readOnly) return;
-    setBusy(true);
-    void client
-      .createObject({
-        isEmbedded: false,
-        classIds: [SYSTEM_CLASS_UUIDS.person],
-        name: title,
-      })
-      .then(() => {
-        setName("");
-        inputRef.current?.focus();
-      })
-      .catch((error: unknown) => {
-        notificationStore.error(
-          "Couldn't add the contact",
-          error instanceof Error ? error.message : String(error),
-        );
-      })
-      .finally(() => setBusy(false));
-  };
-
-  return (
-    <form
-      className="nt-contacts-quickadd"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <Input
-        ref={inputRef}
-        size="sm"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder="Person's name"
-        aria-label="Contact name"
-        disabled={readOnly}
-        className="nt-contacts-quickadd__name"
-      />
-      <Button
-        type="submit"
-        size="sm"
-        variant="ghost"
-        icon="mdi-plus"
-        disabled={name.trim() === "" || busy || readOnly}
-        aria-label="Add contact"
-      >
-        Add
-      </Button>
-    </form>
-  );
 }
 
 /** One contact row: title + channel previews, expanding into the editor. */

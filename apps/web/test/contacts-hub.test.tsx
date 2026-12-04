@@ -1,14 +1,13 @@
 /**
  * ContactsHub tests (contacts-management slice 2) — the /contacts surface:
  * the agent family listed with email/phone previews + qualifiers, the
- * quick-add bar creating a person from a bare title (the kind toggle
- * retired — organizations arrive through import/worksAt/the class picker),
- * the shared NodeCollectionToolbar in the top bar (quick text over title +
+ * shared NodeCollectionToolbar in the top bar (quick text over title +
  * channel, the structured query-builder draft through the run seam), the
  * inline channel editor (add / edit / qualify / remove), and the empty /
- * no-match / read-only / failed-write / long-name states. Routing:
- * /contacts owns its URL and its tab title (law 9 — the tab-title pin lives
- * in tab-title.test.ts).
+ * no-match / read-only / failed-write / long-name states. Creation rides
+ * the generic flows (Quick add note, the class picker, vCard import) — the
+ * hub carries no quick-add bar of its own. Routing: /contacts owns its URL
+ * and its tab title (law 9 — the tab-title pin lives in tab-title.test.ts).
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -175,53 +174,17 @@ describe("contactsModel", () => {
 });
 
 describe("ContactsHub", () => {
-  it("the empty workspace shows the empty state + the quick-add bar", async () => {
+  it("the empty workspace shows the empty state — no quick-add bar of its own", async () => {
     const client = await seedClient();
     render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
     await flushWrites();
     expect(screen.getByText("No contacts yet.")).not.toBeNull();
-    expect(screen.getByLabelText("Contact name")).not.toBeNull();
+    // Creation rides the generic flows — the hub carries no quick-add bar.
+    expect(screen.queryByLabelText("Contact name")).toBeNull();
+    expect(screen.queryByLabelText("Add contact")).toBeNull();
     const bar = hubBar();
     expect(within(bar).getByRole("button", { name: "Structured filters" })).not.toBeNull();
     expect(within(bar).getByRole("button", { name: "Search rows" })).not.toBeNull();
-  });
-
-  it("quick-add creates a person from a bare title — no name split required", async () => {
-    const client = await seedClient();
-    render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
-    await flushWrites();
-
-    fireEvent.change(screen.getByLabelText("Contact name"), {
-      target: { value: "Marie Curie" },
-    });
-    fireEvent.click(screen.getByLabelText("Add contact"));
-    await flushWrites();
-
-    const rows = listContactRows(client);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ title: "Marie Curie", kind: "person" });
-    // The field clears for rapid entry; the row renders in the list.
-    expect((screen.getByLabelText("Contact name") as HTMLInputElement).value).toBe("");
-    expect(screen.getByText("Marie Curie")).not.toBeNull();
-  });
-
-  it("quick-add always creates a person — the kind toggle retired", async () => {
-    const client = await seedClient();
-    render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
-    await flushWrites();
-
-    // No Person/Organization picker rides the quick-add bar.
-    expect(screen.queryByLabelText("Contact kind")).toBeNull();
-
-    fireEvent.change(screen.getByLabelText("Contact name"), {
-      target: { value: "Warsaw Academy of Sciences" },
-    });
-    fireEvent.click(screen.getByLabelText("Add contact"));
-    await flushWrites();
-
-    const rows = listContactRows(client);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ title: "Warsaw Academy of Sciences", kind: "person" });
   });
 
   it("quick search narrows the list; a no-match search says so", async () => {
@@ -414,8 +377,11 @@ describe("ContactsHub", () => {
     await flushWrites();
 
     expect(await screen.findByText(/channels are\s+read-only/)).not.toBeNull();
-    expect((screen.getByLabelText("Contact name") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText("ada@example.com")).not.toBeNull();
+    // The editor controls disable (the expand toggle stays — the values
+    // still render read-only inside).
+    fireEvent.click(screen.getByLabelText("Edit channels for Ada Lovelace"));
+    expect((screen.getByLabelText("email address") as HTMLInputElement).disabled).toBe(true);
   });
 
   it("a long name truncates with the full title on the title attribute", async () => {
