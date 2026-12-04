@@ -1,11 +1,13 @@
 /**
- * SyncDetailsModal — the sync indicator's click target. Shows the
- * engine state and backlog, a force resync (the full local rebuild: park
- * unsent ops, wipe the derived store, replay the log from seq 0, requeue),
- * and a tabbed
+ * SyncDetailsModal — the sync indicator's click target. Leads with the
+ * SyncStatusHero (a tonal icon + the plain-language answer to "is my work
+ * on the server?"), surfaces the last error as an actionable panel that
+ * points at the Resync footer action (the full local rebuild: park unsent
+ * ops, wipe the derived store, replay the log from seq 0, requeue), and
+ * closes with a tabbed
  * activity section: the Queue (default — live outbox rows with their state
  * machine: pending / pushing / failed / quarantined, then the session's
- * completed transfers, IN and OUT flagged; its tab carries a count badge for
+ * completed transfers, direction-flagged; its tab carries a count badge for
  * the ACTIVE depth — done rows don't count — warning-variant once anything
  * is failed or quarantined, absent at zero) and Conflicts — a CONDITIONAL
  * tab that only exists once the session has seen a semantic conflict (the
@@ -31,8 +33,10 @@ import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
+import { Icon } from "../../ui/Icon.js";
 import { titleOf } from "../../ui/dateDisplay.js";
 import type { AnyClient } from "../../ui/app/Sidebar.js";
+import { SyncStatusHero } from "./SyncStatusHero.js";
 
 import "./SyncDetailsModal.css";
 
@@ -159,57 +163,41 @@ export function SyncDetailsModal({
       });
   };
 
-  const stateBadge =
-    snapshot.status === "error" ? (
-      <Badge variant="warning">error</Badge>
-    ) : snapshot.status === "syncing" ? (
-      <Badge variant="primary">syncing</Badge>
-    ) : (
-      <Badge variant="neutral">idle</Badge>
-    );
-
   const activeQueueCount = queue.filter((item) => item.state !== "done").length;
   const queueNeedsAttention = queue.some(
     (item) => item.state === "failed" || item.state === "quarantined",
   );
+  // The rebuild's own failure is fresher than the engine's last error.
+  const errorText = resyncError ?? snapshot.error;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Sync" size="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Sync"
+      size="md"
+      footer={
+        <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
+          {resyncing ? "Resyncing…" : "Resync now"}
+        </Button>
+      }
+    >
       <div className="sync-details">
-        <dl className="sync-details-grid">
-          <div className="sync-details-row">
-            <dt>State</dt>
-            <dd>
-              {stateBadge}
-              {snapshot.realtime ? " · live" : " · live updates off"}
-            </dd>
-          </div>
-          <div className="sync-details-row">
-            <dt>Backlog</dt>
-            <dd>
-              {snapshot.pending} waiting to send
-              {snapshot.failed > 0 ? ` · ${snapshot.failed} failed` : ""}
-            </dd>
-          </div>
-          {(snapshot.quarantined > 0 || snapshot.parked > 0) && (
-            <div className="sync-details-row">
-              <dt>Held</dt>
-              <dd>
-                {snapshot.quarantined > 0 ? `${snapshot.quarantined} quarantined` : null}
-                {snapshot.quarantined > 0 && snapshot.parked > 0 ? " · " : null}
-                {snapshot.parked > 0 ? `${snapshot.parked} parked` : null}
-              </dd>
-            </div>
-          )}
-          {snapshot.error !== null && (
-            <div className="sync-details-row sync-details-row-error">
-              <dt>Last error</dt>
-              <dd>{snapshot.error}</dd>
-            </div>
-          )}
-        </dl>
+        <SyncStatusHero snapshot={snapshot} syncProgress={syncProgress} resyncing={resyncing} />
 
-        {/* Live progress rides directly under the state it belongs to: the
+        {errorText !== null && (
+          <div className="sync-error-panel" role="alert">
+            <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />
+            <span className="sync-error-panel__body">
+              <span className="sync-error-panel__message">{errorText}</span>
+              <span className="sync-error-panel__hint">
+                Resync rebuilds this device's copy from the server — it fixes most sync problems.
+              </span>
+            </span>
+          </div>
+        )}
+
+        {/* Live progress rides directly under the hero it belongs to: the
             catch-up pull's op counts, and the restore-point upload's bytes. */}
         {(snapshot.status === "syncing" && syncProgress !== null && syncProgress.total > 0) ||
         snapshot.snapshotUpload !== null ? (
@@ -286,13 +274,6 @@ export function SyncDetailsModal({
           )}
         </dl>
 
-        <div className="sync-details-actions">
-          <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
-            {resyncing ? "Resyncing…" : "Resync now"}
-          </Button>
-        </div>
-        {resyncError !== null && <p className="sync-details-error">{resyncError}</p>}
-
         <Tabs value={tab} onChange={setTab} className="sync-details-tabs">
           <Tabs.List variant="ghost" aria-label="Sync activity">
             <Tabs.Tab value="queue">
@@ -345,7 +326,10 @@ export function SyncDetailsModal({
                         className={`sync-details-queue-dir sync-details-queue-dir--${item.direction}`}
                         title={item.direction === "out" ? "Outgoing (this device → relay)" : "Incoming (relay → this device)"}
                       >
-                        {item.direction === "out" ? "OUT" : "IN"}
+                        <Icon
+                          path={item.direction === "out" ? "mdi-arrow-up" : "mdi-arrow-down"}
+                          size={0.7}
+                        />
                       </span>
                       <span className="sync-details-queue-body">
                         <span className="sync-details-queue-name">{title ?? item.verb}</span>
