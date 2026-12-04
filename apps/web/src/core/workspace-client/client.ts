@@ -216,6 +216,10 @@ export class WorkspaceClient {
     return this.syncDomain.pull();
   }
 
+  rebuildFromServer(): Promise<void> {
+    return this.syncDomain.rebuildFromServer();
+  }
+
   startRealtime(): void {
     this.syncDomain.startRealtime();
   }

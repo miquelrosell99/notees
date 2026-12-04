@@ -1532,6 +1532,41 @@ export class SyncEngine {
     return this.inFlightSync;
   }
 
+  /**
+   * Manual full rebuild (the sync modal's Resync): the verified-rebuild heal
+   * on demand — park unsent ops, wipe the derived store, replay the log from
+   * seq 0 with the snapshot shortcut disabled, requeue, push. Unlike a plain
+   * push+pull cycle this cures a WEDGED cursor: a pull stuck forever on an
+   * envelope the local projection cannot apply (the contiguous replay
+   * re-creates the referenced state before the referencing op arrives, and
+   * never trusts a checkpoint whose lineage may carry the same hole).
+   * Serialized with the sync cycle through the same in-flight latch — the
+   * wipe must never interleave an apply.
+   */
+  rebuildFromServer(): Promise<void> {
+    if (this.inFlightSync) {
+      // A cycle is mid-flight: run the rebuild right after it settles (the
+      // recursion re-checks the latch, so a competing cycle that grabbed it
+      // first is awaited too).
+      return this.inFlightSync.catch(() => {}).then(() => this.rebuildFromServer());
+    }
+    this.inFlightSync = (async (): Promise<void> => {
+      this.setStatus("syncing");
+      try {
+        await this.runVerifiedRebuild();
+        this.setStatus("idle", null);
+      } catch (err) {
+        const error = asError(err);
+        this.setStatus("error", error);
+        this.callbacks.onError?.(error);
+        throw error;
+      } finally {
+        this.inFlightSync = null;
+      }
+    })();
+    return this.inFlightSync;
+  }
+
   startAutoSync(intervalMs: number): void {
     this.stopAutoSync();
     this.autoSyncTimer = setInterval(() => {

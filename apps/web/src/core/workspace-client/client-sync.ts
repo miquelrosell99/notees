@@ -318,6 +318,15 @@ export class WorkspaceClientSync {
     await this.ctx.requireEngine().pull();
   }
 
+  /**
+   * Full local rebuild from the relay (the sync modal's Resync): park unsent
+   * ops, wipe the derived store, replay the log from seq 0, requeue + push.
+   * Cures a wedged pull cursor that a plain sync() retries forever.
+   */
+  async rebuildFromServer(): Promise<void> {
+    await this.ctx.requireEngine().rebuildFromServer();
+  }
+
   // --- realtime (WS acceleration path) ------------------------------------------------
 
   /**

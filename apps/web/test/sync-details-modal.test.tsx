@@ -4,7 +4,8 @@
  * outbox rows with IN/OUT flags and state chips, then done transfers —
  * with an active-depth count badge on its tab — plus the Conflicts
  * history with its own count badge), and the
- * Resync action drives one push+pull cycle through the client.
+ * Resync action drives the full local rebuild (rebuildFromServer) through
+ * the client.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -52,7 +53,7 @@ function makeQueueItem(overrides: Partial<SyncQueueItem>): SyncQueueItem {
 function makeClient(overrides: {
   conflicts?: ConflictHistoryEntry[];
   queue?: SyncQueueItem[];
-  sync?: () => Promise<void>;
+  rebuildFromServer?: () => Promise<void>;
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
 } = {}): AnyClient {
@@ -61,7 +62,7 @@ function makeClient(overrides: {
   return {
     conflictHistory: () => Promise.resolve(conflicts),
     syncQueue: () => Promise.resolve(queue),
-    sync: overrides.sync ?? (() => Promise.resolve()),
+    rebuildFromServer: overrides.rebuildFromServer ?? (() => Promise.resolve()),
     subscribe: () => () => {},
     getNode: () => undefined,
     getDisplayName: (id: string) => `Node ${id}`,
@@ -342,26 +343,26 @@ describe("SyncDetailsModal", () => {
     expect(screen.queryByText(/Receiving ·/)).toBeNull();
   });
 
-  it("resync runs one push+pull cycle through the client", async () => {
-    const sync = vi.fn(() => Promise.resolve());
+  it("resync runs the full local rebuild through the client", async () => {
+    const rebuildFromServer = vi.fn(() => Promise.resolve());
     render(
       <SyncDetailsModal
-        client={makeClient({ sync })}
+        client={makeClient({ rebuildFromServer })}
         snapshot={SNAPSHOT}
         isOpen
         onClose={() => {}}
       />,
     );
     fireEvent.click(screen.getByText("Resync now"));
-    expect(sync).toHaveBeenCalledTimes(1);
+    expect(rebuildFromServer).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Resyncing…")).toBeTruthy();
   });
 
   it("surfaces a resync failure", async () => {
-    const sync = vi.fn(() => Promise.reject(new Error("relay unreachable")));
+    const rebuildFromServer = vi.fn(() => Promise.reject(new Error("relay unreachable")));
     render(
       <SyncDetailsModal
-        client={makeClient({ sync })}
+        client={makeClient({ rebuildFromServer })}
         snapshot={SNAPSHOT}
         isOpen
         onClose={() => {}}

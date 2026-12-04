@@ -234,6 +234,7 @@ const ACK_EXCLUDED_METHODS: ReadonlySet<string> = new Set([
   "syncOnce",
   "push",
   "pull",
+  "rebuildFromServer",
   "bootstrapWorkspace",
   "applyBatch",
 ]);
@@ -976,6 +977,11 @@ export class WorkerCore {
     return this.client.sync();
   }
 
+  /** Full local rebuild from the relay (park → wipe → from-0 replay → requeue). */
+  rebuildFromServer(): Promise<void> {
+    return this.client.rebuildFromServer();
+  }
+
   async push(): Promise<void> {
     await this.client.push();
   }
@@ -1091,6 +1097,8 @@ export class WorkerCore {
         return this.client.applyWorkflowSteps(args[0] as WorkflowOpStep[]);
       case "ensureDateChain":
         return this.client.ensureDateChain(args[0] as string);
+      case "rebuildFromServer":
+        return this.rebuildFromServer();
       case "setDatetimeProperty":
         return this.client.setDatetimeProperty(
           args[0] as string,
