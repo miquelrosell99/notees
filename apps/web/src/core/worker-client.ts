@@ -320,12 +320,14 @@ export class WorkerClient {
     offline: boolean,
     onSyncPhase?: (phase: string, message: string) => void,
     onSyncProgress?: (applied: number, total: number) => void,
+    workspaceKey?: Uint8Array,
   ) {
     this.worker = worker;
     this.workspaceId = workspaceId;
     this.serverUrl = serverUrl;
     this.apiKey = apiKey;
     this.offline = offline;
+    this.workspaceKey = workspaceKey;
     this.onSyncPhase = onSyncPhase;
     this.onSyncProgress = onSyncProgress;
     worker.onmessage = this.handleMessage;
@@ -353,6 +355,8 @@ export class WorkerClient {
   /** Latest boot-time OPFS durability probe (the {type:"storageHealth"} push). */
   private lastStorageHealth: StorageHealth | null = null;
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
+  /** The E2EE workspace key, forwarded to the read replica's init (sealed-snapshot restores). */
+  private readonly workspaceKey: Uint8Array | undefined;
 
   /** Spawn the worker, post init, and wait until the store is booted. */
   static async create(options: WorkerClientOptions): Promise<WorkerClient> {
@@ -367,6 +371,7 @@ export class WorkerClient {
       options.offline === true,
       options.onSyncPhase,
       options.onSyncProgress,
+      options.workspaceKey,
     );
     // The replication channel exists before the writer's init so its end
     // rides the init message (transferred) — the writer installs the
@@ -391,29 +396,56 @@ export class WorkerClient {
 
   /**
    * Wire the read-replica worker: init it with its end of the replication
-   * channel, then ask the writer for the bootstrap export (read-idle
-   * gated). The reader flips `readerReady` when its restore lands — until
-   * then every read rides the writer, so the replica's boot is seamless.
+   * channel plus the relay coordinates (the replica bootstraps from the
+   * relay's snapshot directly — the writer is never asked to serialize its
+   * store; the writer's export is the offline/fallback path, brokered here).
+   * The reader flips `readerReady` when its bootstrap lands — until then
+   * every read rides the writer, so the replica's boot is seamless.
    */
   private attachReader(reader: Worker, port: MessagePort, sqlWasmUrl: string): void {
     this.reader = reader;
     reader.onmessage = this.handleReaderMessage;
     reader.onerror = () => this.handleReaderFailure("the reader worker errored");
-    void this.callReader("init", [{ sqlWasmUrl }], [port])
-      .then(() => this.call("exportForReader", []))
-      .catch((error: unknown) => {
-        this.handleReaderFailure(
-          `reader bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
+    void this.callReader("init", [
+      {
+        sqlWasmUrl,
+        serverUrl: this.serverUrl,
+        apiKey: this.apiKey,
+        workspaceId: this.workspaceId,
+        offline: this.offline,
+        ...(this.workspaceKey !== undefined ? { workspaceKey: this.workspaceKey } : {}),
+      },
+    ], [port]).catch((error: unknown) => {
+      this.handleReaderFailure(
+        `reader init failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   private handleReaderMessage = (event: MessageEvent): void => {
     const message = event.data as
       | WorkerResponseMessage
-      | { type: "readerReady" };
+      | { type: "readerReady" }
+      | { type: "readerFailed"; reason: string }
+      | { type: "needWriterBootstrap" };
     if ("type" in message && message.type === "readerReady") {
       this.readerReady = true;
+      return;
+    }
+    if ("type" in message && message.type === "readerFailed") {
+      this.handleReaderFailure(message.reason);
+      return;
+    }
+    if ("type" in message && message.type === "needWriterBootstrap") {
+      // The replica's relay bootstrap fell through (offline, no snapshot,
+      // relay failure): broker the writer's export. The bytes ride the
+      // replication channel straight to the reader — never this thread. A
+      // failed export tells the reader its bootstrap cannot complete.
+      void this.call("exportForReader", []).catch((error: unknown) => {
+        void this.callReader("writerBootstrapFailed", [
+          error instanceof Error ? error.message : String(error),
+        ]).catch(() => {});
+      });
       return;
     }
     const response = message as WorkerResponseMessage;

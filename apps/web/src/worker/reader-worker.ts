@@ -23,7 +23,7 @@ const workerScope = self as unknown as Worker;
 
 const ctx: WorkerContext = {
   core: null,
-  init: async ({ sqlWasmUrl }, port) => {
+  init: async ({ sqlWasmUrl, serverUrl, apiKey, workspaceId, workspaceKey, offline }, port) => {
     if (port === undefined) {
       throw new Error("reader-worker: init requires the replication MessagePort");
     }
@@ -31,7 +31,14 @@ const ctx: WorkerContext = {
     ctx.core = await ReaderCore.create({
       SQL,
       port,
+      serverUrl,
+      apiKey,
+      workspaceId,
+      ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+      ...(offline !== undefined ? { offline } : {}),
       onReady: () => workerScope.postMessage({ type: "readerReady" }),
+      onFailed: (reason) => workerScope.postMessage({ type: "readerFailed", reason }),
+      onNeedWriterBootstrap: () => workerScope.postMessage({ type: "needWriterBootstrap" }),
     });
   },
 };

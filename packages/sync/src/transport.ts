@@ -154,13 +154,13 @@ export class HttpTransport implements Transport {
     return (await response.json()) as SnapshotMeta;
   }
 
-  async getSnapshotData(): Promise<Uint8Array> {
+  async getSnapshotData(snapshotId?: string): Promise<Uint8Array> {
     // No explicit Accept-Encoding: browser fetch advertises gzip
     // automatically and decompresses transparently, so the bytes seen here
     // are always the original blob regardless of the transfer encoding.
-    const response = await this.request(
-      `/snapshot/data?workspaceId=${encodeURIComponent(this.workspaceId)}`,
-    );
+    const params = new URLSearchParams({ workspaceId: this.workspaceId });
+    if (snapshotId !== undefined) params.set("snapshotId", snapshotId);
+    const response = await this.request(`/snapshot/data?${params.toString()}`);
     return new Uint8Array(await response.arrayBuffer());
   }
 
@@ -602,7 +602,9 @@ export class MemoryRelay {
     };
   }
 
-  getSnapshotData(): Uint8Array {
+  getSnapshotData(_snapshotId?: string): Uint8Array {
+    // Single-slot store: the meta's snapshotId always names this slot, so a
+    // pinned fetch is a no-op here (the real relay 404s a superseded pin).
     if (this.snapshotBytes === null) {
       throw new TransportError("not_found", "no snapshot stored", 404);
     }
@@ -725,8 +727,8 @@ export class MemoryTransport implements Transport {
     return this.relay.getSnapshotMeta();
   }
 
-  async getSnapshotData(): Promise<Uint8Array> {
-    return this.relay.getSnapshotData();
+  async getSnapshotData(snapshotId?: string): Promise<Uint8Array> {
+    return this.relay.getSnapshotData(snapshotId);
   }
 
   async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void> {
