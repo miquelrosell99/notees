@@ -128,6 +128,19 @@ import type {
  */
 const REFRESH_REFILL_MIN_INTERVAL_MS = 100;
 
+/**
+ * The methods routed to the read-replica worker once it reports ready: the
+ * interactive, stale-tolerant read surface (the read cache's refresh batch
+ * and the full-page search's raw reads). Everything else — writes, sync,
+ * status, and the UNCACHED fresh reads the write-time guards rely on —
+ * stays on the writer, whose store is the authority.
+ */
+const READER_ROUTED_METHODS: ReadonlySet<string> = new Set([
+  "multiRead",
+  "searchPage",
+  "getSearchSnippet",
+]);
+
 const READ_INVALIDATION: Record<string, "change" | "structure" | "scope"> = {
   // Node-scoped reads (args[0] = the node/class id).
   getNode: "scope",
@@ -239,6 +252,15 @@ export interface WorkerClientOptions {
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
   /**
+   * Spawn the read-replica worker (reader-worker.ts): the interactive read
+   * surface (multiRead / searchPage / getSearchSnippet) routes to a second
+   * worker running its own in-memory replica of the store, so reads never
+   * queue behind the writer's sync applies, persist exports, or snapshot
+   * seals. Absent → single-worker mode (reads stay on the writer — the
+   * pre-replica behavior, and every test that injects only `spawn`).
+   */
+  spawnReader?: () => Worker;
+  /**
    * Engine sync-phase messages from the worker ("Fetching latest
    * snapshot…", "Catching up… N operations", "Synced") — the connecting
    * screen renders them as progress. Not an RPC response.
@@ -280,6 +302,15 @@ export class WorkerClient {
   private refreshScheduled = false;
   private refreshRunning = false;
   private closed = false;
+
+  // --- the read-replica connection (absent in single-worker mode) ------------
+  private reader: Worker | null = null;
+  private readerReady = false;
+  private readerNextId = 1;
+  private readonly readerPending = new Map<
+    number,
+    { resolve: (value: unknown) => void; reject: (error: Error) => void }
+  >();
 
   private constructor(
     worker: Worker,
@@ -337,6 +368,10 @@ export class WorkerClient {
       options.onSyncPhase,
       options.onSyncProgress,
     );
+    // The replication channel exists before the writer's init so its end
+    // rides the init message (transferred) — the writer installs the
+    // envelope forwarders at store-open time.
+    const channel = options.spawnReader !== undefined ? new MessageChannel() : null;
     const init: WorkerInitMessage = {
       sqlWasmUrl: options.sqlWasmUrl,
       ...(options.sqliteWasmUrl !== undefined ? { sqliteWasmUrl: options.sqliteWasmUrl } : {}),
@@ -347,8 +382,73 @@ export class WorkerClient {
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     };
-    await client.call("init", [init]);
+    await client.call("init", [init], channel !== null ? [channel.port1] : []);
+    if (channel !== null && options.spawnReader !== undefined) {
+      client.attachReader(options.spawnReader(), channel.port2, options.sqlWasmUrl);
+    }
     return client;
+  }
+
+  /**
+   * Wire the read-replica worker: init it with its end of the replication
+   * channel, then ask the writer for the bootstrap export (read-idle
+   * gated). The reader flips `readerReady` when its restore lands — until
+   * then every read rides the writer, so the replica's boot is seamless.
+   */
+  private attachReader(reader: Worker, port: MessagePort, sqlWasmUrl: string): void {
+    this.reader = reader;
+    reader.onmessage = this.handleReaderMessage;
+    reader.onerror = () => this.handleReaderFailure("the reader worker errored");
+    void this.callReader("init", [{ sqlWasmUrl }], [port])
+      .then(() => this.call("exportForReader", []))
+      .catch((error: unknown) => {
+        this.handleReaderFailure(
+          `reader bootstrap failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+  }
+
+  private handleReaderMessage = (event: MessageEvent): void => {
+    const message = event.data as
+      | WorkerResponseMessage
+      | { type: "readerReady" };
+    if ("type" in message && message.type === "readerReady") {
+      this.readerReady = true;
+      return;
+    }
+    const response = message as WorkerResponseMessage;
+    const entry = this.readerPending.get(response.id);
+    if (entry === undefined) return;
+    this.readerPending.delete(response.id);
+    if (response.error !== undefined) entry.reject(new Error(response.error));
+    else entry.resolve(response.result);
+  };
+
+  /**
+   * The replica failed (worker error, bootstrap failure): reads fall back
+   * to the writer for the rest of the session — loud, never silent, and
+   * never a stale replica left serving.
+   */
+  private handleReaderFailure(reason: string): void {
+    console.error(`WorkerClient: read replica unavailable (${reason}); reads stay on the writer`);
+    this.readerReady = false;
+    this.reader?.terminate();
+    this.reader = null;
+    for (const entry of this.readerPending.values()) {
+      entry.reject(new Error("WorkerClient: read replica unavailable"));
+    }
+    this.readerPending.clear();
+  }
+
+  private callReader(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
+    const reader = this.reader;
+    if (reader === null) return Promise.reject(new Error("WorkerClient: no read replica"));
+    const id = this.readerNextId++;
+    return new Promise((resolve, reject) => {
+      this.readerPending.set(id, { resolve, reject });
+      const message: WorkerRequestMessage = { id, method, args };
+      reader.postMessage(message, transfer);
+    });
   }
 
   getWorkspaceId(): string {
@@ -482,13 +582,19 @@ export class WorkerClient {
     return typeof scopeId === "string" && affectedSet.has(scopeId);
   }
 
-  private call(method: string, args: unknown[]): Promise<unknown> {
+  private call(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error("WorkerClient: closed"));
+    // The interactive read surface routes to the read replica once it is
+    // converged; everything else (and every read before the replica is
+    // ready) rides the writer.
+    if (this.readerReady && READER_ROUTED_METHODS.has(method)) {
+      return this.callReader(method, args);
+    }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       const message: WorkerRequestMessage = { id, method, args };
-      this.worker.postMessage(message);
+      this.worker.postMessage(message, transfer);
     });
   }
 
@@ -1710,6 +1816,13 @@ export class WorkerClient {
     if (typeof window !== "undefined") {
       window.removeEventListener("pagehide", this.flushOnPagehide);
     }
+    this.readerReady = false;
+    this.reader?.terminate();
+    this.reader = null;
+    for (const entry of this.readerPending.values()) {
+      entry.reject(new Error("WorkerClient: closed"));
+    }
+    this.readerPending.clear();
     this.worker.terminate();
     for (const entry of this.pending.values()) {
       entry.reject(new Error("WorkerClient: closed"));
