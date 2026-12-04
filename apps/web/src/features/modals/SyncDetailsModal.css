@@ -35,20 +35,38 @@
   overflow-wrap: anywhere;
 }
 
-.sync-details-row-error dd {
-  color: var(--md-sys-color-error);
-}
-
-.sync-details-actions {
+/* The last-error panel: an actionable alert between the hero and the
+   progress block — the message plus the pointer at the Resync heal. */
+.sync-error-panel {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
 }
 
-.sync-details-error {
-  margin: 0;
-  color: var(--md-sys-color-error);
+.sync-error-panel__icon {
+  flex-shrink: 0;
+  margin-block-start: 0.15em;
+}
+
+.sync-error-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  min-width: 0;
+}
+
+.sync-error-panel__message {
   font-size: var(--font-size-base);
+  overflow-wrap: anywhere;
+}
+
+.sync-error-panel__hint {
+  font-size: var(--font-size-sm);
+  opacity: var(--opacity-80, 0.8);
 }
 
 /* Live progress (catch-up pull + restore-point upload) rides directly
@@ -83,11 +101,10 @@
 }
 
 /* The Queue tab's in-flight pull header moved to the top progress block;
-   the tab keeps just the list. */
+   the tab keeps just the list — hairline-separated rows, never boxed. */
 .sync-details-queue {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -95,35 +112,38 @@
   overflow-y: auto;
 }
 
-/* One queue row: IN/OUT flag | body (name, meta, error) | state chip. */
+/* One queue row: direction disc | body (name, meta, error) | state chip. */
 .sync-details-queue-item {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width-default) solid
+  padding: var(--space-2) var(--space-1);
+}
+
+.sync-details-queue-item + .sync-details-queue-item {
+  border-top: var(--border-width-default) solid
     var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
 }
 
 .sync-details-queue-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  /* Cap-height alignment with the first text line. */
-  margin-block-start: 0.2em;
-  padding: 0 var(--spacing-1);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  width: 1.9em;
+  height: 1.9em;
+  /* Disc aligns with the first text line. */
+  margin-block-start: 0.1em;
+  border-radius: var(--shape-full);
 }
 
 .sync-details-queue-dir--out {
-  color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary-container);
   background: var(--md-sys-color-primary-container);
 }
 
 .sync-details-queue-dir--in {
-  color: var(--md-sys-color-secondary);
+  color: var(--md-sys-color-on-secondary-container);
   background: var(--md-sys-color-secondary-container);
 }
 
@@ -160,7 +180,6 @@
 .sync-details-conflicts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -172,10 +191,12 @@
   display: flex;
   flex-direction: column;
   gap: 0.15em;
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width-default) solid
+  padding: var(--space-2) var(--space-1);
+}
+
+.sync-details-conflict + .sync-details-conflict {
+  border-top: var(--border-width-default) solid
     var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md);
 }
 
 .sync-details-conflict-name {
