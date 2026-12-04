@@ -302,7 +302,18 @@ identically at the same log position).
 4. **Trusted-apply fast path LAST** — skip re-validation on the reader for
    the FORWARDED stream only (the writer already validated those envelopes);
    halves the double-apply CPU. Gated on item 1 existing as the acceptance
-   test. Never applies to the snapshot image.
+   test. Never applies to the snapshot image. **SHIPPED 2026-12-04**
+   (`reader-trusted-apply`) — and the gate earned its keep: the first shape
+   (forward raw inputs, validate nowhere on the reader) crashed the
+   harness, because validation is also NORMALIZATION (the schema defaults
+   the appliers rely on) and the writer forwarded raw pre-validation
+   inputs. The shipped shape moves the writer's validation INTO the
+   forwarding wrapper (same single validation per envelope) and forwards
+   the NORMALIZED envelopes; the replica applies them with the store's new
+   `prevalidated` option. Validation happens exactly once, at the trust
+   boundary; the relay catch-up and the snapshot image keep full
+   validation. The harness's fourth rig (validated-once + prevalidated) is
+   byte-identical to the baseline across the whole corpus.
 
 Small gaps noticed during the live measurement (same register, no priority):
 
