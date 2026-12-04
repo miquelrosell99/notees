@@ -25,6 +25,7 @@
 import { forwardRef, useState, useRef, useLayoutEffect, type ButtonHTMLAttributes, type ChangeEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { TextField } from './TextField.js';
+import { Tooltip } from './Tooltip.js';
 import { observeResizes, useFocusTrap } from './overlay-hooks.js';
 import { usePopupDismissal } from './usePopupDismissal.js';
 import { PRESET_COLOR_ENTRIES, canonicalColor, cssColorFor } from './colorPresets.js';
@@ -77,16 +78,17 @@ function ColorSwatch({
     .filter(Boolean)
     .join(' ');
   return (
-    <button
-      className={classNames}
-      disabled={disabled}
-      type="button"
-      title={title}
-      aria-label={ariaLabel ?? title}
-      {...props}
-    >
-      <span className="color-btn__fill" style={{ backgroundColor: cssColorFor(color) }} />
-    </button>
+    <Tooltip content={title} disabled={title === undefined}>
+      <button
+        className={classNames}
+        disabled={disabled}
+        type="button"
+        aria-label={ariaLabel ?? title}
+        {...props}
+      >
+        <span className="color-btn__fill" style={{ backgroundColor: cssColorFor(color) }} />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -123,6 +125,7 @@ export const ColorButton = forwardRef<HTMLButtonElement, ColorButtonProps>(funct
     colors,
     onColorChange,
     onClick,
+    title,
     ...props
   },
   ref
@@ -252,22 +255,25 @@ export const ColorButton = forwardRef<HTMLButtonElement, ColorButtonProps>(funct
 
   return (
     <>
-      <button
-        ref={(node) => {
-          buttonRef.current = node;
-          if (typeof ref === 'function') ref(node);
-          else if (ref) ref.current = node;
-        }}
-        className={classNames}
-        disabled={disabled}
-        onClick={handleButtonClick}
-        {...props}
-      >
-        <span
-          className="color-btn__fill"
-          style={{ backgroundColor: cssColorFor(color) }}
-        />
-      </button>
+      <Tooltip content={title} disabled={title === undefined}>
+        <button
+          ref={(node) => {
+            buttonRef.current = node;
+            if (typeof ref === 'function') ref(node);
+            else if (ref) ref.current = node;
+          }}
+          className={classNames}
+          disabled={disabled}
+          onClick={handleButtonClick}
+          {...(title !== undefined ? { "aria-label": props["aria-label"] ?? title } : {})}
+          {...props}
+        >
+          <span
+            className="color-btn__fill"
+            style={{ backgroundColor: cssColorFor(color) }}
+          />
+        </button>
+      </Tooltip>
 
       {showPicker && isPickerOpen && createPortal(
         <div
