@@ -151,6 +151,36 @@ describe("snapshots", () => {
     expect(meta.json().snapshotId).toBe(second.json().snapshotId);
   });
 
+  it("GET /snapshot/data?snapshotId= pins the fetch: the named image or a 404", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+    const first = await putSnapshot(100, 2);
+    const firstId = first.json().snapshotId as string;
+    const second = await putSnapshot(200, 3);
+    const secondId = second.json().snapshotId as string;
+
+    // The current snapshot serves by id; the retention-pruned one 404s (the
+    // caller retries from a fresh meta); an unknown id 404s.
+    const pinned = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&snapshotId=${secondId}`,
+      headers: server.authHeaders,
+    });
+    expect(pinned.statusCode).toBe(200);
+    const pruned = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&snapshotId=${firstId}`,
+      headers: server.authHeaders,
+    });
+    expect(pruned.statusCode).toBe(404);
+    const unknown = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&snapshotId=0192a000-0000-7000-8000-0000000000ff`,
+      headers: server.authHeaders,
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
   it("PUT accepts a body past the global 128 MiB cap — the route rides its own 512 MiB limit", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("big") })]);

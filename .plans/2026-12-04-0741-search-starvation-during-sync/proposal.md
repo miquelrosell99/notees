@@ -272,21 +272,20 @@ identically at the same log position).
    reader sql.js).
 2. **Relay-snapshot bootstrap for the replica** (replaces the writer
    export — removes the last writer-blocking moment, the 133 MiB serialize
-   at replica boot). Verified against the code: the snapshot declares its
-   watermark (`upToSeq` + HLC — identifiable log position, with the known
-   poison caveat the verifiedSeq gate already contains). TWO design
-   corrections from the review: (a) the reader needs its OWN catch-up phase
-   — `Snapshot(v)` then relay catch-up pages from v+1 to the live edge —
-   the live forwarded feed alone leaves a gap (the writer applied v+1..w
-   before the reader connected); (b) the meta/data fetch race is inherited
-   from the writer's restore — verify whether `GET /snapshot/data` can pin
-   to the meta's snapshot id; if not, that is a small additive wire change
-   (fetch-by-id), the correct fix over retry-until-consistent. The trust
-   posture is UNCHANGED (the writer already extends upstream trust to the
-   same snapshot; sealed snapshots are AEAD-authenticated) — but the
-   trusted-apply fast path (item 4) must never extend to the snapshot
-   image. Note: this removes writer BLOCKING, not the 133 MiB of bootstrap
-   bytes.
+   at replica boot). **SHIPPED 2026-12-04** (`reader-relay-bootstrap`): the
+   replica fetches the relay snapshot pinned by snapshotId (a new optional
+   pin on `GET /snapshot/data` — the storage layer's `snapshotById` already
+   existed; route + OpenAPI + WIRE.md + Transport gained it, additive),
+   honoring the engine's exact restore contract (keyed ⇒ sealed-only, the
+   empty-store trap skipped loud; keyless ⇒ magic-header skip; `$e`
+   catch-up pages decrypt or skip locked), then catches up from the
+   watermark to the live edge ONLINE (no bulk window — maintenance parity
+   with the writer), buffering channel messages until the live edge. The
+   writer export stays as the offline/fallback path (brokered via
+   `needWriterBootstrap`; the export IS the writer's live image, so no
+   catch-up follows it) and now records a `reader-bootstrap` block sample
+   (the measurement gap closed). The review's catch-up-phase correction
+   applied to the relay path; the fallback needed none.
 3. **Bounded replication (flow control).** The forward channel is currently
    unbounded — a slow reader turns a sync burst into memory growth. Adaptive
    bounds (envelope count AND outstanding bytes AND time-lag — a metadata
