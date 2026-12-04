@@ -476,6 +476,7 @@ button.nt-property-value:focus-visible {
   color: var(--md-sys-color-error);
   font-size: var(--font-size-sm);
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* --- link qualifiers ------------------------------------------------------- */
