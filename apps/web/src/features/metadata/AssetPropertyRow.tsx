@@ -338,6 +338,11 @@ export function AssetPropertyRow({
             )}
           </div>
         )}
+        {error !== null && (
+          <p role="alert" className="nt-picker-error">
+            {error}
+          </p>
+        )}
       </div>
       {pickerOpen && (
         <NodeSelector
@@ -377,11 +382,6 @@ export function AssetPropertyRow({
             await runAttach(files);
           }}
         />
-      )}
-      {error !== null && (
-        <p role="alert" className="nt-picker-error">
-          {error}
-        </p>
       )}
     </li>
   );
