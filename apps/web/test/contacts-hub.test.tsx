@@ -187,6 +187,28 @@ describe("ContactsHub", () => {
     expect(within(bar).getByRole("button", { name: "Search rows" })).not.toBeNull();
   });
 
+  it("Import/Export ride the More actions overflow, never the bar inline", async () => {
+    const client = await seedClient();
+    render(<ContactsHub client={client} title="Contacts" onOpenNode={() => {}} />);
+    await flushWrites();
+    const bar = hubBar();
+
+    // Nothing inline in the bar.
+    expect(within(bar).queryByRole("button", { name: "Import vCard" })).toBeNull();
+    expect(within(bar).queryByRole("button", { name: "Export vCard" })).toBeNull();
+
+    // The overflow lists both; Export disables on an empty workspace.
+    fireEvent.click(within(bar).getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    expect(
+      (within(menu).getByRole("menuitem", { name: "Export vCard" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    // Import opens the import modal.
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Import vCard" }));
+    expect(await screen.findByText("Import vCard")).not.toBeNull();
+  });
+
   it("quick search narrows the list; a no-match search says so", async () => {
     const client = await seedClient();
     await client.createObject({
