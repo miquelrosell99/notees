@@ -116,6 +116,9 @@ export type { SliderProps, SliderSize } from './Slider.js';
 export { Tabs } from './Tabs.js';
 export type { TabsProps, TabsListProps, TabsVariant, TabProps, TabsAddButtonProps, TabPanelProps } from './Tabs.js';
 
+export { Tooltip } from './Tooltip.js';
+export type { TooltipProps } from './Tooltip.js';
+
 export { ColorButton } from './ColorButton.js';
 export type { ColorButtonProps, ColorButtonSize, ColorEntry } from './ColorButton.js';
 

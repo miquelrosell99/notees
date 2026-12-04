@@ -23,6 +23,7 @@ import { useState } from "react";
 import { Icon } from "../../../ui/Icon.js";
 import { Button } from "./Button.js";
 import { SearchField } from "./SearchField.js";
+import { Tooltip } from "./Tooltip.js";
 import { cn } from "./cn.js";
 
 export interface CollapsibleSearchFieldProps {
@@ -57,17 +58,18 @@ export function CollapsibleSearchField({
 
   if (!expanded) {
     return (
-      <Button
-        type="button"
-        variant="ghost"
-        size={size}
-        icon="mdi mdi-magnify"
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        aria-pressed={hasValue}
-        active={hasValue}
-        onClick={() => setExpanded(true)}
-      />
+      <Tooltip content={toggleLabel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size={size}
+          icon="mdi mdi-magnify"
+          aria-label={toggleLabel}
+          aria-pressed={hasValue}
+          active={hasValue}
+          onClick={() => setExpanded(true)}
+        />
+      </Tooltip>
     );
   }
 
@@ -87,22 +89,23 @@ export function CollapsibleSearchField({
         }
       }}
       trailing={
-        <button
-          type="button"
-          className="search-field__clear relative inline-flex cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-0 text-on-surface-variant hover:bg-hover-overlay hover:text-on-surface"
-          aria-label={hasValue ? "Clear search" : "Close search"}
-          title={hasValue ? "Clear search" : "Close search"}
-          onClick={() => {
-            if (hasValue) {
-              if (onClear !== undefined) onClear();
-              else onChange("");
-            } else {
-              setExpanded(false);
-            }
-          }}
-        >
-          <Icon path="mdi mdi-close" size="sm" />
-        </button>
+        <Tooltip content={hasValue ? "Clear search" : "Close search"}>
+          <button
+            type="button"
+            className="search-field__clear relative inline-flex cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-0 text-on-surface-variant hover:bg-hover-overlay hover:text-on-surface"
+            aria-label={hasValue ? "Clear search" : "Close search"}
+            onClick={() => {
+              if (hasValue) {
+                if (onClear !== undefined) onClear();
+                else onChange("");
+              } else {
+                setExpanded(false);
+              }
+            }}
+          >
+            <Icon path="mdi mdi-close" size="sm" />
+          </button>
+        </Tooltip>
       }
     />
   );
