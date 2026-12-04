@@ -7,6 +7,7 @@
  */
 import { useState, useCallback, useEffect } from 'react';
 import { Button } from './Button.js';
+import { Tooltip } from './Tooltip.js';
 import { Icon } from '../../../ui/Icon.js';
 import './InlineConfirmButton.css';
 
@@ -19,11 +20,11 @@ interface InlineConfirmButtonProps {
   variant?: 'ghost' | 'default' | 'primary' | 'danger';
   /** Button size */
   size?: 'sm' | 'md';
-  /** Title tooltip for trigger button */
+  /** Hover tooltip for the trigger button */
   title?: string;
-  /** Title tooltip for confirm button */
+  /** Hover tooltip for the confirm button */
   confirmTitle?: string;
-  /** Title tooltip for cancel button */
+  /** Hover tooltip for the cancel button */
   cancelTitle?: string;
   /** Additional CSS class */
   className?: string;
@@ -80,40 +81,45 @@ export function InlineConfirmButton({
   if (isConfirming) {
     return (
       <div className={`inline-confirm-button inline-confirm-button--confirming ${className}`}>
-        <Button
-          variant="danger"
-          size={size}
-          onClick={handleConfirm}
-          loading={isPending}
-          title={confirmTitle}
-          aria-label={confirmTitle}
-        >
-          <Icon path="mdi mdi-check" size={size} />
-        </Button>
-        <Button
-          variant="ghost"
-          size={size}
-          onClick={handleCancel}
-          title={cancelTitle}
-          aria-label={cancelTitle}
-        >
-          <Icon path="mdi mdi-close" size={size} />
-        </Button>
+        <Tooltip content={confirmTitle}>
+          <Button
+            variant="danger"
+            size={size}
+            onClick={handleConfirm}
+            loading={isPending}
+            aria-label={confirmTitle}
+          >
+            <Icon path="mdi mdi-check" size={size} />
+          </Button>
+        </Tooltip>
+        <Tooltip content={cancelTitle}>
+          <Button
+            variant="ghost"
+            size={size}
+            onClick={handleCancel}
+            aria-label={cancelTitle}
+          >
+            <Icon path="mdi mdi-close" size={size} />
+          </Button>
+        </Tooltip>
       </div>
     );
   }
 
+  const trigger = (
+    <Button
+      variant={variant}
+      size={size}
+      onClick={handleTriggerClick}
+      disabled={disabled}
+    >
+      {children}
+    </Button>
+  );
+
   return (
     <div className={`inline-confirm-button ${className}`}>
-      <Button
-        variant={variant}
-        size={size}
-        onClick={handleTriggerClick}
-        title={title}
-        disabled={disabled}
-      >
-        {children}
-      </Button>
+      {title !== undefined ? <Tooltip content={title}>{trigger}</Tooltip> : trigger}
     </div>
   );
 }

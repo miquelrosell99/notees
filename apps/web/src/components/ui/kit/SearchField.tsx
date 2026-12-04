@@ -28,6 +28,7 @@ import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type Compo
 
 import { Icon } from '../../../ui/Icon.js';
 import { cn } from './cn.js';
+import { Tooltip } from './Tooltip.js';
 import './SearchField.css';
 
 /**
@@ -107,15 +108,16 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
           {...inputProps}
         />
         {hasValue && onClear !== undefined && (
-          <button
-            type="button"
-            className="search-field__clear relative inline-flex cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-0 text-on-surface-variant hover:bg-hover-overlay hover:text-on-surface"
-            aria-label="Clear search"
-            title="Clear search"
-            onClick={onClear}
-          >
-            <Icon path="mdi mdi-close" size="sm" />
-          </button>
+          <Tooltip content="Clear search">
+            <button
+              type="button"
+              className="search-field__clear relative inline-flex cursor-pointer items-center justify-center rounded-full border-none bg-transparent p-0 text-on-surface-variant hover:bg-hover-overlay hover:text-on-surface"
+              aria-label="Clear search"
+              onClick={onClear}
+            >
+              <Icon path="mdi mdi-close" size="sm" />
+            </button>
+          </Tooltip>
         )}
         {trailing}
       </div>

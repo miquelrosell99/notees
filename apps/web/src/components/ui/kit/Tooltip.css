@@ -1,0 +1,38 @@
+/* Tooltip — the kit's styled hint surface. The M3 plain-tooltip register:
+   inverse-surface container, corner-small shape, body-small type, the
+   z-tooltip tier, portaled to the body so modal overflow never clips it. */
+
+.tooltip-anchor {
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  max-width: min(40ch, calc(100vw - var(--spacing-4) * 2));
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-menu);
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  font: var(--font-body-small);
+  overflow-wrap: break-word;
+  /* The bubble must never steal hover from its own anchor. */
+  pointer-events: none;
+  animation: tooltip-in var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation-duration: var(--motion-duration-reduced-motion);
+  }
+}
