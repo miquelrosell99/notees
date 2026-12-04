@@ -53,6 +53,12 @@ const compactBodySchema = z
 
 const workspaceQuerySchema = z.object({ workspaceId: z.string().uuid() });
 
+const snapshotDataQuerySchema = z.object({
+  workspaceId: z.string().uuid(),
+  /** Optional pin: serve exactly this snapshot or 404 (superseded/unknown). */
+  snapshotId: z.string().min(1).optional(),
+});
+
 const snapshotPutQuerySchema = z.object({
   workspaceId: z.string().uuid(),
   physical: z.coerce.number().int().nonnegative(),
@@ -251,13 +257,20 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 
   app.get("/snapshot/data", async (request, reply) => {
-    const parsed = workspaceQuerySchema.safeParse(request.query);
+    const parsed = snapshotDataQuerySchema.safeParse(request.query);
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId (uuid) query parameter required");
     }
     requireCredential(ctx, request, parsed.data.workspaceId, "read");
-    const snapshot = ctx.relay.latestSnapshot(parsed.data.workspaceId);
-    if (snapshot === null) {
+    // Optional snapshotId pin: serve THAT image or 404 (superseded by
+    // retention or an epoch bump — the caller retries from a fresh meta).
+    // Without it the latest image rides; the row only moves forward, so an
+    // unpinned fetch can be newer than the caller's meta, never older.
+    const snapshot =
+      parsed.data.snapshotId !== undefined
+        ? ctx.relay.snapshotById(parsed.data.snapshotId)
+        : ctx.relay.latestSnapshot(parsed.data.workspaceId);
+    if (snapshot === null || snapshot.workspace_id !== parsed.data.workspaceId) {
       throw new AppError(404, "not_found", "no snapshot for this workspace");
     }
     const bytes = ctx.relay.readSnapshotData(snapshot.id);

@@ -49,7 +49,7 @@ const SQLITE_MAGIC = new Uint8Array([
 ]);
 
 /** True when the bytes carry the SQLite header magic (a plaintext image). */
-function hasSqliteMagic(bytes: Uint8Array): boolean {
+export function hasSqliteMagic(bytes: Uint8Array): boolean {
   if (bytes.byteLength < SQLITE_MAGIC.length) return false;
   for (let i = 0; i < SQLITE_MAGIC.length; i++) {
     if (bytes[i] !== SQLITE_MAGIC[i]) return false;

@@ -67,8 +67,15 @@ export interface Transport {
   catchUp(afterSeq: number, limit?: number): Promise<CatchUpResponse>;
   /** GET /snapshot (metadata probe; fetch the blob only when newer). */
   getSnapshotMeta(): Promise<SnapshotMeta>;
-  /** GET /snapshot/data (404 when absent). */
-  getSnapshotData(): Promise<Uint8Array>;
+  /**
+   * GET /snapshot/data (404 when absent). `snapshotId` pins the fetch to the
+   * meta's snapshot: the relay serves THAT image or 404s (superseded by
+   * retention or an epoch bump) — the caller retries from a fresh meta.
+   * Without it the latest image is served (the benign race: the row only
+   * moves forward, so an unpinned fetch can be newer than the meta, never
+   * older — idempotent replay covers the overlap).
+   */
+  getSnapshotData(snapshotId?: string): Promise<Uint8Array>;
   /** PUT /snapshot/data (best-effort client-produced snapshot). `sealed` declares the blob is a sealed image (the engine's crypto branch is the only sealer) — the relay stores the flag on the snapshot row and serves it in GET /snapshot meta. */
   uploadSnapshot?(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void>;
   /**
@@ -136,9 +143,11 @@ export interface BlockSample {
   /**
    * What ran: "apply" (a remote-apply transaction), "snapshot-seal"
    * (compact + export + encrypt), "persist-export" (the host's whole-file
-   * OPFS save — recorded by the embedding worker, not the engine).
+   * OPFS save — recorded by the embedding worker, not the engine),
+   * "reader-bootstrap" (the read replica's bootstrap export — the
+   * writer-side serialize the replica's relay path exists to avoid).
    */
-  kind: "apply" | "snapshot-seal" | "persist-export";
+  kind: "apply" | "snapshot-seal" | "persist-export" | "reader-bootstrap";
   /** Wall duration of the synchronous stretch (ms). */
   ms: number;
   /** Wall clock (engine clock) when the stretch ended. */

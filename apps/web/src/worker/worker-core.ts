@@ -470,18 +470,23 @@ export class WorkerCore {
   }
 
   /**
-   * The replica's bootstrap: export the current image (read-idle gated —
-   * the export is the worker's longest stretch) and post it over the
-   * replication channel. Envelopes applied after the export ride the
+   * The replica's fallback bootstrap: export the current image (read-idle
+   * gated — the export is the worker's longest stretch) and post it over
+   * the replication channel. Envelopes applied after the export ride the
    * channel behind it (FIFO), so the replica converges with no gap and no
-   * double-apply (replays are idempotent).
+   * double-apply (replays are idempotent). The relay-snapshot bootstrap is
+   * the primary path; this export is the offline/fallback one, and it is
+   * measured like every other blocking stretch.
    */
   async exportForReader(): Promise<void> {
     if (this.readerPort === undefined) {
       throw new Error("worker-core: no reader port configured");
     }
     await this.waitForReadIdle();
-    this.readerPort.postMessage({ type: "bootstrap", bytes: this.exportBytes() });
+    const exportStart = Date.now();
+    const bytes = this.exportBytes();
+    this.notePersistBlock("reader-bootstrap", Date.now() - exportStart, bytes.byteLength);
+    this.readerPort.postMessage({ type: "bootstrap", bytes });
   }
 
   /** Debounced, coalescing persist: call after any mutation (local or remote). */
@@ -526,7 +531,7 @@ export class WorkerCore {
     this.saveChain = this.saveChain.then(async () => {
       const exportStart = Date.now();
       const bytes = this.exportBytes();
-      this.notePersistBlock(Date.now() - exportStart, bytes.byteLength);
+      this.notePersistBlock("persist-export", Date.now() - exportStart, bytes.byteLength);
       await this.opfs.saveFile(this.fileName, bytes);
       this.lastPersistError = null;
     });
@@ -538,15 +543,15 @@ export class WorkerCore {
   }
 
   /** Record one measured persist-export stretch (the starvation instrumentation). */
-  private notePersistBlock(ms: number, byteLength: number): void {
-    const sample: BlockSample = { kind: "persist-export", ms, at: Date.now(), detail: `${byteLength} bytes` };
+  private notePersistBlock(kind: BlockSample["kind"], ms: number, byteLength: number): void {
+    const sample: BlockSample = { kind, ms, at: Date.now(), detail: `${byteLength} bytes` };
     this.persistSamples.push(sample);
     if (this.persistSamples.length > PERSIST_SAMPLE_CAP) {
       this.persistSamples.splice(0, this.persistSamples.length - PERSIST_SAMPLE_CAP);
     }
     if (ms >= BLOCK_WARN_MS) {
       console.warn(
-        `[notees-worker] persist export blocked the worker for ${Math.round(ms)} ms (${byteLength} bytes)`,
+        `[notees-worker] ${kind} blocked the worker for ${Math.round(ms)} ms (${byteLength} bytes)`,
       );
     }
   }

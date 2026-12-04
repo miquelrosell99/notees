@@ -527,9 +527,9 @@ describe("WorkerClient read-replica routing", () => {
       spawnReader: () => reader.worker,
     });
     try {
-      // The replica booted (init + the writer's exportForReader rode the
-      // attach chain) but has not reported ready: reads ride the writer.
-      await vi.waitFor(() => expect(writer.calls).toContain("exportForReader"));
+      // The replica booted (its init carried the relay coordinates) but has
+      // not reported ready: reads ride the writer.
+      await vi.waitFor(() => expect(reader.calls).toContain("init"));
       expect(client.search("a")).toEqual([]);
       await vi.waitFor(() => expect(client.search("a").map((n) => n.id)).toEqual(["writer-hit"]));
 
@@ -542,6 +542,28 @@ describe("WorkerClient read-replica routing", () => {
       await client.createObject({ isEmbedded: false, name: "X" });
       expect(writer.calls).toContain("createObject");
       expect(reader.calls).not.toContain("createObject");
+    } finally {
+      client.close();
+    }
+  });
+
+  it("brokers the writer export when the replica's relay bootstrap falls through", async () => {
+    const writer = fakeWorkerWithPush(() => null);
+    const reader = fakeWorkerWithPush(() => null);
+    const client = await WorkerClient.create({
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "3b30e070-039b-47bc-ad0d-2440a2f173c5",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    try {
+      await vi.waitFor(() => expect(reader.calls).toContain("init"));
+      // The replica's relay bootstrap fell through (offline / no snapshot /
+      // relay down): it asks main to broker the writer's export.
+      reader.push({ type: "needWriterBootstrap" });
+      await vi.waitFor(() => expect(writer.calls).toContain("exportForReader"));
     } finally {
       client.close();
     }
@@ -566,7 +588,7 @@ describe("WorkerClient read-replica routing", () => {
     });
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await vi.waitFor(() => expect(writer.calls).toContain("exportForReader"));
+      await vi.waitFor(() => expect(reader.calls).toContain("init"));
       reader.push({ type: "readerReady" });
       expect(client.search("a")).toEqual([]);
       await vi.waitFor(() => expect(client.search("a").map((n) => n.id)).toEqual(["reader-hit"]));
