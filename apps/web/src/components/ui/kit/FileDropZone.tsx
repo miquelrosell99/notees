@@ -9,6 +9,7 @@
  */
 import { useRef, useCallback, type ReactNode, type DragEvent, type ChangeEvent } from 'react';
 import { Button } from './Button.js';
+import { Tooltip } from './Tooltip.js';
 import './FileDropZone.css';
 
 interface FileDropZoneProps {
@@ -101,24 +102,26 @@ export function FileDropZone({
       <div className={`file-drop-zone__selected ${className}`}>
         {hiddenInput}
         <span className="file-drop-zone__selected-name">{file.name}</span>
-        <Button aria-label="Change file"
-          variant="ghost"
-          size="xs"
-          icon="mdi mdi-pencil"
-          className="file-drop-zone__selected-action"
-          onClick={openFilePicker}
-          disabled={disabled}
-          title="Change file"
-        />
-        <Button aria-label="Remove file"
-          variant="ghost"
-          size="xs"
-          icon="mdi mdi-close"
-          className="file-drop-zone__selected-action file-drop-zone__selected-action--remove"
-          onClick={onClear}
-          disabled={disabled}
-          title="Remove file"
-        />
+        <Tooltip content="Change file">
+          <Button aria-label="Change file"
+            variant="ghost"
+            size="xs"
+            icon="mdi mdi-pencil"
+            className="file-drop-zone__selected-action"
+            onClick={openFilePicker}
+            disabled={disabled}
+          />
+        </Tooltip>
+        <Tooltip content="Remove file">
+          <Button aria-label="Remove file"
+            variant="ghost"
+            size="xs"
+            icon="mdi mdi-close"
+            className="file-drop-zone__selected-action file-drop-zone__selected-action--remove"
+            onClick={onClear}
+            disabled={disabled}
+          />
+        </Tooltip>
       </div>
     );
   }

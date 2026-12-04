@@ -85,12 +85,12 @@ describe("SyncDetailsModal", () => {
     // tab does not exist at all (it appears with its badge on the first one).
     expect(screen.getByText("Queue is empty")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Conflicts/ })).toBeNull();
-    // No storage line when the client never reported a probe (in-process
+    // No Mode row when the client never reported a probe (in-process
     // fallback, or the probe push has not landed yet).
-    expect(screen.queryByText(/Local storage:/)).toBeNull();
+    expect(screen.queryByText("Mode")).toBeNull();
   });
 
-  it("shows the verified-persistent storage line when the boot probe passed", () => {
+  it("shows the verified-persistent storage mode when the boot probe passed", () => {
     render(
       <SyncDetailsModal
         client={makeClient({ storageHealth: { backend: "sqlite-wasm-opfs", durable: true } })}
@@ -99,8 +99,11 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Local storage: persistent")).toBeTruthy();
-    expect(screen.getByText(/sqlite-wasm VFS/)).toBeTruthy();
+    const badge = screen.getByText("Local storage");
+    fireEvent.focusIn(badge);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.textContent).toMatch(/sqlite-wasm VFS/);
+    expect(tooltip.textContent).toMatch(/write\/read-back probe at boot/);
   });
 
   it("warns loudly when the boot probe could not verify durable storage", () => {
@@ -114,9 +117,11 @@ describe("SyncDetailsModal", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("Local storage: NOT persisting")).toBeTruthy();
-    expect(screen.getByText(/QuotaExceededError/)).toBeTruthy();
-    expect(screen.getByText(/may not survive a browser restart/)).toBeTruthy();
+    const badge = screen.getByText("Local storage (volatile)");
+    fireEvent.focusIn(badge);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip.textContent).toMatch(/QuotaExceededError/);
+    expect(tooltip.textContent).toMatch(/may not survive a browser restart/);
   });
 
   it("shows the restore-point upload as a top progress bar with byte counts", () => {

@@ -30,6 +30,7 @@
 import type { ReactNode } from "react";
 
 import { Button } from "./Button.js";
+import { Tooltip } from "./Tooltip.js";
 
 export interface SidePanelToggleProps {
   /** The panel's side — the host places the toggle in the top-bar slot on the SAME side. */
@@ -53,17 +54,18 @@ export interface SidePanelToggleProps {
 export function SidePanelToggle({ side, open, onToggle, label, labelOpen }: SidePanelToggleProps): ReactNode {
   const toggleLabel = `${(labelOpen ?? open) ? "Hide" : "Show"} ${label}`;
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      icon={side === "left" ? "mdi-dock-left" : "mdi-dock-right"}
-      aria-label={toggleLabel}
-      aria-pressed={open}
-      title={toggleLabel}
-      active={open}
-      onClick={onToggle}
-    />
+    <Tooltip content={toggleLabel} side="bottom">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        icon={side === "left" ? "mdi-dock-left" : "mdi-dock-right"}
+        aria-label={toggleLabel}
+        aria-pressed={open}
+        active={open}
+        onClick={onToggle}
+      />
+    </Tooltip>
   );
 }
 

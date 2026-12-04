@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type MouseEve
 import { createPortal } from 'react-dom';
 import { useFocusTrap, useOverlaySurface } from './overlay-hooks.js';
 import { Button } from './Button.js';
+import { Tooltip } from './Tooltip.js';
 import './ImageModal.css';
 
 export interface ImageModalProps {
@@ -111,32 +112,35 @@ export function ImageModal({
     >
       {/* Action buttons - top right corner of screen */}
       <div className="image-modal-actions">
-        <Button aria-label="Download image"
-          icon={"mdi mdi-download"}
-          className="image-modal-download"
-          onClick={handleDownload}
-          size="md"
-          variant="ghost"
-          title="Download image"
-        />
-        {fullscreenAvailable && (
-          <Button aria-label="Toggle fullscreen"
-            icon={isFullscreen ? "mdi mdi-fullscreen-exit" : "mdi mdi-fullscreen"}
-            className="image-modal-fullscreen"
-            onClick={toggleFullscreen}
+        <Tooltip content="Download image" side="bottom">
+          <Button aria-label="Download image"
+            icon={"mdi mdi-download"}
+            className="image-modal-download"
+            onClick={handleDownload}
             size="md"
             variant="ghost"
-            title="Toggle fullscreen"
           />
+        </Tooltip>
+        {fullscreenAvailable && (
+          <Tooltip content="Toggle fullscreen" side="bottom">
+            <Button aria-label="Toggle fullscreen"
+              icon={isFullscreen ? "mdi mdi-fullscreen-exit" : "mdi mdi-fullscreen"}
+              className="image-modal-fullscreen"
+              onClick={toggleFullscreen}
+              size="md"
+              variant="ghost"
+            />
+          </Tooltip>
         )}
-        <Button aria-label="Close (Esc)"
-          icon={"mdi mdi-close"}
-          className="image-modal-close"
-          onClick={onClose}
-          size="md"
-          variant="ghost"
-          title="Close (Esc)"
-        />
+        <Tooltip content="Close (Esc)" side="bottom">
+          <Button aria-label="Close (Esc)"
+            icon={"mdi mdi-close"}
+            className="image-modal-close"
+            onClick={onClose}
+            size="md"
+            variant="ghost"
+          />
+        </Tooltip>
       </div>
 
       {/* Bullet - top left corner of screen */}

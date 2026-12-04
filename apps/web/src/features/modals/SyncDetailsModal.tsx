@@ -262,6 +262,24 @@ export function SyncDetailsModal({
                 : formatAge(Date.now() - snapshot.lastSnapshotUploadAt)}
             </dd>
           </div>
+          {storageHealth !== null && (
+            <div className="sync-details-row">
+              <dt>Mode</dt>
+              <dd>
+                <Badge
+                  size="xs"
+                  variant={storageHealth.durable ? "neutral" : "warning"}
+                  title={
+                    storageHealth.durable
+                      ? `The device copy lives in OPFS (${storageHealth.backend === "sqlite-wasm-opfs" ? "sqlite-wasm VFS" : "sql.js whole-file"}), verified by a write/read-back probe at boot.`
+                      : `The boot probe could not verify durable storage${storageHealth.detail !== undefined ? ` (${storageHealth.detail})` : ""} — changes may not survive a browser restart; sync to the server before closing.`
+                  }
+                >
+                  {storageHealth.durable ? "Local storage" : "Local storage (volatile)"}
+                </Badge>
+              </dd>
+            </div>
+          )}
         </dl>
 
         <div className="sync-details-actions">
@@ -400,18 +418,6 @@ export function SyncDetailsModal({
             </Tabs.Panel>
           )}
         </Tabs>
-        {storageHealth !== null && (
-          <p className="sync-details-storage">
-            <Badge size="xs" variant={storageHealth.durable ? "neutral" : "warning"}>
-              {storageHealth.durable ? "Local storage: persistent" : "Local storage: NOT persisting"}
-            </Badge>
-            <span className="sync-details-storage-detail">
-              {storageHealth.durable
-                ? `the device copy lives in OPFS (${storageHealth.backend === "sqlite-wasm-opfs" ? "sqlite-wasm VFS" : "sql.js whole-file"}), verified by a write/read-back probe at boot`
-                : `the boot probe could not verify durable storage${storageHealth.detail !== undefined ? ` (${storageHealth.detail})` : ""} — changes may not survive a browser restart; sync to the server before closing`}
-            </span>
-          </p>
-        )}
       </div>
     </Modal>
   );

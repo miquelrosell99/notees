@@ -39,6 +39,7 @@ import {
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 
 import { Button } from './Button.js';
+import { Tooltip } from './Tooltip.js';
 import { Icon } from '../../../ui/Icon.js';
 import { cn } from './cn.js';
 import './Tabs.css';
@@ -219,14 +220,15 @@ function TabsAddButton({ className = '', title, ...props }: TabsAddButtonProps) 
   return (
     <div className={cn('tabs__add-slot', className)}>
       <span className="tabs__section-divider" aria-hidden="true" />
-      <Button
-        variant="ghost"
-        size="xs"
-        icon="mdi mdi-plus"
-        className="tabs__add-button"
-        title={title ?? props['aria-label']}
-        {...props}
-      />
+      <Tooltip content={title ?? props['aria-label']}>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon="mdi mdi-plus"
+          className="tabs__add-button"
+          {...props}
+        />
+      </Tooltip>
     </div>
   );
 }

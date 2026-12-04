@@ -19,6 +19,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useCallback, type ReactNo
 import { createPortal } from "react-dom";
 import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button.js";
 import { Card } from "./Card.js";
+import { Tooltip } from "./Tooltip.js";
 import { useClickOutside, useFocusTrap, useOverlaySurface } from "./overlay-hooks.js";
 import "./ButtonWithPanel.css";
 
@@ -304,21 +305,25 @@ export function ButtonWithPanel({
           {customTrigger}
         </Button>
       ) : (
-        <Button
-          ref={buttonRef}
-          variant={variant}
-          size={size}
-          active={isOpen || activeProp}
-          className={buttonClassName}
-          {...(tooltip !== undefined ? { title: tooltip } : {})}
-          {...(triggerAriaLabel !== undefined ? { "aria-label": triggerAriaLabel } : {})}
-          disabled={disabled}
-          {...buttonProps}
-          {...(triggerIcon !== undefined ? { icon: triggerIcon } : {})}
-          onClick={disabled ? undefined : onActivate ? onActivate : togglePanel}
-        >
-          {buttonText}
-        </Button>
+        (() => {
+          const trigger = (
+            <Button
+              ref={buttonRef}
+              variant={variant}
+              size={size}
+              active={isOpen || activeProp}
+              className={buttonClassName}
+              {...(triggerAriaLabel !== undefined ? { "aria-label": triggerAriaLabel } : {})}
+              disabled={disabled}
+              {...buttonProps}
+              {...(triggerIcon !== undefined ? { icon: triggerIcon } : {})}
+              onClick={disabled ? undefined : onActivate ? onActivate : togglePanel}
+            >
+              {buttonText}
+            </Button>
+          );
+          return tooltip !== undefined ? <Tooltip content={tooltip}>{trigger}</Tooltip> : trigger;
+        })()
       )}
 
       {isOpen && !usePortal && (

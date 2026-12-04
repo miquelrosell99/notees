@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import { cva } from 'class-variance-authority';
 
 import { cn } from './cn.js';
+import { Tooltip } from './Tooltip.js';
 
 const badgeVariants = cva(
   'badge inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-badge border border-transparent font-semibold transition-colors duration-short ease-standard',
@@ -55,12 +56,15 @@ export interface BadgeProps {
   variant?: BadgeVariant | undefined;
   size?: BadgeSize | undefined;
   className?: string | undefined;
+  /** Styled hover/focus tooltip (kit Tooltip) for detail too long to show inline. */
+  title?: string | undefined;
 }
 
-export function Badge({ children, variant = 'neutral', size = 'sm', className = '' }: BadgeProps) {
-  return (
+export function Badge({ children, variant = 'neutral', size = 'sm', className = '', title }: BadgeProps) {
+  const badge = (
     <div className={cn(badgeVariants({ variant, size }), className)}>
       {children}
     </div>
   );
+  return title !== undefined ? <Tooltip content={title}>{badge}</Tooltip> : badge;
 }
