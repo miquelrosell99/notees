@@ -49,6 +49,7 @@ import type { CompileOptions } from "@notees/query";
 import { Store, validateEnvelope, type StoreBackend } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import type { CatchUpResponse, SendBatchResult, SnapshotMeta, SyncConflict, Transport } from "@notees/sync";
+import type { BlockSample } from "@notees/sync";
 
 import {
   WorkspaceClient,
@@ -164,6 +165,23 @@ export async function handleMessage(
 // --- core ----------------------------------------------------------------------
 
 const DEFAULT_DEBOUNCE_MS = 500;
+/**
+ * Persist read-idle discipline (the sql.js whole-file export blocks the
+ * worker for seconds on a large workspace): the debounced save defers while
+ * read RPCs were served within this quiet window, so the export never jumps
+ * ahead of an active search/read stream. Deferral is bounded by
+ * PERSIST_MAX_DEFERRAL_MS — the local op log rides the same DB, so the
+ * durability window must stay small.
+ */
+const PERSIST_READ_QUIET_MS = 250;
+const PERSIST_MAX_DEFERRAL_MS = 5_000;
+/** Read-idle gate tuning for the snapshot seal (engine waitForIdle). */
+const IDLE_POLL_MS = 100;
+const IDLE_MAX_WAIT_MS = 30_000;
+/** Persist-export samples retained for the starvation instrumentation. */
+const PERSIST_SAMPLE_CAP = 50;
+/** Stretches at or above this log a console warning (the loud-surface rule). */
+const BLOCK_WARN_MS = 100;
 /**
  * Notification coalescing window: the client notifies per applied
  * batch, and a sync burst (local apply + push + echo + ack) can fire hundreds
@@ -363,6 +381,12 @@ export class WorkerCore {
   private closed = false;
   private lastPersistError: Error | null = null;
   private saveChain: Promise<void> = Promise.resolve();
+  /** Wall clock of the last served read RPC — the persist/seal read-idle probe. */
+  private lastReadServedAt = 0;
+  /** Wall clock of the first deferred persist attempt in the current deferral run (null when none). */
+  private persistDeferredSince: number | null = null;
+  /** Measured persist-export stretches (newest last, capped). */
+  private readonly persistSamples: BlockSample[] = [];
 
   private constructor(
     client: WorkspaceClient,
@@ -400,6 +424,9 @@ export class WorkerCore {
         await store.restoreAsync(saved);
       }
     }
+    // Late-bound: the engine's snapshot-seal gate reads the core's read-idle
+    // probe, but the core exists only after the client does.
+    let coreRef: WorkerCore | null = null;
     const client = WorkspaceClient.wrap(store, {
       transport: options.transport ?? new NullTransport(),
       ...(options.actorId !== undefined ? { actorId: options.actorId } : {}),
@@ -411,6 +438,7 @@ export class WorkerCore {
       ...(options.onSyncError !== undefined ? { onSyncError: options.onSyncError } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
+      sync: { waitForIdle: () => coreRef?.waitForReadIdle() ?? Promise.resolve() },
     });
     const core = new WorkerCore(
       client,
@@ -422,6 +450,7 @@ export class WorkerCore {
       setTimeout.bind(globalThis),
       clearTimeout.bind(globalThis),
     );
+    coreRef = core;
     client.subscribe((change) => {
       core.seenRevision = change.revision;
       // A self-persisting backend (OPFS VFS) needs no whole-file export save.
@@ -454,12 +483,35 @@ export class WorkerCore {
    * Queue a save of the current db bytes. Chained behind every previous save
    * so OPFS writes never overlap; bytes are captured when the write starts,
    * so a queued write always persists the newest state.
+   *
+   * Read-idle discipline: the export is a whole-DB serialization that blocks
+   * the worker for seconds on a large workspace, so while read RPCs are
+   * being served (an active search/read stream) the save re-arms instead of
+   * jumping the queue. Deferral is bounded — the local op log rides the same
+   * DB, so the durability window stays small. `force` (flush) never defers.
    */
-  private persistNow(): void {
+  private persistNow(force = false): void {
     if (!this.dirty) return;
+    if (!force) {
+      const now = Date.now();
+      const readsActive = now - this.lastReadServedAt < PERSIST_READ_QUIET_MS;
+      const deferredTooLong =
+        this.persistDeferredSince !== null && now - this.persistDeferredSince >= PERSIST_MAX_DEFERRAL_MS;
+      if (readsActive && !deferredTooLong) {
+        this.persistDeferredSince ??= now;
+        this.timer = this.setTimer(() => {
+          this.timer = null;
+          this.persistNow();
+        }, PERSIST_READ_QUIET_MS);
+        return;
+      }
+    }
+    this.persistDeferredSince = null;
     this.dirty = false;
     this.saveChain = this.saveChain.then(async () => {
+      const exportStart = Date.now();
       const bytes = this.exportBytes();
+      this.notePersistBlock(Date.now() - exportStart, bytes.byteLength);
       await this.opfs.saveFile(this.fileName, bytes);
       this.lastPersistError = null;
     });
@@ -470,18 +522,49 @@ export class WorkerCore {
     });
   }
 
+  /** Record one measured persist-export stretch (the starvation instrumentation). */
+  private notePersistBlock(ms: number, byteLength: number): void {
+    const sample: BlockSample = { kind: "persist-export", ms, at: Date.now(), detail: `${byteLength} bytes` };
+    this.persistSamples.push(sample);
+    if (this.persistSamples.length > PERSIST_SAMPLE_CAP) {
+      this.persistSamples.splice(0, this.persistSamples.length - PERSIST_SAMPLE_CAP);
+    }
+    if (ms >= BLOCK_WARN_MS) {
+      console.warn(
+        `[notees-worker] persist export blocked the worker for ${Math.round(ms)} ms (${byteLength} bytes)`,
+      );
+    }
+  }
+
+  /**
+   * The engine's snapshot-seal gate (SyncEngineOptions.waitForIdle): resolve
+   * once no read RPC has been served for the quiet window, bounded so a
+   * continuous read stream delays the seal by at most IDLE_MAX_WAIT_MS.
+   */
+  async waitForReadIdle(): Promise<void> {
+    const deadline = Date.now() + IDLE_MAX_WAIT_MS;
+    while (Date.now() - this.lastReadServedAt < PERSIST_READ_QUIET_MS && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, IDLE_POLL_MS));
+    }
+  }
+
+  /** The starvation instrumentation surface: engine stretches + host persist exports. */
+  blockStats(): { engine: BlockSample[]; persist: BlockSample[] } {
+    return { engine: this.client.blockStats(), persist: [...this.persistSamples] };
+  }
+
   /** Force the pending save now and wait until it (and all prior saves) land. */
   async flush(): Promise<void> {
     if (this.timer !== null) {
       this.clearTimer(this.timer);
       this.timer = null;
     }
-    this.persistNow();
+    this.persistNow(true);
     await this.saveChain;
     if (this.dirty) {
       // The save above failed and re-marked dirty; retry once so flush() is
       // deterministic for "save & close".
-      this.persistNow();
+      this.persistNow(true);
       await this.saveChain;
     }
     this.flushPendingNotify();
@@ -881,6 +964,10 @@ export class WorkerCore {
 
   /** Dispatch one protocol method; used by handleMessage (entry + tests). */
   async invoke(method: string, args: unknown[]): Promise<unknown> {
+    // The read-idle probe (persist deferral + the engine's snapshot-seal
+    // gate): stamp every served read so a whole-DB export never jumps ahead
+    // of an active read stream.
+    if (READ_METHODS.has(method) || method === "multiRead") this.lastReadServedAt = Date.now();
     switch (method) {
       case "multiRead":
         return this.multiRead(args[0] as string[]);
@@ -1216,6 +1303,8 @@ export class WorkerCore {
         return this.client.conflictHistory();
       case "syncQueue":
         return this.client.syncQueue();
+      case "blockStats":
+        return this.blockStats();
       case "getPrefs":
         return this.client.getPrefs();
       case "patchPrefs":

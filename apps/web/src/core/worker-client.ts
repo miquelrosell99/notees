@@ -27,6 +27,7 @@ import type { ContentAst, OpPayload, WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
 import type { CompileOptions } from "@notees/query";
+import type { BlockSample } from "@notees/sync";
 import type {
   ArchivedEntry,
   AssetInfo,
@@ -118,6 +119,15 @@ import type {
  *    change touching P or a listing-affecting op.
  *  - absent (default): invalidate on any change — the conservative fallback.
  */
+/**
+ * Refresh-drain backpressure: when a fetch's await re-dirtied keys (a sync
+ * burst re-dirtying the read cache as fast as it lands), the next drain
+ * iteration waits until this much time has passed since the previous fetch
+ * started — the refresh stream paces itself instead of competing with the
+ * applies for the worker. Drains that don't refill never wait.
+ */
+const REFRESH_REFILL_MIN_INTERVAL_MS = 100;
+
 const READ_INVALIDATION: Record<string, "change" | "structure" | "scope"> = {
   // Node-scoped reads (args[0] = the node/class id).
   getNode: "scope",
@@ -288,7 +298,25 @@ export class WorkerClient {
     this.onSyncPhase = onSyncPhase;
     this.onSyncProgress = onSyncProgress;
     worker.onmessage = this.handleMessage;
+    // Durability on exit: the worker's debounced persist can sit behind the
+    // read-idle deferral when the tab closes — flush on hide/pagehide so the
+    // deferral never widens the crash window on a clean exit. Fire-and-forget
+    // (pagehide cannot await); the worker runs the flush to completion.
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.flushOnHidden);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", this.flushOnPagehide);
+    }
   }
+
+  private readonly flushOnHidden = (): void => {
+    if (document.visibilityState === "hidden") void this.call("flush", []).catch(() => {});
+  };
+
+  private readonly flushOnPagehide = (): void => {
+    void this.call("flush", []).catch(() => {});
+  };
 
   private readonly onSyncPhase: ((phase: string, message: string) => void) | undefined;
   /** Latest boot-time OPFS durability probe (the {type:"storageHealth"} push). */
@@ -507,12 +535,25 @@ export class WorkerClient {
   private async drainRefresh(): Promise<void> {
     if (this.refreshRunning) return; // the running drain re-checks dirty keys before exit
     this.refreshRunning = true;
+    let lastFetchStart = 0;
     try {
       // Loop: reads seeded mid-drain mark themselves dirty and are fetched too.
       while (this.refreshDirty.size > 0) {
+        // Backpressure: when the dirty set refilled during the previous
+        // fetch (a sync burst re-dirtying keys as fast as they land), pace
+        // the iterations so the refresh stream stops competing with the
+        // applies for the worker — the picker keeps its last landed results
+        // meanwhile. A drain that does NOT refill (normal typing) never waits.
+        if (lastFetchStart !== 0) {
+          const elapsed = Date.now() - lastFetchStart;
+          if (elapsed < REFRESH_REFILL_MIN_INTERVAL_MS) {
+            await new Promise((resolve) => setTimeout(resolve, REFRESH_REFILL_MIN_INTERVAL_MS - elapsed));
+          }
+        }
         const batch = Array.from(this.refreshDirty).filter((key) => this.cache.has(key));
         this.refreshDirty.clear();
         if (batch.length === 0) continue;
+        lastFetchStart = Date.now();
         // ONE round-trip for the whole batch instead of an awaited
         // RPC per key: a keystroke used to cost hundreds of postMessage
         // round-trips through the worker.
@@ -1506,6 +1547,16 @@ export class WorkerClient {
   }
 
   /**
+   * The worker's starvation instrumentation: the engine's measured
+   * synchronous stretches (apply transactions, snapshot seals) plus the
+   * host's persist-export stretches, newest last. Raw RPC like syncQueue —
+   * read on demand by diagnostics, never cached.
+   */
+  async blockStats(): Promise<{ engine: BlockSample[]; persist: BlockSample[] }> {
+    return (await this.call("blockStats", [])) as { engine: BlockSample[]; persist: BlockSample[] };
+  }
+
+  /**
    * Per-user UI prefs (favorites/recents, server-side). Plan-07: the REST
    * call is MAIN-THREAD here (not RPC'd into the worker) because the prefs
    * blob wraps/unwraps with the account master key, and custody never
@@ -1653,6 +1704,12 @@ export class WorkerClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.flushOnHidden);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", this.flushOnPagehide);
+    }
     this.worker.terminate();
     for (const entry of this.pending.values()) {
       entry.reject(new Error("WorkerClient: closed"));

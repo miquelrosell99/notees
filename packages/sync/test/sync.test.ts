@@ -698,6 +698,87 @@ describe("catch-up replay idempotency", () => {
   });
 });
 
+describe("catch-up sub-batching + block instrumentation", () => {
+  it("applies an oversized catch-up page in sub-batches, converging identically", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 60, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "edited" }],
+      }),
+    );
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 70, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "edited again" }],
+      }),
+    );
+    // No server snapshot: B's pull must replay the log through catch-up
+    // (the apply path under test), not restore A's uploaded image.
+    await a.engine.syncOnce({ skipSnapshotUpload: true });
+
+    // 7 envelopes in one catch-up page, sub-batch 3 → three applyMany
+    // transactions (each followed by a macrotask yield) instead of one
+    // uninterruptible 7-envelope stretch.
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    let applyManyCalls = 0;
+    const originalApplyMany = store.applyMany.bind(store);
+    store.applyMany = ((...args: Parameters<Store["applyMany"]>) => {
+      applyManyCalls += 1;
+      return originalApplyMany(...args);
+    }) as Store["applyMany"];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      applySubBatchSize: 3,
+    });
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(7);
+    expect(applyManyCalls).toBe(3);
+    expect(dumpDb(store)).toEqual(dumpDb(a.store));
+
+    // Every sub-batch apply left a block sample (the starvation surface);
+    // B's own snapshot upload adds a seal sample on top.
+    const samples = engine.blockStats();
+    const applySamples = samples.filter((s) => s.kind === "apply");
+    expect(applySamples).toHaveLength(3);
+    expect(applySamples.map((s) => s.detail)).toEqual(["3 envelopes", "3 envelopes", "1 envelopes"]);
+    expect(samples.some((s) => s.kind === "snapshot-seal")).toBe(true);
+  });
+
+  it("awaits the host read-idle gate before sealing a snapshot", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    // No server snapshot: B replays the log (verifying its content) and the
+    // upload gate opens for B's own first upload.
+    await a.engine.syncOnce({ skipSnapshotUpload: true });
+
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    const calls: string[] = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      waitForIdle: async () => {
+        calls.push("waitForIdle");
+      },
+    });
+    const originalUpload = transport.uploadSnapshot.bind(transport);
+    transport.uploadSnapshot = async (...args: Parameters<MemoryTransport["uploadSnapshot"]>) => {
+      calls.push("upload");
+      return originalUpload(...args);
+    };
+    await engine.pull();
+    expect(calls).toEqual(["waitForIdle", "upload"]);
+  });
+});
+
 describe("conflict detection", () => {
   it("reports property_conflict and node_deleted to the callback while applying", async () => {
     const relay = new MemoryRelay();

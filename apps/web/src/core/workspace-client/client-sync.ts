@@ -9,7 +9,7 @@
 
 import { importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
 import { keyCryptoProvider } from "@notees/sync";
-import { SyncEngine, summarizeEnvelopes, type EnvelopeCrypto } from "@notees/sync";
+import { SyncEngine, summarizeEnvelopes, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import {
@@ -361,6 +361,15 @@ export class WorkspaceClientSync {
   /** Recent semantic conflicts (newest last, bounded at CONFLICT_LOG_CAP). */
   conflictHistory(): ConflictHistoryEntry[] {
     return [...this.ctx.conflictLog];
+  }
+
+  /**
+   * The engine's measured synchronous stretches (apply transactions,
+   * snapshot seals — newest last, capped): the starvation instrumentation
+   * surface. Empty before bootstrap.
+   */
+  blockStats(): BlockSample[] {
+    return this.ctx.engine?.blockStats() ?? [];
   }
 
   /**
