@@ -153,6 +153,33 @@ URL surgery is needed on our side. The capability probe is
 a second worker reads the same file; PASS = reader latency < 500 ms
 throughout, no uncommitted visibility, post-commit visibility.
 
+**Spike result (2026-12-04): FAIL — the opfs-wl read-worker premise is
+dead.** Measured on the pinned build: the VFS installs and serves a second
+connection fine while idle (3.3 ms reads), but it implements NO WAL (no
+xShm* methods — rollback journaling only) and its WebLock is held for the
+writer's WHOLE transaction: a reader query issued mid-transaction blocked
+1914 ms (the full 2 s transaction) and returned only the committed state;
+post-transaction reads were 1.2 ms. A reader connection would serialize
+behind every write transaction — the exact starvation this plan fixes —
+while adding the COOP/COEP deploy surface. The OO1 OPFS classes also only
+install inside workers (the main thread gets neither OpfsDb nor OpfsWlDb).
+
+**Phase 2 pivots to the envelope-fed read-replica worker (Option C).** True
+read/write parallelism with no shared file and no headers: the writer worker
+keeps the authoritative store + sync engine; a reader worker runs its own
+in-memory sql.js store, bootstraps from a one-time read-gated export, and
+stays converged by applying every freshly-applied envelope the writer
+forwards over a MessageChannel (FIFO ordering gives the happens-after edge:
+the writer forwards before it acks/notifies the main thread, so a drain
+triggered by the ack finds the reader already converged). Reads
+(multiRead/searchPage/snippets) route to the reader; writes, sync, status
+stay on the writer; until the reader reports ready, reads fall back to the
+writer (today's path). The write ack keeps carrying the change notification
+(main drains the reader immediately on it); the reader owns the
+servedStamps delta ledger. Costs (accepted): ~2× memory (the reader holds
+the whole projection in the WASM heap), double apply CPU, one read-gated
+export per session for the bootstrap.
+
 **Fallback — an envelope-fed read-replica worker.** If cross-origin
 isolation proves too invasive: a second worker applies the same envelope
 stream to its own in-memory sql.js DB and serves reads. The op log IS the
