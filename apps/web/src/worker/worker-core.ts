@@ -78,9 +78,13 @@ import {
   type UpdateObjectInput,
   type UpdatePropertySchemaInput,
 } from "../core/workspace-client/index.js";
-import { READ_UNCHANGED } from "../core/workspace-client/read-revisions.js";
-
 import type { OpfsStore } from "./opfs.js";
+import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
+
+// The read-method set lives in read-dispatch.ts (shared with the read
+// replica); re-exported here so existing imports (the read-delta coverage
+// test) keep working.
+export { READ_METHODS } from "./read-dispatch.js";
 
 // --- wire protocol (shared by the worker entry, the main-thread proxy, tests) -
 
@@ -132,22 +136,35 @@ export interface WorkerResponseMessage {
 
 /** Everything handleMessage needs beyond the core; init wiring (sql.js init, OPFS, transport) lives in the caller. */
 export interface WorkerContext {
-  core: WorkerCore | null;
-  init: (init: WorkerInitMessage) => Promise<void>;
+  core: WorkerCoreLike | null;
+  init: (init: WorkerInitMessage, port?: MessagePort) => Promise<void>;
+}
+
+/**
+ * The handleMessage-facing surface of a store worker's core — satisfied by
+ * both the writer (WorkerCore) and the read-replica worker (ReaderCore).
+ */
+export interface WorkerCoreLike {
+  invoke(method: string, args: unknown[]): Promise<unknown>;
+  readonly notifyRevision: number;
+  takeWriteAck(method: string, baseline: number): Promise<WorkerWriteAck | null>;
 }
 
 /**
  * Dispatch one `{id, method, args}` message to `{id, result}` / `{id, error}`.
  * Shared verbatim by the worker entry and the protocol tests so both exercise
  * the same shapes; "init" is special — it builds the core via ctx.init.
+ * `port` is the init event's transferred MessagePort (the replication
+ * channel), present only on the reader worker's init.
  */
 export async function handleMessage(
   ctx: WorkerContext,
   message: WorkerRequestMessage,
+  port?: MessagePort,
 ): Promise<WorkerResponseMessage> {
   try {
     if (message.method === "init") {
-      await ctx.init(message.args[0] as WorkerInitMessage);
+      await ctx.init(message.args[0] as WorkerInitMessage, port);
       return { id: message.id, result: null };
     }
     if (ctx.core === null) {
@@ -209,76 +226,8 @@ const ACK_EXCLUDED_METHODS: ReadonlySet<string> = new Set([
   "applyBatch",
 ]);
 
-/**
- * Read-only methods served through the main thread's read cache (the exact
- * `cachedRead` surface of WorkerClient). `multiRead` refuses anything else —
- * a batch refresh must never become a write path. Exported for the
- * read-delta coverage test: every entry must map to an explicit stamp
- * family in ReadRevisions.stampFor (not the global catch-all).
- */
-export const READ_METHODS: ReadonlySet<string> = new Set([
-  "getNode",
-  "getNodeRaw",
-  "getDisplayName",
-  "effectiveClassColor",
-  "effectiveClassIcon",
-  "effectiveClassParentlessBlock",
-  "getClassDisplayTemplate",
-  "resolveEffectiveDisplayTemplate",
-  "effectiveNodeIcon",
-  "effectiveNodeColor",
-  "getPage",
-  "listPages",
-  "listPageSummaries",
-  "roots",
-  "listTrashed",
-  "listArchived",
-  "listArchivedClasses",
-  "listClasses",
-  "classIcons",
-  "effectiveClassIcons",
-  "getClassParents",
-  "getClassChildren",
-  "getDirectClassChildren",
-  "getClassMembers",
-  "getClassMemberCount",
-  "getClassBindings",
-  "getRegistryBindings",
-  "getEffectiveProperties",
-  "getPropertyRowShells",
-  "getPropertyReferences",
-  "getCoverReferences",
-  "getAssetInfo",
-  "getAnnotationsForAsset",
-  "listPropertySchemas",
-  "getBlockTree",
-  "search",
-  "getSearchSnippet",
-  "resolveNodeByName",
-  "getChildren",
-  "getBacklinks",
-  "recentLinkTargets",
-  "resolveAlias",
-  "aliasNodesOf",
-  "getLinkedReferences",
-  "getReferences",
-  "getReferenceCount",
-  "getUnlinkedReferences",
-  "getUnlinkedReferenceCount",
-  "getForwardPaths",
-  "getChildPages",
-  "getBacklinkCount",
-  "getChildPageCount",
-  "isFeatureEnabled",
-  "listFeatureRows",
-  "getFeatureInstanceCount",
-  "resolveExternalRef",
-  "externalRefsOf",
-  "externalRefsByPrefix",
-]);
-
 /** Default when no transport is configured: sync attempts fail without blocking local boot. */
-class NullTransport implements Transport {
+export class NullTransport implements Transport {
   private fail(): never {
     throw new Error("worker-core: no transport configured");
   }
@@ -334,6 +283,15 @@ export interface WorkerCoreOptions {
   debounceMs?: number;
   /** Notification coalescing window; defaults to 50 ms. */
   notifyDebounceMs?: number;
+  /**
+   * The replication channel to the read-replica worker (the main thread
+   * transfers the other end to the reader). When present, every
+   * freshly-applied envelope batch — plus reset/restore control messages —
+   * is forwarded over it BEFORE the change notification reaches the main
+   * thread, so a read drained in response to a notify finds the replica
+   * converged (posted-message tasks are FIFO across sources).
+   */
+  readerPort?: MessagePort;
   /** Fired on local apply and sync completion (the payload is coalesced — see scheduleNotify). */
   onNotify?: (change: ChangeNotification) => void;
   onConflict?: (conflicts: SyncConflict[]) => void;
@@ -371,6 +329,8 @@ export class WorkerCore {
   private readonly clearTimer: typeof clearTimeout;
   private readonly onNotify: ((change: ChangeNotification) => void) | undefined;
   private readonly notifyDebounceMs: number;
+  private readonly readServer: ReadServer;
+  private readonly readerPort: MessagePort | undefined;
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Coalescing window timer; non-null from the first notify of a burst until the single trailing emit. */
@@ -402,6 +362,8 @@ export class WorkerCore {
     this.onNotify = options.onNotify;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
+    this.readServer = new ReadServer(client);
+    this.readerPort = options.readerPort;
   }
 
   /** Open (restoring saved bytes when present) and bootstrap the workspace. */
@@ -415,6 +377,9 @@ export class WorkerCore {
               throw new Error("worker-core: either SQL (sql.js) or a StoreBackend is required");
             })()),
     );
+    if (options.readerPort !== undefined) {
+      WorkerCore.installReplication(store, options.readerPort);
+    }
     if (!persistent) {
       // Whole-file persistence (sql.js): restore the saved OPFS bytes. A
       // self-persisting backend (OPFS VFS) opens its file directly — no
@@ -468,6 +433,56 @@ export class WorkerCore {
   }
 
   // --- persistence ---------------------------------------------------------------
+
+  /**
+   * The replication forwarders (the read-replica worker's feed): wrap the
+   * store's three state-changing seams so every freshly-applied envelope
+   * batch — and every wholesale state replacement — reaches the replica
+   * over the channel. Forwarding happens INSIDE the wrapped call, before
+   * the apply's change notification can reach the main thread, so the
+   * FIFO message order gives the replica's convergence edge: a read the
+   * main thread drains in response to a notify finds the replica already
+   * converged. Idempotent replays (`ignored`) are not forwarded — the
+   * replica already has them; quarantined envelopes ARE (the replica
+   * quarantines them identically — the same projection of the same log).
+   */
+  private static installReplication(store: Store, port: MessagePort): void {
+    const originalApplyMany = store.applyMany.bind(store);
+    store.applyMany = (inputs: unknown[], opts?: { quarantinePoisonOps?: boolean }) => {
+      const summaries = originalApplyMany(inputs, opts);
+      const fresh = inputs.filter((_, i) => summaries[i]?.ignored !== true);
+      if (fresh.length > 0) {
+        port.postMessage({ type: "envelopes", envelopes: fresh });
+      }
+      return summaries;
+    };
+    const originalReset = store.reset.bind(store);
+    store.reset = () => {
+      port.postMessage({ type: "reset" });
+      return originalReset();
+    };
+    const originalRestoreAsync = store.restoreAsync.bind(store);
+    store.restoreAsync = async (bytes: Uint8Array) => {
+      // The replica gets its own copy — the writer's bytes stay intact.
+      port.postMessage({ type: "restore", bytes: bytes.slice() });
+      return originalRestoreAsync(bytes);
+    };
+  }
+
+  /**
+   * The replica's bootstrap: export the current image (read-idle gated —
+   * the export is the worker's longest stretch) and post it over the
+   * replication channel. Envelopes applied after the export ride the
+   * channel behind it (FIFO), so the replica converges with no gap and no
+   * double-apply (replays are idempotent).
+   */
+  async exportForReader(): Promise<void> {
+    if (this.readerPort === undefined) {
+      throw new Error("worker-core: no reader port configured");
+    }
+    await this.waitForReadIdle();
+    this.readerPort.postMessage({ type: "bootstrap", bytes: this.exportBytes() });
+  }
 
   /** Debounced, coalescing persist: call after any mutation (local or remote). */
   private schedulePersist(): void {
@@ -645,15 +660,7 @@ export class WorkerCore {
     if (this.seenRevision === baseline) return null;
     const change = this.takePendingNotify();
     if (change === null) return null;
-    const refreshed: Array<[string, unknown]> = [];
-    for (const [key, served] of this.servedStamps) {
-      const [readMethod, args] = JSON.parse(key) as [string, unknown[]];
-      const stamp = this.client.readStamp(readMethod, args);
-      if (stamp === served) continue;
-      const value = await this.invoke(readMethod, args);
-      this.noteServed(key, stamp);
-      refreshed.push([key, value]);
-    }
+    const refreshed = await this.readServer.refreshMovedKeys();
     return { change, refreshed };
   }
 
@@ -701,6 +708,9 @@ export class WorkerCore {
   }
 
   // --- reads (local store only) -------------------------------------------------------
+  // Thin public delegations — the test surface (worker-core.test.ts et al.
+  // drive reads directly on the core). The RPC dispatch itself lives in
+  // read-dispatch.ts, shared with the read-replica worker.
 
   getNode(id: string): ClientNode | undefined {
     return this.client.getNode(id);
@@ -899,49 +909,6 @@ export class WorkerCore {
     return this.client.store.snapshot();
   }
 
-  /**
-   * Batched read for the main thread's cache refresh: N cache keys
-   * (`JSON.stringify([method, args])`) resolved in ONE round-trip instead of
-   * N awaited RPCs. Only READ_METHODS are accepted — a refresh batch must
-   * never become a write path.
-   *
-   * Delta protocol (read-revisions.ts): each key carries a validity stamp
-   * from the store's revision counters; a key whose stamp is unchanged since
-   * the worker last served it gets the READ_UNCHANGED sentinel instead of
-   * the value — at fleet scale the untouched bulk (11k property-row reads
-   * and friends) dwarfs the changed few, and skipping their re-serialize +
-   * structured clone is what makes a structural refresh milliseconds
-   * instead of seconds. Stamps are conservative by construction: an
-   * over-broad stamp re-serves, an under-broad one is a stale-data bug the
-   * coverage test guards.
-   */
-  private async multiRead(keys: string[]): Promise<unknown[]> {
-    return Promise.all(
-      keys.map(async (key) => {
-        const [method, args] = JSON.parse(key) as [string, unknown[]];
-        if (!READ_METHODS.has(method)) {
-          throw new Error(`multiRead: "${method}" is not a read method`);
-        }
-        const stamp = this.client.readStamp(method, args);
-        if (this.servedStamps.get(key) === stamp) return READ_UNCHANGED;
-        const value = await this.invoke(method, args);
-        // The worker thread runs one multiRead to completion without
-        // interleaving applies (message handlers are macrotasks), so the
-        // stamp captured before the read still describes the value.
-        this.noteServed(key, stamp);
-        return value;
-      }),
-    );
-  }
-
-  /** Last-served stamp per cache key; bounded — over the cap everything re-serves once. */
-  private servedStamps = new Map<string, string>();
-
-  private noteServed(key: string, stamp: string): void {
-    if (this.servedStamps.size >= 100_000) this.servedStamps.clear();
-    this.servedStamps.set(key, stamp);
-  }
-
   stats(): WorkerCoreStats {
     const db = this.client.store.database;
     const count = (sql: string): number =>
@@ -967,159 +934,17 @@ export class WorkerCore {
     // The read-idle probe (persist deferral + the engine's snapshot-seal
     // gate): stamp every served read so a whole-DB export never jumps ahead
     // of an active read stream.
-    if (READ_METHODS.has(method) || method === "multiRead") this.lastReadServedAt = Date.now();
+    if (isReadMethod(method) || method === "multiRead") this.lastReadServedAt = Date.now();
+    // Reads delegate to the shared dispatch (read-dispatch.ts) — the same
+    // code the read-replica worker serves, so the two stores can never
+    // drift on read semantics.
+    if (method === "multiRead") return this.readServer.multiRead(args[0] as string[]);
+    if (isReadMethod(method)) return dispatchRead(this.client, method, args);
     switch (method) {
-      case "multiRead":
-        return this.multiRead(args[0] as string[]);
       case "applyBatch":
         return this.applyBatch(args[0] as unknown[]);
-      case "getNode":
-        return this.getNode(args[0] as string);
-      case "getNodeRaw":
-        return this.getNodeRaw(args[0] as string);
-      case "getDisplayName":
-        return this.getDisplayName(args[0] as string);
-      case "effectiveClassColor":
-        return this.client.effectiveClassColor(args[0] as string);
-      case "effectiveClassIcon":
-        return this.client.effectiveClassIcon(args[0] as string);
-      case "effectiveClassParentlessBlock":
-        return this.client.effectiveClassParentlessBlock(args[0] as string);
-      case "getClassDisplayTemplate":
-        return this.client.getClassDisplayTemplate(args[0] as string);
-      case "resolveEffectiveDisplayTemplate":
-        return this.client.resolveEffectiveDisplayTemplate(args[0] as string);
-      case "effectiveNodeIcon":
-        return this.client.effectiveNodeIcon(
-          args[0] as {
-            icon: string | null;
-            classIds: string[];
-            isClass: boolean;
-            isEmbedded: boolean;
-            parentId: string | null;
-          },
-        );
-      case "effectiveNodeColor":
-        return this.client.effectiveNodeColor(args[0] as { color: string | null; classIds: string[] });
-      case "getPage":
-        return this.getPage(args[0] as string);
-      case "listPages":
-        return this.listPages();
-      case "listPageSummaries":
-        return this.listPageSummaries();
-      case "roots":
-        return this.roots();
-      case "listTrashed":
-        return this.listTrashed();
-      case "listArchived":
-        return this.listArchived();
-      case "listArchivedClasses":
-        return this.listArchivedClasses();
-      case "listClasses":
-        return this.listClasses();
-      case "classIcons":
-        return this.classIcons();
-      case "effectiveClassIcons":
-        return this.effectiveClassIcons();
-      case "getClassParents":
-        return this.client.getClassParents(args[0] as string);
-      case "getClassChildren":
-        return this.client.getClassChildren(args[0] as string);
-      case "getDirectClassChildren":
-        return this.client.getDirectClassChildren(args[0] as string);
-      case "getClassMembers":
-        return this.client.getClassMembers(args[0] as string);
-      case "getClassMemberCount":
-        return this.client.getClassMemberCount(args[0] as string);
-      case "getClassBindings":
-        return this.client.getClassBindings(args[0] as string);
-      case "getRegistryBindings":
-        return this.client.getRegistryBindings(args[0] as string);
-      case "getBlockTree":
-        return this.getBlockTree(args[0] as string, args[1] as number | undefined);
-      case "search":
-        return this.search(args[0] as string, args[1] as number | null | undefined);
-      case "searchPage":
-        return this.client.searchPage(
-          args[0] as string,
-          args[1] as { limit?: number; cursor?: string | null } | null | undefined,
-        );
-      case "getSearchSnippet":
-        return this.client.getSearchSnippet(
-          args[0] as string,
-          args[1] as string,
-          args[2] as { maxTokens?: number; ellipsis?: string } | null | undefined,
-        );
-      case "resolveNodeByName":
-        return this.client.resolveNodeByName(args[0] as string);
-      case "fetchOperationsFor":
-        return this.client.fetchOperationsFor(
-          args[0] as string,
-          args[1] as string,
-        );
-      case "fetchNodeHistory":
-        return this.client.fetchNodeHistory(args[0] as string);
-      case "getBacklinks":
-        return this.getBacklinks(args[0] as string);
-      case "recentLinkTargets":
-        return this.client.recentLinkTargets(args[0] as number);
-      case "resolveAlias":
-        return this.client.resolveAlias(args[0] as string);
-      case "aliasNodesOf":
-        return this.client.aliasNodesOf(args[0] as string);
-      case "getLinkedReferences":
-        return this.getLinkedReferences(args[0] as string);
-      case "getReferences":
-        return this.getReferences(args[0] as string);
-      case "getReferenceCount":
-        return this.getReferenceCount(args[0] as string);
-      case "getUnlinkedReferences":
-        return this.getUnlinkedReferences(args[0] as string);
-      case "getUnlinkedReferenceCount":
-        return this.getUnlinkedReferenceCount(args[0] as string);
-      case "getForwardPaths":
-        return this.client.getForwardPaths(
-          args[0] as string,
-          args[1] as number | undefined,
-        );
-      case "getChildPages":
-        return this.getChildPages(args[0] as string);
-      case "getChildren":
-        return this.getChildren(args[0] as string);
-      case "runQueryAst":
-        return this.client.runQueryAst(args[0], args[1] as CompileOptions | undefined);
-      case "runAggregateAst":
-        return this.client.runAggregateAst(args[0], args[1] as CompileOptions | undefined);
-      case "getBacklinkCount":
-        return this.getBacklinkCount(args[0] as string);
-      case "getChildPageCount":
-        return this.getChildPageCount(args[0] as string);
-      case "isFeatureEnabled":
-        return this.client.isFeatureEnabled(args[0] as WorkspaceFeature);
-      case "listFeatureRows":
-        return this.client.listFeatureRows();
-      case "getFeatureInstanceCount":
-        return this.client.getFeatureInstanceCount(args[0] as WorkspaceFeature);
-      case "getEffectiveProperties":
-        return this.getEffectiveProperties(args[0] as string);
-      case "getPropertyRowShells":
-        return this.getPropertyRowShells(args[0] as string);
-      case "getPropertyReferences":
-        return this.client.getPropertyReferences(args[0] as string);
-      case "getCoverReferences":
-        return this.client.getCoverReferences(args[0] as string);
-      case "getAssetInfo":
-        return this.getAssetInfo(args[0] as string);
-      case "getAnnotationsForAsset":
-        return this.getAnnotationsForAsset(args[0] as string);
-      case "listPropertySchemas":
-        return this.listPropertySchemas();
-      case "resolveExternalRef":
-        return this.resolveExternalRef(args[0] as string);
-      case "externalRefsOf":
-        return this.externalRefsOf(args[0] as string);
-      case "externalRefsByPrefix":
-        return this.externalRefsByPrefix(args[0] as string);
+      case "exportForReader":
+        return this.exportForReader();
       case "setExternalRef":
         return this.client.setExternalRef(args[0] as string, args[1] as string);
       case "removeExternalRef":

@@ -180,6 +180,21 @@ servedStamps delta ledger. Costs (accepted): ~2× memory (the reader holds
 the whole projection in the WASM heap), double apply CPU, one read-gated
 export per session for the bootstrap.
 
+**Phase 2 SHIPPED (2026-12-04, `read-replica-worker`).** As designed above,
+with these settled details: the routing set is exactly `multiRead` +
+`searchPage` + `getSearchSnippet` (the interactive, stale-tolerant surface —
+uncached fresh reads stay on the writer because write-time guards need
+authoritative state); the replication feed wraps the store's three
+state-changing seams (`applyMany` fresh-only, `reset`, `restoreAsync`) so
+epoch wipes and snapshot restores converge the replica too; the bootstrap
+export is read-idle gated (the slice-A probe) and the FIFO channel ordering
+makes the bootstrap-vs-forward race harmless (restore is a full replace,
+envelope application idempotent); both workers serve reads through the
+shared `read-dispatch.ts` so the two stores cannot drift; a replica failure
+flips routing back to the writer for the session (loud). Pins: 4
+reader-core integration tests over a real MessageChannel + 2 worker-client
+routing tests.
+
 **Fallback — an envelope-fed read-replica worker.** If cross-origin
 isolation proves too invasive: a second worker applies the same envelope
 stream to its own in-memory sql.js DB and serves reads. The op log IS the
