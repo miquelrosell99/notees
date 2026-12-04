@@ -1,7 +1,7 @@
 /**
  * SyncDetailsModal: the sync indicator's details surface. Renders
  * the status snapshot, the tabbed activity section (the Queue — live
- * outbox rows with IN/OUT flags and state chips, then done transfers —
+ * outbox rows with direction flags and state chips, then done transfers —
  * with an active-depth count badge on its tab — plus the Conflicts
  * history with its own count badge), and the
  * Resync action drives the full local rebuild (rebuildFromServer) through
@@ -78,9 +78,10 @@ describe("SyncDetailsModal", () => {
     render(
       <SyncDetailsModal client={makeClient()} snapshot={SNAPSHOT} isOpen onClose={() => {}} />,
     );
-    expect(screen.getByText("idle")).toBeTruthy();
-    expect(screen.getByText(/live/)).toBeTruthy();
-    expect(screen.getByText("3 waiting to send · 1 failed")).toBeTruthy();
+    // The hero answers "is my work on the server?" in plain language: the
+    // backlog state (3 pending + 1 failed) with the retry promise.
+    expect(screen.getByText("4 changes waiting to send")).toBeTruthy();
+    expect(screen.getByText(/1 failed — retrying automatically/)).toBeTruthy();
     expect(screen.getByText("42")).toBeTruthy();
     // The Queue tab is the default — and with zero conflicts the Conflicts
     // tab does not exist at all (it appears with its badge on the first one).
@@ -89,6 +90,34 @@ describe("SyncDetailsModal", () => {
     // No Mode row when the client never reported a probe (in-process
     // fallback, or the probe push has not landed yet).
     expect(screen.queryByText("Mode")).toBeNull();
+  });
+
+  it("the hero reads Up to date at zero backlog, with the live-updates state", () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient()}
+        snapshot={{ ...SNAPSHOT, pending: 0, failed: 0 }}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Up to date")).toBeTruthy();
+    expect(screen.getByText(/live updates on/)).toBeTruthy();
+  });
+
+  it("the last error renders as an alert panel pointing at the Resync heal", () => {
+    render(
+      <SyncDetailsModal
+        client={makeClient()}
+        snapshot={{ ...SNAPSHOT, status: "error", error: "relay unreachable" }}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Sync needs attention")).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("relay unreachable");
+    expect(alert.textContent).toContain("Resync rebuilds this device's copy");
   });
 
   it("shows the verified-persistent storage mode when the boot probe passed", () => {
@@ -267,7 +296,7 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByRole("tab", { name: /Queue/ }).textContent).toBe("Queue");
   });
 
-  it("renders queue rows with IN/OUT flags, state chips, and node display names", async () => {
+  it("renders queue rows with direction flags, state chips, and node display names", async () => {
     const queue: SyncQueueItem[] = [
       makeQueueItem({ id: "e1", nodeId: "n1", state: "pending" }),
       makeQueueItem({ id: "e2", nodeId: "n2", state: "in_flight", verb: "edit text" }),
@@ -287,9 +316,10 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByText("Pushing…")).toBeTruthy();
     expect(screen.getByText("Applied")).toBeTruthy();
     expect(screen.getByText("Pushed")).toBeTruthy();
-    // Direction flags: three outgoing rows, one incoming.
-    expect(screen.getAllByText("OUT")).toHaveLength(3);
-    expect(screen.getAllByText("IN")).toHaveLength(1);
+    // Direction flags: three outgoing rows, one incoming (tonal arrow discs
+    // with the direction in the tooltip).
+    expect(screen.getAllByTitle("Outgoing (this device → relay)")).toHaveLength(3);
+    expect(screen.getAllByTitle("Incoming (relay → this device)")).toHaveLength(1);
   });
 
   it("a failed row shows the error, the attempt count, and the retry countdown", async () => {

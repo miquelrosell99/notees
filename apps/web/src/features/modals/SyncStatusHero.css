@@ -1,0 +1,67 @@
+/**
+ * SyncStatusHero styles — the tonal icon disc + headline block. Token-only;
+ * the spin respects reduced motion.
+ */
+
+.sync-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sync-hero__disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.75em;
+  height: 2.75em;
+  border-radius: var(--shape-full);
+  font-size: var(--font-size-base);
+}
+
+.sync-hero--primary .sync-hero__disc {
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+
+.sync-hero--warning .sync-hero__disc {
+  color: var(--md-sys-color-on-warning-container);
+  background: var(--md-sys-color-warning-container);
+}
+
+.sync-hero--error .sync-hero__disc {
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
+}
+
+.sync-hero__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15em;
+  min-width: 0;
+}
+
+.sync-hero__headline {
+  font: var(--font-title-medium);
+  color: var(--md-sys-color-on-surface);
+}
+
+.sync-hero__sub {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-hero__icon--spinning {
+    animation: sync-hero-spin calc(var(--motion-duration-extra-long) * 3) linear infinite;
+  }
+}
+
+@keyframes sync-hero-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
