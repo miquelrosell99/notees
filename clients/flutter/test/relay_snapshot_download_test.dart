@@ -125,4 +125,59 @@ void main() {
     );
     expect(await File(destination).exists(), isFalse);
   });
+
+  test('a content-encoded body is decoded transparently, so the wire '
+      'content-length is not the decoded length — the strict check stands '
+      'down', () async {
+    final dioWithGzipLength = Dio(
+      BaseOptions(baseUrl: 'http://127.0.0.1:${server.port}/api'),
+    )..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final decoded = Uint8List.fromList(
+                List<int>.generate(100, (i) => i % 256));
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: ResponseBody(
+                Stream.value(decoded),
+                200,
+                headers: {
+                  // The operator-server incident: the gzipped wire length
+                  // OVERSTATED the decoded body by ~49 KB.
+                  'content-length': ['100049'],
+                  'content-encoding': ['gzip'],
+                },
+              ),
+            ));
+          },
+        ),
+      );
+
+    final destination = '${tempDir.path}/snapshot.sealed';
+    await RelayClient(dio: dioWithGzipLength).downloadSnapshotData(
+      workspaceId: 'ws-1',
+      destinationPath: destination,
+    );
+    final written = await File(destination).readAsBytes();
+    expect(written, hasLength(100));
+  });
+
+  test('the download asks for identity encoding (the blob is an '
+      'incompressible encrypted image — gzip only burns CPU and splits the '
+      'wire length from the decoded length)', () async {
+    String? acceptEncoding;
+    server.listen((request) async {
+      acceptEncoding = request.headers.value('accept-encoding');
+      request.response.statusCode = 200;
+      request.response.add(<int>[1, 2, 3]);
+      await request.response.close();
+    });
+
+    await RelayClient(dio: dio).downloadSnapshotData(
+      workspaceId: 'ws-1',
+      destinationPath: '${tempDir.path}/snapshot.sealed',
+    );
+    expect(acceptEncoding, 'identity');
+  });
 }
