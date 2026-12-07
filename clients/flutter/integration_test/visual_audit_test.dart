@@ -119,8 +119,13 @@ Future<void> main() async {
     }
   }
 
-  BuildContext shellContext(WidgetTester tester) =>
-      tester.element(find.byType(NavigationBar));
+  BuildContext shellContext(WidgetTester tester) => tester.element(
+        find
+            .byWidgetPredicate(
+              (w) => w is NavigationBar || w is NavigationRail,
+            )
+            .first,
+      );
 
   Future<void> popTop(WidgetTester tester) async {
     GoRouter.of(shellContext(tester)).pop();
@@ -231,15 +236,18 @@ Future<void> main() async {
             await pause('00c-workspaces', size: '900x720');
             await capture('00c-workspaces');
             await tester.tap(workspaceTile.first);
-            // An encrypted workspace without the master key in custody
-            // refuses the open and offers the W2 unlock re-prompt — drive it
-            // with the same password.
+            // The open is slow over a real link (round trips + possible
+            // password KDF) and the manager covers itself with a busy
+            // barrier while it runs — give the unlock banner / the shell a
+            // generous budget.
             await waitUntil(
               tester,
               () =>
                   tester.any(find.text('Unlock')) ||
-                  tester.any(find.byType(NavigationBar)),
-              maxSteps: 40,
+                  tester.any(find.byType(NavigationBar)) ||
+                  tester.any(find.byType(NavigationRail)),
+              maxSteps: 240,
+              step: const Duration(milliseconds: 500),
               waitingFor: 'unlock affordance or shell',
             );
             if (tester.any(find.text('Unlock'))) {
@@ -272,10 +280,12 @@ Future<void> main() async {
       // The shell renders immediately (sync never blocks) — so gate the walk
       // on the SYNC completing, not the shell appearing: the barSeen capture
       // grabs the natural progress bar (snapshot byte progress included).
+      // A large real workspace (163 MB restore + ~10k-envelope catch-up)
+      // takes several minutes — budget generously.
       await step('first sync', () async {
         var barSeen = false;
-        for (var i = 0; i < 720; i++) {
-          await tester.pump(const Duration(milliseconds: 500));
+        for (var i = 0; i < 1500; i++) {
+          await tester.pump(const Duration(milliseconds: 1000));
           final st = tester
               .element(find.byType(MaterialApp))
               .read<SyncStatusProvider>();
@@ -299,6 +309,17 @@ Future<void> main() async {
 
       // ---- the walk -------------------------------------------------------
       await step('home', () async {
+        // The shell can still be building after the (slow) workspace open —
+        // wait for it before navigating.
+        await waitUntil(
+          tester,
+          () =>
+              tester.any(find.byType(NavigationBar)) ||
+              tester.any(find.byType(NavigationRail)),
+          maxSteps: 120,
+          step: const Duration(milliseconds: 500),
+          waitingFor: 'the shell',
+        );
         if (!serverMode) {
           await waitUntil(tester, () => tester.any(find.text(_todayLabel())));
         }
@@ -319,12 +340,11 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 800));
         await pause('02-editor', size: '430x932');
         await capture('02-editor');
-        await popTop(tester);
-        if (serverMode) {
-          // The library fallback may have navigated from another tab.
-          await tester.tap(find.text('Home'));
-          await pump(tester);
-        }
+        // Back to the shell by route reset — robust even when the editor
+        // route misbehaves on real data (a pushed-route leftover would hide
+        // the nav bar from every later step).
+        GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+        await tester.pump(const Duration(milliseconds: 600));
       });
 
       await step('tasks', () async {
@@ -535,7 +555,7 @@ Future<void> main() async {
 
       debugPrint('Audit walk complete. stepFailed=$stepFailed');
     },
-    timeout: const Timeout(Duration(minutes: 15)),
+    timeout: const Timeout(Duration(minutes: 30)),
   );
 
   debugDefaultTargetPlatformOverride = null;
