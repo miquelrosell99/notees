@@ -597,6 +597,73 @@ void main() {
       await appDb.close();
       AppDatabase.reset();
     });
+
+    test('a workspace larger than the SQL variable cap restores in batches '
+        '(the audit incident: one IN (...) per node overflowed '
+        'SQLITE_MAX_VARIABLES)', () async {
+      const workspaceId = 'ws-big';
+      const nodeCount = 950; // > 2× the default 400 batch.
+      final batch = NodeCacheRepository.inClauseBatchSize;
+      NodeCacheRepository.inClauseBatchSize = 400;
+      addTearDown(() => NodeCacheRepository.inClauseBatchSize = batch);
+
+      for (var i = 0; i < nodeCount; i++) {
+        final id = 'node-${i.toString().padLeft(4, '0')}';
+        await snapshotDb.insert('node', {
+          'id': id,
+          'workspace_id': workspaceId,
+          'is_class': 0,
+          'is_embedded': 0,
+          'class_ids': '[]',
+          'is_active': 1,
+        });
+        await snapshotDb.insert('property_value', {
+          'id': 'pv-$id',
+          'node_id': id,
+          'property_schema_id': SystemPropertyUuids.taskStatus,
+          'value': '"Pending"',
+          'idx': 0,
+        });
+        await snapshotDb.insert('node_child_order', {
+          'parent_id': 'root',
+          'child_id': id,
+          'position': 'a',
+        });
+        await snapshotDb.insert('class_member_set', {
+          'node_id': id,
+          'class_id': SystemClassUuids.task,
+          'present': 1,
+        });
+      }
+
+      AppDatabase.reset();
+      final appDb = AppDatabase.inMemory();
+      final readerRepo = NodeCacheRepository(appDb);
+
+      final snapshot = await readerRepo.readSnapshot(snapshotDb, workspaceId);
+      expect(snapshot.nodes.length, nodeCount);
+      // Membership and property rows ride the batches too (nodes carry
+      // their class_ids JSON — the member rows are the restore bundle's).
+      expect(snapshot.classMemberRows.length, nodeCount);
+      expect(snapshot.propertyValueRows.length, nodeCount);
+      expect(
+        snapshot.classMemberRows
+            .map((r) => r['node_uuid'] as String),
+        contains('node-0936'),
+      );
+      // Every sampled node kept its property row across the batches.
+      for (var i = 0; i < nodeCount; i += 137) {
+        final id = 'node-${i.toString().padLeft(4, '0')}';
+        final row = snapshot.propertyValueRows.firstWhere(
+          (r) => r['node_uuid'] == id,
+          orElse: () => throw StateError('node $id lost its property row'),
+        );
+        expect(row['value'], '"Pending"');
+      }
+
+      await appDb.close();
+      AppDatabase.reset();
+    });
   });
 
   group('AppDatabase v19 → v20 migration (Revision 11 render-state model)',

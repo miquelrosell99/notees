@@ -260,6 +260,51 @@ class NodeCacheRepository {
     });
   }
 
+  /// The maximum number of bound variables per SQLite statement is capped
+  /// (SQLITE_MAX_VARIABLES — 32766 on modern builds, 999 on some Android
+  /// SQLCipher builds), and several call sites pass id lists that scale
+  /// with the workspace (subtree purges, snapshot restores). The 2026-12-07
+  /// live audit hit exactly that: a large-workspace restore built one
+  /// `IN (…)` with tens of thousands of placeholders and the read died.
+  /// Test-tweakable so the batching itself is pinned.
+  static var inClauseBatchSize = 400;
+
+  Iterable<List<String>> _idBatches(
+    List<String> ids, {
+    int? batchSize,
+  }) sync* {
+    final size = batchSize ?? inClauseBatchSize;
+    for (var start = 0; start < ids.length; start += size) {
+      final end = start + size > ids.length ? ids.length : start + size;
+      yield ids.sublist(start, end);
+    }
+  }
+
+  /// Runs [sql] — whose literal `IN (?)` token stands for an id list — in
+  /// id batches and concatenates the rows. Per-id row order (the `ORDER BY`
+  /// within one id's rows) is preserved; global ordering across batches is
+  /// the caller's concern (restore consumers group per id, so it is not).
+  Future<List<Map<String, dynamic>>> rawQueryInBatches(
+    String sql,
+    List<String> ids, {
+    DatabaseExecutor? executor,
+  }) async {
+    if (ids.isEmpty) return const [];
+    final db = executor ?? await _database.database;
+    final rows = <Map<String, dynamic>>[];
+    for (final batch in _idBatches(ids)) {
+      final placeholders = List.filled(batch.length, '?').join(',');
+      rows.addAll(
+        await db.rawQuery(sql.replaceFirst('(?)', '($placeholders)'), batch),
+      );
+    }
+    return rows;
+  }
+
+  /// The `IN (…)` placeholder string for [count] variables.
+  static String inClause(int count) =>
+      List.filled(count, '?').join(',');
+
   Future<void> deleteByUuid(String uuid) async {
     final db = await _database.database;
     await db.delete('node_cache', where: 'uuid = ?', whereArgs: [uuid]);
@@ -268,11 +313,12 @@ class NodeCacheRepository {
   Future<void> deleteByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return;
     final db = await _database.database;
-    final placeholders = uuids.map((_) => '?').join(',');
-    await db.rawDelete(
-      'DELETE FROM node_cache WHERE uuid IN ($placeholders)',
-      uuids,
-    );
+    for (final batch in _idBatches(uuids)) {
+      await db.rawDelete(
+        'DELETE FROM node_cache WHERE uuid IN (${inClause(batch.length)})',
+        batch,
+      );
+    }
   }
 
   /// Hard-deletes [uuid] and its whole subtree plus derived rows, matching
@@ -283,81 +329,51 @@ class NodeCacheRepository {
   Future<void> hardDelete(String uuid) async {
     final ids = await subtreeUuids(uuid);
     if (ids.isEmpty) return;
-    final placeholders = ids.map((_) => '?').join(',');
     final db = await _database.database;
     await db.transaction((txn) async {
-      await txn.rawDelete(
-        'DELETE FROM node_cache WHERE uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM search_index WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
+      // Batched: the subtree can exceed SQLite's per-statement variable
+      // cap on large pages (see [inClauseBatchSize]).
+      Future<void> del(String column, String table) async {
+        for (final batch in _idBatches(ids)) {
+          await txn.rawDelete(
+            'DELETE FROM $table WHERE $column IN (${inClause(batch.length)})',
+            batch,
+          );
+        }
+      }
+
+      await del('uuid', 'node_cache');
+      await del('node_uuid', 'search_index');
       await _deleteFtsRowsInTxn(txn, ids);
-      await txn.rawDelete(
-        'DELETE FROM user_favorite WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM trash_root WHERE node_id IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM task_completion WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM task_recurrence WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM node_user_share WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM node_content_hlc WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM class_member_set WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM tag_member_set WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM property_value WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM property_value_tombstone WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
+      await del('node_uuid', 'user_favorite');
+      await del('node_id', 'trash_root');
+      await del('node_uuid', 'task_completion');
+      await del('node_uuid', 'task_recurrence');
+      await del('node_uuid', 'node_user_share');
+      await del('node_uuid', 'node_content_hlc');
+      await del('node_uuid', 'class_member_set');
+      await del('node_uuid', 'tag_member_set');
+      await del('node_uuid', 'property_value');
+      await del('node_uuid', 'property_value_tombstone');
       // PG5: the subtree's element tombstones die with it (owned rows only —
       // tombstones of elements on SURVIVING nodes are keyed by
       // globally-unique element ids and never reference these rows).
-      await txn.rawDelete(
-        'DELETE FROM property_value_element_tombstone WHERE node_uuid IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM collection_member WHERE object_id IN ($placeholders)',
-        ids,
-      );
+      await del('node_uuid', 'property_value_element_tombstone');
+      await del('object_id', 'collection_member');
       // external_ref: the subtree's LIVE mappings die with it (a
       // hard-deleted node leaves no mapping behind — soft-trash keeps
       // them); the ref tombstones survive (keyed by ref, they bound
       // garbage to the ref name).
-      await txn.rawDelete(
-        'DELETE FROM external_ref WHERE node_id IN ($placeholders)',
-        ids,
-      );
-      await txn.rawDelete(
-        'DELETE FROM edge WHERE source_id IN ($placeholders) OR target_id IN ($placeholders)',
-        [...ids, ...ids],
-      );
+      await del('node_id', 'external_ref');
+      // The edge purge binds the list twice (source OR target) — halve the
+      // batch so the doubled variables stay inside the cap.
+      for (final batch in _idBatches(ids, batchSize: inClauseBatchSize ~/ 2)) {
+        final ph = inClause(batch.length);
+        await txn.rawDelete(
+          'DELETE FROM edge WHERE source_id IN ($ph) OR target_id IN ($ph)',
+          [...batch, ...batch],
+        );
+      }
     });
   }
 
@@ -374,10 +390,8 @@ class NodeCacheRepository {
 
   Future<List<Node>> getByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return const [];
-    final db = await _database.database;
-    final placeholders = uuids.map((_) => '?').join(',');
-    final rows = await db.rawQuery(
-      'SELECT payload FROM node_cache WHERE uuid IN ($placeholders)',
+    final rows = await rawQueryInBatches(
+      'SELECT payload FROM node_cache WHERE uuid IN (?)',
       uuids,
     );
     return rows.map(_nodeFromRow).toList();
@@ -453,10 +467,8 @@ class NodeCacheRepository {
 
   Future<Set<String>> trashRootIds(List<String> ids) async {
     if (ids.isEmpty) return {};
-    final db = await _database.database;
-    final placeholders = ids.map((_) => '?').join(',');
-    final rows = await db.rawQuery(
-      'SELECT node_id FROM trash_root WHERE node_id IN ($placeholders)',
+    final rows = await rawQueryInBatches(
+      'SELECT node_id FROM trash_root WHERE node_id IN (?)',
       ids,
     );
     return rows.map((r) => r['node_id'] as String).toSet();
@@ -644,16 +656,16 @@ class NodeCacheRepository {
   ) async {
     final nodes = await readNodesFromSnapshotDatabase(db, workspaceId);
     final nodeIds = nodes.map((n) => n.uuid).toList();
-    final placeholders = nodeIds.map((_) => '?').join(',');
 
     // OR-Set membership rows (keyed by the snapshot's node ids).
     final classMemberRows = <Map<String, dynamic>>[];
     final tagMemberRows = <Map<String, dynamic>>[];
     if (nodeIds.isNotEmpty) {
-      final rows = await db.rawQuery(
+      final rows = await rawQueryInBatches(
         'SELECT node_id, class_id, present, hlc_physical, hlc_logical, actor_id '
-        'FROM class_member_set WHERE node_id IN ($placeholders) ORDER BY node_id, class_id',
+        'FROM class_member_set WHERE node_id IN (?) ORDER BY node_id, class_id',
         nodeIds,
+        executor: db,
       );
       for (final row in rows) {
         classMemberRows.add({
@@ -671,10 +683,11 @@ class NodeCacheRepository {
     // the store's migrate() creates it on restore, so an absent table just
     // means "no tag rows".
     if (nodeIds.isNotEmpty && await _snapshotHasTable(db, 'tag_member_set')) {
-      final tagRows = await db.rawQuery(
+      final tagRows = await rawQueryInBatches(
         'SELECT node_id, tag_id, present, hlc_physical, hlc_logical, actor_id '
-        'FROM tag_member_set WHERE node_id IN ($placeholders) ORDER BY node_id, tag_id',
+        'FROM tag_member_set WHERE node_id IN (?) ORDER BY node_id, tag_id',
         nodeIds,
+        executor: db,
       );
       for (final row in tagRows) {
         tagMemberRows.add({
@@ -695,11 +708,12 @@ class NodeCacheRepository {
     final propertyTombstoneRows = <Map<String, dynamic>>[];
     final propertyElementTombstoneRows = <Map<String, dynamic>>[];
     if (nodeIds.isNotEmpty) {
-      final rows = await db.rawQuery(
+      final rows = await rawQueryInBatches(
         'SELECT id, node_id, property_schema_id, value, idx, metadata, hlc_physical, '
         'hlc_logical, actor_id FROM property_value '
-        'WHERE node_id IN ($placeholders) ORDER BY node_id, property_schema_id, idx',
+        'WHERE node_id IN (?) ORDER BY node_id, property_schema_id, idx',
         nodeIds,
+        executor: db,
       );
       for (final row in rows) {
         propertyValueRows.add({
@@ -715,10 +729,11 @@ class NodeCacheRepository {
           'actor_id': row['actor_id'],
         });
       }
-      final tombRows = await db.rawQuery(
+      final tombRows = await rawQueryInBatches(
         'SELECT node_id, property_schema_id, idx, hlc_physical, hlc_logical, '
-        'actor_id FROM property_value_tombstone WHERE node_id IN ($placeholders)',
+        'actor_id FROM property_value_tombstone WHERE node_id IN (?)',
         nodeIds,
+        executor: db,
       );
       for (final row in tombRows) {
         propertyTombstoneRows.add({
@@ -733,11 +748,12 @@ class NodeCacheRepository {
       // PG5 element tombstones (v11+ snapshots; older snapshots predate the
       // table — _snapshotHasTable tolerates the absence).
       if (await _snapshotHasTable(db, 'property_value_element_tombstone')) {
-        final elementTombRows = await db.rawQuery(
+        final elementTombRows = await rawQueryInBatches(
           'SELECT element_id, node_id, property_schema_id, hlc_physical, '
           'hlc_logical, actor_id FROM property_value_element_tombstone '
-          'WHERE node_id IN ($placeholders)',
+          'WHERE node_id IN (?)',
           nodeIds,
+          executor: db,
         );
         for (final row in elementTombRows) {
           propertyElementTombstoneRows.add({
@@ -755,10 +771,11 @@ class NodeCacheRepository {
     // Collection membership.
     final collectionMemberRows = <Map<String, dynamic>>[];
     if (nodeIds.isNotEmpty) {
-      final collectionRows = await db.rawQuery(
+      final collectionRows = await rawQueryInBatches(
         'SELECT collection_id, object_id, present, hlc_physical, hlc_logical, '
-        'actor_id FROM collection_member WHERE object_id IN ($placeholders)',
+        'actor_id FROM collection_member WHERE object_id IN (?)',
         nodeIds,
+        executor: db,
       );
       for (final row in collectionRows) {
         collectionMemberRows.add({
@@ -859,15 +876,15 @@ class NodeCacheRepository {
     if (nodeRows.isEmpty) return const [];
 
     final nodeIds = nodeRows.map((r) => r['id'] as String).toList();
-    final placeholders = nodeIds.map((_) => '?').join(',');
 
     // Property values for these nodes, projected per (node, schema): a
     // single idx row stays a scalar, multiple rows become a list.
     final propertiesByNode = <String, Map<String, dynamic>>{};
-    final propRows = await db.rawQuery(
+    final propRows = await rawQueryInBatches(
       'SELECT node_id, property_schema_id, value, idx FROM property_value '
-      'WHERE node_id IN ($placeholders) ORDER BY property_schema_id, idx ASC',
+      'WHERE node_id IN (?) ORDER BY property_schema_id, idx ASC',
       nodeIds,
+      executor: db,
     );
     final grouped = <String, Map<String, List<dynamic>>>{};
     for (final row in propRows) {
@@ -892,9 +909,10 @@ class NodeCacheRepository {
 
     // Fractional child-order positions (kept as strings).
     final positionByNode = <String, String>{};
-    final orderRows = await db.rawQuery(
-      'SELECT child_id, position FROM node_child_order WHERE child_id IN ($placeholders)',
+    final orderRows = await rawQueryInBatches(
+      'SELECT child_id, position FROM node_child_order WHERE child_id IN (?)',
       nodeIds,
+      executor: db,
     );
     for (final row in orderRows) {
       final position = row['position'] as String?;
@@ -4991,11 +5009,12 @@ class NodeCacheRepository {
     if (nodes.isEmpty) return;
 
     final uuids = nodes.map((n) => n.uuid).toList();
-    final placeholders = uuids.map((_) => '?').join(',');
-    await txn.rawDelete(
-      'DELETE FROM search_index WHERE node_uuid IN ($placeholders)',
-      uuids,
-    );
+    for (final batch in _idBatches(uuids)) {
+      await txn.rawDelete(
+        'DELETE FROM search_index WHERE node_uuid IN (${inClause(batch.length)})',
+        batch,
+      );
+    }
 
     final batch = txn.batch();
     for (final node in nodes) {
@@ -5029,22 +5048,29 @@ class NodeCacheRepository {
     List<String> uuids,
   ) async {
     if (uuids.isEmpty) return;
-    final placeholders = uuids.map((_) => '?').join(',');
-    final rows = await txn.rawQuery(
-      'SELECT docid FROM search_index_fts_docid WHERE node_id IN ($placeholders)',
-      uuids,
-    );
-    await txn.rawDelete(
-      'DELETE FROM search_index_fts_docid WHERE node_id IN ($placeholders)',
-      uuids,
-    );
+    final rows = <Map<String, dynamic>>[];
+    for (final batch in _idBatches(uuids)) {
+      final ph = inClause(batch.length);
+      rows.addAll(
+        await txn.rawQuery(
+          'SELECT docid FROM search_index_fts_docid WHERE node_id IN ($ph)',
+          batch,
+        ),
+      );
+      await txn.rawDelete(
+        'DELETE FROM search_index_fts_docid WHERE node_id IN ($ph)',
+        batch,
+      );
+    }
     final docids = [for (final row in rows) row['docid'] as int];
     if (docids.isEmpty) return;
-    final docidPlaceholders = docids.map((_) => '?').join(',');
-    await txn.rawDelete(
-      'DELETE FROM search_index_fts WHERE rowid IN ($docidPlaceholders)',
-      docids,
-    );
+    for (final batch in _idBatches(docids.map((d) => '$d').toList())) {
+      final ph = inClause(batch.length);
+      await txn.rawDelete(
+        'DELETE FROM search_index_fts WHERE rowid IN ($ph)',
+        batch.map(int.parse).toList(),
+      );
+    }
   }
 
   bool _isClosedTask(Node node) {
