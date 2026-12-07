@@ -279,6 +279,49 @@ void main() {
       return service;
     }
 
+    test('the image build maps class_member rows across the node_uuid → '
+        'node_id schema split', () async {
+      final relay = FakeRelay()
+        ..addEnvelope(createEnvelope(node1, 'checkpoint me'));
+      final service = await buildService(relay);
+      // A class assignment populates the local class_member_set (keyed by
+      // node_uuid); the snapshot image keys by node_id. The 2026-12-07
+      // audit caught the verbatim copy inserting node_uuid into the image
+      // and failing the whole build on any workspace with members.
+      const classUuid = '50000000-0000-4000-8000-000000000001';
+      await NodeCacheRepository(database).upsertClass(
+        uuid: classUuid,
+        name: 'Membered',
+      );
+      await service.enqueue(
+        type: 'add_class',
+        nodeUuid: node1,
+        classUuid: classUuid,
+      );
+      await service.flush();
+
+      final cache = NodeCacheRepository(database);
+      final path = await cache.buildV2SnapshotFile(workspaceId);
+      expect(path, isNotNull);
+      final image = await databaseFactoryFfi.openDatabase(
+        path!,
+        options: OpenDatabaseOptions(
+          readOnly: true,
+          singleInstance: false,
+        ),
+      );
+      final rows = await image.rawQuery(
+        'SELECT node_id, class_id, present FROM class_member_set',
+      );
+      expect(rows, hasLength(1));
+      expect(rows.first['node_id'], node1);
+      expect(rows.first['class_id'], classUuid);
+      await image.close();
+      // The build file is this test's — drop it so the temp-dir hygiene
+      // pins count only their own artifacts.
+      await File(path).delete();
+    });
+
     test('auto-uploads after a pull when the server has no snapshot; the '
         'watermark gates a second pull', () async {
       final relay = FakeRelay()
