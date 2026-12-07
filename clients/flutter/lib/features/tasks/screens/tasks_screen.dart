@@ -1093,7 +1093,12 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Widget _buildSegmentSelector(ColorScheme colors) {
-    return Padding(
+    // The six segments don't fit a phone width — inside a horizontal
+    // scroll view the button sizes to its content (labels keep one line;
+    // the 2026-12-07 audit caught "Today" wrapping per-character when the
+    // strip was squeezed).
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: SegmentedButton<TaskSegment>(
         segments: TaskSegment.values
