@@ -272,6 +272,13 @@ class RelayClient {
           responseType: ResponseType.stream,
           // A multi-minute restore must not die at the shared 30s ceiling.
           receiveTimeout: Duration.zero,
+          // The blob is an encrypted SQLite image — incompressible, so gzip
+          // only burns CPU on both ends (and splits the wire length from
+          // the decoded length, which falsifies the completeness check: the
+          // operator server answered an identity body of 163,115,036 bytes
+          // with a gzipped content-length of 163,164,839 — the 2026-12-07
+          // audit's "stuck on Catching up").
+          headers: const {'Accept-Encoding': 'identity'},
         ),
         onReceiveProgress: (received, total) =>
             onProgress?.call(received, total < 0 ? null : total),
@@ -301,6 +308,12 @@ class RelayClient {
     if (data is ResponseBody) {
       stream = data.stream;
       contentLength = _contentLengthOf(data.headers);
+      // With a non-identity content-encoding the client transparently
+      // DECODES the body, so the wire content-length is not the decoded
+      // length — the strict equality check is only meaningful on identity
+      // transfers (the download asks for identity, but a proxy may re-encode
+      // anyway; the restore itself validates the image).
+      if (_contentEncodingOf(data.headers) != null) return _drainToFile(stream, destinationPath);
     } else if (data is Stream<Uint8List>) {
       stream = data;
       contentLength = null;
@@ -311,6 +324,25 @@ class RelayClient {
       );
     }
 
+    await _drainToFile(stream, destinationPath, expectedLength: contentLength);
+  }
+
+  static String? _contentEncodingOf(Map<String, List<String>> headers) {
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'content-encoding' &&
+          entry.value.isNotEmpty) {
+        final value = entry.value.first;
+        return value.toLowerCase() == 'identity' ? null : value;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _drainToFile(
+    Stream<Uint8List> stream,
+    String destinationPath, {
+    int? expectedLength,
+  }) async {
     final file = File(destinationPath);
     final raf = await file.open(mode: FileMode.write);
     var written = 0;
@@ -319,10 +351,10 @@ class RelayClient {
         await raf.writeFrom(chunk);
         written += chunk.length;
       }
-      if (contentLength != null && written != contentLength) {
+      if (expectedLength != null && written != expectedLength) {
         throw RelayException(
           'snapshot download incomplete: wrote $written of '
-          '$contentLength bytes',
+          '$expectedLength bytes',
         );
       }
     } catch (_) {

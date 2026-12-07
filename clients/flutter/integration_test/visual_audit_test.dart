@@ -171,6 +171,9 @@ Future<void> main() async {
 
       SharedPreferences.setMockInitialValues(const {
         'onboarding_completed': true,
+        // The brand identity (Advance Green) for captures; the app default
+        // is the monochrome accent.
+        'accent': 'functional',
       });
       final prefs = await SharedPreferences.getInstance();
       await tester.pumpWidget(NoteesApp(
