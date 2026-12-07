@@ -3950,9 +3950,16 @@ class NodeCacheRepository {
         workspace_id TEXT NOT NULL DEFAULT '',
         source_id TEXT NOT NULL,
         target_id TEXT,
+        resolved_target_id TEXT,
         type TEXT NOT NULL,
         verb TEXT,
         metadata TEXT,
+        -- Link embedding (TS store schema parity): the mention token's
+        -- manual embedding flag, mined at edge-write time. The 2026-12-07
+        -- audit caught this DDL two columns behind the TS store — the
+        -- populate INSERT named is_embedded and the whole checkpoint build
+        -- failed on any workspace with mention edges.
+        is_embedded INTEGER NOT NULL DEFAULT 0,
         created_at TEXT
       )
     ''');
