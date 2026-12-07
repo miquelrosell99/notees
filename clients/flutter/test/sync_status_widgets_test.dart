@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:notees/core/secure/secure_storage.dart';
+import 'package:notees/core/theme/theme_builder.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
@@ -197,6 +198,49 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Dismiss'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('could not resolve host'), findsNothing);
+  });
+
+  testWidgets('the progress bar follows the selected accent — green, '
+      'brown, or whatever the theme resolves', (tester) async {
+    final status = SyncStatusProvider(activityDelay: Duration.zero);
+    addTearDown(status.dispose);
+    status.syncStarted();
+
+    for (final accent in [
+      // Advance Green (functional), a warm brown, and an arbitrary hue —
+      // the bar must track colorScheme.primary, never a hardcoded color.
+      const Color(0xFF2E5E46),
+      const Color(0xFF8B5E3C),
+      const Color(0xFF3C5A8B),
+    ]) {
+      final theme = buildNoteesTheme(
+        brightness: Brightness.dark,
+        accent: accent,
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider<SyncStatusProvider>.value(
+          value: status,
+          child: MaterialApp(
+            theme: theme,
+            home: const SyncStatusHost(child: SizedBox.expand()),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // MaterialApp lerps theme changes (AnimatedTheme) — settle the
+      // crossfade before sampling the bar.
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(
+        bar.color,
+        theme.colorScheme.primary,
+        reason: 'accent $accent must drive the bar',
+      );
+      expect(bar.color, accent);
+    }
   });
 
   testWidgets('the detail sheet mirrors the web hero states',

@@ -41,6 +41,7 @@ import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/core/utils/date_uuid.dart';
 import 'package:notees/core/utils/uuid7.dart';
 import 'package:notees/data/local/app_database.dart';
+import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
@@ -171,11 +172,13 @@ Future<void> main() async {
 
       SharedPreferences.setMockInitialValues(const {
         'onboarding_completed': true,
-        // The brand identity (Advance Green) for captures; the app default
-        // is the monochrome accent.
-        'accent': 'functional',
       });
       final prefs = await SharedPreferences.getInstance();
+      // The restore pipeline opens the downloaded snapshot through the
+      // platform SQLCipher channel by default — route it to ffi (no plugin
+      // on the test host) so a real restore can run.
+      NodeCacheRepository.snapshotDbOpener =
+          (path) => databaseFactoryFfi.openDatabase(path);
       await tester.pumpWidget(NoteesApp(
         prefs: prefs,
         serverRepository: ServerRepository(prefs: prefs),
