@@ -262,20 +262,25 @@ Future<void> main() async {
         }
       });
 
-      // ---- first sync: the natural catch-up overlay ----------------------
+      // ---- first sync: the natural background-sync progress bar ----------
+      // The shell renders immediately (sync never blocks) — so gate the walk
+      // on the SYNC completing, not the shell appearing: the barSeen capture
+      // grabs the natural progress bar (snapshot byte progress included).
       await step('first sync', () async {
-        var overlaySeen = false;
-        for (var i = 0; i < 480; i++) {
+        var barSeen = false;
+        for (var i = 0; i < 720; i++) {
           await tester.pump(const Duration(milliseconds: 500));
-          if (!overlaySeen &&
-              tester.any(find.textContaining('Catching up'))) {
-            overlaySeen = true;
+          final st = tester
+              .element(find.byType(MaterialApp))
+              .read<SyncStatusProvider>();
+          if (!barSeen && st.showProgressBar) {
+            barSeen = true;
             await pause('00d-first-sync', size: '430x932');
             await capture('00d-first-sync');
           }
-          if (tester.any(find.byType(NavigationBar))) return;
+          if (tester.any(find.byType(NavigationBar)) && !st.syncing) return;
         }
-        throw StateError('shell never appeared (first sync too slow?)');
+        throw StateError('first sync never completed');
       });
 
       final ctx = tester.element(find.byType(MaterialApp));

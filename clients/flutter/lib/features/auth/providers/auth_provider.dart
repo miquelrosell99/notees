@@ -380,27 +380,35 @@ class AuthProvider extends ChangeNotifier {
     if (sync == null) return;
     final status = _syncStatus;
     _attachOutboxWatch();
-    sync.onPullProgress = (progress) => status.syncProgress(
-          fraction: progress.total > 0
-              ? progress.applied / progress.total
-              : null,
-          applied: progress.applied,
-          total: progress.total,
-        );
-    sync.onSnapshotProgress = (received, total) => status.syncProgress(
-          fraction: total != null && total > 0 ? received / total : null,
-          statusLine: total != null
-              ? 'Downloading snapshot… '
-                  '${(received / 1048576).round()}/'
-                  '${(total / 1048576).round()} MB'
-              : 'Downloading snapshot…',
-        );
+    sync.onPullProgress = (progress) {
+      if (status.isDisposed) return;
+      status.syncProgress(
+        fraction: progress.total > 0
+            ? progress.applied / progress.total
+            : null,
+        applied: progress.applied,
+        total: progress.total,
+      );
+    };
+    sync.onSnapshotProgress = (received, total) {
+      if (status.isDisposed) return;
+      status.syncProgress(
+        fraction: total != null && total > 0 ? received / total : null,
+        statusLine: total != null
+            ? 'Downloading snapshot… '
+                '${(received / 1048576).round()}/'
+                '${(total / 1048576).round()} MB'
+            : 'Downloading snapshot…',
+      );
+    };
     status.syncStarted();
     unawaited(
       sync.pull().then((_) async {
+        if (status.isDisposed) return;
         status.syncCompleted(pendingCount: await sync.pendingOutboxCount());
       }).catchError((Object e) {
         debugPrint('AuthProvider: workspace pull failed: $e');
+        if (status.isDisposed) return;
         status.syncFailed(e);
       }),
     );
