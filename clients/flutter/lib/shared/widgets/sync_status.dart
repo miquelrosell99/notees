@@ -1,0 +1,251 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/utils/sync_error_message.dart';
+import '../../features/auth/providers/auth_provider.dart';
+import '../../features/home/providers/sync_status_provider.dart';
+
+/// The non-interrupting sync chrome: a thin progress bar at the top of the
+/// app while sync runs, a slim retry banner when the last sync failed, and —
+/// via a tap on the bar — the sync detail sheet, the mobile counterpart of
+/// the web client's sync panel (the SyncStatusHero family). The app shell
+/// stays fully interactive underneath at all times; there is deliberately
+/// NO blocking catch-up surface (the web client answers "is my work on the
+/// server?" without ever locking the UI — mobile matches it).
+///
+/// Sits above [MaterialApp] in the wrapper chain (like the retired
+/// CatchUpOverlay did), so it also needs the ambient Theme/MediaQuery the
+/// app provides above that point.
+class SyncStatusHost extends StatelessWidget {
+  const SyncStatusHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        child,
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: Column(
+            children: [
+              SyncProgressBar(),
+              SyncErrorBanner(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The delay-gated, tappable 3dp progress bar. Determinate when the sync
+/// reports a fraction (catch-up pages or the snapshot download), otherwise
+/// indeterminate. Tapping opens [SyncStatusSheet].
+class SyncProgressBar extends StatelessWidget {
+  const SyncProgressBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<SyncStatusProvider>();
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      height: status.showProgressBar ? 12 : 0,
+      child: status.showProgressBar
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => SyncStatusSheet.show(context),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  height: 3,
+                  width: double.infinity,
+                  child: LinearProgressIndicator(
+                    value: status.fraction,
+                    // Keep the chrome monochrome; the accent bar reads as an
+                    // activity signal without painting the surface.
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+}
+
+/// The slim, dismissible failure banner — the attention state's surface.
+/// Retry re-runs the workspace pull; dismiss hides it until the next
+/// failure. Never blocks interaction.
+class SyncErrorBanner extends StatelessWidget {
+  const SyncErrorBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<SyncStatusProvider>();
+    final theme = Theme.of(context);
+    final error = status.rawError;
+
+    return AnimatedCrossFade(
+      firstChild: const SizedBox.shrink(),
+      secondChild: Container(
+        width: double.infinity,
+        color: theme.colorScheme.errorContainer,
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+        child: SafeArea(
+          bottom: false,
+          child: Row(
+            children: [
+              Icon(
+                MdiIcons.cloudAlertOutline,
+                size: 18,
+                color: theme.colorScheme.onErrorContainer,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  humanizeSyncError(error ?? ''),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onErrorContainer,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    context.read<AuthProvider>().retryWorkspacePull(),
+                child: Text(
+                  'Retry',
+                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  MdiIcons.close,
+                  size: 18,
+                  color: theme.colorScheme.onErrorContainer,
+                ),
+                tooltip: 'Dismiss',
+                onPressed: status.dismissError,
+              ),
+            ],
+          ),
+        ),
+      ),
+      crossFadeState:
+          error != null ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+      duration: const Duration(milliseconds: 250),
+    );
+  }
+}
+
+/// The sync detail sheet — the web SyncStatusHero's five states in a mobile
+/// bottom sheet: tonal icon disc, plain-language headline, supporting line,
+/// and (in the attention state) a Try again action. Read-only: it reports;
+/// the heal affordances (rebuild, snapshot upload) live in Settings → Sync.
+class SyncStatusSheet extends StatelessWidget {
+  const SyncStatusSheet({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => const SyncStatusSheet(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<SyncStatusProvider>();
+    final theme = Theme.of(context);
+    final error = status.rawError;
+
+    final (icon, discColor, iconColor) = switch (status.phase) {
+      SyncPhase.upToDate => (
+          MdiIcons.cloudCheckOutline,
+          theme.colorScheme.primaryContainer,
+          theme.colorScheme.onPrimaryContainer,
+        ),
+      SyncPhase.syncing => (
+          MdiIcons.cloudSyncOutline,
+          theme.colorScheme.primaryContainer,
+          theme.colorScheme.onPrimaryContainer,
+        ),
+      SyncPhase.waiting => (
+          MdiIcons.cloudUploadOutline,
+          theme.colorScheme.primaryContainer,
+          theme.colorScheme.onPrimaryContainer,
+        ),
+      SyncPhase.attention => (
+          MdiIcons.cloudAlertOutline,
+          theme.colorScheme.errorContainer,
+          theme.colorScheme.onErrorContainer,
+        ),
+    };
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: discColor,
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: Icon(icon, size: 28, color: iconColor),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              status.headline,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              status.supportingLine,
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+            if (status.syncing && status.fraction != null) ...[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(value: status.fraction),
+              ),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () {
+                  context.read<AuthProvider>().retryWorkspacePull();
+                  Navigator.of(context).pop();
+                },
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('Try again'),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              'Rebuild and checkpoint controls live in Settings → Sync',
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

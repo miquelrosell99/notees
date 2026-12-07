@@ -2,121 +2,184 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// Drives the bootstrap "Catching up…" overlay, the counterpart of the web
-/// client's ConnectingScreen during the workspace connect: the FIRST pull
-/// after a workspace session begins shows an opaque full-screen surface
-/// with the catch-up progress; later catch-ups (realtime-triggered,
-/// connectivity-driven) stay silent.
+import '../../../core/utils/sync_error_message.dart';
+
+/// The derived sync display state, the mobile counterpart of the web
+/// client's sync-panel states (the SyncStatusHero family):
+/// [upToDate], [syncing] (with live counts / download progress),
+/// [waiting] (changes queued locally, e.g. offline), [attention] (the last
+/// sync failed — the failure is actionable, never a lock).
+enum SyncPhase { upToDate, syncing, waiting, attention }
+
+/// Drives the non-interrupting sync chrome: the top-of-app progress bar, the
+/// slim error banner, and the sync detail sheet (see `sync_status.dart`).
 ///
-/// Lifecycle: [beginCatchUp] opens the overlay when a workspace-entry pull
-/// kicks; [updateProgress] forwards the sync service's per-page pull
-/// progress and ends the overlay when a page reports completion (total <=
-/// applied, i.e. the server has no remaining envelopes); [endCatchUp]
-/// closes it. [failCatchUp] switches the overlay to error mode (the failure
-/// stays until the user retries or dismisses — the pull path also ends the
-/// overlay on success, and [timeout] is a pure safety net, NOT web
-/// behavior: a pull that never completes or never reports can never leave
-/// the overlay up forever). A legit first-sync snapshot restore takes
-/// minutes, so the backstop is generous (10 minutes).
+/// The app shell stays fully interactive while sync runs — the provider
+/// carries NO blocking surface. The progress bar is delay-gated
+/// ([activityDelay]) so a fast pull never flashes chrome. The raw error is
+/// kept for logs/debugging; widgets render [humanizeSyncError]'s sentence.
 class SyncStatusProvider extends ChangeNotifier {
-  SyncStatusProvider({this.timeout = const Duration(minutes: 10)});
+  SyncStatusProvider({this.activityDelay = const Duration(milliseconds: 400)});
 
-  /// The safety-net duration after which a still-open overlay is ended even
-  /// without a completion signal (a stuck pull can never block the app
-  /// forever). Not web behavior — the web has no such timeout. Error mode
-  /// cancels the backstop: a surfaced failure stays until the user acts.
-  final Duration timeout;
-  Timer? _backstopTimer;
+  /// How long a sync must run before the progress bar appears — the
+  /// anti-flash gate.
+  final Duration activityDelay;
 
-  bool _showCatchUpOverlay = false;
+  SyncPhase _phase = SyncPhase.upToDate;
+  bool _syncInFlight = false;
+  bool _barVisible = false;
+  Timer? _activityTimer;
+
   double? _fraction;
-  String? _pullError;
+  int _applied = 0;
+  int _total = 0;
+  int _pendingCount = 0;
+  String? _statusLine;
+  Object? _rawError;
 
-  bool get showCatchUpOverlay => _showCatchUpOverlay;
+  SyncPhase get phase => _phase;
 
-  /// The live catch-up fraction 0–1, or null before the first progress
-  /// event of the current catch-up.
+  /// Whether a sync the app kicked is currently running.
+  bool get syncing => _syncInFlight;
+
+  /// The delay-gated progress-bar visibility.
+  bool get showProgressBar => _barVisible;
+
+  /// 0–1 when known (catch-up pages or snapshot-download bytes), null for an
+  /// indeterminate bar.
   double? get fraction => _fraction;
 
-  /// The pull failure when the overlay is in error mode, or null.
-  String? get pullError => _pullError;
+  int get appliedCount => _applied;
+  int get totalCount => _total;
 
-  /// Whether the overlay is showing a failed pull (with retry/dismiss
-  /// affordances) instead of progress.
-  bool get isPullFailed => _pullError != null;
+  /// Outbox envelopes waiting to be pushed.
+  int get pendingCount => _pendingCount;
 
-  /// "Catching up… N%" (floored, web copy) when a fraction is live, plain
-  /// "Catching up…" otherwise. Null while the overlay is hidden or in error
-  /// mode.
-  String? get progressLabel {
-    if (!_showCatchUpOverlay || _pullError != null) return null;
-    final value = _fraction;
-    if (value == null) return 'Catching up…';
-    final percent = (value.clamp(0.0, 1.0) * 100).floor();
-    return 'Catching up… $percent%';
-  }
-
-  /// Opens the overlay for a workspace-entry catch-up: clears any previous
-  /// error, drops any stale fraction, and re-arms the backstop.
-  void beginCatchUp() {
-    _backstopTimer?.cancel();
-    _showCatchUpOverlay = true;
-    _fraction = null;
-    _pullError = null;
-    _backstopTimer = Timer(timeout, endCatchUp);
-    notifyListeners();
-  }
-
-  /// Forwards a pull progress event. Silent while no overlay is up or while
-  /// in error mode (later catch-ups stay silent; a surfaced error is never
-  /// swept away by a stale progress event). A page whose total has caught
-  /// up with the applied count means the pull is done — end the overlay.
-  void updateProgress(int applied, int total) {
-    if (!_showCatchUpOverlay || _pullError != null) return;
-    if (total <= applied) {
-      endCatchUp();
-      return;
+  /// Refreshes the queued-changes count from the app layer (pull/flush
+  /// completion, store-change watch). Derives the idle phase: waiting when
+  /// changes are queued, upToDate otherwise.
+  void setPendingCount(int count) {
+    if (count == _pendingCount) return;
+    _pendingCount = count;
+    if (!_syncInFlight && _rawError == null) {
+      _phase =
+          count > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
     }
-    _fraction = applied / total;
     notifyListeners();
   }
 
-  /// Closes the overlay on pull completion (or via the timeout backstop),
-  /// clearing any stale error. No-op when already hidden.
-  void endCatchUp() {
-    if (!_showCatchUpOverlay) return;
-    _backstopTimer?.cancel();
-    _backstopTimer = null;
-    _showCatchUpOverlay = false;
+  /// A phase-specific detail line, e.g. the snapshot download progress.
+  String? get statusLine => _statusLine;
+
+  /// The last failure, raw (logs/debug). Widgets render the humanized form.
+  Object? get rawError => _rawError;
+
+  bool get hasError => _rawError != null;
+
+  /// The web SyncStatusHero headline, one per derived state.
+  String get headline {
+    if (_rawError != null) return 'Sync needs attention';
+    if (_syncInFlight) return 'Syncing…';
+    if (_pendingCount > 0) {
+      return '$_pendingCount change${_pendingCount == 1 ? '' : 's'} '
+          'waiting to send';
+    }
+    return 'Up to date';
+  }
+
+  /// The web SyncStatusHero supporting line.
+  String get supportingLine {
+    final error = _rawError;
+    if (error != null) return humanizeSyncError(error);
+    if (_syncInFlight) {
+      final line = _statusLine;
+      if (line != null) return line;
+      if (_total > 0) return '$_applied of $_total changes';
+      return 'Talking to the server…';
+    }
+    if (_pendingCount > 0) {
+      return 'They send automatically when you are back online';
+    }
+    return 'Everything is backed up on the server';
+  }
+
+  /// A sync kicked by the app (workspace-entry pull, retry, …) started:
+  /// clears any previous error, arms the delay-gated bar.
+  void syncStarted() {
+    _rawError = null;
+    _syncInFlight = true;
     _fraction = null;
-    _pullError = null;
+    _applied = 0;
+    _total = 0;
+    _statusLine = null;
+    _phase = SyncPhase.syncing;
+    _activityTimer?.cancel();
+    _activityTimer = Timer(activityDelay, () {
+      _barVisible = true;
+      notifyListeners();
+    });
     notifyListeners();
   }
 
-  /// Switches the overlay to error mode: the failure stays up (with retry /
-  /// dismiss affordances) until the user acts — the backstop is cancelled,
-  /// so a surfaced error never self-dismisses.
-  void failCatchUp(String error) {
-    _backstopTimer?.cancel();
-    _backstopTimer = null;
-    _showCatchUpOverlay = true;
+  /// Forwards progress. [fraction] drives a determinate bar when known;
+  /// [statusLine] overrides the supporting line (snapshot download).
+  void syncProgress({
+    double? fraction,
+    int applied = 0,
+    int total = 0,
+    String? statusLine,
+  }) {
+    if (!_syncInFlight) return;
+    _fraction = fraction;
+    _applied = applied;
+    _total = total;
+    _statusLine = statusLine;
+    notifyListeners();
+  }
+
+  /// The kicked sync finished. [pendingCount] refreshes the queued-changes
+  /// state from the outbox.
+  void syncCompleted({int pendingCount = 0}) {
+    _pendingCount = pendingCount;
+    _syncInFlight = false;
+    _barVisible = false;
     _fraction = null;
-    _pullError = error;
+    _statusLine = null;
+    _rawError = null;
+    _phase =
+        pendingCount > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
+    _activityTimer?.cancel();
+    _activityTimer = null;
     notifyListeners();
   }
 
-  /// Hides the overlay after a surfaced failure (the Dismiss action); the
-  /// error state is cleared. The next [beginCatchUp] starts fresh.
+  /// The kicked sync failed: the slim attention banner (with retry) —
+  /// never a blocking surface. The error stays until the user dismisses it
+  /// or a new sync starts.
+  void syncFailed(Object error) {
+    _rawError = error;
+    _syncInFlight = false;
+    _barVisible = false;
+    _fraction = null;
+    _statusLine = null;
+    _phase = SyncPhase.attention;
+    _activityTimer?.cancel();
+    _activityTimer = null;
+    notifyListeners();
+  }
+
+  /// The banner's dismiss action.
   void dismissError() {
-    if (_pullError == null) return;
-    _pullError = null;
-    _showCatchUpOverlay = false;
+    if (_rawError == null) return;
+    _rawError = null;
+    _phase =
+        _pendingCount > 0 ? SyncPhase.waiting : SyncPhase.upToDate;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    _backstopTimer?.cancel();
+    _activityTimer?.cancel();
     super.dispose();
   }
 }

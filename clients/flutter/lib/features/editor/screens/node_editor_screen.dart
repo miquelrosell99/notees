@@ -18,6 +18,7 @@ import '../../../core/utils/color_presets.dart';
 import '../../../core/utils/node_display_name.dart';
 import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
+import '../../../core/utils/sync_error_message.dart';
 import '../../../data/models/breadcrumb_item.dart';
 import '../../../data/models/linked_reference.dart';
 import '../../../data/models/node.dart';
@@ -619,7 +620,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       if (!mounted) return;
       _dirty = false;
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = humanizeSyncError(e));
       if (mounted) {
         // Stay dirty and retry in the background.
         _autosaveTimer?.cancel();

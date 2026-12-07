@@ -9,6 +9,7 @@ import '../../../data/repositories/node_repository.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../search/widgets/command_palette.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
+import '../../home/widgets/sync_badges.dart';
 import './home_screen.dart';
 import '../../editor/screens/journal_continuous_screen.dart';
 import '../../library/screens/library_screen.dart';
@@ -147,6 +148,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
     }
   }
 
+  /// Wraps the Settings destination's icon with the sync-awareness dot
+  /// (queued changes / failed sync); other destinations render plainly.
+  Widget _navIcon(_NavDestination d, {required bool selected}) {
+    final icon = Icon(selected ? d.selectedIcon : d.icon);
+    return d.label == 'Settings' ? SettingsSyncBadge(icon: icon) : icon;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -166,8 +174,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
               destinations: [
                 ..._destinations.map(
                   (d) => NavigationRailDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
+                    icon: _navIcon(d, selected: false),
+                    selectedIcon: _navIcon(d, selected: true),
                     label: Text(d.label),
                   ),
                 ),
@@ -178,8 +186,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
                 ..._moreDestinations.map(
                   (d) => NavigationRailDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
+                    icon: _navIcon(d, selected: false),
+                    selectedIcon: _navIcon(d, selected: true),
                     label: Text(d.label),
                   ),
                 ),
@@ -216,8 +224,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     destinations: [
                       ..._destinations.map(
                         (d) => NavigationDestination(
-                          icon: Icon(d.icon),
-                          selectedIcon: Icon(d.selectedIcon),
+                          icon: _navIcon(d, selected: false),
+                          selectedIcon: _navIcon(d, selected: true),
                           label: d.label,
                         ),
                       ),

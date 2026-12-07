@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api/error_reporter.dart';
 import '../core/secure/encryption_provider.dart';
+import '../core/utils/sync_error_message.dart';
 import '../data/local/app_database.dart';
 import '../domain/services/offline_queue.dart';
 import '../domain/services/pending_asset_service.dart';
@@ -119,7 +120,10 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
       if (messengerContext != null && messengerContext.mounted) {
         ScaffoldMessenger.of(messengerContext).showSnackBar(
           SnackBar(
-            content: Text('Some offline notes could not be synced: ${errors.first}'),
+            content: Text(
+              'Could not sync just now: '
+              '${humanizeSyncError(errors.first)}',
+            ),
           ),
         );
       }
