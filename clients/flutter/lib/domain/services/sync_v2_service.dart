@@ -85,6 +85,16 @@ class SyncV2Service {
   /// (applied + the server's totalRemaining).
   void Function(SyncPullProgress progress)? onPullProgress;
 
+  /// Optional snapshot-download progress listener (received bytes, total
+  /// bytes when the server sent a content-length) — a first-sync restore
+  /// downloads hundreds of MB, and the sync chrome shows real progress
+  /// instead of a silent indeterminate wait.
+  void Function(int received, int? total)? onSnapshotProgress;
+
+  /// The number of outbox envelopes waiting to be pushed (the sync status
+  /// surface's "changes waiting to send" count).
+  Future<int> pendingOutboxCount() async => (await _outbox.pending()).length;
+
   /// Test hook: overrides the WS connector used by [startRealtime] so tests
   /// can script fake connections without a live socket.
   WsConnector? wsConnectorOverride;
@@ -191,7 +201,14 @@ class SyncV2Service {
   /// Reads a single node from the local cache, if available.
   Future<Node?> getCachedNode(String uuid) => _cache.getByUuid(uuid);
 
-  /// Enqueues a new operation as a relay envelope in the local outbox.
+  /// Enqueues a new operation as a relay envelope in the local outbox and
+  /// applies it to the derived cache immediately — local-first, the TS
+  /// engine's `enqueue` parity: the UI reflects the write right away, even
+  /// offline, while the outbox row stays pending until the server acks.
+  ///
+  /// A typed applier failure ([StoreError]) skips the apply with a log (the
+  /// live-apply rule; a permanently invalid op quarantines at push time)
+  /// — never swallowed silently.
   Future<OperationIntent> enqueue({
     required String type,
     required String nodeUuid,
@@ -291,8 +308,32 @@ class SyncV2Service {
       await _sweepDefaultMirrors(nodeUuid: nodeUuid, classId: classUuid!);
     }
     final envelope = await _intentToEnvelope(op, workspaceId);
+    // The durable outbox row lands first: an apply-time crash can never lose
+    // the write. The local echo rides right behind it.
     await _outbox.enqueue(envelope);
+    await _applyAndRecordLocal([envelope]);
     return op;
+  }
+
+  /// The enqueue-time local echo: applies locally produced envelopes to the
+  /// derived cache and records them as locally applied — WITHOUT touching
+  /// the push watermark (that advances only when the server acks, in
+  /// [_applyLocalAndRecord]). Idempotent, so the post-push re-apply and the
+  /// server echo (recorded via replace) stay harmless.
+  Future<void> _applyAndRecordLocal(List<OperationEnvelope> envelopes) async {
+    final appliers = RelayAppliers(_cache);
+    for (final envelope in envelopes) {
+      try {
+        await appliers.apply(envelope);
+        await _recordOperations([envelope], isLocal: true);
+      } on StoreError catch (e) {
+        debugPrint(
+          'SyncV2Service: local apply skipped ${envelope.id} '
+          '(${envelope.opType}): $e',
+        );
+      }
+    }
+    _notifyStoreChanged();
   }
 
   /// The default-mirror sweep: for every binding of [classId] whose SCHEMA
@@ -487,10 +528,16 @@ class SyncV2Service {
   /// when the web-parity gates pass ([_maybeAutoUploadSnapshot]).
   Future<void> pull() async {
     if (serverless) return;
-    final workspaceId = await getWorkspaceId();
-    if (workspaceId == null) return;
+    // Re-entrancy guard: the workspace-entry pull, the connectivity/lifecycle
+    // pull and the WS-hello pull can otherwise stack at cold start — double
+    // catch-up traffic and watermark races. The flag goes up synchronously,
+    // before the first await, so an interleaved pull() call during the
+    // workspace lookup no-ops.
+    if (_pullInFlight) return;
     _pullInFlight = true;
     try {
+      final workspaceId = await getWorkspaceId();
+      if (workspaceId == null) return;
       final pulled = await _pullGeneration(workspaceId, requeuePending: true);
       await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
     } finally {
@@ -560,6 +607,8 @@ class SyncV2Service {
         await _relay.downloadSnapshotData(
           workspaceId: workspaceId,
           destinationPath: sealedPath,
+          onProgress: (received, total) =>
+              onSnapshotProgress?.call(received, total),
         );
         final length = await File(sealedPath).length();
         if (length == 0) {

@@ -1,0 +1,242 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/secure/secure_storage.dart';
+import 'package:notees/data/repositories/server_repository.dart';
+import 'package:notees/features/auth/providers/auth_provider.dart';
+import 'package:notees/features/home/providers/sync_status_provider.dart';
+import 'package:notees/shared/widgets/sync_status.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeAuthProvider extends AuthProvider {
+  _FakeAuthProvider({
+    required super.serverRepository,
+    required super.secureStorage,
+    required super.prefs,
+  });
+
+  var retryCount = 0;
+
+  /// Mirrors the real kick: a retry starts a sync, which clears the error.
+  void Function()? onRetry;
+
+  @override
+  void retryWorkspacePull() {
+    retryCount++;
+    onRetry?.call();
+  }
+}
+
+Future<_FakeAuthProvider> _buildFakeAuth() async {
+  SharedPreferences.setMockInitialValues(const {});
+  final prefs = await SharedPreferences.getInstance();
+  return _FakeAuthProvider(
+    serverRepository: ServerRepository(prefs: prefs),
+    secureStorage: const SecureStorage(),
+    prefs: prefs,
+  );
+}
+
+Widget _wrap(
+  SyncStatusProvider status,
+  Widget child, {
+  AuthProvider? auth,
+}) {
+  return ChangeNotifierProvider<SyncStatusProvider>.value(
+    value: status,
+    child: auth == null
+        ? MaterialApp(home: child)
+        : ChangeNotifierProvider<AuthProvider>.value(
+            value: auth,
+            child: MaterialApp(home: child),
+          ),
+  );
+}
+
+void main() {
+  testWidgets('idle: the shell shows and no sync chrome renders',
+      (WidgetTester tester) async {
+    final status = SyncStatusProvider();
+    addTearDown(status.dispose);
+
+    await tester.pumpWidget(_wrap(
+      status,
+      const SyncStatusHost(child: Text('app shell')),
+    ));
+
+    expect(find.text('app shell'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Sync needs attention'), findsNothing);
+  });
+
+  testWidgets('syncing: the top bar is delay-gated, then indeterminate; '
+      'the shell stays interactive underneath', (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: const Duration(milliseconds: 400),
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+    var taps = 0;
+
+    await tester.pumpWidget(_wrap(
+      status,
+      SyncStatusHost(
+        child: Center(
+          child: ElevatedButton(
+            onPressed: () => taps++,
+            child: const Text('tap me'),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    // Delay gate: no bar yet.
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(bar.value, isNull); // indeterminate
+
+    // Never blocking: the shell answers taps with the bar up.
+    await tester.tap(find.text('tap me'));
+    await tester.pump();
+    expect(taps, 1);
+  });
+
+  testWidgets('a fraction drives a determinate bar',
+      (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: Duration.zero,
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+    status.syncProgress(fraction: 0.42, applied: 42, total: 180);
+
+    await tester.pumpWidget(_wrap(
+      status,
+      const SyncStatusHost(child: SizedBox.expand()),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(bar.value, 0.42);
+  });
+
+  testWidgets('a fast sync never flashes the bar',
+      (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: const Duration(milliseconds: 400),
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+    status.syncCompleted();
+
+    await tester.pumpWidget(_wrap(
+      status,
+      const SyncStatusHost(child: SizedBox.expand()),
+    ));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('failure: the slim banner shows the humanized error, Retry '
+      're-runs the pull, dismiss hides it', (WidgetTester tester) async {
+    final status = SyncStatusProvider();
+    addTearDown(status.dispose);
+    status.syncStarted();
+    status.syncFailed(
+      DioException(
+        requestOptions: RequestOptions(path: '/relay/v2/catch-up'),
+        response: Response(
+          requestOptions: RequestOptions(path: '/relay/v2/catch-up'),
+          statusCode: 502,
+        ),
+        type: DioExceptionType.badResponse,
+      ),
+    );
+    final auth = await _buildFakeAuth();
+    addTearDown(auth.dispose);
+    auth.onRetry = status.syncStarted;
+
+    await tester.pumpWidget(_wrap(
+      status,
+      const SyncStatusHost(child: Text('app shell')),
+      auth: auth,
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Sync needs attention'), findsNothing); // banner, not a lock
+    expect(
+      find.text(
+        'The server had a problem (502) — your changes are safe on this device',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('app shell'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+    await tester.pump();
+    expect(auth.retryCount, 1);
+    // A retry starts a background sync: the banner cleared.
+    expect(
+      find.textContaining('The server had a problem'),
+      findsNothing,
+    );
+
+    // Second failure + dismiss.
+    status.syncFailed('could not resolve host');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('could not resolve host'), findsOneWidget);
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('could not resolve host'), findsNothing);
+  });
+
+  testWidgets('the detail sheet mirrors the web hero states',
+      (WidgetTester tester) async {
+    final status = SyncStatusProvider();
+    addTearDown(status.dispose);
+    final auth = await _buildFakeAuth();
+    addTearDown(auth.dispose);
+
+    await tester.pumpWidget(_wrap(
+      status,
+      Builder(
+        builder: (context) => Center(
+          child: ElevatedButton(
+            onPressed: () => SyncStatusSheet.show(context),
+            child: const Text('open sheet'),
+          ),
+        ),
+      ),
+      auth: auth,
+    ));
+
+    await tester.tap(find.text('open sheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('Up to date'), findsOneWidget);
+    expect(
+      find.text('Everything is backed up on the server'),
+      findsOneWidget,
+    );
+    // Close the sheet by tapping the scrim.
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    // Attention state: headline + Try again.
+    status.syncStarted();
+    status.syncFailed('boom');
+    await tester.tap(find.text('open sheet'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sync needs attention'), findsOneWidget);
+    expect(find.text('boom'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Try again'), findsOneWidget);
+  });
+}

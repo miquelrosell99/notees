@@ -32,7 +32,7 @@ import './features/home/providers/sync_status_provider.dart';
 import './features/settings/providers/settings_provider.dart';
 import './features/capture/widgets/audio_recorder_sheet.dart';
 import './features/capture/widgets/floating_capture_bubble.dart';
-import './shared/widgets/catch_up_overlay.dart';
+import './shared/widgets/sync_status.dart';
 import './shared/widgets/offline_banner.dart';
 import './features/capture/widgets/quick_capture_sheet.dart';
 
@@ -166,9 +166,10 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
             mode == AppThemeMode.dark ||
             (mode == AppThemeMode.system && brightness == Brightness.dark);
         // The wrapper chain (lock screen, offline banner, listeners, the
-        // catch-up overlay) sits above MaterialApp, which only injects
-        // Directionality and Theme below itself — so provide both here,
-        // resolved to the same light/dark theme the app renders with.
+        // non-interrupting sync chrome, MaterialApp) sits above
+        // MaterialApp, which only injects Directionality and Theme below
+        // itself — so provide both here, resolved to the same light/dark
+        // theme the app renders with.
         return Theme(
           data: isDark ? dark : light,
           child: Directionality(
@@ -184,7 +185,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                           syncService: auth.syncService,
                           child: ReminderListener(
                             child: FloatingCaptureBubble(
-                              child: CatchUpOverlay(
+                              child: SyncStatusHost(
                                 child: MaterialApp.router(
                                   title: 'Notees',
                                   debugShowCheckedModeBanner: false,

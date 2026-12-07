@@ -16,6 +16,7 @@ import '../../auth/providers/biometric_provider.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/pending_uploads_tile.dart';
 import '../widgets/rebuild_local_tile.dart';
+import '../../home/widgets/sync_badges.dart';
 import '../../../shared/views/node_view_mode.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/section_title.dart';
@@ -406,6 +407,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FleetCard(
             child: Column(
               children: [
+                const SyncStatusTile(),
+                const Divider(height: 1),
                 ListTile(
                   leading: Icon(MdiIcons.cloudUploadOutline),
                   title: const Text('Upload workspace snapshot'),

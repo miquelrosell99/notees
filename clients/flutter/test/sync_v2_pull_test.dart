@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -412,6 +413,71 @@ void main() {
       // The parked local op was re-pushed (outbox drained by the resync
       // flush + echo pull).
       snapshotEpoch = 7;
+    });
+
+    test('concurrent pulls coalesce behind the in-flight guard', () async {
+      final gate = Completer<void>();
+      var catchUpCalls = 0;
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            if (options.path == '/relay/v2/snapshot') {
+              handler.resolve(Response(
+                requestOptions: options,
+                data: const {
+                  'snapshotId': null,
+                  'hlc': {'physical': 0, 'logical': 0},
+                  'hasSnapshot': false,
+                  'restoreEpoch': 0,
+                  'upToSeq': null,
+                },
+                statusCode: 200,
+              ));
+              return;
+            }
+            if (options.path == '/relay/v2/catch-up') {
+              catchUpCalls++;
+              // Hold the first pull's page open until the test releases it.
+              await gate.future;
+              handler.resolve(Response(
+                requestOptions: options,
+                data: const {
+                  'envelopes': <dynamic>[],
+                  'nextAfterSeq': null,
+                  'hasMore': false,
+                  'restoreEpoch': 0,
+                  'totalRemaining': 0,
+                },
+                statusCode: 200,
+              ));
+              return;
+            }
+            handler.resolve(Response(
+              requestOptions: options,
+              data: const {'savedCount': 0, 'savedIds': <dynamic>[]},
+              statusCode: 200,
+            ));
+          },
+        ),
+      );
+      syncService = SyncV2Service(
+        database: database,
+        dio: dio,
+        clientId: '40000000-0000-4000-8000-000000000001',
+      );
+      await syncService.setWorkspaceId(workspaceId);
+
+      final first = syncService.pull();
+      // Let the first pull claim the in-flight flag and reach the held page.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // An interleaved pull (cold-start double kick) must no-op.
+      await syncService.pull();
+      expect(catchUpCalls, 1);
+
+      gate.complete();
+      await first;
+      expect(catchUpCalls, 1);
     });
 
     test('produced envelopes carry wire provenance (deviceId, client, timestamp)',

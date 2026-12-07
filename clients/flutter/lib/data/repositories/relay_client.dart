@@ -252,16 +252,29 @@ class RelayClient {
   /// Chunks are written as they arrive; the written length is verified
   /// against content-length when the server sends one. Non-2xx responses
   /// throw [RelayException]; a partial file is deleted on failure.
+  ///
+  /// [onProgress] reports (received, total) bytes as chunks arrive — a
+  /// first-sync restore downloads hundreds of MB (minutes at real-world
+  /// speeds), and the sync chrome shows real progress. The request rides
+  /// its own options: the shared 30s receive timeout would kill a
+  /// multi-minute restore mid-transfer.
   Future<void> downloadSnapshotData({
     required String workspaceId,
     required String destinationPath,
+    void Function(int received, int? total)? onProgress,
   }) async {
     final Response<dynamic> response;
     try {
       response = await dio.get<dynamic>(
         _snapshotDataPath,
         queryParameters: {'workspaceId': workspaceId},
-        options: Options(responseType: ResponseType.stream),
+        options: Options(
+          responseType: ResponseType.stream,
+          // A multi-minute restore must not die at the shared 30s ceiling.
+          receiveTimeout: Duration.zero,
+        ),
+        onReceiveProgress: (received, total) =>
+            onProgress?.call(received, total < 0 ? null : total),
       );
     } on DioException catch (err) {
       final status = err.response?.statusCode;
