@@ -34,6 +34,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:notees/app.dart';
+import 'package:notees/core/api/error_reporter.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/routing/router.dart';
 import 'package:notees/core/secure/secure_storage.dart';
@@ -119,13 +120,24 @@ Future<void> main() async {
     }
   }
 
-  BuildContext shellContext(WidgetTester tester) => tester.element(
-        find
-            .byWidgetPredicate(
-              (w) => w is NavigationBar || w is NavigationRail,
-            )
-            .first,
-      );
+  /// A context below the router: the navigator key the router registers
+  /// (the app.dart pattern for acting from above the tree), with the
+  /// MaterialApp element as fallback. Never throws for route ops.
+  BuildContext shellContext(WidgetTester tester) =>
+      apiErrorNavigatorKey.currentContext ??
+      tester.element(find.byType(MaterialApp));
+
+  Future<void> ensureNav(WidgetTester tester) async {
+    await waitUntil(
+      tester,
+      () =>
+          tester.any(find.byType(NavigationBar)) ||
+          tester.any(find.byType(NavigationRail)),
+      maxSteps: 40,
+      step: const Duration(milliseconds: 250),
+      waitingFor: 'the nav chrome',
+    );
+  }
 
   Future<void> popTop(WidgetTester tester) async {
     GoRouter.of(shellContext(tester)).pop();
@@ -342,12 +354,19 @@ Future<void> main() async {
         await capture('02-editor');
         // Back to the shell by route reset — robust even when the editor
         // route misbehaves on real data (a pushed-route leftover would hide
-        // the nav bar from every later step).
-        GoRouter.of(shellContext(tester)).go(Routes.dashboard);
-        await tester.pump(const Duration(milliseconds: 600));
+        // the nav bar from every later step). Never let this strand the
+        // walk.
+        try {
+          GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+          await tester.pump(const Duration(milliseconds: 600));
+          await ensureNav(tester);
+        } catch (e) {
+          debugPrint('⚠️ editor step cleanup skipped: $e');
+        }
       });
 
       await step('tasks', () async {
+        await ensureNav(tester);
         await tester.tap(find.text('Tasks'));
         await waitUntil(tester, () => tester.any(find.byTooltip('Create task')));
         await pause('03-tasks', size: '430x932');
@@ -360,6 +379,7 @@ Future<void> main() async {
       });
 
       await step('journal + calendar', () async {
+        await ensureNav(tester);
         await tester.tap(find.text('Journal'));
         await waitUntil(tester, () => tester.any(find.text('Recent entries')));
         await pause('05-journal', size: '430x932');
@@ -376,6 +396,7 @@ Future<void> main() async {
       });
 
       await step('library', () async {
+        await ensureNav(tester);
         await tester.tap(find.text('Library'));
         await waitUntil(tester, () => tester.any(find.text('All pages')));
         await pump(tester);
@@ -390,6 +411,7 @@ Future<void> main() async {
       });
 
       await step('command palette', () async {
+        await ensureNav(tester);
         await tester.tap(find.text('Search'));
         await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
         await pause('09-command-palette', size: '430x932');
