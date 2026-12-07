@@ -137,6 +137,14 @@ void main() {
       });
     });
 
+    test('isDisposed guards post-teardown reports (an in-flight download '
+        'must not crash a dead tree)', () {
+      final status = SyncStatusProvider();
+      expect(status.isDisposed, isFalse);
+      status.dispose();
+      expect(status.isDisposed, isTrue);
+    });
+
     test('headline/supportingLine mirror the web hero states', () {
       final status = SyncStatusProvider();
       addTearDown(status.dispose);
