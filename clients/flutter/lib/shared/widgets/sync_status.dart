@@ -124,15 +124,18 @@ class SyncErrorBanner extends StatelessWidget {
                   style: TextStyle(color: theme.colorScheme.onErrorContainer),
                 ),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  MdiIcons.close,
-                  size: 18,
-                  color: theme.colorScheme.onErrorContainer,
+              Semantics(
+                label: 'Dismiss',
+                button: true,
+                child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    MdiIcons.close,
+                    size: 18,
+                    color: theme.colorScheme.onErrorContainer,
+                  ),
+                  onPressed: status.dismissError,
                 ),
-                tooltip: 'Dismiss',
-                onPressed: status.dismissError,
               ),
             ],
           ),
