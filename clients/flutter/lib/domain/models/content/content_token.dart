@@ -218,18 +218,25 @@ class MentionToken extends ContentToken {
     if (isEmbedded != null) 'isEmbedded': isEmbedded,
   };
 
-  /// The strict key set (zod .strict() parity, content-mark.ts
-  /// `mentionTokenSchema`): exactly `type`, `targetNodeId`, `customLabel`,
-  /// `linkId`, `isEmbedded`. The retired captured-text keys (`text`,
-  /// `displayText`) are rejected outright as unknown keys — the wire
-  /// captures no link text.
+  /// The strict key set at AUTHOR time (zod .strict() parity,
+  /// content-mark.ts `mentionTokenSchema`): `type`, `targetNodeId`,
+  /// `customLabel`, `linkId`, `isEmbedded`. The retired captured-text keys
+  /// (`text`, `displayText`) are TOLERATED on read — the operation log is
+  /// immutable and older entries still carry them; the label is computed
+  /// at render time (`customLabel ??` the target's current display name),
+  /// so the stored text is never read and [toJson] never re-emits it (TS
+  /// parity, the 2026-11-03 lockstep-debt entry; the 2026-12-07 audit's
+  /// live pull died here: `FormatException: mention: unknown key text`).
   factory MentionToken.fromJson(Map<String, dynamic> json) {
     for (final key in json.keys) {
       if (key != 'type' &&
           key != 'targetNodeId' &&
           key != 'customLabel' &&
           key != 'linkId' &&
-          key != 'isEmbedded') {
+          key != 'isEmbedded' &&
+          // Retired captured-text keys: read-tolerant, never stored.
+          key != 'text' &&
+          key != 'displayText') {
         throw FormatException('mention: unknown key $key');
       }
     }

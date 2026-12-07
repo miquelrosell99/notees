@@ -53,3 +53,11 @@ content-grammar lockstep slice ports `customLabel` (and rejects the retired
 keys) across `lib/domain/models/content/content_token.dart`,
 `lib/core/utils/ast_builder.dart`, `lib/core/utils/ast_stringifier.dart`,
 and the editor render surfaces.
+
+> **2026-12-07 update (the audit's live pull):** the strict read-time
+> rejection DID break production — the immutable log carries pre-cutover
+> mentions, and one `text` key in a catch-up page aborted the whole pull
+> (`FormatException: mention: unknown key text`). Fixed: `fromJson` now
+> tolerates the retired keys on read (reads nothing from them; `toJson`
+> never re-emits). The render-side `customLabel` port above remains the
+> open divergence.
