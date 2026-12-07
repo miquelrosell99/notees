@@ -245,16 +245,20 @@ void main() {
       });
     });
 
-    test('the retired captured-text keys reject outright', () {
+    test('the retired captured-text keys read as dropped, never stored '
+        '(the immutable log still carries them)', () {
       for (final retired in ['text', 'displayText']) {
+        final token = ContentToken.fromJson({
+          'type': 'mention',
+          'targetNodeId': target,
+          retired: 'captured',
+        }) as MentionToken;
+        expect(token.customLabel, isNull);
         expect(
-          () => ContentToken.fromJson({
-            'type': 'mention',
-            'targetNodeId': target,
-            retired: 'captured',
-          }),
-          throwsFormatException,
-          reason: 'mention.$retired is retired (content-mark.ts .strict())',
+          token.toJson().containsKey(retired),
+          isFalse,
+          reason: 'mention.$retired is read-tolerant but never re-emitted '
+              '(the render-time label rule, content-mark.ts)',
         );
       }
       expect(

@@ -104,6 +104,24 @@ void main() {
       expect(ContentToken.fromJson(chip.toJson()), isA<ClassLinkToken>());
     });
 
+    test('retired captured-text keys (text/displayText) are tolerated on '
+        'read and dropped on write — the immutable log still carries them',
+        () {
+      final mention = ContentToken.fromJson({
+        'type': 'mention',
+        'targetNodeId': '0192a000-0000-7000-8000-000000000011',
+        // Pre-customLabel log shape (the 2026-12-07 audit's live pull died
+        // on these): stored text is never read, never re-emitted.
+        'text': 'old label',
+        'displayText': 'older label',
+      }) as MentionToken;
+      expect(mention.customLabel, isNull);
+      expect(mention.toJson(), {
+        'type': 'mention',
+        'targetNodeId': '0192a000-0000-7000-8000-000000000011',
+      });
+    });
+
     test('block-scale tokens round-trip (asset/embed/query/whiteboard)', () {
       for (final token in <ContentToken>[
         const AssetRefToken(assetId: '0192a000-0000-7000-8000-0000000000b1'),
