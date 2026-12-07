@@ -194,7 +194,7 @@ void main() {
     status.syncFailed('could not resolve host');
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('could not resolve host'), findsOneWidget);
-    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.tap(find.bySemanticsLabel('Dismiss'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('could not resolve host'), findsNothing);
   });
