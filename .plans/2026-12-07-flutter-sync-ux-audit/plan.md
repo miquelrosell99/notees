@@ -88,10 +88,66 @@ user-visible local-first behavior.
 - Changelog entry per slice; landing on `main` per the repo's workflow
   (commit + push standing authorization).
 
+## Landed (2026-12-07, commits on main)
+
+The audit's sync findings landed as a series of commits (newest first):
+`5942bd492` snapshot-image class_member mapping · `bd66aca27` mention
+read-tolerance · `4df36fad4` IN-batching · `820177731` snapshot identity
+encoding · `5173de5c8` accent pin + ffi restore · `ae68f1d18` disposed
+guard · `3a6ae0107` banner Semantics fix · `d57d7caeb` the big one. The
+chronicle of what each fixed and why is the flutter client's CHANGELOG
+(`clients/flutter/CHANGELOG.md`, 2026-12-07 entries); the highlights:
+
+- **The blocking catch-up lock is gone** (user directive: match the web
+  client). `CatchUpOverlay` deleted; sync runs in the background with a
+  delay-gated top progress bar (catch-up fraction + snapshot byte
+  progress), a slim dismissible humanized error banner with Retry, and a
+  sync detail sheet with the web hero's five states, plus a nav badge +
+  Settings → Sync status tile fed by a debounced outbox watch.
+- **The "stuck in catching up" root cause chain** (each link found by the
+  live walk against the operator's workspace, each a real production bug):
+  1. 163 MB restore ran silently indeterminate behind a blocking overlay
+     with a 30 s receive timeout (redesign + no-timeout options + byte
+     progress).
+  2. The server gzips the checkpoint blob; the strict completeness check
+     compared decoded bytes against the gzipped wire length → every
+     restore failed (`Accept-Encoding: identity` + check stands down under
+     content-encoding).
+  3. The restore readers built one `IN (…)` per node → SQLite variable cap
+     on large workspaces (batching helper across all workspace-scaling
+     queries).
+  4. The mention parser rejected the log's retired `text`/`displayText`
+     keys at read time → mid-pull `FormatException` (read-tolerant, never
+     stored).
+  5. The snapshot-image build copied `class_member_set` verbatim across
+     the `node_uuid`→`node_id` schema split → client checkpoints silently
+     never uploaded (explicit mapping).
+- **Engine fixes from the code audit**: local-first echo at enqueue (TS
+  `enqueue` parity), synchronous pull re-entrancy guard, `ApiErrorReporter`
+  modal dialogs removed, humanized errors, progress callbacks guarded
+  against a disposed provider.
+- **Accent contract pinned**: the progress bar follows
+  `colorScheme.primary` for any selected accent (test across green /
+  brown / blue).
+- **Gate**: `flutter analyze` clean, `flutter test` 1453 green, changelog
+  entries in `clients/flutter/CHANGELOG.md`.
+
 ## Notes
 
-- Flutter SDK was previously on this host at 3.44.6 (predates the dependency
-  floor, per the 2026-11-24 changelog posture) and is gone; installing current
-  stable to `~/Applications/flutter` fixes the local gate.
+- Flutter SDK installed to `~/Applications/flutter` (3.50.2 / Dart 3.14.2 —
+  the previous local SDK predated the dependency floor, per the
+  2026-11-24 changelog posture); cmake 4.2.1 to `~/Applications/cmake` (no
+  sudo). The Linux desktop target + niri floating window + the
+  ready/done-file handshake in `integration_test/visual_audit_test.dart` is
+  the visual-audit harness (capture loop: this folder's `capture-loop.sh`).
+- Audit mode runs against the real `Notas` workspace via env vars
+  (`NOTEES_AUDIT_SERVER/USER/PASSWORD/WORKSPACE`) — read-only: no capture,
+  task, or rebuild row is ever confirmed; only the app's own boot behavior
+  writes (e.g. the daily journal).
+- **Leak cleanup** (user request): the workspace UUID that was hardcoded in
+  48 files of the public `notees` repo (+ two private skill repos) was
+  scrubbed to placeholders and the git histories rewritten (BFG /
+  filter-branch + force-push). Verified no ref on any remote exposes it.
+  Sibling clones must re-fetch/reset; GitHub may cache old commits by SHA.
 - `clients/flutter/docs/plan-sync-parity.md` slices A–C all landed 2026-11-10;
   no open sync-parity plan remains — this audit is the follow-up.
