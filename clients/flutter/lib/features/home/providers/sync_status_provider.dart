@@ -103,6 +103,13 @@ class SyncStatusProvider extends ChangeNotifier {
     return 'Everything is backed up on the server';
   }
 
+  bool _disposed = false;
+
+  /// Set by [dispose]; the app-layer progress callbacks (wired by
+  /// AuthProvider into the sync service) guard on this so a teardown or a
+  /// service that outlives the widget tree can never throw.
+  bool get isDisposed => _disposed;
+
   /// A sync kicked by the app (workspace-entry pull, retry, …) started:
   /// clears any previous error, arms the delay-gated bar.
   void syncStarted() {
@@ -179,6 +186,7 @@ class SyncStatusProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _activityTimer?.cancel();
     super.dispose();
   }
