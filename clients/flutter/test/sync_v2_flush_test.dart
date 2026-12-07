@@ -285,8 +285,8 @@ void main() {
       expect(ops.map((r) => r['is_local']), everyElement(0));
     });
 
-    test('does not apply envelopes to the cache when the push fails',
-        () async {
+    test('applies enqueued envelopes to the local cache immediately '
+        '(local-first) and keeps them pending when the push fails', () async {
       final service = await buildService(buildDio(failPush: true));
       await service.enqueue(
         type: 'create',
@@ -295,17 +295,34 @@ void main() {
         isPage: true,
       );
 
+      // The enqueue-time local echo (TS `enqueue` parity): the write is
+      // visible before any push attempt — offline captures and edits show
+      // up in the UI right away.
+      final node = await service.cache.getByUuid(
+        '20000000-0000-4000-8000-000000000001',
+      );
+      expect(node, isNotNull);
+      expect(node!.displayName, 'Shopping');
+
       final errors = await service.flush();
 
       expect(errors, isNotEmpty);
+      // The local copy stays (nothing is rolled back); the outbox row stays
+      // pending for a later retry.
       expect(
-          await service.cache.getByUuid('20000000-0000-4000-8000-000000000001'),
-          isNull);
+        (await service.cache.getByUuid(
+          '20000000-0000-4000-8000-000000000001',
+        ))!
+            .displayName,
+        'Shopping',
+      );
 
       final db = await database.database;
-      // The row stays pending for a later retry.
       expect(await db.query('relay_outbox'), hasLength(1));
-      expect(await db.query('relay_operations'), isEmpty);
+      // Recorded as locally applied by the echo.
+      final ops = await db.query('relay_operations');
+      expect(ops, hasLength(1));
+      expect(ops.first['is_local'], 1);
     });
 
     test('archive maps to the v2 tombstone (object.delete permanent:false)',

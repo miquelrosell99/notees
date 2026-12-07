@@ -20,6 +20,7 @@ import '../../../data/repositories/workspace_repository.dart';
 import '../../../domain/services/local_asset_store.dart';
 import '../../../domain/services/local_workspace_seed.dart';
 import '../../../domain/services/onboarding_service.dart';
+import '../../../domain/services/store_change_bus.dart';
 import '../../../domain/services/sync_v2_service.dart';
 import '../../home/providers/sync_status_provider.dart';
 
@@ -58,6 +59,13 @@ class AuthProvider extends ChangeNotifier {
   /// The workspace id the refusal belongs to — the unlock re-prompt
   /// re-opens THIS workspace in place once the master key is derived.
   String? _lockedWorkspaceId;
+
+  /// The outbox watch behind the "N changes waiting" awareness: store
+  /// changes debounce into a fresh pending-outbox count for the sync
+  /// status surface (nav badge, Settings tile). Cancelled with the
+  /// workspace/session state.
+  StreamSubscription<void>? _outboxWatch;
+  Timer? _outboxWatchDebounce;
 
   ServerProfile? get activeServer => _activeServer;
   User? get user => _user;
@@ -156,6 +164,7 @@ class AuthProvider extends ChangeNotifier {
           serverId: _activeServer!.id,
         );
         _syncService = await _buildSyncService(_dio!);
+        _attachOutboxWatch();
         _user = await fetchSession();
         if (_user == null) {
           // Server configured but not signed in. If the user originally chose
@@ -361,26 +370,38 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Fire-and-forget convergence pull after entering a workspace (the web
-  /// client's connect() syncs on entry); failures surface in the catching-up
-  /// overlay (error mode with retry), successes end it. The FIRST pull after
-  /// a workspace session begins drives the "Catching up…" overlay (the web
-  /// client's ConnectingScreen): progress events forward into
-  /// [SyncStatusProvider], ended on completion or failure — plus the
-  /// provider's generous timeout backstop — while later catch-ups outside
-  /// this path stay silent.
+  /// client's connect() syncs on entry). Sync runs in the BACKGROUND: the
+  /// shell is already interactive — [SyncStatusProvider] drives the thin top
+  /// progress bar (catch-up pages and the snapshot download report progress
+  /// into it) and, on failure, the slim retry banner — never a blocking
+  /// surface.
   void _kickWorkspacePull() {
     final sync = _syncService;
     if (sync == null) return;
     final status = _syncStatus;
-    sync.onPullProgress = (progress) =>
-        status.updateProgress(progress.applied, progress.total);
-    status.beginCatchUp();
+    _attachOutboxWatch();
+    sync.onPullProgress = (progress) => status.syncProgress(
+          fraction: progress.total > 0
+              ? progress.applied / progress.total
+              : null,
+          applied: progress.applied,
+          total: progress.total,
+        );
+    sync.onSnapshotProgress = (received, total) => status.syncProgress(
+          fraction: total != null && total > 0 ? received / total : null,
+          statusLine: total != null
+              ? 'Downloading snapshot… '
+                  '${(received / 1048576).round()}/'
+                  '${(total / 1048576).round()} MB'
+              : 'Downloading snapshot…',
+        );
+    status.syncStarted();
     unawaited(
-      sync.pull().then((_) {
-        status.endCatchUp();
+      sync.pull().then((_) async {
+        status.syncCompleted(pendingCount: await sync.pendingOutboxCount());
       }).catchError((Object e) {
         debugPrint('AuthProvider: workspace pull failed: $e');
-        status.failCatchUp(e.toString());
+        status.syncFailed(e);
       }),
     );
   }
@@ -395,6 +416,34 @@ class AuthProvider extends ChangeNotifier {
     _workspaceListError = null;
     _workspaceOpenError = null;
     _lockedWorkspaceId = null;
+    _outboxWatch?.cancel();
+    _outboxWatch = null;
+    _outboxWatchDebounce?.cancel();
+    _outboxWatchDebounce = null;
+  }
+
+  /// Subscribes the outbox watch (idempotent — cancels any previous
+  /// subscription): every derived-store change debounces into a pending
+  /// count refresh so the "N changes waiting" surfaces stay honest without
+  /// polling. Serverless/local sessions skip (nothing to send).
+  void _attachOutboxWatch() {
+    _outboxWatch?.cancel();
+    _outboxWatchDebounce?.cancel();
+    final sync = _syncService;
+    if (sync == null || sync.serverless) return;
+    _outboxWatch = StoreChangeBus.instance.changes.listen((_) {
+      _outboxWatchDebounce?.cancel();
+      _outboxWatchDebounce = Timer(const Duration(milliseconds: 300), () async {
+        final service = _syncService;
+        if (service == null) return;
+        try {
+          _syncStatus.setPendingCount(await service.pendingOutboxCount());
+        } catch (_) {
+          // The count is awareness, not authority — a failed read waits for
+          // the next store change.
+        }
+      });
+    });
   }
 
   /// Creates the local profile: a synthetic user with no server and no auth,

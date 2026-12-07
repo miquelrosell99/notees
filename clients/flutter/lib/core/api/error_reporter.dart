@@ -8,8 +8,10 @@ import 'package:path_provider/path_provider.dart';
 final GlobalKey<NavigatorState> apiErrorNavigatorKey = GlobalKey<NavigatorState>();
 
 /// Logs outgoing requests and records failed responses to a file so they can
-/// be inspected without `adb logcat`. Also shows a concise dialog for 4xx/5xx
-/// responses to make server-side errors visible during manual testing.
+/// be inspected without `adb logcat`. Never interrupts the user: errors are
+/// for logs and the contextual sync surfaces — this reporter deliberately
+/// shows NO dialogs (a transient server failure must never stack modal
+/// dialogs over whatever the user is doing).
 class ApiErrorReporter extends Interceptor {
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -38,12 +40,6 @@ class ApiErrorReporter extends Interceptor {
 
     await _appendLog(message);
 
-    // 404s are often expected (removed endpoints, optional features). Log them
-    // but do not show a disruptive dialog; callers should handle them gracefully.
-    if (status != null && status >= 400 && status != 404) {
-      _showDialog(method, status, uri, detail);
-    }
-
     handler.next(err);
   }
 
@@ -56,31 +52,5 @@ class ApiErrorReporter extends Interceptor {
     } catch (_) {
       // Logging must never crash the app.
     }
-  }
-
-  void _showDialog(String method, int status, String uri, Object? detail) {
-    final context = apiErrorNavigatorKey.currentContext;
-    if (context == null) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (apiErrorNavigatorKey.currentContext == null) return;
-      showDialog(
-        context: apiErrorNavigatorKey.currentContext!,
-        builder: (_) => AlertDialog(
-          title: Text('Server error ($status)'),
-          content: SingleChildScrollView(
-            child: SelectableText(
-              '$method $uri\n\n${detail ?? 'No detail'}',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(apiErrorNavigatorKey.currentContext!).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-    });
   }
 }

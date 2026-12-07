@@ -3,208 +3,159 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 
 void main() {
-  group('SyncStatusProvider (catching-up overlay)', () {
-    test('beginCatchUp shows the overlay with a plain label and no fraction',
-        () {
+  group('SyncStatusProvider (background sync chrome)', () {
+    test('starts up to date with no chrome', () {
       final status = SyncStatusProvider();
       addTearDown(status.dispose);
 
-      expect(status.showCatchUpOverlay, isFalse);
-      expect(status.progressLabel, isNull);
-
-      status.beginCatchUp();
-
-      expect(status.showCatchUpOverlay, isTrue);
-      expect(status.fraction, isNull);
-      expect(status.progressLabel, 'Catching up…');
+      expect(status.phase, SyncPhase.upToDate);
+      expect(status.syncing, isFalse);
+      expect(status.showProgressBar, isFalse);
+      expect(status.headline, 'Up to date');
     });
 
-    test('updateProgress sets the fraction and a floored percent label',
+    test('syncStarted moves to syncing; the bar is delay-gated (anti-flash)',
         () {
+      fakeAsync((async) {
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+        );
+        addTearDown(status.dispose);
+
+        status.syncStarted();
+        expect(status.phase, SyncPhase.syncing);
+        expect(status.syncing, isTrue);
+        expect(status.showProgressBar, isFalse);
+
+        async.elapse(const Duration(milliseconds: 399));
+        expect(status.showProgressBar, isFalse);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(status.showProgressBar, isTrue);
+      });
+    });
+
+    test('syncProgress carries fraction, counts and a status line; ignored '
+        'while idle', () {
       final status = SyncStatusProvider();
       addTearDown(status.dispose);
-      status.beginCatchUp();
 
-      status.updateProgress(40, 100);
+      status.syncProgress(fraction: 0.4, applied: 40, total: 100);
+      expect(status.fraction, isNull);
+      expect(status.appliedCount, 0);
+
+      status.syncStarted();
+      status.syncProgress(fraction: 0.4, applied: 40, total: 100);
       expect(status.fraction, 0.4);
-      expect(status.progressLabel, 'Catching up… 40%');
+      expect(status.appliedCount, 40);
+      expect(status.totalCount, 100);
+      expect(status.supportingLine, '40 of 100 changes');
 
-      // Floored, not rounded.
-      status.updateProgress(1, 3);
-      expect(status.progressLabel, 'Catching up… 33%');
+      status.syncProgress(
+        statusLine: 'Downloading snapshot… 45/163 MB',
+      );
+      expect(status.fraction, isNull);
+      expect(status.statusLine, 'Downloading snapshot… 45/163 MB');
+      expect(status.supportingLine, 'Downloading snapshot… 45/163 MB');
     });
 
-    test('a progress event that caught up ends the overlay', () {
+    test('syncCompleted derives upToDate vs waiting from the pending count',
+        () {
       final status = SyncStatusProvider();
       addTearDown(status.dispose);
-      status.beginCatchUp();
-      status.updateProgress(90, 100);
-      expect(status.showCatchUpOverlay, isTrue);
+      status.syncStarted();
 
-      // The final page reports total == applied (no remaining envelopes).
-      status.updateProgress(100, 100);
-      expect(status.showCatchUpOverlay, isFalse);
-      expect(status.fraction, isNull);
-      expect(status.progressLabel, isNull);
+      status.syncCompleted(pendingCount: 3);
+      expect(status.phase, SyncPhase.waiting);
+      expect(status.syncing, isFalse);
+      expect(status.showProgressBar, isFalse);
+      expect(status.pendingCount, 3);
+      expect(status.headline, '3 changes waiting to send');
+
+      status.syncCompleted();
+      expect(status.phase, SyncPhase.upToDate);
+      expect(status.headline, 'Up to date');
     });
 
-    test('updateProgress is silent when no overlay is up (later catch-ups '
-        'stay silent)', () {
+    test('syncFailed lands in attention with the raw error kept; dismissError '
+        'returns to upToDate (or waiting)', () {
       final status = SyncStatusProvider();
       addTearDown(status.dispose);
+      status.syncStarted();
 
-      status.updateProgress(40, 100);
-      expect(status.showCatchUpOverlay, isFalse);
-      expect(status.fraction, isNull);
+      final error = StateError('boom');
+      status.syncFailed(error);
+      expect(status.phase, SyncPhase.attention);
+      expect(status.syncing, isFalse);
+      expect(status.showProgressBar, isFalse);
+      expect(status.rawError, same(error));
+      expect(status.headline, 'Sync needs attention');
+      expect(status.supportingLine, 'Bad state: boom');
+
+      status.dismissError();
+      expect(status.phase, SyncPhase.upToDate);
+      expect(status.rawError, isNull);
+
+      // With queued changes, dismissing returns to waiting.
+      status.syncCompleted(pendingCount: 2);
+      status.syncStarted();
+      status.syncFailed('nope');
+      status.dismissError();
+      expect(status.phase, SyncPhase.waiting);
     });
 
-    test('endCatchUp hides the overlay and clears the fraction', () {
-      final status = SyncStatusProvider();
-      addTearDown(status.dispose);
-      status.beginCatchUp();
-      status.updateProgress(40, 100);
-
-      status.endCatchUp();
-
-      expect(status.showCatchUpOverlay, isFalse);
-      expect(status.fraction, isNull);
-      expect(status.progressLabel, isNull);
-    });
-
-    test('re-beginning restarts fresh (no stale fraction, re-armed '
-        'backstop)', () {
+    test('a new syncStarted clears the error and re-arms the delay', () {
       fakeAsync((async) {
-        final status = SyncStatusProvider(timeout: const Duration(seconds: 10));
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+        );
         addTearDown(status.dispose);
-        status.beginCatchUp();
-        status.updateProgress(40, 100);
+        status.syncStarted();
+        async.elapse(const Duration(milliseconds: 500));
+        status.syncFailed('boom');
+        expect(status.rawError, isNotNull);
 
-        async.elapse(const Duration(seconds: 11));
-        expect(status.showCatchUpOverlay, isFalse);
-
-        status.beginCatchUp();
-        expect(status.showCatchUpOverlay, isTrue);
-        expect(status.fraction, isNull);
-
-        // The backstop is armed again for the new catch-up.
-        async.elapse(const Duration(seconds: 11));
-        expect(status.showCatchUpOverlay, isFalse);
+        status.syncStarted();
+        expect(status.rawError, isNull);
+        expect(status.phase, SyncPhase.syncing);
+        expect(status.showProgressBar, isFalse);
+        async.elapse(const Duration(milliseconds: 400));
+        expect(status.showProgressBar, isTrue);
       });
     });
 
-    test('the default timeout backstop is 10 minutes (a legit first-sync '
-        'snapshot restore takes minutes)', () {
+    test('a fast sync ends before the delay and never shows the bar', () {
       fakeAsync((async) {
-        final status = SyncStatusProvider();
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+        );
         addTearDown(status.dispose);
-        status.beginCatchUp();
-
-        // Well past the old 60s backstop…
-        async.elapse(const Duration(minutes: 5));
-        expect(status.showCatchUpOverlay, isTrue);
-
-        async.elapse(const Duration(minutes: 5));
-        expect(status.showCatchUpOverlay, isFalse);
-      });
-    });
-
-    test('a completed overlay is not re-ended by the backstop timer', () {
-      fakeAsync((async) {
-        final status = SyncStatusProvider(timeout: const Duration(seconds: 10));
-        addTearDown(status.dispose);
-        status.beginCatchUp();
-        status.updateProgress(5, 100);
-
-        status.endCatchUp();
-        var notifications = 0;
-        status.addListener(() => notifications++);
-
+        status.syncStarted();
+        async.elapse(const Duration(milliseconds: 100));
+        status.syncCompleted();
         async.elapse(const Duration(minutes: 1));
-        expect(status.showCatchUpOverlay, isFalse);
-        expect(notifications, 0);
+        expect(status.showProgressBar, isFalse);
       });
     });
 
-    group('error mode', () {
-      test('failCatchUp switches to error mode and cancels the backstop — '
-          'the error stays until the user acts', () {
-        fakeAsync((async) {
-          final status = SyncStatusProvider(timeout: const Duration(seconds: 10));
-          addTearDown(status.dispose);
-          status.beginCatchUp();
+    test('headline/supportingLine mirror the web hero states', () {
+      final status = SyncStatusProvider();
+      addTearDown(status.dispose);
 
-          status.failCatchUp('connection refused');
+      status.syncStarted();
+      expect(status.headline, 'Syncing…');
+      expect(status.supportingLine, 'Talking to the server…');
 
-          expect(status.showCatchUpOverlay, isTrue);
-          expect(status.isPullFailed, isTrue);
-          expect(status.pullError, 'connection refused');
-          expect(status.progressLabel, isNull);
-          expect(status.fraction, isNull);
+      status.syncCompleted(pendingCount: 1);
+      expect(status.headline, '1 change waiting to send');
+      expect(
+        status.supportingLine,
+        'They send automatically when you are back online',
+      );
 
-          // Past the timeout: a surfaced error never self-dismisses.
-          async.elapse(const Duration(minutes: 5));
-          expect(status.showCatchUpOverlay, isTrue);
-          expect(status.isPullFailed, isTrue);
-        });
-      });
-
-      test('updateProgress is ignored in error mode (a stale progress event '
-          'never sweeps the error away)', () {
-        final status = SyncStatusProvider();
-        addTearDown(status.dispose);
-        status.beginCatchUp();
-        status.failCatchUp('boom');
-
-        status.updateProgress(100, 100);
-        expect(status.showCatchUpOverlay, isTrue);
-        expect(status.isPullFailed, isTrue);
-      });
-
-      test('dismissError hides the overlay and clears the error', () {
-        final status = SyncStatusProvider();
-        addTearDown(status.dispose);
-        status.beginCatchUp();
-        status.failCatchUp('boom');
-
-        status.dismissError();
-
-        expect(status.showCatchUpOverlay, isFalse);
-        expect(status.isPullFailed, isFalse);
-        expect(status.pullError, isNull);
-      });
-
-      test('a retry (beginCatchUp) clears the previous error and re-arms '
-          'the backstop', () {
-        fakeAsync((async) {
-          final status = SyncStatusProvider(timeout: const Duration(seconds: 10));
-          addTearDown(status.dispose);
-          status.beginCatchUp();
-          status.failCatchUp('boom');
-          expect(status.isPullFailed, isTrue);
-
-          status.beginCatchUp();
-          expect(status.isPullFailed, isFalse);
-          expect(status.pullError, isNull);
-          expect(status.progressLabel, 'Catching up…');
-
-          async.elapse(const Duration(seconds: 11));
-          expect(status.showCatchUpOverlay, isFalse);
-          expect(status.isPullFailed, isFalse);
-        });
-      });
-
-      test('a successful retry (endCatchUp) clears the error', () {
-        final status = SyncStatusProvider();
-        addTearDown(status.dispose);
-        status.beginCatchUp();
-        status.failCatchUp('boom');
-
-        // The retry's pull completes: AuthProvider ends the catch-up.
-        status.endCatchUp();
-
-        expect(status.showCatchUpOverlay, isFalse);
-        expect(status.isPullFailed, isFalse);
-      });
+      expect(
+        SyncStatusProvider().headline,
+        'Up to date',
+      );
     });
   });
 }
