@@ -50,7 +50,7 @@ echo "[loop] window id: $WIN_ID"
 niri msg action move-window-to-floating --id "$WIN_ID" 2>/dev/null || true
 sleep 0.5
 
-END=$((SECONDS + 900))
+END=$((SECONDS + 2100))
 while [ $SECONDS -lt $END ]; do
   [ -f "$DIR/stop" ] && { echo "[loop] stop marker"; exit 0; }
   ready=$(ls "$DIR/ready" 2>/dev/null | sort | head -1)
