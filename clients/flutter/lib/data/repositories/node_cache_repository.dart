@@ -4021,8 +4021,27 @@ class NodeCacheRepository {
       });
     }
 
+    // class_member_set: the local projection keys rows by `node_uuid`, the
+    // snapshot image by `node_id` (the TS store schema) — a verbatim copy
+    // inserted the wrong column name and the whole build failed on any
+    // workspace with class members (2026-12-07 audit: the client checkpoint
+    // upload silently never happened).
+    final classMemberRows = await local.rawQuery(
+      'SELECT node_uuid, class_id, present, hlc_physical, hlc_logical, actor_id '
+      'FROM class_member_set',
+    );
+    for (final row in classMemberRows) {
+      batch.insert('class_member_set', {
+        'node_id': row['node_uuid'],
+        'class_id': row['class_id'],
+        'present': row['present'],
+        'hlc_physical': row['hlc_physical'],
+        'hlc_logical': row['hlc_logical'],
+        'actor_id': row['actor_id'],
+      });
+    }
+    // These three have identical column names on both sides.
     for (final table in [
-      'class_member_set',
       'class_extends',
       'class_hierarchy',
       'collection_member',
