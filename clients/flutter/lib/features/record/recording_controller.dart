@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../native/recording_foreground_service.dart';
 import './recording_backend.dart';
 
 /// The recorder state machine, app-level (provided above the navigator like
@@ -22,14 +23,19 @@ class RecordingBookmark {
 class RecordingController extends ChangeNotifier {
   RecordingController({
     AudioRecorderBackend? backend,
+    RecordingForegroundService? foreground,
     Duration? amplitudeInterval,
   })  : _backend = backend ?? DeviceAudioRecorderBackend(),
+        // The foreground service rides a private field so tests can
+        // substitute a no-op; production callers omit it.
+        _foreground = foreground ?? RecordingForegroundService(),
         // The amplitude poll interval rides a private field so tests can
         // tighten it.
         _amplitudeInterval =
             amplitudeInterval ?? const Duration(milliseconds: 100);
 
   final AudioRecorderBackend _backend;
+  final RecordingForegroundService _foreground;
   final Duration _amplitudeInterval;
 
   RecordingPhase _phase = RecordingPhase.idle;
@@ -84,6 +90,11 @@ class RecordingController extends ChangeNotifier {
     _bookmarks.clear();
     _phase = RecordingPhase.recording;
     _armClocks();
+    // Best-effort: keeps the take (and the process) alive in the
+    // background on Android; never blocks the take on it.
+    unawaited(
+      _foreground.start(RecordingForegroundPhase.recording),
+    );
     notifyListeners();
   }
 
@@ -92,6 +103,7 @@ class RecordingController extends ChangeNotifier {
     await _backend.pause();
     _phase = RecordingPhase.paused;
     _disarmClocks();
+    unawaited(_foreground.updatePhase(RecordingForegroundPhase.paused));
     notifyListeners();
   }
 
@@ -100,6 +112,7 @@ class RecordingController extends ChangeNotifier {
     await _backend.resume();
     _phase = RecordingPhase.recording;
     _armClocks();
+    unawaited(_foreground.updatePhase(RecordingForegroundPhase.recording));
     notifyListeners();
   }
 
@@ -173,6 +186,7 @@ class RecordingController extends ChangeNotifier {
     _filePath = null;
     _nodeUuidAtStop = _nodeUuid;
     _nodeUuid = null;
+    unawaited(_foreground.stop());
     notifyListeners();
   }
 
