@@ -36,7 +36,7 @@ interface Scenario {
 
 const THEME_VALUES = [undefined, '"light"', '"dark"', '"system"', '"banana"', "42", "{oops"];
 const OLED_VALUES = [undefined, "true", "false", '"true"', "null"];
-const ACCENT_VALUES_STORED = [undefined, '"margin"', '"teal"', '"nope"', "7"];
+const ACCENT_VALUES_STORED = [undefined, '"moss"', '"margin"', '"coffee"', '"sea"', '"brown"', '"teal"', '"blue"', '"nope"', "7"];
 
 const scenarios: Scenario[] = [];
 for (const theme of THEME_VALUES) {

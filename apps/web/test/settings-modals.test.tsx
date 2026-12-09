@@ -249,17 +249,17 @@ describe("appearance controls (the quick-tweaks modal's survivors)", () => {
 
   it("applies an accent preset to <html> and persists it device-locally", () => {
     render(<AccentColorPicker />);
-    fireEvent.click(screen.getByRole("button", { name: "Teal" }));
-    expect(document.documentElement.dataset.accent).toBe("teal");
-    expect(localStorage.getItem("notees.settings.accentColor")).toBe('"teal"');
+    fireEvent.click(screen.getByRole("button", { name: "Sea" }));
+    expect(document.documentElement.dataset.accent).toBe("sea");
+    expect(localStorage.getItem("notees.settings.accentColor")).toBe('"sea"');
   });
 
-  it("offers exactly the five curated presets — no custom swatch", () => {
+  it("offers exactly the four curated presets — no custom swatch", () => {
     render(<AccentColorPicker />);
     const group = screen.getByRole("group", { name: "Accent Color" });
     const swatches = within(group).getAllByRole("button");
-    expect(swatches).toHaveLength(5);
-    for (const label of ["Advance Green", "Monochrome", "Brown", "Teal", "Blue"]) {
+    expect(swatches).toHaveLength(4);
+    for (const label of ["Moss", "Monochrome", "Coffee", "Sea"]) {
       expect(within(group).getByRole("button", { name: label })).toBeInTheDocument();
     }
     expect(within(group).queryByRole("button", { name: /custom/i })).toBeNull();

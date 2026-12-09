@@ -17,7 +17,11 @@ class ThemeProvider extends ChangeNotifier {
   }
 
   /// The fleet curated accent (default Monochrome). Retired picker values
-  /// migrate: white → monochrome, functional → margin, cream → brown.
+  /// migrate: white → monochrome, functional/cream → moss/coffee
+  /// (functional and margin were the brand green's earlier names, cream and
+  /// teal the warm/cool hues' — all lived a day or less), brown → coffee,
+  /// teal → sea; a stored blue falls through to the Monochrome default
+  /// (the hue was cut from the picker).
   AppAccent get accent {
     final raw = _prefs.getString(_accentKey);
     final migrated = _legacyAccents[raw] ?? raw;
@@ -65,8 +69,11 @@ class ThemeProvider extends ChangeNotifier {
 
   static const _legacyAccents = {
     'white': 'monochrome',
-    'functional': 'margin',
-    'cream': 'brown',
+    'functional': 'moss',
+    'cream': 'coffee',
+    'margin': 'moss',
+    'brown': 'coffee',
+    'teal': 'sea',
   };
 }
 
