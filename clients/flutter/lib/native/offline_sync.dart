@@ -77,6 +77,13 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
       return;
     }
 
+    // Serverless (local) sessions have no server to flush to — skip instead
+    // of running flush/pull against the placeholder client and surfacing a
+    // "Could not sync just now" snackbar on every connectivity blip and app
+    // resume (the audit's W2; same gate as AuthProvider's outbox watch).
+    final sync = widget.syncService;
+    if (sync == null || sync.serverless) return;
+
     final encryption = context.read<EncryptionProvider>();
     if (encryption.isEnabled && !encryption.isUnlocked) {
       // Do not attempt to open the encrypted database while locked.
@@ -85,9 +92,9 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
 
     final errors = await _queue.process();
 
-    if (widget.syncService != null) {
+    {
       try {
-        final syncErrors = await widget.syncService!.flush();
+        final syncErrors = await sync.flush();
         errors.addAll(syncErrors);
       } catch (e) {
         errors.add('Sync error: $e');
@@ -99,14 +106,14 @@ class _OfflineSyncState extends State<OfflineSync> with WidgetsBindingObserver {
         final assetErrors = await PendingAssetService(
           database: AppDatabase(),
           dio: widget.dio,
-          syncService: widget.syncService,
+          syncService: sync,
         ).drain();
         errors.addAll(assetErrors);
       } catch (e) {
         errors.add('Pending uploads error: $e');
       }
       try {
-        await widget.syncService!.pull();
+        await sync.pull();
       } catch (e) {
         errors.add('Pull error: $e');
       }

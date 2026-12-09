@@ -1,0 +1,58 @@
+// The audit-W1 pin: pushed routes render inside a centered max-width column
+// past phone widths (WideConstrained), and the constraint never binds at
+// phone widths.
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:notees/shared/widgets/wide_constrained.dart';
+
+void main() {
+  testWidgets('wide window: content centers in a 600px column', (tester) async {
+    tester.view.physicalSize = const Size(1120, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: WideConstrained(
+        child: Scaffold(body: SizedBox.expand()),
+      ),
+    ));
+
+    final scaffold = tester.getSize(find.byType(Scaffold));
+    expect(scaffold.width, 600);
+    // Centered: equal dead space on both sides, none of the old
+    // left-hugging-with-black-void (audit W1).
+    final scaffoldOffset = tester.getTopLeft(find.byType(Scaffold));
+    expect(scaffoldOffset.dx, (1120 - 600) / 2);
+    expect(scaffoldOffset.dy, 0);
+  });
+
+  testWidgets('reading surfaces get the wider 760px column', (tester) async {
+    tester.view.physicalSize = const Size(1120, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: WideConstrained(
+        maxWidth: 760,
+        child: Scaffold(body: SizedBox.expand()),
+      ),
+    ));
+
+    expect(tester.getSize(find.byType(Scaffold)).width, 760);
+  });
+
+  testWidgets('phone width: the constraint never binds', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: WideConstrained(
+        child: Scaffold(body: SizedBox.expand()),
+      ),
+    ));
+
+    expect(tester.getSize(find.byType(Scaffold)).width, 430);
+  });
+}
