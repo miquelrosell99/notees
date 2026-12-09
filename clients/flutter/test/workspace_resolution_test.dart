@@ -18,8 +18,9 @@ void main() {
 
   // Force the no-local-database target so the sync service stays null and the
   // resolution state machine can be tested without sqflite fakes
-  // (AppDatabase.isSupported is android/iOS only).
-  setUpAll(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
+  // (AppDatabase.isSupported covers every platform except fuchsia — the
+  // desktop store (audit N6) made linux a supported target).
+  setUpAll(() => debugDefaultTargetPlatformOverride = TargetPlatform.fuchsia);
   tearDownAll(() => debugDefaultTargetPlatformOverride = null);
 
   // initialize() opens the shared cookie jar via path_provider, which has no
