@@ -414,8 +414,8 @@ class AuthProvider extends ChangeNotifier {
     );
   }
 
-  /// Re-runs the workspace-entry pull after a surfaced failure (the
-  /// catching-up overlay's Retry action).
+  /// Re-runs the workspace-entry pull after a surfaced failure (the error
+  /// banner's Retry action).
   void retryWorkspacePull() => _kickWorkspacePull();
 
   void _clearWorkspaceState() {

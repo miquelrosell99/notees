@@ -49,6 +49,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
+import 'package:notees/shared/widgets/skeletons.dart';
 import 'package:notees/shared/widgets/sync_status.dart';
 
 const _auditDir = '/tmp/notees-visual-audit';
@@ -306,7 +307,11 @@ Future<void> main() async {
             await pause('00d-first-sync', size: '430x932');
             await capture('00d-first-sync');
           }
-          if (tester.any(find.byType(NavigationBar)) && !st.syncing) return;
+          if ((tester.any(find.byType(NavigationBar)) ||
+                  tester.any(find.byType(NavigationRail))) &&
+              !st.syncing) {
+            return;
+          }
         }
         throw StateError('first sync never completed');
       });
@@ -369,6 +374,16 @@ Future<void> main() async {
         await ensureNav(tester);
         await tester.tap(find.text('Tasks'));
         await waitUntil(tester, () => tester.any(find.byTooltip('Create task')));
+        // The local store answers fast but the first frame can still be the
+        // skeleton pass — settle past it so the capture is content, not
+        // shimmer placeholders.
+        await waitUntil(
+          tester,
+          () => !tester.any(find.byType(TaskListSkeleton)),
+          maxSteps: 40,
+          waitingFor: 'tasks content past the skeleton',
+        );
+        await tester.pump(const Duration(milliseconds: 300));
         await pause('03-tasks', size: '430x932');
         await capture('03-tasks');
         await tester.tap(find.byTooltip('Create task'));
@@ -461,6 +476,11 @@ Future<void> main() async {
       });
 
       await step('quick capture sheet', () async {
+        // Pushed routes cover the shell's Capture FAB — reset to the
+        // dashboard first so the FAB is actually reachable.
+        GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+        await tester.pump(const Duration(milliseconds: 600));
+        await ensureNav(tester);
         await tester.tap(find.byTooltip('Capture'));
         await pump(tester);
         await pause('17-quick-capture', size: '430x932');
@@ -497,17 +517,25 @@ Future<void> main() async {
           lastError: 'Attach failed: target node not found (404)',
           createdAt: DateTime.now().millisecondsSinceEpoch,
         );
-        await showModalBottomSheet<void>(
-          context: shellContext(tester),
-          showDragHandle: true,
-          builder: (_) => PendingUploadsSheet(
-            pendingCount: 2,
-            failed: [failed],
-            onRetry: (_) async {},
-            onDiscard: (_) async {},
+        // Fire-and-forget: showModalBottomSheet's future only completes at
+        // dismissal — awaiting it here deadlocks the walk before the capture.
+        unawaited(
+          showModalBottomSheet<void>(
+            context: shellContext(tester),
+            showDragHandle: true,
+            builder: (_) => PendingUploadsSheet(
+              pendingCount: 2,
+              failed: [failed],
+              onRetry: (_) async {},
+              onDiscard: (_) async {},
+            ),
           ),
         );
-        await pump(tester);
+        // Let the sheet's entrance animation run to completion before the
+        // external capture reads the frame.
+        await tester.pump(const Duration(milliseconds: 800));
+        debugPrint('pending-uploads sheet in tree: '
+            '${tester.any(find.text('Pending uploads'))}');
         await pause('20-pending-uploads-sheet', size: '430x932');
         await capture('20-pending-uploads-sheet');
         await popTop(tester);
@@ -534,8 +562,13 @@ Future<void> main() async {
         await capture('22-sync-progress-bar');
 
         // The web-parity detail sheet, opened from the bar.
-        await SyncStatusSheet.show(shellContext(tester));
-        await pump(tester, const Duration(milliseconds: 500));
+        // Fire-and-forget (the future completes only at dismissal — awaiting
+        // it would deadlock the walk before the capture); the sheet is closed
+        // by the tapAt on the barrier below.
+        unawaited(SyncStatusSheet.show(shellContext(tester)));
+        await tester.pump(const Duration(milliseconds: 800));
+        debugPrint('sync sheet in tree: '
+            '${tester.any(find.text('Rebuild and checkpoint controls live in Settings → Sync'))}');
         await pause('23-sync-sheet', size: '430x932');
         await capture('23-sync-sheet');
         await tester.tapAt(const Offset(20, 20));
