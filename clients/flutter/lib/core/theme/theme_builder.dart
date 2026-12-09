@@ -28,9 +28,9 @@ ThemeData buildNoteesTheme({
   bool pureBlack = false,
 }) {
   final seed = seedOverride != null
-      ? resolveFleetAccent('margin', brightness, dynamicSeed: seedOverride)
+      ? resolveFleetAccent('moss', brightness, dynamicSeed: seedOverride)
       : accent == AppAccent.dynamicColor
-          ? resolveFleetAccent('margin', brightness)
+          ? resolveFleetAccent('moss', brightness)
           : resolveFleetAccent(accent.name, brightness);
   final scheme = resolveFleetScheme(
     seed,

@@ -64,7 +64,7 @@ void main() {
 
   test('OLED is the only pure black', () {
     final oled = resolveFleetScheme(
-      resolveFleetAccent('margin', Brightness.dark),
+      resolveFleetAccent('moss', Brightness.dark),
       Brightness.dark,
       oled: true,
     );
