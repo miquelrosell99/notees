@@ -138,6 +138,11 @@ class SystemPropertyUuids {
   SystemPropertyUuids._();
 
   static const String tags = '00000000-0000-0000-0000-000000000001';
+
+  // The event family's driving date (packages/domain seeds — …0003-…0010;
+  // meeting/birthday inherit through extends). The Home agenda's dated-items
+  // read keys on it.
+  static const String eventDate = '00000000-0000-0000-0003-000000000010';
   static const String showHierarchy = '00000000-0000-0000-0000-000000000003';
   static const String usedIn = '00000000-0000-0000-0000-000000000004';
   static const String cover = '00000000-0000-0000-0000-000000000005';

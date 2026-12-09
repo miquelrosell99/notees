@@ -44,7 +44,10 @@ String composeTodayPeek(List<Node> children) {
 /// never breaks Home, and an entirely empty Home shows a single quiet empty
 /// state instead of error chrome.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onOpenTasks});
+
+  /// Switches to the Tasks tab — the agenda overflow's destination.
+  final VoidCallback? onOpenTasks;
 
   @override
   State<HomeScreen> createState() => HomeScreenState();
@@ -61,6 +64,7 @@ class HomeScreenState extends State<HomeScreen> {
   List<Node> _recents = [];
   List<Node> _inbox = [];
   List<Node> _todayTasks = [];
+  List<Node> _todayDated = [];
   Set<String> _favoriteUuids = {};
   bool _initialized = false;
   StreamSubscription<void>? _storeSub;
@@ -142,6 +146,12 @@ class HomeScreenState extends State<HomeScreen> {
         dateTo: todayStart,
         limit: 50,
       ))),
+      // Today's dated items (the event family's eventDate) — the agenda's
+      // schedule row beside the task list.
+      _guard(repo.fetchNodesWithPropertyDateOn(
+        SystemPropertyUuids.eventDate,
+        todayStart,
+      )),
     ]);
     if (!mounted) return;
 
@@ -181,6 +191,8 @@ class HomeScreenState extends State<HomeScreen> {
       _inbox = results[3] as List<Node>;
       _favoriteUuids = results[4] as Set<String>;
       _todayTasks = results[5] as List<Node>;
+      _todayDated = [...(results[6] as List<Node>)]
+        ..sort((a, b) => a.displayName.compareTo(b.displayName));
       _initialized = true;
     });
     if (journal != null) _loadTodayPeek(journal.uuid);
@@ -316,7 +328,15 @@ class HomeScreenState extends State<HomeScreen> {
         children: [
           if (journal != null) ...[
             _buildTodayCard(journal),
-            if (tasks.isNotEmpty) const Divider(height: 1),
+            if (tasks.isNotEmpty || _todayDated.isNotEmpty)
+              const Divider(height: 1),
+          ],
+          if (_todayDated.isNotEmpty) ...[
+            for (final item in _todayDated.take(3))
+              _TodayDatedRow(
+                item: item,
+                onTap: () => _actions.open(context, item),
+              ),
           ],
           if (tasks.isNotEmpty) ...[
             for (final task in tasks.take(4))
@@ -325,13 +345,25 @@ class HomeScreenState extends State<HomeScreen> {
                 onToggle: () => _toggleTaskComplete(task),
               ),
             if (tasks.length > 4)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Text(
-                  '${tasks.length - 4} more in Tasks',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w500,
+              InkWell(
+                onTap: widget.onOpenTasks,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Row(
+                    children: [
+                      Text(
+                        '${tasks.length - 4} more in Tasks',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(
+                        MdiIcons.chevronRight,
+                        size: 14,
+                        color: colors.primary,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -538,6 +570,59 @@ class _InboxOpenRow extends StatelessWidget {
               size: 14,
               color: colors.primary,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// One dated item inside the Today agenda (a meeting/event carrying today's
+/// eventDate): the time rides the trailing slot, the tap opens the node.
+class _TodayDatedRow extends StatelessWidget {
+  const _TodayDatedRow({required this.item, required this.onTap});
+
+  final Node item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final raw = item.properties[SystemPropertyUuids.eventDate];
+    final date = raw is String ? DateTime.tryParse(raw) : null;
+    final time = date == null
+        ? ''
+        : DateFormat.Hm().format(date);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              MdiIcons.calendarClockOutline,
+              size: 18,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                item.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            if (time.isNotEmpty)
+              Text(
+                time,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
           ],
         ),
       ),
