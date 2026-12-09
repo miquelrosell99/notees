@@ -40,5 +40,8 @@ String humanizeSyncError(Object error) {
   }
   final text = error.toString();
   if (text.length <= 160) return text;
-  return 'Unexpected error (${error.runtimeType})';
+  // Long raw errors (e.g. an offline-queue message carrying a nested
+  // exception dump) still get their useful prefix — never the old
+  // "Unexpected error (String)" runtimeType noise (audit W3).
+  return '${text.substring(0, 157)}…';
 }

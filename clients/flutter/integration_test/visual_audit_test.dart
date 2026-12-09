@@ -613,6 +613,12 @@ Future<void> main() async {
         await waitUntil(tester, () => tester.any(find.text('Appearance')));
         await pause('31-settings-wide', size: '1120x840');
         await capture('31-settings-wide');
+        // W1 evidence: a pushed list route at wide width centers in its
+        // content column instead of hugging the left edge with dead space.
+        GoRouter.of(shellContext(tester)).push(Routes.trash);
+        await tester.pump(const Duration(milliseconds: 800));
+        await pause('32-trash-wide', size: '1120x840');
+        await capture('32-trash-wide');
       });
 
       debugPrint('Audit walk complete. stepFailed=$stepFailed');

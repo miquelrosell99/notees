@@ -88,10 +88,13 @@ void main() {
       );
     });
 
-    test('short strings pass through; long dumps collapse', () {
+    test('short strings pass through; long dumps truncate to their prefix', () {
       expect(humanizeSyncError('connection refused'), 'connection refused');
-      final dump = 'x' * 500;
-      expect(humanizeSyncError(dump), 'Unexpected error (String)');
+      final dump = 'Sync error: attachment upload failed: ${'x' * 500}';
+      final result = humanizeSyncError(dump);
+      expect(result.length, lessThanOrEqualTo(160));
+      expect(result.endsWith('…'), isTrue);
+      expect(result.startsWith('Sync error: attachment upload failed'), isTrue);
     });
   });
 }
