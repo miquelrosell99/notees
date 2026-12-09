@@ -21,7 +21,11 @@ const { createHash, readFileSync, join } = (() => {
 })();
 
 // vitest runs with cwd = apps/web (house idiom — see condensed.test.tsx).
-const css = readFileSync(join(process.cwd(), "src", "ui", "variables.css"), "utf8");
+// The declaration set spans both token files (generated law + app
+// registers), concatenated in import order — the pin is the UNION.
+const css = ["variables.css", "variables-app.css"]
+  .map((name) => readFileSync(join(process.cwd(), "src", "ui", name), "utf8"))
+  .join("\n");
 
 const declarations = [...css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;{}]+);/gi)].map((m) => [
   m[1]!,
@@ -34,7 +38,7 @@ for (const [name, value] of declarations) {
 }
 
 // The full-map hash: any value change, addition, or removal lands here.
-const HASH = "e54cb9054f9fc100548a6bbf59179195377438004d88014742e606873608f1d2";
+const HASH = "d3184f6ef19625b23fcb6064f7a211487ead7cd2154fc9e4c0f0a418d884f1c7"; // re-pinned at the generator split (law file generated; three derivations adopted their canonical formulas)
 
 describe("variables.css token values are pinned", () => {
   it("the full declaration set is unchanged (sha256)", () => {

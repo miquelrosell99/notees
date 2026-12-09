@@ -28,7 +28,9 @@ const readFile = (
     getBuiltinModule(name: "node:fs"): { readFileSync(path: string, encoding: "utf8"): string };
   }
 ).getBuiltinModule("node:fs").readFileSync;
-const variablesCss = readFile(`${process.cwd()}/src/ui/variables.css`, "utf8");
+const variablesCss = ["variables.css", "variables-app.css"]
+  .map((name) => readFile(`${process.cwd()}/src/ui/${name}`, "utf8"))
+  .join("\n");
 
 describe("colorPresets", () => {
   it("PRESET_HEX mirrors variables.css --md-sys-color-preset-* exactly (drift guard)", () => {
