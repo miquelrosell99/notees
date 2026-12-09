@@ -42,6 +42,7 @@ void main() {
       required String name,
       String? parentUuid,
       String? writeDate,
+      bool archived = false,
     }) {
       return Node(
         id: 0,
@@ -53,6 +54,7 @@ void main() {
         // Revision 11: page-ness is the render bit, not a node kind.
         isEmbedded: false,
         writeDate: writeDate,
+        isArchived: archived,
       );
     }
 
@@ -219,6 +221,37 @@ void main() {
         todays.map((t) => t.uuid).toSet(),
         {'t-deadline', 't-scheduled'},
       );
+    });
+
+    test('nodesWithPropertyDateOn returns the active nodes dated today', () async {
+      final today = DateTime(2026, 12, 10);
+      await repo.upsert(makePage(uuid: 'ev-today', name: 'Team review'));
+      await repo.upsert(makePage(uuid: 'ev-yesterday', name: 'Yesterday call'));
+      await repo.upsert(
+        makePage(uuid: 'ev-archived', name: 'Archived event', archived: true),
+      );
+      // Property rows carry the ISO value JSON-encoded (the cache's value
+      // column holds the encoded shape) — the date-prefix match works on
+      // the encoded string's leading date either way.
+      for (final entry in {
+        'pv-1': ['ev-today', '"2026-12-10T09:30:00.000"'],
+        'pv-2': ['ev-yesterday', '"2026-12-09T18:00:00.000"'],
+        'pv-3': ['ev-archived', '"2026-12-10T11:00:00.000"'],
+      }.entries) {
+        await ffiDb.insert('property_value', {
+          'id': entry.key,
+          'node_uuid': entry.value[0],
+          'property_schema_id': SystemPropertyUuids.eventDate,
+          'value': entry.value[1],
+          'idx': 0,
+        });
+      }
+
+      final found = await repo.nodesWithPropertyDateOn(
+        SystemPropertyUuids.eventDate,
+        today,
+      );
+      expect(found.map((n) => n.uuid).toList(), ['ev-today']);
     });
 
     test('favorites are stored per workspace and ordered', () async {

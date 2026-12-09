@@ -360,7 +360,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   Widget _buildBody() {
     final child = switch (_currentIndex) {
-      0 => HomeScreen(key: _homeKey),
+      0 => HomeScreen(
+          key: _homeKey,
+          onOpenTasks: () => setState(() => _currentIndex = 1),
+        ),
       1 => const TasksScreen(),
       2 => const JournalContinuousScreen(),
       3 => const LibraryScreen(),

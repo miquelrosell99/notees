@@ -783,8 +783,29 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     title: 'Renew Tailscale certs on the fleet',
     classIds: [SystemClassUuids.task],
   );
-  final todayTask = Uuid7.generate();
   final todayDate = DateTime.now();
+  final todayMeeting = Uuid7.generate();
+  await create(
+    uuid: todayMeeting,
+    title: 'Weekly sync with Sam',
+    classIds: [SystemClassUuids.meeting],
+  );
+  await sync.emitLocal(
+    opType: 'property.set',
+    payload: OperationPayloads.propertySet(
+      objectId: todayMeeting,
+      propertySchemaId: SystemPropertyUuids.eventDate,
+      value: DateTime(
+        todayDate.year,
+        todayDate.month,
+        todayDate.day,
+        10,
+        30,
+      ).toIso8601String(),
+    ),
+    affectedNodeIds: [todayMeeting],
+  );
+  final todayTask = Uuid7.generate();
   await create(
     uuid: todayTask,
     title: 'Submit the expense report',

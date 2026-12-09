@@ -235,6 +235,16 @@ class NodeRepository {
     }
   }
 
+  /// The Home agenda's dated-items read: active nodes whose [schemaUuid]
+  /// value falls on [day] (the cache's calendar-day query).
+  Future<List<Node>> fetchNodesWithPropertyDateOn(
+    String schemaUuid,
+    DateTime day,
+  ) async {
+    _requireCache();
+    return _cache!.nodesWithPropertyDateOn(schemaUuid, day);
+  }
+
   Future<PageContent> fetchInboxContent() async {
     return fetchPageContent(SystemPageUuids.inbox);
   }
