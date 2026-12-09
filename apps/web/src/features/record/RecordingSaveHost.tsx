@@ -83,6 +83,11 @@ export function formatBookmarkTime(totalSec: number): string {
   return `${m}:${s}`;
 }
 
+/** Compose the convention text (the sheet's rename path round-trips it). */
+export function bookmarkText(bookmark: { seconds: number; label?: string | undefined }): string {
+  return `⚑ ${formatBookmarkTime(bookmark.seconds)}${bookmark.label !== undefined && bookmark.label !== "" ? ` ${bookmark.label}` : ""}`;
+}
+
 /** Parse the bookmark convention back: "⚑ 12:34 Key point" → {seconds, label}. */
 export function parseBookmarkText(
   text: string,

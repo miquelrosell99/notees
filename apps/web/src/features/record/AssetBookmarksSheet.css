@@ -1,0 +1,43 @@
+/* AssetBookmarksSheet — the player's marker editor. */
+
+.nt-markers-sheet__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: calc(var(--spacing-4) * 20);
+}
+
+.nt-markers-sheet__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.nt-markers-sheet__row--removed {
+  opacity: 0.5;
+}
+
+.nt-markers-sheet__time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-xs);
+  color: var(--md-sys-color-on-surface-variant);
+  min-width: var(--spacing-10);
+}
+
+.nt-markers-sheet__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nt-markers-sheet__error {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--md-sys-color-error);
+}
+
+.nt-markers-sheet__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-2);
+}

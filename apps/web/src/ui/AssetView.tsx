@@ -25,6 +25,8 @@ import type { AssetInfo } from "@/core/workspace-client/index.js";
 import { Icon } from "./Icon.js";
 import { ImageModal } from "../components/ui/kit/ImageModal.js";
 import { AudioPlayer, type AudioBookmark } from "../components/ui/kit/AudioPlayer.js";
+import { AssetBookmarksSheet } from "../features/record/AssetBookmarksSheet.js";
+import type { AnyClient } from "../features/metadata/shared.js";
 import { parseBookmarkText } from "../features/record/RecordingSaveHost.js";
 import { useClientVersion, type VersionedClient } from "../components/ui/kit/useClientVersion.js";
 import type { ClientNode } from "../core/workspace-client/types.js";
@@ -40,6 +42,9 @@ export interface AssetViewClient {
    *  may omit it — audio then renders without markers). */
   getChildren?: ((id: string) => ClientNode[]) | undefined;
   subscribe?: ((listener: () => void) => () => void) | undefined;
+  /** The write seam the marker editor composes (both real clients carry
+   *  it; lean test doubles omit it and the edit affordance hides). */
+  applyOps?: AnyClient["applyOps"] | undefined;
 }
 
 /** Human byte sizes for the chip: 412 B / 1.9 KB / 3.1 MB. */
@@ -75,6 +80,7 @@ export function AssetView({
   const isAudio = info !== undefined && info.mimeType.startsWith("audio/");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [markersOpen, setMarkersOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
@@ -148,15 +154,22 @@ export function AssetView({
   // Audio renders the in-app player (the file chip stays the fallback while
   // the bytes resolve and on decrypt failures).
   if (isAudio && audioUrl !== null) {
+    // The bookmark blocks ride along with their block ids — the edit sheet
+    // renames/updates the exact rows (markers are editable content, the
+    // follow-up affordance).
     const bookmarks = (client.getChildren?.(assetId) ?? [])
       .map((child) => {
         const text = child.contentAst
           .filter((token) => token.type === "text")
           .map((token) => ("text" in token ? token.text : ""))
           .join("");
-        return parseBookmarkText(text);
+        const parsed = parseBookmarkText(text);
+        return parsed === null ? null : { ...parsed, blockId: child.id };
       })
-      .filter((bookmark): bookmark is { seconds: number; label?: string } => bookmark !== null);
+      .filter(
+        (bookmark): bookmark is { seconds: number; label?: string; blockId: string } =>
+          bookmark !== null,
+      );
     return (
       <span className={`nt-asset nt-asset--audio${fullBleedClass}`}>
         <AudioPlayer
@@ -164,6 +177,27 @@ export function AssetView({
           title={info.originalName}
           bookmarks={bookmarks as AudioBookmark[]}
         />
+        {bookmarks.length > 0 && client.applyOps !== undefined && (
+          <button
+            type="button"
+            className="nt-asset__markers-edit"
+            aria-label="Edit markers"
+            title="Edit markers"
+            onClick={(event) => {
+              event.stopPropagation();
+              setMarkersOpen(true);
+            }}
+          >
+            <span className="mdi mdi-pencil-outline" aria-hidden="true" />
+          </button>
+        )}
+        {markersOpen && (
+          <AssetBookmarksSheet
+            client={{ applyOps: client.applyOps! }}
+            bookmarks={bookmarks}
+            onClose={() => setMarkersOpen(false)}
+          />
+        )}
       </span>
     );
   }

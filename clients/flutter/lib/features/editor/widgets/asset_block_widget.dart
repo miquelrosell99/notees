@@ -13,7 +13,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../data/repositories/asset_repository.dart';
+import '../../../core/utils/ast_builder.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/services/sync_v2_service.dart';
 import '../../../domain/services/local_asset_store.dart';
 
@@ -51,6 +53,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
   String? _audioPath;
   String? _localFilePath;
   List<AudioBookmark> _bookmarks = const [];
+  final Map<int, String> _bookmarkBlockIds = {};
   bool _loading = true;
   String? _error;
 
@@ -146,6 +149,70 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
     }
   }
 
+  /// The marker editor (the follow-up affordance): rename or delete the
+  /// bookmark's block — plain content writes through the log, converging
+  /// like any edit.
+  Future<void> _editBookmark(AudioBookmark bookmark) async {
+    final sync = widget.syncService;
+    if (sync == null) return;
+    final blockId = _bookmarkBlockIds[bookmark.seconds];
+    if (blockId == null) return;
+    final controller = TextEditingController(text: bookmark.label ?? '');
+    final outcome = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Marker at ${formatBookmarkTime(bookmark.seconds)}'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'Label'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop('delete'),
+            child: const Text('Delete'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop('save'),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (outcome == null || !mounted) return;
+    try {
+      if (outcome == 'delete') {
+        await sync.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(objectId: blockId),
+          affectedNodeIds: [blockId],
+        );
+      } else {
+        final label = controller.text.trim();
+        await sync.emitLocal(
+          opType: 'object.update',
+          payload: OperationPayloads.objectUpdate(
+            objectId: blockId,
+            contentAst: [
+              AstBuilder.text(bookmarkText(AudioBookmark(
+                seconds: bookmark.seconds,
+                label: label.isEmpty ? null : label,
+              ))),
+            ],
+          ),
+          affectedNodeIds: [blockId],
+        );
+      }
+      unawaited(_loadBookmarks());
+    } catch (_) {
+      // Best-effort like the rest of the block chrome.
+    }
+  }
+
   Future<void> _openFile() async {
     final localPath = _localFilePath;
     final Uri uri;
@@ -233,14 +300,17 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
                 runSpacing: 4,
                 children: [
                   for (final bookmark in _bookmarks)
-                    ActionChip(
-                      label: Text(
-                        bookmark.label != null
-                            ? '${formatBookmarkTime(bookmark.seconds)} · ${bookmark.label}'
-                            : formatBookmarkTime(bookmark.seconds),
-                      ),
-                      onPressed: () => _playerController.seek(
-                        Duration(seconds: bookmark.seconds),
+                    GestureDetector(
+                      onLongPress: () => _editBookmark(bookmark),
+                      child: ActionChip(
+                        label: Text(
+                          bookmark.label != null
+                              ? '${formatBookmarkTime(bookmark.seconds)} · ${bookmark.label}'
+                              : formatBookmarkTime(bookmark.seconds),
+                        ),
+                        onPressed: () => _playerController.seek(
+                          Duration(seconds: bookmark.seconds),
+                        ),
                       ),
                     ),
                 ],
