@@ -85,19 +85,20 @@ class QuickCaptureService {
   /// has no queue) and `queued` is returned so callers surface "uploads when
   /// back online". Over-cap captures and un-enqueueable failures still
   /// throw to the caller's error path.
-  Future<AssetUploadOutcome> uploadAsset(
+  Future<AssetUploadResult> uploadAsset(
     File file, {
     String? parentUuid,
     String? existingNodeUuid,
   }) async {
     final sync = syncService;
     if (sync != null && sync.serverless) {
-      await LocalAssetService(sync).upload(
+      final info = await LocalAssetService(sync).upload(
         file,
         parentUuid: parentUuid,
         existingNodeUuid: existingNodeUuid,
       );
-      return AssetUploadOutcome.uploaded;
+      // LocalAssetInfo's id is the created asset node's uuid.
+      return AssetUploadResult(AssetUploadOutcome.uploaded, assetId: info.nodeId);
     }
     if (!await _isOnline()) {
       await PendingAssetService(
@@ -105,15 +106,15 @@ class QuickCaptureService {
         dio: dio,
         syncService: sync,
       ).enqueue(file, nodeUuid: existingNodeUuid, parentUuid: parentUuid);
-      return AssetUploadOutcome.queued;
+      return const AssetUploadResult(AssetUploadOutcome.queued);
     }
     try {
-      await AssetRepository(dio: dio).uploadFile(
+      final asset = await AssetRepository(dio: dio).uploadFile(
         file,
         parentUuid: parentUuid,
         existingNodeUuid: existingNodeUuid,
       );
-      return AssetUploadOutcome.uploaded;
+      return AssetUploadResult(AssetUploadOutcome.uploaded, assetId: asset.assetId);
     } on DioException {
       // Transient server/network failure: queue for the background drain
       // instead of dropping the capture.
@@ -122,7 +123,7 @@ class QuickCaptureService {
         dio: dio,
         syncService: sync,
       ).enqueue(file, nodeUuid: existingNodeUuid, parentUuid: parentUuid);
-      return AssetUploadOutcome.queued;
+      return const AssetUploadResult(AssetUploadOutcome.queued);
     }
   }
 
@@ -135,6 +136,16 @@ class QuickCaptureService {
     final results = await Connectivity().checkConnectivity();
     return results.isNotEmpty && !results.contains(ConnectivityResult.none);
   }
+}
+
+/// The upload's outcome plus the created asset node's id when known — the
+/// queued arm has no id yet (the drain mints the node later), so bookmark
+/// markers ride only the synchronous arms.
+class AssetUploadResult {
+  const AssetUploadResult(this.outcome, {this.assetId});
+
+  final AssetUploadOutcome outcome;
+  final String? assetId;
 }
 
 /// Resolves a [QuickCaptureDestination] to the UUID that should be used as the

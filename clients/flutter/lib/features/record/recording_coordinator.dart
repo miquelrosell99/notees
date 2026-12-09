@@ -6,6 +6,9 @@ import 'package:provider/provider.dart';
 
 import '../auth/providers/auth_provider.dart';
 import '../../core/api/error_reporter.dart' show apiErrorNavigatorKey;
+import '../../core/utils/ast_builder.dart';
+import '../../core/utils/uuid7.dart';
+import '../../domain/models/relay/operation_payloads.dart';
 import '../../domain/services/pending_asset_service.dart' show AssetUploadOutcome;
 import '../../domain/services/quick_capture.dart';
 import './recording_controller.dart';
@@ -47,16 +50,41 @@ class _RecordingSaveCoordinatorState extends State<RecordingSaveCoordinator> {
       if (ctx == null || !ctx.mounted) return;
       final auth = ctx.read<AuthProvider>();
       if (auth.dio == null) throw StateError('No session to save with');
-      final outcome = await QuickCaptureService(
+      final result = await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
       ).uploadAsset(file, parentUuid: nodeUuid);
+      // Flag markers become the asset node's embedded bookmark blocks — the
+      // strict "⚑ m:ss [label]" convention the player parses back. Only the
+      // synchronous arms know the asset id; the queued arm's drain mints
+      // the node later, so its markers are honestly dropped.
+      final bookmarks = recording.takeBookmarks();
+      final assetNodeId = result.assetId;
+      final sync = auth.syncService;
+      if (assetNodeId != null && bookmarks.isNotEmpty && sync != null) {
+        for (final bookmark in bookmarks) {
+          await sync.emitLocal(
+            opType: 'object.create',
+            payload: OperationPayloads.objectCreate(
+              objectId: Uuid7.generate(),
+              parentId: assetNodeId,
+              contentAst: [
+                AstBuilder.text(
+                  '⚑ ${bookmark.seconds ~/ 60}:${(bookmark.seconds % 60).toString().padLeft(2, '0')}'
+                  '${bookmark.label != null && bookmark.label!.isNotEmpty ? ' ${bookmark.label}' : ''}',
+                ),
+              ],
+            ),
+            affectedNodeIds: [assetNodeId],
+          );
+        }
+      }
       final messenger = apiErrorNavigatorKey.currentContext;
       if (messenger != null && messenger.mounted) {
         ScaffoldMessenger.of(messenger).showSnackBar(
           SnackBar(
             content: Text(
-              outcome == AssetUploadOutcome.queued
+              result.outcome == AssetUploadOutcome.queued
                   ? 'Recording saved — uploads when back online'
                   : 'Recording saved',
             ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../domain/services/sync_v2_service.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -154,6 +155,7 @@ class BlockTreeEditor extends StatefulWidget {
     required this.roots,
     required this.classNames,
     required this.dio,
+    this.syncService,
     required this.focusedNode,
     required this.onFocus,
     required this.onDelete,
@@ -194,6 +196,7 @@ class BlockTreeEditor extends StatefulWidget {
   final List<BlockNode> roots;
   final Map<String, String> classNames;
   final Dio dio;
+  final SyncV2Service? syncService;
   final BlockNode? focusedNode;
   final ValueChanged<BlockNode?> onFocus;
   final ValueChanged<BlockNode> onDelete;
@@ -470,6 +473,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         onLongPress: selectionMode ? null : () => widget.onEnterSelection?.call(node),
         child: AssetBlockWidget(
           dio: widget.dio,
+          syncService: widget.syncService,
           uuid: node.node.uuid,
           filename: node.controller.text.isNotEmpty
               ? node.controller.text

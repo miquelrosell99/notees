@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import 'package:notees/features/record/recording_backend.dart';
 import 'package:notees/features/record/recording_controller.dart';
+import 'package:notees/features/record/bookmark_convention.dart';
 import 'package:notees/features/record/recording_sheet.dart';
 
 class FakeRecorderBackend implements AudioRecorderBackend {
@@ -133,6 +134,35 @@ void main() {
     expect(c.phase, RecordingPhase.idle);
   });
 
+  test('flag() marks the elapsed time and takeBookmarks hands the markers off', () async {
+    final backend = FakeRecorderBackend();
+    final c = RecordingController(backend: backend);
+    addTearDown(c.dispose);
+    await c.start('node-9', pathOverride: tempPath());
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    c.flag();
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    c.flag(label: 'Key point');
+    expect(c.bookmarks, hasLength(2));
+    expect(c.bookmarks[0].seconds, 1);
+    expect(c.bookmarks[1].seconds, 2);
+    expect(c.bookmarks[1].label, 'Key point');
+    final taken = c.takeBookmarks();
+    expect(taken, hasLength(2));
+    expect(c.bookmarks, isEmpty);
+  });
+
+  test('the bookmark convention round-trips', () {
+    const marker = AudioBookmark(seconds: 754, label: 'Key point');
+    expect(parseBookmarkText(bookmarkText(marker))!.seconds, 754);
+    expect(parseBookmarkText(bookmarkText(marker))!.label, 'Key point');
+    expect(parseBookmarkText(bookmarkText(const AudioBookmark(seconds: 65)))!
+        .label, isNull);
+    expect(parseBookmarkText('not a bookmark'), isNull);
+    expect(nodeContentText('[{"type":"text","text":"⚑ 1:05 Hi"}]'), '⚑ 1:05 Hi');
+    expect(nodeContentText('plain title'), 'plain title');
+  });
+
   test('requestSave stashes the take with its node for the coordinator', () async {
     final backend = FakeRecorderBackend();
     final c = RecordingController(backend: backend);
@@ -215,3 +245,5 @@ void main() {
     expect(backend.stops, 0);
   });
 }
+
+

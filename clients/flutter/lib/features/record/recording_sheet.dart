@@ -72,6 +72,11 @@ class RecordingSheet extends StatelessWidget {
                   icon: const Icon(Icons.stop, size: 32),
                 ),
                 IconButton.filledTonal(
+                  tooltip: 'Add marker at the current time',
+                  onPressed: () => context.read<RecordingController>().flag(),
+                  icon: const Icon(Icons.bookmark_outline),
+                ),
+                IconButton.filledTonal(
                   tooltip: recording.isPaused ? 'Resume' : 'Pause',
                   onPressed: () async {
                     final c = context.read<RecordingController>();
