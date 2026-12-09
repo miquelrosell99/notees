@@ -256,11 +256,11 @@ class HomeScreenState extends State<HomeScreen> {
     final sections = <Widget>[
       _buildTodayAgenda(todayJournal),
       if (_favorites.isNotEmpty)
-        _buildSection(
-          MdiIcons.star,
-          'Favorites',
-          _favorites.take(5).toList(),
-          dateFormat,
+        _FavoritesChips(
+          favorites: _favorites.take(8).toList(),
+          dateFormat: dateFormat,
+          onOpen: (node) => _actions.open(context, node),
+          onActions: (node) => _actions.showActions(context, node),
         ),
       if (_recents.isNotEmpty)
         _buildSection(
@@ -626,6 +626,75 @@ class _TodayDatedRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The Favorites section as a horizontal chip row (the parked follow-up):
+/// one glance, no vertical cost, tap opens, long-press keeps the node
+/// actions. Chips scroll when favorites outgrow the row.
+class _FavoritesChips extends StatelessWidget {
+  const _FavoritesChips({
+    required this.favorites,
+    required this.dateFormat,
+    required this.onOpen,
+    required this.onActions,
+  });
+
+  final List<Node> favorites;
+  final String dateFormat;
+  final ValueChanged<Node> onOpen;
+  final ValueChanged<Node> onActions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Row(
+            children: [
+              Icon(MdiIcons.star, size: 16, color: colors.primary),
+              const SizedBox(width: 8),
+              Text(
+                'Favorites',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: favorites.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final node = favorites[index];
+              final icon = (node.icon?.isNotEmpty ?? false)
+                  ? MdiIcons.bookmarkOutline
+                  : MdiIcons.fileOutline;
+              return GestureDetector(
+                onLongPress: () => onActions(node),
+                child: ActionChip(
+                  avatar: Icon(icon, size: 14, color: colors.primary),
+                  label: Text(
+                    node.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onPressed: () => onOpen(node),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

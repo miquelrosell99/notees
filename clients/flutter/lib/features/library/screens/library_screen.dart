@@ -14,6 +14,7 @@ import '../../../domain/services/sync_v2_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
+import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/motion.dart';
@@ -32,6 +33,7 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   List<Node> _rootPages = [];
+  List<Node> _recents = [];
   List<Node> _classes = [];
   Set<String> _favoriteUuids = {};
   bool _loading = true;
@@ -60,12 +62,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
         repo.fetchRootPages(),
         repo.fetchFavoriteUuids(),
         repo.fetchClasses(),
+        repo.fetchRecentPages(limit: 8).catchError((_) => <Node>[]),
       ]);
       if (mounted) {
         setState(() {
           _rootPages = results[0] as List<Node>;
           _favoriteUuids = (results[1] as List<String>).toSet();
           _classes = results[2] as List<Node>;
+          _recents = results[3] as List<Node>;
           _error = null;
         });
       }
@@ -272,14 +276,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
 
+    final recents = _recents;
     return ListView(
       key: const ValueKey('library-content'),
       padding: const EdgeInsets.all(20),
       children: [
         Text('Library', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),
+        // The hub depth (audit N3): recents above the menu, so the Library
+        // answers "what was I working on" before it lists the catalogs.
+        if (recents.isNotEmpty) ...[
+          staggered(
+            0,
+            FleetCard(
+              child: Column(
+                children: [
+                  SectionHeader(icon: MdiIcons.clockOutline, label: 'Recent'),
+                  const Divider(height: 1),
+                  NodeListView(
+                    nodes: recents.take(5).toList(),
+                    onNodeTap: (node) => _openNode(node),
+                    onNodeLongPress: (node) =>
+                        _actions.showActions(context, node),
+                    shrinkWrap: true,
+                    favoriteUuids: _favoriteUuids,
+                    onFavoriteToggle: (node) => _toggleFavorite(node),
+                    onArchive: (node) => _actions.archive(context, node),
+                    dateFormat: context
+                        .read<SettingsProvider>()
+                        .dateFormat,
+                    continuous: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         staggered(
-          0,
+          recents.isNotEmpty ? 1 : 0,
           FleetCard(
             child: Column(
               children: [

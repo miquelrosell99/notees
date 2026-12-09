@@ -77,6 +77,17 @@ class TasksScreen extends StatefulWidget {
 class _TasksScreenState extends State<TasksScreen> {
   List<Node> _tasks = [];
   bool _loading = true;
+  final _stripController = ScrollController();
+  bool _stripCanScrollFurther = false;
+
+  void _updateStripFade() {
+    if (!_stripController.hasClients) return;
+    final next = _stripController.position.pixels <
+        _stripController.position.maxScrollExtent - 1;
+    if (next != _stripCanScrollFurther) {
+      setState(() => _stripCanScrollFurther = next);
+    }
+  }
   String? _error;
 
   TaskSegment _segment = TaskSegment.today;
@@ -91,6 +102,8 @@ class _TasksScreenState extends State<TasksScreen> {
   @override
   void initState() {
     super.initState();
+    _stripController.addListener(_updateStripFade);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateStripFade());
     _loadTasks();
   }
 
@@ -927,24 +940,60 @@ class _TasksScreenState extends State<TasksScreen> {
     // scroll view the button sizes to its content (labels keep one line;
     // the 2026-12-07 audit caught "Today" wrapping per-character when the
     // strip was squeezed).
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: SegmentedButton<TaskSegment>(
-        segments: TaskSegment.values
-            .map(
-              (s) => ButtonSegment<TaskSegment>(
-                value: s,
-                label: Text(s.label),
+    // The scrollability fade (audit N2): the strip overflows at phone width,
+    // and a hard cutoff betrayed nothing of the hidden segments. A gradient
+    // scrim at the trailing edge rides WHILE the strip can scroll further
+    // — the quiet affordance, dismissible by scrolling.
+    return SizedBox(
+      height: 52,
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            key: const ValueKey('tasks-bucket-strip'),
+            controller: _stripController,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: SegmentedButton<TaskSegment>(
+              segments: TaskSegment.values
+                  .map(
+                    (s) => ButtonSegment<TaskSegment>(
+                      value: s,
+                      label: Text(s.label),
+                    ),
+                  )
+                  .toList(),
+              selected: {_segment},
+              onSelectionChanged: (selected) {
+                HapticFeedback.lightImpact();
+                setState(() => _segment = selected.first);
+                _loadTasks();
+              },
+            ),
+          ),
+          if (_stripCanScrollFurther)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: SizedBox(
+                  width: 28,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Colors.transparent,
+                          Theme.of(context).colorScheme.scrim.withAlpha(120),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            )
-            .toList(),
-        selected: {_segment},
-        onSelectionChanged: (selected) {
-          HapticFeedback.lightImpact();
-          setState(() => _segment = selected.first);
-          _loadTasks();
-        },
+            ),
+        ],
       ),
     );
   }
