@@ -41,6 +41,8 @@ import { todayIsoLocal } from "../../features/calendar/calendarViewUtils.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { HubView } from "./HubView.js";
 import { DayStepper } from "../../features/calendar/DayPageHeader.js";
+import { RecorderButton } from "../../features/record/RecorderButton.js";
+import { RecordingSaveHost } from "../../features/record/RecordingSaveHost.js";
 import { ReviewSession } from "../../features/cards/ReviewSession.js";
 
 export interface AppBodyProps {
@@ -172,6 +174,8 @@ export function AppBody(props: AppBodyProps) {
   /** The rail top bar's add-picker anchor (viewport coords); null = closed. */
   const [addPicker, setAddPicker] = useState<{ top: number; left: number } | null>(null);
   return (
+    <>
+    <RecordingSaveHost client={client} />
     <div className="nt-body">
       <NodeLinkMenuHost
         client={client}
@@ -272,17 +276,20 @@ export function AppBody(props: AppBodyProps) {
               shareTarget={shareTarget}
               sectionsLayout={sectionsLayout}
               topBarActionsExtra={
-                parsedDay !== null ? (
-                  <DayStepper
-                    iso={parsedDay}
-                    onNavigateDay={(iso) => {
-                      void client
-                        .ensureDateChain(iso)
-                        .then(({ day }) => openPage(day))
-                        .catch(() => {});
-                    }}
-                  />
-                ) : undefined
+                <>
+                  {parsedDay !== null ? (
+                    <DayStepper
+                      iso={parsedDay}
+                      onNavigateDay={(iso) => {
+                        void client
+                          .ensureDateChain(iso)
+                          .then(({ day }) => openPage(day))
+                          .catch(() => {});
+                      }}
+                    />
+                  ) : undefined}
+                  <RecorderButton nodeId={selectedPageId} />
+                </>
               }
             />
           );
@@ -463,5 +470,6 @@ export function AppBody(props: AppBodyProps) {
       </NodeHoverPreviewHost>
       </NodeLinkMenuHost>
     </div>
+    </>
   );
 }

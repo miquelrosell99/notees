@@ -56,6 +56,10 @@ const JS_SCOPED = new Map<string, string>([
   // inline from React on the chart container).
   ["--gantt-months", "GanttView.tsx"],
   ["--gantt-today", "GanttView.tsx"],
+  // The recording meter's per-bar level: RecordingModal sets it inline on
+  // each bar from the live level history; the CSS consumes it as the bar
+  // height multiplier.
+  ["--nt-level", "RecordingModal.tsx"],
 ]);
 
 function walkFiles(dir: string, out: string[] = []): string[] {
