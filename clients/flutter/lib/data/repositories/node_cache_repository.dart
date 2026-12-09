@@ -22,6 +22,7 @@ import '../../domain/models/relay/lww.dart';
 import '../../domain/models/relay/property_value_shapes.dart';
 import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
+import '../../domain/services/task_dates.dart';
 import '../../core/utils/date_uuid.dart';
 
 /// Lightweight in-memory representation of a row from the server's `class` table.
@@ -5138,10 +5139,12 @@ class NodeCacheRepository {
     }
 
     if (filters.dateFrom != null || filters.dateTo != null) {
-      final dateStr =
-          node.properties[SystemPropertyUuids.taskDeadline] as String?;
-      if (dateStr == null || dateStr.isEmpty) return false;
-      final date = DateTime.tryParse(dateStr);
+      // The web bucketing rule (the earliest of Scheduled/Deadline with the
+      // legacy fallbacks), NOT the raw Deadline column — a Scheduled-only
+      // task must surface in its day's filter (Home's Today section and the
+      // Tasks Today tab share this read; the raw-Deadline arm was a
+      // scheduled-only blind spot).
+      final date = taskDueDate(node.properties);
       if (date == null) return false;
       final from = filters.dateFrom;
       final to = filters.dateTo;
