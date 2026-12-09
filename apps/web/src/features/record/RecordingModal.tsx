@@ -93,6 +93,17 @@ export function RecordingModal({ onClose }: { onClose: () => void }) {
             type="button"
             variant="outline"
             size="sm"
+            icon="mdi mdi-bookmark-outline"
+            aria-label="Add marker at the current time"
+            title="Add marker at the current time"
+            onClick={() => recorderStore.flag()}
+          >
+            Mark
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             icon={recording.phase === "paused" ? "mdi mdi-play" : "mdi mdi-pause"}
             aria-label={recording.phase === "paused" ? "Resume" : "Pause"}
             onClick={() => {

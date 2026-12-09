@@ -16,10 +16,17 @@ import { MediaRecorderEngine, type RecorderEngine } from "./recorder-engine.js";
 
 export type RecordingPhase = "idle" | "recording" | "paused";
 
+export interface RecordingBookmark {
+  seconds: number;
+  label?: string | undefined;
+}
+
 export interface PendingRecordingSave {
   blob: Blob;
   mimeType: string;
   nodeId: string;
+  /** The take's flag markers — bookmark blocks under the asset node. */
+  bookmarks: RecordingBookmark[];
 }
 
 export interface RecorderSnapshot {
@@ -29,6 +36,8 @@ export interface RecorderSnapshot {
   level: number;
   /** The node the live take will save onto; null when idle. */
   nodeId: string | null;
+  /** The take's flag markers, in drop order. */
+  bookmarks: RecordingBookmark[];
   /** A stopped take awaiting upload (the host consumes it). */
   pendingSave: PendingRecordingSave | null;
 }
@@ -37,6 +46,8 @@ interface RecorderActions {
   start(nodeId: string): Promise<void>;
   pause(): void;
   resume(): void;
+  /** Drop a flag marker at the current elapsed time. */
+  flag(label?: string): void;
   /** Stop & stash: the host uploads and reports. */
   requestSave(): Promise<void>;
   cancel(): Promise<void>;
@@ -53,6 +64,7 @@ function createRecorderStore(engine: RecorderEngine) {
   let nodeId: string | null = null;
   let nodeIdAtStop: string | null = null;
   let pendingSave: PendingRecordingSave | null = null;
+  let bookmarks: RecordingBookmark[] = [];
   let mimeType = "audio/webm";
   let elapsedTimer: ReturnType<typeof setInterval> | null = null;
   let levelTimer: ReturnType<typeof setInterval> | null = null;
@@ -65,6 +77,7 @@ function createRecorderStore(engine: RecorderEngine) {
     elapsedMs,
     level,
     nodeId,
+    bookmarks,
     pendingSave,
   };
   const emit = () => {
@@ -72,6 +85,7 @@ function createRecorderStore(engine: RecorderEngine) {
     snapshot.elapsedMs = elapsedMs;
     snapshot.level = level;
     snapshot.nodeId = nodeId;
+    snapshot.bookmarks = bookmarks;
     snapshot.pendingSave = pendingSave;
     for (const listener of listeners) listener();
   };
@@ -113,6 +127,7 @@ function createRecorderStore(engine: RecorderEngine) {
       phase = "recording";
       elapsedMs = 0;
       level = 0;
+      bookmarks = [];
       nodeId = target;
       armClocks();
       emit();
@@ -134,11 +149,22 @@ function createRecorderStore(engine: RecorderEngine) {
       emit();
     },
 
+    flag(label) {
+      if (phase === "idle") return;
+      bookmarks = [...bookmarks, { seconds: Math.floor(elapsedMs / 1000), label }];
+      emit();
+    },
+
     async requestSave() {
       if (phase === "idle") return;
       const blob = await teardown();
       if (blob === null || blob.size === 0) return;
-      pendingSave = { blob, mimeType, nodeId: nodeIdAtStop ?? "" };
+      pendingSave = {
+        blob,
+        mimeType,
+        nodeId: nodeIdAtStop ?? "",
+        bookmarks: [...bookmarks],
+      };
       emit();
     },
 
