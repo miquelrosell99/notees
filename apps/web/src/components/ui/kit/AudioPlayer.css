@@ -1,0 +1,24 @@
+/* AudioPlayer — the kit's audio playback primitive. */
+
+.nt-audio-player {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-full);
+  background-color: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  max-width: 100%;
+}
+
+.nt-audio-player__time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-xs);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-audio-player__seek {
+  flex: 1;
+  min-width: var(--spacing-16);
+  accent-color: var(--md-sys-color-primary);
+}
