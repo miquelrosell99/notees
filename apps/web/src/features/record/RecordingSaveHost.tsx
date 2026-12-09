@@ -23,7 +23,12 @@ function extensionFor(mimeType: string): string {
 
 export async function saveRecording(
   client: AnyClient,
-  input: { blob: Blob; mimeType: string; nodeId: string },
+  input: {
+    blob: Blob;
+    mimeType: string;
+    nodeId: string;
+    bookmarks: Array<{ seconds: number; label?: string | undefined }>;
+  },
 ): Promise<void> {
   const stamp = new Date()
     .toISOString()
@@ -52,9 +57,43 @@ export async function saveRecording(
           contentAst: [{ type: "asset_ref", assetId: assetNodeId }],
         },
       },
+      // Flag markers land as the asset node's embedded bookmark blocks —
+      // the strict "⚑ m:ss [label]" convention the player parses back
+      // (slice 3). Editable content like everything else in the outline.
+      ...input.bookmarks.map((bookmark) => ({
+        kind: "create" as const,
+        input: {
+          parentId: assetNodeId,
+          contentAst: [
+            {
+              type: "text" as const,
+              text: `⚑ ${formatBookmarkTime(bookmark.seconds)}${bookmark.label !== undefined && bookmark.label !== "" ? ` ${bookmark.label}` : ""}`,
+            },
+          ],
+        },
+      })),
     ],
     { verb: "save recording" },
   );
+}
+
+export function formatBookmarkTime(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+/** Parse the bookmark convention back: "⚑ 12:34 Key point" → {seconds, label}. */
+export function parseBookmarkText(
+  text: string,
+): { seconds: number; label?: string } | null {
+  const match = /^⚑ (\d{1,2}):(\d{2})(?:\s+(.*))?$/.exec(text);
+  if (match === null) return null;
+  const seconds = Number(match[1]) * 60 + Number(match[2]);
+  const label = match[3]?.trim();
+  return label === "" || label === undefined
+    ? { seconds }
+    : { seconds, label };
 }
 
 export function RecordingSaveHost({ client }: { client: AnyClient }) {
