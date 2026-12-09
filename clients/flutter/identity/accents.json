@@ -1,0 +1,7 @@
+{
+  "monochrome": { "name": "Monochrome", "monochrome": true },
+  "margin":     { "name": "Margin", "light": ["#2e5e46", "#ffffff"], "dark": ["#6da789", "#140e08"] },
+  "brown":      { "name": "Brown", "light": ["#a16b45", "#000000"], "dark": ["#caa082", "#140e08"] },
+  "teal":       { "name": "Teal", "light": ["#1fbdad", "#140e08"], "dark": ["#5de5d7", "#140e08"] },
+  "blue":       { "name": "Blue", "light": ["#3d6a96", "#ffffff"], "dark": ["#6d99c2", "#140e08"] }
+}
