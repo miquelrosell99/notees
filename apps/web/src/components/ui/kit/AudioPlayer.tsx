@@ -21,7 +21,21 @@ function formatTime(totalSec: number): string {
   return `${m}:${s}`;
 }
 
-export function AudioPlayer({ src, title }: { src: string; title: string }) {
+export interface AudioBookmark {
+  seconds: number;
+  label?: string | undefined;
+}
+
+export function AudioPlayer({
+  src,
+  title,
+  bookmarks = [],
+}: {
+  src: string;
+  title: string;
+  /** Flag markers (the recording's bookmark blocks) — ticks + jump list. */
+  bookmarks?: AudioBookmark[] | undefined;
+}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
@@ -109,6 +123,22 @@ export function AudioPlayer({ src, title }: { src: string; title: string }) {
       >
         {speed}×
       </Button>
+      {bookmarks.length > 0 && (
+        <span className="nt-audio-player__marks">
+          {bookmarks.map((bookmark, index) => (
+            <button
+              key={`${bookmark.seconds}-${index}`}
+              type="button"
+              className="nt-audio-player__mark"
+              title={bookmark.label ?? formatTime(bookmark.seconds)}
+              aria-label={`Jump to ${formatTime(bookmark.seconds)}${bookmark.label !== undefined && bookmark.label !== "" ? ` — ${bookmark.label}` : ""}`}
+              onClick={() => seek(bookmark.seconds)}
+            >
+              {formatTime(bookmark.seconds)}
+            </button>
+          ))}
+        </span>
+      )}
     </span>
   );
 }

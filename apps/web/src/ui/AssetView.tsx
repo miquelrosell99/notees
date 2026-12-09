@@ -24,7 +24,10 @@ import type { AssetInfo } from "@/core/workspace-client/index.js";
 
 import { Icon } from "./Icon.js";
 import { ImageModal } from "../components/ui/kit/ImageModal.js";
-import { AudioPlayer } from "../components/ui/kit/AudioPlayer.js";
+import { AudioPlayer, type AudioBookmark } from "../components/ui/kit/AudioPlayer.js";
+import { parseBookmarkText } from "../features/record/RecordingSaveHost.js";
+import { useClientVersion, type VersionedClient } from "../components/ui/kit/useClientVersion.js";
+import type { ClientNode } from "../core/workspace-client/types.js";
 import { notificationStore } from "../components/ui/kit/notificationStore.js";
 import { assetImageUrl } from "../features/collection/assetThumbs.js";
 
@@ -33,6 +36,10 @@ export interface AssetViewClient {
   getAssetInfo(id: string): AssetInfo | undefined;
   getAssetDataUrl(assetNodeId: string): Promise<string | null>;
   fetchAssetBytes(assetId: string): Promise<Blob>;
+  /** The bookmark surface (both real clients carry it; lean test doubles
+   *  may omit it — audio then renders without markers). */
+  getChildren?: ((id: string) => ClientNode[]) | undefined;
+  subscribe?: ((listener: () => void) => () => void) | undefined;
 }
 
 /** Human byte sizes for the chip: 412 B / 1.9 KB / 3.1 MB. */
@@ -60,6 +67,9 @@ export function AssetView({
   fullBleed?: boolean | undefined;
   client: AssetViewClient;
 }) {
+  // Re-read the asset node when the cache bumps (bookmarks arrive in the
+  // same save batch — the player picks them up without a reload).
+  useClientVersion(client.subscribe != null ? (client as VersionedClient) : null);
   const info = client.getAssetInfo(assetId);
   const isImage = info !== undefined && info.mimeType.startsWith("image/");
   const isAudio = info !== undefined && info.mimeType.startsWith("audio/");
@@ -138,9 +148,22 @@ export function AssetView({
   // Audio renders the in-app player (the file chip stays the fallback while
   // the bytes resolve and on decrypt failures).
   if (isAudio && audioUrl !== null) {
+    const bookmarks = (client.getChildren?.(assetId) ?? [])
+      .map((child) => {
+        const text = child.contentAst
+          .filter((token) => token.type === "text")
+          .map((token) => ("text" in token ? token.text : ""))
+          .join("");
+        return parseBookmarkText(text);
+      })
+      .filter((bookmark): bookmark is { seconds: number; label?: string } => bookmark !== null);
     return (
       <span className={`nt-asset nt-asset--audio${fullBleedClass}`}>
-        <AudioPlayer src={audioUrl} title={info.originalName} />
+        <AudioPlayer
+          src={audioUrl}
+          title={info.originalName}
+          bookmarks={bookmarks as AudioBookmark[]}
+        />
       </span>
     );
   }
