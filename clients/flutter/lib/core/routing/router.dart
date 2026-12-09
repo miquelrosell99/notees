@@ -28,6 +28,7 @@ import '../../features/auth/screens/splash_screen.dart';
 import '../../features/library/screens/trash_screen.dart';
 import '../../features/auth/screens/user_profile_screen.dart';
 import '../../features/auth/screens/workspace_management_screen.dart';
+import '../../shared/widgets/wide_constrained.dart';
 
 /// Route names.
 abstract class Routes {
@@ -59,10 +60,17 @@ abstract class Routes {
 CustomTransitionPage<void> _pushTransitionPage({
   required LocalKey key,
   required Widget child,
+  double contentWidth = 600,
+  bool fullBleed = false,
 }) {
   return CustomTransitionPage<void>(
     key: key,
-    child: child,
+    // Wide-window constraint (audit W1): every pushed route centers in a
+    // contentWidth column past phone widths (600 for lists/forms, 760 for
+    // reading surfaces); fullBleed opts out (Settings, the graph canvas).
+    child: fullBleed
+        ? child
+        : WideConstrained(maxWidth: contentWidth, child: child),
     transitionDuration: const Duration(milliseconds: 300),
     reverseTransitionDuration: const Duration(milliseconds: 250),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -164,6 +172,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const SettingsScreen(),
+          fullBleed: true,
         ),
       ),
       GoRoute(
@@ -222,6 +231,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
           return _pushTransitionPage(
             key: state.pageKey,
             child: NodeEditorScreen(nodeUuid: nodeUuid),
+          contentWidth: 760,
           );
         },
       ),
@@ -230,6 +240,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const GraphScreen(),
+          fullBleed: true,
         ),
       ),
       GoRoute(
@@ -280,6 +291,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const JournalContinuousScreen(),
+          contentWidth: 760,
         ),
       ),
       GoRoute(
