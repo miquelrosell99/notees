@@ -12,7 +12,7 @@ The mobile app is a **first-class native Flutter app** for Notees. It provides n
 - **Display name**: `Notees`
 - **Functional accent**: Advance Green `#2E5E46` (Margin Green brand identity)
 - **Architecture**: feature-first Flutter with Provider + ChangeNotifier, Dio, go_router, sqflite
-- **Native features**: biometric app lock, offline quick-capture queue, share receiver, voice recording onto the open page (mic button → recording sheet, app-level takes with the capture bubble as the status face, stop-saves through the asset pipeline), native block editor with inline styles and node/class/tag links, native list/card/table views, bottom navigation, advanced search filters, reusable node picker, native settings with server and account management, local task due-date reminders with snooze actions and boot reschedule, Android home-screen widgets (today's tasks, favorites, Inbox preview)
+- **Native features**: biometric app lock, offline quick-capture queue, share receiver, voice recording onto the open page (mic button → recording sheet, app-level takes with the capture bubble as the status face, stop-saves through the asset pipeline; a live take holds an Android **foreground service** — microphone type — so recording continues with the app backgrounded), native block editor with inline styles and node/class/tag links, native list/card/table views, bottom navigation, advanced search filters, reusable node picker, native settings with server and account management, local task due-date reminders with snooze actions and boot reschedule, Android home-screen widgets (today's tasks, favorites, Inbox preview)
 - **displayTemplate render consumption is PENDING (store done, schema v40, 2026-10-29).** The local store accepts and resolves the class-level `displayTemplate` wire key (fixture `class-display-template.json`), but no Flutter surface renders it yet — the web reference chrome (mentions, pickers, breadcrumbs, search rows) does. When building class-aware titles, follow the contract in this monorepo's `packages/protocol/SCHEMA.md` (reference-chrome only, the tri-state, the dual-key/folded placeholder rule, the equal-rank first-index-wins alias precedence).
 - **The derived-citekey read is ported and vector-pinned; no Flutter surface renders citekeys yet (2026-12-02).** `lib/domain/services/citekey.dart` + `citekey_derive.dart` are the 1:1 ports of the TS pattern/generation/derivation contracts (SCHEMA.md "Citations — citekey authority"), gated on the sources settings `citekeyAuthority` flag (`legacy` default = stored values rule; `derived` computes on read via `DerivedCitekeyMemo`), pinned to the shared golden vectors (`test/citekey_vectors_test.dart` reads `packages/domain/fixtures/sources/citekey-*.json` in place). When a surface needs a source's citekey, gather the derivation inputs from the local store (the `derivedCitekey.ts` engine's `derivationNodeOf` is the reference adapter: dual-track entry, carrier-aware citekey text, the reserved `pinned: true` per-value metadata) and fall back to the stored value when the gate answers null.
 
@@ -31,7 +31,7 @@ clients/flutter/
 │   ├── data/
 │   │   ├── models/           # ServerProfile, User, Node
 │   │   ├── repositories/     # Auth, Server, Workspace, Node
-│   │   └── local/            # sqflite database
+│   │   └── local/            # sqflite database (mobile: sqlcipher-capable; desktop: sqflite_common_ffi)
 │   ├── domain/
 │   │   ├── models/           # Relay op-log models (HLC, envelopes, payloads)
 │   │   └── services/         # Sync engine, offline queue, quick capture
@@ -172,6 +172,10 @@ For major refactors, trigger a CI build via `./trigger-ci-build.sh` rather than 
 
 - Server credentials and tokens are stored in `flutter_secure_storage`.
 - Biometric lock is enabled in Settings and gates app resume.
+- The **desktop** derived store (Linux/macOS/Windows, `sqflite_common_ffi`)
+  is **plaintext at rest** — the accepted dev-vehicle posture for the desktop
+  build; a keyed desktop build is future work. Mobile keeps the
+  sqlcipher-capable path.
 
 ## Server Reference
 
