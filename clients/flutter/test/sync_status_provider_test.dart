@@ -165,5 +165,66 @@ void main() {
         'Up to date',
       );
     });
+  
+    test('the two-tier gate: past promoteDelay the bar promotes to the labeled pill', () {
+      fakeAsync((async) {
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+          promoteDelay: const Duration(seconds: 5),
+        );
+        addTearDown(status.dispose);
+        status.syncStarted();
+        async.elapse(const Duration(milliseconds: 500));
+        expect(status.showProgressBar, isTrue);
+        expect(status.showPromotedBar, isFalse);
+
+        async.elapse(const Duration(seconds: 5));
+        expect(status.showPromotedBar, isTrue);
+        expect(status.barLabel, 'Syncing…');
+
+        // Progress lines ride the pill, same string as the sheet.
+        status.syncProgress(fraction: 0.5, applied: 42, total: 180);
+        expect(status.barLabel, '42 of 180 changes');
+        status.syncProgress(statusLine: 'Downloading snapshot… 45/163 MB');
+        expect(status.barLabel, 'Downloading snapshot… 45/163 MB');
+
+        // Completion demotes and clears.
+        status.syncCompleted();
+        expect(status.showProgressBar, isFalse);
+        expect(status.showPromotedBar, isFalse);
+        expect(status.barLabel, isNull);
+      });
+    });
+
+    test('a fast sync never promotes — the pill is long-sync chrome only', () {
+      fakeAsync((async) {
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+          promoteDelay: const Duration(seconds: 5),
+        );
+        addTearDown(status.dispose);
+        status.syncStarted();
+        async.elapse(const Duration(seconds: 2));
+        status.syncCompleted();
+        async.elapse(const Duration(seconds: 10));
+        expect(status.showPromotedBar, isFalse);
+      });
+    });
+
+    test('a failure cancels the promotion before it lands', () {
+      fakeAsync((async) {
+        final status = SyncStatusProvider(
+          activityDelay: const Duration(milliseconds: 400),
+          promoteDelay: const Duration(seconds: 5),
+        );
+        addTearDown(status.dispose);
+        status.syncStarted();
+        async.elapse(const Duration(seconds: 2));
+        status.syncFailed('network down');
+        async.elapse(const Duration(seconds: 10));
+        expect(status.showPromotedBar, isFalse);
+        expect(status.hasError, isTrue);
+      });
+    });
   });
 }

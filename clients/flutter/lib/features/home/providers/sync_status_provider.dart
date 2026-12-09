@@ -19,16 +19,28 @@ enum SyncPhase { upToDate, syncing, waiting, attention }
 /// ([activityDelay]) so a fast pull never flashes chrome. The raw error is
 /// kept for logs/debugging; widgets render [humanizeSyncError]'s sentence.
 class SyncStatusProvider extends ChangeNotifier {
-  SyncStatusProvider({this.activityDelay = const Duration(milliseconds: 400)});
+  SyncStatusProvider({
+    this.activityDelay = const Duration(milliseconds: 400),
+    this.promoteDelay = const Duration(seconds: 5),
+  });
 
   /// How long a sync must run before the progress bar appears — the
   /// anti-flash gate.
   final Duration activityDelay;
 
+  /// How long a sync must run before the bar PROMOTES into the labeled
+  /// status pill (the two-tier chrome): routine syncs stay a 3dp bar; long
+  /// syncs — a big catch-up, the snapshot restore — earn the explanation
+  /// ("Downloading snapshot… 45/163 MB") because a user watching an
+  /// anonymous bar creep for minutes reasonably wonders what it is.
+  final Duration promoteDelay;
+
   SyncPhase _phase = SyncPhase.upToDate;
   bool _syncInFlight = false;
   bool _barVisible = false;
   Timer? _activityTimer;
+  bool _promoted = false;
+  Timer? _promoteTimer;
 
   double? _fraction;
   int _applied = 0;
@@ -44,6 +56,21 @@ class SyncStatusProvider extends ChangeNotifier {
 
   /// The delay-gated progress-bar visibility.
   bool get showProgressBar => _barVisible;
+
+  /// The long-sync promotion: the bar has been up past [promoteDelay] and
+  /// renders as the labeled status pill.
+  bool get showPromotedBar => _barVisible && _promoted;
+
+  /// The pill's one-liner — the same humanized line the detail sheet shows:
+  /// the snapshot download progress when live, else the applied/total
+  /// counts, else the plain phase word.
+  String? get barLabel {
+    if (!_barVisible) return null;
+    final line = _statusLine;
+    if (line != null) return line;
+    if (_total > 0) return '$_applied of $_total changes';
+    return 'Syncing…';
+  }
 
   /// 0–1 when known (catch-up pages or snapshot-download bytes), null for an
   /// indeterminate bar.
@@ -120,9 +147,16 @@ class SyncStatusProvider extends ChangeNotifier {
     _total = 0;
     _statusLine = null;
     _phase = SyncPhase.syncing;
+    _promoted = false;
     _activityTimer?.cancel();
     _activityTimer = Timer(activityDelay, () {
       _barVisible = true;
+      notifyListeners();
+    });
+    _promoteTimer?.cancel();
+    _promoteTimer = Timer(promoteDelay, () {
+      if (!_syncInFlight) return;
+      _promoted = true;
       notifyListeners();
     });
     notifyListeners();
@@ -150,6 +184,9 @@ class SyncStatusProvider extends ChangeNotifier {
     _pendingCount = pendingCount;
     _syncInFlight = false;
     _barVisible = false;
+    _promoted = false;
+    _promoteTimer?.cancel();
+    _promoteTimer = null;
     _fraction = null;
     _statusLine = null;
     _rawError = null;
@@ -167,6 +204,9 @@ class SyncStatusProvider extends ChangeNotifier {
     _rawError = error;
     _syncInFlight = false;
     _barVisible = false;
+    _promoted = false;
+    _promoteTimer?.cancel();
+    _promoteTimer = null;
     _fraction = null;
     _statusLine = null;
     _phase = SyncPhase.attention;
@@ -188,6 +228,7 @@ class SyncStatusProvider extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _activityTimer?.cancel();
+    _promoteTimer?.cancel();
     super.dispose();
   }
 }

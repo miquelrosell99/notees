@@ -69,9 +69,9 @@ void main() {
         'Tasks',
         'Journal',
         'Library',
-        'Search',
+        'More',
       ].where(labels.contains).toList();
-      expect(navLabels, ['Home', 'Tasks', 'Journal', 'Library', 'Search']);
+      expect(navLabels, ['Home', 'Tasks', 'Journal', 'Library', 'More']);
       expect(find.text('Cards'), findsNothing);
 
       // The remapped indices: Tasks 1, Journal 2, Library 3.
@@ -120,12 +120,12 @@ void main() {
       await tester.pump();
 
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect(bar.destinations.length, 5); // four + Search
+      expect(bar.destinations.length, 5); // four + the More slot
       expect(find.byType(NavigationRail), findsNothing);
     });
   });
 
-  group('drag pill and more sheet', () {
+  group('the More destination and its sheet', () {
     void narrow(WidgetTester tester) {
       tester.view.physicalSize = const Size(1200.0, 1800.0);
       addTearDown(tester.view.resetPhysicalSize);
@@ -151,23 +151,23 @@ void main() {
       return router;
     }
 
-    testWidgets('the pill sits above the five-destination bar', (tester) async {
+    testWidgets('the bar ends in the labeled More slot', (tester) async {
       narrow(tester);
       await pumpShell(tester, auth: fakeAuth());
 
-      expect(find.byKey(const Key('nav-more-pill')), findsOneWidget);
+      expect(find.byKey(const Key('nav-more-pill')), findsNothing);
       final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(bar.destinations.length, 5);
     });
 
-    testWidgets('tapping the pill opens the sheet; Cards pushes the hub',
+    testWidgets('tapping More opens the sheet; Cards pushes the hub',
         (tester) async {
       narrow(tester);
       final router = await pumpShell(tester, auth: fakeAuth());
 
-      await tester.tap(find.byKey(const Key('nav-more-pill')));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      for (final label in ['Cards', 'Inbox', 'Graph', 'Notifications', 'Settings']) {
+      for (final label in ['Cards', 'Inbox', 'Graph', 'Notifications', 'Settings', 'Search']) {
         expect(find.text(label), findsWidgets);
       }
 
@@ -177,29 +177,16 @@ void main() {
       expect(router.routerDelegate.currentConfiguration.matches.length, 2);
     });
 
-    testWidgets('dragging the pill upward opens the sheet', (tester) async {
+    testWidgets('More is not a tab — the selection stays on the current tab', (tester) async {
       narrow(tester);
       await pumpShell(tester, auth: fakeAuth());
 
-      await tester.drag(
-        find.byKey(const Key('nav-more-pill')),
-        const Offset(0, -80),
-      );
+      await tester.tap(find.text('Tasks'));
       await tester.pumpAndSettle();
-      expect(find.text('Notifications'), findsWidgets);
-    });
-
-    testWidgets('a fast fling on the pill opens the sheet', (tester) async {
-      narrow(tester);
-      await pumpShell(tester, auth: fakeAuth());
-
-      await tester.fling(
-        find.byKey(const Key('nav-more-pill')),
-        const Offset(0, -200),
-        800,
-      );
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      expect(find.text('Notifications'), findsWidgets);
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.selectedIndex, 1);
     });
 
     testWidgets('the rail exposes every sheet target and no pill',
@@ -225,7 +212,7 @@ void main() {
       await tester.tap(find.text('Tasks'));
       await tester.pump();
 
-      await tester.tap(find.byKey(const Key('nav-more-pill')));
+      await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Inbox'));
       await tester.pumpAndSettle();

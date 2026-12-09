@@ -212,10 +212,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _NavPill(
-                    key: const Key('nav-more-pill'),
-                    onExpand: _openMoreSheet,
-                  ),
                   NavigationBar(
                     selectedIndex: _currentIndex,
                     onDestinationSelected: _onDestinationSelected,
@@ -229,10 +225,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
                           label: d.label,
                         ),
                       ),
+                      // The overflow slot: an explicit, labeled More
+                      // destination (the iOS tab-bar/M3 convention). The
+                      // old unlabeled drag-pill hid the secondary surfaces
+                      // — Settings included — behind an affordance nobody
+                      // could find. Search moved to the Home top bar (the
+                      // universal convention; the rail keeps its Search
+                      // destination).
                       NavigationDestination(
-                        icon: Icon(MdiIcons.magnify),
-                        selectedIcon: Icon(MdiIcons.magnify),
-                        label: 'Search',
+                        icon: Icon(MdiIcons.dotsGrid),
+                        selectedIcon: Icon(MdiIcons.dotsGrid),
+                        label: 'More',
                       ),
                     ],
                   ),
@@ -262,11 +265,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
     setState(() => _currentIndex = index);
   }
 
-  /// Handles the destinations after the tabs: extra 0 is Search (both bar and
-  /// rail); extras 1-4 are the [_moreDestinations] targets (rail-only).
+  /// Handles the destinations after the tabs: on the phone bar extra 0 is
+  /// the More slot (opens the secondary sheet, never a tab switch); extras
+  /// 1-4 are the [_moreDestinations] targets (rail-only).
   void _onExtraSelected(int extra) {
     if (extra == 0) {
-      _openSearch();
+      _openMoreSheet();
       return;
     }
     HapticFeedback.lightImpact();
@@ -304,6 +308,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     onTap: () {
                       Navigator.of(sheetContext).pop();
                       setState(() => _currentIndex = 0);
+                    },
+                  ),
+                ),
+                SizedBox(
+                  width: (width - 48) / 3,
+                  child: _MoreSheetEntry(
+                    label: 'Search',
+                    icon: MdiIcons.magnify,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _openSearch();
                     },
                   ),
                 ),
@@ -368,61 +383,6 @@ class _NavDestination {
   final String label;
   final IconData icon;
   final IconData selectedIcon;
-}
-
-/// The grab-pill stacked above the bottom bar. Tap, an upward drag past a
-/// small threshold, or a fast upward fling all expand the more-sheet.
-class _NavPill extends StatefulWidget {
-  const _NavPill({super.key, required this.onExpand});
-
-  final VoidCallback onExpand;
-
-  @override
-  State<_NavPill> createState() => _NavPillState();
-}
-
-class _NavPillState extends State<_NavPill> {
-  double _dragDistance = 0;
-
-  void _expand() {
-    HapticFeedback.lightImpact();
-    widget.onExpand();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragStart: (_) => _dragDistance = 0,
-      onVerticalDragUpdate: (details) => _dragDistance += details.delta.dy,
-      onVerticalDragEnd: (details) {
-        final velocity = details.primaryVelocity ?? 0;
-        if (velocity < -300 || _dragDistance < -24) {
-          _expand();
-        }
-      },
-      child: Tooltip(
-        message: 'More',
-        child: InkWell(
-          onTap: _expand,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Container(
-                width: 32,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _MoreSheetEntry extends StatelessWidget {

@@ -283,4 +283,38 @@ void main() {
     expect(find.text('boom'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Try again'), findsOneWidget);
   });
+
+  testWidgets('the two-tier bar: quiet bar first, the labeled pill after the promote gate', (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: const Duration(milliseconds: 400),
+      promoteDelay: const Duration(seconds: 5),
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+    await tester.pumpWidget(_wrap(status, const Scaffold(body: SyncProgressBar())));
+    await tester.pump();
+
+    // Anti-flash gate: no bar yet.
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('42 of 180 changes'), findsNothing);
+
+    status.syncProgress(fraction: 0.23, applied: 42, total: 180);
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('42 of 180 changes'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    // The pill announces itself to screen readers (live region) — the
+    // semantics annotation wraps the pill's subtree, so its nodes carry
+    // the label.
+    expect(
+      tester.getSemantics(find.text('42 of 180 changes')).label,
+      contains('42 of 180 changes'),
+    );
+
+    status.syncCompleted();
+    await tester.pump();
+    expect(find.text('42 of 180 changes'), findsNothing);
+  });
 }
