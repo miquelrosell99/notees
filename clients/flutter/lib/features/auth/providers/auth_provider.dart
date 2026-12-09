@@ -540,9 +540,9 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<SyncV2Service?> _buildSyncService(Dio dio) async {
-    // The local SQLite queue (sqflite_sqlcipher) only has Android/iOS
-    // implementations; elsewhere repositories talk to the API directly
-    // when there is no sync service.
+    // The local SQLite store is mobile (sqlcipher) + desktop (ffi,
+    // plaintext at rest — see AppDatabase.isSupported); elsewhere
+    // repositories talk to the API directly when there is no sync service.
     if (!AppDatabase.isSupported) return null;
     final clientId = await getClientId(prefs);
     return SyncV2Service(

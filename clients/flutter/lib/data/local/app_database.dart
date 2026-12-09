@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../../core/constants/system.dart';
@@ -48,10 +49,19 @@ class AppDatabase {
   Database? _db;
 
   /// Whether the local SQLite database has a platform implementation.
-  /// sqflite_sqlcipher only supports Android and iOS.
+  /// Android/iOS ride sqflite_sqlcipher (SQLCipher at rest); desktop
+  /// (Linux/macOS/Windows) rides sqflite_common_ffi — the derived store is
+  /// PLAINTEXT at rest there (no SQLCipher binding ships for ffi), which is
+  /// the accepted dev-vehicle posture (audit N6): E2EE workspace content is
+  /// decrypted in the derived store, so a desktop device at rest exposes
+  /// it — full-disk encryption is the mitigation, and a keyed desktop
+  /// build remains future work.
   static bool get isSupported =>
       defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.windows;
 
   /// The SQLCipher password used when opening the database.
   /// Set to `null` to use an unencrypted database.
@@ -76,6 +86,21 @@ class AppDatabase {
     final factory = debugDatabaseFactory;
     if (factory != null) {
       return factory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 45,
+          onCreate: _onCreate,
+          onUpgrade: _onUpgrade,
+        ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows) {
+      // Desktop: ffi SQLite (see [isSupported] — plaintext at rest, the
+      // dev-vehicle posture).
+      ffi.sqfliteFfiInit();
+      return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
           version: 45,
@@ -136,6 +161,9 @@ class AppDatabase {
     await _migrateV40(db);
     await _migrateV41(db);
     await _migrateV42(db);
+    await _migrateV43(db);
+    await _migrateV44(db);
+    await _createPendingAsset(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
