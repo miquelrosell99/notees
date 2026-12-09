@@ -1,0 +1,269 @@
+{
+  "version": "2.1.0",
+  "palette": "warm",
+  "generatedWith": "scripts/build-tokens.mjs mixOklab/mixSrgb",
+  "accents": {
+    "monochrome": {
+      "dark": [
+        "#f4f3f1",
+        "#161412"
+      ],
+      "light": [
+        "#221a13",
+        "#f7f4ec"
+      ]
+    },
+    "margin": {
+      "dark": [
+        "#6da789",
+        "#140e08"
+      ],
+      "light": [
+        "#2e5e46",
+        "#ffffff"
+      ]
+    },
+    "brown": {
+      "dark": [
+        "#caa082",
+        "#140e08"
+      ],
+      "light": [
+        "#a16b45",
+        "#000000"
+      ]
+    },
+    "teal": {
+      "dark": [
+        "#5de5d7",
+        "#140e08"
+      ],
+      "light": [
+        "#1fbdad",
+        "#140e08"
+      ]
+    },
+    "blue": {
+      "dark": [
+        "#6d99c2",
+        "#140e08"
+      ],
+      "light": [
+        "#3d6a96",
+        "#ffffff"
+      ]
+    }
+  },
+  "matrix": {
+    "monochrome": {
+      "dark": {
+        "primary": "#f4f3f1",
+        "onPrimary": "#161412",
+        "background": "#1f1f1f",
+        "onBackground": "#f4f3f1",
+        "surface": "#292928",
+        "onSurface": "#f4f3f1",
+        "surfaceVariant": "#333331",
+        "onSurfaceVariant": "#aeaaa5",
+        "surfaceDim": "#171615",
+        "surfaceContainerLowest": "#171615",
+        "surfaceContainerLow": "#292827",
+        "surfaceContainer": "#30302f",
+        "surfaceContainerHigh": "#373735",
+        "surfaceContainerHighest": "#42423e",
+        "outline": "#40403c",
+        "outlineVariant": "#333331",
+        "primaryContainer": "#525150",
+        "onPrimaryContainer": "#f4f3f1"
+      },
+      "light": {
+        "primary": "#221a13",
+        "onPrimary": "#f7f4ec",
+        "background": "#e4e0d8",
+        "onBackground": "#221a13",
+        "surface": "#f0efef",
+        "onSurface": "#221a13",
+        "surfaceVariant": "#d6d2ca",
+        "onSurfaceVariant": "#585048",
+        "surfaceDim": "#dbd8d5",
+        "surfaceContainerLowest": "#f5f5f4",
+        "surfaceContainerLow": "#e3e2df",
+        "surfaceContainer": "#e8e6e3",
+        "surfaceContainerHigh": "#d6d2ca",
+        "surfaceContainerHighest": "#cdcac7",
+        "outline": "#c4beb3",
+        "outlineVariant": "#d6d4d0",
+        "primaryContainer": "#d9d8d7",
+        "onPrimaryContainer": "#221a13"
+      }
+    },
+    "margin": {
+      "dark": {
+        "primary": "#6da789",
+        "onPrimary": "#140e08",
+        "background": "#191b1a",
+        "onBackground": "#f0f1ee",
+        "surface": "#212522",
+        "onSurface": "#f0f1ee",
+        "surfaceVariant": "#282d29",
+        "onSurfaceVariant": "#a5a59d",
+        "surfaceDim": "#131412",
+        "surfaceContainerLowest": "#131412",
+        "surfaceContainerLow": "#232523",
+        "surfaceContainer": "#282b28",
+        "surfaceContainerHigh": "#2d312d",
+        "surfaceContainerHighest": "#353a33",
+        "outline": "#323831",
+        "outlineVariant": "#282d29",
+        "primaryContainer": "#303f37",
+        "onPrimaryContainer": "#92bca5"
+      },
+      "light": {
+        "primary": "#2e5e46",
+        "onPrimary": "#ffffff",
+        "background": "#e6e7de",
+        "onBackground": "#231d15",
+        "surface": "#f2f5f3",
+        "onSurface": "#231d15",
+        "surfaceVariant": "#d9dbd1",
+        "onSurfaceVariant": "#59554c",
+        "surfaceDim": "#dcddd9",
+        "surfaceContainerLowest": "#f6f8f7",
+        "surfaceContainerLow": "#e5e8e4",
+        "surfaceContainer": "#ebede9",
+        "surfaceContainerHigh": "#d9dbd1",
+        "surfaceContainerHighest": "#d1d5cf",
+        "outline": "#c6c7b9",
+        "outlineVariant": "#d8dbd5",
+        "primaryContainer": "#dce4e0",
+        "onPrimaryContainer": "#262d21"
+      }
+    },
+    "brown": {
+      "dark": {
+        "primary": "#caa082",
+        "onPrimary": "#140e08",
+        "background": "#1d1b1a",
+        "onBackground": "#f3f0ee",
+        "surface": "#272421",
+        "onSurface": "#f3f0ee",
+        "surfaceVariant": "#302c29",
+        "onSurfaceVariant": "#aba59d",
+        "surfaceDim": "#161412",
+        "surfaceContainerLowest": "#161412",
+        "surfaceContainerLow": "#272522",
+        "surfaceContainer": "#2e2b28",
+        "surfaceContainerHigh": "#34312d",
+        "surfaceContainerHighest": "#3e3a33",
+        "outline": "#3c3730",
+        "outlineVariant": "#302c29",
+        "primaryContainer": "#483d34",
+        "onPrimaryContainer": "#d5b6a0"
+      },
+      "light": {
+        "primary": "#a16b45",
+        "onPrimary": "#000000",
+        "background": "#f0e9de",
+        "onBackground": "#281e15",
+        "surface": "#faf6f3",
+        "onSurface": "#281e15",
+        "surfaceVariant": "#e6ddd2",
+        "onSurfaceVariant": "#61564c",
+        "surfaceDim": "#e4ded9",
+        "surfaceContainerLowest": "#fbf9f7",
+        "surfaceContainerLow": "#eee9e4",
+        "surfaceContainer": "#f5eee9",
+        "surfaceContainerHigh": "#e6ddd2",
+        "surfaceContainerHighest": "#e0d7cf",
+        "outline": "#d3c8ba",
+        "outlineVariant": "#e3dcd6",
+        "primaryContainer": "#f0e7e0",
+        "onPrimaryContainer": "#463121"
+      }
+    },
+    "teal": {
+      "dark": {
+        "primary": "#5de5d7",
+        "onPrimary": "#140e08",
+        "background": "#191e1d",
+        "onBackground": "#f0f3f0",
+        "surface": "#222827",
+        "onSurface": "#f0f3f0",
+        "surfaceVariant": "#29322f",
+        "onSurfaceVariant": "#a6aaa3",
+        "surfaceDim": "#141614",
+        "surfaceContainerLowest": "#141614",
+        "surfaceContainerLow": "#232826",
+        "surfaceContainer": "#282f2d",
+        "surfaceContainerHigh": "#2e3633",
+        "surfaceContainerHighest": "#35413c",
+        "outline": "#333e39",
+        "outlineVariant": "#29322f",
+        "primaryContainer": "#2e4e4a",
+        "onPrimaryContainer": "#86e9de"
+      },
+      "light": {
+        "primary": "#1fbdad",
+        "onPrimary": "#140e08",
+        "background": "#eaf0e7",
+        "onBackground": "#252119",
+        "surface": "#f4fbfa",
+        "onSurface": "#252119",
+        "surfaceVariant": "#dde6dd",
+        "onSurfaceVariant": "#5c5b52",
+        "surfaceDim": "#dfe4e0",
+        "surfaceContainerLowest": "#f8fcfc",
+        "surfaceContainerLow": "#e9efec",
+        "surfaceContainer": "#eef5f2",
+        "surfaceContainerHigh": "#dde6dd",
+        "surfaceContainerHighest": "#d6e1dc",
+        "outline": "#cbd1c4",
+        "outlineVariant": "#dce3df",
+        "primaryContainer": "#ddf4f2",
+        "onPrimaryContainer": "#24483e"
+      }
+    },
+    "blue": {
+      "dark": {
+        "primary": "#6d99c2",
+        "onPrimary": "#140e08",
+        "background": "#191b1d",
+        "onBackground": "#f0f0f0",
+        "surface": "#212425",
+        "onSurface": "#f0f0f0",
+        "surfaceVariant": "#282c2e",
+        "onSurfaceVariant": "#a5a4a2",
+        "surfaceDim": "#131414",
+        "surfaceContainerLowest": "#131414",
+        "surfaceContainerLow": "#222425",
+        "surfaceContainer": "#282a2c",
+        "surfaceContainerHigh": "#2d3032",
+        "surfaceContainerHighest": "#34393a",
+        "outline": "#323637",
+        "outlineVariant": "#282c2e",
+        "primaryContainer": "#303b44",
+        "onPrimaryContainer": "#92b1cf"
+      },
+      "light": {
+        "primary": "#3d6a96",
+        "onPrimary": "#ffffff",
+        "background": "#e7e9e5",
+        "onBackground": "#241e19",
+        "surface": "#f3f6f9",
+        "onSurface": "#241e19",
+        "surfaceVariant": "#dbdddb",
+        "onSurfaceVariant": "#5a5651",
+        "surfaceDim": "#dddedf",
+        "surfaceContainerLowest": "#f7f9fb",
+        "surfaceContainerLow": "#e7e9eb",
+        "surfaceContainer": "#eceef0",
+        "surfaceContainerHigh": "#dbdddb",
+        "surfaceContainerHighest": "#d3d7da",
+        "outline": "#c8c8c3",
+        "outlineVariant": "#dadcdd",
+        "primaryContainer": "#dfe7ee",
+        "onPrimaryContainer": "#2a3138"
+      }
+    }
+  }
+}

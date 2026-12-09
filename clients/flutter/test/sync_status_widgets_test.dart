@@ -215,7 +215,7 @@ void main() {
     ]) {
       final theme = buildNoteesTheme(
         brightness: Brightness.dark,
-        accent: accent,
+        seedOverride: accent,
       );
       await tester.pumpWidget(
         ChangeNotifierProvider<SyncStatusProvider>.value(

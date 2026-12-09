@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import './app_colors.dart';
 import './theme_builder.dart';
 
 /// Persists and exposes the user's appearance choices.
@@ -17,13 +16,14 @@ class ThemeProvider extends ChangeNotifier {
     return AppThemeMode.values.byName(raw ?? AppThemeMode.system.name);
   }
 
-  /// Fleet theming: monochrome white is the default accent; sage, orange,
-  /// and dynamic color are opt-in alternatives.
+  /// The fleet curated accent (default Monochrome). Retired picker values
+  /// migrate: white → monochrome, functional → margin, cream → brown.
   AppAccent get accent {
     final raw = _prefs.getString(_accentKey);
+    final migrated = _legacyAccents[raw] ?? raw;
     return AppAccent.values.firstWhere(
-      (a) => a.name == raw,
-      orElse: () => AppAccent.white,
+      (a) => a.name == migrated,
+      orElse: () => AppAccent.monochrome,
     );
   }
 
@@ -49,14 +49,12 @@ class ThemeProvider extends ChangeNotifier {
 
   /// Builds the light or dark theme for the given [brightness], taking into
   /// account the current accent preference and the optional Material You
-  /// [dynamicColor].
+  /// [dynamicColor] (used only when the picker is on Dynamic).
   ThemeData themeFor(Brightness brightness, Color? dynamicColor) {
-    final effectiveAccent = accent == AppAccent.dynamicColor
-        ? (dynamicColor ?? noteesAccent)
-        : resolveAccent(accent, dynamicColor);
     return buildNoteesTheme(
       brightness: brightness,
-      accent: effectiveAccent,
+      accent: accent,
+      seedOverride: accent == AppAccent.dynamicColor ? dynamicColor : null,
       pureBlack: pureBlack,
     );
   }
@@ -64,6 +62,12 @@ class ThemeProvider extends ChangeNotifier {
   static const _themeModeKey = 'theme_mode';
   static const _accentKey = 'accent';
   static const _pureBlackKey = 'pure_black';
+
+  static const _legacyAccents = {
+    'white': 'monochrome',
+    'functional': 'margin',
+    'cream': 'brown',
+  };
 }
 
 /// Root widget that watches system brightness and dynamic color and rebuilds
@@ -87,12 +91,12 @@ class NoteesDynamicTheme extends StatelessWidget {
         final isDark = mode == AppThemeMode.dark ||
             (mode == AppThemeMode.system && brightness == Brightness.dark);
 
-        final accent = provider.accent == AppAccent.dynamicColor
+        final dynamicSeed = provider.accent == AppAccent.dynamicColor
             ? (isDark ? darkDynamic?.primary : lightDynamic?.primary)
-            : resolveAccent(provider.accent, null);
+            : null;
 
-        final lightTheme = provider.themeFor(Brightness.light, accent);
-        final darkTheme = provider.themeFor(Brightness.dark, accent);
+        final lightTheme = provider.themeFor(Brightness.light, dynamicSeed);
+        final darkTheme = provider.themeFor(Brightness.dark, dynamicSeed);
 
         return AnimatedBuilder(
           animation: provider,

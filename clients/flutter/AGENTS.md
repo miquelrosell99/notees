@@ -162,9 +162,10 @@ For major refactors, trigger a CI build via `./trigger-ci-build.sh` rather than 
 ## Design System
 
 - Monochrome base layer dominates 90%+ of the UI.
-- Accent is monochrome white by default; Advance Green `#2E5E46`, paper `#F7F4EC`, and dynamic color are opt-in alternatives (Settings → Appearance). The accent is used only for selected states, badges, primary buttons, and status indicators.
-- Cards use `borderRadius: 20`, zero elevation, subtle outline at 10% opacity.
-- Bottom sheets use top radius of 28.
+- **Theming rides the generated fleet theme** (`lib/core/theme/generated/fleet_theme.g.dart`, emitted by the `rosellramos-design-system` skill from `identity/accents.json` — regenerate, never hand-edit; `test/theme_parity_test.dart` + `test/fixtures/parity_matrix.json` pin the runtime to the CSS tokens). App-side theme code is a thin wrapper (`theme_builder.dart`); the oklab color-mix math and the component registers live in the generated runtime.
+- **One seed, whole scheme** (fleet ruling 2026-12-09): the accent tints every surface in BOTH modes — dark over graphite bases, light over paper bases. The only pure black is OLED; the only no-hue experience is Monochrome. Never an accent over unrelated pinned neutrals.
+- The accent picker: Monochrome (default), Margin, Brown, Teal, Blue, and Dynamic color — five labeled swatches max, ids matching the web client's `data-accent` values. Retired picker values (white/functional/cream) migrate on read in `theme_provider.dart`.
+- Cards use `borderRadius: 20`, zero elevation, subtle outline at 10% opacity. Bottom sheets and dialogs use 28. Buttons are corner-full (the M3 ruling), inputs 12, chips 12, list tiles 16.
 - Dynamic color is supported via `dynamic_color` and can be enabled in Settings.
 
 ## Security Notes
