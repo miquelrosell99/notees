@@ -61,6 +61,7 @@ void main() {
       required String name,
       String? statusValue,
       String? deadline,
+      String? scheduled,
     }) {
       final properties = <String, dynamic>{};
       if (statusValue != null) {
@@ -68,6 +69,9 @@ void main() {
       }
       if (deadline != null) {
         properties[SystemPropertyUuids.taskDeadline] = deadline;
+      }
+      if (scheduled != null) {
+        properties[SystemPropertyUuids.taskScheduled] = scheduled;
       }
       return Node(
         id: 0,
@@ -183,6 +187,38 @@ void main() {
       );
       expect(tasks.length, 1);
       expect(tasks.first.uuid, 't-1');
+    });
+
+    test('the date filter rides the web bucketing rule — a Scheduled-only task surfaces in its day', () async {
+      final today = DateTime(2026, 12, 10);
+      final todayStart = DateTime(today.year, today.month, today.day);
+      await repo.upsert(makeTask(
+        uuid: 't-deadline',
+        name: 'Deadline task',
+        deadline: today.toIso8601String(),
+      ));
+      await repo.upsert(makeTask(
+        uuid: 't-scheduled',
+        name: 'Scheduled-only task',
+        scheduled: today.toIso8601String(),
+      ));
+      await repo.upsert(makeTask(
+        uuid: 't-tomorrow',
+        name: 'Tomorrow task',
+        deadline: DateTime(2026, 12, 11).toIso8601String(),
+      ));
+      await repo.upsert(makeTask(uuid: 't-undated', name: 'Undated task'));
+
+      final todays = await repo.searchWithFilters(SearchFilters(
+        nodeType: SearchKind.task,
+        taskState: TaskState.open,
+        dateFrom: todayStart,
+        dateTo: todayStart,
+      ));
+      expect(
+        todays.map((t) => t.uuid).toSet(),
+        {'t-deadline', 't-scheduled'},
+      );
     });
 
     test('favorites are stored per workspace and ordered', () async {

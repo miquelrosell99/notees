@@ -88,6 +88,21 @@ void main() {
       expect(find.byType(LibraryScreen), findsOneWidget);
     });
 
+    testWidgets('the Home agenda renders with the honest empty line', (tester) async {
+      tester.view.physicalSize = const Size(1200.0, 1800.0);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(appWithShell());
+      // Home loads async; settle past the load.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      // The Today agenda anchors the page even when everything is empty:
+      // the honest "no tasks" line instead of a hole (the audit's
+      // empty-home finding).
+      expect(find.text('No tasks due today'), findsOneWidget);
+    });
+
     testWidgets('a stale out-of-range initialIndex falls back to Home',
         (tester) async {
       tester.view.physicalSize = const Size(1200.0, 1800.0);

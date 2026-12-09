@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/constants/system.dart';
 import '../../../core/utils/node_display_name.dart';
 import '../../../data/models/node.dart';
 import '../../../data/repositories/local_recents_repository.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../domain/models/search_filters.dart';
+import '../../../domain/services/store_change_bus.dart';
+import '../../../domain/services/task_completion.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
@@ -54,8 +60,11 @@ class HomeScreenState extends State<HomeScreen> {
   List<Node> _favorites = [];
   List<Node> _recents = [];
   List<Node> _inbox = [];
+  List<Node> _todayTasks = [];
   Set<String> _favoriteUuids = {};
   bool _initialized = false;
+  StreamSubscription<void>? _storeSub;
+  Timer? _storeDebounce;
 
   late final NodeActions _actions;
   late final LocalRecentsRepository _localRecents;
@@ -66,6 +75,13 @@ class HomeScreenState extends State<HomeScreen> {
     _localRecents = LocalRecentsRepository(
       context.read<AuthProvider>().prefs,
     );
+    // Home refreshes when the workspace changes (the sync badge's bus): a
+    // capture, a completed task, a new favorite lands without leaving the
+    // page — the audit's N4 (sections were a snapshot of app-boot).
+    _storeSub = StoreChangeBus.instance.changes.listen((_) {
+      _storeDebounce?.cancel();
+      _storeDebounce = Timer(const Duration(milliseconds: 300), _loadHome);
+    });
     _actions = NodeActions(
       isFavorite: (node) => _favoriteUuids.contains(node.uuid),
       onFavoriteChanged: (node, favorite) {
@@ -81,6 +97,13 @@ class HomeScreenState extends State<HomeScreen> {
       onOpened: (node) => _localRecents.recordOpen(node.uuid),
     );
     _loadHome();
+  }
+
+  @override
+  void dispose() {
+    _storeSub?.cancel();
+    _storeDebounce?.cancel();
+    super.dispose();
   }
 
   /// Best-effort wrapper: a failed fetch degrades to an empty section instead
@@ -99,6 +122,8 @@ class HomeScreenState extends State<HomeScreen> {
         .getOrCreateDailyJournal(DateTime.now())
         .then<Node?>((journal) => journal)
         .catchError((_) => null);
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
     final results = await Future.wait([
       today,
       _guard(repo.fetchFavorites(limit: 5)),
@@ -108,6 +133,15 @@ class HomeScreenState extends State<HomeScreen> {
           .fetchFavoriteUuids()
           .then((uuids) => uuids.toSet())
           .catchError((_) => <String>{}),
+      // The Tasks hub's Today segment, verbatim — Home's agenda and the hub
+      // can never disagree about what "today" means.
+      _guard(repo.searchWithFilters(SearchFilters(
+        nodeType: SearchKind.task,
+        taskState: TaskState.open,
+        dateFrom: todayStart,
+        dateTo: todayStart,
+        limit: 50,
+      ))),
     ]);
     if (!mounted) return;
 
@@ -146,6 +180,7 @@ class HomeScreenState extends State<HomeScreen> {
       _recents = recents;
       _inbox = results[3] as List<Node>;
       _favoriteUuids = results[4] as Set<String>;
+      _todayTasks = results[5] as List<Node>;
       _initialized = true;
     });
     if (journal != null) _loadTodayPeek(journal.uuid);
@@ -207,7 +242,7 @@ class HomeScreenState extends State<HomeScreen> {
   Widget _buildContent(String dateFormat) {
     final todayJournal = _todayJournal;
     final sections = <Widget>[
-      if (todayJournal != null) _buildTodayCard(todayJournal),
+      _buildTodayAgenda(todayJournal),
       if (_favorites.isNotEmpty)
         _buildSection(
           MdiIcons.star,
@@ -225,9 +260,10 @@ class HomeScreenState extends State<HomeScreen> {
       if (_inbox.isNotEmpty)
         _buildSection(
           MdiIcons.inboxOutline,
-          'Inbox',
-          _inbox.take(5).toList(),
+          _inbox.length == 1 ? 'Inbox · 1 item' : 'Inbox · ${_inbox.length} items',
+          _inbox.take(3).toList(),
           dateFormat,
+          trailing: _InboxOpenRow(onTap: _openInboxPage),
         ),
     ];
 
@@ -264,6 +300,84 @@ class HomeScreenState extends State<HomeScreen> {
         style: Theme.of(context).textTheme.titleLarge,
       ),
     );
+  }
+
+  /// The Today agenda: the daily-note card (when the journal exists) plus
+  /// today's tasks with inline completion — the ten-second morning surface.
+  /// Always renders (the section is the page's anchor); an empty agenda says
+  /// so honestly.
+  Widget _buildTodayAgenda(Node? journal) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tasks = _todayTasks;
+    return FleetCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (journal != null) ...[
+            _buildTodayCard(journal),
+            if (tasks.isNotEmpty) const Divider(height: 1),
+          ],
+          if (tasks.isNotEmpty) ...[
+            for (final task in tasks.take(4))
+              _TodayTaskRow(
+                task: task,
+                onToggle: () => _toggleTaskComplete(task),
+              ),
+            if (tasks.length > 4)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  '${tasks.length - 4} more in Tasks',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+          ] else ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Row(
+                children: [
+                  Icon(
+                    MdiIcons.checkCircleOutline,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'No tasks due today',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The inline completion write — the same service the Tasks hub rides, so
+  /// Home's checkbox and the hub can never diverge.
+  Future<void> _toggleTaskComplete(Node task) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    try {
+      final service = const TaskCompletionService();
+      final result = await service.toggle(repo, task.uuid);
+      await service.reconcileReminders(repo, task, result.closed);
+      if (!mounted) return;
+      setState(() => _todayTasks =
+          _todayTasks.where((t) => t.uuid != task.uuid).toList());
+    } catch (_) {
+      // Best-effort like every Home section: a failed toggle keeps the row.
+      unawaited(_loadHome());
+    }
   }
 
   /// Single quiet row opening today's daily note in the editor.
@@ -313,8 +427,9 @@ class HomeScreenState extends State<HomeScreen> {
     IconData icon,
     String label,
     List<Node> nodes,
-    String dateFormat,
-  ) {
+    String dateFormat, {
+    Widget? trailing,
+  }) {
     return FleetCard(
       child: Column(
         children: [
@@ -331,7 +446,100 @@ class HomeScreenState extends State<HomeScreen> {
             dateFormat: dateFormat,
             continuous: true,
           ),
+          if (trailing != null) ...[
+            const Divider(height: 1),
+            trailing,
+          ],
         ],
+      ),
+    );
+  }
+
+  Future<void> _openInboxPage() async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    try {
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final inbox = await repo.fetchNode(SystemPageUuids.inbox);
+      if (mounted) _actions.open(context, inbox);
+    } catch (_) {
+      // Best-effort like every Home section.
+    }
+  }
+}
+
+/// One task row inside the Today agenda: a leading checkbox (the inline
+/// completion gesture), the title, and the due affordance — the same visual
+/// register as the hub rows, trimmed for the glance surface.
+class _TodayTaskRow extends StatelessWidget {
+  const _TodayTaskRow({required this.task, required this.onToggle});
+
+  final Node task;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return InkWell(
+      onTap: onToggle,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              MdiIcons.checkboxBlankCircleOutline,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                task.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The Inbox section's trailing row: one tap opens the Inbox page itself
+/// (the section previews the latest three; the row completes the loop).
+class _InboxOpenRow extends StatelessWidget {
+  const _InboxOpenRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        child: Row(
+          children: [
+            Text(
+              'Open inbox',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              MdiIcons.chevronRight,
+              size: 14,
+              color: colors.primary,
+            ),
+          ],
+        ),
       ),
     );
   }

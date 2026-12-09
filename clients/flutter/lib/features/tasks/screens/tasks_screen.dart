@@ -9,10 +9,9 @@ import 'package:provider/provider.dart';
 import '../../../core/constants/system.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/models/node.dart';
-import '../../../data/models/property.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/search_filters.dart';
-import '../../../domain/services/recurrence_expansion.dart';
+import '../../../domain/services/task_completion.dart';
 import '../../../domain/services/task_dates.dart';
 import '../../../native/reminder_service.dart';
 import '../../../native/widget_service.dart';
@@ -88,7 +87,6 @@ class _TasksScreenState extends State<TasksScreen> {
   final Set<String> _selected = <String>{};
   final Set<String> _failedToggles = <String>{};
 
-  static const _closedStatuses = TaskStatuses.closed;
 
   @override
   void initState() {
@@ -214,7 +212,6 @@ class _TasksScreenState extends State<TasksScreen> {
 
   /// The reminder moment (the web reminder rule: Scheduled wins, else
   /// Deadline) — deliberately NOT the display date above.
-  DateTime? _taskReminderDate(Node node) => taskReminderDate(node.properties);
 
   String? _taskPriorityValue(Node node) {
     final raw = node.properties[SystemPropertyUuids.taskPriority] ??
@@ -412,7 +409,7 @@ class _TasksScreenState extends State<TasksScreen> {
           SystemPropertyUuids.taskDeadline,
           _formatDate(due),
         );
-        await _scheduleReminderIfOpen(task.copyWithDueDate(due));
+        await const TaskCompletionService().scheduleIfOpen(repo, task.copyWithDueDate(due));
       }
       if (mounted) await _loadTasks(silent: true);
     } catch (e) {
@@ -421,73 +418,19 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Future<bool> _toggleTaskCompletion(Node task) async {
-    HapticFeedback.selectionClick();
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return false;
-
     final repo = _repo(context);
     try {
-      final properties = await repo.fetchNodeProperties(task.uuid);
-      final statusValue = properties.cast<NodePropertyValue?>().firstWhere(
-            (p) => p?.property.uuid == SystemPropertyUuids.taskStatus,
-            orElse: () => null,
-          );
-
-      if (statusValue == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Task status property not found')),
-          );
-        }
-        return false;
-      }
-
-      var statusProperty = statusValue.property;
-      if (statusProperty.options.isEmpty) {
-        final available = await repo.fetchAvailableProperties(task.uuid);
-        for (final p in available) {
-          if (p.uuid == statusProperty.uuid) {
-            statusProperty = p;
-            break;
-          }
-        }
-      }
-      if (statusProperty.options.isEmpty) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Task status options not found')),
-          );
-        }
-        return false;
-      }
-
-      final currentOption = statusValue.values.isNotEmpty
-          ? _currentOption(statusValue.values.first, statusProperty.options)
-          : null;
-      final isClosed = currentOption != null && _closedStatuses.contains(currentOption.name);
-      final targetName = isClosed ? 'Pending' : 'Done';
-      final targetOption = statusProperty.options.firstWhere(
-        (o) => o.name == targetName,
-        orElse: () => throw StateError('Option "$targetName" not found'),
-      );
-
-      await repo.setNodeProperty(task.uuid, statusProperty.uuid, targetOption.uuid);
-
-      if (TaskStatuses.closed.contains(targetOption.name)) {
-        await repo.recordTaskCompletion(task.uuid);
-      } else {
-        final completionId = await repo.getMostRecentTaskCompletionId(task.uuid);
-        if (completionId != null) {
-          await repo.deleteTaskCompletion(task.uuid, completionId);
-        }
-      }
-
-      if (TaskStatuses.closed.contains(targetOption.name)) {
-        await _rescheduleReminderAfterCompletion(repo, task);
-      } else {
-        await _scheduleReminderIfOpen(task);
-      }
+      final service = const TaskCompletionService();
+      final result = await service.toggle(repo, task.uuid);
+      await service.reconcileReminders(repo, task, result.closed);
       return true;
+    } on TaskToggleException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return false;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -525,18 +468,6 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
-  SelectionOption? _currentOption(dynamic value, List<SelectionOption> options) {
-    final uuid = switch (value) {
-      String s => s,
-      Map<String, dynamic> m => m['selection_line_uuid'] as String?,
-      _ => null,
-    };
-    if (uuid == null || uuid.isEmpty) return null;
-    for (final o in options) {
-      if (o.uuid == uuid) return o;
-    }
-    return null;
-  }
 
   Future<void> _deleteTask(Node task) async {
     HapticFeedback.mediumImpact();
@@ -557,7 +488,7 @@ class _TasksScreenState extends State<TasksScreen> {
                 HapticFeedback.lightImpact();
                 try {
                   await repo.restoreNode(task.uuid);
-                  await _scheduleReminderIfOpen(task);
+                  await const TaskCompletionService().scheduleIfOpen(repo, task);
                   if (mounted) await _loadTasks();
                 } catch (e) {
                   if (mounted) {
@@ -598,7 +529,7 @@ class _TasksScreenState extends State<TasksScreen> {
         SystemPropertyUuids.taskDeadline,
         _formatDate(date),
       );
-      await _scheduleReminderIfOpen(task.copyWithDueDate(date));
+      await const TaskCompletionService().scheduleIfOpen(repo, task.copyWithDueDate(date));
       if (mounted) await _loadTasks();
     } catch (e) {
       if (mounted) {
@@ -607,107 +538,6 @@ class _TasksScreenState extends State<TasksScreen> {
         );
       }
     }
-  }
-
-  Future<void> _scheduleReminderIfOpen(Node task) async {
-    final due = _taskReminderDate(task);
-    if (due == null) return;
-
-    // Only schedule for tasks that are not already closed.
-    final repo = _repo(context);
-    final properties = await repo.fetchNodeProperties(task.uuid);
-    final statusValue = properties.cast<NodePropertyValue?>().firstWhere(
-          (p) => p?.property.uuid == SystemPropertyUuids.taskStatus,
-          orElse: () => null,
-        );
-    if (statusValue != null) {
-      final options = statusValue.property.options;
-      final currentUuid = statusValue.values.isNotEmpty
-          ? _selectionUuid(statusValue.values.first)
-          : null;
-      final currentOption = options.cast<SelectionOption?>().firstWhere(
-            (o) => o?.uuid == currentUuid,
-            orElse: () => null,
-          );
-      if (currentOption != null && TaskStatuses.closed.contains(currentOption.name)) {
-        return;
-      }
-    }
-
-    final ruleJson = await repo.getTaskRecurrence(task.uuid);
-    final rule = ruleJson == null ? null : RecurrenceRule.fromJson(ruleJson);
-    if (rule == null || !rule.active) {
-      await ReminderService.instance.scheduleTaskReminder(
-        task.uuid,
-        task.displayName,
-        due,
-      );
-      return;
-    }
-
-    // Recurring task: expand the rule into the next occurrence dates and
-    // schedule a reminder for each upcoming one.
-    final completedCount = await repo.getTaskCompletionCount(task.uuid);
-    final occurrences = occurrenceSeries(
-      rule,
-      due,
-      count: ReminderService.maxOccurrenceReminders,
-      completedCount: completedCount,
-    );
-    await ReminderService.instance.scheduleRecurringTaskReminders(
-      task.uuid,
-      task.displayName,
-      occurrences,
-    );
-  }
-
-  /// On completion a recurring task reschedules to the next occurrence
-  /// instead of clearing the reminder outright.
-  Future<void> _rescheduleReminderAfterCompletion(
-    NodeRepository repo,
-    Node task,
-  ) async {
-    final ruleJson = await repo.getTaskRecurrence(task.uuid);
-    final rule = ruleJson == null ? null : RecurrenceRule.fromJson(ruleJson);
-    if (rule == null || !rule.active) {
-      await _cancelReminder(task.uuid);
-      return;
-    }
-
-    final due = _taskReminderDate(task) ?? DateTime.now();
-    // Skip occurrences that are already in the past (e.g. completing an
-    // overdue task) so the reminder fires in the future.
-    var seed = nextOccurrence(rule, due);
-    final now = DateTime.now();
-    while (seed != null && seed.isBefore(now)) {
-      seed = nextOccurrence(rule, seed);
-    }
-
-    final completedCount = await repo.getTaskCompletionCount(task.uuid);
-    if (seed == null || hasEnded(rule, completedCount, seed)) {
-      await _cancelReminder(task.uuid);
-      return;
-    }
-
-    final occurrences = occurrenceSeries(
-      rule,
-      seed,
-      count: ReminderService.maxOccurrenceReminders,
-      completedCount: completedCount,
-    );
-    await ReminderService.instance.scheduleRecurringTaskReminders(
-      task.uuid,
-      task.displayName,
-      occurrences,
-    );
-  }
-
-  String? _selectionUuid(dynamic value) {
-    return switch (value) {
-      String s => s,
-      Map<String, dynamic> m => m['selection_line_uuid'] as String?,
-      _ => null,
-    };
   }
 
   Future<void> _cancelReminder(String taskUuid) async {
@@ -808,7 +638,7 @@ class _TasksScreenState extends State<TasksScreen> {
         await repo.setNodeProperty(uuid, SystemPropertyUuids.taskDeadline, _formatDate(picked));
         final task = taskByUuid[uuid];
         if (task != null) {
-          await _scheduleReminderIfOpen(task.copyWithDueDate(picked));
+          await const TaskCompletionService().scheduleIfOpen(repo, task.copyWithDueDate(picked));
         }
       }
       if (!mounted) return;
