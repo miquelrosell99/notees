@@ -33,7 +33,10 @@ const path = process_.getBuiltinModule("node:path") as unknown as typeof import(
 
 const UI_DIR = path.join(process.cwd(), "src", "ui");
 const FEATURES_DIR = path.join(process.cwd(), "src", "features");
-const DEFINING_FILES = new Set(["variables.css", "fonts.css"]);
+// The generated color law + the hand-maintained app registers are both
+// token-definition files (exempt from the literal rules; scanned for
+// definitions and the md-sys namespace rules).
+const DEFINING_FILES = new Set(["variables.css", "variables-app.css", "fonts.css"]);
 // Custom properties set from JS (style.setProperty) rather than CSS — each
 // entry names the file that owns it.
 const JS_SCOPED = new Map<string, string>([

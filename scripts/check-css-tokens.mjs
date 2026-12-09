@@ -37,7 +37,12 @@ const OPT_OUT_RE = /\/\*\s*token-gate:\s*constant\s+\w+/;
 // (px allowed there), their bodies stay scannable. The `s` flag lets a
 // condition span lines without its px leaking into the scan.
 const CONDITION_RE = /@(?:media|supports|container)[^{]*\{/gs;
-const TOKEN_SOURCE = join('apps', 'web', 'src', 'ui', 'variables.css');
+// The token DEFINITION files are never scanned (their literals are the
+// tokens): the generated color law + the hand-maintained app registers.
+const TOKEN_SOURCES = [
+  join('apps', 'web', 'src', 'ui', 'variables.css'),
+  join('apps', 'web', 'src', 'ui', 'variables-app.css'),
+];
 const MIN_PROPS = ['min-width', 'min-height', 'min-block-size', 'min-inline-size'];
 
 // Blank each comment with spaces but PRESERVE newlines, so line numbers
@@ -164,10 +169,10 @@ function* walk(dir) {
 
 export function run(root = join(dirname(fileURLToPath(import.meta.url)), '..')) {
   const srcRoot = join(root, 'apps', 'web', 'src');
-  const skip = join(root, TOKEN_SOURCE);
+  const skips = new Set(TOKEN_SOURCES.map((p) => join(root, p)));
   const all = [];
   for (const file of walk(srcRoot)) {
-    if (file === skip) continue;
+    if (skips.has(file)) continue;
     for (const v of scanCss(readFileSync(file, 'utf8'))) {
       all.push({ file: relative(root, file), ...v });
     }

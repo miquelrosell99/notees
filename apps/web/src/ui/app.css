@@ -1,5 +1,6 @@
 @import "./fonts.css";
 @import "./variables.css";
+@import "./variables-app.css";
 
 /* Tailwind (the shadcn bridge — see tailwind.config.ts). Preflight is
    disabled: the app's co-located CSS owns element resets. */
