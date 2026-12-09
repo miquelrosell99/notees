@@ -2,6 +2,10 @@
 <resources>
     <string name="quick_note_tile_label">Quick note</string>
     <string name="audio_note_tile_label">Audio note</string>
+    <string name="recording_service_title">Voice recording</string>
+    <string name="recording_service_recording">Recording — tap to return</string>
+    <string name="recording_service_paused">Recording paused — tap to return</string>
+    <string name="recording_service_channel">Voice recording</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">New note</string>
     <string name="shortcut_new_task_short">New task</string>
