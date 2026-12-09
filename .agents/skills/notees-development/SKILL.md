@@ -37,6 +37,15 @@ summary here.
 2. **Dev-condition exports.** vitest reads `src`, `tsc` reads `dist` — after
    changing a package's public API, rebuild its dist before typechecking
    dependents.
+2a. **The burden of proof rides every new test** (fleet law,
+   `rosellramos-coding-standards` → `references/testing-discipline.md`):
+   a test names the regression it catches or it doesn't ship — no
+   tautologies, no render-smoke, no auto-accepted snapshots, no coverage
+   theater, no duplicate suites. The contract suites are load-bearing by
+   design (the fixture corpus and its replay/lockstep pins, the
+   css-token-values/drift gates, the theme parity matrix); everything else
+   earns its place per the law. Deleted behavior takes its tests in the
+   same commit; flaky is fixed or deleted in the slice.
 3. **The changelog is the record.** Before implementing, skim `CHANGELOG.md`
    at the repo root for recent related work and check `.plans/` for an
    in-flight proposal folder. After shipping, add a `CHANGELOG.md` entry (what
