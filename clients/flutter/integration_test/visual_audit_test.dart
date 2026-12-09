@@ -134,7 +134,9 @@ Future<void> main() async {
       () =>
           tester.any(find.byType(NavigationBar)) ||
           tester.any(find.byType(NavigationRail)),
-      maxSteps: 40,
+      // Generous: after rapid push/pop sequences the shell chrome can
+      // rebuild slower than the default 10s budget on the live compositor.
+      maxSteps: 120,
       step: const Duration(milliseconds: 250),
       waitingFor: 'the nav chrome',
     );
