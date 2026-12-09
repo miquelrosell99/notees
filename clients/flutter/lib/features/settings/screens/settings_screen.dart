@@ -1011,25 +1011,32 @@ class _AccentRow extends StatelessWidget {
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
+      // The label rides its own line — six labeled swatches plus an
+      // Expanded title overflow at phone width (audit capture
+      // 18-settings-top showed per-character wrapping).
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              'Accent Color',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
+          Text(
+            'Accent Color',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
           ),
-          for (final e in entries) ...[
-            _AccentSwatch(
-              color: e.swatch,
-              selected: e.selected,
-              label: e.label,
-              onTap: e.onTap,
-            ),
-            const SizedBox(width: 6),
-          ],
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              for (final e in entries) ...[
+                _AccentSwatch(
+                  color: e.swatch,
+                  selected: e.selected,
+                  label: e.label,
+                  onTap: e.onTap,
+                ),
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
         ],
       ),
     );
