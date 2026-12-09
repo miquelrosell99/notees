@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import '../../record/audio_player_bar.dart';
+import '../../record/audio_player_controller.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -41,6 +44,8 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
   bool _loading = true;
   String? _error;
 
+  late final AudioPlayerController _playerController = AudioPlayerController();
+
   @override
   void initState() {
     super.initState();
@@ -62,6 +67,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
           _imageBytes = await localFile.readAsBytes();
         } else if (local.category == 'audio') {
           _audioPath = localFile.path;
+          unawaited(_playerController.load(localFile.path));
         }
         if (!mounted) return;
         setState(() {
@@ -91,6 +97,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
         final bytes = await repo.downloadBytes(widget.uuid, iv: info.iv);
         await File(path).writeAsBytes(bytes);
         _audioPath = path;
+        unawaited(_playerController.load(path));
       }
 
       if (!mounted) return;
@@ -107,15 +114,6 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
     }
   }
 
-  Future<void> _playAudio() async {
-    final path = _audioPath;
-    if (path == null) return;
-    final uri = Uri.file(path);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
   Future<void> _openFile() async {
     final localPath = _localFilePath;
     final Uri uri;
@@ -129,6 +127,12 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
+  }
+
+  @override
+  void dispose() {
+    _playerController.dispose();
+    super.dispose();
   }
 
   @override
@@ -175,19 +179,22 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
     }
 
     if (_audioPath != null) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(MdiIcons.musicNote, color: colors.primary),
-        title: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: const Text('Audio recording'),
-        trailing: IconButton(
-          icon: Icon(MdiIcons.playCircle),
-          tooltip: 'Play audio',
-          onPressed: _playAudio,
+      // In-app playback (the AudioPlayerBar over the audioplayers seam) —
+      // the system-player hand-off retired with it.
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 4),
+            AudioPlayerBar(controller: _playerController, title: name),
+          ],
         ),
       );
     }
