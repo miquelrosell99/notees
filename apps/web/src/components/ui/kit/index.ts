@@ -5,6 +5,8 @@
  * against the token system in `../../variables.css`.
  */
 
+export { AudioPlayer } from './AudioPlayer.js';
+export { AUDIO_SPEEDS } from './AudioPlayer.js';
 export { Button } from './Button.js';
 export type { ButtonProps, ButtonVariant, ButtonSize, ButtonHapticIntensity, ButtonBadge } from './Button.js';
 
