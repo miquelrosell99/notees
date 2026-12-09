@@ -93,22 +93,26 @@
 
   /* ==================== Background & Surface ==================== */
 
-  /* Warm paper workspace — the Margin Green identity ground (#f7f4ec, brand
-     role --bi-background); surfaces and ink come from the brand neutral scale. */
-  --md-sys-color-background: #f7f4ec;
-  --md-sys-color-on-background: #221a13;
-  --md-sys-color-surface: #fff;
-  --md-sys-color-on-surface: #221a13;
-  --md-sys-color-surface-variant: #edeae2;
-  --md-sys-color-on-surface-variant: #5c544c;
-  --md-sys-color-surface-dim: #e8e6e3;
-  --md-sys-color-surface-bright: #fff;
-  --md-sys-color-surface-container: #fcfaf8;
+  /* Warm paper workspace — the Moss-identity ground (#f7f4ec, brand role
+     --bi-background); paper stays the BASE and the active accent seed
+     tints it (ruling 2026-12-09 "one seed, whole scheme", light recipe —
+     percentages are fleet law, bases are the brand paper family; the dark
+     register has been seed-tinted since the night-is-seed-tinted
+     precedent). */
+  --md-sys-color-background: color-mix(in oklab, var(--md-sys-color-primary) 8%, #f7f4ec);
+  --md-sys-color-on-background: color-mix(in oklab, var(--md-sys-color-primary) 5%, #221a13);
+  --md-sys-color-surface: color-mix(in oklab, var(--md-sys-color-primary) 6%, #fff);
+  --md-sys-color-on-surface: color-mix(in oklab, var(--md-sys-color-primary) 5%, #221a13);
+  --md-sys-color-surface-variant: color-mix(in oklab, var(--md-sys-color-primary) 10%, #edeae2);
+  --md-sys-color-on-surface-variant: color-mix(in oklab, var(--md-sys-color-primary) 7%, #5c544c);
+  --md-sys-color-surface-dim: color-mix(in oklab, var(--md-sys-color-primary) 6%, #e8e6e3);
+  --md-sys-color-surface-bright: color-mix(in oklab, var(--md-sys-color-primary) 6%, #fff);
+  --md-sys-color-surface-container: color-mix(in oklab, var(--md-sys-color-primary) 8%, #fcfaf8);
   --md-sys-color-surface-container-active: color-mix(in srgb, var(--md-sys-color-surface-container) 75%, black);
-  --md-sys-color-surface-container-low: #f4f3f1;
-  --md-sys-color-surface-container-high: #edeae2;
-  --md-sys-color-surface-container-highest: #e8e6e3;
-  --md-sys-color-surface-container-lowest: #fff;
+  --md-sys-color-surface-container-low: color-mix(in oklab, var(--md-sys-color-primary) 7%, #f4f3f1);
+  --md-sys-color-surface-container-high: color-mix(in oklab, var(--md-sys-color-primary) 10%, #edeae2);
+  --md-sys-color-surface-container-highest: color-mix(in oklab, var(--md-sys-color-primary) 12%, #e8e6e3);
+  --md-sys-color-surface-container-lowest: color-mix(in oklab, var(--md-sys-color-primary) 4%, #fff);
   --md-sys-color-inverse-surface: #221a13;
   --md-sys-color-inverse-on-surface: #f7f4ec;
 
@@ -119,8 +123,8 @@
   --md-sys-color-sidebar-card: var(--md-sys-color-surface);
 
   /* ==================== Outline & Utility ==================== */
-  --md-sys-color-outline: #d8d3c7;
-  --md-sys-color-outline-variant: #e8e6e3;
+  --md-sys-color-outline: color-mix(in oklab, var(--md-sys-color-primary) 10%, #d8d3c7);
+  --md-sys-color-outline-variant: color-mix(in oklab, var(--md-sys-color-primary) 8%, #e8e6e3);
   --md-sys-color-shadow: rgb(0 0 0 / 8%);
   --md-sys-color-scrim: rgb(0 0 0 / 50%);
 
