@@ -117,18 +117,20 @@ describe("settings routes", () => {
     expect(normalizeSettingsSection(undefined)).toBe("appearance");
   });
 
-  it("retired accent presets in storage fall back to the default on apply", () => {
+  it("retired or deleted accent presets in storage fall back to the default on apply", () => {
     localStorage.setItem("notees.settings.accentColor", JSON.stringify("sage"));
     applyAppearance();
-    expect(document.documentElement.dataset.accent).toBe("margin");
+    expect(document.documentElement.dataset.accent).toBe("moss");
 
     localStorage.setItem("notees.settings.accentColor", JSON.stringify("custom"));
     applyAppearance();
-    expect(document.documentElement.dataset.accent).toBe("margin");
+    expect(document.documentElement.dataset.accent).toBe("moss");
 
+    // "blue" was a curated preset until the picker slimmed to four — a
+    // stored value now falls back to the default like any retired name.
     localStorage.setItem("notees.settings.accentColor", JSON.stringify("blue"));
     applyAppearance();
-    expect(document.documentElement.dataset.accent).toBe("blue");
+    expect(document.documentElement.dataset.accent).toBe("moss");
   });
 });
 
@@ -677,12 +679,12 @@ describe("SettingsPage", () => {
 });
 
 describe("accent swatch group (skill §9)", () => {
-  it("the five swatches expose their selection via aria-pressed, exactly one pressed", () => {
+  it("the four swatches expose their selection via aria-pressed, exactly one pressed", () => {
     renderPage({ section: "appearance" });
-    const swatches = screen.getAllByRole("button", { name: /^(Advance Green|Monochrome|Brown|Teal|Blue)$/ });
-    expect(swatches).toHaveLength(5);
+    const swatches = screen.getAllByRole("button", { name: /^(Moss|Monochrome|Coffee|Sea)$/ });
+    expect(swatches).toHaveLength(4);
     const pressed = swatches.filter((swatch) => swatch.getAttribute("aria-pressed") === "true");
     expect(pressed).toHaveLength(1);
-    expect(pressed[0]!.getAttribute("aria-label")).toBe("Advance Green");
+    expect(pressed[0]!.getAttribute("aria-label")).toBe("Moss");
   });
 });

@@ -15,8 +15,8 @@
  * Margin Green brand tokens: warm paper light ground (#f7f4ec), seed-tinted
  * graphite dark ground (background = color-mix(primary 6%, #141414) in the
  * [data-theme="dark"] block — the "night is seed-tinted" override), iron-ink
- * neutrals from the brand scale; the default seed is Advance Green (#2e5e46,
- * night variant #6da789). The canonical brand values live in the brand
+ * neutrals from the brand scale; the default seed is the Moss brand green (#2e5e46,
+ * dark variant #6da789). The canonical brand values live in the brand
  * submodule (brand/assets/tokens/tokens.css).
  */
 
@@ -786,7 +786,7 @@
   /* Native control chrome follows the dark theme (see :root). */
   color-scheme: dark;
 
-  /* Primary — the night seed (margin default); [data-accent] dark blocks
+  /* Primary — the dark seed (moss default); [data-accent] dark blocks
      replace primary/on-primary, the derived roles follow via color-mix. */
   --md-sys-color-primary: #6da789;
   --md-sys-color-on-primary: #140e08;
@@ -924,28 +924,24 @@
   --md-sys-color-on-primary: #f7f4ec;
 }
 
-/* Margin — the brand accent: Advance Green (#2e5e46), the act of adding. */
-[data-accent="margin"] {
+/* Moss — the brand green (#2e5e46): quiet, deep, grows on paper. */
+[data-accent="moss"] {
   --md-sys-color-primary: #2e5e46;
   --md-sys-color-on-primary: #fff;
 }
 
 /* Curated hues — dark variants are the light value lightened ~L+20% (the
    copper precedent); on-primary is computed per pair to keep ≥4.5:1. */
-[data-accent="brown"] {
+[data-accent="coffee"] {
   --md-sys-color-primary: #a16b45;
   --md-sys-color-on-primary: #000;
 }
 
-[data-accent="teal"] {
+[data-accent="sea"] {
   --md-sys-color-primary: #1fbdad;
   --md-sys-color-on-primary: #140e08;
 }
 
-[data-accent="blue"] {
-  --md-sys-color-primary: #3d6a96;
-  --md-sys-color-on-primary: #fff;
-}
 
 /* ==================== Dark-mode accent (seed) overrides ==================== */
 
@@ -955,25 +951,21 @@
   --md-sys-color-on-primary: #161412;
 }
 
-[data-theme="dark"][data-accent="margin"] {
+[data-theme="dark"][data-accent="moss"] {
   --md-sys-color-primary: #6da789;
   --md-sys-color-on-primary: #140e08;
 }
 
-[data-theme="dark"][data-accent="brown"] {
+[data-theme="dark"][data-accent="coffee"] {
   --md-sys-color-primary: #caa082;
   --md-sys-color-on-primary: #140e08;
 }
 
-[data-theme="dark"][data-accent="teal"] {
+[data-theme="dark"][data-accent="sea"] {
   --md-sys-color-primary: #5de5d7;
   --md-sys-color-on-primary: #140e08;
 }
 
-[data-theme="dark"][data-accent="blue"] {
-  --md-sys-color-primary: #6d99c2;
-  --md-sys-color-on-primary: #140e08;
-}
 
 /* Graph view tokens (dark scheme; light defaults live in :root). The
    minimap viewport rides the active seed. */

@@ -23,12 +23,7 @@ import 'package:material_ui/material_ui.dart';
 // ============================================================================
 
 
-/// The palette's constant light neutrals — the Monochrome accent's light
-/// seed source (the light surface LADDER itself is seed-tinted per
-/// [_kLightRecipe]).
-const Map<String, String> _kPaletteLight = {'background': '#f7f4ec', 'onBackground': '#221a13', 'surface': '#ffffff', 'onSurface': '#221a13', 'surfaceVariant': '#edeae2', 'onSurfaceVariant': '#5c544c', 'surfaceContainer': '#fcfaf8', 'surfaceContainerHigh': '#edeae2', 'surfaceContainerHighest': '#e8e6e3', 'outline': '#d8d3c7', 'outlineVariant': '#e8e6e3'};
-
-/// The palette's dark neutrals — the Monochrome accent's dark seed source
+/// The palette's dark neutrals — the semantic inks and the OLED fallback
 /// and the OLED fallback inks (the dark LADDER is seed-tinted per
 /// [_kDarkRecipe], not taken from here).
 const Map<String, String> _kPaletteDark = {'background': '#161412', 'onSurface': '#f4f3f1', 'onBackground': '#f4f3f1'};
@@ -51,7 +46,7 @@ const Map<String, Map<String, int>> _kPrimaryDerived = {'dark': {'containerPct':
 /// The curated accent picker — per-app identity, 5 swatches max, labeled.
 /// Monochrome resolves from the palette (its seed IS the neutral); explicit
 /// entries carry [seed, onSeed] per mode.
-const Map<String, Map<String, Object>> _kAccents = {'monochrome': {'name': 'Monochrome', 'monochrome': true}, 'margin': {'name': 'Margin', 'light': ['#2e5e46', '#ffffff'], 'dark': ['#6da789', '#140e08']}, 'brown': {'name': 'Brown', 'light': ['#a16b45', '#000000'], 'dark': ['#caa082', '#140e08']}, 'teal': {'name': 'Teal', 'light': ['#1fbdad', '#140e08'], 'dark': ['#5de5d7', '#140e08']}, 'blue': {'name': 'Blue', 'light': ['#3d6a96', '#ffffff'], 'dark': ['#6d99c2', '#140e08']}};
+const Map<String, Map<String, Object>> _kAccents = {'monochrome': {'name': 'Monochrome', 'light': ['#1c1a16', '#f7f4ec'], 'dark': ['#f4f3f1', '#161412']}, 'moss': {'name': 'Moss', 'light': ['#2e5e46', '#ffffff'], 'dark': ['#6da789', '#140e08']}, 'coffee': {'name': 'Coffee', 'light': ['#a16b45', '#000000'], 'dark': ['#caa082', '#140e08']}, 'sea': {'name': 'Sea', 'light': ['#1fbdad', '#140e08'], 'dark': ['#5de5d7', '#140e08']}};
 
 /// Fixed semantic colors — never derived from the seed.
 const Map<String, String> _kSemanticDark = {'error': '#ef5550', 'warning': '#f28b3f', 'success': '#29b672', 'info': '#7ab5e3'};
@@ -152,9 +147,11 @@ class FleetAccentSeed {
   Color get onSeedColor => _hex(onSeed);
 }
 
-/// Resolves an accent from the baked token table for [mode]. `monochrome`
-/// resolves from the palette (the neutral IS the seed). [dynamicSeed]
-/// overrides the table (Material You dynamic color input).
+/// Resolves an accent from the baked token table for [mode]. Every entry is
+/// plain data ([seed, onSeed] per mode) — the neutral "monochrome" wears no
+/// hue because its seeds ARE the palette's ink/paper, a data convention, not
+/// a code special case. [dynamicSeed] overrides the table (Material You
+/// dynamic color input).
 FleetAccentSeed resolveFleetAccent(
   String accentId,
   Brightness mode, {
@@ -169,13 +166,6 @@ FleetAccentSeed resolveFleetAccent(
         ? const Color(0xFF000000)
         : const Color(0xFFFFFFFF);
     return FleetAccentSeed(_hexOf(dynamicSeed), _hexOf(on));
-  }
-  if (entry['monochrome'] == true) {
-    final light = mode == Brightness.light;
-    return FleetAccentSeed(
-      light ? _kPaletteLight['onBackground']! : _kPaletteDark['onSurface']!,
-      light ? _kPaletteLight['background']! : _kPaletteDark['background']!,
-    );
   }
   final pair = entry[mode == Brightness.light ? 'light' : 'dark']! as List<Object>;
   return FleetAccentSeed(pair[0] as String, pair[1] as String);
@@ -192,7 +182,7 @@ String fleetAccentName(String accentId) =>
 /// shown by the caller's own preview).
 Color? fleetAccentSwatch(String accentId, Brightness mode) {
   final entry = _kAccents[accentId];
-  if (entry == null || entry['monochrome'] == true) return null;
+  if (entry == null) return null;
   final pair = entry[mode == Brightness.light ? 'light' : 'dark']! as List<Object>;
   return _hex(pair[0] as String);
 }

@@ -134,7 +134,7 @@ export function ThemeModeControl({ id }: { id: string }) {
 }
 
 export function AccentColorPicker() {
-  const [accentColor, setAccentColor] = useDeviceSetting<AccentColor>("accentColor", "margin");
+  const [accentColor, setAccentColor] = useDeviceSetting<AccentColor>("accentColor", "moss");
   return (
     <div className="settings-accent-options" role="group" aria-label="Accent Color">
       {ACCENT_COLOR_OPTIONS.map((option) => (

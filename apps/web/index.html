@@ -55,11 +55,19 @@
         document.documentElement.dataset.oled =
           oledOn && theme === "dark" ? "true" : "false";
         const accentRaw = parseStored(read("notees.settings.accentColor"));
-        const ACCENT_VALUES = ["margin", "monochrome", "brown", "teal", "blue"];
+        // Stored values migrate: "margin" was the brand green's first fleet
+        // name (one day before the Moss rename); "brown"/"teal" became
+        // Coffee/Sea; a stored "blue" falls through to the default (cut).
+        const LEGACY_ACCENTS = { margin: "moss", brown: "coffee", teal: "sea" };
+        const migrated =
+          typeof accentRaw === "string" && accentRaw in LEGACY_ACCENTS
+            ? LEGACY_ACCENTS[accentRaw]
+            : accentRaw;
+        const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea"];
         document.documentElement.dataset.accent =
-          typeof accentRaw === "string" && ACCENT_VALUES.indexOf(accentRaw) !== -1
-            ? accentRaw
-            : "margin";
+          typeof migrated === "string" && ACCENT_VALUES.indexOf(migrated) !== -1
+            ? migrated
+            : "moss";
       })();
     </script>
     <script src="/config.js"></script>
