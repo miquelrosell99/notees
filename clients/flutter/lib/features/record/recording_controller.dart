@@ -12,6 +12,13 @@ import './recording_backend.dart';
 /// chrome (editor app bar, capture bubble) reopens the sheet from anywhere.
 enum RecordingPhase { idle, recording, paused }
 
+class RecordingBookmark {
+  const RecordingBookmark({required this.seconds, this.label});
+
+  final int seconds;
+  final String? label;
+}
+
 class RecordingController extends ChangeNotifier {
   RecordingController({
     AudioRecorderBackend? backend,
@@ -34,6 +41,7 @@ class RecordingController extends ChangeNotifier {
   final List<double> _levels = [];
   File? _pendingSave;
   String? _nodeUuidAtStop;
+  final List<RecordingBookmark> _bookmarks = [];
 
   /// The node the stashed take belongs to (captured at stop — [nodeUuid]
   /// itself clears with the take).
@@ -48,6 +56,10 @@ class RecordingController extends ChangeNotifier {
   String? get nodeUuid => _nodeUuid;
 
   Duration get elapsed => _elapsed;
+
+  /// The take's flag markers, in drop order — bookmark blocks under the
+  /// asset node at save time.
+  List<RecordingBookmark> get bookmarks => List.unmodifiable(_bookmarks);
 
   /// Recent normalized levels (0..1), newest last — the waveform painter
   /// consumes this; capped at 64 samples (~6 s at 100 ms).
@@ -69,6 +81,7 @@ class RecordingController extends ChangeNotifier {
     _nodeUuid = nodeUuid;
     _elapsed = Duration.zero;
     _levels.clear();
+    _bookmarks.clear();
     _phase = RecordingPhase.recording;
     _armClocks();
     notifyListeners();
@@ -87,6 +100,13 @@ class RecordingController extends ChangeNotifier {
     await _backend.resume();
     _phase = RecordingPhase.recording;
     _armClocks();
+    notifyListeners();
+  }
+
+  /// Drops a flag marker at the current elapsed time.
+  void flag({String? label}) {
+    if (!isActive) return;
+    _bookmarks.add(RecordingBookmark(seconds: _elapsed.inSeconds, label: label));
     notifyListeners();
   }
 
@@ -111,6 +131,13 @@ class RecordingController extends ChangeNotifier {
     if (file == null) return;
     _pendingSave = file;
     notifyListeners();
+  }
+
+  /// The take's markers, handed to the save coordinator with the stash.
+  List<RecordingBookmark> takeBookmarks() {
+    final taken = List<RecordingBookmark>.from(_bookmarks);
+    _bookmarks.clear();
+    return taken;
   }
 
   /// The stashed take awaiting upload (the coordinator consumes it).

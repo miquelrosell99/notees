@@ -2544,6 +2544,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       roots: _roots,
       classNames: _classNames,
       dio: auth.dio!,
+      syncService: auth.syncService,
       focusedNode: _focusedBlock,
       onFocus: _onFocus,
       onDelete: _onDelete,

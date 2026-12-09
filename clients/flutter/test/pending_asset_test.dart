@@ -360,7 +360,7 @@ void main() {
       );
 
       final outcome = await service.uploadAsset(capture, parentUuid: node1);
-      expect(outcome, AssetUploadOutcome.queued);
+      expect(outcome.outcome, AssetUploadOutcome.queued);
       final rows = await PendingAssetRepository(database).listDue();
       expect(rows, hasLength(1));
       expect(rows.single.parentUuid, node1);
@@ -388,7 +388,7 @@ void main() {
       );
 
       final outcome = await service.uploadAsset(capture, parentUuid: node1);
-      expect(outcome, AssetUploadOutcome.queued);
+      expect(outcome.outcome, AssetUploadOutcome.queued);
       expect(await PendingAssetRepository(database).listDue(), hasLength(1));
     });
   });

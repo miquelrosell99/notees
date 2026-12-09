@@ -6,11 +6,15 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import '../../record/audio_player_bar.dart';
+import '../../record/audio_player_controller.dart' show AudioPlayerController;
+import '../../record/bookmark_convention.dart';
 import '../../record/audio_player_controller.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../data/repositories/asset_repository.dart';
+import '../../../data/repositories/node_repository.dart';
+import '../../../domain/services/sync_v2_service.dart';
 import '../../../domain/services/local_asset_store.dart';
 
 /// Renders an asset block inside the native editor.
@@ -26,11 +30,16 @@ class AssetBlockWidget extends StatefulWidget {
     required this.dio,
     required this.uuid,
     this.filename,
+    this.syncService,
   });
 
   final Dio dio;
   final String uuid;
   final String? filename;
+
+  /// The sync service, when the platform has the local store — the marker
+  /// list reads the asset node's bookmark children through the cache.
+  final SyncV2Service? syncService;
 
   @override
   State<AssetBlockWidget> createState() => _AssetBlockWidgetState();
@@ -41,6 +50,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
   Uint8List? _imageBytes;
   String? _audioPath;
   String? _localFilePath;
+  List<AudioBookmark> _bookmarks = const [];
   bool _loading = true;
   String? _error;
 
@@ -68,6 +78,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
         } else if (local.category == 'audio') {
           _audioPath = localFile.path;
           unawaited(_playerController.load(localFile.path));
+          unawaited(_loadBookmarks());
         }
         if (!mounted) return;
         setState(() {
@@ -98,6 +109,7 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
         await File(path).writeAsBytes(bytes);
         _audioPath = path;
         unawaited(_playerController.load(path));
+        unawaited(_loadBookmarks());
       }
 
       if (!mounted) return;
@@ -111,6 +123,26 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _loadBookmarks() async {
+    final sync = widget.syncService;
+    if (sync == null) return;
+    try {
+      final content = await NodeRepository(
+        dio: widget.dio,
+        syncService: sync,
+      ).fetchPageContent(widget.uuid);
+      final bookmarks = content.node.children
+          .map((child) => parseBookmarkText(nodeContentText(child.name)))
+          .whereType<AudioBookmark>()
+          .toList();
+      if (!mounted || bookmarks.isEmpty) return;
+      setState(() => _bookmarks = bookmarks);
+    } catch (_) {
+      // Markers are playback garnish — a failed read (offline start, a
+      // half-synced cache) renders the player without them, never an error.
     }
   }
 
@@ -194,6 +226,26 @@ class _AssetBlockWidgetState extends State<AssetBlockWidget> {
             ),
             const SizedBox(height: 4),
             AudioPlayerBar(controller: _playerController, title: name),
+            if (_bookmarks.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final bookmark in _bookmarks)
+                    ActionChip(
+                      label: Text(
+                        bookmark.label != null
+                            ? '${formatBookmarkTime(bookmark.seconds)} · ${bookmark.label}'
+                            : formatBookmarkTime(bookmark.seconds),
+                      ),
+                      onPressed: () => _playerController.seek(
+                        Duration(seconds: bookmark.seconds),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       );
