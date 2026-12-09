@@ -434,6 +434,10 @@ Future<void> main() async {
 
       await step('command palette', () async {
         await ensureNav(tester);
+        // Search lives in the More sheet on the phone bar (the bar's 5th
+        // slot is the labeled More destination).
+        await tester.tap(find.text('More'));
+        await tester.pump(const Duration(milliseconds: 500));
         await tester.tap(find.text('Search'));
         await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
         await pause('09-command-palette', size: '430x932');

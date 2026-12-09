@@ -43,35 +43,83 @@ class SyncStatusHost extends StatelessWidget {
   }
 }
 
-/// The delay-gated, tappable 3dp progress bar. Determinate when the sync
-/// reports a fraction (catch-up pages or the snapshot download), otherwise
-/// indeterminate. Tapping opens [SyncStatusSheet].
+/// The two-tier, delay-gated, tappable sync status. Short syncs render as a
+/// 3dp progress bar (determinate from the catch-up fraction or the snapshot
+/// download; otherwise indeterminate) — routine sync is felt, not
+/// announced. A sync still running past the provider's promote gate earns
+/// the labeled pill (the same humanized line the detail sheet shows), and
+/// both tiers carry a live-region semantics label so screen readers get
+/// the text even in the quiet tier. Tapping opens [SyncStatusSheet].
 class SyncProgressBar extends StatelessWidget {
   const SyncProgressBar({super.key});
 
   @override
   Widget build(BuildContext context) {
     final status = context.watch<SyncStatusProvider>();
+    final theme = Theme.of(context);
+    final promoted = status.showPromotedBar;
+    final label = status.barLabel;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
-      height: status.showProgressBar ? 12 : 0,
+      height: status.showProgressBar ? (promoted ? 34 : 12) : 0,
       child: status.showProgressBar
-          ? GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => SyncStatusSheet.show(context),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: SizedBox(
-                  height: 3,
-                  width: double.infinity,
-                  child: LinearProgressIndicator(
-                    value: status.fraction,
-                    // Keep the chrome monochrome; the accent bar reads as an
-                    // activity signal without painting the surface.
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
+          ? Semantics(
+              liveRegion: true,
+              label: label ?? 'Syncing',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => SyncStatusSheet.show(context),
+                child: promoted
+                    ? Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                MdiIcons.cloudSyncOutline,
+                                size: 13,
+                                color: theme.colorScheme.onPrimaryContainer,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  label ?? 'Syncing…',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color:
+                                        theme.colorScheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : Align(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          height: 3,
+                          width: double.infinity,
+                          child: LinearProgressIndicator(
+                            value: status.fraction,
+                            // Keep the chrome monochrome; the accent bar
+                            // reads as an activity signal without painting
+                            // the surface.
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
               ),
             )
           : const SizedBox.shrink(),

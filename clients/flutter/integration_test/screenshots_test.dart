@@ -178,6 +178,9 @@ void main() {
 
     // Command palette, then Settings via its static command.
     await step('open search + settings', () async {
+      // Search lives in the More sheet on the phone bar.
+      await tester.tap(find.text('More'));
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('Search'));
       await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
       await capture('07-search');
