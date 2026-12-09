@@ -37,6 +37,7 @@ import '../widgets/aliases_sheet.dart';
 import '../widgets/alias_target_guard.dart';
 import '../widgets/block_tree_editor.dart';
 import '../widgets/cover_image_widget.dart';
+import '../../record/recording_button.dart';
 import '../widgets/editor_inline_toolbar.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
@@ -1812,8 +1813,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     return Scaffold(
       appBar: AppBar(
         // Saving is fully automatic (2s debounce); the app bar only exposes
-        // navigation and the overflow menu.
+        // recording, and the overflow menu.
         actions: [
+          if (!_loading && _loadedPage != null)
+            RecordingButton(key: const ValueKey('record'), nodeUuid: widget.nodeUuid),
           IconButton(
             icon: Icon(MdiIcons.dotsVertical),
             tooltip: 'More options',
