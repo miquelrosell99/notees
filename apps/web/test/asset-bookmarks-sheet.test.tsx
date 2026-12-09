@@ -22,7 +22,7 @@ function renderSheet(
   bookmarks: EditableBookmark[],
   onClose: () => void = () => {},
 ) {
-  const applyOps = vi.fn<AnyClient["applyOps"]>().mockResolvedValue(undefined);
+  const applyOps = vi.fn<AnyClient["applyOps"]>().mockResolvedValue([]);
   render(
     <AssetBookmarksSheet
       client={{ applyOps }}
@@ -43,7 +43,7 @@ describe("AssetBookmarksSheet", () => {
     );
     // The second row's delete (both rows carry the same aria-label).
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Delete marker" })[1],
+      screen.getAllByRole("button", { name: "Delete marker" })[1]!,
     );
     fireEvent.click(screen.getByRole("button", { name: "Save markers" }));
 
@@ -100,10 +100,10 @@ describe("AssetBookmarksSheet", () => {
     const applyOps = renderSheet(BOOKMARKS, onClose);
 
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Delete marker" })[1],
+      screen.getAllByRole("button", { name: "Delete marker" })[1]!,
     );
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Restore marker" })[0],
+      screen.getAllByRole("button", { name: "Restore marker" })[0]!,
     );
     fireEvent.click(screen.getByRole("button", { name: "Save markers" }));
 
