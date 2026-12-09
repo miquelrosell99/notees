@@ -154,6 +154,20 @@ smoke is non-skippable) or a hand-rolled `docker compose pull && docker
 compose up -d`; a `NOTEES_*_IMAGE` pin to a dated `nightly-YYYYMMDD`
 snapshot is the immutable, roll-back-able ref.
 
+## The visual-audit harness
+
+`clients/flutter/integration_test/visual_audit_test.dart` + the external
+capture loop (`.audits/2026-12-07-flutter-ux/capture-loop.sh`, the
+ready/done protocol) drive ONE real app boot on the compositor and
+screenshot every surface. Read the ux-audit skill's
+`references/live-compositor-capture.md` before touching the harness —
+the awaited-modal deadlock, the fake-async I/O stall, the
+pumpAndSettle/perpetual-ticker trap, and the capture-vs-tree truth rule
+are all paid-for knowledge. Harness changes: keep the ready/done contract,
+keep steps resumable (a failed step must never strand the walk), and prefer
+driving real affordances over synthetic sheet opens (the captures paint
+reliably only for real routes).
+
 ## Read by topic
 
 - **Architecture** → `references/architecture.md`
