@@ -188,8 +188,13 @@ Future<void> main() async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-      SharedPreferences.setMockInitialValues(const {
+      SharedPreferences.setMockInitialValues({
         'onboarding_completed': true,
+        // Optional audit override: render the whole walk under a specific
+        // fleet accent (NOTEES_AUDIT_ACCENT=margin) for tinted-surface
+        // captures. Absent = the Monochrome default.
+        if (env['NOTEES_AUDIT_ACCENT'] != null)
+          'accent': env['NOTEES_AUDIT_ACCENT']!,
       });
       final prefs = await SharedPreferences.getInstance();
       // The restore pipeline opens the downloaded snapshot through the

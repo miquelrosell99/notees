@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/constants/capture_types.dart';
 import '../../../core/routing/router.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/generated/fleet_theme.g.dart';
 import '../../../core/theme/theme_builder.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/secure/encryption_provider.dart';
@@ -988,6 +988,27 @@ class _AccentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The labeled picker row (law: picker swatches wear labels). Fleet
+    // accents from the generated identity table in table order, dynamic
+    // color last. Monochrome previews the current mode's ink; Dynamic wears
+    // the Material icon.
+    final brightness = Theme.of(context).brightness;
+    final entries = <_AccentChoice>[
+      for (final id in fleetAccentIds())
+        _AccentChoice(
+          label: fleetAccentName(id),
+          selected: accent.name == id,
+          swatch: fleetAccentSwatch(id, brightness) ??
+              Theme.of(context).colorScheme.onSurface,
+          onTap: () => onChanged(AppAccent.values.byName(id)),
+        ),
+      _AccentChoice(
+        label: 'Dynamic',
+        selected: accent == AppAccent.dynamicColor,
+        swatch: null,
+        onTap: () => onChanged(AppAccent.dynamicColor),
+      ),
+    ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
@@ -1000,44 +1021,46 @@ class _AccentRow extends StatelessWidget {
                   ),
             ),
           ),
-          _AccentSwatch(
-            color: Colors.white,
-            selected: accent == AppAccent.white,
-            onTap: () => onChanged(AppAccent.white),
-          ),
-          const SizedBox(width: 10),
-          _AccentSwatch(
-            color: noteesAccent,
-            selected: accent == AppAccent.functional,
-            onTap: () => onChanged(AppAccent.functional),
-          ),
-          const SizedBox(width: 10),
-          _AccentSwatch(
-            color: noteesAccentCream,
-            selected: accent == AppAccent.cream,
-            onTap: () => onChanged(AppAccent.cream),
-          ),
-          const SizedBox(width: 10),
-          _AccentSwatch(
-            color: null,
-            selected: accent == AppAccent.dynamicColor,
-            onTap: () => onChanged(AppAccent.dynamicColor),
-          ),
+          for (final e in entries) ...[
+            _AccentSwatch(
+              color: e.swatch,
+              selected: e.selected,
+              label: e.label,
+              onTap: e.onTap,
+            ),
+            const SizedBox(width: 6),
+          ],
         ],
       ),
     );
   }
 }
 
+class _AccentChoice {
+  const _AccentChoice({
+    required this.label,
+    required this.selected,
+    required this.swatch,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color? swatch;
+  final VoidCallback onTap;
+}
+
 class _AccentSwatch extends StatelessWidget {
   const _AccentSwatch({
     required this.color,
     required this.selected,
+    required this.label,
     required this.onTap,
   });
 
   final Color? color;
   final bool selected;
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -1052,24 +1075,37 @@ class _AccentSwatch extends StatelessWidget {
         },
         customBorder: const CircleBorder(),
         child: Center(
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: color ?? colors.primaryContainer,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? colors.primary : colors.outline.withAlpha((0.2 * 255).round()),
-                width: selected ? 2.5 : 1,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: color ?? colors.primaryContainer,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected ? colors.primary : colors.outline.withAlpha((0.2 * 255).round()),
+                    width: selected ? 2.5 : 1,
+                  ),
+                ),
+                child: color == null
+                    ? Icon(
+                        MdiIcons.android,
+                        size: 14,
+                        color: colors.onPrimaryContainer,
+                      )
+                    : null,
               ),
-            ),
-            child: color == null
-                ? Icon(
-                    MdiIcons.android,
-                    size: 14,
-                    color: colors.onPrimaryContainer,
-                  )
-                : null,
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: selected ? colors.primary : colors.onSurfaceVariant,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+              ),
+            ],
           ),
         ),
       ),
