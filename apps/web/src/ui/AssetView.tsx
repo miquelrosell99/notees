@@ -24,6 +24,7 @@ import type { AssetInfo } from "@/core/workspace-client/index.js";
 
 import { Icon } from "./Icon.js";
 import { ImageModal } from "../components/ui/kit/ImageModal.js";
+import { AudioPlayer } from "../components/ui/kit/AudioPlayer.js";
 import { notificationStore } from "../components/ui/kit/notificationStore.js";
 import { assetImageUrl } from "../features/collection/assetThumbs.js";
 
@@ -61,20 +62,44 @@ export function AssetView({
 }) {
   const info = client.getAssetInfo(assetId);
   const isImage = info !== undefined && info.mimeType.startsWith("image/");
+  const isAudio = info !== undefined && info.mimeType.startsWith("audio/");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
-    if (!isImage) return;
+    if (!isImage && !isAudio) return;
     let cancelled = false;
-    void assetImageUrl(client, assetId).then((url) => {
-      if (!cancelled) setImageUrl(url);
-    });
+    if (isImage) {
+      void assetImageUrl(client, assetId).then((url) => {
+        if (!cancelled) setImageUrl(url);
+      });
+    } else {
+      // Audio rides a blob URL (the data-URL cache double-encodes large
+      // recordings) and the object URL is revoked on unmount.
+      void client
+        .fetchAssetBytes(assetId)
+        .then((blob) => {
+          if (cancelled) return;
+          const url = URL.createObjectURL(blob);
+          setAudioUrl(url);
+        })
+        .catch(() => {
+          // Sealed-without-key and decrypt failures keep the honest chip
+          // fallback, exactly like the download path.
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, [client, assetId, isImage]);
+  }, [client, assetId, isImage, isAudio]);
+
+  useEffect(() => {
+    return () => {
+      if (audioUrl !== null) URL.revokeObjectURL(audioUrl);
+    };
+  }, [audioUrl]);
 
   if (info === undefined) {
     return (
@@ -109,6 +134,16 @@ export function AssetView({
   };
 
   const fullBleedClass = fullBleed ? " nt-asset--fullbleed" : "";
+
+  // Audio renders the in-app player (the file chip stays the fallback while
+  // the bytes resolve and on decrypt failures).
+  if (isAudio && audioUrl !== null) {
+    return (
+      <span className={`nt-asset nt-asset--audio${fullBleedClass}`}>
+        <AudioPlayer src={audioUrl} title={info.originalName} />
+      </span>
+    );
+  }
 
   if (isImage && imageUrl !== null) {
     return (
@@ -145,7 +180,7 @@ export function AssetView({
         void download();
       }}
     >
-      <Icon path={isImage ? "mdi-image-outline" : "mdi-file-outline"} size={0.9} />
+      <Icon path={isImage ? "mdi-image-outline" : isAudio ? "mdi-music-note" : "mdi-file-outline"} size={0.9} />
       <span className="nt-asset-name">{info.originalName}</span>
       {info.size > 0 && <span className="nt-asset-size">{formatBytes(info.size)}</span>}
     </button>
