@@ -389,6 +389,32 @@ class NodeCacheRepository {
     return _nodeFromRow(rows.first);
   }
 
+  /// Nodes carrying [schemaUuid] with a value falling on [day] — the
+  /// calendar-day read behind the Home agenda's dated-items row (datetime
+  /// values are ISO strings; the date-prefix match is index-friendly and
+  /// the day boundary is the caller's). Active nodes only.
+  Future<List<Node>> nodesWithPropertyDateOn(
+    String schemaUuid,
+    DateTime day,
+  ) async {
+    final prefix = day.toIso8601String().substring(0, 10);
+    final db = await _database.database;
+    // Values are JSON-encoded in the column (a datetime rides as a quoted
+    // ISO string) — strip the leading quote before the date-prefix match.
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT node_uuid FROM property_value '
+      "WHERE property_schema_id = ? AND substr(ltrim(value, '\"'), 1, 10) = ?",
+      [schemaUuid, prefix],
+    );
+    if (rows.isEmpty) return <Node>[];
+    final nodes = await getByUuids([
+      for (final row in rows) row['node_uuid'] as String,
+    ]);
+    return nodes
+        .where((n) => !n.isArchived && !n.isDeleted && !n.isClass)
+        .toList();
+  }
+
   Future<List<Node>> getByUuids(List<String> uuids) async {
     if (uuids.isEmpty) return const [];
     final rows = await rawQueryInBatches(
@@ -1787,7 +1813,7 @@ class NodeCacheRepository {
       whereArgs: [uuid],
       limit: 1,
     );
-    if (rows.isEmpty) return const [];
+    if (rows.isEmpty) return <String>[];
     try {
       final parsed = jsonDecode(rows.first['class_order'] as String? ?? '[]');
       if (parsed is List) return parsed.cast<String>();
