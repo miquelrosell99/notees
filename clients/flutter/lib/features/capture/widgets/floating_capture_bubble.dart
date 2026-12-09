@@ -6,6 +6,8 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:provider/provider.dart';
 
 import '../../auth/providers/auth_provider.dart';
+import '../../record/recording_controller.dart';
+import '../../record/recording_sheet.dart';
 import '../../settings/providers/settings_provider.dart';
 import './floating_capture_sheet.dart';
 
@@ -106,6 +108,15 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
   Future<void> _onTap(BuildContext context) async {
     if (_isDragging) return;
 
+    // A live recording owns the bubble: tap reopens the recording sheet
+    // from anywhere (the take survives navigation — the editor app bar and
+    // this bubble are its status surfaces).
+    final recording = context.read<RecordingController>();
+    if (recording.isActive) {
+      await RecordingSheet.show(context);
+      return;
+    }
+
     final auth = context.read<AuthProvider>();
     final scaffoldMessenger = ScaffoldMessenger.maybeOf(context);
     if (!auth.isAuthenticated) {
@@ -146,7 +157,10 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
-    final enabled = settings.floatingCaptureBubbleEnabled;
+    // The recording status overrides the bubble toggle: a live take must
+    // stay visible even when the capture bubble is disabled in settings.
+    final recording = context.watch<RecordingController>();
+    final enabled = settings.floatingCaptureBubbleEnabled || recording.isActive;
 
     if (!enabled) return widget.child;
 
@@ -192,11 +206,19 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
                         shape: BoxShape.circle,
                         color: Theme.of(context).colorScheme.primary,
                       ),
-                      child: Icon(
-                        MdiIcons.plus,
-                        color: Theme.of(context).colorScheme.onPrimary,
-                        size: 28,
-                      ),
+                      // Recording face: the mic + a live dot; the capture
+                      // plus returns when the take ends.
+                      child: recording.isActive
+                          ? Icon(
+                              Icons.mic,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                              size: 28,
+                            )
+                          : Icon(
+                              MdiIcons.plus,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                              size: 28,
+                            ),
                     ),
                   ),
                 ),

@@ -35,6 +35,8 @@ import './features/capture/widgets/floating_capture_bubble.dart';
 import './shared/widgets/sync_status.dart';
 import './shared/widgets/offline_banner.dart';
 import './features/capture/widgets/quick_capture_sheet.dart';
+import './features/record/recording_coordinator.dart';
+import './features/record/recording_controller.dart';
 
 class NoteesApp extends StatelessWidget {
   const NoteesApp({
@@ -54,6 +56,7 @@ class NoteesApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider(prefs)),
         ChangeNotifierProvider(create: (_) => SyncStatusProvider()),
+        ChangeNotifierProvider(create: (_) => RecordingController()),
         ChangeNotifierProvider(
           create: (context) => AuthProvider(
             serverRepository: serverRepository,
@@ -186,6 +189,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                           child: ReminderListener(
                             child: FloatingCaptureBubble(
                               child: SyncStatusHost(
+                                child: RecordingSaveCoordinator(
                                 child: MaterialApp.router(
                                   title: 'Notees',
                                   debugShowCheckedModeBanner: false,
@@ -196,6 +200,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                                   ),
                                   routerConfig: _router,
                                 ),
+                              ),
                               ),
                             ),
                           ),
