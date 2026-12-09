@@ -1,0 +1,53 @@
+/* RecordingModal — the recorder's surface: elapsed, level meter, controls. */
+
+.nt-recording-modal .nt-modal__content {
+  min-width: calc(var(--spacing-4) * 22);
+}
+
+.nt-recording-modal__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-4);
+  padding: var(--spacing-2) 0 var(--spacing-1);
+}
+
+.nt-recording-modal__elapsed {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-3xl);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.nt-recording-modal__meter {
+  display: flex;
+  align-items: center;
+  gap: var(--shape-hairline);
+  width: 100%;
+  height: var(--spacing-12);
+}
+
+.nt-recording-modal__meter-bar {
+  flex: 1;
+  height: calc(var(--nt-level, 0.08) * 100%);
+  min-height: var(--spacing-1);
+  border-radius: var(--radius-full);
+  background-color: var(--md-sys-color-surface-container-highest);
+}
+
+.nt-recording-modal__meter-bar--live {
+  background-color: var(--md-sys-color-primary);
+}
+
+.nt-recording-modal__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.nt-recording-modal__hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
