@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 class MainActivity : FlutterActivity() {
     companion object {
         const val CHANNEL = "com.notees.notees/intents"
+        const val RECORDER_CHANNEL = "com.notees.notees/recorder"
         private var pendingShare: SharePayload? = null
         private var pendingDeepLink: String? = null
         private var pendingQuickNoteTile: Boolean = false
@@ -47,8 +48,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         methodChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getPendingShare" -> {
+            when (call.method) {                "getPendingShare" -> {
                     val payload = pendingShare
                     pendingShare = null
                     result.success(payload?.toMap() ?: emptyMap<String, String>())
@@ -71,6 +71,36 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RECORDER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startRecordingService" -> {
+                        val phase = call.argument<String>("phase")
+                            ?: RecordingForegroundService.PHASE_RECORDING
+                        val serviceIntent =
+                            RecordingForegroundService.intent(this, phase)
+                        if (android.os.Build.VERSION.SDK_INT >= 26) {
+                            startForegroundService(serviceIntent)
+                        } else {
+                            startService(serviceIntent)
+                        }
+                        result.success(null)
+                    }
+                    "updateRecordingService" -> {
+                        val phase = call.argument<String>("phase")
+                            ?: RecordingForegroundService.PHASE_RECORDING
+                        startService(RecordingForegroundService.intent(this, phase))
+                        result.success(null)
+                    }
+                    "stopRecordingService" -> {
+                        stopService(
+                            Intent(this, RecordingForegroundService::class.java),
+                        )
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         flushPendingEvents()
     }
 
