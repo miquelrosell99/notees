@@ -91,20 +91,19 @@ export function useDeviceSetting<T>(
 // --- Appearance (theme / OLED / accent / font) ----------------------------------
 
 export type ThemePreference = "light" | "dark" | "system";
-export type AccentColor = "margin" | "monochrome" | "brown" | "teal" | "blue";
+export type AccentColor = "moss" | "monochrome" | "coffee" | "sea";
 /** The UI font family: bundled (Instrument Sans/Newsreader/JetBrains Mono,
  * self-hosted in fonts.css) or the platform system stack. */
 export type UiFontPreference = "bundled" | "system";
 
-/** The curated accent presets: brand green as the default, monochrome, and
- * three curated hues. The hex is the light-mode value, also used for the
+/** The curated accent presets: the brand green (Moss) as the default, Monochrome,
+ * and three curated hues. The hex is the light-mode value, also used for the
  * settings swatch previews; dark-mode variants live in variables.css. */
 export const ACCENT_COLOR_OPTIONS: { value: AccentColor; label: string; hex: string }[] = [
-  { value: "margin", label: "Advance Green", hex: "#2e5e46" },
+  { value: "moss", label: "Moss", hex: "#2e5e46" },
   { value: "monochrome", label: "Monochrome", hex: "#1c1a16" },
-  { value: "brown", label: "Brown", hex: "#a16b45" },
-  { value: "teal", label: "Teal", hex: "#1fbdad" },
-  { value: "blue", label: "Blue", hex: "#3d6a96" },
+  { value: "coffee", label: "Coffee", hex: "#a16b45" },
+  { value: "sea", label: "Sea", hex: "#1fbdad" },
 ];
 
 export function isValidHexColor(hex: string): boolean {

@@ -1011,17 +1011,33 @@ class _AccentRow extends StatelessWidget {
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      // The label rides its own line — six labeled swatches plus an
-      // Expanded title overflow at phone width (audit capture
-      // 18-settings-top showed per-character wrapping).
+      // Unlabeled swatch circles (the OS convention) with the SELECTED
+      // accent's name beside the row — every accent still carries a display
+      // name in the identity data for tooltips/a11y, but six captions under
+      // a phone-width row are clutter (law: names are data, captions are a
+      // presentation choice).
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Accent Color',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+          Row(
+            children: [
+              Text(
+                'Accent Color',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                accent == AppAccent.dynamicColor
+                    ? 'Dynamic'
+                    : fleetAccentName(accent.name),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -1073,19 +1089,25 @@ class _AccentSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    // The label is a11y-only (tooltip + semantics) — the visible caption
+    // under every swatch was retired with the Moss rename: unlabeled
+    // circles + the selected name in the row header is the fleet pattern.
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      child: InkWell(
-        onTap: () {
-          HapticFeedback.lightImpact();
-          onTap();
-        },
-        customBorder: const CircleBorder(),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
+      child: Tooltip(
+        message: label,
+        child: Semantics(
+          label: label,
+          button: true,
+          selected: selected,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
+            customBorder: const CircleBorder(),
+            child: Center(
+              child: Container(
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
@@ -1104,15 +1126,7 @@ class _AccentSwatch extends StatelessWidget {
                       )
                     : null,
               ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: selected ? colors.primary : colors.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -24,7 +24,7 @@ export const APPEARANCE_KEYS = {
 export const LEGACY_THEME_KEY = "notees.theme";
 
 /** The curated accent picker values (the [data-accent] blocks in variables.css). */
-export const ACCENT_VALUES = ["margin", "monochrome", "brown", "teal", "blue"] as const;
+export const ACCENT_VALUES = ["moss", "monochrome", "coffee", "sea"] as const;
 
 export interface AppearanceAttributes {
   theme: "light" | "dark";
@@ -66,11 +66,23 @@ export function resolveAppearanceAttributes(
   const oledOn = parseStored(readRaw(APPEARANCE_KEYS.oledMode)) === true;
 
   const accentRaw = parseStored(readRaw(APPEARANCE_KEYS.accentColor));
+  // Stored values migrate: "margin" was the brand green's first fleet name
+  // (lived one day before the Moss rename); "brown"/"teal" became Coffee/Sea;
+  // a stored "blue" falls through to the default (the hue was cut).
+  const LEGACY_ACCENTS: Record<string, string> = {
+    margin: "moss",
+    brown: "coffee",
+    teal: "sea",
+  };
+  const migrated =
+    typeof accentRaw === "string" && accentRaw in LEGACY_ACCENTS
+      ? LEGACY_ACCENTS[accentRaw]
+      : accentRaw;
   const accent =
-    typeof accentRaw === "string" &&
-    (ACCENT_VALUES as readonly string[]).includes(accentRaw)
-      ? accentRaw
-      : "margin";
+    typeof migrated === "string" &&
+    (ACCENT_VALUES as readonly string[]).includes(migrated)
+      ? migrated
+      : "moss";
 
   return { theme, oled: oledOn && theme === "dark" ? "true" : "false", accent };
 }
