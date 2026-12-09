@@ -204,7 +204,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         widget.onSaved?.call();
-        if (outcome == AssetUploadOutcome.queued) {
+        if (outcome.outcome == AssetUploadOutcome.queued) {
           messenger.showSnackBar(
             const SnackBar(
               content: Text('Photo saved — uploads when back online'),
@@ -278,7 +278,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         widget.onSaved?.call();
-        if (outcome == AssetUploadOutcome.queued) {
+        if (outcome.outcome == AssetUploadOutcome.queued) {
           messenger.showSnackBar(
             const SnackBar(
               content: Text('Image saved — uploads when back online'),
@@ -312,7 +312,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       widget.onSaved?.call();
-      if (outcome == AssetUploadOutcome.queued) {
+      if (outcome.outcome == AssetUploadOutcome.queued) {
         messenger.showSnackBar(
           const SnackBar(
             content: Text('Image saved — uploads when back online'),
@@ -350,7 +350,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
         widget.onSaved?.call();
         messenger.showSnackBar(
           SnackBar(
-            content: Text(outcome == AssetUploadOutcome.queued
+            content: Text(outcome.outcome == AssetUploadOutcome.queued
                 ? 'Audio note saved — uploads when back online'
                 : 'Audio note saved'),
           ),

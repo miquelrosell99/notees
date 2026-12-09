@@ -497,7 +497,7 @@ class _AudioNoteTileListenerState extends State<AudioNoteTileListener> {
     if (!ctx.mounted) return;
 
     try {
-      final outcome = await QuickCaptureService(
+      final result = await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
       ).uploadAsset(file, parentUuid: parentUuid);
@@ -505,7 +505,7 @@ class _AudioNoteTileListenerState extends State<AudioNoteTileListener> {
         ScaffoldMessenger.of(ctx).showSnackBar(
           SnackBar(
             content: Text(
-              outcome == AssetUploadOutcome.queued
+              result.outcome == AssetUploadOutcome.queued
                   ? 'Audio note saved — uploads when back online'
                   : 'Audio note saved',
             ),
