@@ -29,6 +29,7 @@ import './features/auth/providers/auth_provider.dart';
 import './features/auth/providers/biometric_provider.dart';
 import './features/home/providers/connectivity_provider.dart';
 import './features/home/providers/sync_status_provider.dart';
+import 'features/home/providers/server_readiness_provider.dart';
 import './features/settings/providers/settings_provider.dart';
 import './features/capture/widgets/audio_recorder_sheet.dart';
 import './features/capture/widgets/floating_capture_bubble.dart';
@@ -56,6 +57,7 @@ class NoteesApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider(prefs)),
         ChangeNotifierProvider(create: (_) => SyncStatusProvider()),
+        ChangeNotifierProvider(create: (_) => ServerReadinessProvider()),
         ChangeNotifierProvider(create: (_) => RecordingController()),
         ChangeNotifierProvider(
           create: (context) => AuthProvider(

@@ -10,6 +10,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../search/widgets/command_palette.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
 import '../../home/widgets/sync_badges.dart';
+import '../providers/server_readiness_provider.dart';
 import './home_screen.dart';
 import '../../editor/screens/journal_continuous_screen.dart';
 import '../../library/screens/library_screen.dart';
@@ -92,6 +93,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   void initState() {
     super.initState();
+    // Server projection readiness (the reindex-observability slice): warn
+    // while the server rebuilds its index. Providers are captured here —
+    // never after an async gap.
+    final readiness = context.serverReadinessOrNull;
+    readiness?.watch(context.read<AuthProvider>().probeServerReadiness);
+
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
   }
 
@@ -193,7 +200,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 ),
               ],
             ),
-          Expanded(child: _buildBody()),
+          Expanded(
+            child: Column(
+              children: [
+                const _ServerReindexBanner(),
+                Expanded(child: _buildBody()),
+              ],
+            ),
+          ),
         ],
       ),
       floatingActionButton: useRail
@@ -372,6 +386,30 @@ class _MainShellScreenState extends State<MainShellScreen> {
     return PrimaryScrollController(
       controller: _scrollControllers[_currentIndex],
       child: child,
+    );
+  }
+}
+
+
+/// The slim "server is rebuilding its search index" strip (the
+/// reindex-observability slice): renders nothing in the steady state.
+class _ServerReindexBanner extends StatelessWidget {
+  const _ServerReindexBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final readiness = context.serverReadinessOrNull;
+    if (readiness == null || readiness.ready != false) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.tertiaryContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Text(
+        'The server is rebuilding its search index — results may be incomplete until it finishes.',
+        style: TextStyle(fontSize: 12, color: scheme.onTertiaryContainer),
+        textAlign: TextAlign.center,
+      ),
     );
   }
 }

@@ -8,6 +8,9 @@ lives in git history.
 
 ## 2026-12-10
 
+- **feat: projection-readiness banner — no more silently-incomplete search while the server rebuilds its index.** The mobile counterpart of the web client's reindex-observability slice: `AuthProvider.probeServerReadiness` reads the relay's `/stats` `projectionReady` signal for the active workspace (null on old servers / offline — advisory only), a new `ServerReadinessProvider` polls it every 30 s ONLY while the server reports not-ready (the cycle goes quiet the instant it turns ready — zero steady-state cost), and the main shell shows a slim tertiary strip — "The server is rebuilding its search index — results may be incomplete until it finishes" — above the tab body while rebuilding. Nothing renders in the steady state. **Verification**: `flutter analyze` clean; the new `server_readiness_provider_test` pins the transition/stop/idempotence contract (3 green); full suite green.
+## 2026-12-10
+
 - **chore(release): flutter-v3.1.1 — voice recording with background takes, playback + bookmarks, the Home dashboard, and add-source-by-DOI (3.1.0's guard misfire corrected).** flutter-v3.1.0's release run failed its component-scope guard before any build (nothing published): the tag pointed at the CLI's version-bump commit, which touches nothing under `clients/flutter/` — a `flutter-v*` tag must point at a commit touching the Flutter client, so the release bookkeeping commit (this one) is the tag target. Same content as intended for 3.1.0: voice recording with background takes (the microphone foreground service), in-app recording/playback with bookmarks, the Home dashboard (Today agenda, inbox pulse, store-change refresh), Library recents + favorites chips, the two-tier sync pill + labeled More bar, the desktop local store (sqflite_common_ffi, plaintext-at-rest dev posture), and add-source-by-DOI with the four-answer duplicate pause.
   - Files: `CHANGELOG.md`.
 
