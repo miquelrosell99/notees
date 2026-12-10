@@ -32,6 +32,7 @@ import { newEnvelope, type ContentAst, type Envelope } from "@notees/protocol";
 import { dayNodeId, monthNodeId, yearNodeId } from "@notees/domain";
 
 import {
+  NotFoundError,
   PropertyValueShapeError,
   Store,
   rebuildEdges,
@@ -289,7 +290,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       const store = seededStore();
       expect(() =>
         store.apply(env("property.set", { objectId: OWNER, propertySchemaId: SCHEMA_DATE, value: { nodeId: GHOST } }, 1727200005000)),
-      ).toThrow(PropertyValueShapeError);
+      ).toThrow(NotFoundError);
       expect(() =>
         store.apply(env("property.set", { objectId: OWNER, propertySchemaId: SCHEMA_OBJECT_FILTERED, value: { nodeId: GHOST } }, 1727200005100)),
       ).toThrow(/does not exist/);

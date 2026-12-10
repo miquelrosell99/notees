@@ -67,7 +67,7 @@
 
 import { dayNodeId, isValidTimeOfDay, parseDateNodeId, SYSTEM_CLASS_UUIDS, yearNodeId } from "@notees/domain";
 
-import { PropertyValueShapeError } from "./errors.js";
+import { NotFoundError, PropertyValueShapeError } from "./errors.js";
 import type { StoreDatabase } from "./types.js";
 
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -308,10 +308,15 @@ function assertRefTargetForSchema(
     | { class_ids: string }
     | undefined;
   if (target === undefined) {
-    throw new PropertyValueShapeError(
-      `${opType}: value references node ${ref}, which does not exist`,
-      opType,
-    );
+    // A MISSING target is NOT a shape violation — the value is well-formed;
+    // the referenced row simply has not arrived (a later catch-up page / a
+    // repair append) or was lost to a prune. NotFoundError classifies it as
+    // the ordinary poison arm: remote replays quarantine + the drain heals
+    // it once the target exists, instead of bricking every fresh replay
+    // (the live incident: a pruned date-chain year the log still references).
+    // Genuinely malformed values (filter/precision breaches below) stay the
+    // loud PropertyValueShapeError.
+    throw new NotFoundError(`${opType}: value references node ${ref}, which does not exist`, opType);
   }
   let filter: unknown = null;
   if (schema.type === "asset") {

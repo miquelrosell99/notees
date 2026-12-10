@@ -36,6 +36,71 @@ function openStore(): Store {
 }
 
 describe("deferred apply (deferNotFoundOps)", () => {
+  it("the live incident shape: a property.set with a dangling node-ref value quarantines as poison (NotFoundError, not a shape error) — and heals once the target's create lands", () => {
+    const store = openStore();
+    try {
+      const nodeId = "22222222-3333-4444-8555-666666666661";
+      const targetId = "22222222-3333-4444-8555-666666666662";
+      const schemaId = "22222222-3333-4444-8555-666666666663";
+      const classId = "22222222-3333-4444-8555-666666666664";
+      // Node-ref values ride a text schema with a targetClassFilter; the
+      // carrier node exists so the REFERENCE check is what fails.
+      store.applyMany([
+        env("class.create", { classId, contentAst: [{ type: "text", text: "target" }] }),
+        // The incident shape exactly: a datetime schema at year precision —
+        // the {nodeId} value IS the date ref the applier's existence check
+        // guards (the year-2024 publication-date ref).
+        env("propertySchema.create", {
+          propertySchemaId: schemaId,
+          name: "ref",
+          type: "datetime",
+          datePrecision: "year",
+          targetClassFilter: [classId],
+        }),
+        env("object.create", {
+          objectId: nodeId,
+          isEmbedded: false,
+          contentAst: [{ type: "text", text: "carrier" }],
+        }),
+      ]);
+      const dangling = env("property.set", {
+        objectId: nodeId,
+        propertySchemaId: schemaId,
+        value: { nodeId: targetId },
+      });
+      const summaries = store.applyMany([dangling], {
+        quarantinePoisonOps: true,
+        deferNotFoundOps: true,
+      });
+      // Quarantined, not thrown — a missing target is poison (the target's
+      // create may ride a later page / a repair append), never a shape error.
+      expect(summaries[0]!.quarantined).toBe(true);
+      expect(store.quarantinedEnvelopes()).toHaveLength(1);
+      expect(store.quarantinedEnvelopes()[0]!.error).toContain("does not exist");
+
+      // The repair: the target's create lands (same batch or a later one) —
+      // the drain retries the quarantined op and it applies.
+      store.applyMany([
+        env("object.create", {
+          objectId: targetId,
+          isEmbedded: false,
+          classIds: [classId],
+          contentAst: [{ type: "text", text: "t" }],
+        }),
+      ]);
+      const recovered = store.retryQuarantinedEnvelopes();
+      expect(recovered).toBe(1);
+      expect(store.quarantinedEnvelopes()).toHaveLength(0);
+      const row = store
+        .getEffectiveProperties(nodeId)
+        .find((r) => r.propertySchemaId === schemaId);
+      expect(row?.value).toEqual({ nodeId: targetId });
+    } finally {
+      store.close();
+    }
+  });
+
+
   it("an update preceding its target's create in the SAME batch applies — no quarantine", () => {
     const store = openStore();
     try {
