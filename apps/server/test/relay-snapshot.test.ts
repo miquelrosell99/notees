@@ -633,6 +633,11 @@ describe("GET /stats", () => {
       maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
       latestSnapshotHlc: null,
+      // The projection-readiness signal (the reindex-observability slice):
+      // an untouched workspace hydrates instantly (empty log) — ready.
+      projectionReady: true,
+      projectionPending: 0,
+      projectionDiverged: false,
     });
   });
 

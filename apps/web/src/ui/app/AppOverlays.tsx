@@ -6,9 +6,11 @@
  */
 
 import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useState } from "react";
 
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
 import { rememberWorkspaceName, rememberedWorkspaceList } from "@/core/workspace-registry.js";
+import { watchServerReadiness, type ServerReadiness } from "@/core/server-readiness.js";
 import { STORAGE_KEYS, readStored } from "./storage.js";
 import type { AnyClient } from "./clients.js";
 import type { StoreMode } from "./storeMode.js";
@@ -61,6 +63,14 @@ export function AppOverlays(props: AppOverlaysProps) {
     onDismissKeyedNotice,
   } = props;
   const activeWorkspaceId = readStored(STORAGE_KEYS.workspaceId);
+  // Server projection readiness (the reindex-observability slice): while the
+  // server's derived projection rehydrates, content reads may silently miss
+  // rows — the watch drives the banner + the sync modal's warning row.
+  const [readiness, setReadiness] = useState<ServerReadiness | null>(null);
+  useEffect(() => {
+    if (serverUrl.trim() === "" || token === "" || activeWorkspaceId === "") return;
+    return watchServerReadiness(serverUrl, token, activeWorkspaceId, setReadiness);
+  }, [serverUrl, token, activeWorkspaceId]);
   // The post-keying notice only names the workspace it keying'd — a switch
   // must not carry it onto another workspace.
   const keyedNotice = keyedNoticeFor !== null && keyedNoticeFor === activeWorkspaceId;
@@ -68,12 +78,22 @@ export function AppOverlays(props: AppOverlaysProps) {
     <>
       {storeMode === "in-process" && <InProcessStoreBanner reason={storeReason} />}
       {keyedNotice && <KeyedNoticeBanner onDismiss={onDismissKeyedNotice} />}
+      {readiness !== null && !readiness.ready && (
+        <div className="server-reindex-banner" role="status">
+          The server is rebuilding its search index — results may be incomplete until it
+          finishes.
+        </div>
+      )}
       <SyncDetailsModal
         client={client}
         snapshot={syncStatus}
         syncProgress={syncProgress}
         isOpen={syncDetailsOpen}
         onClose={() => setSyncDetailsOpen(false)}
+        serverReadiness={readiness}
+        serverUrl={serverUrl}
+        credential={token}
+        workspaceId={activeWorkspaceId}
       />
       {adminSettingsOpen && (
         /* The account popup's admin entry (admin users only): the active
