@@ -1042,6 +1042,23 @@ async function search(ctx: CommandContext, queryText: string, options: { isClass
   // fail loud (exit 2) with the parser's message — never silently degraded
   // to a text search.
   const local = await ctx.local();
+  // Projection-readiness advisory (the reindex-observability slice): while
+  // the server's derived projection rebuilds, freshly synced stores answer
+  // incompletely — say so on stderr, never block the search.
+  try {
+    const workspaceId = await ctx.client.workspaceId();
+    if (workspaceId !== undefined) {
+      const readiness = await ctx.client.getProjectionReadiness(workspaceId);
+      if (readiness !== null && !readiness.ready) {
+        ctx.io.stderr.write(
+          "notees: warning — the server's search index is rebuilding; results may be incomplete " +
+            "(the web app's Sync details → Rebuild server index is the remedy)\n",
+        );
+      }
+    }
+  } catch {
+    // Advisory only — readiness must never break a search.
+  }
   if (!looksLikeQueryLanguage(queryText)) {
     const body = await local.searchObjects({
       q: queryText,
@@ -2370,8 +2387,33 @@ async function doctor(command: Command): Promise<void> {
       // session tokens alike.
       try {
         const workspaceId = (await client.workspaceId()) ?? DEFAULT_WORKSPACE_ID;
-        await client.getJson<unknown>(`/api/relay/v2/stats?workspaceId=${workspaceId}`);
+        const stats = await client.getJson<{
+          projectionReady?: boolean;
+          projectionPending?: number;
+          projectionDiverged?: boolean;
+        }>(`/api/relay/v2/stats?workspaceId=${workspaceId}`);
         push("authentication", true, "credential accepted", EXIT.ok);
+        // Projection readiness (the reindex-observability slice): while the
+        // server's derived projection rebuilds, content queries answer
+        // INCOMPLETE results — surface it next to the auth probe (same /stats
+        // response, zero extra round-trips). Advisory: a rebuilding server is
+        // not a CLI misconfiguration, so it never fails doctor.
+        if (typeof stats.projectionReady === "boolean") {
+          push(
+            "projection ready",
+            stats.projectionReady,
+            stats.projectionReady
+              ? "the server's search index is current"
+              : `WARN the server's search index is rebuilding — results may be incomplete` +
+                  (typeof stats.projectionPending === "number" && stats.projectionPending > 0
+                    ? ` (${stats.projectionPending} operations pending)`
+                    : "") +
+                  (stats.projectionDiverged === true
+                    ? "; the projection reports diverged — Rebuild server index in the web app's Sync details is the remedy"
+                    : ""),
+            EXIT.ok,
+          );
+        }
       } catch (error) {
         if (error instanceof CliError) {
           push("authentication", false, error.message, error.exitCode);

@@ -204,6 +204,30 @@ export class ApiClient {
     return (await response.json()) as T;
   }
 
+  /** GET /api/relay/v2/stats projection fields — null when the server predates
+   *  the readiness signal or the read fails (advisory everywhere it rides). */
+  async getProjectionReadiness(workspaceId: string): Promise<{
+    ready: boolean;
+    pending: number;
+    diverged: boolean;
+  } | null> {
+    try {
+      const body = await this.getJson<{
+        projectionReady?: boolean;
+        projectionPending?: number;
+        projectionDiverged?: boolean;
+      }>(`/api/relay/v2/stats?workspaceId=${encodeURIComponent(workspaceId)}`);
+      if (typeof body.projectionReady !== "boolean") return null;
+      return {
+        ready: body.projectionReady,
+        pending: body.projectionPending ?? 0,
+        diverged: body.projectionDiverged === true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * GET /api/me/prefs — the raw per-user prefs blob (string), or null when
    * the server refuses (the operator key owns no user prefs) or cannot be
