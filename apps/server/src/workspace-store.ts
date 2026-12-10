@@ -321,7 +321,17 @@ export class WorkspaceManager {
         // live reads), the sweep only promises to never stay silent.
         const latest = this.relay.latestSeq(workspaceId);
         if (latest > handle.auditedSeq) {
-          const outcome = this.auditCreates(handle, workspaceId, handle.auditedSeq, skipped);
+          // A latched-diverged handle re-audits the FULL window once the log
+          // grows past the audited watermark — the repair-landed case (a
+          // seed sweep or migration re-authored the missing envelopes): the
+          // new envelopes replay through replaySince above, and a clean full
+          // re-audit clears the latch. Still-violating → stays latched loud.
+          const outcome = this.auditCreates(
+            handle,
+            workspaceId,
+            handle.diverged ? 0 : handle.auditedSeq,
+            skipped,
+          );
           if (outcome.violations.length > 0) {
             handle.diverged = true;
             this.log(
@@ -330,6 +340,16 @@ export class WorkspaceManager {
             );
           } else {
             handle.auditedSeq = outcome.throughSeq;
+            if (handle.diverged) {
+              const parity = seedParityMissing(handle.store.database);
+              if (seedParityOk(parity)) {
+                handle.diverged = false;
+                this.log(
+                  "info",
+                  `workspace ${workspaceId}: derived store re-audited clean after the log grew — the divergence latch clears`,
+                );
+              }
+            }
           }
         }
       });
@@ -478,17 +498,25 @@ export class WorkspaceManager {
       // poisoned snapshot this cannot be healed by a rebuild — the log
       // itself lacks the envelopes — so the honest response is to latch
       // diverged loud and let the seed sweep re-author the missing pieces.
-      const parity = seedParityMissing(handle.store.database);
-      if (!seedParityOk(parity)) {
-        handle.diverged = true;
-        this.log(
-          "error",
-          `workspace ${workspaceId}: derived store failed the seed-parity audit — ` +
-            `${seedParitySummary(parity)}. The log/restore baseline is seed-incomplete; ` +
-            "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
-            "seed sweep (the ensureSeeded parity path / the migrate-seed-class-creates " +
-            "migration) to re-author the missing seed ops.",
-        );
+      // EMPTY-LOG EXEMPTION: a brand-new workspace hydrates while its first
+      // envelopes are still in flight (applyNow runs before relay.ingest —
+      // the log is EMPTY at that instant), and the server-side seed flow
+      // seeds it in the same breath. Parity against an empty store would
+      // spuriously latch every fresh workspace; with a non-empty log the
+      // arm means what it says.
+      if (this.relay.envelopeCount(workspaceId) > 0) {
+        const parity = seedParityMissing(handle.store.database);
+        if (!seedParityOk(parity)) {
+          handle.diverged = true;
+          this.log(
+            "error",
+            `workspace ${workspaceId}: derived store failed the seed-parity audit — ` +
+              `${seedParitySummary(parity)}. The log/restore baseline is seed-incomplete; ` +
+              "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
+              "seed sweep (the ensureSeeded parity path / the migrate-seed-class-creates " +
+              "migration) to re-author the missing seed ops.",
+          );
+        }
       }
     }
     this.ensureSnapshotAfterReplay(workspaceId, handle);
@@ -621,6 +649,28 @@ export class WorkspaceManager {
 
   isHydrated(workspaceId: string): boolean {
     return this.handle(workspaceId).hydrated;
+  }
+
+  /**
+   * Drop a workspace's derived projection so the next touch rehydrates it
+   * from the log (snapshot restore + replay + audits) — the operator/owner
+   * remedy for a wedged or poisoned projection. Closes and forgets the open
+   * handle, deletes the derived file, and bumps nothing else: the log is the
+   * authority, the projection is disposable by construction.
+   */
+  async rebuildProjection(workspaceId: string): Promise<void> {
+    const handle = this.handles.get(workspaceId);
+    if (handle !== undefined) {
+      if (handle.sweepTimer !== undefined) clearInterval(handle.sweepTimer);
+      await handle.queue.catch(() => undefined);
+      handle.store.close();
+      this.handles.delete(workspaceId);
+    }
+    try {
+      unlinkSync(this.pathFor(workspaceId));
+    } catch {
+      // No derived file — the next touch hydrates from scratch either way.
+    }
   }
 
   /** Drop a workspace's derived handle and database file (workspace deletion). */

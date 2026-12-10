@@ -229,3 +229,23 @@
   white-space: nowrap;
   max-inline-size: 100%;
 }
+
+/* The reindex-observability slice: footer side-by-side (rebuild + resync). */
+.sync-details__footer {
+  display: flex;
+  gap: var(--spacing-2);
+  justify-content: flex-end;
+  width: 100%;
+}
+
+/* Server-reindex banner: slim top strip while the server's projection rebuilds. */
+.server-reindex-banner {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-toast);
+  padding: var(--spacing-1-5) var(--spacing-3);
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}

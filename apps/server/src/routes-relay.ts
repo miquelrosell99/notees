@@ -561,7 +561,19 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", "workspaceId (uuid) query parameter required");
     }
     requireCredential(ctx, request, parsed.data.workspaceId, "read");
-    return ctx.relay.stats(parsed.data.workspaceId);
+    // The projection-readiness signal (the reindex-observability slice): the
+    // server answers content queries from a derived projection that is
+    // UNTRUSTWORTHY while it rehydrates (post-boot replay inside the bulk
+    // window defers derived maintenance to the end — mid-rebuild reads
+    // silently miss rows). Surface it so clients can warn instead of
+    // silently returning incomplete results.
+    const convergence = ctx.workspaces.convergence(parsed.data.workspaceId);
+    return {
+      ...ctx.relay.stats(parsed.data.workspaceId),
+      projectionReady: convergence.hydrated && !convergence.diverged,
+      projectionPending: convergence.pending,
+      projectionDiverged: convergence.diverged,
+    };
   });
 
   /**

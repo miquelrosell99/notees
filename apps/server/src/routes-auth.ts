@@ -871,6 +871,24 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
   // that has nothing but the import-time checkpoint. Owner-only, same
   // membership shape as DELETE; a failure after createWorkspace rolls the
   // half workspace back best-effort.
+  app.post("/workspaces/:id/projection/rebuild", async (request) => {
+    const { principal } = requireAccount(ctx, request);
+    const { id } = request.params as { id: string };
+    const role = ctx.auth.membership(id, principal.userId);
+    if (role === null) {
+      throw new AppError(404, "not_found", "no such workspace");
+    }
+    if (role !== "owner") {
+      throw new AppError(403, "forbidden", "only the workspace owner can rebuild the projection");
+    }
+    // The derived projection is disposable (the log is the authority): drop
+    // it so the next touch rehydrates from the log — the owner-initiated
+    // remedy for a wedged/poisoned server index. Heavy on big logs (a full
+    // replay), so it is a deliberate action, never automatic.
+    await ctx.workspaces.rebuildProjection(id);
+    return { rebuilt: true, workspaceId: id };
+  });
+
   app.post("/workspaces/:id/clone", async (request, reply) => {
     const { principal } = requireAccount(ctx, request);
     const { id: sourceId } = request.params as { id: string };
