@@ -26,6 +26,10 @@ import type {
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { excerptOf } from "@notees/domain";
+import {
+  rebuildServerProjection,
+  type ServerReadiness,
+} from "@/core/server-readiness.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
@@ -97,6 +101,10 @@ export function SyncDetailsModal({
   syncProgress = null,
   isOpen,
   onClose,
+  serverReadiness = null,
+  serverUrl,
+  credential,
+  workspaceId,
 }: {
   client: AnyClient;
   snapshot: SyncStatusSnapshot;
@@ -104,6 +112,12 @@ export function SyncDetailsModal({
   syncProgress?: { applied: number; total: number } | null;
   isOpen: boolean;
   onClose: () => void;
+  /** Server projection readiness (the reindex-observability slice) — null = unknown. */
+  serverReadiness?: ServerReadiness | null;
+  /** The owner-initiated server rebuild action's coordinates (absent = action hidden). */
+  serverUrl?: string;
+  credential?: string;
+  workspaceId?: string;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
   const [restoredConflicts, setRestoredConflicts] = useState<ReadonlySet<string>>(new Set());
@@ -117,6 +131,23 @@ export function SyncDetailsModal({
   const [tab, setTab] = useState<"queue" | "conflicts">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
+  const [rebuildingIndex, setRebuildingIndex] = useState(false);
+  const [rebuildError, setRebuildError] = useState<string | null>(null);
+
+  const rebuildServerIndex =
+    serverUrl !== undefined && credential !== undefined && workspaceId !== undefined
+      ? () => {
+          setRebuildingIndex(true);
+          setRebuildError(null);
+          void rebuildServerProjection(serverUrl, credential, workspaceId)
+            .catch((error: unknown) => {
+              setRebuildError(error instanceof Error ? error.message : String(error));
+            })
+            .finally(() => {
+              setRebuildingIndex(false);
+            });
+        }
+      : null;
 
   const refreshActivity = useCallback(() => {
     Promise.resolve(client.conflictHistory())
@@ -177,14 +208,49 @@ export function SyncDetailsModal({
       title="Sync"
       size="md"
       footer={
-        <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
-          {resyncing ? "Resyncing…" : "Resync now"}
-        </Button>
+        <div className="sync-details__footer">
+          {rebuildServerIndex !== null && (
+            <Button
+              variant="ghost"
+              onClick={rebuildServerIndex}
+              loading={rebuildingIndex}
+              disabled={rebuildingIndex || resyncing}
+              title="Drops the server's derived projection; the next read rehydrates it from the log — the remedy for a wedged or poisoned server index (heavy on big logs)"
+            >
+              {rebuildingIndex ? "Rebuilding…" : "Rebuild server index"}
+            </Button>
+          )}
+          <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
+            {resyncing ? "Resyncing…" : "Resync now"}
+          </Button>
+        </div>
       }
     >
       <div className="sync-details">
         <SyncStatusHero snapshot={snapshot} syncProgress={syncProgress} resyncing={resyncing} />
 
+        {serverReadiness !== null && !serverReadiness.ready && (
+          <div className="sync-error-panel" role="status">
+            <Icon path="mdi-sync" size={0.95} className="sync-error-panel__icon" />
+            <span className="sync-error-panel__body">
+              <span className="sync-error-panel__message">
+                The server's search index is rebuilding — results may be incomplete until it
+                finishes{serverReadiness.pending > 0 ? ` (${serverReadiness.pending} operations pending)` : ""}.
+              </span>
+              <span className="sync-error-panel__hint">
+                Rebuild server index forces a fresh rebuild; nothing is lost — the log is the authority.
+              </span>
+            </span>
+          </div>
+        )}
+        {rebuildError !== null && (
+          <div className="sync-error-panel" role="alert">
+            <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />
+            <span className="sync-error-panel__body">
+              <span className="sync-error-panel__message">{rebuildError}</span>
+            </span>
+          </div>
+        )}
         {errorText !== null && (
           <div className="sync-error-panel" role="alert">
             <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />

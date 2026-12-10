@@ -1,0 +1,78 @@
+/**
+ * Server projection readiness (the reindex-observability slice): polls the
+ * relay's /stats readiness signal so the UI can warn while the server's
+ * derived projection rehydrates (mid-rebuild reads silently miss rows —
+ * searches look empty when nothing is lost). Polls only while NOT ready
+ * (every 30 s, the window is minutes); goes quiet once ready. The poll is
+ * advisory and never blocks anything: fetch failures keep the last state.
+ */
+
+export interface ServerReadiness {
+  ready: boolean;
+  pending: number;
+  diverged: boolean;
+}
+
+const POLL_MS = 30_000;
+
+/**
+ * Watch the workspace's projection readiness. `onChange` fires on every
+ * transition (and with the first settled answer). Returns a stop function.
+ */
+export function watchServerReadiness(
+  serverUrl: string,
+  credential: string,
+  workspaceId: string,
+  onChange: (readiness: ServerReadiness) => void,
+): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const probe = async (): Promise<void> => {
+    if (stopped) return;
+    try {
+      const response = await fetch(
+        `${serverUrl.replace(/\/$/, "")}/api/relay/v2/stats?workspaceId=${encodeURIComponent(workspaceId)}`,
+        { headers: { "x-api-key": credential } },
+      );
+      if (!response.ok) return;
+      const body = (await response.json()) as {
+        projectionReady?: boolean;
+        projectionPending?: number;
+        projectionDiverged?: boolean;
+      };
+      if (typeof body.projectionReady !== "boolean") return; // old server — no signal
+      onChange({
+        ready: body.projectionReady,
+        pending: body.projectionPending ?? 0,
+        diverged: body.projectionDiverged === true,
+      });
+      if (body.projectionReady || stopped) return;
+    } catch {
+      // Server unreachable — the sync layer surfaces that; readiness stays last-known.
+    }
+    timer = setTimeout(() => void probe(), POLL_MS);
+  };
+  void probe();
+  return () => {
+    stopped = true;
+    if (timer !== null) clearTimeout(timer);
+  };
+}
+
+/** The owner-initiated server projection rebuild (POST /workspaces/:id/projection/rebuild). */
+export async function rebuildServerProjection(
+  serverUrl: string,
+  credential: string,
+  workspaceId: string,
+): Promise<void> {
+  const response = await fetch(
+    `${serverUrl.replace(/\/$/, "")}/api/workspaces/${encodeURIComponent(workspaceId)}/projection/rebuild`,
+    { method: "POST", headers: { authorization: `Bearer ${credential}` } },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(body?.error?.message ?? `rebuild refused (HTTP ${response.status})`);
+  }
+}
