@@ -16,7 +16,23 @@
  * input for secrets), so `auth login` / `auth store` work bare-handed.
  */
 
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants as fsConstants,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -4519,6 +4535,165 @@ async function sourceCreate(ctx: CommandContext, options: {
   }
 }
 
+/**
+ * `notees update [--check] [--to <tag>]` — self-update for the install.sh
+ * layout, the single supported install path since the pacman/PKGBUILD
+ * channel retired with cli-v4.6.10 (the `kimi upgrade` shape: the tool
+ * updates the files it owns). Resolves the newest `cli-v*` release — the
+ * same GitHub-releases query install.sh runs (`/releases/latest` does not
+ * resolve in a component monorepo) — downloads the bundle + its sha256,
+ * verifies the checksum, smoke-runs the staged bundle (`--version` must
+ * answer with the tag's version), then swaps it into place with a
+ * same-directory atomic rename, keeping `<file>.bak` as the rollback. The
+ * staged download lands in the target's own directory, so the rename never
+ * crosses filesystems (EXDEV). Guards refuse, never corrupt: a pacman-
+ * owned path (`pacman -Qo` answers) or a non-writable directory stops with
+ * an honest message. `--check` reports current → latest and writes nothing.
+ * `--to cli-vX.Y.Z` pins an exact release (rollback = an update to an older
+ * tag). Integrity rides the release's published cli.mjs.sha256, the same
+ * bytes install.sh verifies; the network surface is GitHub only (no
+ * credential, no workspace). Exit codes: transport → 5, no-release /
+ * checksum / smoke-mismatch / guard refusal → 1, a malformed `--to` → 2.
+ */
+
+/** The release-asset download base (install.sh's NOTEES_RELEASE_BASE). */
+const UPDATE_REPO = "miquelrosell99/notees";
+const RELEASES_API = `https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=100`;
+const CLI_TAG_PATTERN = /^cli-v\d+\.\d+\.\d+$/;
+
+const updateBase = (): string =>
+  (process.env.NOTEES_RELEASE_BASE ?? `https://github.com/${UPDATE_REPO}/releases/download`).replace(/\/+$/, "");
+
+/** The running bundle's path — NOTEES_UPDATE_TARGET is the test seam (an
+ *  installed copy always updates itself; tests aim the command at a temp
+ *  file instead of the vitest runner). */
+const ownBundlePath = (): string => process.env.NOTEES_UPDATE_TARGET ?? process.argv[1] ?? "";
+
+async function fetchReleaseList(ctx: CommandContext): Promise<Array<{ tag_name?: unknown }>> {
+  let response: Response;
+  try {
+    response = await fetch(RELEASES_API, { headers: { accept: "application/vnd.github+json" } });
+  } catch (error) {
+    throw new CliError(EXIT.network, `could not reach GitHub (${error instanceof Error ? error.message : String(error)})`);
+  }
+  if (!response.ok) {
+    throw new CliError(EXIT.network, `GitHub answered ${response.status} listing releases`);
+  }
+  const body = (await response.json()) as Array<{ tag_name?: unknown }>;
+  if (!Array.isArray(body)) {
+    throw new CliError(EXIT.domain, "GitHub answered an unexpected releases shape");
+  }
+  return body;
+}
+
+/** The newest `cli-v*` release tag (install.sh's resolution, shared shape). */
+function resolveLatestTag(releases: ReadonlyArray<{ tag_name?: unknown }>): string | null {
+  for (const release of releases) {
+    const tag = release.tag_name;
+    if (typeof tag === "string" && CLI_TAG_PATTERN.test(tag)) return tag;
+  }
+  return null;
+}
+
+async function fetchBytes(url: string, what: string): Promise<Buffer> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (error) {
+    throw new CliError(EXIT.network, `could not download ${what} (${error instanceof Error ? error.message : String(error)})`);
+  }
+  if (!response.ok) {
+    throw new CliError(EXIT.network, `downloading ${what} answered ${response.status}`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: string }): Promise<void> {
+  let target: string;
+  try {
+    target = realpathSync(ownBundlePath());
+  } catch (error) {
+    throw new CliError(EXIT.domain, `cannot resolve this install's path (${error instanceof Error ? error.message : String(error)}) — rerun install.sh`);
+  }
+  // Guard: a package-manager-owned install updates through its manager,
+  // never through a self-replace (the ownership model the CLI ecosystem
+  // converges on; the pacman channel itself retired with cli-v4.6.10).
+  const pacman = spawnSync("pacman", ["-Qo", target], { stdio: "ignore" });
+  if (pacman.status === 0) {
+    throw new CliError(EXIT.domain, "this install is pacman-managed — update it with your package manager, or migrate to install.sh + `notees update`");
+  }
+  try {
+    accessSync(dirname(target), fsConstants.W_OK);
+  } catch {
+    throw new CliError(EXIT.domain, `${dirname(target)} is not writable — reinstall into a user-writable dir (install.sh uses ~/.local/bin) or update as the owning user`);
+  }
+
+  let tag: string;
+  if (options.to !== undefined) {
+    if (!CLI_TAG_PATTERN.test(options.to)) {
+      failUsage(`--to expects an exact release tag (cli-vX.Y.Z), got ${JSON.stringify(options.to)}`);
+    }
+    tag = options.to;
+  } else {
+    tag = resolveLatestTag(await fetchReleaseList(ctx)) ?? "";
+    if (tag === "") {
+      throw new CliError(EXIT.domain, "no cli-v* release found on GitHub");
+    }
+  }
+  const to = tag.slice("cli-v".length);
+
+  if (options.check === true) {
+    const upToDate = to === CLI_VERSION;
+    emit(
+      ctx,
+      upToDate
+        ? `notees ${CLI_VERSION} is the latest release (${tag})\n`
+        : `notees ${CLI_VERSION} → ${tag} available — \`notees update\` installs it\n`,
+      { action: "check", current: CLI_VERSION, latest: to, tag, upToDate },
+    );
+    return;
+  }
+
+  // Stage beside the target: the final rename must not cross filesystems.
+  const staged = join(dirname(target), `.notees-update-${randomBytes(4).toString("hex")}.mjs`);
+  try {
+    const bundle = await fetchBytes(`${updateBase()}/${tag}/cli.mjs`, `cli.mjs for ${tag}`);
+    const checksum = await fetchBytes(`${updateBase()}/${tag}/cli.mjs.sha256`, `cli.mjs.sha256 for ${tag}`);
+    const expected = checksum.toString("utf8").trim().split(/\s+/)[0] ?? "";
+    const actual = createHash("sha256").update(bundle).digest("hex");
+    if (expected === "" || actual !== expected) {
+      throw new CliError(EXIT.domain, `checksum mismatch for ${tag} (expected ${expected || "∅"}, got ${actual}) — refusing to install`);
+    }
+    const mode = statSync(target).mode;
+    writeFileSync(staged, bundle);
+    chmodSync(staged, mode);
+    // The staged bundle must run standalone before it replaces the live one.
+    const smoke = spawnSync(process.execPath, [staged, "--version"], { timeout: 30_000, encoding: "utf8" });
+    const answered = smoke.stdout?.trim() ?? "";
+    if (smoke.status !== 0 || answered !== to) {
+      throw new CliError(
+        EXIT.domain,
+        `the staged bundle failed its smoke run (--version answered ${JSON.stringify(answered)}, expected ${JSON.stringify(to)}, exit ${smoke.status ?? "timeout"}) — refusing to install`,
+      );
+    }
+    copyFileSync(target, `${target}.bak`);
+    renameSync(staged, target);
+  } catch (error) {
+    try {
+      unlinkSync(staged);
+    } catch {
+      // already moved or never written — nothing to clean
+    }
+    throw error;
+  }
+
+  emit(
+    ctx,
+    `updated notees ${CLI_VERSION} → ${to} (${tag})\n  ${target}\n  rollback: cp ${target}.bak ${target}\n`,
+    { action: "updated", from: CLI_VERSION, to, tag, path: target, backup: `${target}.bak` },
+  );
+}
+
 async function importBibtex(ctx: CommandContext, filePath: string, options: SourceImportOptions): Promise<void> {
   const entries = parseBibtex(readImportFile(filePath));
   await runSourceImport(ctx, "bibtex", filePath, entries.map(bibToCsl), 0, {
@@ -5820,6 +5995,7 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   serve: { flags: "[--port · --origin · --token-file · --sync-interval · --styles-dir]" },
   word: { flags: "serve [--port · --restart] (server/credential via the global options)" },
   doctor: { flags: "(resolves flag > env > stored)" },
+  update: { flags: "[--check] [--to <tag>]" },
   shell: { flags: "[script]" },
   export: { flags: "markdown · json · bibtex" },
   import: { flags: "bibtex · csl-json · zotero-rdf · koreader · logseq-db" },
@@ -6425,6 +6601,17 @@ function buildProgram(): Command {
   const config = program
     .command("config")
     .description("per-profile defaults (default server, default workspace) so bare `notees <cmd>` works without env vars");
+
+  program
+    .command("update")
+    .description(
+      "self-update this install to the newest cli-v* release (the install.sh layout — download, checksum-verify, smoke-run, atomic swap with a .bak rollback; pacman-managed installs update through their manager)",
+    )
+    .option("--check", "report the current vs latest release and write nothing", false)
+    .option("--to <tag>", "update to an exact release tag (cli-vX.Y.Z) instead of the newest — rollback is an update to an older tag")
+    .action(async (options: { check?: boolean; to?: string }, command: Command) => {
+      await cliUpdate(ctxOf(command), options);
+    });
   config
     .command("set <key> <value>")
     .description("store a default for this profile: key is `server` (base URL), `workspace` (name|id), or `default-workspace` (name|id — also sets the shared account flag the web manager reads)")
