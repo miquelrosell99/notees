@@ -332,6 +332,11 @@ export class WorkspaceClientSync {
     await this.ctx.requireEngine().rebuildFromServer();
   }
 
+  /** Requeue the outbox's quarantined ops and push (the Quarantine tab's Retry all). */
+  async requeueQuarantined(): Promise<void> {
+    await this.ctx.requireEngine().requeueQuarantined();
+  }
+
   // --- realtime (WS acceleration path) ------------------------------------------------
 
   /**

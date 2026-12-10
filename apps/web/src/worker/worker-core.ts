@@ -235,6 +235,7 @@ const ACK_EXCLUDED_METHODS: ReadonlySet<string> = new Set([
   "push",
   "pull",
   "rebuildFromServer",
+  "requeueQuarantined",
   "bootstrapWorkspace",
   "applyBatch",
 ]);
@@ -982,6 +983,10 @@ export class WorkerCore {
     return this.client.rebuildFromServer();
   }
 
+  requeueQuarantined(): Promise<void> {
+    return this.client.requeueQuarantined();
+  }
+
   async push(): Promise<void> {
     await this.client.push();
   }
@@ -1099,6 +1104,8 @@ export class WorkerCore {
         return this.client.ensureDateChain(args[0] as string);
       case "rebuildFromServer":
         return this.rebuildFromServer();
+      case "requeueQuarantined":
+        return this.requeueQuarantined();
       case "setDatetimeProperty":
         return this.client.setDatetimeProperty(
           args[0] as string,

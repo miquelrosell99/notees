@@ -220,6 +220,10 @@ export class WorkspaceClient {
     return this.syncDomain.rebuildFromServer();
   }
 
+  requeueQuarantined(): Promise<void> {
+    return this.syncDomain.requeueQuarantined();
+  }
+
   startRealtime(): void {
     this.syncDomain.startRealtime();
   }

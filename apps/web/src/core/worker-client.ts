@@ -1652,6 +1652,10 @@ export class WorkerClient {
     await this.call("rebuildFromServer", []);
   }
 
+  async requeueQuarantined(): Promise<void> {
+    await this.call("requeueQuarantined", []);
+  }
+
   async push(): Promise<void> {
     await this.call("push", []);
   }

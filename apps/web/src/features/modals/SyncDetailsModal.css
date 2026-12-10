@@ -330,3 +330,24 @@
   text-align: left;
   justify-content: flex-start;
 }
+
+/* The Quarantine tab: guidance + the Retry-all gesture over the terminal
+   outbox rows (the rows themselves reuse the queue list register). */
+.sync-details-quarantine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-2) 0;
+}
+
+.sync-details-quarantine__guidance {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sync-details-quarantine__error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--md-sys-color-error);
+}

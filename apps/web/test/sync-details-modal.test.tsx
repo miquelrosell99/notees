@@ -55,6 +55,7 @@ function makeClient(overrides: {
   conflicts?: ConflictHistoryEntry[];
   queue?: SyncQueueItem[];
   rebuildFromServer?: () => Promise<void>;
+  requeueQuarantined?: () => Promise<void>;
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
 } = {}): AnyClient {
@@ -64,6 +65,7 @@ function makeClient(overrides: {
     conflictHistory: () => Promise.resolve(conflicts),
     syncQueue: () => Promise.resolve(queue),
     rebuildFromServer: overrides.rebuildFromServer ?? (() => Promise.resolve()),
+    requeueQuarantined: overrides.requeueQuarantined ?? (() => Promise.resolve()),
     subscribe: () => () => {},
     getNode: () => undefined,
     getDisplayName: (id: string) => `Node ${id}`,
@@ -91,6 +93,52 @@ describe("SyncDetailsModal", () => {
     // No Mode row when the client never reported a probe (in-process
     // fallback, or the probe push has not landed yet).
     expect(screen.queryByText("Mode")).toBeNull();
+  });
+
+  it("the Quarantine tab lists terminal rows with their error and offers the Retry-all gesture",
+    async () => {
+      const quarantined: SyncQueueItem = {
+        ...makeQueueItem({}),
+        id: "env-quarantined-1",
+        state: "quarantined",
+        opType: "property.set",
+        verb: "set property",
+        detail: 'Status → "Done"',
+        attempts: 5,
+        lastError: "relay rejected the envelope (409 conflict)",
+      };
+      const requeueQuarantined = vi.fn(() => Promise.resolve());
+      render(
+        <SyncDetailsModal
+          client={makeClient({
+            queue: [quarantined],
+            requeueQuarantined,
+          })}
+          snapshot={SNAPSHOT}
+          isOpen
+          onClose={() => {}}
+        />,
+      );
+      // The queue loads asynchronously after open — wait for the row first.
+      await screen.findByText(/relay rejected the envelope/);
+      // The tab is permanent (quarantine persists across sessions) and warns
+      // with the count badge.
+      const tab = screen.getByRole("tab", { name: /Quarantine/ });
+      expect(tab).toBeTruthy();
+      expect(tab.textContent).toContain("1");
+      // The panel mounts on selection — open the tab, then Retry all
+      // requeues + pushes through the engine seam.
+      fireEvent.click(tab);
+      fireEvent.click(screen.getByRole("button", { name: "Retry all" }));
+      expect(requeueQuarantined).toHaveBeenCalledTimes(1);
+    });
+
+  it("the Quarantine tab's empty state is honest when nothing is held", () => {
+    render(
+      <SyncDetailsModal client={makeClient()} snapshot={SNAPSHOT} isOpen onClose={() => {}} />,
+    );
+    expect(screen.getByRole("tab", { name: /Quarantine/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry all" })).toBeNull();
   });
 
   it("the hero reads Up to date at zero backlog, with the live-updates state", () => {

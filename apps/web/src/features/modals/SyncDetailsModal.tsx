@@ -314,7 +314,7 @@ export function SyncDetailsModal({
       ? client.storageHealth()
       : null;
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
-  const [tab, setTab] = useState<"queue" | "conflicts">("queue");
+  const [tab, setTab] = useState<"queue" | "conflicts" | "quarantine">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
   const [rebuildingIndex, setRebuildingIndex] = useState(false);
@@ -397,6 +397,26 @@ export function SyncDetailsModal({
   const queueNeedsAttention = queue.some(
     (item) => item.state === "failed" || item.state === "quarantined",
   );
+  // The Quarantine tab's model: terminal outbox rows (the retry schedule is
+  // exhausted — 5s, 15s, 1m, 5m, 30m). They stay safe in the local outbox;
+  // the tab names each op's error and offers the requeue gesture.
+  const quarantinedItems = queue.filter((item) => item.state === "quarantined");
+  const [retryingQuarantined, setRetryingQuarantined] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const retryQuarantined = (): void => {
+    if (retryingQuarantined) return;
+    setRetryingQuarantined(true);
+    setRetryError(null);
+    void client
+      .requeueQuarantined()
+      .catch((error: unknown) => {
+        setRetryError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        setRetryingQuarantined(false);
+        refreshActivity();
+      });
+  };
   // The rebuild's own failure is fresher than the engine's last error.
   const errorText = resyncError ?? snapshot.error;
 
@@ -614,6 +634,17 @@ export function SyncDetailsModal({
                 </span>
               </Tabs.Tab>
             )}
+            {/* Always visible: quarantined ops persist across sessions (the
+                terminal outbox state), so unlike conflicts the tab is a
+                permanent surface — the badge only appears with rows, and warns. */}
+            <Tabs.Tab value="quarantine">
+              Quarantine
+              {quarantinedItems.length > 0 && (
+                <span className="sync-details-tab-count">
+                  <Badge size="xs" variant="warning">{quarantinedItems.length}</Badge>
+                </span>
+              )}
+            </Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="queue">
             {queue.length === 0 ? (
@@ -747,6 +778,45 @@ export function SyncDetailsModal({
               </ul>
             </Tabs.Panel>
           )}
+          <Tabs.Panel value="quarantine">
+            {quarantinedItems.length === 0 ? (
+              <EmptyState
+                title="Nothing quarantined"
+                description="Writes that keep failing after every automatic retry land here — safe on this device, held until they can send."
+              />
+            ) : (
+              <div className="sync-details-quarantine">
+                <p className="sync-details-quarantine__guidance" role="status">
+                  These writes exhausted the automatic retry schedule (5 s → 30 m). They stay
+                  safe in this device's outbox — nothing is lost. When the cause is fixed
+                  (server back, the reference repair landed), retry them:
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={retryQuarantined}
+                  loading={retryingQuarantined}
+                  disabled={retryingQuarantined}
+                >
+                  Retry all
+                </Button>
+                {retryError !== null && (
+                  <p className="sync-details-quarantine__error" role="alert">{retryError}</p>
+                )}
+                <ul className="sync-details-queue">
+                  {quarantinedItems.map((item) => (
+                    <QueueRow
+                      key={item.id}
+                      item={item}
+                      title={rowTitle(item)}
+                      errorShared={false}
+                      onOpenNode={onOpenNode}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )}
+          </Tabs.Panel>
         </Tabs>
       </div>
     </Modal>
