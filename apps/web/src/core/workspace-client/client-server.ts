@@ -9,10 +9,13 @@
  */
 
 import {
+  normalizeDefaultWorkspaceId,
   readDevicePrefList,
   readDevicePrefScalar,
+  readDevicePrefString,
   writeDevicePrefList,
   writeDevicePrefScalar,
+  writeDevicePrefString,
   type PrefsPatch,
   type UserPrefs,
   type UserPrefsSource,
@@ -100,6 +103,7 @@ export class WorkspaceClientServer {
       favorites: readDevicePrefList("favorites"),
       recents: readDevicePrefList("recents"),
       cardsAlgorithm: readDevicePrefScalar("cardsAlgorithm"),
+      defaultWorkspaceId: readDevicePrefString("defaultWorkspaceId"),
       // Server-only by design — the ADS credential never caches device-locally.
       adsApiToken: "",
       source: "local",
@@ -120,6 +124,10 @@ export class WorkspaceClientServer {
       favorites: patch.favorites ?? readDevicePrefList("favorites"),
       recents: patch.recents ?? readDevicePrefList("recents"),
       cardsAlgorithm: patch.cardsAlgorithm ?? readDevicePrefScalar("cardsAlgorithm"),
+      defaultWorkspaceId:
+        patch.defaultWorkspaceId !== undefined
+          ? normalizeDefaultWorkspaceId(patch.defaultWorkspaceId)
+          : readDevicePrefString("defaultWorkspaceId"),
       // The ADS credential rides the patch to the server only — never cached.
       adsApiToken: patch.adsApiToken ?? "",
     };
@@ -127,6 +135,9 @@ export class WorkspaceClientServer {
     if (patch.recents !== undefined) writeDevicePrefList("recents", patch.recents);
     if (patch.cardsAlgorithm !== undefined) {
       writeDevicePrefScalar("cardsAlgorithm", patch.cardsAlgorithm);
+    }
+    if (patch.defaultWorkspaceId !== undefined) {
+      writeDevicePrefString("defaultWorkspaceId", patch.defaultWorkspaceId);
     }
     if (
       this.ctx.restServerUrl !== null &&

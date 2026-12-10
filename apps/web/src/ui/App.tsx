@@ -1054,6 +1054,7 @@ export function App() {
         credential={token}
         user={user}
         activeClient={client}
+        autoEnterDefault={phase.name === "workspaces"}
         activeWorkspaceId={readStored(STORAGE_KEYS.workspaceId) !== "" && enteringFromApp ? readStored(STORAGE_KEYS.workspaceId) : null}
         onEnter={(workspaceId, name) => {
           setManagerOpen(false);

@@ -203,4 +203,28 @@ export class ApiClient {
     const response = await this.request(path, { method: "POST", body: form });
     return (await response.json()) as T;
   }
+
+  /**
+   * GET /api/me/prefs — the raw per-user prefs blob (string), or null when
+   * the server refuses (the operator key owns no user prefs) or cannot be
+   * reached. The caller parses/merges — the blob is client-owned.
+   */
+  async getPrefsBlob(): Promise<string | null> {
+    try {
+      const body = await this.getJson<{ blob?: unknown }>("/api/me/prefs");
+      return typeof body.blob === "string" ? body.blob : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** PUT /api/me/prefs — true when the server stored the blob. */
+  async putPrefsBlob(blob: string): Promise<boolean> {
+    try {
+      await this.putJson("/api/me/prefs", { blob });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

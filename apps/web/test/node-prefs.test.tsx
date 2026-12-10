@@ -115,6 +115,7 @@ function stubPrefsFetch(
           favorites: prefs.favorites ?? [],
           recents: prefs.recents ?? [],
           cardsAlgorithm: prefs.cardsAlgorithm ?? "fsrs",
+          defaultWorkspaceId: prefs.defaultWorkspaceId ?? "",
           adsApiToken: prefs.adsApiToken ?? "",
         }),
         updatedAt: 1,
@@ -136,7 +137,7 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
     stubPrefsFetch(() => ({
       favorites: [PAGE_ALPHA],
       recents: [PAGE_BETA, PAGE_ALPHA],
-      adsApiToken: "ads-secret-token",
+      defaultWorkspaceId: "", adsApiToken: "ads-secret-token",
     }));
     const prefs = await client.getPrefs();
     expect(prefs).toEqual({
@@ -145,7 +146,7 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
       cardsAlgorithm: "fsrs",
       // Server-only by design: it round-trips through getPrefs but never
       // lands in the device-local cache.
-      adsApiToken: "ads-secret-token",
+      defaultWorkspaceId: "", adsApiToken: "ads-secret-token",
       source: "server",
     });
     expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_ALPHA]);
@@ -216,6 +217,7 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
       favorites: [PAGE_ALPHA],
       recents: [],
       cardsAlgorithm: "fsrs",
+      defaultWorkspaceId: "",
       // The offline fallback never carries the server-only ADS token.
       adsApiToken: "",
       source: "local",
@@ -249,6 +251,7 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
       favorites: [PAGE_BETA],
       recents: [],
       cardsAlgorithm: "fsrs",
+      defaultWorkspaceId: "",
       adsApiToken: "",
       source: "local",
     });
@@ -297,6 +300,7 @@ type FakePrefs = {
   favorites: string[];
   recents: string[];
   cardsAlgorithm: CardsAlgorithm;
+  defaultWorkspaceId: string;
   adsApiToken: string;
   source: "server" | "local";
   updatedAt?: number;
@@ -313,6 +317,7 @@ function fakeClient(overrides: {
         favorites: [],
         recents: [],
         cardsAlgorithm: "fsrs",
+        defaultWorkspaceId: "",
         adsApiToken: "",
         source: "local" as const,
       })),
@@ -331,6 +336,7 @@ describe("nodePrefs store", () => {
         favorites: [PAGE_ALPHA],
         recents: [PAGE_ALPHA],
         cardsAlgorithm: "fsrs",
+        defaultWorkspaceId: "",
         adsApiToken: "",
         source: "server",
       }),

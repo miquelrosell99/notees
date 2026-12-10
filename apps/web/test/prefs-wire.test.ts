@@ -34,7 +34,7 @@ const PREFS = {
   favorites: ["0192a000-0000-7000-8000-0000000000a1"],
   recents: [],
   cardsAlgorithm: "fsrs" as const,
-  adsApiToken: "ads-token",
+  defaultWorkspaceId: "", adsApiToken: "ads-token",
 };
 
 afterEach(() => {

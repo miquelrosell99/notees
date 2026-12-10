@@ -28,12 +28,27 @@ export interface UserPrefs {
   /** The memorization-cards scheduler ("sm2" | "fsrs", default "fsrs"). */
   cardsAlgorithm: CardsAlgorithm;
   /**
+   * The account-default workspace id ("" when unset) — the workspace the
+   * manager flags with the Default pill and auto-opens on launch. A
+   * per-account UI pref riding the prefs blob, never op-log state.
+   */
+  defaultWorkspaceId: string;
+  /**
    * The ADS API credential for bibcode metadata lookups ("" when unset). A
    * SERVER-ONLY pref by design — it never caches device-locally (unlike the
    * lists/scalars above): the resolve route reads the owner-bound column and
    * sends it to ADS alone, and an offline client simply sees no token.
    */
   adsApiToken: string;
+}
+
+/** The UUID shape a default-workspace id must have ("" is the unset value). */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Normalize a stored/wired default-workspace id: a uuid passes, drift → unset. */
+export function normalizeDefaultWorkspaceId(value: unknown): string {
+  return typeof value === "string" && UUID_PATTERN.test(value) ? value : "";
 }
 
 /** The spaced-repetition scheduler for the memorization-cards surface. */
@@ -50,6 +65,8 @@ export interface PrefsPatch {
   favorites?: string[];
   recents?: string[];
   cardsAlgorithm?: CardsAlgorithm;
+  /** A uuid sets the account-default workspace; "" clears it (null over REST). */
+  defaultWorkspaceId?: string;
   /** A string sets/replaces the ADS credential; "" clears it (null over REST). */
   adsApiToken?: string;
 }
@@ -62,6 +79,9 @@ const PREFS_LOCAL_KEYS = { favorites: "notees.favorites", recents: "notees.recen
 
 /** Device-local scalar keys — the prefs channel's non-list values. */
 const PREFS_SCALAR_KEYS = { cardsAlgorithm: "notees.prefs.cardsAlgorithm" } as const;
+
+/** Device-local string-scalar keys (free-form values, validated at read). */
+const PREFS_STRING_KEYS = { defaultWorkspaceId: "notees.prefs.defaultWorkspaceId" } as const;
 
 /**
  * Memory backing for realms without localStorage (the store worker): the
@@ -122,6 +142,34 @@ export function writeDevicePrefScalar(
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(PREFS_SCALAR_KEYS[key], value);
+    }
+  } catch {
+    // Storage unavailable; the server push below is the durable write.
+  }
+}
+
+/** Read one device-local string scalar; a missing/garbled key normalizes to "". */
+export function readDevicePrefString(key: keyof typeof PREFS_STRING_KEYS): string {
+  if (typeof localStorage !== "undefined") {
+    try {
+      return normalizeDefaultWorkspaceId(localStorage.getItem(PREFS_STRING_KEYS[key]));
+    } catch {
+      // Fall through to the unset default.
+    }
+  }
+  return "";
+}
+
+/** Write one device-local string scalar ("" removes the key). */
+export function writeDevicePrefString(key: keyof typeof PREFS_STRING_KEYS, value: string): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const normalized = normalizeDefaultWorkspaceId(value);
+      if (normalized === "") {
+        localStorage.removeItem(PREFS_STRING_KEYS[key]);
+      } else {
+        localStorage.setItem(PREFS_STRING_KEYS[key], normalized);
+      }
     }
   } catch {
     // Storage unavailable; the server push below is the durable write.
