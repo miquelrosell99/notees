@@ -319,6 +319,16 @@ export function SyncDetailsModal({
   const [resyncError, setResyncError] = useState<string | null>(null);
   const [rebuildingIndex, setRebuildingIndex] = useState(false);
   const [rebuildError, setRebuildError] = useState<string | null>(null);
+  // The optimistic rebuild state: the POST drops the projection and returns
+  // instantly — the rehydrate (minutes at log scale) starts on the server's
+  // next touch, but the readiness poll can take up to its interval to notice.
+  // Until the hook confirms READY again, the modal treats the rebuild as in
+  // flight so the Banner shows immediately instead of going quiet for the
+  // poll gap.
+  const [rebuildInFlight, setRebuildInFlight] = useState(false);
+  useEffect(() => {
+    if (serverReadiness?.ready === true) setRebuildInFlight(false);
+  }, [serverReadiness?.ready]);
 
   const rebuildServerIndex =
     serverUrl !== undefined && credential !== undefined && workspaceId !== undefined
@@ -326,6 +336,9 @@ export function SyncDetailsModal({
           setRebuildingIndex(true);
           setRebuildError(null);
           void rebuildServerProjection(serverUrl, credential, workspaceId)
+            .then(() => {
+              setRebuildInFlight(true);
+            })
             .catch((error: unknown) => {
               setRebuildError(error instanceof Error ? error.message : String(error));
             })
@@ -450,21 +463,32 @@ export function SyncDetailsModal({
       <div className="sync-details">
         <SyncStatusHero snapshot={snapshot} syncProgress={syncProgress} resyncing={resyncing} />
 
-        {serverReadiness !== null && !serverReadiness.ready && (
-          (() => {
-            const spec = readinessBannerSpec(serverReadiness);
-            return (
-              <Banner
-                tone={spec.tone}
-                icon={spec.icon}
-                progress={spec.progress}
-                className="sync-details__readiness-banner"
-              >
-                {spec.body}
-              </Banner>
-            );
-          })()
-        )}
+        {(() => {
+          const effectiveReadiness =
+            rebuildInFlight && (serverReadiness?.ready ?? true)
+              ? {
+                  ready: false as const,
+                  pending: serverReadiness?.pending ?? 0,
+                  diverged: false,
+                  seedsConverged: null,
+                }
+              : serverReadiness;
+          return effectiveReadiness !== null && !effectiveReadiness.ready ? (
+            (() => {
+              const spec = readinessBannerSpec(effectiveReadiness);
+              return (
+                <Banner
+                  tone={spec.tone}
+                  icon={spec.icon}
+                  progress={spec.progress}
+                  className="sync-details__readiness-banner"
+                >
+                  {spec.body}
+                </Banner>
+              );
+            })()
+          ) : null;
+        })()}
         {rebuildError !== null && (
           <div className="sync-error-panel" role="alert">
             <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />
