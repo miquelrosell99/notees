@@ -35,6 +35,11 @@
 - Release flow: the tag tarball only exists once the tag is pushed, so the
   `pkgver` + `sha256sums` bump lands in a follow-up commit right after the
   tag push (part of cutting a release).
+- **The tag's commit must touch `clients/flutter/`** — the guard job fails a
+  `flutter-v*` tag pointing anywhere else (flutter-v3.1.0 burned this way:
+  tagged the CLI's bump commit, guard failed in seconds, nothing published;
+  the correction release points at its own bookkeeping commit). Never
+  re-tag — same-day correction = next patch version.
 
 ## Tag → version mapping (flutter-android.yml build step)
 
