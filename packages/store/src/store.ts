@@ -452,9 +452,25 @@ export class Store {
    */
   applyMany(
     inputs: unknown[],
-    options: { quarantinePoisonOps?: boolean; prevalidated?: boolean } = {},
+    options: {
+      quarantinePoisonOps?: boolean;
+      prevalidated?: boolean;
+      /**
+       * Deferred-apply (the reindex-observability follow-up): within ONE
+       * batch, an op whose target node does not exist yet (NotFoundError)
+       * is PARKED (full envelope in memory) instead of quarantined; after
+       * the main pass, parked ops retry in original order — a create later
+       * in the SAME batch heals them (the repaired-history shape: pre-repair
+       * renames precede the repair creates in the log). Ops whose target
+       * never appears still quarantine, exactly as before. Cross-BATCH gaps
+       * (the create in a later page) remain quarantined — durable history,
+       * bounded. Remote replay only; local authoring stays fail-loud.
+       */
+      deferNotFoundOps?: boolean;
+    } = {},
   ): ChangeSummary[] {
     const quarantine = options.quarantinePoisonOps === true;
+    const deferNotFound = options.deferNotFoundOps === true;
     const envelopes = options.prevalidated === true
       ? (inputs as Envelope[])
       : inputs.map((input) => validateEnvelope(input));
@@ -465,6 +481,7 @@ export class Store {
       // envelope for zero observable difference, since the whole batch is
       // one transaction).
       const cursorMax = new Map<string, number>();
+      const parked: Array<{ env: Envelope; apply: () => ChangeSummary }> = [];
       for (const env of envelopes) {
         if (this.hasApplied(env.id)) {
           summaries.push({ opType: env.opType, affectedNodeIds: [], ignored: true });
@@ -482,8 +499,39 @@ export class Store {
           // class-parenting moves and ops referencing a node the store never
           // received. Data-quality failures (PropertyValueShapeError et al.)
           // still throw: they must stay loud.
-          const poison = err instanceof MoveGuardError || err instanceof NotFoundError;
+          const notFound = err instanceof NotFoundError;
+          const poison = err instanceof MoveGuardError || notFound;
           if (!quarantine || !poison) throw err;
+          if (deferNotFound && notFound) {
+            // Park: the batch may still create the target (deferred apply).
+            parked.push({ env, apply: () => applyEnvelope(this.db, env) });
+            continue;
+          }
+          const message = err instanceof Error ? err.message : String(err);
+          this.quarantineEnvelope(env, message);
+          const seq = this.recordEnvelope(env.id, env.timestamp);
+          cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
+          summaries.push({
+            opType: env.opType,
+            affectedNodeIds: [],
+            ignored: false,
+            quarantined: true,
+            error: message,
+          });
+          if (this.bulkDepth > 0) this.bulkDidApply = true;
+        }
+      }
+      // Deferred-apply drain: retry the parked ops in ORIGINAL order now that
+      // the whole batch has applied — successes record normally; still-
+      // failing ops take the ordinary quarantine arm (bounded scar tissue).
+      for (const { env, apply } of parked) {
+        try {
+          const summary = apply();
+          const seq = this.recordEnvelope(env.id, env.timestamp);
+          cursorMax.set(env.workspaceId, Math.max(cursorMax.get(env.workspaceId) ?? 0, seq));
+          summaries.push(summary);
+          if (this.bulkDepth > 0) this.bulkDidApply = true;
+        } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           this.quarantineEnvelope(env, message);
           const seq = this.recordEnvelope(env.id, env.timestamp);
