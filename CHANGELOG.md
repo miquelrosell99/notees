@@ -7,7 +7,9 @@ recent related work. Anything before 2026-10-06 lives in git history: the
 retired implementation plan and design stack are recoverable from commits
 predating this file.
 
-## 2026-12-10
+
+
+- **feat(web): the readiness hint rides every search bar — a shared readiness context feeds the palette and the search page.** The reindex-observability follow-up: `ServerReadinessProvider` (a thin React context over the /stats watch) now wraps the app shell, and the one-line `SearchReadinessHint` — “The server is rebuilding its search index — results may be incomplete” — renders under the command palette's search field and the full-page search field while the server's projection rebuilds (nothing in the steady state). The AppOverlays banner + Sync details warning row consume the same context instead of their own watch. **Verification**: web typecheck clean; css-token gate clean; the drift suite + the palette-adjacent suites green.
 
 - **feat(cli): `notees update` — self-update for the install.sh layout (the `kimi upgrade` shape), and the pacman/PKGBUILD channel retires.** `notees update [--check] [--to <tag>]` resolves the newest `cli-v*` release, verifies the published sha256, smoke-runs the staged bundle (`--version` must answer the tag's version), and swaps it atomically with a `.bak` rollback; `--to cli-vX.Y.Z` pins/rolls back, pacman-managed or non-writable installs refuse honestly. The pacman channel retires: `clients/cli/packaging/` is gone, the release workflow's checksum gate becomes an artifact smoke and pacman-smoke leaves the pipeline — install.sh + `notees update` is the single distribution, with the release's `cli.mjs.sha256` as the integrity anchor. **Verification**: 6 new pins — `tsc` clean, the full CLI suite green (19 files / 348).
   - Files: `clients/cli/src/cli.ts`, `clients/cli/test/cli.test.ts`, `clients/cli/packaging/` (retired), `.github/workflows/release-cli.yml`, `clients/cli/{README.md,AGENTS.md,CHANGELOG.md}`, `clients/cli/.agents/skills/notees-cli-operations/references/releases.md`, `CHANGELOG.md`.

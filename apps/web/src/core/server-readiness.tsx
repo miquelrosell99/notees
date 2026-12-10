@@ -76,3 +76,36 @@ export async function rebuildServerProjection(
     throw new Error(body?.error?.message ?? `rebuild refused (HTTP ${response.status})`);
   }
 }
+
+// --- React surface -----------------------------------------------------------
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+const ServerReadinessContext = createContext<ServerReadiness | null>(null);
+
+/** Watches the workspace's server projection readiness for the subtree (null = unknown/old server). */
+export function ServerReadinessProvider({
+  serverUrl,
+  credential,
+  workspaceId,
+  children,
+}: {
+  serverUrl: string;
+  credential: string;
+  workspaceId: string;
+  children: ReactNode;
+}) {
+  const [readiness, setReadiness] = useState<ServerReadiness | null>(null);
+  useEffect(() => {
+    if (serverUrl.trim() === "" || credential === "" || workspaceId === "") return;
+    return watchServerReadiness(serverUrl, credential, workspaceId, setReadiness);
+  }, [serverUrl, credential, workspaceId]);
+  return (
+    <ServerReadinessContext.Provider value={readiness}>{children}</ServerReadinessContext.Provider>
+  );
+}
+
+/** The current server readiness (null = unknown or an old server without the signal). */
+export function useServerReadiness(): ServerReadiness | null {
+  return useContext(ServerReadinessContext);
+}
