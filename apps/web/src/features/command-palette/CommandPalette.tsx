@@ -110,6 +110,7 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { FilterChips } from "../../components/ui/kit/FilterChips.js";
 import { FilterMenu } from "../../components/ui/kit/FilterMenu.js";
 import { SearchField } from "../../components/ui/kit/SearchField.js";
+import { SearchReadinessHint } from "../search/SearchReadinessHint.js";
 import "./Modal.css";
 import "./CommandPalette.css";
 
@@ -1095,6 +1096,7 @@ export function CommandPalette({
           }}
           onKeyDown={onInputKeyDown}
         />
+        <SearchReadinessHint />
         <FilterChips
           items={chipItems}
           onRemove={(id) =>

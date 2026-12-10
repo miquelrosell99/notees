@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
 import { rememberWorkspaceName, rememberedWorkspaceList } from "@/core/workspace-registry.js";
-import { watchServerReadiness, type ServerReadiness } from "@/core/server-readiness.js";
+import { ServerReadinessProvider, useServerReadiness } from "@/core/server-readiness.js";
 import { STORAGE_KEYS, readStored } from "./storage.js";
 import type { AnyClient } from "./clients.js";
 import type { StoreMode } from "./storeMode.js";
@@ -63,19 +63,12 @@ export function AppOverlays(props: AppOverlaysProps) {
     onDismissKeyedNotice,
   } = props;
   const activeWorkspaceId = readStored(STORAGE_KEYS.workspaceId);
-  // Server projection readiness (the reindex-observability slice): while the
-  // server's derived projection rehydrates, content reads may silently miss
-  // rows — the watch drives the banner + the sync modal's warning row.
-  const [readiness, setReadiness] = useState<ServerReadiness | null>(null);
-  useEffect(() => {
-    if (serverUrl.trim() === "" || token === "" || activeWorkspaceId === "") return;
-    return watchServerReadiness(serverUrl, token, activeWorkspaceId, setReadiness);
-  }, [serverUrl, token, activeWorkspaceId]);
+  const readiness = useServerReadiness();
   // The post-keying notice only names the workspace it keying'd — a switch
   // must not carry it onto another workspace.
   const keyedNotice = keyedNoticeFor !== null && keyedNoticeFor === activeWorkspaceId;
   return (
-    <>
+    <ServerReadinessProvider serverUrl={serverUrl} credential={token} workspaceId={activeWorkspaceId}>
       {storeMode === "in-process" && <InProcessStoreBanner reason={storeReason} />}
       {keyedNotice && <KeyedNoticeBanner onDismiss={onDismissKeyedNotice} />}
       {readiness !== null && !readiness.ready && (
@@ -132,6 +125,6 @@ export function AppOverlays(props: AppOverlaysProps) {
         workspaceName={workspaceName}
         onRenamed={(name) => setWorkspaceName(name)}
       />
-    </>
+    </ServerReadinessProvider>
   );
 }

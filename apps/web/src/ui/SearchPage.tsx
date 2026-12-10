@@ -37,6 +37,7 @@ import {
 import { Button } from "../components/ui/kit/Button.js";
 import { Dropdown } from "../components/ui/kit/Dropdown.js";
 import { SearchField } from "../components/ui/kit/SearchField.js";
+import { SearchReadinessHint } from "../features/search/SearchReadinessHint.js";
 import { SurfaceTopBar } from "../components/ui/kit/SurfaceTopBar.js";
 import { Tabs } from "../components/ui/kit/Tabs.js";
 import "./SearchPage.css";
@@ -197,6 +198,7 @@ export function SearchPage({
             onChange={(event) => setInput(event.target.value)}
             onClear={() => setInput("")}
           />
+          <SearchReadinessHint />
           <div className="search-page__filters">
             <Tabs
               value={scope}
