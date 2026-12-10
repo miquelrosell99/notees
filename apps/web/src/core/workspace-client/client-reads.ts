@@ -577,7 +577,12 @@ export class WorkspaceClientReads {
    * ClassView) keep using getClassBindings.
    */
   getRegistryBindings(classId: string): ClassBinding[] {
-    const node = this.getNode(classId);
+    // The RAW row guard (not getNode — it filters is_active): a class's
+    // registry rows exist regardless of the class's archival bit, and the
+    // seed reconcile must see an archived class's bindings as present (the
+    // seed roster deploys archived-by-default classes; an active-filtered
+    // guard would re-stamp their families on every open).
+    const node = this.getNodeRaw(classId);
     if (node === undefined || !node.isClass) {
       return [];
     }

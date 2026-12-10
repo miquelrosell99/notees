@@ -278,6 +278,13 @@ export class ServerContext {
           },
           workspaceId,
         );
+        if (swept.seededCount > 0) {
+          // The heal is worth a log line: the log WAS seed-incomplete (the
+          // parity latch stays until the re-audit sees the new envelopes).
+          console.warn(
+            `[notees-sync] seed sweep authored ${swept.seededCount} envelope(s) for workspace ${workspaceId} — the log was seed-incomplete; the parity latch clears on the next re-audit`,
+          );
+        }
         return { seededCount: seeded.seededCount + swept.seededCount };
       })().finally(() => {
         this.seededWorkspaces.add(workspaceId);

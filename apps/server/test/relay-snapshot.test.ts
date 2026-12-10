@@ -638,6 +638,9 @@ describe("GET /stats", () => {
       projectionReady: true,
       projectionPending: 0,
       projectionDiverged: false,
+      // The empty-log parity exemption: a brand-new workspace seeds in the
+      // same breath — not "missing seeds".
+      seedsConverged: true,
     });
   });
 

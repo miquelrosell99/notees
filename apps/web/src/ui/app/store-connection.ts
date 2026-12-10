@@ -28,7 +28,7 @@ import { configureEditLeases } from "@/core/edit-leases.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { configureLinkVisits } from "@/core/link-visits.js";
 import { localStoreHasContent } from "./local-store-content.js";
-import { sweepMissingSystemClasses } from "../../features/classview/seedSweep.js";
+import { reconcileWorkspaceSeeds } from "../../features/classview/seedSweep.js";
 import { settingsSectionFromPath } from "../../features/settings/SettingsPage.js";
 import { navFromPath } from "./routing.js";
 import { STORAGE_KEYS, clearStored, getDeviceId, readStored, writeStored } from "./storage.js";
@@ -567,19 +567,30 @@ export async function openStoreConnection(
   markLocalWorkspaceCopy(workspaceId);
   // Bind the device-local link-navigation overlay to this workspace.
   configureLinkVisits(workspaceId);
-  // The seed sweep (the seed-convergence hardening): both creation paths
+  // The seed reconcile (the seed-convergence hardening): both creation paths
   // completed the initial bootstrap above — the store is log-complete, so a
-  // missing seeded class/page means the LOG lacks its create (never "still
-  // syncing"). Deploy the missing ones through the one write path: a
-  // converged workspace writes nothing; a seed-incomplete log heals for the
-  // whole fleet. Fire-and-forget — a sweep failure must never break a connect
-  // (the next open retries; every step is existence-checked/idempotent).
-  void sweepMissingSystemClasses(nextClient).catch((error: unknown) => {
-    console.warn(
-      `[notees-web] seed sweep for ${workspaceId} failed (non-fatal; retried on next open):`,
-      error,
-    );
-  });
+  // missing seed row means the LOG lacks it (never "still syncing"). Reconcile
+  // the full manifest (classes + pages + schemas + bindings + extends) through
+  // the one write path: a converged workspace writes nothing; a seed-incomplete
+  // log heals for the whole fleet — any sweeping client converges every
+  // projection. Fire-and-forget — a reconcile failure must never break a
+  // connect (the next open retries; every step is existence-checked/idempotent).
+  void reconcileWorkspaceSeeds(nextClient)
+    .then((result) => {
+      if (result.authored > 0) {
+        console.info(
+          `[notees-web] seed sweep authored ${result.authored} envelope(s) for ${workspaceId} ` +
+            `(${result.plan.classCreates.length} classes, ${result.plan.schemaCreates.length} schemas, ` +
+            `${result.plan.bindingCreates.length} bindings, ${result.plan.pageCreates.length} pages) — the log was seed-incomplete`,
+        );
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn(
+        `[notees-web] seed sweep for ${workspaceId} failed (non-fatal; retried on next open):`,
+        error,
+      );
+    });
   return {
     client: nextClient,
     mode,
