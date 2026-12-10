@@ -45,6 +45,7 @@ Resolution order for both the server URL and the workspace is: flag (`--server` 
 ```bash
 notees config set server https://<host>     # stored default server (per --profile)
 notees config set workspace <name|id>       # stored default workspace
+notees config set default-workspace <name|id>  # the shared account flag (the web manager's Default pill + launch auto-open) — also stores the profile default; needs a user credential to write the account blob (the operator key's arm is reported skipped)
 notees config get server                    # print one stored default
 notees config list                          # print both
 ```

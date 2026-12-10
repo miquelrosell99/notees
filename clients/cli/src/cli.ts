@@ -5617,8 +5617,11 @@ function configCtxOf(command: Command): ConfigContext {
   };
 }
 
-const CONFIG_KEYS = ["server", "workspace"] as const;
+const CONFIG_KEYS = ["server", "workspace", "default-workspace"] as const;
 type ConfigKey = (typeof CONFIG_KEYS)[number];
+
+/** A workspace id passes verbatim; anything else resolves as a name. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function configKeyOf(key: string): ConfigKey {
   if ((CONFIG_KEYS as readonly string[]).includes(key)) return key as ConfigKey;
@@ -5626,7 +5629,11 @@ function configKeyOf(key: string): ConfigKey {
 }
 
 /** `notees config set server|workspace <value>` — persist the per-profile default. */
-async function configSet(ctx: ConfigContext, key: ConfigKey, value: string): Promise<void> {
+async function configSet(
+  ctx: ConfigContext,
+  key: Exclude<ConfigKey, "default-workspace">,
+  value: string,
+): Promise<void> {
   if (value.length === 0) failUsage(`config set ${key} requires a non-empty value`);
   updateProfileDefaults(ctx.configPath, ctx.profile, (current) => ({
     ...current,
@@ -5641,7 +5648,10 @@ async function configSet(ctx: ConfigContext, key: ConfigKey, value: string): Pro
 }
 
 /** `notees config get server|workspace` — print the stored default (null when unset). */
-async function configGet(ctx: ConfigContext, key: ConfigKey): Promise<void> {
+async function configGet(
+  ctx: ConfigContext,
+  key: Exclude<ConfigKey, "default-workspace">,
+): Promise<void> {
   const value = profileDefaults(ctx.configPath, ctx.profile)[key];
   if (value === undefined) {
     emitConfig(ctx, `no default ${key} set (profile ${ctx.profile})\n`, {
@@ -5664,6 +5674,119 @@ async function configList(ctx: ConfigContext): Promise<void> {
     `profile ${ctx.profile}\nserver: ${server ?? "(not set)"}\nworkspace: ${workspace ?? "(not set)"}\n`,
     { profile: ctx.profile, server, workspace },
   );
+}
+
+/**
+ * `notees config set default-workspace <name|id>` — the shared account-default
+ * workspace flag (the web manager's Default pill + launch auto-open). A uuid
+ * passes verbatim; a name resolves through the workspace directory (the
+ * ApiClient resolution + per-profile cache). Writes BOTH the profile default
+ * (the local echo — bare `notees <cmd>` keeps working offline and under the
+ * operator key) and the account prefs blob (`defaultWorkspaceId`, the value
+ * the web reads — a plain-JSON blob only; a sealed blob is reported, never
+ * corrupted).
+ */
+async function configSetDefaultWorkspace(command: Command, value: string): Promise<void> {
+  const root = rootOf(command);
+  const opts = root.opts<GlobalOptions>();
+  const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
+  const configPath = defaultConfigPath();
+  const profile = opts.profile ?? "default";
+  const { server } = requireServer(opts, configPath);
+  const { apiKey } = resolveKey(opts, defaultStatePath(), server, false);
+  const trimmed = value.trim();
+  const id = UUID_PATTERN.test(trimmed)
+    ? trimmed
+    : await new ApiClient({
+        server,
+        apiKey,
+        workspace: trimmed,
+        statePath: defaultStatePath(),
+        stateKey: server,
+      }).workspaceId();
+  if (id === undefined || id === "") {
+    failUsage(`config set default-workspace could not resolve "${value}" to a workspace id`);
+  }
+  updateProfileDefaults(configPath, profile, (current) => ({
+    ...current,
+    workspace: id,
+    updatedAt: new Date().toISOString(),
+  }));
+  const client = new ApiClient({ server, apiKey });
+  const blob = await client.getPrefsBlob();
+  let account: string;
+  if (blob === null) {
+    account = "skipped (the prefs blob is unreadable with this credential — user credentials only; the operator key owns no prefs)";
+  } else {
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const candidate: unknown = JSON.parse(blob);
+      if (candidate !== null && typeof candidate === "object" && !Array.isArray(candidate)) {
+        parsed = candidate as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null; // sealed (wrapped) blob — opaque to the CLI
+    }
+    if (parsed === null) {
+      account = "skipped (the prefs blob is sealed — set or clear the flag from the web app on a signed-in device)";
+    } else {
+      parsed.defaultWorkspaceId = id;
+      account = (await client.putPrefsBlob(JSON.stringify(parsed)))
+        ? "set"
+        : "skipped (the prefs write was refused)";
+    }
+  }
+  const human = `default workspace set to ${id} (profile ${profile})\naccount flag: ${account}\n`;
+  const machine = { key: "default-workspace", value: id, profile, account };
+  if (opts.json === true) {
+    io.stdout.write(`${JSON.stringify(machine, null, 2)}\n`);
+  } else {
+    io.stdout.write(human);
+  }
+}
+
+/** `notees config get default-workspace` — the account flag first, then the profile default. */
+async function configGetDefaultWorkspace(command: Command): Promise<void> {
+  const root = rootOf(command);
+  const opts = root.opts<GlobalOptions>();
+  const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
+  const configPath = defaultConfigPath();
+  const profile = opts.profile ?? "default";
+  const { server } = requireServer(opts, configPath);
+  const { apiKey } = resolveKey(opts, defaultStatePath(), server, true);
+  let value: string | null = null;
+  let source = "unset";
+  if (apiKey !== "") {
+    const blob = await new ApiClient({ server, apiKey }).getPrefsBlob();
+    if (blob !== null) {
+      try {
+        const candidate = JSON.parse(blob) as { defaultWorkspaceId?: unknown };
+        if (typeof candidate.defaultWorkspaceId === "string" && candidate.defaultWorkspaceId !== "") {
+          value = candidate.defaultWorkspaceId;
+          source = "account";
+        }
+      } catch {
+        // Sealed blob — fall through to the profile default.
+      }
+    }
+  }
+  if (value === null) {
+    const stored = profileDefaults(configPath, profile).workspace;
+    if (stored !== undefined) {
+      value = stored;
+      source = "profile";
+    }
+  }
+  const human =
+    value === null
+      ? `no default workspace set (profile ${profile})\n`
+      : `default workspace: ${value} (source: ${source}, profile ${profile})\n`;
+  const machine = { key: "default-workspace", value, source, profile };
+  if (opts.json === true) {
+    io.stdout.write(`${JSON.stringify(machine, null, 2)}\n`);
+  } else {
+    io.stdout.write(human);
+  }
 }
 
 // --- help --------------------------------------------------------------------
@@ -6304,15 +6427,25 @@ function buildProgram(): Command {
     .description("per-profile defaults (default server, default workspace) so bare `notees <cmd>` works without env vars");
   config
     .command("set <key> <value>")
-    .description("store a default for this profile: key is `server` (base URL) or `workspace` (name|id)")
+    .description("store a default for this profile: key is `server` (base URL), `workspace` (name|id), or `default-workspace` (name|id — also sets the shared account flag the web manager reads)")
     .action(async (key: string, value: string, _options: object, command: Command) => {
-      await configSet(configCtxOf(command), configKeyOf(key), value);
+      const configKey = configKeyOf(key);
+      if (configKey === "default-workspace") {
+        await configSetDefaultWorkspace(command, value);
+        return;
+      }
+      await configSet(configCtxOf(command), configKey, value);
     });
   config
     .command("get <key>")
-    .description("print the stored default for `server` or `workspace` (nothing stored → empty value, exit 0)")
+    .description("print the stored default for `server`, `workspace`, or `default-workspace` (nothing stored → empty value, exit 0)")
     .action(async (key: string, _options: object, command: Command) => {
-      await configGet(configCtxOf(command), configKeyOf(key));
+      const configKey = configKeyOf(key);
+      if (configKey === "default-workspace") {
+        await configGetDefaultWorkspace(command);
+        return;
+      }
+      await configGet(configCtxOf(command), configKey);
     });
   config
     .command("list")

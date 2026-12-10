@@ -10,7 +10,12 @@
  */
 
 import { openPrefsBlob, parsePrefsWire, sealPrefsBlob, serializePrefs } from "../prefs-wire.js";
-import { writeDevicePrefList, writeDevicePrefScalar, type UserPrefs } from "./prefs.js";
+import {
+  writeDevicePrefList,
+  writeDevicePrefScalar,
+  writeDevicePrefString,
+  type UserPrefs,
+} from "./prefs.js";
 
 /** The server answer → unwrapped prefs, written through to the device cache. */
 async function unwrapAndCache(body: unknown): Promise<UserPrefs> {
@@ -19,6 +24,7 @@ async function unwrapAndCache(body: unknown): Promise<UserPrefs> {
   writeDevicePrefList("favorites", prefs.favorites);
   writeDevicePrefList("recents", prefs.recents);
   writeDevicePrefScalar("cardsAlgorithm", prefs.cardsAlgorithm);
+  writeDevicePrefString("defaultWorkspaceId", prefs.defaultWorkspaceId);
   return prefs;
 }
 
