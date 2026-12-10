@@ -32,14 +32,18 @@ import {
 } from "@notees/domain";
 
 import type { AnyClient } from "../../ui/app/clients.js";
-import type { ClientNode } from "../../core/workspace-client/index.js";
+import type {
+  ClientNode,
+  ClientPropertySchema,
+  EffectiveProperty,
+} from "../../core/workspace-client/index.js";
 import { isSchemaEligibleForNode } from "../metadata/schemaEligibility.js";
 import type { ResolvedSourceRecord } from "./resolver.js";
 
 export type FetchMetadataIdentifier = { kind: "doi" | "pmid"; value: string };
 
 /** The first resolvable identifier on the source: authored DOI, else PMID. */
-export function sourceIdentifierOf(client: AnyClient, nodeId: string): FetchMetadataIdentifier | null {
+export function sourceIdentifierOf(client: SourceFillClient, nodeId: string): FetchMetadataIdentifier | null {
   const effective = client.getEffectiveProperties(nodeId);
   for (const kind of ["doi", "pmid"] as const) {
     const schemaId = SYSTEM_PROPERTY_UUIDS[kind];
@@ -55,7 +59,7 @@ export function sourceIdentifierOf(client: AnyClient, nodeId: string): FetchMeta
 }
 
 /** Authored-with-a-value schema ids — the Notees-wins "already held" set. */
-function heldSchemaIds(client: AnyClient, nodeId: string): Set<string> {
+function heldSchemaIds(client: SourceFillClient, nodeId: string): Set<string> {
   const held = new Set<string>();
   for (const row of client.getEffectiveProperties(nodeId)) {
     if (row.source !== "authored") continue;
@@ -84,7 +88,9 @@ export interface FetchMetadataPlan {
   excluded: SourceFillPlan["excluded"];
 }
 
-export function planIsEmpty(plan: FetchMetadataPlan): boolean {
+export function planIsEmpty(
+  plan: Pick<FetchMetadataPlan, "fills" | "dateYear" | "authors" | "editors">,
+): boolean {
   return plan.fills.length === 0 && plan.dateYear === null && plan.authors === null && plan.editors === null;
 }
 
@@ -98,8 +104,33 @@ export function planFillNames(plan: FetchMetadataPlan, schemaName: (schemaId: st
   ];
 }
 
+/**
+ * The structural client surface the fill plan + apply compose — satisfied by
+ * both full clients (WorkspaceClient, the WorkerClient proxy) AND the
+ * quick-create dialog surface (QuickCreateClient), so the Add Source dialog's
+ * duplicate update composes the same planner with no casts. The effective
+ * rows carry `source` — the Notees-wins held read depends on it.
+ */
+export interface SourceFillClient {
+  getEffectiveProperties(id: string): EffectiveProperty[];
+  listPropertySchemas(): ClientPropertySchema[];
+  getClassParents(classId: string): string[];
+  setProperty(
+    objectId: string,
+    propertySchemaId: string,
+    value: unknown,
+    idx?: number,
+  ): Promise<void>;
+  ensureDateChain(isoDate: string): Promise<unknown>;
+  setDatetimeProperty(
+    objectId: string,
+    propertySchemaId: string,
+    value: { iso: string },
+  ): Promise<void>;
+}
+
 export function planFetchMetadataFill(
-  client: AnyClient,
+  client: SourceFillClient,
   node: ClientNode,
   record: ResolvedSourceRecord,
 ): FetchMetadataPlan {
@@ -107,6 +138,20 @@ export function planFetchMetadataFill(
   if (identifier === null) {
     throw new Error("This source has no DOI or PMID to fetch with.");
   }
+  return { identifier, ...planRecordFill(client, node, record) };
+}
+
+/** The fill plan WITHOUT the identifier probe — for callers that already hold
+ *  the resolved record (the Add Source dialog's duplicate update: the record
+ *  in hand IS the fetch result, so the node's own authored identifiers are
+ *  irrelevant to what may fill). */
+export type RecordFillPlan = Omit<FetchMetadataPlan, "identifier">;
+
+export function planRecordFill(
+  client: SourceFillClient,
+  node: ClientNode,
+  record: ResolvedSourceRecord,
+): RecordFillPlan {
   const held = heldSchemaIds(client, node.id);
   const schemasById = new Map(client.listPropertySchemas().map((schema) => [schema.id, schema]));
   // The record's fields are already the RESOLVED class's own venue bindings
@@ -121,7 +166,6 @@ export function planFetchMetadataFill(
     },
   });
   return {
-    identifier,
     fills: plan.fills.map((fill) => ({
       schemaId: fill.schemaId,
       name: schemasById.get(fill.schemaId)?.name ?? fill.name,
@@ -135,9 +179,9 @@ export function planFetchMetadataFill(
 }
 
 export async function applyFetchMetadataFill(
-  client: AnyClient,
+  client: SourceFillClient,
   nodeId: string,
-  plan: FetchMetadataPlan,
+  plan: Pick<FetchMetadataPlan, "fills" | "dateYear" | "authors" | "editors">,
 ): Promise<void> {
   for (const fill of plan.fills) {
     await client.setProperty(nodeId, fill.schemaId, fill.value);
