@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,7 +39,8 @@ void main() {
     opened = [];
   });
 
-  Future<void> pumpSheet(WidgetTester tester) async {
+  Future<void> pumpSheet(WidgetTester tester, {SourceResolverApi? useResolver}) async {
+    final active = useResolver ?? resolver;
     await tester.pumpWidget(
       MaterialApp(
         home: Navigator(
@@ -48,7 +51,7 @@ void main() {
                 ? Scaffold(
                     body: AddSourceSheet(
                       dio: Dio(),
-                      service: resolver,
+                      service: active,
                       onOpenNode: opened.add,
                     ),
                   )
@@ -163,6 +166,53 @@ void main() {
     expect(opened, isEmpty);
     expect(resolver.created, 0);
   });
+
+testWidgets('Create blocks and shows an in-button spinner while the write runs (the loading contract: never a silent disable)',
+    (tester) async {
+  final gate = Completer<SourceCreateResult>();
+  final resolver = _GatedResolver(record: record, gate: gate);
+  await pumpSheet(tester, useResolver: resolver);
+  await fetch(tester);
+
+  await tester.tap(find.text('Create'));
+  await tester.pump();
+
+  // The loading contract: a spinner inside the button AND the button blocked.
+  // (The Fetch button spins too — every busy button shows it, never a
+  // silent disable — so the assertion scopes to the Create subtree.)
+  final createButton = find.ancestor(
+    of: find.text('Create'),
+    matching: find.byType(FilledButton),
+  );
+  expect(
+    find.descendant(of: createButton, matching: find.byType(CircularProgressIndicator)),
+    findsOneWidget,
+  );
+  final button = tester.widget<FilledButton>(createButton);
+  expect(button.onPressed, isNull);
+
+  gate.complete(const SourceCreateResult(nodeUuid: 'new-node', citekey: 'k', filled: ['doi']));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400)); // the pop's exit animation
+  expect(opened, ['new-node']);
+});
+}
+
+
+
+class _GatedResolver extends _FakeResolver {
+  _GatedResolver({required super.record, required this.gate});
+
+  final Completer<SourceCreateResult> gate;
+
+  @override
+  Future<SourceCreateResult> create({
+    required ResolvedSourceRecord record,
+    String? parentUuid,
+  }) {
+    created += 1;
+    return gate.future;
+  }
 }
 
 class _FakeResolver implements SourceResolverApi {

@@ -245,7 +245,11 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: _busy ? null : _create,
-                  icon: Icon(MdiIcons.plus, size: 18),
+                  icon: _busy
+                      ? _BusySpinner(
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        )
+                      : Icon(MdiIcons.plus, size: 18),
                   label: const Text('Create'),
                 ),
               ],
@@ -368,16 +372,54 @@ class _DuplicateWarning extends StatelessWidget {
               ),
               OutlinedButton(
                 onPressed: busy ? null : onUpdateExisting,
-                child: const Text('Update existing'),
+                child: busy
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _BusySpinner(color: Theme.of(context).colorScheme.primary),
+                          const SizedBox(width: 8),
+                          const Text('Update existing'),
+                        ],
+                      )
+                    : const Text('Update existing'),
               ),
               FilledButton(
                 onPressed: busy ? null : onCreateAnyway,
-                child: const Text('Create anyway'),
+                child: busy
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _BusySpinner(
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Create anyway'),
+                        ],
+                      )
+                    : const Text('Create anyway'),
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The in-button busy spinner (the fleet loading contract: a button that
+/// launches a long process blocks AND shows a spinner inside — never a
+/// silent disable). Sized for the button's icon slot.
+class _BusySpinner extends StatelessWidget {
+  const _BusySpinner({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 16,
+      height: 16,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
     );
   }
 }
