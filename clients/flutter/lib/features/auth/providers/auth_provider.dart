@@ -146,6 +146,26 @@ class AuthProvider extends ChangeNotifier {
       'active_workspace_${serverId}_$userId';
 
   OnboardingService get onboardingService => OnboardingService(prefs: prefs);
+  /// The server's projection readiness (the reindex-observability slice):
+  /// false while the server rebuilds its search index — content reads may be
+  /// incomplete until it finishes. Null when the signal is unavailable (an
+  /// old server, no active workspace, or the probe failed — advisory only).
+  Future<bool?> probeServerReadiness() async {
+    final dio = _dio;
+    final workspaceId = _activeWorkspaceId;
+    if (dio == null || workspaceId == null) return null;
+    try {
+      final response = await dio.get<Map<String, dynamic>>(
+        '/relay/v2/stats',
+        queryParameters: {'workspaceId': workspaceId},
+      );
+      final ready = response.data?['projectionReady'];
+      return ready is bool ? ready : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
 
   /// Pending 2FA challenge after a successful password step, if any.
   TwoFactorChallenge? get twoFactorChallenge => _twoFactorChallenge;
