@@ -1336,7 +1336,14 @@ export class SyncEngine {
         : plain;
 
     const applyStart = this.now();
-    const summaries = this.store.applyMany(ordered, { quarantinePoisonOps: true });
+    // Deferred-apply rides remote replay (the reindex-observability follow-up):
+// an op whose target does not exist yet is parked within the batch and
+// retried after it — a create later in the same catch-up page heals the
+// pre-create history instead of scarring every fresh projection.
+const summaries = this.store.applyMany(ordered, {
+      quarantinePoisonOps: true,
+      deferNotFoundOps: true,
+    });
     this.noteBlock("apply", this.now() - applyStart, `${ordered.length} envelopes`);
     // The workflow evaluator's hook: only FRESHLY applied envelopes (the
     // idempotent replays carry `ignored` and must not re-fire rules).

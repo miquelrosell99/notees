@@ -244,6 +244,7 @@ export class ReaderCore {
       if (page.envelopes.length > 0) {
         this.client.store.applyMany(await this.openEnvelopes(page.envelopes as Envelope[]), {
           quarantinePoisonOps: true,
+              deferNotFoundOps: true,
         });
       }
       if (!page.hasMore || page.nextAfterSeq === null) break;
@@ -381,6 +382,7 @@ export class ReaderCore {
         // validation — that IS a trust boundary).
         this.client.store.applyMany(message.envelopes, {
           quarantinePoisonOps: true,
+              deferNotFoundOps: true,
           prevalidated: true,
         });
         // The flow-control ack: the replica's own watermark + the writer's
