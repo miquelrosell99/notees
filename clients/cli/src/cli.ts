@@ -31,10 +31,12 @@ import {
   WORKFLOWS,
   WORKSPACE_FEATURE_MAP,
   chainNodeIds,
+  classifySourceInput,
   dateNodeId,
   dateNodeLabel,
   fullTitleOf,
   gateSourceFillCandidates,
+  generateCitekey,
   parseDateNodeId,
   parseIsoDate,
   planSourceFill,
@@ -4057,6 +4059,466 @@ async function fetchSourceMetadata(
   });
 }
 
+/**
+ * `notees source create --doi <doi>` — create a library source from a DOI.
+ * The metadata resolves through the server's resolver (the SAME
+ * `GET /api/resolve` route the web add-source dialog and `source
+ * fetch-metadata` ride — one egress contract, the 24 h cache, the sources
+ * settings pref gate), the citekey generates with the domain generator
+ * (workspace pattern, default "[auth:lower][year][title:lower:3]", the
+ * collision suffix against every live citekey), and the node + properties
+ * write through the ordinary op-log seam. IDEMPOTENT: a DOI already on a
+ * source reports that node (`action: "existing"`) instead of duplicating —
+ * `--update-existing` fills only the properties the node does not already
+ * hold (Notees-wins, the fetch-metadata contract), `--create-anyway` writes
+ * a new node regardless, and an interactive TTY asks y/N (N = skip, the
+ * idempotent default; `--yes` answers y). `--dry-run` prints the plan —
+ * resolved record, create-vs-existing decision, citekey, fills — and
+ * writes nothing.
+ *
+ * Batch: `--doi-list <file>` (one DOI per line, blank lines and `#`
+ * comments skipped) or `--batch` (a JSON array of `{ doi, parent? }` on
+ * stdin), with `--jobs <n>` (default 8) and `--stop-on-error` — the
+ * `object create --batch` contract: entries under ONE parent run
+ * sequential (child position follows apply order), every other entry
+ * concurrent, results in INPUT order, failures collected (exit 1). A DOI
+ * repeated inside one batch serializes on the first entry's outcome, so a
+ * batch can never duplicate itself.
+ *
+ * Exit codes: the resolver's 404 not_found is domain (1); a provider
+ * failure (502 resolver_unavailable) is network (5); 403 resolver_disabled
+ * maps through the usual auth slot.
+ */
+
+/** One batch/single entry's outcome (the machine surface row). */
+interface SourceCreateResult {
+  doi: string;
+  action: "created" | "existing" | "updated";
+  nodeId: string;
+  citekey: string | null;
+  title: string;
+  /** The property pool names written (or planned, under --dry-run). */
+  filled: string[];
+  dryRun: boolean;
+}
+
+/** Normalize one --doi/--doi-list/--batch value: the shared classify grammar
+ *  (bare DOI or doi.org URL, trailing punctuation trimmed), lowercased —
+ *  DOIs are case-insensitive and the resolver/store contract is lowercase. */
+function normalizeDoiArg(raw: string): string {
+  const classified = classifySourceInput(raw);
+  if (classified === null || classified.kind !== "doi") {
+    failUsage(`not a DOI: ${JSON.stringify(raw)} — pass a bare DOI (10.…/…) or a doi.org URL`);
+  }
+  return classified.value.toLowerCase();
+}
+
+/** The workspace's citekey pattern (the sources feature-row settings; absent
+ *  row/key = the domain default inside generateCitekey). */
+async function citekeyPatternOf(ctx: CommandContext): Promise<string | undefined> {
+  const body = await ctx.client.getJson<{ features: Array<{ feature: string; settings: Record<string, unknown> | null }> }>(
+    "/api/features",
+  );
+  const settings = body.features.find((row) => row.feature === "sources")?.settings;
+  const pattern = settings?.citekeyPattern;
+  return typeof pattern === "string" && pattern.trim() !== "" ? pattern : undefined;
+}
+
+/** Every live citekey value — the generator's collision set. The store's
+ *  classMembers walk is extends-aware (a journal_article member IS a source
+ *  family member); the listObjects class filter is direct-only. */
+async function existingCitekeys(ctx: CommandContext): Promise<string[]> {
+  const local = await ctx.local();
+  const keys: string[] = [];
+  for (const row of local.store.classMembers(SYSTEM_CLASS_UUIDS.source)) {
+    const full = await getFullObject(ctx, row.id);
+    for (const property of fullPropertiesOf(full)) {
+      if (property.schemaId === SYSTEM_PROPERTY_UUIDS.citekey && typeof property.value === "string" && property.value.trim() !== "") {
+        keys.push(property.value);
+      }
+    }
+  }
+  return keys;
+}
+
+/** Resolve one DOI through the server's resolver. A provider failure is a
+ *  NETWORK error (exit 5), not domain — the DOI may be perfectly valid. */
+async function resolveDoiRecord(ctx: CommandContext, doi: string): Promise<ResolverRecord> {
+  try {
+    return await ctx.client.getJson<ResolverRecord>(`/api/resolve?doi=${encodeURIComponent(doi)}`);
+  } catch (error) {
+    if (
+      error instanceof CliError &&
+      typeof error.details === "object" &&
+      error.details !== null &&
+      (error.details as { code?: unknown }).code === "resolver_unavailable"
+    ) {
+      throw new CliError(EXIT.network, error.message, error.details);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Plan + apply one resolved record's fills against ONE node through the
+ * unified reconcile planner (the fetch-metadata contract: Notees-wins held
+ * gate, the node's class binding roster, creators fill only when unheld,
+ * the year rides the date chain). Shared by the create path (fresh node,
+ * empty held set) and --update-existing. Returns the filled pool names.
+ */
+async function applyResolverRecord(
+  ctx: CommandContext,
+  target: { nodeId: string; className: SystemClassName; held: ReadonlySet<string> },
+  record: ResolverRecord,
+  dryRun: boolean,
+  push = true,
+): Promise<string[]> {
+  const plan = planSourceFill(record, {
+    held: target.held,
+    roster: sourceClassProperties(target.className),
+  });
+  const names = [
+    ...plan.fills.map((fill) => fill.name),
+    ...(plan.dateYear !== null ? (["publicationDate"] as const) : []),
+    ...(plan.authors !== null ? (["authors"] as const) : []),
+    ...(plan.editors !== null ? (["editors"] as const) : []),
+  ];
+  if (dryRun) return names;
+  // Batch rides push:false (one push at the end, the object-create-batch
+  // contract); single mode pushes per write like fetch-metadata.
+  const writeProperty = async (schemaId: string, value: unknown, idx?: number): Promise<void> => {
+    if (push) {
+      await setProperty(ctx, target.nodeId, schemaId, value, idx ?? 0);
+      return;
+    }
+    const local = await ctx.local();
+    await local.setProperty(target.nodeId, { propertySchemaId: schemaId, value, idx: idx ?? 0 }, { push: false });
+  };
+  for (const fill of plan.fills) {
+    await writeProperty(SYSTEM_PROPERTY_UUIDS[fill.name], fill.value);
+  }
+  if (plan.dateYear !== null) {
+    const yearId = dateNodeId(`${plan.dateYear}-01-01`, "year");
+    if (!push) {
+      const local = await ctx.local();
+      if (local.store.getNode(yearId) === undefined) {
+        try {
+          await local.createObject(
+            { id: yearId, isEmbedded: false, classIds: [SYSTEM_CLASS_UUIDS.year], name: String(plan.dateYear) },
+            { push: false },
+          );
+        } catch {
+          // Another writer created it — the chain node exists either way.
+        }
+      }
+    } else {
+      await ensureYearNode(ctx, yearId, String(plan.dateYear));
+    }
+    await writeProperty(SYSTEM_PROPERTY_UUIDS.publicationDate, { nodeId: yearId });
+  }
+  for (const [index, literal] of (plan.authors ?? []).entries()) {
+    await writeProperty(SYSTEM_PROPERTY_UUIDS.authors, literal, index);
+  }
+  for (const [index, literal] of (plan.editors ?? []).entries()) {
+    await writeProperty(SYSTEM_PROPERTY_UUIDS.editors, literal, index);
+  }
+  return names;
+}
+
+/** The system class id for the record's classKey (unknown keys fall back to
+ *  book — the resolver's own fallback class). */
+function classIdOfRecord(record: ResolverRecord): { id: string; name: SystemClassName } {
+  const name = (
+    record.classKey in SYSTEM_CLASS_UUIDS ? record.classKey : "book"
+  ) as SystemClassName;
+  return { id: SYSTEM_CLASS_UUIDS[name], name };
+}
+
+async function sourceCreate(ctx: CommandContext, options: {
+  doi?: string;
+  doiList?: string;
+  batch?: boolean;
+  parent?: string;
+  dryRun?: boolean;
+  yes?: boolean;
+  updateExisting?: boolean;
+  createAnyway?: boolean;
+  jobs?: string;
+  stopOnError?: boolean;
+}): Promise<void> {
+  const modes = [options.doi !== undefined, options.doiList !== undefined, options.batch === true].filter(Boolean).length;
+  if (modes !== 1) {
+    failUsage("pass exactly one of --doi <doi>, --doi-list <file>, or --batch (a JSON array on stdin)");
+  }
+  if (options.updateExisting === true && options.createAnyway === true) {
+    failUsage("--update-existing and --create-anyway are mutually exclusive");
+  }
+  const jobs = Number.parseInt(options.jobs ?? "8", 10);
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
+
+  // The batch entries (single mode rides the same path with one entry).
+  const entries: Array<{ doi: string; parent?: string | undefined; index: number }> = [];
+  if (options.doi !== undefined) {
+    entries.push({ doi: normalizeDoiArg(options.doi), parent: options.parent, index: 0 });
+  } else if (options.doiList !== undefined) {
+    let raw: string;
+    try {
+      raw = readFileSync(options.doiList, "utf8");
+    } catch (error) {
+      throw new CliError(EXIT.usage, `cannot read ${options.doiList}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed === "" || trimmed.startsWith("#")) continue;
+      entries.push({ doi: normalizeDoiArg(trimmed), parent: options.parent, index: entries.length });
+    }
+    if (entries.length === 0) failUsage(`--doi-list ${options.doiList} carries no DOIs`);
+  } else {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await readStdin(ctx.io));
+    } catch {
+      throw new CliError(EXIT.usage, "--batch expects a JSON array of { doi, parent? } on stdin");
+    }
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      failUsage("--batch expects a non-empty JSON array of { doi, parent? }");
+    }
+    parsed.forEach((entry, index) => {
+      if (!isRecord(entry) || typeof entry.doi !== "string") {
+        failUsage(`--batch entry ${index} is not { doi, parent? }`);
+      }
+      entries.push({
+        doi: normalizeDoiArg(entry.doi),
+        parent: typeof entry.parent === "string" ? entry.parent : options.parent,
+        index,
+      });
+    });
+  }
+
+  const dryRun = options.dryRun === true;
+  const batch = entries.length > 1;
+  const local = await ctx.local();
+  const pattern = await citekeyPatternOf(ctx);
+  // The collision set reads lazily on the first CREATE (update/adopt paths
+  // never need it); the PROMISE memoizes so concurrent creates share ONE set
+  // and same-batch collisions suffix deterministically (never two independent
+  // base-key computations).
+  let takenPromise: Promise<Set<string>> | null = null;
+  const collisionSet = (): Promise<Set<string>> => {
+    takenPromise ??= existingCitekeys(ctx).then(
+      (keys) => new Set(keys.map((key) => key.toLowerCase())),
+    );
+    return takenPromise;
+  };
+
+  /** One entry's end-to-end upsert. Never throws: failures ride the result. */
+  const runOne = async (entry: { doi: string; parent?: string | undefined }): Promise<SourceCreateResult> => {
+    const record = await resolveDoiRecord(ctx, entry.doi);
+    const { id: classId, name: className } = classIdOfRecord(record);
+
+    const heldOf = (object: unknown): Set<string> =>
+      new Set(fullPropertiesOf(object).map((property) => property.schemaId));
+
+    // The idempotency gate: this DOI already lives on a source.
+    const existing = await findSourceByIdentifier(ctx, "doi", entry.doi);
+    if (existing !== undefined && options.createAnyway !== true) {
+      const existingClassName = sourceClassOf(existing.classIds);
+      let update = options.updateExisting === true;
+      if (
+        !update &&
+        options.yes !== true &&
+        canPrompt(ctx.io, ctx.opts) &&
+        (await confirm(
+          ctx.io,
+          `${entry.doi} is already on "${deriveDisplayName(existing) ?? existing.id}" — fill the properties it does not already hold? [y/N] `,
+        ))
+      ) {
+        update = true;
+      }
+      if (!update) {
+        return {
+          doi: entry.doi,
+          action: "existing",
+          nodeId: existing.id,
+          citekey: null,
+          title: deriveDisplayName(existing) ?? "",
+          filled: [],
+          dryRun,
+        };
+      }
+      const filled = await applyResolverRecord(
+        ctx,
+        {
+          nodeId: existing.id,
+          className: existingClassName ?? "source",
+          held: heldOf(existing),
+        },
+        record,
+        dryRun,
+        !batch,
+      );
+      return {
+        doi: entry.doi,
+        action: "updated",
+        nodeId: existing.id,
+        citekey: null,
+        title: deriveDisplayName(existing) ?? "",
+        filled,
+        dryRun,
+      };
+    }
+
+    // The create path: citekey first (the collision set updates in place so
+    // same-batch collisions suffix), then the record's fills on the fresh node.
+    const existingKeys = await collisionSet();
+    const citekey = generateCitekey(pattern, {
+      authors: record.authors,
+      year: record.year ?? null,
+      title: record.title,
+    }, [...existingKeys]);
+    if (citekey !== "") existingKeys.add(citekey.toLowerCase());
+    let nodeId = "(dry-run)";
+    if (!dryRun) {
+      const created = await local.createObject(
+        {
+          isEmbedded: false,
+          name: record.title,
+          classIds: [classId],
+          ...(entry.parent !== undefined ? { parentId: entry.parent } : {}),
+        },
+        { push: false },
+      );
+      nodeId = created.id;
+      if (citekey !== "") {
+        if (batch) {
+          await local.setProperty(nodeId, { propertySchemaId: SYSTEM_PROPERTY_UUIDS.citekey, value: citekey }, { push: false });
+        } else {
+          await setProperty(ctx, nodeId, SYSTEM_PROPERTY_UUIDS.citekey, citekey);
+        }
+      }
+    }
+    const filled = await applyResolverRecord(
+      ctx,
+      { nodeId, className, held: new Set<string>() },
+      record,
+      dryRun,
+      !batch,
+    );
+    return { doi: entry.doi, action: "created", nodeId, citekey: citekey || null, title: record.title, filled, dryRun };
+  };
+
+  // Group by parent (the object-create-batch contract: one parent's entries
+  // stay sequential — child position follows apply order), everything else
+  // concurrent. A repeated DOI serializes on its first occurrence via the
+  // in-flight map, so the batch cannot duplicate itself.
+  const groups = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const key = entry.parent !== undefined ? `parent:${entry.parent}` : `root:${entry.index}`;
+    const list = groups.get(key) ?? [];
+    list.push(entry);
+    groups.set(key, list);
+  }
+  const results: SourceCreateResult[] = [];
+  const failures: Array<{ index: number; doi: string; error: string }> = [];
+  const inFlight = new Map<string, Promise<SourceCreateResult>>();
+  let stopped = false;
+  let done = 0;
+
+  const runEntry = async (entry: (typeof entries)[number]): Promise<SourceCreateResult> => {
+    const previous = inFlight.get(entry.doi);
+    const run = async (): Promise<SourceCreateResult> => {
+      if (previous !== undefined) {
+        // The same DOI rode earlier in this batch. A failed first attempt
+        // rejects here — the retry runs fresh below. An adopted created
+        // result reports as "existing" for THIS input (the node is the first
+        // entry's); an update flag re-runs to fill through the idempotency
+        // gate.
+        const prior = await previous.catch(() => null);
+        if (prior !== null) {
+          if (options.updateExisting !== true && prior.action !== "created") return prior;
+          if (options.updateExisting !== true) return { ...prior, action: "existing", filled: [] };
+        }
+      }
+      return runOne(entry);
+    };
+    const promise = run();
+    inFlight.set(entry.doi, promise);
+    return promise;
+  };
+
+  const queue = [...groups.values()];
+  await Promise.all(
+    Array.from({ length: Math.min(jobs, queue.length) }, async () => {
+      for (let group = queue.shift(); group !== undefined; group = queue.shift()) {
+        for (const entry of group) {
+          if (stopped) {
+            failures.push({ index: entry.index, doi: entry.doi, error: "skipped (--stop-on-error)" });
+            continue;
+          }
+          try {
+            const result = await runEntry(entry);
+            results[entry.index] = result;
+          } catch (error) {
+            // Single-entry mode lets the original error ride (its exit code
+            // is the contract — a 404 DOI is domain, a provider failure is
+            // network); batch mode collects failures like object create.
+            if (!batch) throw error;
+            failures.push({ index: entry.index, doi: entry.doi, error: error instanceof Error ? error.message : String(error) });
+            if (options.stopOnError === true) stopped = true;
+          }
+          done += 1;
+          if (entries.length > 1 && done % 100 === 0) {
+            ctx.io.stderr.write(`notees: source create ${done}/${entries.length}\n`);
+          }
+        }
+      }
+    }),
+  );
+
+  if (!dryRun) {
+    await local.push();
+    await warnIfPushPending(ctx, local);
+  }
+
+  const ordered = entries.map((_, index) => results[index]).filter((result): result is SourceCreateResult => result !== undefined);
+  const machine = {
+    dryRun,
+    results: ordered.map(({ ...row }) => row),
+    failures: [...failures].sort((a, b) => a.index - b.index),
+  };
+  if (entries.length === 1) {
+    const only = machine.results[0];
+    if (only !== undefined) {
+      const human =
+        `${dryRun ? "dry-run: " : ""}${only.action} ${only.doi} → "${only.title}"` +
+        (only.action === "existing"
+          ? ` — already on ${only.nodeId}\n`
+          : ` — ${only.nodeId}` +
+            (only.citekey !== null ? ` (citekey ${only.citekey})` : "") +
+            (only.filled.length > 0 ? `\n${dryRun ? "planned" : "filled"}: ${only.filled.join(", ")}\n` : "\n"));
+      emit(ctx, human, only);
+    }
+  } else {
+    const table = formatTable([
+      ["DOI", "CITEKEY", "NODE", "ACTION"],
+      ...ordered.map((row) => [row.doi, row.citekey ?? "", row.nodeId, row.action + (row.dryRun ? " (dry-run)" : "")]),
+    ]);
+    emit(ctx, `${table}\n`, machine);
+  }
+  if (machine.failures.length > 0) {
+    const detail = machine.failures
+      .slice(0, 5)
+      .map((failure) => `#${failure.index} ${failure.doi}: ${failure.error}`)
+      .join("; ");
+    throw new CliError(
+      EXIT.domain,
+      `source create: ${machine.failures.length}/${entries.length} failed (${detail}${machine.failures.length > 5 ? "; …" : ""})`,
+      machine,
+    );
+  }
+}
+
 async function importBibtex(ctx: CommandContext, filePath: string, options: SourceImportOptions): Promise<void> {
   const entries = parseBibtex(readImportFile(filePath));
   await runSourceImport(ctx, "bibtex", filePath, entries.map(bibToCsl), 0, {
@@ -5238,7 +5700,7 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   shell: { flags: "[script]" },
   export: { flags: "markdown · json · bibtex" },
   import: { flags: "bibtex · csl-json · zotero-rdf · koreader · logseq-db" },
-  source: { flags: "fetch-metadata <id> [--dry-run]" },
+  source: { flags: "fetch-metadata <id> [--dry-run] · create --doi <doi> [--parent <id>] [--dry-run] [--update-existing|--create-anyway] [--yes] [--doi-list <file>|--batch] [--jobs <n>] [--stop-on-error] [--json]" },
   help: { flags: "<command> [subcommand]" },
 };
 
@@ -6154,6 +6616,36 @@ function buildProgram(): Command {
     .option("--dry-run", "plan only: report the resolved record and the planned fills, write nothing", false)
     .action(async (id: string, options: { dryRun?: boolean }, command: Command) => {
       await fetchSourceMetadata(ctxOf(command), id, options);
+    });
+  sourceCmd
+    .command("create")
+    .description(
+      "create a library source from a DOI: resolve the metadata through the server's resolver, generate the citekey, write the node + properties through the op log. " +
+        "Idempotent — a DOI already on a source reports that node instead of duplicating (--update-existing fills the missing properties Notees-wins; --create-anyway writes a new node; an interactive TTY asks y/N)",
+    )
+    .option("--doi <doi>", "the DOI (bare 10.…/… or a doi.org URL)")
+    .option("--doi-list <file>", "a file with one DOI per line (# comments and blank lines skipped) — batch mode")
+    .option("--batch", "read a JSON array of { doi, parent? } from stdin — batch mode", false)
+    .option("--parent <id>", "create under this node (default: the workspace root)")
+    .option("--update-existing", "on an existing DOI, fill the properties the node does not already hold (Notees-wins) instead of skipping", false)
+    .option("--create-anyway", "on an existing DOI, create a new node anyway", false)
+    .option("--dry-run", "print the plan (resolved record, create-vs-existing, citekey, fills) and write nothing", false)
+    .option("--yes", "answer yes to the interactive duplicate prompt (fill the existing source)", false)
+    .option("--jobs <n>", "batch only: concurrent workers, 1-32", "8")
+    .option("--stop-on-error", "batch only: stop at the first failure", false)
+    .action(async (options: {
+      doi?: string;
+      doiList?: string;
+      batch?: boolean;
+      parent?: string;
+      dryRun?: boolean;
+      yes?: boolean;
+      updateExisting?: boolean;
+      createAnyway?: boolean;
+      jobs?: string;
+      stopOnError?: boolean;
+    }, command: Command) => {
+      await sourceCreate(ctxOf(command), options);
     });
 
   // `notees help` replaces commander's built-in help command (addHelpCommand

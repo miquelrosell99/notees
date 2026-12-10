@@ -1411,6 +1411,265 @@ describe("source fetch-metadata", () => {
   });
 });
 
+describe("source create", () => {
+  // Same stub contract as the fetch-metadata suite: the in-process server
+  // rides this test's global fetch for the resolver egress; every other URL
+  // (the CLI's own API calls) delegates to the real implementation.
+  const makeWork = (doi: string) => ({
+    message: {
+      DOI: doi,
+      type: "journal-article",
+      title: ["The Test Article"],
+      author: [{ family: "Curie", given: "Marie" }],
+      "container-title": ["Journal of Testing &amp; Practice"],
+      volume: "7",
+      issue: "2",
+      page: "123-145",
+      ISSN: ["1234-5678"],
+      publisher: "Test Press",
+      URL: `https://doi.org/${doi}`,
+      issued: { "date-parts": [[2023, 4, 1]] },
+    },
+  });
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  function stubResolverFetch(routes: Record<string, () => Response>): void {
+    const realFetch = globalThis.fetch.bind(globalThis);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (...args: Parameters<typeof fetch>) => {
+        const [input] = args;
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        for (const [doi, respond] of Object.entries(routes)) {
+          if (url.startsWith(`https://api.crossref.org/works/${encodeURIComponent(doi)}`)) return respond();
+        }
+        if (url.startsWith("https://api.crossref.org/works/") || url.startsWith("https://doi.org/")) {
+          return new Response("not found", { status: 404 });
+        }
+        if (url.startsWith("https://api.unpaywall.org/v2/")) {
+          return json({ best_oa_location: null });
+        }
+        return realFetch(...args);
+      }),
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("creates a source from a DOI (URL form normalized), generates the citekey, and a second run reports the existing node instead of duplicating", async () => {
+    const h = harness;
+    stubResolverFetch({ "10.5555/create-one": () => json(makeWork("10.5555/create-one")) });
+
+    // The doi.org URL + trailing period exercise the normalization contract.
+    expect(
+      await h.runCli("--json", "source", "create", "--doi", "https://doi.org/10.5555/create-one."),
+    ).toBe(EXIT.ok);
+    const created = JSON.parse(h.io.stdoutText) as {
+      action: string;
+      nodeId: string;
+      citekey: string;
+      doi: string;
+      filled: string[];
+      dryRun: boolean;
+    };
+    expect(created.action).toBe("created");
+    expect(created.doi).toBe("10.5555/create-one");
+    expect(created.dryRun).toBe(false);
+    expect(created.citekey).toBe("curie2023thetestarticle");
+    expect(created.filled).toEqual(
+      expect.arrayContaining(["doi", "url", "publisher", "publicationTitle", "volume", "issue", "pages", "issn", "publicationDate", "authors"]),
+    );
+
+    await h.runCli("--json", "object", "get", created.nodeId);
+    const object = JSON.parse(h.io.stdoutText).object as {
+      classIds: string[];
+      properties: Array<{ schemaId: string; value: unknown }>;
+    };
+    expect(object.classIds).toContain(SYSTEM_CLASS_UUIDS.journal_article);
+    const bySchema = (schemaId: string) =>
+      object.properties.filter((p) => p.schemaId === schemaId).map((p) => p.value);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.doi)).toEqual(["10.5555/create-one"]);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.citekey)).toEqual(["curie2023thetestarticle"]);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.authors)).toEqual(["Curie, Marie"]);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.publicationTitle)).toEqual(["Journal of Testing & Practice"]);
+    const pubRef = bySchema(SYSTEM_PROPERTY_UUIDS.publicationDate)[0] as { nodeId: string };
+    await h.runCli("--json", "object", "get", pubRef.nodeId);
+    expect(JSON.parse(h.io.stdoutText).object.name).toBe("2023");
+
+    // Idempotency: the second run adopts the existing node, writes nothing.
+    expect(await h.runCli("--json", "source", "create", "--doi", "10.5555/create-one")).toBe(EXIT.ok);
+    const second = JSON.parse(h.io.stdoutText) as { action: string; nodeId: string; filled: string[] };
+    expect(second.action).toBe("existing");
+    expect(second.nodeId).toBe(created.nodeId);
+    expect(second.filled).toEqual([]);
+
+    // A different DOI with the same metadata collides on the generated base —
+    // the suffix rides.
+    stubResolverFetch({ "10.5555/create-dup": () => json(makeWork("10.5555/create-dup")) });
+    expect(await h.runCli("--json", "source", "create", "--doi", "10.5555/create-dup")).toBe(EXIT.ok);
+    const dup = JSON.parse(h.io.stdoutText) as { action: string; citekey: string; nodeId: string };
+    expect(dup.action).toBe("created");
+    expect(dup.nodeId).not.toBe(created.nodeId);
+    expect(dup.citekey).toBe("curie2023thetestarticlea");
+  });
+
+  it("--update-existing fills only the empty properties (Notees-wins); --dry-run plans without writing", async () => {
+    const h = harness;
+    stubResolverFetch({ "10.5555/update-one": () => json(makeWork("10.5555/update-one")) });
+    const id = await h.seedObject("The Test Article", [SYSTEM_CLASS_UUIDS.journal_article]);
+    await h.seedProperty(id, SYSTEM_PROPERTY_UUIDS.doi, "10.5555/update-one");
+    // An owner-fixed value the fill must never clobber.
+    await h.seedProperty(id, SYSTEM_PROPERTY_UUIDS.pages, "999-999");
+
+    // Dry run: the plan reports, nothing lands.
+    expect(await h.runCli("--json", "source", "create", "--doi", "10.5555/update-one", "--update-existing", "--dry-run")).toBe(EXIT.ok);
+    const plan = JSON.parse(h.io.stdoutText) as { action: string; nodeId: string; dryRun: boolean; filled: string[] };
+    expect(plan.action).toBe("updated");
+    expect(plan.nodeId).toBe(id);
+    expect(plan.dryRun).toBe(true);
+    expect(plan.filled).toEqual(expect.arrayContaining(["publicationTitle", "authors"]));
+    await h.runCli("--json", "object", "get", id);
+    expect(
+      (JSON.parse(h.io.stdoutText).object.properties as Array<{ schemaId: string }>).some(
+        (p) => p.schemaId === SYSTEM_PROPERTY_UUIDS.publicationTitle,
+      ),
+    ).toBe(false);
+
+    expect(await h.runCli("--json", "source", "create", "--doi", "10.5555/update-one", "--update-existing")).toBe(EXIT.ok);
+    const updated = JSON.parse(h.io.stdoutText) as { action: string; nodeId: string; filled: string[] };
+    expect(updated.action).toBe("updated");
+    expect(updated.nodeId).toBe(id);
+    expect(updated.filled).not.toContain("pages");
+    await h.runCli("--json", "object", "get", id);
+    const props = JSON.parse(h.io.stdoutText).object.properties as Array<{ schemaId: string; value: unknown }>;
+    const bySchema = (schemaId: string) => props.filter((p) => p.schemaId === schemaId).map((p) => p.value);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.pages)).toEqual(["999-999"]); // Notees-wins
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.volume)).toEqual(["7"]);
+    expect(bySchema(SYSTEM_PROPERTY_UUIDS.authors)).toEqual(["Curie, Marie"]);
+
+    // The default (no flag) adopts without writing.
+    expect(await h.runCli("--json", "source", "create", "--doi", "10.5555/update-one")).toBe(EXIT.ok);
+    const adopted = JSON.parse(h.io.stdoutText) as { action: string; nodeId: string; filled: string[] };
+    expect(adopted.action).toBe("existing");
+    expect(adopted.nodeId).toBe(id);
+    expect(adopted.filled).toEqual([]);
+  });
+
+  it("--doi-list batch: results in input order, a repeated DOI never duplicates itself, the unresolvable DOI collects a failure (exit 1)", async () => {
+    const h = harness;
+    stubResolverFetch({
+      "10.5555/batch-one": () => json(makeWork("10.5555/batch-one")),
+      // The same metadata as batch-one: the in-batch collision suffixes.
+      "10.5555/batch-dup": () => json(makeWork("10.5555/batch-dup")),
+    });
+    const list = join(h.dataDir, "doi-list.txt");
+    writeFileSync(
+      list,
+      [
+        "# one per line; blanks and comments skipped",
+        "",
+        "10.5555/batch-one",
+        "https://doi.org/10.5555/batch-dup",
+        "10.5555/batch-one",
+        "10.5555/batch-missing",
+        "",
+      ].join("\n"),
+    );
+    // One shared parent: the entries run SEQUENTIAL (child position follows
+    // apply order), which also makes the collision suffix assignment
+    // deterministic — batch-dup rides behind batch-one's base key.
+    const parent = await h.seedObject("CLI DOI List Parent", []);
+    expect(await h.runCli("--json", "source", "create", "--doi-list", list, "--parent", parent, "--jobs", "4")).toBe(EXIT.domain);
+    const machine = JSON.parse(h.io.stdoutText) as {
+      results: Array<{ doi: string; action: string; nodeId: string; citekey: string | null }>;
+      failures: Array<{ index: number; doi: string; error: string }>;
+    };
+    // Input order preserved (the list carried 4 DOIs; the missing one failed).
+    expect(machine.results.map((row) => row.doi)).toEqual([
+      "10.5555/batch-one",
+      "10.5555/batch-dup",
+      "10.5555/batch-one",
+    ]);
+    expect(machine.results[0]!.action).toBe("created");
+    expect(machine.results[1]!.action).toBe("created");
+    // Same metadata as batch-one — the generator's collision contract: a
+    // distinct key in the same base family (the workspace already holds the
+    // earlier tests' keys).
+    expect(machine.results[1]!.citekey).toMatch(/^curie2023thetestarticle[a-z]+$/);
+    expect(machine.results[1]!.citekey).not.toBe(machine.results[0]!.citekey);
+    // The repeated DOI hit the idempotency gate — no self-duplicate.
+    expect(machine.results[2]!.action).toBe("existing");
+    expect(machine.results[2]!.nodeId).toBe(machine.results[0]!.nodeId);
+    expect(machine.failures).toHaveLength(1);
+    expect(machine.failures[0]!.doi).toBe("10.5555/batch-missing");
+    expect(machine.failures[0]!.error).toMatch(/not_found|no metadata/i);
+  });
+
+  it("--batch stdin: entries under one parent keep their order as siblings; --stop-on-error skips the rest", async () => {
+    const h = harness;
+    stubResolverFetch({
+      "10.5555/child-one": () => json(makeWork("10.5555/child-one")),
+      "10.5555/child-two": () => json(makeWork("10.5555/child-two")),
+    });
+    const parent = await h.seedObject("CLI Create Parent", []);
+    expect(
+      await h.runCliWithStdin(
+        JSON.stringify([
+          { doi: "10.5555/child-one", parent },
+          { doi: "10.5555/child-two", parent },
+        ]),
+        "--json",
+        "source",
+        "create",
+        "--batch",
+      ),
+    ).toBe(EXIT.ok);
+    const machine = JSON.parse(h.io.stdoutText) as { results: Array<{ action: string; nodeId: string }> };
+    expect(machine.results).toHaveLength(2);
+    expect(machine.results.every((row) => row.action === "created")).toBe(true);
+    await h.runCli("--json", "object", "children", parent);
+    const children = (JSON.parse(h.io.stdoutText).children as Array<{ id: string }>).map((row) => row.id);
+    expect(children).toEqual(machine.results.map((row) => row.nodeId));
+
+    // --stop-on-error: one parent's entries run SEQUENTIAL (the batch
+    // contract — child position follows apply order), so the first failure
+    // stops the group and the rest report skipped.
+    expect(
+      await h.runCliWithStdin(
+        JSON.stringify([{ doi: "10.5555/batch-missing", parent }, { doi: "10.5555/child-one", parent }]),
+        "--json",
+        "source",
+        "create",
+        "--batch",
+        "--stop-on-error",
+      ),
+    ).toBe(EXIT.domain);
+    const stopped = JSON.parse(h.io.stdoutText) as {
+      results: unknown[];
+      failures: Array<{ doi: string; error: string }>;
+    };
+    expect(stopped.results).toHaveLength(0);
+    expect(stopped.failures.map((row) => row.doi)).toEqual(["10.5555/batch-missing", "10.5555/child-one"]);
+    expect(stopped.failures[1]!.error).toContain("skipped");
+  });
+
+  it("a provider failure is a network error (exit 5), and usage errors exit 2", async () => {
+    const h = harness;
+    stubResolverFetch({ "10.5555/down": () => new Response("boom", { status: 500 }) });
+    expect(await h.runCli("source", "create", "--doi", "10.5555/down")).toBe(EXIT.network);
+
+    expect(await h.runCli("source", "create")).toBe(EXIT.usage);
+    expect(await h.runCli("source", "create", "--doi", "10.5555/down", "--doi-list", "x")).toBe(EXIT.usage);
+    expect(await h.runCli("source", "create", "--doi", "not a doi")).toBe(EXIT.usage);
+    expect(
+      await h.runCli("source", "create", "--doi", "10.5555/down", "--update-existing", "--create-anyway"),
+    ).toBe(EXIT.usage);
+  });
+});
+
 describe("import adoption (title-is-content)", () => {
   it("adopts a @citekey-titled node: renames it, sets Citekey, creates no duplicate", async () => {
     const h = harness;
