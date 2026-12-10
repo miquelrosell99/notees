@@ -6,12 +6,23 @@
 // context menu, asserts the trigger label's computed style clips, cleans up.
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
-const API = "http://localhost:8377";
-const WEB = "http://localhost:8378";
+const API = process.env.NOTEES_API ?? "http://localhost:8377";
+const WEB = process.env.NOTEES_WEB ?? "http://localhost:8378";
 const TEST_WS = "c491595f-9f94-5ade-a620-e30ed063d8d2";
 const STACK = `${process.env.NOTEES_STACK_DIR ?? new URL("../..", import.meta.url).pathname}/config/notees`;
 const PASSWORD = readFileSync(`${STACK}/.admin_password`, "utf8").trim();
-const EMAIL = "<owner-email>";
+// The account email resolves at runtime (env → the relay DB's first user) —
+// never a literal in the tree (the fleet-agnostic law; the relay DB read
+// needs Node 22's better-sqlite3 ABI on hosts that build it for 22).
+import { createRequire } from "node:module";
+const requireFromStore = createRequire(new URL("../../packages/store/package.json", import.meta.url));
+function firstUserEmail() {
+  const Database = requireFromStore("better-sqlite3");
+  const db = new Database(`${STACK}/sync/relay.db`, { readonly: true, fileMustExist: true });
+  try { return db.prepare('SELECT email FROM "user" ORDER BY created_at LIMIT 1').get().email; }
+  finally { db.close(); }
+}
+const EMAIL = process.env.NOTEES_ADMIN_EMAIL ?? firstUserEmail();
 
 const login = await fetch(API + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
 const { token } = await login.json();
