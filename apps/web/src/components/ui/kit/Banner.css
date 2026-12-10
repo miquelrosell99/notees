@@ -1,0 +1,94 @@
+/* Banner — the fleet's full-width notice strip (kit/Banner.tsx). The tone
+   registers ride the Tailwind token layer (utility classes); this file owns
+   what utilities cannot express honestly: the sticky chrome placement, the
+   ellipsis/wrap anatomy, the dismiss register, and the indeterminate
+   progress track. Token-only CSS throughout (values that track layout take
+   the adaptive form; the 768 px wrap breakpoint is the fleet viewport
+   register, a genuinely constant). */
+
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-toast);
+}
+
+.banner__icon {
+  font-size: var(--font-size-md);
+  opacity: var(--opacity-80);
+  flex-shrink: 0;
+}
+
+.banner__text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.banner__action {
+  flex-shrink: 0;
+}
+
+.banner__dismiss {
+  margin-left: var(--spacing-2);
+  padding: var(--spacing-1) var(--spacing-2);
+  background: transparent;
+  color: inherit;
+  border: var(--border-width-default) solid currentcolor;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.banner__dismiss:hover {
+  background-color: var(--md-sys-color-hover-overlay);
+}
+
+.banner__dismiss:active {
+  background: var(--md-sys-color-pressed-overlay);
+}
+
+.banner__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--border-width-thick);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.banner__progress-segment {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: currentColor;
+  opacity: var(--opacity-80);
+  animation: slideAcross 1.4s var(--motion-easing-standard) infinite;
+}
+
+/* Narrow viewports: the one-line ellipsis register gives way to a wrapped
+   message — the notice must stay legible where width is scarce (it
+   ellipsizes into noise on a phone otherwise). The text takes its own
+   full-width line; the action wraps beneath it. */
+@media (width <= 768px) {
+  .banner {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    row-gap: var(--spacing-1);
+    padding-left: var(--spacing-3);
+    padding-right: var(--spacing-3);
+  }
+
+  .banner__text {
+    flex: 1 1 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

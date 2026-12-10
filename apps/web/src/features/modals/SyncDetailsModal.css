@@ -321,14 +321,12 @@
   width: 100%;
 }
 
-/* Server-reindex banner: slim top strip while the server's projection rebuilds. */
-.server-reindex-banner {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-toast);
-  padding: var(--spacing-1-5) var(--spacing-3);
-  background: var(--md-sys-color-tertiary-container);
-  color: var(--md-sys-color-on-tertiary-container);
-  font-size: var(--font-size-sm);
-  text-align: center;
+/* The readiness Banner inside the modal: the kit strip's sticky chrome would
+   stick to the VIEWPORT over the modal overlay — inside a dialog it is plain
+   static chrome, full-width within the modal body. */
+.sync-details__readiness-banner {
+  position: static;
+  border-radius: var(--shape-medium);
+  text-align: left;
+  justify-content: flex-start;
 }

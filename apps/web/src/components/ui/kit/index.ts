@@ -27,6 +27,9 @@ export type { GridMenuItem, GridMenuProps } from './GridMenu.js';
 export { Badge } from './Badge.js';
 export type { BadgeProps, BadgeVariant, BadgeSize } from './Badge.js';
 
+export { Banner } from './Banner.js';
+export type { BannerProps, BannerTone } from './Banner.js';
+
 export { EmptyState } from './EmptyState.js';
 export type { EmptyStateProps } from './EmptyState.js';
 

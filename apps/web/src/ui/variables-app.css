@@ -927,6 +927,14 @@
   to   { background-position: 200% center; }
 }
 
+/* Indeterminate linear sweep — for progress lines (the kit Banner's
+   progress slot): a segment shuttling across the track, M3 linear-progress
+   semantics without a determinate lie. */
+@keyframes slideAcross {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(350%); }
+}
+
 /* Spring scale-up — for new item appearance */
 @keyframes popIn {
   0% {

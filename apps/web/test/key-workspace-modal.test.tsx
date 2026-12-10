@@ -335,7 +335,7 @@ describe("plaintext open refusal (App level)", () => {
     // Dismissal clears the notice. The in-process store banner (jsdom has no
     // Worker/OPFS) renders its own "Dismiss" — scope to this banner.
     const dismiss = document.querySelector(
-      ".keyed-notice-banner .keyed-notice-banner__dismiss",
+      ".keyed-notice-banner .banner__dismiss",
     );
     expect(dismiss).not.toBeNull();
     fireEvent.click(dismiss!);

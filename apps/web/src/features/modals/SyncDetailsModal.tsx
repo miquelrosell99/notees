@@ -29,16 +29,15 @@
 
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { Banner } from "../../components/ui/kit/Banner.js";
+
 import type {
   ConflictHistoryEntry,
   SyncQueueItem,
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { excerptOf } from "@notees/domain";
-import {
-  rebuildServerProjection,
-  type ServerReadiness,
-} from "@/core/server-readiness.js";
+import { readinessBannerSpec, rebuildServerProjection, type ServerReadiness } from "@/core/server-readiness.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
@@ -452,18 +451,19 @@ export function SyncDetailsModal({
         <SyncStatusHero snapshot={snapshot} syncProgress={syncProgress} resyncing={resyncing} />
 
         {serverReadiness !== null && !serverReadiness.ready && (
-          <div className="sync-error-panel" role="status">
-            <Icon path="mdi-sync" size={0.95} className="sync-error-panel__icon" />
-            <span className="sync-error-panel__body">
-              <span className="sync-error-panel__message">
-                The server's search index is rebuilding — results may be incomplete until it
-                finishes{serverReadiness.pending > 0 ? ` (${serverReadiness.pending} operations pending)` : ""}.
-              </span>
-              <span className="sync-error-panel__hint">
-                Rebuild server index forces a fresh rebuild; nothing is lost — the log is the authority.
-              </span>
-            </span>
-          </div>
+          (() => {
+            const spec = readinessBannerSpec(serverReadiness);
+            return (
+              <Banner
+                tone={spec.tone}
+                icon={spec.icon}
+                progress={spec.progress}
+                className="sync-details__readiness-banner"
+              >
+                {spec.body}
+              </Banner>
+            );
+          })()
         )}
         {rebuildError !== null && (
           <div className="sync-error-panel" role="alert">

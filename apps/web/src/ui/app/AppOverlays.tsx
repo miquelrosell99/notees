@@ -10,10 +10,11 @@ import { useEffect, useState } from "react";
 
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
 import { rememberWorkspaceName, rememberedWorkspaceList } from "@/core/workspace-registry.js";
-import { ServerReadinessProvider, useServerReadiness } from "@/core/server-readiness.js";
+import { ServerReadinessProvider, readinessBannerSpec, useServerReadiness } from "@/core/server-readiness.js";
 import { STORAGE_KEYS, readStored } from "./storage.js";
 import type { AnyClient } from "./clients.js";
 import type { StoreMode } from "./storeMode.js";
+import { Banner } from "../../components/ui/kit/Banner.js";
 import { InProcessStoreBanner } from "../../components/ui/kit/InProcessStoreBanner.js";
 import { KeyedNoticeBanner } from "../../components/ui/kit/KeyedNoticeBanner.js";
 import { SyncDetailsModal } from "../../features/modals/SyncDetailsModal.js";
@@ -75,10 +76,14 @@ export function AppOverlays(props: AppOverlaysProps) {
       {storeMode === "in-process" && <InProcessStoreBanner reason={storeReason} />}
       {keyedNotice && <KeyedNoticeBanner onDismiss={onDismissKeyedNotice} />}
       {readiness !== null && !readiness.ready && (
-        <div className="server-reindex-banner" role="status">
-          The server is rebuilding its search index — results may be incomplete until it
-          finishes.
-        </div>
+        (() => {
+          const spec = readinessBannerSpec(readiness);
+          return (
+            <Banner tone={spec.tone} icon={spec.icon} progress={spec.progress}>
+              {spec.body}
+            </Banner>
+          );
+        })()
       )}
       <SyncDetailsModal
         client={client}
