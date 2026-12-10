@@ -424,6 +424,57 @@ class NodeCacheRepository {
     return rows.map(_nodeFromRow).toList();
   }
 
+  /// The uuid of the first ACTIVE node carrying [value] on [schemaUuid] —
+  /// an exact, case-insensitive match over the JSON-encoded property rows
+  /// (DOIs are case-insensitive). The add-source dedupe read: a resolved
+  /// DOI already on a source returns that source's node.
+  Future<String?> findNodeUuidWithPropertyValue(
+    String schemaUuid,
+    String value,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT pv.node_uuid FROM property_value pv '
+      'JOIN node_cache n ON n.uuid = pv.node_uuid '
+      'WHERE pv.property_schema_id = ? AND lower(pv.value) = lower(?) '
+      'AND n.is_deleted = 0 ORDER BY pv.node_uuid LIMIT 1',
+      [schemaUuid, jsonEncode(value)],
+    );
+    if (rows.isEmpty) return null;
+    final uuid = rows.first['node_uuid'];
+    return uuid is String ? uuid : null;
+  }
+
+  /// The node's decoded values on one schema (the Notees-wins "already
+  /// held" read — an existing non-empty value never fills). Delegates to
+  /// the visible-row read so tombstones and LWW resolve identically.
+  Future<List<dynamic>> propertyValuesOnSchema(
+    String nodeUuid,
+    String schemaUuid,
+  ) async {
+    final rows = await propertyValuesFor(nodeUuid);
+    return rows
+        .where((row) => row.schemaId == schemaUuid)
+        .map((row) => row.value)
+        .toList();
+  }
+
+  /// Every decoded value on one schema across ACTIVE nodes — the citekey
+  /// generator's collision set.
+  Future<List<String>> allPropertyValues(String schemaUuid) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT pv.value FROM property_value pv '
+      'JOIN node_cache n ON n.uuid = pv.node_uuid '
+      'WHERE pv.property_schema_id = ? AND n.is_deleted = 0',
+      [schemaUuid],
+    );
+    return rows
+        .map((row) => jsonDecode((row['value'] as String?) ?? 'null'))
+        .whereType<String>()
+        .toList();
+  }
+
   Future<List<Node>> getAll({bool includeDeleted = false}) async {
     final db = await _database.database;
     final rows = await db.query(

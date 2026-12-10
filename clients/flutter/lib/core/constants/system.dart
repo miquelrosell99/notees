@@ -168,6 +168,36 @@ class SystemPropertyUuids {
   static const String linkedAuthors = '00000000-0000-0000-0006-000000000001';
   static const String editors = '00000000-0000-0000-0006-000000000002';
 
+  // The source base family + the venue pool (packages/domain seeds —
+  // `SYSTEM_PROPERTY_SPECS` / the source-class binding roster). Added for
+  // the add-source-by-DOI flow (2026-12-10): the resolver record's fields
+  // map onto these reserved schema ids, the citekey generates at
+  // …0023, and the dedupe/fill reads key on …0014. The UUIDs are the
+  // platform-fixed seeds — this manifest only catches the constants up.
+  static const String isbn = '00000000-0000-0000-0000-000000000013';
+  static const String doi = '00000000-0000-0000-0000-000000000014';
+  static const String publicationDate =
+      '00000000-0000-0000-0000-000000000015';
+  static const String publisher = '00000000-0000-0000-0000-000000000016';
+  static const String citekey = '00000000-0000-0000-0000-000000000023';
+  static const String url = '00000000-0000-0000-0000-000000000024';
+
+  // The venue pool (class-bound in the seed roster; the resolver record's
+  // `fields` carry them by pool name).
+  static const String issn = '00000000-0000-0000-0006-000000000023';
+  static const String issue = '00000000-0000-0000-0006-000000000024';
+  static const String numPages = '00000000-0000-0000-0006-000000000030';
+  static const String pages = '00000000-0000-0000-0006-000000000033';
+  static const String bookTitle = '00000000-0000-0000-0006-00000000000c';
+  static const String proceedingsTitle =
+      '00000000-0000-0000-0006-000000000039';
+  static const String publicationTitle =
+      '00000000-0000-0000-0006-00000000003d';
+  static const String volume = '00000000-0000-0000-0006-000000000052';
+  static const String websiteTitle = '00000000-0000-0000-0006-000000000053';
+  static const String pmid = '00000000-0000-0000-0006-000000000056';
+  static const String pmcid = '00000000-0000-0000-0006-000000000057';
+
   // Task class properties
   static const String taskStatus = '00000000-0000-0000-0003-000000000001';
   static const String taskDeadline = '00000000-0000-0000-0003-000000000002';
