@@ -23,37 +23,38 @@ operate that stack with the root `notees-operations` skill, not this one.
   green: `pnpm typecheck && pnpm test` (plus `pnpm build`). The tag is the
   reference point for source installs; the attached bundle is the
   no-toolchain install path (see below).
-- The same release feeds the **pacman package**: `packaging/arch/PKGBUILD`
-  builds from the `cli-v$pkgver` release assets of the
-  `miquelrosell99/notees` repo, with pacman-side checksum verification. The
-  workflow greps the staged bundle's sha256 into the PKGBUILD before
-  publishing (a stale checksum fails the release), and a `pacman-smoke`
-  job build-installs the package on an Arch container and runs the packaged
-  `notees`. AUR publication is deliberately deferred — the in-repo PKGBUILD
-  is the supported way to build it.
+- The same release feeds **self-update**: `notees update` (the `kimi
+  upgrade` shape — the tool updates the files it owns) resolves the newest
+  `cli-v*` release, downloads the bundle + its published `cli.mjs.sha256`,
+  verifies the checksum, smoke-runs the staged bundle (`--version` must
+  answer the tag's version), and swaps it into place atomically with a
+  `.bak` rollback. Pacman-managed installs are refused (update through the
+  manager). The pacman/PKGBUILD channel retired with cli-v4.6.10 — the
+  checksum bookkeeping it forced burned one release too many (4.6.9), and
+  install.sh was the only install path actually used; every release's
+  `cli.mjs.sha256` remains the integrity anchor both install.sh and
+  `notees update` verify.
 
 ## Cutting a release
 
 1. Land the change on `main` with its `CHANGELOG.md` entry and a green gate.
 2. Bump `CLI_VERSION` in `src/cli.ts` to match the server train version.
-3. Rebuild and update `packaging/arch/PKGBUILD` — `pkgver` and
-   `sha256sums[0]` must match the new tag's assets. The hash must come from
-   the FULL recursive build, the exact command CI runs —
-   `pnpm -r --workspace-concurrency=1 build && sha256sum clients/cli/dist/cli.js`
-   at the final tree. A CLI-only `pnpm build` against stale `packages/*`
-   dists in the releasing checkout bundles different bytes and fails the
-   release's checksum gate (the workflow re-verifies before publishing).
-4. `pnpm typecheck && pnpm test && pnpm build`.
-5. Commit ALL of the above as ONE bookkeeping commit (`chore(release): cli-vX.Y.Z — …`,
-   including the changelog release entry) and tag THAT commit — the tag guard
-   fails a tag whose commit touches nothing under `clients/cli/`, and the
-   checksum gate fails one whose PKGBUILD predates the bump. Never tag an
-   intermediate commit (cli-v4.6.9 burned exactly this way: tagged the bare
-   version bump, checksum gate failed, nothing published).
-6. `git tag cli-vX.Y.Z && git push origin cli-vX.Y.Z` — the release
-   workflow gates, checks the PKGBUILD checksum, creates the GitHub Release
-   with the assets, and runs the pacman smoke; no manual `gh release
-   create` step.
+3. `pnpm -r --workspace-concurrency=1 build` (the full recursive build, the
+   exact command CI runs — a CLI-only `pnpm build` against stale
+   `packages/*` dists bundles different bytes), then
+   `pnpm typecheck && pnpm test`.
+4. Commit the bump + the changelog release entry as ONE bookkeeping commit
+   (`chore(release): cli-vX.Y.Z — …`) and tag THAT commit — the tag guard
+   fails a tag whose commit touches nothing under `clients/cli/`. Never tag
+   an intermediate commit (cli-v4.6.9 burned exactly this way: tagged the
+   bare version bump, the release's checksum gate failed, nothing
+   published).
+5. `git tag cli-vX.Y.Z && git push origin cli-vX.Y.Z` — the release workflow
+   guards, gates, builds, smoke-runs the staged bundle (`node cli.mjs
+   --version` must answer the tag's version — the release must not publish
+   bytes that fail at consumer time), creates the GitHub Release with the
+   assets (`cli.mjs` + `cli.mjs.sha256`), and attaches the install command
+   to the notes; no manual `gh release create` step.
 
 **Never re-tag.** Same-day correction = next patch tag. Tags are the only
 release coordinate; moving one breaks "which source is this install".
@@ -67,9 +68,9 @@ release coordinate; moving one breaks "which source is this install".
   `curl -fsSL https://raw.githubusercontent.com/miquelrosell99/notees/main/clients/cli/scripts/install.sh | bash`
   (append a version to pin: `| bash -s -- 4.6.0` — `4.6.0`, `v4.6.0`, and
   `cli-v4.6.0` all resolve). Requires bash, curl, node ≥ 22.
-- **On Arch**: `packaging/arch/PKGBUILD` — `makepkg -si` from a tag
-  checkout (see the README). AUR publication is deferred; this file is the
-  supported build.
+- **Updating an install**: `notees update` (newest release; `--to
+  cli-vX.Y.Z` pins or rolls back; `--check` reports without writing).
+  Requires the install.sh layout — pacman-owned paths are refused.
 - **From source**: clone the monorepo, `pnpm install` from the repo root,
   `pnpm --filter @notees/cli build`, put `clients/cli/dist/cli.js` (the
   `notees` bin) on PATH — or run via `pnpm --filter @notees/cli dev`.

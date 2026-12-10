@@ -67,10 +67,10 @@ operations.)
   to mock it with)
 - `scripts/install.sh` — release-bundle installer (resolves the newest
   `cli-v*` release, fetches its `cli.mjs` + checksum, links `notees` into
-  `~/.local/bin`)
-- `packaging/arch/` — the pacman PKGBUILD (builds from the release assets of
-  the `miquelrosell99/notees` repo; `release-cli.yml` verifies its checksum
-  and smoke-builds it on Arch)
+  `~/.local/bin`); `notees update` maintains an install.sh layout in place
+  (newest or `--to` tag, checksum-verified, atomic swap with a `.bak`
+  rollback; pacman-managed paths are refused — the pacman/PKGBUILD channel
+  retired with cli-v4.6.10, install.sh is the single distribution)
 - `word-snapshot/` — committed snapshot of the notees-word add-in's
   localhost build (the fallback that keeps fresh checkouts and CI green);
   `notees word serve` resolves its statics `NOTEES_WORD_DIST` > a built
@@ -80,10 +80,10 @@ operations.)
   (`--frozen-lockfile`) + build + test on pushes/PRs touching `clients/cli/`
   or `packages/**`; `.github/workflows/release-cli.yml` — on `cli-v*` tags:
   a guard job fails a tag that does not touch `clients/cli/`, then gate +
-  build, the PKGBUILD checksum check, attaching the bundle (`cli.mjs` +
-  sha256) to the tag's GitHub Release (consumed by `scripts/install.sh`),
-  and a `pacman-smoke` job that build-installs `packaging/arch/` on Arch and
-  runs `notees`
+  build, an artifact smoke (the staged `cli.mjs` must run standalone and
+  answer `--version` with the tag's version), attaching the bundle
+  (`cli.mjs` + sha256) to the tag's GitHub Release (consumed by
+  `scripts/install.sh` and verified by `notees update`)
 
 ## Commands
 
