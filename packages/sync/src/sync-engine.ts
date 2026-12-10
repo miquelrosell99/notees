@@ -862,7 +862,17 @@ export class SyncEngine {
       afterSeq = page.nextAfterSeq;
     }
 
-    this.callbacks.onPull?.(totalEnvelopes, changeInfo ?? { affectedNodeIds: [], structural: false });
+    // Quarantine drain (the deferred-apply cross-batch follow-up): a NotFound
+    // op whose create arrived in a LATER catch-up page quarantined instead of
+    // healing — the target exists by now, so retry the table before the
+    // pull's own upload gate reads it. A recovery dirties state the page
+    // loop never saw: notify broadly (undefined = treat everything stale).
+    const recovered = this.store.retryQuarantinedEnvelopes();
+    if (recovered > 0) {
+      console.error(`[sync] quarantine drain: ${recovered} quarantined op(s) applied — cross-batch gaps healed`);
+    }
+
+    this.callbacks.onPull?.(totalEnvelopes, recovered > 0 ? undefined : (changeInfo ?? { affectedNodeIds: [], structural: false }));
     await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true);
     this.reportPhase("synced", "Synced");
     this.reportOutboxCounts();

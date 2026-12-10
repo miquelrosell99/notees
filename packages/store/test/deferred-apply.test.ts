@@ -123,3 +123,65 @@ describe("deferred apply (deferNotFoundOps)", () => {
   });
 
 });
+
+describe("quarantine drain (retryQuarantinedEnvelopes)", () => {
+  it("a cross-batch gap heals on drain — the quarantined op applies and leaves the table", () => {
+    // Regression: the test workspace's pre-repair renames sit in an EARLIER
+    // catch-up page than the repair creates, so deferred-apply (within one
+    // batch) cannot heal them and every fresh projection scars. The drain
+    // retries the table after the whole pull: the target now exists.
+    const store = openStore();
+    try {
+      const nodeId = "66666666-7777-4888-8999-000000000000";
+      const rename = env("object.update", {
+        objectId: nodeId,
+        contentAst: [{ type: "text", text: "renamed" }],
+      });
+      // Batch 1 (a catch-up page): the rename's target does not exist yet.
+      store.applyMany([rename], { quarantinePoisonOps: true, deferNotFoundOps: true });
+      expect(store.quarantinedEnvelopes().length).toBe(1);
+      // Batch 2 (a LATER page): the create lands — too late for the defer arm.
+      store.applyMany(
+        [env("object.create", { objectId: nodeId, isEmbedded: false, contentAst: [{ type: "text", text: "created" }] })],
+        { quarantinePoisonOps: true, deferNotFoundOps: true },
+      );
+      expect(store.quarantinedEnvelopes().length).toBe(1);
+      // Drain: the healed target lets the rename apply; the row leaves.
+      expect(store.retryQuarantinedEnvelopes()).toBe(1);
+      expect(store.quarantinedEnvelopes().length).toBe(0);
+      expect(store.getNode(nodeId)).toBeDefined();
+      // The drain re-applied with the rename's ORIGINAL stamps, so LWW holds:
+      // the newer create still wins — no clobbered content.
+      expect(JSON.stringify(store.getNode(nodeId)!.content)).toContain("created");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("an op whose target never appears keeps its row — drains are idempotent no-ops", () => {
+    const store = openStore();
+    try {
+      const missing = env("object.update", {
+        objectId: "77777777-8888-4999-8000-111111111111",
+        contentAst: [{ type: "text", text: "orphan" }],
+      });
+      store.applyMany([missing], { quarantinePoisonOps: true, deferNotFoundOps: true });
+      expect(store.retryQuarantinedEnvelopes()).toBe(0);
+      expect(store.quarantinedEnvelopes().length).toBe(1);
+      // A later drain with the target still missing changes nothing.
+      expect(store.retryQuarantinedEnvelopes()).toBe(0);
+      expect(store.quarantinedEnvelopes().length).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("an empty table drains as zero (the common steady-state path)", () => {
+    const store = openStore();
+    try {
+      expect(store.retryQuarantinedEnvelopes()).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+});

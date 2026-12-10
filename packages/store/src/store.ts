@@ -562,11 +562,17 @@ export class Store {
     error: string;
     payload: string;
     quarantinedAt: string;
+    /** The envelope's LWW stamps — null on pre-v39 rows. */
+    hlcPhysical: number | null;
+    hlcLogical: number | null;
+    actorId: string | null;
   }> {
     return this.db
       .prepare(
         `SELECT id, workspace_id AS workspaceId, op_type AS opType, error,
-                payload, quarantined_at AS quarantinedAt
+                payload, quarantined_at AS quarantinedAt,
+                hlc_physical AS hlcPhysical, hlc_logical AS hlcLogical,
+                actor_id AS actorId
          FROM quarantined_envelope ORDER BY quarantined_at, id`,
       )
       .all() as Array<{
@@ -576,6 +582,9 @@ export class Store {
       error: string;
       payload: string;
       quarantinedAt: string;
+      hlcPhysical: number | null;
+      hlcLogical: number | null;
+      actorId: string | null;
     }>;
   }
 
@@ -583,10 +592,71 @@ export class Store {
     this.db
       .prepare(
         `INSERT OR IGNORE INTO quarantined_envelope
-           (id, workspace_id, op_type, error, payload, quarantined_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+           (id, workspace_id, op_type, error, payload, quarantined_at,
+            hlc_physical, hlc_logical, actor_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(env.id, env.workspaceId, env.opType, error, JSON.stringify(env.payload), env.timestamp);
+      .run(
+        env.id,
+        env.workspaceId,
+        env.opType,
+        error,
+        JSON.stringify(env.payload),
+        env.timestamp,
+        env.hlc.physical,
+        env.hlc.logical,
+        env.actorId,
+      );
+  }
+
+  /**
+   * Quarantine drain (the deferred-apply cross-batch follow-up): retry every
+   * quarantined remote envelope through the normal apply path. A cross-batch
+   * gap — the op needing a node arrived in an EARLIER catch-up page than the
+   * envelope creating it — heals the moment the target exists: the op applies
+   * and LEAVES the table; still-failing ops keep their row untouched and are
+   * retried on a later drain. The envelopes were recorded applied when
+   * quarantined (the cursor advances past them), so a successful retry only
+   * clears the row — no re-record. The LWW stamps ride the row (schema v39),
+   * so a drained op re-applies with its ORIGINAL winner identity; pre-v39
+   * legacy rows fall back to the timestamp-derived physical, logical 0, and
+   * an empty actor — best-effort for the historical scar class (whose net
+   * effect rides later repair envelopes), never silently claimed exact.
+   * Returns the recovered count.
+   */
+  retryQuarantinedEnvelopes(): number {
+    const rows = this.quarantinedEnvelopes();
+    if (rows.length === 0) return 0;
+    const drop = this.db.prepare("DELETE FROM quarantined_envelope WHERE id = ?");
+    let recovered = 0;
+    for (const row of rows) {
+      let payload: unknown;
+      try {
+        payload = JSON.parse(row.payload);
+      } catch {
+        continue; // Unparseable row — the log copy is the authority; leave it.
+      }
+      const parsedAt = Date.parse(row.quarantinedAt);
+      const physical = row.hlcPhysical ?? (Number.isNaN(parsedAt) ? 0 : parsedAt);
+      const env = {
+        id: row.id,
+        workspaceId: row.workspaceId,
+        opType: row.opType,
+        payload,
+        timestamp: row.quarantinedAt,
+        hlc: { physical, logical: row.hlcLogical ?? 0 },
+        actorId: row.actorId ?? "",
+      } as Envelope;
+      try {
+        applyEnvelope(this.db, env);
+        drop.run(row.id);
+        recovered += 1;
+        if (this.bulkDepth > 0) this.bulkDidApply = true;
+      } catch {
+        // Still poison — the row stays for a later drain.
+      }
+    }
+    return recovered;
   }
 
   private recordEnvelope(envelopeId: string, appliedAt: string): number {

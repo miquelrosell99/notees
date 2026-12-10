@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 38;
+export const SCHEMA_VERSION = 39;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -573,7 +573,12 @@ CREATE TABLE IF NOT EXISTS quarantined_envelope (
     op_type TEXT NOT NULL,
     error TEXT NOT NULL,
     payload TEXT NOT NULL,
-    quarantined_at TEXT NOT NULL
+    quarantined_at TEXT NOT NULL,
+    -- The envelope's LWW stamps (NULL on pre-v39 rows): a drained op
+    -- re-applies with its ORIGINAL winner identity (schema v39).
+    hlc_physical INTEGER,
+    hlc_logical INTEGER,
+    actor_id TEXT
 );
 
 -- Durable local op log: every locally-authored envelope is recorded here
@@ -1542,6 +1547,23 @@ export function migrate(
     }
     if (nodeLinkColumnsV38.some((c) => c.name === "last_navigated_at")) {
       db.exec("ALTER TABLE node_link DROP COLUMN last_navigated_at;");
+    }
+  }
+  // v38 -> v39 (2026-12-10 — the quarantine drain): the quarantine row
+  // carries the envelope's LWW stamps (hlc physical/logical + actor) so a
+  // drained op re-applies with its ORIGINAL winner identity. Purely additive
+  // nullable columns — legacy rows read NULL and the drain falls back to the
+  // timestamp-derived physical (best-effort, documented in Store).
+  {
+    const quarantineColumnsV39 = db.prepare("PRAGMA table_info(quarantined_envelope)").all() as {
+      name: string;
+    }[];
+    if (!quarantineColumnsV39.some((c) => c.name === "hlc_physical")) {
+      db.exec(`
+        ALTER TABLE quarantined_envelope ADD COLUMN hlc_physical INTEGER;
+        ALTER TABLE quarantined_envelope ADD COLUMN hlc_logical INTEGER;
+        ALTER TABLE quarantined_envelope ADD COLUMN actor_id TEXT;
+      `);
     }
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);}
