@@ -13,8 +13,7 @@ notees/                  # the Notees monorepo (this repo)
 ├── clients/cli/         # this CLI (a pnpm workspace project)
 │   ├── src/             # the CLI (commander; `notees` bin)
 │   ├── test/            # vitest suite (boots a real server from @notees/server)
-│   ├── scripts/install.sh   # release-bundle installer (curl | bash)
-│   ├── packaging/arch/  # PKGBUILD for pacman (Arch; built from the release assets)
+│   ├── scripts/install.sh   # release-bundle installer (curl | bash; `notees update` maintains it)
 │   └── word-snapshot/   # committed Word add-in build (see `notees word serve`)
 ├── packages/            # the @notees/* core packages (protocol/domain/store/sync/query/export)
 └── apps/server          # the sync relay — @notees/server, used by the test suite
@@ -88,6 +87,7 @@ Every command takes a credential via `--key` / `NOTEES_API_KEY`, or falls back t
 | `sync` | sync the local store with the relay (push the unpushed backlog, pull catch-up) | (bare), `status` |
 | `serve` | the localhost citation bridge for the Word add-in (127.0.0.1 only; search + CSL renders over the local store; apa / ieee / chicago-note-bibliography bundled, `--styles-dir` adds user .csl styles) | `--port`, `--origin`, `--token-file`, `--styles-dir` |
 | `doctor` | auth + reachability + version probe | (resolves flag > env > stored) |
+| `update` | self-update this install (install.sh layout: newest `cli-v*` release, checksum-verified, atomic swap with a .bak rollback; `--check` reports, `--to` pins/rolls back) | `[--check] [--to <tag>]` |
 | `shell` | scripting REPL over the object API | `[script]` |
 | `export` | Markdown / JSON archive / BibTeX bundles | `markdown --ids`, `json --class` |
 | `import` | bibtex / csl-json (citekey upsert; fills the shared CSL fields plus the binding-gated venue set — container title, volume, issue, pages, ISSN; BibTeX accent macros decode to Unicode) / zotero-rdf (value-filling upsert over the full aligned Zotero vocabulary, gated by the item class's bound field roster; match citekey → doi → isbn → title → create) / koreader (KOReader docsettings folder — reading state onto the tracker's Estado/fechas properties when present + highlights as idempotent quote blocks under the book sources) / logseq-db sources | `--dry-run` |
@@ -150,15 +150,7 @@ Requirements: bash, curl, node ≥ 22. The bundle is standalone — no pnpm tool
 
 **On Windows:** the installer also writes a `notees.cmd` shim next to the installed files, so cmd/PowerShell can run `notees` directly (Git Bash/MSYS executes the extensionless `notees` via its shebang either way).
 
-**On Arch (pacman):** `clients/cli/packaging/arch/PKGBUILD` builds an installable package from the same release assets — checksum-verified by pacman itself:
-
-```bash
-curl -fsSL -o PKGBUILD https://raw.githubusercontent.com/miquelrosell99/notees/cli-v4.6.0/clients/cli/packaging/arch/PKGBUILD
-curl -fsSL -o notees.png https://raw.githubusercontent.com/miquelrosell99/notees/cli-v4.6.0/clients/cli/packaging/arch/notees.png
-makepkg -si        # installs notees-cli + its nodejs>=22 dependency
-```
-
-Every tag's `pacman-smoke` CI job build-installs this exact PKGBUILD on Arch before the release is trusted. AUR publication is deliberately deferred — the in-repo PKGBUILD is the supported way to build the package.
+**Updating:** `notees update` self-updates an installed copy in place — it resolves the newest `cli-v*` release (or an exact one with `--to cli-vX.Y.Z`, which is also the rollback), downloads the bundle + its published sha256, verifies the checksum, smoke-runs the staged bundle, and swaps it atomically with a `notees.bak` rollback beside it. `notees update --check` reports current → latest and writes nothing. The command operates on the install.sh layout only: a pacman-managed path (or a non-writable directory) is refused with an honest message. (The pacman/PKGBUILD channel retired with cli-v4.6.10 — install.sh + `notees update` is the single distribution; every release's `cli.mjs.sha256` is the integrity anchor both verify.)
 
 ## The core packages
 

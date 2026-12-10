@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
 import { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 
 // One real server per file (was: per test — repeated boots accumulated
@@ -1667,6 +1668,180 @@ describe("source create", () => {
     expect(
       await h.runCli("source", "create", "--doi", "10.5555/down", "--update-existing", "--create-anyway"),
     ).toBe(EXIT.usage);
+  });
+});
+
+describe("notees update", () => {
+  // The self-update drives plain global fetch against GitHub's release
+  // endpoints (no credential, no workspace) — stub by URL exactly like the
+  // resolver suites. The install being updated is a temp file via the
+  // NOTEES_UPDATE_TARGET seam (never the vitest runner under argv[1]).
+  const latestTag = "cli-v4.7.0";
+  const latestVersion = "4.7.0";
+
+  const releaseJson = (body: unknown): Response =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+  let installDir: string;
+  let installPath: string;
+
+  function stubReleaseFetch(options: { checksum?: (sha256: string) => string } = {}): ReturnType<typeof vi.fn> {
+    // The fake bundle answers any tag: --version prints that tag's version,
+    // so a --to pin exercises both the happy path and the smoke pin.
+    const bundleFor = (tag: string): Uint8Array =>
+      new TextEncoder().encode(
+        `if (process.argv.includes("--version")) console.log(${JSON.stringify(tag.slice("cli-v".length))});\n`,
+      );
+    const hashes = new Map<string, string>();
+    const hashOf = (tag: string): string => {
+      let hash = hashes.get(tag);
+      if (hash === undefined) {
+        hash = createHash("sha256").update(bundleFor(tag)).digest("hex");
+        hashes.set(tag, hash);
+      }
+      return hash;
+    };
+    const realFetch = globalThis.fetch.bind(globalThis);
+    const mock = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      const [input] = args;
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const download = /\/download\/(cli-v[0-9.]+)\/cli\.mjs(\.sha256)?$/.exec(url);
+      if (url.startsWith("https://api.github.com/repos/miquelrosell99/notees/releases")) {
+        return releaseJson([
+          { tag_name: "v4.8.0" },
+          { tag_name: "flutter-v3.1.1" },
+          { tag_name: latestTag },
+        ]);
+      }
+      if (download !== null) {
+        const [, tag, checksum] = download;
+        if (checksum !== undefined) {
+          const hash = hashOf(tag!);
+          return new Response(`${options.checksum?.(hash) ?? hash}  cli.mjs\n`, { status: 200 });
+        }
+        return new Response(bundleFor(tag!), { status: 200 });
+      }
+      return realFetch(...args);
+    });
+    vi.stubGlobal("fetch", mock);
+    return mock;
+  }
+
+  beforeEach(() => {
+    installDir = mkdtempSync(join(tmpdir(), "notees-update-test-"));
+    installPath = join(installDir, "notees");
+    writeFileSync(installPath, "// the installed bundle\n", { mode: 0o755 });
+    process.env.NOTEES_UPDATE_TARGET = installPath;
+  });
+
+  afterEach(() => {
+    delete process.env.NOTEES_UPDATE_TARGET;
+    chmodSync(installDir, 0o700);
+    rmSync(installDir, { recursive: true, force: true });
+    vi.unstubAllGlobals();
+  });
+
+  it("--check reports current → latest and writes nothing", async () => {
+    const h = harness;
+    stubReleaseFetch();
+    expect(await h.runCli("--json", "update", "--check")).toBe(EXIT.ok);
+    const machine = JSON.parse(h.io.stdoutText) as {
+      action: string;
+      current: string;
+      latest: string;
+      tag: string;
+      upToDate: boolean;
+    };
+    expect(machine).toMatchObject({ action: "check", tag: latestTag, upToDate: false });
+    expect(machine.current).not.toBe(machine.latest);
+    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(existsSync(`${installPath}.bak`)).toBe(false);
+  });
+
+  it("resolves the newest cli-v* release (monorepo: v*/flutter-v* tags ignored), verifies, swaps atomically, keeps the .bak rollback", async () => {
+    const h = harness;
+    const fetchMock = stubReleaseFetch();
+    expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
+    const machine = JSON.parse(h.io.stdoutText) as {
+      action: string;
+      from: string;
+      to: string;
+      tag: string;
+      path: string;
+      backup: string;
+    };
+    expect(machine).toMatchObject({ action: "updated", to: latestVersion, tag: latestTag });
+    expect(machine.path).toBe(installPath);
+    // The install now IS the staged bundle; the .bak holds the old bytes.
+    expect(readFileSync(installPath, "utf8")).toContain(`console.log("${latestVersion}")`);
+    expect(readFileSync(`${installPath}.bak`, "utf8")).toBe("// the installed bundle\n");
+    // The downloads hit the resolved tag's assets.
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes(`/download/${latestTag}/cli.mjs`))).toBe(true);
+    expect(urls.some((url) => url.includes(`/download/${latestTag}/cli.mjs.sha256`))).toBe(true);
+  });
+
+  it("--to pins an exact release (rollback shape) without listing anything", async () => {
+    const h = harness;
+    const fetchMock = stubReleaseFetch();
+    expect(await h.runCli("--json", "update", "--to", "cli-v4.6.8")).toBe(EXIT.ok);
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes("/download/cli-v4.6.8/cli.mjs"))).toBe(true);
+    // No release-list call at all: --to is authoritative.
+    expect(urls.some((url) => url.includes("api.github.com"))).toBe(false);
+    const machine = JSON.parse(h.io.stdoutText) as { to: string; tag: string; action: string };
+    expect(machine).toMatchObject({ action: "updated", to: "4.6.8", tag: "cli-v4.6.8" });
+    expect(readFileSync(installPath, "utf8")).toContain('console.log("4.6.8")');
+  });
+
+  it("a smoke mismatch refuses the swap: the staged bundle must answer the tag's version", async () => {
+    const h = harness;
+    // The list offers 4.7.0 but the asset bytes answer 0.0.0 — the smoke
+    // pin must catch the inconsistency before anything is replaced.
+    const realFetch = globalThis.fetch.bind(globalThis);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (...args: Parameters<typeof fetch>) => {
+        const [input] = args;
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith("https://api.github.com/repos/miquelrosell99/notees/releases")) {
+          return releaseJson([{ tag_name: latestTag }]);
+        }
+        if (url.endsWith("/cli.mjs")) {
+          return new Response('if (process.argv.includes("--version")) console.log("0.0.0");\n', { status: 200 });
+        }
+        if (url.endsWith("/cli.mjs.sha256")) {
+          return new Response(
+            `${createHash("sha256").update('if (process.argv.includes("--version")) console.log("0.0.0");\n').digest("hex")}  cli.mjs\n`,
+            { status: 200 },
+          );
+        }
+        return realFetch(...args);
+      }),
+    );
+    expect(await h.runCli("update")).toBe(EXIT.domain);
+    expect(h.io.stderrText).toContain("failed its smoke run");
+    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+  });
+
+  it("a checksum mismatch refuses the swap (exit 1, nothing written, staged file cleaned)", async () => {
+    const h = harness;
+    stubReleaseFetch({ checksum: () => "0".repeat(64) });
+    expect(await h.runCli("update")).toBe(EXIT.domain);
+    expect(h.io.stderrText).toContain("checksum mismatch");
+    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(existsSync(`${installPath}.bak`)).toBe(false);
+    expect(readdirSync(installDir).filter((entry) => entry.startsWith(".notees-update-"))).toEqual([]);
+  });
+
+  it("a non-writable install dir refuses loudly (exit 1), a malformed --to is usage (exit 2)", async () => {
+    const h = harness;
+    stubReleaseFetch();
+    expect(await h.runCli("update", "--to", "v4.7.0")).toBe(EXIT.usage);
+    chmodSync(installDir, 0o500);
+    expect(await h.runCli("update")).toBe(EXIT.domain);
+    expect(h.io.stderrText).toContain("not writable");
+    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
   });
 });
 
