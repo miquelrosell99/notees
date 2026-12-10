@@ -94,9 +94,18 @@ summary here.
     client that carries the touched slice. A change received purely through
     the log (e.g. a binding-row move) needs no client code, but the slice's
     changelog records that the check ran — never a silent "follow-up".
-    Live workspaces converge by a Path A migration script (dry-run first) or
-    an idempotent client ensure; the sync server does not back-fill existing
-    workspaces. Detail: `references/development-workflow.md` (canonical:
+    Live workspaces converge through the **seed reconcile loop** (canonical:
+    `docs/developers/migrations.md` "The seeding reconcile loop") — one pure
+    planner (`planSeedSweep`), executed on workspace open by whichever actor
+    holds the capability (server for keyless, the OPENING CLIENT for keyed —
+    the server must never write plaintext seeds into a sealed log, and a
+    partial classes/pages-only client sweep leaves schema/binding gaps).
+    New seeds ride that loop so every existing workspace heals on its next
+    open; a manifest addition with no reconcile arm is a latent divergence for
+    every pre-existing workspace. Migration scripts remain the surgical
+    headless/mass-repair arm (dry-run first); the sync server's keyless sweep
+    never touches keyed workspaces. Detail: `references/development-workflow.md`
+    (canonical: `docs/developers/development.md` §3).
     `docs/developers/development.md` §3).
    Detail: `references/development-workflow.md`.
 

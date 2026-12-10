@@ -69,6 +69,54 @@ default 0) is the shape — the v5 `active` precedent; store v37's
 `class_property.show_in_node_rows` (2026-11-08, default 0 — the node-row
 preview flag) rides the exact same shape.
 
+### The seeding reconcile loop (2026-12-10 — the architecture, after the live incident)
+
+Seed entities (classes, pages, property schemas, bindings, extends) ride the
+log — the log stays the whole authority, so a fresh device rebuilds from log +
+key alone. The failure class was never "seeds in the log"; it was that nobody
+**reconciled** every workspace against the growing manifest automatically and
+to completion. The architecture that closes it:
+
+- **One pure planner** — `planSeedSweep` (`packages/domain/src/seed-sweep.ts`)
+  diffs the manifest against a caller-supplied state snapshot, missing-only;
+  every backend (server, clients, migration scratch stores) lowers onto it, so
+  all arms author byte-identical envelopes.
+- **Reconcile on every open, never "seed once"** — after bootstrap, the actor
+  that opened the workspace authors the missing-only diff through the normal
+  write path, chosen by **capability, not platform**:
+  - *keyless* → the server's `ensureSeeded → sweepWorkspaceSeeds` arm
+    (`apps/server/src/seed.ts` — the server store is the fleet authority for
+    keyless workspaces);
+  - *keyed (E2EE)* → **the client that opened it** — `ensureSeeded` refuses
+    keyed workspaces by design (the server must never write plaintext seeds
+    into a sealed log: `context.ts`, the gate is the `workspace_key` row), and
+    the opening client always holds the key, so the client is the sealer. The
+    client-side sweep must cover the FULL manifest (classes + pages + schemas
+    + bindings + extends) — a classes/pages-only sweep leaves schema/binding
+    gaps (the live incident: 6 schemas + 6 bindings missing on a keyed
+    production workspace; classes present, so the partial sweep no-opped and
+    the projection stayed `diverged` forever).
+- **Migration scripts are the surgical arm, not the primary loop** — the
+  `migrate-seed-*.mts` Path A idiom (dry-run default, keyed CLI session,
+  `submitEnvelope` through the one write path) exists for headless/mass repair,
+  but day-to-day convergence must not depend on a human running a script.
+- **Checked and observable** — the seed-parity audit (hydration + incremental
+  sweep audit, latches `diverged` loud) is the alarm; the sweep/rebuild also
+  log what they did (authored counts, seq progress) and the readiness payload
+  (`GET /stats` → `projectionReady`/`projectionPending`/`projectionDiverged`)
+  is the operator signal. A boolean flag with no progress line is not enough —
+  the audit failing with "run the seed sweep" while nothing shows the sweep
+  running is exactly the confusion to avoid.
+
+Symptom → remedy cheat sheet: `projectionReady=false` + "search index is
+rebuilding" = a rebuild/replay still converging (big logs take minutes; watch
+`projectionPending`) OR a latched `diverged` after an audit failure. A
+seed-parity audit failure naming missing schemas/bindings on a **keyed**
+workspace = open the workspace in any client holding the key (the reconcile
+loop heals it on open) or run the keyed `migrate-seed-*` script; on a
+**keyless** workspace the server's own sweep heals on next touch — if it
+doesn't, the running server predates the sweep (redeploy).
+
 ## 1. The two migration kinds
 
 ### A. Append-only convergence (no log edit)
