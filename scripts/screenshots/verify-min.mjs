@@ -237,6 +237,32 @@ if (lockedBanner) {
    .catch(() => console.log("WARN: app shell not up after 15m"));
 }
 
+// Self-seeding fixture (the Odoo setUp shape): the search oracle below needs
+// a page titled "2018/09" carrying the marker "20180900". A fresh or
+// campaign-reset test workspace has none — create it through the app's own
+// UI when absent, so the smoke passes on any disposable workspace state.
+await page.keyboard.press("Control+k");
+const seedBox = page.getByPlaceholder(/search/i).first();
+await seedBox.waitFor({ timeout: 15_000 });
+await seedBox.fill("20180900");
+await page.waitForTimeout(1500);
+const seedHit = page.locator(".nt-palette-item", { hasText: "2018/09" }).first();
+if (await seedHit.count() > 0) {
+  console.log("fixture page present — no seeding needed");
+  await page.keyboard.press("Escape").catch(() => {});
+} else {
+  console.log("fixture absent — seeding the 2018/09 oracle page via the palette");
+  await seedBox.fill("2018/09");
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter"); // the "Create page …" row
+  await page.waitForTimeout(2000);     // create + editor focus
+  await page.keyboard.press("Enter");  // body block (the title keeps "2018/09")
+  await page.keyboard.type("20180900");
+  await page.waitForTimeout(1000);
+  // The create navigated to the new page and closed the palette — the search
+  // phase below opens it fresh.
+}
+
 // Footer: no sync error.
 const footerText = await page.evaluate(() => {
   const el = [...document.querySelectorAll("*")].find((e) => /sync/i.test(e.className) && e.children.length < 6);

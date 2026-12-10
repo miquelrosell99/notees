@@ -12,7 +12,8 @@
     "build": "pnpm -r --workspace-concurrency=1 build",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "release": "pnpm -r --filter \"./packages/*\" build && pnpm -r --filter \"./packages/*\" publish"
+    "release": "pnpm -r --filter \"./packages/*\" build && pnpm -r --filter \"./packages/*\" publish",
+    "test-workspace:reset": "node scripts/reset-test-workspace.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.4",
