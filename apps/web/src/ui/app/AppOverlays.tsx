@@ -42,6 +42,8 @@ export interface AppOverlaysProps {
   keyedNoticeFor: string | null;
   /** Clears the post-keying notice. */
   onDismissKeyedNotice: () => void;
+  /** Open a node from the sync-details queue rows (the hover-reveal arrow). */
+  onOpenNode: (nodeId: string) => void;
 }
 
 export function AppOverlays(props: AppOverlaysProps) {
@@ -61,6 +63,7 @@ export function AppOverlays(props: AppOverlaysProps) {
     setWorkspaceName,
     keyedNoticeFor,
     onDismissKeyedNotice,
+    onOpenNode,
   } = props;
   const activeWorkspaceId = readStored(STORAGE_KEYS.workspaceId);
   const readiness = useServerReadiness();
@@ -87,6 +90,7 @@ export function AppOverlays(props: AppOverlaysProps) {
         serverUrl={serverUrl}
         credential={token}
         workspaceId={activeWorkspaceId}
+        onOpenNode={onOpenNode}
       />
       {adminSettingsOpen && (
         /* The account popup's admin entry (admin users only): the active

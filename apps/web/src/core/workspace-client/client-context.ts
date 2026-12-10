@@ -145,7 +145,7 @@ export class ClientContext {
    */
   readonly pendingPushSummaries = new Map<
     string,
-    { opType: string; verb: string; nodeId: string | null }
+    { opType: string; verb: string; detail: string | null; nodeId: string | null }
   >();
   /**
    * In-flight client snapshot-upload progress (engine onSnapshotUpload);

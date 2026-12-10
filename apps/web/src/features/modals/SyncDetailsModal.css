@@ -101,7 +101,45 @@
 }
 
 /* The Queue tab's in-flight pull header moved to the top progress block;
-   the tab keeps just the list — hairline-separated rows, never boxed. */
+   the tab keeps the lists — hairline-separated rows, never boxed, grouped
+   under section overlines with a shared-error panel when a storm repeats
+   one failure. */
+.sync-details-queue-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sync-details-queue-section {
+  padding-block-start: var(--space-1);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+/* One panel per error shared by 2+ active rows: the storm's failure named
+   ONCE with the count, instead of the same line under every row. Rides the
+   same error-container register as the top alert panel, one step quieter. */
+.sync-queue-shared-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
+  font-size: var(--font-size-sm);
+}
+
+.sync-queue-shared-error__icon {
+  flex-shrink: 0;
+  margin-block-start: 0.1em;
+}
+
+.sync-queue-shared-error__body {
+  overflow-wrap: anywhere;
+}
+
 .sync-details-queue {
   display: flex;
   flex-direction: column;
@@ -112,7 +150,8 @@
   overflow-y: auto;
 }
 
-/* One queue row: direction disc | body (name, meta, error) | state chip. */
+/* One queue row: direction disc | body (name, meta, error) | trailing
+   cluster (expand chevron, hover-reveal open arrow, state chip). */
 .sync-details-queue-item {
   display: flex;
   align-items: flex-start;
@@ -123,6 +162,56 @@
 .sync-details-queue-item + .sync-details-queue-item {
   border-top: var(--border-width-default) solid
     var(--md-sys-color-outline-variant);
+}
+
+/* An expanded group's members: indented past the header's direction disc,
+   no name/chip of their own — the header carries the group's identity. */
+.sync-details-queue-item--child {
+  margin-inline-start: calc(1.9em + var(--space-2));
+  padding-block: var(--space-1);
+}
+
+.sync-details-queue-trailing {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  /* The cluster aligns with the first text line like the direction flag. */
+  margin-block-start: 0.1em;
+}
+
+.sync-details-queue-count {
+  margin-inline-start: var(--space-1);
+}
+
+/* The group's expand chevron flips when open. */
+.sync-details-queue-chevron > i {
+  transition: transform var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.sync-details-queue-chevron.is-expanded > i {
+  transform: rotate(180deg);
+}
+
+/* The hover-reveal open arrow (the workspace-manager card idiom): at rest
+   the row reads as pure diagnostics; reaching for the row surfaces the
+   affordance. Keyboard focus reveals always. */
+.sync-details-queue-open {
+  opacity: 0;
+  transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+.sync-details-queue-item:hover .sync-details-queue-open,
+.sync-details-queue-item:focus-within .sync-details-queue-open {
+  opacity: var(--opacity-100);
+}
+
+/* The repeated-failure counter: past the retry floor the muted meta turns
+   warning-ink — a 19-attempts op must not sit beside a green chip looking
+   healthy. */
+.sync-details-queue-attempts--warning {
+  color: var(--md-sys-color-error);
+  font-weight: 600;
 }
 
 .sync-details-queue-dir {
@@ -169,12 +258,6 @@
   color: var(--md-sys-color-error);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
-}
-
-.sync-details-queue-state {
-  flex-shrink: 0;
-  /* Chip aligns with the first text line like the direction flag. */
-  margin-block-start: 0.1em;
 }
 
 .sync-details-conflicts {
