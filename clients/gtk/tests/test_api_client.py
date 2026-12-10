@@ -1136,3 +1136,31 @@ class TestAssets:
         assert opened == plaintext
         # Keyless download of a sealed asset: the honest-fallback signal (None), never a throw.
         assert open_asset_if_sealed(None, meta.iv, blob) is None
+
+
+def test_relay_stats_accepts_the_projection_readiness_fields() -> None:
+    """The reindex-observability slice: /stats now carries projectionReady et
+    al. — the strict RelayStats model must accept BOTH the new shape and the
+    legacy shape (older servers omit the fields), or every stats read on a
+    new server would fail parse."""
+    from notees_gtk.core.api.client import RelayStats
+    from notees_gtk.core.protocol.clock import Hlc
+
+    base = {
+        "envelopeCount": 10,
+        "snapshotCount": 0,
+        "compactedOperationCount": 0,
+        "maxHlc": {"physical": 1, "logical": 0},
+        "restoreEpoch": 0,
+        "latestSnapshotHlc": None,
+    }
+    legacy = RelayStats.model_validate(base)
+    assert legacy.projection_ready is None
+
+    new = RelayStats.model_validate(
+        {**base, "projectionReady": False, "projectionPending": 3, "projectionDiverged": False}
+    )
+    assert new.projection_ready is False
+    assert new.projection_pending == 3
+    assert new.projection_diverged is False
+    assert isinstance(new.max_hlc, Hlc)

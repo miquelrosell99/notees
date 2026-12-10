@@ -128,7 +128,12 @@ class SnapshotUploadResult(BaseModel):
 
 
 class RelayStats(BaseModel):
-    """Relay statistics from ``GET /api/relay/v2/stats`` (WIRE.md)."""
+    """Relay statistics from ``GET /api/relay/v2/stats`` (WIRE.md).
+
+    The projection-readiness fields (the reindex-observability slice) are
+    optional: servers predating the signal omit them, and the strict model
+    must accept BOTH shapes.
+    """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
@@ -138,6 +143,9 @@ class RelayStats(BaseModel):
     max_hlc: Hlc
     restore_epoch: int
     latest_snapshot_hlc: Hlc | None
+    projection_ready: bool | None = None
+    projection_pending: int | None = None
+    projection_diverged: bool | None = None
 
 
 class AssetInfo(BaseModel):
