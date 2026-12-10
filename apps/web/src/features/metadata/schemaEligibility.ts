@@ -46,9 +46,14 @@ export function classClosureFrom(
 
 /**
  * The class closure of a node: its own class ids plus every transitive
- * extends-ancestor.
+ * extends-ancestor. The client parameter is the structural minimum
+ * (getClassParents alone) so narrowed surfaces (the source-fill planner's
+ * SourceFillClient) call it without widening.
  */
-export function classClosureOf(client: AnyClient, node: ClientNode): Set<string> {
+export function classClosureOf(
+  client: { getClassParents(classId: string): string[] },
+  node: ClientNode,
+): Set<string> {
   return classClosureFrom(client, node.classIds);
 }
 
@@ -57,7 +62,7 @@ export function classClosureOf(client: AnyClient, node: ClientNode): Set<string>
  * scopeClassIds) or the node's class closure intersects the scope list.
  */
 export function isSchemaEligibleForNode(
-  client: AnyClient,
+  client: { getClassParents(classId: string): string[] },
   schema: Pick<ClientPropertySchema, "scopeClassIds">,
   node: ClientNode,
 ): boolean {

@@ -140,11 +140,12 @@
   min-width: 0;
 }
 
-/* The duplicate pause: "Already in your library" with Open-existing /
-   Create-anyway — one click, never a silent duplicate. */
+/* The duplicate pause: "Already in your library" with Update-existing /
+   Open-existing / Create-anyway — one click, never a silent duplicate. */
 .add-source-dialog__duplicate {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--spacing-3);
   padding: var(--spacing-2);
