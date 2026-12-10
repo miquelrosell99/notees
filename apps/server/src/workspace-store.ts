@@ -345,7 +345,7 @@ export class WorkspaceManager {
               if (seedParityOk(parity)) {
                 handle.diverged = false;
                 this.log(
-                  "info",
+                  "warn",
                   `workspace ${workspaceId}: derived store re-audited clean after the log grew — the divergence latch clears`,
                 );
               }
