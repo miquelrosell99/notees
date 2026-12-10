@@ -3662,6 +3662,51 @@ describe("config (per-profile defaults)", () => {
   });
 });
 
+describe("config default-workspace (the shared account flag)", () => {
+  it("a uuid sets the profile default; the operator key's account arm is reported skipped; get falls back to the profile", async () => {
+    await withFreshStateFile(async (stateFile) => {
+      const h = harness;
+      const defaultWsId = defaultWorkspaceId();
+      expect(await run(["config", "set", "server", h.baseUrl], new Capture())).toBe(EXIT.ok);
+
+      const setIo = new Capture();
+      expect(await run(["--key", API_KEY, "--json", "config", "set", "default-workspace", defaultWsId], setIo)).toBe(
+        EXIT.ok,
+      );
+      const setBody = JSON.parse(setIo.stdoutText) as { value: string; account: string };
+      expect(setBody.value).toBe(defaultWsId);
+      // The operator key owns no user prefs — the account write is reported,
+      // never faked.
+      expect(setBody.account).toContain("skipped");
+
+      // The local echo landed: bare commands resolve the flagged workspace.
+      const config = JSON.parse(readFileSync(join(dirname(stateFile), "config.json"), "utf8")) as {
+        profiles: Record<string, { workspace?: string }>;
+      };
+      expect(config.profiles.default?.workspace).toBe(defaultWsId);
+
+      // get: the account blob is unreadable under the operator key → the
+      // profile value answers, tagged.
+      const getIo = new Capture();
+      expect(await run(["--key", API_KEY, "--json", "config", "get", "default-workspace"], getIo)).toBe(EXIT.ok);
+      expect(JSON.parse(getIo.stdoutText)).toMatchObject({
+        value: defaultWsId,
+        source: "profile",
+      });
+    });
+  });
+
+  it("an unknown workspace name fails loud (exit 2) and writes nothing", async () => {
+    await withFreshStateFile(async () => {
+      const h = harness;
+      expect(await run(["config", "set", "server", h.baseUrl], new Capture())).toBe(EXIT.ok);
+      const io = new Capture();
+      expect(await run(["--key", API_KEY, "config", "set", "default-workspace", "no-such-ws"], io)).toBe(EXIT.usage);
+      expect(io.stderrText).toContain('workspace "no-such-ws" not found');
+    });
+  });
+});
+
 describe("doctor honors stored config and the stored credential", () => {
   it("reads all-ok on a fully stored setup with a scrubbed env (no flags, no NOTEES_* vars)", async () => {
     await withFreshStateFile(async () => {

@@ -1720,6 +1720,9 @@ export class WorkerClient {
       favorites: readDevicePrefList("favorites"),
       recents: readDevicePrefList("recents"),
       cardsAlgorithm: readDevicePrefScalar("cardsAlgorithm"),
+      // The worker realm has no device cache; the default-workspace flag is a
+      // main-thread (manager) concern — the honest worker fallback is unset.
+      defaultWorkspaceId: "",
       adsApiToken: "",
       source: "local",
     };
@@ -1731,6 +1734,7 @@ export class WorkerClient {
       favorites: patch.favorites ?? readDevicePrefList("favorites"),
       recents: patch.recents ?? readDevicePrefList("recents"),
       cardsAlgorithm: patch.cardsAlgorithm ?? readDevicePrefScalar("cardsAlgorithm"),
+      defaultWorkspaceId: patch.defaultWorkspaceId ?? "",
       adsApiToken: patch.adsApiToken ?? "",
     };
     if (patch.favorites !== undefined) writeDevicePrefList("favorites", patch.favorites);

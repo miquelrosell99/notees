@@ -17,13 +17,17 @@
 import { b64uDecode, b64uEncode, decryptBytes, encryptBytes } from "@notees/protocol";
 
 import { currentMasterKey } from "./crypto-custody.js";
-import type { UserPrefs } from "./workspace-client/prefs.js";
+import {
+  normalizeDefaultWorkspaceId,
+  type UserPrefs,
+} from "./workspace-client/prefs.js";
 
 export interface PrefsWire {
   v: 1;
   favorites: string[];
   recents: string[];
   cardsAlgorithm: "sm2" | "fsrs";
+  defaultWorkspaceId: string;
   adsApiToken: string;
 }
 
@@ -34,6 +38,7 @@ export function serializePrefs(prefs: UserPrefs): string {
     favorites: prefs.favorites,
     recents: prefs.recents,
     cardsAlgorithm: prefs.cardsAlgorithm,
+    defaultWorkspaceId: prefs.defaultWorkspaceId,
     adsApiToken: prefs.adsApiToken,
   };
   return JSON.stringify(wire);
@@ -47,10 +52,11 @@ export function parsePrefsWire(serialized: string): UserPrefs {
       favorites: Array.isArray(wire.favorites) ? wire.favorites.filter((id) => typeof id === "string") : [],
       recents: Array.isArray(wire.recents) ? wire.recents.filter((id) => typeof id === "string") : [],
       cardsAlgorithm: wire.cardsAlgorithm === "sm2" ? "sm2" : "fsrs",
+      defaultWorkspaceId: normalizeDefaultWorkspaceId(wire.defaultWorkspaceId),
       adsApiToken: typeof wire.adsApiToken === "string" ? wire.adsApiToken : "",
     };
   } catch {
-    return { favorites: [], recents: [], cardsAlgorithm: "fsrs", adsApiToken: "" };
+    return { favorites: [], recents: [], cardsAlgorithm: "fsrs", defaultWorkspaceId: "", adsApiToken: "" };
   }
 }
 

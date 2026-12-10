@@ -6,9 +6,13 @@
  * per-card open/actions menu, created date, and an Active pill; the account
  * button sits at the header right. Features with no backend in this build
  * (import, share, restore) are omitted rather than faked.
+ *
+ * The default-workspace flag (the card context menu + the Default pill):
+ * a per-account UI pref (`defaultWorkspaceId` riding the /me/prefs blob,
+ * never op-log state) marking the workspace that auto-opens on launch.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   createWorkspace,
@@ -18,6 +22,15 @@ import {
 } from "@/core/auth-api.js";
 import { keyBundleForCreate } from "@/core/crypto-custody.js";
 import { deleteDeviceWorkspaceKey } from "@/core/master-key-storage.js";
+import {
+  normalizeDefaultWorkspaceId,
+  readDevicePrefList,
+  readDevicePrefScalar,
+  readDevicePrefString,
+  writeDevicePrefString,
+  type UserPrefs,
+} from "@/core/workspace-client/prefs.js";
+import { pullServerPrefs, pushServerPrefs } from "@/core/workspace-client/prefs-rest.js";
 
 import { Icon } from "../../ui/Icon.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -56,6 +69,12 @@ export interface WorkspacesViewProps {
   onSignOut?: (() => void) | undefined;
   /** Present when opened from the switcher while connected: returns to the app. */
   onClose?: (() => void) | undefined;
+  /**
+   * Launch mount only (phase "workspaces", not the switcher's manager): when
+   * the account-default workspace is set and enterable, enter it instead of
+   * showing the grid. Fires at most once per mount.
+   */
+  autoEnterDefault?: boolean;
 }
 
 type NameModalState =
@@ -73,6 +92,7 @@ export function WorkspacesView({
   onOpenUserSettings,
   onSignOut,
   onClose,
+  autoEnterDefault = false,
 }: WorkspacesViewProps) {
   const [workspaces, setWorkspaces] = useState<WorkspaceEntry[] | null>(null);
   const [listError, setListError] = useState<Error | null>(null);
@@ -93,6 +113,41 @@ export function WorkspacesView({
   const [exportTarget, setExportTarget] = useState<WorkspaceEntry | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  /**
+   * The account-default workspace id ("" = explicitly unset), null = still
+   * loading. Rides the /me/prefs blob (per-account UI state); the device
+   * cache answers when the server doesn't.
+   */
+  const [defaultWorkspaceId, setDefaultWorkspaceId] = useState<string | null>(null);
+  /** The launch auto-enter fires at most once per mount. */
+  const autoEnterFired = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    pullServerPrefs(serverUrl, credential).then((prefs) => {
+      if (cancelled) return;
+      setDefaultWorkspaceId(
+        prefs !== null ? prefs.defaultWorkspaceId : readDevicePrefString("defaultWorkspaceId"),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverUrl, credential]);
+
+  // Launch auto-enter: the account-default workspace replaces the grid when
+  // it is set, listed, and enterable (offline without a local copy is not).
+  useEffect(() => {
+    if (!autoEnterDefault || autoEnterFired.current) return;
+    if (workspaces === null || defaultWorkspaceId === null) return;
+    const target = workspaces.find((workspace) => workspace.id === defaultWorkspaceId);
+    if (target === undefined) return;
+    if (target.id === activeWorkspaceId) return;
+    if (offline && !localWorkspaceCopies().has(target.id)) return;
+    autoEnterFired.current = true;
+    handleSelectWorkspace(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSelectWorkspace is stable over the values it reads.
+  }, [autoEnterDefault, workspaces, defaultWorkspaceId, activeWorkspaceId, offline]);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,6 +202,32 @@ export function WorkspacesView({
     }
     setSwitching(true);
     onEnter(workspace.id, workspace.name ?? "Workspace");
+  };
+
+  /**
+   * Set/clear the account-default workspace. Merge-patches the /me/prefs blob
+   * (the full prefs round-trip through pull → set → push, mirroring the
+   * client's patchPrefs merge); the device cache writes through on both ends,
+   * so the pill updates even when the server is unreachable.
+   */
+  const handleToggleDefault = (workspace: WorkspaceEntry): void => {
+    const next = normalizeDefaultWorkspaceId(
+      defaultWorkspaceId === workspace.id ? "" : workspace.id,
+    );
+    void pullServerPrefs(serverUrl, credential).then(async (pulled) => {
+      const merged: UserPrefs =
+        pulled ?? {
+          favorites: readDevicePrefList("favorites"),
+          recents: readDevicePrefList("recents"),
+          cardsAlgorithm: readDevicePrefScalar("cardsAlgorithm"),
+          defaultWorkspaceId: readDevicePrefString("defaultWorkspaceId"),
+          adsApiToken: "",
+        };
+      merged.defaultWorkspaceId = next;
+      const saved = await pushServerPrefs(serverUrl, credential, merged);
+      if (saved === null) writeDevicePrefString("defaultWorkspaceId", next);
+      setDefaultWorkspaceId(saved !== null ? saved.defaultWorkspaceId : next);
+    });
   };
 
   const handleNameSubmit = (name: string): void => {
@@ -311,6 +392,7 @@ export function WorkspacesView({
               <div className="workspace-management__grid">
                 {list.map((workspace) => {
                   const isActive = workspace.id === activeWorkspaceId;
+                  const isDefault = defaultWorkspaceId === workspace.id;
                   const unavailable = localCopies !== null && !localCopies.has(workspace.id);
                   const displayName = workspace.name ?? "Workspace";
                   // Unnamed workspaces read as product chrome, not identity —
@@ -338,6 +420,13 @@ export function WorkspacesView({
                           >
                             {displayName}
                           </span>
+                          {isDefault && (
+                            <Pill
+                              text="Default"
+                              className="workspace-management__pill--default"
+                              leftIcon={<Icon path="mdi-flag-outline" size={0.8} />}
+                            />
+                          )}
                           {unavailable && (
                             <Icon
                               path="mdi-cloud-off-outline"
@@ -480,6 +569,16 @@ export function WorkspacesView({
                 setExportError(null);
                 setExportTarget(cardMenu.workspace);
               },
+            },
+            {
+              id: "default",
+              label: defaultWorkspaceId === cardMenu.workspace.id ? "Remove default" : "Set as default",
+              icon:
+                defaultWorkspaceId === cardMenu.workspace.id
+                  ? "mdi mdi-flag"
+                  : "mdi mdi-flag-outline",
+              disabled: switching,
+              onClick: () => handleToggleDefault(cardMenu.workspace),
             },
             {
               id: "delete",
