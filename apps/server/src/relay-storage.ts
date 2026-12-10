@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import Database from "better-sqlite3";
+import { seedParityManifest } from "@notees/domain";
 import type { Envelope, Hlc } from "@notees/protocol";
 
 type Db = InstanceType<typeof Database>;
@@ -44,6 +45,140 @@ export function countSnapshotNodes(bytes: Buffer): number | null {
     try {
       const row = db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number };
       return row.n;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The seed-parity probe (the 2026-12-10 seed-convergence hardening): a
+ * snapshot/restore baseline MUST carry the platform-fixed seed manifest —
+ * every seeded class node, system page, property schema, extends edge, and
+ * binding row. A workspace whose log lost the seed envelopes (a prune below
+ * the snapshot watermark, a poisoned upload lineage) passes the node-count
+ * gate while being unrecoverable for every fresh client — the divergence
+ * this probe refuses to let spread. Derived stores at any schema version
+ * probe fail-closed: a missing table reads as missing rows.
+ */
+export interface SeedParityReport {
+  /** Seed-manifest relations absent from the probed state. */
+  missingClassIds: string[];
+  missingPageIds: string[];
+  missingSchemaIds: string[];
+  missingExtendsPairs: number;
+  missingBindingRows: number;
+}
+
+/** The minimal open-database surface the probe needs (any SQLite backend). */
+export type SeedParityDb = {
+  prepare(sql: string): { all(...args: unknown[]): unknown[] };
+};
+
+/** The expected-id chunks against one open database (shared by all gates). */
+export function seedParityMissing(db: SeedParityDb): SeedParityReport {
+  const manifest = seedParityManifest();
+  const presentIds = (table: string, ids: string[]): Set<string> => {
+    const found = new Set<string>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const placeholders = chunk.map(() => "?").join(", ");
+      let rows: unknown[];
+      try {
+        rows = db.prepare(`SELECT id FROM ${table} WHERE id IN (${placeholders})`).all(...chunk);
+      } catch (error) {
+        // A missing TABLE reads as missing rows (fail closed — old-schema
+        // probe inputs); anything else (a closed/corrupt handle) is a real
+        // error and must not masquerade as a parity violation.
+        if (error instanceof Error && /no such table/i.test(error.message)) {
+          rows = [];
+        } else {
+          throw error;
+        }
+      }
+      for (const row of rows as Array<{ id: string }>) found.add(row.id);
+    }
+    return found;
+  };
+  const classPresent = presentIds("node", manifest.classIds);
+  const pagePresent = presentIds("node", manifest.pageIds);
+  const schemaPresent = presentIds("property_schema", manifest.schemaIds);
+  const pairSet = (table: string, a: string, b: string): Set<string> => {
+    let rows: unknown[];
+    try {
+      rows = db.prepare(`SELECT ${a} AS a, ${b} AS b FROM ${table}`).all();
+    } catch (error) {
+      if (error instanceof Error && /no such table/i.test(error.message)) {
+        rows = [];
+      } else {
+        throw error;
+      }
+    }
+    return new Set((rows as Array<{ a: string; b: string }>).map((r) => `${r.a}|${r.b}`));
+  };
+  const extendsPresent = pairSet("class_extends", "class_id", "parent_class_id");
+  const bindingsPresent = pairSet("class_property", "class_id", "property_schema_id");
+  return {
+    missingClassIds: manifest.classIds.filter((id) => !classPresent.has(id)),
+    missingPageIds: manifest.pageIds.filter((id) => !pagePresent.has(id)),
+    missingSchemaIds: manifest.schemaIds.filter((id) => !schemaPresent.has(id)),
+    missingExtendsPairs: manifest.extendsPairs.filter(
+      (p) => !extendsPresent.has(`${p.childId}|${p.parentId}`),
+    ).length,
+    missingBindingRows: manifest.bindingPairs.filter(
+      (p) => !bindingsPresent.has(`${p.classId}|${p.schemaId}`),
+    ).length,
+  };
+}
+
+/** True when the report carries no missing seed relation. */
+export function seedParityOk(report: SeedParityReport): boolean {
+  return (
+    report.missingClassIds.length === 0 &&
+    report.missingPageIds.length === 0 &&
+    report.missingSchemaIds.length === 0 &&
+    report.missingExtendsPairs === 0 &&
+    report.missingBindingRows === 0
+  );
+}
+
+/** A compact, human-facing summary of the first violations (gate error text). */
+export function seedParitySummary(report: SeedParityReport): string {
+  const parts: string[] = [];
+  if (report.missingClassIds.length > 0) {
+    parts.push(`${report.missingClassIds.length} seeded class node(s) missing (e.g. ${report.missingClassIds.slice(0, 3).join(", ")})`);
+  }
+  if (report.missingPageIds.length > 0) {
+    parts.push(`${report.missingPageIds.length} system page(s) missing`);
+  }
+  if (report.missingSchemaIds.length > 0) {
+    parts.push(`${report.missingSchemaIds.length} property schema(s) missing`);
+  }
+  if (report.missingExtendsPairs > 0) parts.push(`${report.missingExtendsPairs} extends edge(s) missing`);
+  if (report.missingBindingRows > 0) parts.push(`${report.missingBindingRows} binding row(s) missing`);
+  return parts.join("; ");
+}
+
+/**
+ * Open an uploaded image read-only and probe its seed parity (the snapshot
+ * upload/prune/install gate). Returns null when the bytes are not a
+ * parseable derived store.
+ */
+export function probeSnapshotSeedParity(bytes: Buffer): SeedParityReport | null {
+  if (bytes.length < 16 || !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"))) {
+    return null;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "notees-seed-parity-gate-"));
+  const file = join(dir, "probe.db");
+  try {
+    writeFileSync(file, bytes);
+    const db = new Database(file, { readonly: true, fileMustExist: true });
+    try {
+      return seedParityMissing(db);
     } finally {
       db.close();
     }

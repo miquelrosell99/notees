@@ -36,6 +36,7 @@ import type { ChangeSummary } from "@notees/store";
 import { uuidv7 } from "uuidv7";
 
 import type { RelayStorage } from "./relay-storage.js";
+import { seedParityMissing, seedParityOk, seedParitySummary } from "./relay-storage.js";
 
 /**
  * Post-replay snapshot self-heal threshold. Below one catch-up
@@ -468,6 +469,27 @@ export class WorkspaceManager {
     } else {
       handle.diverged = false;
       handle.auditedSeq = outcome.throughSeq;
+      // Seed-parity audit (the inverse arm — the 2026-12-10 hardening): the
+      // canary above checks every create the LOG contains; this arm checks
+      // the manifest→store direction the canary is structurally blind to.
+      // A log that LOST its seed envelopes (a prune below an unchecked
+      // watermark, a poisoned restore lineage) replays cleanly into a
+      // seed-incomplete projection with every cursor signal green. Unlike a
+      // poisoned snapshot this cannot be healed by a rebuild — the log
+      // itself lacks the envelopes — so the honest response is to latch
+      // diverged loud and let the seed sweep re-author the missing pieces.
+      const parity = seedParityMissing(handle.store.database);
+      if (!seedParityOk(parity)) {
+        handle.diverged = true;
+        this.log(
+          "error",
+          `workspace ${workspaceId}: derived store failed the seed-parity audit — ` +
+            `${seedParitySummary(parity)}. The log/restore baseline is seed-incomplete; ` +
+            "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
+            "seed sweep (the ensureSeeded parity path / the migrate-seed-class-creates " +
+            "migration) to re-author the missing seed ops.",
+        );
+      }
     }
     this.ensureSnapshotAfterReplay(workspaceId, handle);
   }
@@ -715,7 +737,20 @@ export class WorkspaceManager {
       try {
         rewriteImageWorkspaceId(db, workspaceId);
         nodeCount = (db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
+        // Seed-parity gate (INSIDE the open connection): the image becomes the
+        // workspace's derived baseline — a clone/import must not propagate a
+        // seed-incomplete lineage into a fresh workspace (the 2026-12-10
+        // seed-loss incident).
+        const parity = seedParityMissing(db);
+        if (!seedParityOk(parity)) {
+          throw new WorkspaceImageError(
+            "invalid_image",
+            `image failed the seed-parity gate: ${seedParitySummary(parity)} — refusing to install a seed-incomplete workspace image`,
+            422,
+          );
+        }
       } catch (error) {
+        if (error instanceof WorkspaceImageError) throw error;
         throw new WorkspaceImageError(
           "invalid_image",
           `image is not a @notees/store database with a node table: ${

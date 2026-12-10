@@ -16,11 +16,12 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { buildSystemSeedEnvelopes } from "@notees/domain";
 import Database from "better-sqlite3";
 import { Store } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 
-import { closeTestServer, ingest, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, ingest, makeTestServer, pagePayload, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -70,8 +71,13 @@ async function cloneWorkspace(
   });
 }
 
-/** Seed `count` pages into a workspace through the one write path (relay /batch). */
+/**
+ * Seed a workspace for the clone/import fixtures: the full platform seed (the
+ * parity gates and the hydration audit require the seed manifest in every
+ * baseline) plus `count` pages through the one write path (relay /batch).
+ */
 async function seedPages(target: TestServer, workspaceId: string, count: number): Promise<string[]> {
+  await seedSystem(target, workspaceId);
   const ids = Array.from({ length: count }, () => crypto.randomUUID());
   const envelopes = ids.map((id, i) =>
     testEnvelope({ workspaceId, opType: "object.create", payload: pagePayload(`page-${i}`, { objectId: id }) }),
@@ -116,7 +122,14 @@ describe("POST /api/workspaces/:id/clone", () => {
     const body = clone.json();
     const cloneId = body.id as string;
     expect(cloneId).not.toBe(sourceId);
-    expect(body).toMatchObject({ name: "copy", nodeCount: 3 });
+    // The clone carries the FULL seed plus the pages (the parity gate makes a
+    // seeded baseline mandatory — nodeCount is the source's total).
+    const sourceCount = (
+      server.ctx.workspaces.storeFor(sourceId).database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
+        n: number;
+      }
+    ).n;
+    expect(body).toMatchObject({ name: "copy", nodeCount: sourceCount });
 
     // The clone is a member workspace of the same account.
     const list = await server.app.inject({
@@ -163,14 +176,15 @@ describe("POST /api/workspaces/:id/clone", () => {
     const first = await cloneWorkspace(server, token, sourceId, "first");
     expect(first.statusCode).toBe(201);
     const firstId = first.json().id as string;
+    const firstCount = first.json().nodeCount as number;
 
     const second = await cloneWorkspace(server, token, firstId, "second");
     expect(second.statusCode).toBe(201);
-    expect(second.json().nodeCount).toBe(2);
+    expect(second.json().nodeCount).toBe(firstCount);
 
     const third = await cloneWorkspace(server, token, sourceId, "third");
     expect(third.statusCode).toBe(201);
-    expect(third.json().nodeCount).toBe(2);
+    expect(third.json().nodeCount).toBe(firstCount);
   });
 
   it("non-members get 404 (the workspace's existence is not revealed)", async () => {
@@ -205,10 +219,16 @@ describe("POST /api/workspaces/:id/clone", () => {
 });
 
 describe("PUT /snapshot/data?mode=import", () => {
-  /** A one-node store image built with @notees/store in memory. */
-  function buildImage(workspaceId: string, name: string): Buffer {
+  /** A seeded store image built with @notees/store in memory (the seed-parity
+   * gate requires the manifest in every installable image). */
+  function buildImage(workspaceId: string, name: string): { bytes: Buffer; nodeCount: number } {
     const store = Store.open(betterSqlite3Backend(":memory:"));
     try {
+      for (const envelope of buildSystemSeedEnvelopes((opType, payload) =>
+        testEnvelope({ workspaceId, opType, payload }),
+      )) {
+        store.apply(envelope);
+      }
       store.apply(
         testEnvelope({
           workspaceId,
@@ -216,7 +236,8 @@ describe("PUT /snapshot/data?mode=import", () => {
           payload: pagePayload(name, { objectId: crypto.randomUUID() }),
         }),
       );
-      return Buffer.from(store.snapshot());
+      const nodeCount = (store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
+      return { bytes: Buffer.from(store.snapshot()), nodeCount };
     } finally {
       store.close();
     }
@@ -242,15 +263,15 @@ describe("PUT /snapshot/data?mode=import", () => {
     const targetId = await createWorkspace(server, token, "imported");
     const image = buildImage("11111111-2222-4333-8444-555555555555", "imported-page");
 
-    const put = await putImport(server, targetId, image, sessionHeaders(token));
+    const put = await putImport(server, targetId, image.bytes, sessionHeaders(token));
     expect(put.statusCode).toBe(201);
-    expect(put.json()).toMatchObject({ workspaceId: targetId, upToSeq: 0, nodeCount: 1 });
+    expect(put.json()).toMatchObject({ workspaceId: targetId, upToSeq: 0, nodeCount: image.nodeCount });
 
-    // The next open of the store restores the snapshot: the node is there,
-    // carrying the TARGET workspace id (the image's source id was rewritten).
+    // The next open of the store restores the snapshot: the imported page is
+    // there, carrying the TARGET workspace id (the image's source id was rewritten).
     const store = server.ctx.workspaces.storeFor(targetId);
     const row = store.database
-      .prepare("SELECT id, workspace_id AS ws FROM node WHERE is_class = 0")
+      .prepare("SELECT id, workspace_id AS ws FROM node WHERE content LIKE '%imported-page%'")
       .get() as { id: string; ws: string } | undefined;
     expect(row).toBeDefined();
     expect(row!.ws).toBe(targetId);
@@ -270,7 +291,7 @@ describe("PUT /snapshot/data?mode=import", () => {
     const targetId = await createWorkspace(server, token, "occupied");
     await seedPages(server, targetId, 1); // log envelopes + open handle
 
-    const put = await putImport(server, targetId, buildImage(crypto.randomUUID(), "x"), sessionHeaders(token));
+    const put = await putImport(server, targetId, buildImage(crypto.randomUUID(), "x").bytes, sessionHeaders(token));
     expect(put.statusCode).toBe(409);
     expect(put.json().error.code).toBe("conflict");
   });

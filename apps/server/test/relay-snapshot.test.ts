@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Store } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 
-import { closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
+import { buildSystemSeedEnvelopes } from "@notees/domain";
+
+import { closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, seedSystem, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
 import { buildServer } from "../src/index.js";
 
 let server: TestServer | null = null;
@@ -19,6 +21,23 @@ afterEach(async () => {
 });
 
 const SNAPSHOT_BYTES = Buffer.from("notees-snapshot-bytes");
+
+/** A derived-store image carrying the full seed manifest (the parity gate's
+ *  requirement for every prune/upload baseline) plus one page. */
+function seededImageBytes(): Buffer {
+  const store = Store.open(betterSqlite3Backend(":memory:"));
+  try {
+    for (const envelope of buildSystemSeedEnvelopes((opType, payload) =>
+      testEnvelope({ workspaceId: TEST_WORKSPACE, opType, payload }),
+    )) {
+      store.apply(envelope);
+    }
+    store.apply(testEnvelope({ opType: "object.create", payload: pagePayload("image-page") }));
+    return Buffer.from(store.snapshot());
+  } finally {
+    store.close();
+  }
+}
 
 async function putSnapshot(physical: number, logical: number, bytes: Buffer = SNAPSHOT_BYTES) {
   return server!.app.inject({
@@ -364,6 +383,7 @@ describe("PUT /snapshot/data — the sanity gate", () => {
 
   it("rejects an EMPTY derived store on a big log; the previous checkpoint survives", async () => {
     server = await makeTestServer();
+    await seedSystem(server, server.workspaceId);
     await seedBigLog();
     // A healthy checkpoint first.
     const good = await putSnapshot(
@@ -415,6 +435,7 @@ describe("PUT /snapshot/data — the sanity gate", () => {
 
   it("accepts a healthy derived store on a big log", async () => {
     server = await makeTestServer();
+    await seedSystem(server, server.workspaceId);
     await seedBigLog();
     const bytes = Buffer.from(server!.ctx.workspaces.storeFor(server!.workspaceId).snapshot());
     const res = await putSnapshot(100, 1, bytes);
@@ -535,7 +556,7 @@ describe("POST /compact", () => {
         workspaceId: server.workspaceId,
         upToHlc: { physical: 9_999_999_999_999, logical: 0 },
         prune: true,
-        dataBase64: SNAPSHOT_BYTES.toString("base64"),
+        dataBase64: seededImageBytes().toString("base64"),
       },
     });
     expect(res.statusCode).toBe(200);
@@ -580,7 +601,7 @@ describe("POST /compact", () => {
         workspaceId: server.workspaceId,
         upToHlc: { physical: 9_999_999_999_999, logical: 0 },
         prune: false,
-        dataBase64: SNAPSHOT_BYTES.toString("base64"),
+        dataBase64: seededImageBytes().toString("base64"),
       },
     });
     expect(res.statusCode).toBe(200);

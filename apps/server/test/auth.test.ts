@@ -119,8 +119,10 @@ describe("operator API key on the account-discovery routes", () => {
     server = await makeTestServer();
     await setupAdmin();
     // A workspace with envelopes but no workspace row (the migrated/imported
-    // shape) — the operator directory must surface it too.
-    const orphanId = "<workspace-uuid>";
+    // shape) — the operator directory must surface it too. A real uuid: the
+    // first-open seed sweep authors envelopes for it, and envelope validation
+    // requires uuid workspace ids.
+    const orphanId = crypto.randomUUID();
     const batch = await ingest(server, [
       testEnvelope({ workspaceId: orphanId, opType: "object.create", payload: pagePayload("orphan") }),
     ]);

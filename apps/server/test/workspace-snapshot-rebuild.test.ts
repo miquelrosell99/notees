@@ -25,6 +25,7 @@ import {
   ingest,
   makeConfig,
   pagePayload,
+  seedSystem,
   testEnvelope,
   TEST_API_KEY,
   TEST_WORKSPACE,
@@ -193,6 +194,8 @@ describe("snapshot self-heal after replay", () => {
   it("leaves an existing snapshot untouched", async () => {
     freshDataDir();
     const first = await boot();
+    // The checkpoint must carry the seed manifest (the parity gate).
+    await seedSystem(first, TEST_WORKSPACE);
     await seedObjects(first, SNAPSHOT_REBUILD_MIN_ENVELOPES + 50, "seed");
     // A HEALTHY checkpoint upload (the sanity gate rejects empty/garbage
     // bytes on a big log).
