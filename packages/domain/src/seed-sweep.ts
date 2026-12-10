@@ -241,6 +241,53 @@ export function planSeedSweep(
   };
 }
 
+/** Per-binding config flags keyed "classId|schemaId" — the SINGLE derivation
+ *  of the seed binding rows' pinned / showInNodeRows config. The envelope
+ *  builder and every client reconcile arm read this map, so a binding lands
+ *  with the same flags no matter which actor authors it. Only DEFINED flags
+ *  ride the entries (undefined omitted = the wire's keep/absent semantics). */
+export function seedBindingFlags(): ReadonlyMap<
+  string,
+  { pinned?: boolean; showInNodeRows?: boolean }
+> {
+  const flags = new Map<string, { pinned?: boolean; showInNodeRows?: boolean }>();
+  const set = (
+    classId: string,
+    schemaId: string,
+    value: { pinned?: boolean | undefined; showInNodeRows?: boolean | undefined },
+  ): void => {
+    const entry: { pinned?: boolean; showInNodeRows?: boolean } = {};
+    if (value.pinned !== undefined) entry.pinned = value.pinned;
+    if (value.showInNodeRows !== undefined) entry.showInNodeRows = value.showInNodeRows;
+    flags.set(pair(classId, schemaId), entry);
+  };
+  for (const [name, spec] of Object.entries(SYSTEM_PROPERTY_SPECS)) {
+    if (spec === undefined || spec.bindTo === undefined || spec.bind === false) continue;
+    const schemaId = SYSTEM_PROPERTY_UUIDS[name as SystemPropertyName];
+    for (const cls of Array.isArray(spec.bindTo) ? spec.bindTo : [spec.bindTo]) {
+      set(SYSTEM_CLASS_UUIDS[cls], schemaId, { pinned: spec.pinned, showInNodeRows: spec.showInNodeRows });
+    }
+  }
+  for (const extra of SYSTEM_EXTRA_CLASS_BINDINGS) {
+    set(SYSTEM_CLASS_UUIDS[extra.bindTo], SYSTEM_PROPERTY_UUIDS[extra.property], {
+      pinned: extra.pinned,
+      showInNodeRows: extra.showInNodeRows,
+    });
+  }
+  for (const [name, properties] of Object.entries(SYSTEM_SOURCE_CLASS_BINDINGS)) {
+    if (properties === undefined) continue;
+    const classId = SYSTEM_CLASS_UUIDS[name as SystemClassName];
+    for (const ref of properties) {
+      const property = sourceBindingPropertyOf(ref);
+      set(classId, SYSTEM_PROPERTY_UUIDS[property], {
+        pinned: typeof ref === "string" ? undefined : ref.pinned,
+        showInNodeRows: typeof ref === "string" ? undefined : ref.showInNodeRows,
+      });
+    }
+  }
+  return flags;
+}
+
 /**
  * Stamp the plan into envelopes (the caller's stamp supplies workspace,
  * actor, device, HLC — the same SeedStamp contract as the full seed builder).
@@ -256,6 +303,7 @@ export function planSeedSweep(
  */
 export function buildSeedSweepEnvelopes(stamp: SeedStamp, plan: SeedSweepPlan): Envelope[] {
   const envelopes: Envelope[] = [];
+  const bindingFlags = seedBindingFlags();
   const plannedSchemas = new Set(plan.schemaCreates.map((s) => s.schemaId));
   const plannedBindings = new Set(plan.bindingCreates.map((b) => `${b.classId}|${b.schemaId}`));
   for (const create of plan.classCreates) {
@@ -323,16 +371,7 @@ export function buildSeedSweepEnvelopes(stamp: SeedStamp, plan: SeedSweepPlan): 
       const classId = SYSTEM_CLASS_UUIDS[cls];
       if (!plannedBindings.has(`${classId}|${schemaId}`)) continue;
       envelopes.push(
-        stamp(
-          "class.property.set",
-          {
-            classId,
-            propertySchemaId: schemaId,
-            ...(spec.pinned !== undefined ? { pinned: spec.pinned } : {}),
-            ...(spec.showInNodeRows !== undefined ? { showInNodeRows: spec.showInNodeRows } : {}),
-          },
-          [classId],
-        ),
+        stamp("class.property.set", { classId, propertySchemaId: schemaId, ...bindingFlags.get(`${classId}|${schemaId}`)! }, [classId]),
       );
     }
   }
@@ -341,16 +380,7 @@ export function buildSeedSweepEnvelopes(stamp: SeedStamp, plan: SeedSweepPlan): 
     const schemaId = SYSTEM_PROPERTY_UUIDS[extra.property];
     if (!plannedBindings.has(`${classId}|${schemaId}`)) continue;
     envelopes.push(
-      stamp(
-        "class.property.set",
-        {
-          classId,
-          propertySchemaId: schemaId,
-          ...(extra.pinned !== undefined ? { pinned: extra.pinned } : {}),
-          ...(extra.showInNodeRows !== undefined ? { showInNodeRows: extra.showInNodeRows } : {}),
-        },
-        [classId],
-      ),
+      stamp("class.property.set", { classId, propertySchemaId: schemaId, ...bindingFlags.get(`${classId}|${schemaId}`)! }, [classId]),
     );
   }
   for (const [name, properties] of Object.entries(SYSTEM_SOURCE_CLASS_BINDINGS)) {
@@ -360,19 +390,8 @@ export function buildSeedSweepEnvelopes(stamp: SeedStamp, plan: SeedSweepPlan): 
       const property = sourceBindingPropertyOf(ref);
       const schemaId = SYSTEM_PROPERTY_UUIDS[property];
       if (!plannedBindings.has(`${classId}|${schemaId}`)) continue;
-      const pinned = typeof ref === "string" ? undefined : ref.pinned;
-      const showInNodeRows = typeof ref === "string" ? undefined : ref.showInNodeRows;
       envelopes.push(
-        stamp(
-          "class.property.set",
-          {
-            classId,
-            propertySchemaId: schemaId,
-            ...(pinned !== undefined ? { pinned } : {}),
-            ...(showInNodeRows !== undefined ? { showInNodeRows } : {}),
-          },
-          [classId],
-        ),
+        stamp("class.property.set", { classId, propertySchemaId: schemaId, ...bindingFlags.get(`${classId}|${schemaId}`)! }, [classId]),
       );
     }
   }

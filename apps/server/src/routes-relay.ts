@@ -26,7 +26,7 @@ import type { Principal } from "./identity.js";
 import { resolvePrincipal, rethrowImageError } from "./routes-auth.js";
 import { guardRestrictedWrite } from "./routes-grants.js";
 import { RelayValidationError, validateRelayBatch } from "./validate.js";
-import { countSnapshotNodes, probeSnapshotSeedParity, seedParityOk, seedParitySummary } from "./relay-storage.js";
+import { countSnapshotNodes, probeSnapshotSeedParity, seedParityMissing, seedParityOk, seedParitySummary } from "./relay-storage.js";
 import { SNAPSHOT_REBUILD_MIN_ENVELOPES } from "./workspace-store.js";
 
 const WS_PROTOCOL_VERSION = 2;
@@ -568,11 +568,26 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // silently miss rows). Surface it so clients can warn instead of
     // silently returning incomplete results.
     const convergence = ctx.workspaces.convergence(parsed.data.workspaceId);
+    // Seed parity alongside the readiness flags: the same probe the unlatch
+    // consults, exposed so operators see "the log lacks seed envelopes"
+    // without reading the container log. Two honest gates: an EMPTY log is
+    // exempt by the audit's own ruling (a brand-new workspace seeds in the
+    // same breath — parity against the empty store would be a false
+    // negative), and an UNHYDRATED handle's empty store means "unknown" (null,
+    // never a false negative). Otherwise the live parity probe.
+    const stats = ctx.relay.stats(parsed.data.workspaceId);
+    const seedsConverged =
+      stats.envelopeCount === 0
+        ? true
+        : convergence.hydrated
+          ? seedParityOk(seedParityMissing(ctx.workspaces.storeFor(parsed.data.workspaceId).database))
+          : null;
     return {
-      ...ctx.relay.stats(parsed.data.workspaceId),
+      ...stats,
       projectionReady: convergence.hydrated && !convergence.diverged,
       projectionPending: convergence.pending,
       projectionDiverged: convergence.diverged,
+      seedsConverged,
     };
   });
 

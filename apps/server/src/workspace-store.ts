@@ -198,10 +198,16 @@ export class WorkspaceManager {
   }
 
   /** Loud-by-default drift reporting (docker captures stdout). */
-  private log(level: "warn" | "error", message: string): void {
+  private log(level: "info" | "warn" | "error", message: string): void {
     const line = `[derived-audit] ${message}`;
     if (level === "error") console.error(line);
-    else console.warn(line);
+    else if (level === "warn") console.warn(line);
+    else console.log(line);
+  }
+
+  /** Progress reporting (rebuild/hydration lifecycle) — info level, not an audit. */
+  private note(message: string): void {
+    console.log(`[notees-sync] ${message}`);
   }
 
   /**
@@ -489,6 +495,10 @@ export class WorkspaceManager {
     } else {
       handle.diverged = false;
       handle.auditedSeq = outcome.throughSeq;
+      this.note(
+        `workspace ${workspaceId}: derived store hydrated and drift-audited clean ` +
+          `(${this.relay.envelopeCount(workspaceId)} envelope(s) in the log, ${replaySkipped.size} pending)`,
+      );
       // Seed-parity audit (the inverse arm — the 2026-12-10 hardening): the
       // canary above checks every create the LOG contains; this arm checks
       // the manifest→store direction the canary is structurally blind to.
@@ -659,6 +669,9 @@ export class WorkspaceManager {
    * authority, the projection is disposable by construction.
    */
   async rebuildProjection(workspaceId: string): Promise<void> {
+    this.note(
+      `workspace ${workspaceId}: projection rebuild requested — derived store drops; the next touch rehydrates from the log`,
+    );
     const handle = this.handles.get(workspaceId);
     if (handle !== undefined) {
       if (handle.sweepTimer !== undefined) clearInterval(handle.sweepTimer);
