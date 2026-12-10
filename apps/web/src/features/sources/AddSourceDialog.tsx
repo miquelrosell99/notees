@@ -14,7 +14,10 @@
  * Editing the input (or swapping the file) invalidates the fetch: Create
  * greys out again until a fresh Fetch. The resolved DOI/ISBN/PMID already
  * on a live source pauses Create for one click — "Already in your library"
- * with Open-existing / Create-anyway, never a silent duplicate. On failure
+ * with Update-existing (the Notees-wins fill: only the properties the
+ * existing source does not already hold, the same `planSourceFill` planner
+ * the detail pane's Fetch metadata runs) / Open-existing / Create-anyway,
+ * never a silent duplicate. On failure
  * the error is inline and honest: nothing half-creates (the create only
  * ever runs on a fully resolved record), a 403 resolver_disabled points at
  * the Sources settings, a 422 no_identifier_found says the PDF carried no
@@ -77,14 +80,18 @@ import {
   hasStagedClassFields,
   stagedEntriesOfValues,
 } from "../modals/quickCreate.js";
+import { applyFetchMetadataFill, planIsEmpty, planRecordFill } from "./fetchMetadataFill.js";
+import type { SourceFillClient } from "./fetchMetadataFill.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import "./AddSourceDialog.css";
 
 export interface AddSourceDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  /** The workspace data surface the prefilled create composes through. */
-  client: AnyClient;
+  /** The workspace data surface the prefilled create composes through —
+   *  quick-create surface AND the source-fill planner's structural reads
+   *  (the duplicate pause's Update-existing fill). */
+  client: AnyClient & SourceFillClient;
   /** The sync server coordinates (the resolver routes' credential). */
   serverUrl: string;
   credential: string;
@@ -187,6 +194,8 @@ export function AddSourceDialog({
   /** The resolved identifiers already live in the library (Create pauses). */
   const [duplicate, setDuplicate] = useState<ReturnType<typeof findSourceByIdentifier>>(null);
   const [creating, setCreating] = useState(false);
+  /** The duplicate pause's Update-existing fill is applying. */
+  const [updating, setUpdating] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   /** The "PDF file" section label's id — the drop zone's aria-labelledby. */
   const pdfLabelId = useId();
@@ -203,6 +212,7 @@ export function AddSourceDialog({
     setPrefilled(null);
     setDuplicate(null);
     setCreating(false);
+    setUpdating(false);
     const timer = setTimeout(() => inputRef.current?.focus(), 50);
     return () => clearTimeout(timer);
   }, [isOpen, initialInput]);
@@ -389,6 +399,30 @@ export function AddSourceDialog({
     }
   };
 
+  // The duplicate pause's third action: fill the EXISTING source with the
+  // fetched record's metadata — Notees-wins (authored values survive, the
+  // title/class never rewrite), exactly the detail pane's Fetch metadata
+  // plan, over the record already in hand (planRecordFill — no identifier
+  // probe: the resolve already happened). An empty plan just opens the
+  // existing source; the dialog closes either way.
+  const updateExisting = async (): Promise<void> => {
+    if (duplicate === null || fetched === null || updating) return;
+    setUpdating(true);
+    setError(null);
+    try {
+      const plan = planRecordFill(client, duplicate, fetched.record);
+      if (!planIsEmpty(plan)) {
+        await applyFetchMetadataFill(client, duplicate.id, plan);
+      }
+      setDuplicate(null);
+      onClose();
+      onOpenNode?.(duplicate.id);
+    } catch {
+      setError("Failed to update the existing source. Please try again.");
+      setUpdating(false);
+    }
+  };
+
   // The emphasis follows the flow: while no clean fetch is in hand, Fetch
   // IS the dialog's primary action (it leads, inline at the field); once a
   // fetch succeeded and the record is reviewable, Create takes the lead and
@@ -403,13 +437,13 @@ export function AddSourceDialog({
       size="md"
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={busy || creating}>
+          <Button variant="outline" onClick={onClose} disabled={busy || creating || updating}>
             Cancel
           </Button>
           <Button
             variant="primary"
             onClick={() => void createNow(false)}
-            disabled={busy || creating || fetched === null}
+            disabled={busy || creating || updating || fetched === null}
             loading={creating}
             title={fetched === null ? "Fetch first — Create adds the source to your library and opens it" : undefined}
           >
@@ -471,13 +505,27 @@ export function AddSourceDialog({
               ) : (
                 <strong>{displayNameOf(duplicate) || "Untitled"}</strong>
               )}
-              . Create it again anyway?
+              . Update it with the fetched metadata, or create it again anyway?
             </p>
             <div className="add-source-dialog__duplicate-actions">
               <Button variant="outline" size="sm" onClick={() => setDuplicate(null)}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" onClick={() => void createNow(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void updateExisting()}
+                disabled={updating}
+                loading={updating}
+              >
+                Update existing
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void createNow(true)}
+                disabled={updating}
+              >
                 Create anyway
               </Button>
             </div>

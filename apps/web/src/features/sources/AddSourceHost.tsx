@@ -26,6 +26,7 @@ import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import type { AnyClient } from "../modals/quickCreate.js";
 import { readSourceSettings } from "../modals/quickCreate.js";
+import type { SourceFillClient } from "./fetchMetadataFill.js";
 import { classifySourceInput } from "./resolver.js";
 import { AddSourceDialog } from "./AddSourceDialog.js";
 import { registerResolveCoordinates } from "./resolveCoordinates.js";
@@ -54,7 +55,7 @@ export function requestAddSource(request: AddSourceRequest): void {
 }
 
 export interface AddSourceHostProps {
-  client: AnyClient;
+  client: AnyClient & SourceFillClient;
   /** The sync server coordinates; null hides the host (offline mode). */
   serverUrl: string | null;
   credential: string;

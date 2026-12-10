@@ -4,7 +4,8 @@
  * Fetch → preview → Create writes the source node straight to the workspace —
  * no form in between; the manual path keeps the QuickCreateModal), the inline
  * "Already in your library" duplicate pause (Create anyway / Cancel /
- * open-existing), the open-access PDF link row (removable; a picked file
+ * open-existing / Update-existing — the Notees-wins fill of the empty
+ * properties), the open-access PDF link row (removable; a picked file
  * supersedes it), the error paths (422 no_identifier_found, 403
  * resolver_disabled, 404, network), the PDF multipart path (mocked server +
  * the CAS upload attach), and the app-level host routing (a bare URL with the
@@ -493,6 +494,75 @@ describe("AddSourceDialog", () => {
       rows.filter((row) => row.propertySchemaId === schemaId).map((row) => row.value);
     expect(valueOf(SYSTEM_PROPERTY_UUIDS.isbn)).toEqual(["9780123456789"]);
     expect(valueOf(SYSTEM_PROPERTY_UUIDS.numPages)).toEqual(["123"]);
+  });
+
+  it("the duplicate pause's Update existing fills only the empty properties (Notees-wins) and opens the existing node", async () => {
+    const client = await seedClient();
+    await seedFamilies(client);
+    // The venue schemas + the journal_article bindings, the
+    // ensureCitationFamily self-heal shape production workspaces carry.
+    await ensureCitationFamily(client, ["publicationTitle", "volume", "issue"], SYSTEM_CLASS_UUIDS.journal_article);
+    // The existing source: same DOI, an authored authors row (Notees-wins —
+    // never rewritten), everything else empty.
+    const existing = await client.createObject({
+      isEmbedded: false,
+      name: "The same paper",
+      classIds: [SYSTEM_CLASS_UUIDS.journal_article],
+    });
+    await client.setProperty(existing, SYSTEM_PROPERTY_UUIDS.doi, "10.1000/xyz", 0);
+    await client.setProperty(existing, SYSTEM_PROPERTY_UUIDS.authors, "Hopper, Grace", 0);
+    const sourceCountBefore = client.getClassMembers(SYSTEM_CLASS_UUIDS.source).length;
+    stubFetch((url) => {
+      if (url.includes("/api/resolve?doi=")) return jsonResponse(200, DOI_RECORD);
+      return undefined;
+    });
+    const created: string[] = [];
+    const opened: string[] = [];
+    render(
+      <AddSourceDialog
+        isOpen
+        client={client}
+        serverUrl="http://resolver.test"
+        credential="test-key"
+        onClose={() => {}}
+        onCreated={(id) => created.push(id)}
+        onOpenNode={(id) => opened.push(id)}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog", { name: /add source/i });
+    fireEvent.change(within(dialog).getByLabelText("Identifier or link"), {
+      target: { value: "10.1000/xyz" },
+    });
+    await fetchAndCreate(dialog);
+
+    const duplicate = dialog.querySelector(".add-source-dialog__duplicate") as HTMLElement;
+    expect(duplicate).not.toBeNull();
+    fireEvent.click(within(duplicate).getByRole("button", { name: /update existing/i }));
+    await waitFor(() => expect(opened).toEqual([existing]));
+
+    // Nothing created — the fill rode the EXISTING node.
+    expect(created.length).toBe(0);
+    expect(client.getClassMembers(SYSTEM_CLASS_UUIDS.source).length).toBe(sourceCountBefore);
+    const node = client.getNode(existing);
+    expect(deriveDisplayName(node!)).toBe("The same paper");
+    const rows = client.getEffectiveProperties(existing);
+    const valueOf = (schemaId: string) =>
+      rows
+        .filter((row) => row.propertySchemaId === schemaId && row.source === "authored")
+        .map((row) => row.value);
+    // Notees-wins: the authored authors row survives verbatim, the title and
+    // DOI never rewrite; only the empty fields fill.
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.authors)).toEqual(["Hopper, Grace"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.doi)).toEqual(["10.1000/xyz"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.url)).toEqual(["https://example.test/paper"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.publisher)).toEqual(["Acme Press"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.publicationTitle)).toEqual(["The Example Journal"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.volume)).toEqual(["7"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.issue)).toEqual(["3"]);
+    expect(valueOf(SYSTEM_PROPERTY_UUIDS.editors)).toEqual(["Babbage, Charles"]);
+    // The year rides the date chain to a node ref.
+    const date = rows.find((row) => row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.publicationDate);
+    expect(date?.value).toHaveProperty("nodeId");
   });
 
   it("resolves a plain URL through the ?url= PDF flow and links the direct PDF URL", async () => {
