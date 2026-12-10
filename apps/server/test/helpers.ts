@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { FastifyInstance } from "fastify";
+import { expect } from "vitest";
 import { newEnvelope, type Envelope } from "@notees/protocol";
+import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import { buildServer, type BuiltServer } from "../src/index.js";
 import type { ServerConfig } from "../src/config.js";
@@ -110,4 +112,18 @@ export async function ingest(
     headers: { "content-type": "application/json", ...server.authHeaders },
     payload: { envelopes },
   });
+}
+
+/**
+ * Apply the full platform seed sequence to a workspace through the one write
+ * path — every fixture the seed-parity gates/audit touch must carry the seed
+ * manifest (an unseeded scratch store is exactly what the 2026-12-10
+ * hardening refuses to let spread).
+ */
+export async function seedSystem(server: TestServer, workspaceId: string): Promise<void> {
+  const envelopes = buildSystemSeedEnvelopes((opType, payload) =>
+    testEnvelope({ workspaceId, opType, payload }),
+  );
+  const res = await ingest(server, envelopes);
+  expect(res.statusCode).toBe(200);
 }

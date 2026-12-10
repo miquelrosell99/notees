@@ -26,7 +26,7 @@ import type { Principal } from "./identity.js";
 import { resolvePrincipal, rethrowImageError } from "./routes-auth.js";
 import { guardRestrictedWrite } from "./routes-grants.js";
 import { RelayValidationError, validateRelayBatch } from "./validate.js";
-import { countSnapshotNodes } from "./relay-storage.js";
+import { countSnapshotNodes, probeSnapshotSeedParity, seedParityOk, seedParitySummary } from "./relay-storage.js";
 import { SNAPSHOT_REBUILD_MIN_ENVELOPES } from "./workspace-store.js";
 
 const WS_PROTOCOL_VERSION = 2;
@@ -336,6 +336,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
           "import failed the sanity gate: the body must be a derived store with node rows — refusing to install an empty or foreign image",
         );
       }
+      // The seed-parity gate rides INSIDE installImage (after the open-handle
+      // and non-empty-log refusals) so a state clash still answers its 409.
       let nodeCount: number;
       try {
         ({ nodeCount } = ctx.workspaces.installImage(workspaceId, body));
@@ -374,6 +376,19 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
           "validation_failed",
           "snapshot failed the sanity gate: not a derived store with node rows, " +
             `but the workspace log carries ${ctx.relay.envelopeCount(workspaceId)} envelopes — refusing to replace the checkpoint`,
+        );
+      }
+      // Seed-parity gate: this checkpoint becomes the restore baseline for
+      // every fresh client — it must carry the platform-fixed seed manifest.
+      // A seed-incomplete projection is exactly the upload that must NOT
+      // replace the last good checkpoint (and delete it via retention).
+      const parity = probeSnapshotSeedParity(body);
+      if (parity !== null && !seedParityOk(parity)) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          `snapshot failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
+            "refusing to replace the checkpoint with a seed-incomplete image (rehydrate the uploading client from a clean baseline; the workspace's seed sweep heals the source)",
         );
       }
     }
@@ -461,6 +476,16 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
             `but the workspace log carries ${ctx.relay.envelopeCount(workspaceId)} envelopes — refusing to replace the checkpoint`,
         );
       }
+      // Seed-parity gate, the single-PUT arm (see there).
+      const parity = probeSnapshotSeedParity(body);
+      if (parity !== null && !seedParityOk(parity)) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          `snapshot failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
+            "refusing to replace the checkpoint with a seed-incomplete image",
+        );
+      }
     }
     const snapshotId = uuidv7();
     const upToSeq = ctx.relay.latestSeq(workspaceId);
@@ -490,6 +515,27 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       data = Buffer.from(dataBase64, "base64");
       if (data.length === 0) {
         throw new AppError(422, "validation_failed", "dataBase64 did not decode to any bytes");
+      }
+      // Seed-parity gate on the prune baseline: pruning drops the log below
+      // the watermark, leaving this image as the ONLY source for the pruned
+      // envelopes — if it lacks the platform-fixed seed manifest, every seed
+      // entity below the watermark is gone for every fresh client (the
+      // 2026-12-10 incident: seed creates pruned, baseline never checked).
+      const parity = probeSnapshotSeedParity(data);
+      if (parity === null) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          "prune failed the sanity gate: dataBase64 is not a parseable derived store",
+        );
+      }
+      if (!seedParityOk(parity)) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          `prune failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
+            "refusing to prune against a seed-incomplete baseline (rebuild the baseline from a converged projection first)",
+        );
       }
     }
     const result = ctx.relay.compact(

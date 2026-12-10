@@ -28,6 +28,7 @@ import {
   closeTestServer,
   ingest,
   makeTestServer,
+  seedSystem,
   pagePayload,
   testEnvelope,
   type TestServer,
@@ -252,6 +253,9 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
     const created = await createWorkspace(token, { name: "source", wrappedKey: "c291cmNl" });
     expect(created.statusCode).toBe(201);
     const { id } = created.json() as { id: string };
+    // The clone's snapshot image must pass the seed-parity gate — the source
+    // baseline carries the full seed manifest.
+    await seedSystem(server!, id);
     const seeded = await ingest(server!, [
       testEnvelope({ workspaceId: id, opType: "object.create", payload: pagePayload("cloned page") }),
     ]);

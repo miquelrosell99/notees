@@ -21,7 +21,9 @@ import { RelayStorage } from "./relay-storage.js";
 import { KosyncStorage } from "./routes-kosync.js";
 import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
-import { seedWorkspace, type SeedResult } from "./seed.js";
+import { readSeedSweepStateSqlite } from "@notees/domain";
+
+import { seedWorkspace, sweepWorkspaceSeeds, type SeedResult } from "./seed.js";
 import { ShareEnvelopeStorage } from "./share-envelope.js";
 import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
@@ -249,21 +251,35 @@ export class ServerContext {
     }
     let pending = this.seedingInFlight.get(workspaceId);
     if (pending === undefined) {
-      pending = seedWorkspace(
-        {
-          factory: this.factory,
-          apply: (ws, envelopes) => this.workspaces.apply(ws, envelopes),
-          isEmpty: (ws) => {
-            if (this.relay.envelopeCount(ws) > 0) return false;
-            const store = this.workspaces.storeFor(ws);
-            const row = store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
-              n: number;
-            };
-            return row.n === 0;
+      pending = (async (): Promise<SeedResult> => {
+        // Empty workspaces get the full seed; non-empty ones get the parity
+        // sweep (seedWorkspace no-ops on non-empty, then the sweep plans the
+        // missing-only sequence — converged workspaces write nothing).
+        const seeded = await seedWorkspace(
+          {
+            factory: this.factory,
+            apply: (ws, envelopes) => this.workspaces.apply(ws, envelopes),
+            isEmpty: (ws) => {
+              if (this.relay.envelopeCount(ws) > 0) return false;
+              const store = this.workspaces.storeFor(ws);
+              const row = store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
+                n: number;
+              };
+              return row.n === 0;
+            },
           },
-        },
-        workspaceId,
-      ).finally(() => {
+          workspaceId,
+        );
+        const swept = await sweepWorkspaceSeeds(
+          {
+            factory: this.factory,
+            apply: (ws, envelopes) => this.workspaces.apply(ws, envelopes),
+            state: (ws) => readSeedSweepStateSqlite(this.workspaces.storeFor(ws).database),
+          },
+          workspaceId,
+        );
+        return { seededCount: seeded.seededCount + swept.seededCount };
+      })().finally(() => {
         this.seededWorkspaces.add(workspaceId);
         this.seedingInFlight.delete(workspaceId);
       });
