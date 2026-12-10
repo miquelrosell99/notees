@@ -23,6 +23,7 @@ import { join } from "node:path";
 
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import { RelayStorage, WorkspaceManager } from "../src/index.js";
 import { pagePayload, testEnvelope, TEST_WORKSPACE } from "./helpers";
@@ -55,6 +56,11 @@ function bootManager(dir = dataDir): WorkspaceManager {
 const createPage = (name: string) =>
   testEnvelope({ opType: "object.create", payload: pagePayload(name) });
 
+/** The platform seed stamped for the fixture workspace — every baseline the
+ * seed-parity audit arm checks must carry the manifest. */
+const seedEnvelopes = () =>
+  buildSystemSeedEnvelopes((opType, payload) => testEnvelope({ opType, payload }));
+
 /** The prod poison signature: the node's content row is gone, applied_envelope claims it. */
 function exciseNodeRow(manager: WorkspaceManager, objectId: string): void {
   const store = manager.storeFor(TEST_WORKSPACE);
@@ -72,6 +78,7 @@ describe("the derived-store drift audit", () => {
   it("hydrate catches old drift (missing content row, claimed coverage) and rebuilds from the log", async () => {
     freshDir();
     const seed = bootManager();
+    await seed.apply(TEST_WORKSPACE, seedEnvelopes());
     const envelope = createPage("drift-victim");
     const objectId = (envelope.payload as { objectId: string }).objectId;
     await seed.apply(TEST_WORKSPACE, [envelope]);
@@ -95,6 +102,7 @@ describe("the derived-store drift audit", () => {
     // A healthy log: the manager applies normally, then we snapshot the
     // store, excise a content row from the SNAPSHOT BYTES, and serve those.
     const healthy = bootManager();
+    await healthy.apply(TEST_WORKSPACE, seedEnvelopes());
     const envelope = createPage("snapshot-victim");
     const objectId = (envelope.payload as { objectId: string }).objectId;
     await healthy.apply(TEST_WORKSPACE, [envelope]);
@@ -114,6 +122,7 @@ describe("the derived-store drift audit", () => {
     const relay = new RelayStorage(join(dataDir, "relay2.db"), join(dataDir, "snapshots2"));
     const poisoned = new WorkspaceManager(relay, join(dataDir, "derived2"), 0);
     managers.push(poisoned);
+    relay.ingest(seedEnvelopes());
     relay.ingest([envelope]);
     relay.saveSnapshot(TEST_WORKSPACE, "11111111-2222-7333-8444-555555555555", { physical: 1, logical: 0 }, 1, Buffer.from(poisonBytes));
 
@@ -128,6 +137,7 @@ describe("the derived-store drift audit", () => {
   it("the boot audit rebuilds around legitimate purges — permanent deletes and trash.empty never flag", async () => {
     freshDir();
     const seed = bootManager();
+    await seed.apply(TEST_WORKSPACE, seedEnvelopes());
 
     const healee = createPage("heal-me");
     const healeeId = (healee.payload as { objectId: string }).objectId;
