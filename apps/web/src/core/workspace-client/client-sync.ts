@@ -28,8 +28,11 @@ import {
   type SyncStatusSnapshot,
 } from "./types.js";
 import { undoVerbFor, type UndoCaptureSource } from "../undo-journal.js";
+import { queueDetailFor } from "../queue-detail.js";
 import { buildUndoCaptureSource } from "./client-undo.js";
+import { mapNode } from "./mappers.js";
 import type { ClientContext } from "./client-context.js";
+import { deriveDisplayName } from "@notees/domain";
 
 /** How long the workflow-rule listing is cached between applied batches. */
 const RULES_CACHE_TTL_MS = 30_000;
@@ -125,6 +128,7 @@ export class WorkspaceClientSync {
             this.ctx.pendingPushSummaries.set(envelope.id, {
               opType: envelope.opType,
               verb: undoVerbFor(envelope, this.changeCaptureSource),
+              detail: this.queueDetailOf(envelope),
               nodeId: envelope.affectedNodeIds[0] ?? null,
             });
           }
@@ -145,6 +149,7 @@ export class WorkspaceClientSync {
               direction: "local",
               opType: summary.opType,
               verb: summary.verb,
+              detail: summary.detail,
               nodeId: summary.nodeId,
             });
           }
@@ -397,6 +402,7 @@ export class WorkspaceClientSync {
         state: entry.state as SyncQueueItem["state"],
         opType: entry.envelope.opType,
         verb: undoVerbFor(entry.envelope, this.changeCaptureSource!),
+        detail: this.queueDetailOf(entry.envelope),
         nodeId: entry.envelope.affectedNodeIds[0] ?? null,
         at: entry.envelope.hlc.physical,
         attempts: entry.attemptCount,
@@ -414,6 +420,7 @@ export class WorkspaceClientSync {
         state: "done" as const,
         opType: entry.opType,
         verb: entry.verb,
+        detail: entry.detail,
         nodeId: entry.nodeId,
         at: entry.at,
         attempts: 0,
@@ -425,6 +432,30 @@ export class WorkspaceClientSync {
   }
 
   private changeCaptureSource: UndoCaptureSource | null = null;
+
+  /**
+   * The queue row's per-op detail line (queue-detail's read over the journal's
+   * capture source + a display-name flatten for node references). Derived at
+   * call time like the verb; a resolver miss degrades to null.
+   */
+  private queueDetailOf(envelope: Envelope): string | null {
+    this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    return queueDetailFor(envelope, this.changeCaptureSource, (id) => this.nodeTitleOf(id));
+  }
+
+  /**
+   * A node's display title for the detail line — the same content-title
+   * derivation as the read layer (client-reads' displayNameOf), over the
+   * context's store. Mention resolution carries a path guard so a true
+   * mention cycle folds instead of recursing.
+   */
+  private nodeTitleOf(id: string, path: ReadonlySet<string> = new Set()): string | null {
+    if (path.has(id)) return null;
+    const row = this.ctx.store.getNode(id);
+    if (row === undefined) return null;
+    const next = new Set(path).add(id);
+    return deriveDisplayName(mapNode(row), undefined, (targetId) => this.nodeTitleOf(targetId, next));
+  }
 
   /** Append one completed-transfer row to the done feed (bounded). */
   private pushDoneEntry(entry: RecentChangeEntry): void {
@@ -450,6 +481,7 @@ export class WorkspaceClientSync {
       direction,
       opType: envelope.opType,
       verb: undoVerbFor(envelope, this.changeCaptureSource),
+      detail: this.queueDetailOf(envelope),
       nodeId: envelope.affectedNodeIds[0] ?? null,
     });
   }

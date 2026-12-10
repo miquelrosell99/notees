@@ -100,6 +100,9 @@ export interface RecentChangeEntry {
   opType: string;
   /** Human label ("edit text", "move", …) — the undo journal's verb mapping. */
   verb: string;
+  /** Per-op detail line (`Status → "Done"`) — queue-detail's read, captured at
+   *  record time; null when the op names nothing extra. */
+  detail: string | null;
   /** Primary affected node, for the row's display name; null when the op names none. */
   nodeId: string | null;
 }
@@ -123,6 +126,12 @@ export interface SyncQueueItem {
   opType: string;
   /** Human label ("edit text", "move", …) — the undo journal's verb mapping. */
   verb: string;
+  /**
+   * Per-op detail line (`Status → "Done"`, `pinned "Location" on «Meeting»`,
+   * `to «Inbox»`) — derived from the envelope payload at list time, null when
+   * the op names nothing extra (the row then renders verb-only as before).
+   */
+  detail: string | null;
   /** Primary affected node, for the row's display name; null when the op names none. */
   nodeId: string | null;
   /** Wall clock: authoring time for outgoing rows, completion time for done rows. */

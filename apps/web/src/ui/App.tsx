@@ -1279,6 +1279,7 @@ export function App() {
         setWorkspaceName={setWorkspaceName}
         keyedNoticeFor={keyedNoticeFor}
         onDismissKeyedNotice={() => setKeyedNoticeFor(null)}
+        onOpenNode={openPage}
       />
     </div>
   );

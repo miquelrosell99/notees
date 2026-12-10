@@ -40,6 +40,7 @@ function makeQueueItem(overrides: Partial<SyncQueueItem>): SyncQueueItem {
     state: "pending",
     opType: "object.create",
     verb: "create",
+    detail: null,
     nodeId: null,
     at: Date.now(),
     attempts: 0,
@@ -403,8 +404,196 @@ describe("SyncDetailsModal", () => {
   });
 });
 
-describe("SyncDetailsModal — content_conflict recovery", () => {
-  const LOSING_AST = [{ type: "text", text: "the losing draft" }];
+describe("SyncDetailsModal — queue informativeness", () => {
+  // The motivating screenshot: 19 rows all reading "Task / set class
+  // property · just now · N attempts". Every pin below names a concrete way
+  // that state must read instead.
+  const STORM_DETAIL = 'pinned “Location” on «Meeting»';
+
+  function stormRow(id: string, overrides: Partial<SyncQueueItem> = {}): SyncQueueItem {
+    return makeQueueItem({
+      id,
+      nodeId: "n1",
+      opType: "class.property.set",
+      verb: "set class property",
+      detail: STORM_DETAIL,
+      state: "in_flight",
+      ...overrides,
+    });
+  }
+
+  it("identical active rows collapse into one group row with a count and an expand chevron", async () => {
+    const queue = [stormRow("e1"), stormRow("e2")];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // One row, naming the count — not two identical rows.
+    expect(await screen.findByText("Node n1")).toBeTruthy();
+    expect(screen.getByText(STORM_DETAIL)).toBeTruthy();
+    expect(screen.getByText("× 2")).toBeTruthy();
+    expect(screen.getAllByTitle("Outgoing (this device → relay)")).toHaveLength(1);
+    // Expand: the members list under the header.
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 individual ops" }));
+    const hide = screen.getByRole("button", { name: "Hide individual ops" });
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    // Header age + both member ages.
+    expect(screen.getAllByText("just now")).toHaveLength(3);
+  });
+
+  it("the tab badge counts items, not groups", async () => {
+    const queue = [stormRow("e1"), stormRow("e2"), stormRow("e3")];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Queue/ }).textContent).toContain("3"),
+    );
+    expect(screen.getByText("× 3")).toBeTruthy();
+  });
+
+  it("rows in different states never group", async () => {
+    const queue = [stormRow("e1"), stormRow("e2", { state: "pending" })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Pushing…")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.queryByText("× 2")).toBeNull();
+  });
+
+  it("an error shared by 2+ active rows hoists into one panel; a one-off stays inline", async () => {
+    const shared = [
+      stormRow("e1", { state: "failed", lastError: "relay unreachable" }),
+      stormRow("e2", { state: "failed", lastError: "relay unreachable" }),
+    ];
+    const { unmount } = render(
+      <SyncDetailsModal
+        client={makeClient({ queue: shared })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // One naming, with the count — the row itself stops repeating the error.
+    expect(
+      await screen.findByText(/2 queued ops hit the same error: relay unreachable/),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/relay unreachable/)).toHaveLength(1);
+    unmount();
+    // A single failing row keeps its error inline; no panel appears.
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue: [stormRow("e1", { state: "failed", lastError: "relay unreachable" })] })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("relay unreachable")).toBeTruthy();
+    expect(screen.queryByText(/queued ops hit the same error/)).toBeNull();
+  });
+
+  it("the attempt counter turns warning past the retry floor, and stays muted below it", async () => {
+    const queue = [
+      stormRow("e1", { attempts: 2 }),
+      makeQueueItem({ id: "e2", nodeId: "n2", attempts: 3, detail: null }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // 2 attempts: healthy green-chip company. 3 attempts: warning ink —
+    // a repeatedly-failing op must not look like a working one.
+    expect(await screen.findByText("2 attempts")).toBeTruthy();
+    expect(document.querySelector(".sync-details-queue-attempts--warning")?.textContent).toBe("3 attempts");
+  });
+
+  it("active and done rows sit under their own section overlines", async () => {
+    const queue = [
+      stormRow("e1"),
+      makeQueueItem({ id: "e2", nodeId: "n2", state: "done", result: "pushed" }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Waiting to send")).toBeTruthy();
+    expect(screen.getByText("Recent activity")).toBeTruthy();
+  });
+
+  it("a done-only queue shows just the Recent activity section", async () => {
+    const queue = [makeQueueItem({ id: "e1", nodeId: "n2", state: "done", result: "pushed" })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Recent activity")).toBeTruthy();
+    expect(screen.queryByText("Waiting to send")).toBeNull();
+  });
+
+  it("the hover-reveal arrow opens the node and closes the modal", async () => {
+    const queue = [stormRow("e1")];
+    const onOpenNode = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={onClose}
+        onOpenNode={onOpenNode}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Open Node n1" }));
+    expect(onOpenNode).toHaveBeenCalledWith("n1");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("no open arrow without the prop or a node id", async () => {
+    const queue = [stormRow("e1"), makeQueueItem({ id: "e2", nodeId: null })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    // The node-less row never offers navigation; with no onOpenNode prop no
+    // row does.
+    expect(await screen.findByText("create")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Open / })).toBeNull();
+  });
+});
+
+describe("SyncDetailsModal — content_conflict recovery", () => {  const LOSING_AST = [{ type: "text", text: "the losing draft" }];
 
   function contentConflict(): ConflictHistoryEntry {
     return {

@@ -16,9 +16,18 @@
  * light interval while open (outbox state churn — acks, retries — notifies
  * no read-cache version). The status snapshot arrives from the App layer
  * (it already polls on a cadence and on every notification).
+ *
+ * The Queue tab's list is built for a burst: each row carries the per-op
+ * detail line (which property / class / destination — queue-detail's read
+ * over the envelope payload), identical active ops collapse into one row
+ * with a count + an expand chevron, a repeated-failure counter turns
+ * warning at the third attempt, an error shared by 2+ rows hoists into one
+ * panel instead of repeating per row, and a row's hover-reveal arrow opens
+ * the node (the workspace-manager card idiom). Active rows sit under a
+ * "Waiting to send" section, the done feed under "Recent activity".
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 
 import type {
   ConflictHistoryEntry,
@@ -36,6 +45,7 @@ import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";
+import { Tooltip } from "../../components/ui/kit/Tooltip.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
 import { Icon } from "../../ui/Icon.js";
 import { titleOf } from "../../ui/dateDisplay.js";
@@ -95,6 +105,179 @@ const QUEUE_STATE_VARIANTS: Record<SyncQueueItem["state"], "primary" | "warning"
   done: "neutral",
 };
 
+/**
+ * The attempt count turns warning at this floor — an op the server hasn't
+ * accepted after repeated tries is a failing op, and it must not sit beside
+ * a green "Pushing…" chip looking healthy.
+ */
+const ATTEMPTS_WARN_THRESHOLD = 3;
+
+/**
+ * Active rows with the same (node, op, detail, state) — an op storm (or a
+ * retrying cluster) collapses to ONE row with a count + an expand chevron
+ * instead of N indistinguishable rows. JSON-serialized key: detail text may
+ * carry any character, so a joined-string key could collide.
+ */
+interface QueueGroup {
+  key: string;
+  items: SyncQueueItem[];
+}
+
+function groupQueueItems(items: SyncQueueItem[]): QueueGroup[] {
+  const byKey = new Map<string, SyncQueueItem[]>();
+  for (const item of items) {
+    const key = JSON.stringify([item.nodeId, item.opType, item.detail, item.state, item.direction]);
+    const bucket = byKey.get(key);
+    if (bucket === undefined) byKey.set(key, [item]);
+    else bucket.push(item);
+  }
+  return [...byKey].map(([key, bucket]) => ({ key, items: bucket }));
+}
+
+/** The header row of a group: first member, with the freshest age and the
+ *  worst attempt count across the group (what the collapsed row must say). */
+function groupHeaderItem(items: SyncQueueItem[]): SyncQueueItem {
+  return {
+    ...items[0]!,
+    at: Math.max(...items.map((item) => item.at)),
+    attempts: Math.max(...items.map((item) => item.attempts)),
+    lastError: items.map((item) => item.lastError).find((error) => error !== null) ?? null,
+  };
+}
+
+/** The meta line's attempt counter — warning-tinted past the retry floor. */
+function AttemptsSegment({ attempts }: { attempts: number }) {
+  const text = <span>{attempts} attempts</span>;
+  if (attempts < ATTEMPTS_WARN_THRESHOLD) return text;
+  return (
+    <Tooltip content="The server hasn't accepted this op after repeated tries — it retries automatically. Resync rebuilds if it stays stuck.">
+      <span className="sync-details-queue-attempts--warning">{attempts} attempts</span>
+    </Tooltip>
+  );
+}
+
+interface QueueRowProps {
+  item: SyncQueueItem;
+  /** The resolved node title — null when the op names no node / the row is gone. */
+  title: string | null;
+  /** Group header: member count (>1) + the expand chevron's state. */
+  groupCount?: number | undefined;
+  expanded?: boolean | undefined;
+  onToggleGroup?: (() => void) | undefined;
+  /** Member of an error shared by 2+ active rows — the row stays quiet, the
+   *  shared panel above the list names the error + the count. */
+  errorShared?: boolean | undefined;
+  /** A child row of an expanded group: name/direction/state live on the header. */
+  child?: boolean | undefined;
+  onOpenNode?: ((nodeId: string) => void) | undefined;
+  onClose?: (() => void) | undefined;
+}
+
+/** One queue row: direction disc | name + meta (+ error) | trailing cluster. */
+function QueueRow({
+  item,
+  title,
+  groupCount,
+  expanded = false,
+  onToggleGroup,
+  errorShared = false,
+  child = false,
+  onOpenNode,
+  onClose,
+}: QueueRowProps) {
+  const segments: ReactNode[] = [];
+  if (!child) {
+    if (title !== null) segments.push(item.verb);
+    if (item.detail !== null) segments.push(item.detail);
+  }
+  segments.push(formatAge(Date.now() - item.at));
+  if (item.attempts > 1) segments.push(<AttemptsSegment key="attempts" attempts={item.attempts} />);
+  const openable = onOpenNode !== undefined && item.nodeId !== null && title !== null;
+  return (
+    <li
+      className={[
+        `sync-details-queue-item sync-details-queue-item--${item.state}`,
+        child ? "sync-details-queue-item--child" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {!child && (
+        <span
+          className={`sync-details-queue-dir sync-details-queue-dir--${item.direction}`}
+          title={item.direction === "out" ? "Outgoing (this device → relay)" : "Incoming (relay → this device)"}
+        >
+          <Icon
+            path={item.direction === "out" ? "mdi-arrow-up" : "mdi-arrow-down"}
+            size={0.7}
+          />
+        </span>
+      )}
+      <span className="sync-details-queue-body">
+        {!child && (
+          <span className="sync-details-queue-name">
+            {title ?? item.verb}
+            {groupCount !== undefined && groupCount > 1 && (
+              <Badge
+                size="xs"
+                className="sync-details-queue-count"
+                title={`${groupCount} identical ops — expand the chevron to see them individually`}
+              >
+                × {groupCount}
+              </Badge>
+            )}
+          </span>
+        )}
+        <span className="sync-details-queue-meta">
+          {segments.map((part, index) => (
+            <Fragment key={index}>
+              {index > 0 && <span aria-hidden="true"> · </span>}
+              <span className="sync-details-queue-meta__part">{part}</span>
+            </Fragment>
+          ))}
+        </span>
+        {!errorShared && item.lastError !== null && (
+          <span className="sync-details-queue-error">{item.lastError}</span>
+        )}
+      </span>
+      <span className="sync-details-queue-trailing">
+        {groupCount !== undefined && groupCount > 1 && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="mdi mdi-chevron-down"
+            aria-expanded={expanded}
+            aria-label={expanded ? "Hide individual ops" : `Show ${groupCount} individual ops`}
+            className={`sync-details-queue-chevron${expanded ? " is-expanded" : ""}`}
+            onClick={onToggleGroup}
+          />
+        )}
+        {!child && openable && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="mdi mdi-arrow-right"
+            aria-label={`Open ${title}`}
+            title={`Open ${title}`}
+            className="sync-details-queue-open"
+            onClick={() => {
+              onOpenNode!(item.nodeId!);
+              onClose?.();
+            }}
+          />
+        )}
+        {!child && (
+          <span className="sync-details-queue-state">
+            <Badge size="xs" variant={QUEUE_STATE_VARIANTS[item.state]}>
+              {queueStateLabel(item)}
+            </Badge>
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
 export function SyncDetailsModal({
   client,
   snapshot,
@@ -105,6 +288,7 @@ export function SyncDetailsModal({
   serverUrl,
   credential,
   workspaceId,
+  onOpenNode,
 }: {
   client: AnyClient;
   snapshot: SyncStatusSnapshot;
@@ -118,9 +302,12 @@ export function SyncDetailsModal({
   serverUrl?: string;
   credential?: string;
   workspaceId?: string;
+  /** Open a queue row's node in the app (the hover-reveal arrow); the modal closes. */
+  onOpenNode?: ((nodeId: string) => void) | undefined;
 }) {
   const [conflicts, setConflicts] = useState<ConflictHistoryEntry[]>([]);
   const [restoredConflicts, setRestoredConflicts] = useState<ReadonlySet<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
   // The worker's boot-time durability probe (null before it lands, and on
   // the in-process fallback client — that path has its own banner).
   const storageHealth =
@@ -200,6 +387,41 @@ export function SyncDetailsModal({
   );
   // The rebuild's own failure is fresher than the engine's last error.
   const errorText = resyncError ?? snapshot.error;
+
+  // The Queue tab's list model: active rows grouped (op storms collapse),
+  // the done feed kept row-per-row (history is not summarized away), and
+  // errors shared by 2+ active rows hoisted into one panel above the list.
+  const rowTitle = (item: SyncQueueItem): string | null =>
+    item.nodeId !== null
+      ? (titleOf(client, item.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled")
+      : null;
+  const activeItems = queue.filter((item) => item.state !== "done");
+  const doneItems = queue.filter((item) => item.state === "done");
+  const activeGroups = groupQueueItems(activeItems);
+  const sharedErrors: Array<{ error: string; count: number }> = [];
+  const sharedErrorIds = new Set<string>();
+  {
+    const byError = new Map<string, SyncQueueItem[]>();
+    for (const item of activeItems) {
+      if (item.lastError === null) continue;
+      const bucket = byError.get(item.lastError) ?? [];
+      bucket.push(item);
+      byError.set(item.lastError, bucket);
+    }
+    for (const [error, items] of byError) {
+      if (items.length < 2) continue;
+      sharedErrors.push({ error, count: items.length });
+      for (const item of items) sharedErrorIds.add(item.id);
+    }
+  }
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   return (
     <Modal
@@ -376,51 +598,81 @@ export function SyncDetailsModal({
                 description="Ops this device sends and receives show up here — pending, in flight, and done."
               />
             ) : (
-              <ul className="sync-details-queue">
-                {queue.map((item) => {
-                  const title =
-                    item.nodeId !== null
-                      ? (titleOf(client, item.nodeId, { read: "fallback", empty: "untitled" }) ??
-                        "Untitled")
-                      : null;
-                  return (
-                    <li
-                      key={item.id}
-                      className={`sync-details-queue-item sync-details-queue-item--${item.state}`}
-                    >
-                      <span
-                        className={`sync-details-queue-dir sync-details-queue-dir--${item.direction}`}
-                        title={item.direction === "out" ? "Outgoing (this device → relay)" : "Incoming (relay → this device)"}
-                      >
-                        <Icon
-                          path={item.direction === "out" ? "mdi-arrow-up" : "mdi-arrow-down"}
-                          size={0.7}
+              <div className="sync-details-queue-sections">
+                {/* One panel per error shared by 2+ active rows — a retry
+                    storm names its error ONCE, with the count, instead of
+                    repeating the line under every row. */}
+                {sharedErrors.map(({ error, count }) => (
+                  <div className="sync-queue-shared-error" role="alert" key={error}>
+                    <Icon path="mdi-alert-circle-outline" size={0.9} className="sync-queue-shared-error__icon" />
+                    <span className="sync-queue-shared-error__body">
+                      {count} queued ops hit the same error: {error}
+                    </span>
+                  </div>
+                ))}
+                {activeItems.length > 0 && (
+                  <>
+                    <div className="sync-details-queue-section" role="heading" aria-level={3}>
+                      Waiting to send
+                    </div>
+                    <ul className="sync-details-queue">
+                      {activeGroups.map((group) =>
+                        group.items.length === 1 ? (
+                          <QueueRow
+                            key={group.items[0]!.id}
+                            item={group.items[0]!}
+                            title={rowTitle(group.items[0]!)}
+                            errorShared={sharedErrorIds.has(group.items[0]!.id)}
+                            onOpenNode={onOpenNode}
+                            onClose={onClose}
+                          />
+                        ) : (
+                          <Fragment key={group.key}>
+                            <QueueRow
+                              item={groupHeaderItem(group.items)}
+                              title={rowTitle(group.items[0]!)}
+                              groupCount={group.items.length}
+                              expanded={expandedGroups.has(group.key)}
+                              onToggleGroup={() => toggleGroup(group.key)}
+                              errorShared={group.items.some((item) => sharedErrorIds.has(item.id))}
+                              onOpenNode={onOpenNode}
+                              onClose={onClose}
+                            />
+                            {expandedGroups.has(group.key) &&
+                              group.items.map((item) => (
+                                <QueueRow
+                                  key={item.id}
+                                  item={item}
+                                  title={rowTitle(item)}
+                                  child
+                                  errorShared={sharedErrorIds.has(item.id)}
+                                />
+                              ))}
+                          </Fragment>
+                        ),
+                      )}
+                    </ul>
+                  </>
+                )}
+                {doneItems.length > 0 && (
+                  <>
+                    <div className="sync-details-queue-section" role="heading" aria-level={3}>
+                      Recent activity
+                    </div>
+                    <ul className="sync-details-queue">
+                      {doneItems.map((item) => (
+                        <QueueRow
+                          key={item.id}
+                          item={item}
+                          title={rowTitle(item)}
+                          onOpenNode={onOpenNode}
+                          onClose={onClose}
                         />
-                      </span>
-                      <span className="sync-details-queue-body">
-                        <span className="sync-details-queue-name">{title ?? item.verb}</span>
-                        <span className="sync-details-queue-meta">
-                          {[
-                            title !== null ? item.verb : null,
-                            formatAge(Date.now() - item.at),
-                            item.attempts > 1 ? `${item.attempts} attempts` : null,
-                          ]
-                            .filter((part) => part !== null)
-                            .join(" · ")}
-                        </span>
-                        {item.lastError !== null && (
-                          <span className="sync-details-queue-error">{item.lastError}</span>
-                        )}
-                      </span>
-                      <span className="sync-details-queue-state">
-                        <Badge size="xs" variant={QUEUE_STATE_VARIANTS[item.state]}>
-                          {queueStateLabel(item)}
-                        </Badge>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
             )}
           </Tabs.Panel>
           {conflicts.length > 0 && (
