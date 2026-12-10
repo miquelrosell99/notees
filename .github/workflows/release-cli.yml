@@ -5,7 +5,10 @@ name: release-cli
 # monorepo publishes every component from one repo): this workflow builds
 # the bundle on every cli-v* tag and attaches it to the tag's GitHub
 # Release. Consumers install it with clients/cli/scripts/install.sh (or
-# from source per the README).
+# from source per the README) and self-update in place with `notees update`
+# — the pacman/PKGBUILD channel retired with cli-v4.6.10 (install.sh is the
+# single supported install path; the release's integrity gate is the
+# artifact smoke below plus the cli.mjs.sha256 consumers verify).
 
 on:
   push:
@@ -61,51 +64,17 @@ jobs:
           # as .mjs so the standalone artifact keeps its module type.
           cp clients/cli/dist/cli.js cli.mjs
           sha256sum cli.mjs > cli.mjs.sha256
-      - name: Check the PKGBUILD records this bundle's checksum
+      - name: The staged artifact runs standalone
         run: |
-          # clients/cli/packaging/arch/PKGBUILD is versioned with static
-          # checksums; the release must not publish a bundle the package
-          # would reject. The build is deterministic, so the tree's
-          # sha256sums entry must match.
-          grep -qF "$(sha256sum cli.mjs | cut -d' ' -f1)" clients/cli/packaging/arch/PKGBUILD
+          # The release must not publish a bundle that fails at consumer
+          # time: execute the staged artifact the way an install runs it
+          # and pin the embedded version to the tag.
+          test "$(node cli.mjs --version)" = "${GITHUB_REF_NAME#cli-v}"
       - name: Attach the bundle to the tag's release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
-            --notes "Notees CLI $GITHUB_REF_NAME. Install: \`curl -fsSL https://raw.githubusercontent.com/miquelrosell99/notees/$GITHUB_REF_NAME/clients/cli/scripts/install.sh | bash\` (or from source — see the README)." \
+            --notes "Notees CLI $GITHUB_REF_NAME. Install: \`curl -fsSL https://raw.githubusercontent.com/miquelrosell99/notees/$GITHUB_REF_NAME/clients/cli/scripts/install.sh | bash\` (or from source — see the README). Update an installed copy with \`notees update\`." \
             cli.mjs cli.mjs.sha256
-
-  # Build the pacman package from the just-published assets on Arch, install
-  # it, and run the packaged binary — the PKGBUILD is only trustworthy if the
-  # real makepkg/pacman pipeline accepts it. (The checkout action is unusable
-  # here: the archlinux container has no node; the PKGBUILD comes from raw.)
-  pacman-smoke:
-    needs: bundle
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    steps:
-      - name: Install the pacman toolchain
-        run: pacman -Sy --noconfirm --needed base-devel sudo curl python3
-      - name: Fetch the PKGBUILD from the tag
-        run: |
-          mkdir -p /tmp/pkg
-          base="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/clients/cli/packaging/arch"
-          # --retry: transient CDN hiccups must not burn a version number.
-          curl -fsSL --retry 3 "$base/PKGBUILD" -o /tmp/pkg/PKGBUILD
-          curl -fsSL --retry 3 "$base/notees.png" -o /tmp/pkg/notees.png
-          # Fail HERE with the actual bytes visible, not deep inside makepkg.
-          echo "fetched:"; ls -la /tmp/pkg
-          echo "hashes:"; sha256sum /tmp/pkg/PKGBUILD /tmp/pkg/notees.png
-          # Self-consistency: the fetched icon must hash to the value the
-          # fetched PKGBUILD records (340e36f8… today).
-          grep -qF "$(sha256sum /tmp/pkg/notees.png | cut -d' ' -f1)" /tmp/pkg/PKGBUILD
-      - name: Build and install as an unprivileged user (makepkg refuses root)
-        run: |
-          useradd -m builder
-          echo 'builder ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-          chown -R builder:builder /tmp/pkg
-          sudo -u builder bash -c 'cd /tmp/pkg && makepkg -si --noconfirm'
-      - name: The packaged binary runs
-        run: notees --version
