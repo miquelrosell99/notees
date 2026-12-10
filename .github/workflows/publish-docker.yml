@@ -64,6 +64,16 @@ jobs:
           if [ "$before" = "0000000000000000000000000000000000000000" ]; then
             before="$(git rev-parse HEAD~1)" # branch (re)creation: best effort
           fi
+          # A history rewrite (a rebase landing as a force-push) leaves the
+          # event's `before` dangling — absent from a fresh clone, where
+          # `git diff` would die with "bad object" and block EVERY image's
+          # publish (seen live 2026-12-10). Fall back to the parent: the
+          # paths-filter answer degrades to the tip commit's own changes,
+          # never to a dead pipeline.
+          if ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            echo "::warning::event before ($before) is not in the clone (history rewritten) — falling back to HEAD~1"
+            before="$(git rev-parse HEAD~1)"
+          fi
           changed="$(git diff --name-only "$before" HEAD)"
           printf '%s\n' "$changed"
           shared='^(packages/|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig|\.github/workflows/(docker-image|publish-docker)\.yml)'
