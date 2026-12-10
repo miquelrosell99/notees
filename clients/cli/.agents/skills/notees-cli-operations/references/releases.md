@@ -44,7 +44,13 @@ operate that stack with the root `notees-operations` skill, not this one.
    dists in the releasing checkout bundles different bytes and fails the
    release's checksum gate (the workflow re-verifies before publishing).
 4. `pnpm typecheck && pnpm test && pnpm build`.
-5. `git tag cli-vX.Y.Z && git push origin cli-vX.Y.Z` — the release
+5. Commit ALL of the above as ONE bookkeeping commit (`chore(release): cli-vX.Y.Z — …`,
+   including the changelog release entry) and tag THAT commit — the tag guard
+   fails a tag whose commit touches nothing under `clients/cli/`, and the
+   checksum gate fails one whose PKGBUILD predates the bump. Never tag an
+   intermediate commit (cli-v4.6.9 burned exactly this way: tagged the bare
+   version bump, checksum gate failed, nothing published).
+6. `git tag cli-vX.Y.Z && git push origin cli-vX.Y.Z` — the release
    workflow gates, checks the PKGBUILD checksum, creates the GitHub Release
    with the assets, and runs the pacman smoke; no manual `gh release
    create` step.

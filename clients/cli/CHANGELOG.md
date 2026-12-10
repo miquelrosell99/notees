@@ -6,6 +6,11 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-10
+
+- **chore(release): cli-v4.6.10 — `notees source create --doi` + the default-workspace config command (4.6.9's gate misfire corrected).** cli-v4.6.9's release run failed its PKGBUILD checksum gate before publishing (no GitHub Release exists for it): the tag pointed at the bare `CLI_VERSION` bump commit, whose PKGBUILD still recorded 4.6.8's pkgver and bundle hash — the release bookkeeping (PKGBUILD + changelog entry) is what a `cli-v*` tag must point at, never an intermediate bump commit (the runbook says so; this commit is the tag's target, touching the component for the guard AND carrying the matching checksum). Same content as intended for 4.6.9: `notees source create --doi` — idempotent DOI-to-source create (server resolver, generated citekey with collision suffix, Notees-wins `--update-existing`, `--doi-list`/`--batch` with `--jobs`/`--stop-on-error`) — and `notees config set default-workspace` behind the shared prefs blob. `CLI_VERSION` 4.6.9 → 4.6.10; the PKGBUILD records the 4.6.10 bundle hash from the full recursive build (`pnpm -r --workspace-concurrency=1 build`).
+  - Files: `src/cli.ts` (CLI_VERSION), `packaging/arch/PKGBUILD`, `.agents/skills/notees-cli-operations/references/releases.md`, `CHANGELOG.md`.
+
 ## 2026-12-02
 
 - **chore(release): cli-v4.6.8 — the interactive TTY surface (4.6.7's checksum misfire corrected).** cli-v4.6.7's release run failed its PKGBUILD checksum gate before publishing (no GitHub Release exists for it): the recorded hash came from a CLI-only `pnpm build` against stale `packages/*` dists in the releasing checkout, while CI builds the full recursive tree first — the bundle bytes differ. The releases runbook now names the full recursive build as the only valid hash source. Same content as 4.6.7: TTY credential prompts (`auth store`/`auth login`, hidden input) and y/N destructive confirms, scripts byte-identical. `CLI_VERSION` 4.6.7 → 4.6.8; the PKGBUILD records the 4.6.8 bundle hash from the full recursive build.
