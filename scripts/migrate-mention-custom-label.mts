@@ -326,7 +326,7 @@ function main(): void {
 
       // Snapshot patch: rewrite the node.content JSON with the same move, then
       // reindex every search row (a bare mention now indexes its target's
-      // resolved display name — SCHEMA.md FTS spec 2026-10-26).
+      // resolved display name — SCHEMA.md FTS spec).
       let patchedSnapshot = false;
       if (snapshotNeedsPatch) {
         if (snapshot === null || snapshotFile === null || !existsSync(snapshotFile))

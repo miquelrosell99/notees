@@ -90,7 +90,7 @@ export function useBootFlow(
           // live in another of the account's workspaces. Connect straight to
           // the holder instead of the remembered workspace.
           rememberWorkspaceList(list);
-          // Deep links: plan-07 retired the server node-location route (the
+          // Deep links: retired the server node-location route (the
           // server serves no content reads), so a /<node-uuid> URL opens the
           // remembered workspace — if the node lives elsewhere, its view
           // renders the honest not-found state after sync. Cross-workspace
@@ -146,7 +146,7 @@ export function useBootFlow(
     if (localId === "") {
       // crypto.randomUUID is secure-context-gated — unavailable on the
       // plain-http LAN dev entry, where "Work offline" is a first-run path
-      // (audit 2026-10-19: the throw silently broke offline connect there).
+      // (audit: the throw silently broke offline connect there).
       // getRandomValues is NOT gated; build an RFC 4122 v4 id from it.
       const webCrypto: Crypto | undefined = globalThis.crypto;
       if (webCrypto !== undefined && typeof webCrypto.randomUUID === "function") {

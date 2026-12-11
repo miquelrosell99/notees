@@ -404,7 +404,7 @@ describe.each(adapters)("$name: dates (SCHEMA.md)", ({ makeBackend }) => {
 
     it("each non-null range slot ref gets the existence check (a ghost slot fails loud)", () => {
       const store = makeStore();
-      // CHAIN_C (2028-01-15) is never materialized in makeStore — a valid
+      // CHAIN_C is never materialized in makeStore — a valid
       // day-node id with no node row (the date_range parity: either end
       // missing fails, open sides skip).
       expect(() =>

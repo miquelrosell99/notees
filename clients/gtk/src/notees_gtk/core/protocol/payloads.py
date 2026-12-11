@@ -1,100 +1,100 @@
-"""Strict op payload schemas and builders — the zod ``.strict()`` parity layer.
+"""Strict op payload schemas and builders — the zod ``.strict() `` parity layer.
 
-Mirrors ``packages/protocol/src/op-types.ts`` (``OP_PAYLOAD_SCHEMAS``):
-every known op type has a pydantic model with ``extra="forbid"`` (an unknown
+Mirrors ``packages/protocol/src/op-types.ts `` (``OP_PAYLOAD_SCHEMAS ``):
+every known op type has a pydantic model with ``extra="forbid" `` (an unknown
 or renamed wire key fails validation instead of drifting silently), uuid
-fields are format-checked, and the ``object.update`` refines ride along
+fields are format-checked, and the ``object.update `` refines ride along
 (at least one writable field; exactly one content carrier). This is the
-client-side half of the relay's 422 ``validation_failed`` gate: producers
-(``new_envelope``, the store outbox) validate before an envelope can leave
+client-side half of the relay's 422 ``validation_failed `` gate: producers
+(``new_envelope ``, the store outbox) validate before an envelope can leave
 the client, and the local appliers validate again at apply time, mirroring
-the web store's ``validateEnvelope``.
+the web store's ``validateEnvelope ``.
 
-Revision 11 (render-state model): ``object.create``/``object.update`` dropped
-the ``nodeType`` enumeration and gained the optional ``presentAsMain`` render
-bit — the retired ``nodeType`` key is rejected outright by these strict
+Revision 11 (render-state model): ``object.create ``/ ``object.update `` dropped
+the ``nodeType `` enumeration and gained the optional ``presentAsMain `` render
+bit — the retired ``nodeType `` key is rejected outright by these strict
 schemas (no wire compat of any kind; the stored log is rewritten in place by
 the one-time migration script).
 
-Color grammar: node/class ``color`` is a preset
-token or a custom ``#RRGGBB`` hex (``colors.py``, the ``colors.ts`` parity
-module), never the retired ``var(--color-preset-*)`` encoding, and payloads
-accept an explicit ``null`` clear.
+Color grammar: node/class ``color `` is a preset
+token or a custom ``#RRGGBB `` hex (``colors.py ``, the ``colors.ts `` parity
+module), never the retired ``var(--color-preset-*) `` encoding, and payloads
+accept an explicit ``null `` clear.
 
-Protocol batch (LOCKSTEP-PENDING wave 2026-10-04): the
-workspace-feature op, the ``code_block``/``hr`` grammar (validated by
-``content.py``'s strict token validators — the payload layer carries
-contentAst as ``list[Any]`` exactly like the zod ``z.array(z.unknown())``),
-the ``embed_ref.view`` field, and the property-wire batch — PG5 per-element
-value ids (optional ``elementId`` on ``property.set``/``property.unset``;
-the row id IS the element id in the store), PC4 ``class.property.set``
-``active`` (omitted = keep), PC6 date-node-backed qualifiers (normalize-on-
+Protocol batch (LOCKSTEP-PENDING wave): the
+workspace-feature op, the ``code_block ``/ ``hr `` grammar (validated by
+``content.py ``'s strict token validators — the payload layer carries
+contentAst as ``list[Any] `` exactly like the zod ``z.array(z.unknown()) ``),
+the ``embed_ref.view `` field, and the property-wire batch — PG5 per-element
+value ids (optional ``elementId `` on ``property.set ``/ ``property.unset ``;
+the row id IS the element id in the store), PC4 ``class.property.set ``
+``active `` (omitted = keep), PC6 date-node-backed qualifiers (normalize-on-
 write in the store applier). Retired feature ids and retired encodings are
 rejected outright — no wire compat.
 
 Property display batch:
-select option records gained the optional ``icon`` (MDI camelCase name,
+select option records gained the optional ``icon `` (MDI camelCase name,
 max 64; the option record is deliberately NON-strict — additive keys strip
 instead of rejecting, so icon-carrying envelopes sync through pre-batch
 parsers). The value-display position and the render contracts
-(``display``/``readonly``/``hideWhenEmpty``) are PROPERTY-level and live on
-``propertySchema.create/update`` (nullable-optional; update-side absent
-keeps, null clears) — the binding-level ``display`` on
-``class.property.set`` was withdrawn the same day.
+(``display ``/ ``readonly ``/ ``hideWhenEmpty ``) are PROPERTY-level and live on
+``propertySchema.create/update `` (nullable-optional; update-side absent
+keeps, null clears) — the binding-level ``display `` on
+``class.property.set `` was withdrawn the same day.
 
-Builders are the write-side conveniences (web parity: ``WorkspaceClient``
-``createObject``/``createClass``/``reorderClasses``). Title-is-content
-(SCHEMA.md, 2026-10-01): no op payload carries a ``name`` — the builders
-keep an optional ``name`` parameter that wraps into a single text token
-(``[{"type": "text", "text": name}]``) when no explicit ``content_ast`` is
-given; when both are given, ``content_ast`` wins and ``name`` is dropped.
+Builders are the write-side conveniences (web parity: ``WorkspaceClient ``
+``createObject ``/ ``createClass ``/ ``reorderClasses ``). Title-is-content
+(SCHEMA.md): no op payload carries a ``name `` — the builders
+keep an optional ``name `` parameter that wraps into a single text token
+(``[{"type": "text", "text": name}] ``) when no explicit ``content_ast `` is
+given; when both are given, ``content_ast `` wins and ``name `` is dropped.
 
 Wire-node-fields + asset-type batch (the M27/M12/M38
-lockstep): ``object.update`` gains the optional nullable ``coverAssetId``
-/ ``bannerAssetId`` / ``aliasedNodeId`` node fields (presence writes,
-present-null clears — the ``color`` convention; ``object.create`` carries
-none), and the property-schema type enum gains ``asset`` — a node-typed
+lockstep): ``object.update `` gains the optional nullable ``coverAssetId ``
+/ ``bannerAssetId `` / ``aliasedNodeId `` node fields (presence writes,
+present-null clears — the ``color `` convention; ``object.create `` carries
+none), and the property-schema type enum gains ``asset `` — a node-typed
 value whose target must carry the asset class (the filter is implicit in
 the type).
 
 Page-subtitle batch (web schema v17→v18 parity): the
-wire node fields gain ``description`` — the page subtitle in the core page
+wire node fields gain ``description `` — the page subtitle in the core page
 chrome (the Capacities header precedent), uncapped plain text,
-``object.update``-only with the same presence-writes / present-null-clears
+``object.update ``-only with the same presence-writes / present-null-clears
 semantics.
 
-Trash batch: ``trash.empty`` — the strict empty payload
+Trash batch: ``trash.empty `` — the strict empty payload
 (the apply-time trash table is the target set; any key is rejected), the
-bulk-permanent-delete companion to ``object.delete {permanent: true}``.
+bulk-permanent-delete companion to ``object.delete {permanent: true} ``.
 
 List-style batch (web store v22→v23 parity):
-``object.create``/``object.update`` gain the optional nullable
-``listStyle`` ("numbered"|"alpha"|"roman" — absent/null = bullet; a
+``object.create ``/ ``object.update `` gain the optional nullable
+``listStyle `` ("numbered"|"alpha"|"roman" — absent/null = bullet; a
 present null on update CLEARS, the icon/color precedent).
 
 Class-parentlessRole batch (web store v31→v32 parity):
-``class.create``/``class.update`` gain the optional nullable
-``parentlessRole`` ("page"|"block" — absent/null = "page", the
+``class.create ``/ ``class.update `` gain the optional nullable
+``parentlessRole `` ("page"|"block" — absent/null = "page", the
 zero-migration default; presence writes, present-null clears, exactly like
-``color``). The render contract is read only in the cascade's parentless
-branch (the ``is_embedded`` symmetry) and is extends-aware at read time
+``color ``). The render contract is read only in the cascade's parentless
+branch (the ``is_embedded `` symmetry) and is extends-aware at read time
 (own flag OR any extends-ancestor's — one-way demote).
 
 Property-scope batch:
-``propertySchema.create`` RETIRES the display-only ``scope`` enum
-(rejected outright by the strict schema) and gains ``icon`` +
-``scopeClassIds`` (the sole locality authority — absent/null = global, the
-empty array rejected); ``propertySchema.update`` gains ``icon`` /
-``scopeClassIds`` / ``targetClassFilter`` / ``multi`` / ``validationRules``
-(``{min?, max?, pattern?}`` strict, nullable, keep-vs-clear; min <= max
+``propertySchema.create `` RETIRES the display-only ``scope `` enum
+(rejected outright by the strict schema) and gains ``icon `` +
+``scopeClassIds `` (the sole locality authority — absent/null = global, the
+empty array rejected); ``propertySchema.update `` gains ``icon `` /
+``scopeClassIds `` / ``targetClassFilter `` / ``multi `` / ``validationRules ``
+(``{min?, max?, pattern?} `` strict, nullable, keep-vs-clear; min <= max
 parse-time). The retired-key fixtures re-encoded.
 
 Binding-defaults batch (the property-definition
-surfaces batch): ``class.property.set`` is now STRICTLY
-``{classId, propertySchemaId, sequence?, active?}`` — ``required`` retires
+surfaces batch): ``class.property.set `` is now STRICTLY
+``{classId, propertySchemaId, sequence?, active?} `` — ``required `` retires
 outright (its only render effect hid the icon-button's "None" row, mild
-enforcement contradicting the render contract) and ``defaultValue`` MOVES
-to the property schema: ``propertySchema.create``/``propertySchema.update``
+enforcement contradicting the render contract) and ``defaultValue `` MOVES
+to the property schema: ``propertySchema.create ``/ ``propertySchema.update ``
 gain it (any JSON value, nullable-optional; update-side absent keeps, null
 clears). ONE global default per property, the Logseq shape; PC2 types it
 per the schema type at apply (node-typed schemas accept only JSON null).
@@ -142,8 +142,7 @@ _PROPERTY_TYPE = Literal[
     # a point {nodeId, time?} or a range {start: slot|null, end: slot|null}
     # (slot = {nodeId, time?}) anchored to the year/month/day node chain.
     "datetime",
-    # The dedicated `url` property type is retired (2026-10-28,
-    # op-types.ts ``PROPERTY_TYPES``): the seeded `url` property (…0024)
+    # The dedicated`url` property type is retired (    # op-types.ts ``PROPERTY_TYPES ``): the seeded `url` property (…0024)
     # survives retyped to `text` — legacy url values are plain strings,
     # legal text values — and live logs converge by the monorepo's
     # migrate-url-type-to-text.mts. Strict schemas reject the retired
@@ -162,26 +161,26 @@ _PROPERTY_TYPE = Literal[
 ]
 _DATE_PRECISION = Literal["year", "month", "day"]
 #: Per-block list style (the listStyle wire node field —
-#: op-types.ts ``LIST_STYLES``): replaces the bullet dot with a derived
+#: op-types.ts ``LIST_STYLES ``): replaces the bullet dot with a derived
 #: marker. The NUMBER is never stored — clients derive it at render time
 #: from the contiguous run of same-style siblings. Absent/null = the bullet
 #: default; present-null on object.update CLEARS back to the bullet
 #: (the icon/color precedent).
 _LIST_STYLE = Literal["numbered", "alpha", "roman"]
 #: Class-level parentlessRole (SCHEMA.md "Node structure" —
-#: op-types.ts ``parentlessRole``): the render role of the class's PARENTLESS
+#: op-types.ts ``parentlessRole ``): the render role of the class's PARENTLESS
 #: members — "block" = the Block role (block chrome, no document chrome)
 #: instead of a page. Absent/null = "page", the zero-migration default;
-#: presence writes, present-null clears, exactly like ``color``.
+#: presence writes, present-null clears, exactly like ``color ``.
 _PARENTLESS_ROLE = Literal["page", "block"]
-#: Class-level displayTemplate (SCHEMA.md — op-types.ts ``displayTemplate``):
+#: Class-level displayTemplate (SCHEMA.md — op-types.ts ``displayTemplate ``):
 #: the optional format string render surfaces apply to the derived titles of
-#: the class's members. Tri-state, exactly like ``color``: absent = inherit
+#: the class's members. Tri-state, exactly like ``color ``: absent = inherit
 #: (no write — a re-issued create's COALESCE preserves the stored value),
 #: a non-empty string = the template, "" = an EXPLICIT opt-out (round-trips
 #: as '' and STOPS extends-inheritance for the class and its subclasses),
 #: present null = clear back to NULL/inherit. Class-registry column only —
-#: the node row is NOT a carrier (unlike ``parentless_role``).
+#: the node row is NOT a carrier (unlike ``parentless_role ``).
 _DISPLAY_TEMPLATE_MAX_LENGTH = 1024
 _NUMBER_ROUNDING = Literal["round", "floor", "ceil", "truncate"]
 # The binding's value-display position — where a select/multi_select
@@ -295,9 +294,9 @@ class ObjectRestorePayload(_Strict):
 
 
 class TrashEmptyPayload(_Strict):
-    """The ``trash.empty`` payload: a strict empty object — any key is
-    rejected outright (zod ``z.object({}).strict()`` parity,
-    ``packages/protocol/src/op-types.ts``). The op's target set is evaluated
+    """The ``trash.empty `` payload: a strict empty object — any key is
+    rejected outright (zod ``z.object({}).strict() `` parity,
+    ``packages/protocol/src/op-types.ts ``). The op's target set is evaluated
     at APPLY time against the trash table, never an author-time id list, so
     the payload carries nothing."""
 
@@ -377,32 +376,32 @@ class ClassSetExtendsPayload(_Strict):
 
 class ClassPropertySetPayload(_Strict):
     """The class → property-schema binding upsert — the genuinely PER-CLASS
-    mechanic left: the class's soft-unbind (``active``).
+    mechanic left: the class's soft-unbind (``active ``).
 
     (the property-definition surfaces batch):
-    ``required`` and ``defaultValue`` RETIRE from the binding — ``required``
+    ``required `` and ``defaultValue `` RETIRE from the binding — ``required ``
     is gone outright (its only render effect was mild enforcement,
     contradicting the render-contract law: suggestion only, never
-    enforcement) and ``defaultValue`` MOVED to the property schema
-    (``propertySchema.create/update``) — ONE global default per property,
+    enforcement) and ``defaultValue `` MOVED to the property schema
+    (``propertySchema.create/update ``) — ONE global default per property,
     the Logseq shape. The strict schema rejects both keys like any retired
     key. A binding answers "does THIS class list the property"; a schema
     answers "what the property is, how it behaves, and what value it starts
     with everywhere".
 
-   ``sequence`` RETIRES too — class properties
+   ``sequence `` RETIRES too — class properties
     render as a PURE ALPHABETICAL list everywhere (by property name, at read
     time), so panel order no longer exists to configure. The strict schema
     rejects the key outright; live logs rewrite in place via the monorepo's
     scripts/migrate-drop-binding-sequence.mts.
 
-   ``showInNodeRows`` (additive 2026-11-08, web schema v36→v37 parity): the
+   ``showInNodeRows `` (additive, web schema v36→v37 parity): the
     binary node-row preview flag — a flagged binding's property value renders
     in the node's ROW (the outliner line/chrome preview), not only in the
     properties panel. Absent = false (the default; no log rewrite — the
     store column defaults 0). Omitted = keep the stored flag (the patch
-    semantics identical to ``active``); row LWW by envelope HLC. An explicit
-    JSON null is NOT ``undefined`` — the strict schema rejects it.
+    semantics identical to ``active ``); row LWW by envelope HLC. An explicit
+    JSON null is NOT ``undefined `` — the strict schema rejects it.
     """
 
     class_id: UUID = Field(alias="classId")
@@ -410,13 +409,13 @@ class ClassPropertySetPayload(_Strict):
     # PC4: the soft-unbind flag — an inactive binding stops
     # contributing to the effective read while the ROW survives. Omitted =
     # keep the stored flag (the patch convention). zod parity: an explicit
-    # JSON null is NOT ``undefined`` — the strict schema rejects it.
+    # JSON null is NOT ``undefined `` — the strict schema rejects it.
     active: bool | None = Field(default=None)
-    # The binary node-row preview flag (the 2026-11-08 slice): omitted =
-    # keep the stored flag (the ``active`` patch convention); absent on the
+    # The binary node-row preview flag (the slice): omitted =
+    # keep the stored flag (the ``active `` patch convention); absent on the
     # FIRST bind = false (the store column default). zod parity: an explicit
     # JSON null is rejected, not "absent"; StrictBool mirrors the zod
-    # ``z.boolean()`` (a string/int does not coerce).
+    # ``z.boolean() `` (a string/int does not coerce).
     show_in_node_rows: StrictBool | None = Field(default=None, alias="showInNodeRows")
 
     @model_validator(mode="after")
@@ -434,16 +433,16 @@ class ClassPropertyUnsetPayload(_Strict):
 
 
 class _OptionEntry(BaseModel):
-    """A select/multi_select option record (PG16): ``{id, label}``
-    plus optional decoration (``color`` in the grammar, ``icon`` — an
+    """A select/multi_select option record (PG16): ``{id, label} ``
+    plus optional decoration (``color `` in the grammar, ``icon `` — an
     MDI camelCase name, max 64 chars, absent/null = no icon).
 
-    Deliberately NON-strict (the zod ``propertySchemaOptionSchema`` is a
-    plain object, not ``.strict()``): web clients send additive keys inside
+    Deliberately NON-strict (the zod ``propertySchemaOptionSchema `` is a
+    plain object, not ``.strict() ``): web clients send additive keys inside
     options, and unknown keys must STRIP, never reject — a pre-batch parser
     syncs icon-carrying envelopes through (its store drops the decoration;
     wipe → replay restores it). The store appliers serialize the raw
-    ``payload["options"]`` verbatim, so a validated icon rides into the
+    ``payload["options"] `` verbatim, so a validated icon rides into the
     options JSON automatically.
     """
 
@@ -469,7 +468,7 @@ class PropertySchemaCreatePayload(_Strict):
     # LOCAL to those classes AND their extends-ancestors (eligibility walks
     # class_hierarchy the same way binding resolution does). The EMPTY array
     # is rejected — exactly one spelling of "global". This field RETIRES the
-    # display-only ``scope: "global"|"class"|"object"`` enum (rejected
+    # display-only ``scope: "global"|"class"|"object" `` enum (rejected
     # outright by this strict schema like any retired key; live logs rewrite
     # in place via the monorepo's migrate-property-scope.mts). Bindings
     # (class_property rows) carry ZERO availability semantics — scope says
@@ -495,24 +494,24 @@ class PropertySchemaCreatePayload(_Strict):
     default_value: Any = Field(default=None, alias="defaultValue")
     # The render contracts are PROPERTY-level —
     # a property displays/behaves the same everywhere it
-    # appears, whatever class binds it (or none). ``display`` is the
+    # appears, whatever class binds it (or none). ``display `` is the
     # value-display position ("panel" (absent/null) keeps the value in the
     # properties section only; "bullet" renders it as an icon button next to
     # the block bullet; "inline" before the block content — the
-    # icon_visibility port); ``hideWhenEmpty`` is the tri-state render flag.
+    # icon_visibility port); ``hideWhenEmpty `` is the tri-state render flag.
     # All nullable-optional (absent or null stores NULL).
-    # ``required`` is NOT here — it retired outright (its only render effect was mild enforcement); the default
-    # lives HERE, not on the binding. ``readonly`` is NOT here either — it
+    # ``required `` is NOT here — it retired outright (its only render effect was mild enforcement); the default
+    # lives HERE, not on the binding. ``readonly `` is NOT here either — it
     # retired outright (never user
     # configuration; clients derive it from the system property list,
-    # ``is_readonly_property`` in features.py); the strict schema rejects
+    # ``is_readonly_property `` in features.py); the strict schema rejects
     # the key like any retired key.
     display: _DISPLAY_POSITION | None = Field(default=None)
     hide_when_empty: bool | None = Field(default=None, alias="hideWhenEmpty")
 
     @model_validator(mode="after")
     def _check_scope_class_ids_not_empty(self) -> PropertySchemaCreatePayload:
-        # The empty array is rejected (the zod ``.min(1)`` parity) — exactly
+        # The empty array is rejected (the zod ``.min(1) `` parity) — exactly
         # one spelling of "global".
         if self.scope_class_ids is not None and len(self.scope_class_ids) == 0:
             raise ValueError("propertySchema.create 'scopeClassIds' must be a non-empty list when present")
@@ -521,10 +520,10 @@ class PropertySchemaCreatePayload(_Strict):
 
 class _ValidationRules(_Strict):
     """Value validation rules (v1 parity — op-types.ts
-    ``validationRulesSchema``): ``{min?, max?, pattern?}``, all optional.
+    ``validationRulesSchema ``): ``{min?, max?, pattern?} ``, all optional.
     min/max apply to number schemas, pattern to text/email; the
     applicability check runs at APPLY time against the schema's stored type
-    and ``min <= max`` is a parse-time rule."""
+    and ``min <= max `` is a parse-time rule."""
 
     min: float | None = None
     max: float | None = None
@@ -543,7 +542,7 @@ class PropertySchemaUpdatePayload(_Strict):
     # The keep-vs-clear contract: absent keeps the stored
     # value, a present null clears back to NULL/global/none — the same shape
     # as the number formats below (the applier distinguishes absence from
-    # null by key presence, the zod ``!== undefined`` parity).
+    # null by key presence, the zod ``!== undefined `` parity).
     icon: str | None = Field(default=None, max_length=64)
     scope_class_ids: list[UUID] | None = Field(default=None, alias="scopeClassIds")
     # Node-typed (m2o/m2m) target classes; absent keeps, null clears the
@@ -574,14 +573,14 @@ class PropertySchemaUpdatePayload(_Strict):
     # Render contracts (PROPERTY-level): same absent-keeps /
     # null-clears contract as the number formats — `required` retired from
     # the binding outright; the default
-    # lives here. `readonly` retired outright 2026-10-21 (derived from the
+    # lives here.`readonly` retired outright (derived from the
     # system list, not stored) — rejected like any retired key.
     display: _DISPLAY_POSITION | None = Field(default=None)
     hide_when_empty: bool | None = Field(default=None, alias="hideWhenEmpty")
 
     @model_validator(mode="after")
     def _check_scope_class_ids_not_empty(self) -> PropertySchemaUpdatePayload:
-        # Same rejection as create (the zod ``.min(1)`` parity).
+        # Same rejection as create (the zod ``.min(1) `` parity).
         if self.scope_class_ids is not None and len(self.scope_class_ids) == 0:
             raise ValueError("propertySchema.update 'scopeClassIds' must be a non-empty list when present")
         return self
@@ -598,7 +597,7 @@ class PropertySetPayload(_Strict):
     # PG5 element id: the OR-Set add carrier for multi-value slots —
     # the property_value row id IS the element id. Absent = the legacy
     # positional carrier (addresses the deterministic positional element at
-    # ``idx``). zod parity: an explicit null is rejected, not "absent".
+    # ``idx ``). zod parity: an explicit null is rejected, not "absent".
     element_id: UUID | None = Field(default=None, alias="elementId")
     idx: int = Field(default=0, ge=0)
     metadata: dict[str, Any] | None = None
@@ -615,7 +614,7 @@ class PropertyUnsetPayload(_Strict):
     property_schema_id: UUID = Field(alias="propertySchemaId")
     # PG5 element id — OR-Set remove of that element (add-wins tombstone).
     # Absent = legacy positional remove of the slot's deterministic
-    # positional element at ``idx``.
+    # positional element at ``idx ``.
     element_id: UUID | None = Field(default=None, alias="elementId")
     idx: int = Field(default=0, ge=0)
 
@@ -653,24 +652,24 @@ class CollectionMemberRemovePayload(_Strict):
 class WorkspaceFeatureSetPayload(_Strict):
     """Per-workspace feature toggle (RESHAPED).
 
-    ``feature`` is fixed protocol vocabulary — the five core class families
+    ``feature `` is fixed protocol vocabulary — the five core class families
     (tasks=task, events=event, meetings=meeting, sources=source,
-    persons=person) plus the two surfaces-only toggles: ``journal`` (the
+    persons=person) plus the two surfaces-only toggles: ``journal `` (the
     journal nav view + Today-page management; the date classes stay
     always-on structural seeds and it derives no class bits) and
-    ``readItLater`` (the read-it-later capture surface — the server capture
-    route answers 403 ``feature_disabled`` on a disabled row; a SURFACE
+    ``readItLater `` (the read-it-later capture surface — the server capture
+    route answers 403 ``feature_disabled `` on a disabled row; a SURFACE
     toggle like journal, no classes derive from it). The retired
     pre-reshape ids (journals/library/people/collections) are rejected
     outright by this strict schema — no wire compat. LWW by envelope HLC on
-    (workspace, feature); the derived ``workspace_feature`` table stores the
+    (workspace, feature); the derived ``workspace_feature `` table stores the
     winning row and an ABSENT row means enabled (F2).
 
-    The optional ``settings`` record (op-types.ts ``settings:
-    z.record(z.unknown()).optional()`` — the Sources
+    The optional ``settings `` record (op-types.ts ``settings:
+    z.record(z.unknown()).optional() `` — the Sources
     library's citekey config et al.) is the per-feature configuration blob:
     record-shaped, feature-scoped vocabulary — the protocol pins only "a JSON
-    object". It rides the same whole-row LWW: a payload WITHOUT ``settings``
+    object". It rides the same whole-row LWW: a payload WITHOUT ``settings ``
     stores NULL and reads back absent (distinct from the empty record).
     """
 
@@ -687,8 +686,8 @@ class WorkspaceFeatureSetPayload(_Strict):
         return self
 
 
-#: The external-ref key cap (the ``EXTERNAL_REF_MAX_LENGTH`` op-types.ts
-#: parity): ``ref`` is the caller-namespaced ``<provider>:<kind>:<externalId>``
+#: The external-ref key cap (the ``EXTERNAL_REF_MAX_LENGTH `` op-types.ts
+#: parity): ``ref `` is the caller-namespaced ``<provider>:<kind>:<externalId> ``
 #: key — opaque to the protocol — capped at 512 chars; empty/oversize fail loud.
 EXTERNAL_REF_MAX_LENGTH = 512
 
@@ -697,10 +696,10 @@ class ExternalRefSetPayload(_Strict):
     """External-id mapping write (the importer/
     sync-plugin substrate, SCHEMA.md "External-id mappings").
 
-    One LIVE mapping per ``ref``, LWW by envelope ``(hlc, actor)`` on the
-    ``(workspace, ref)`` key — a re-set MOVES the mapping and racing sets
-    converge on the higher tuple. ``nodeId`` is a bare uuid with NO
-    referential integrity (the ``property_value`` precedent): the mapping may
+    One LIVE mapping per ``ref ``, LWW by envelope ``(hlc, actor) `` on the
+    ``(workspace, ref) `` key — a re-set MOVES the mapping and racing sets
+    converge on the higher tuple. ``nodeId `` is a bare uuid with NO
+    referential integrity (the ``property_value `` precedent): the mapping may
     name a node another device has not synced yet.
     """
 
@@ -710,17 +709,17 @@ class ExternalRefSetPayload(_Strict):
 
 class ExternalRefDeletePayload(_Strict):
     """The LWW delete side of the ref key — a tombstone per ``(workspace,
-    ref)`` lands even for an UNMAPPED ref, killing a stale concurrent set
+    ref) `` lands even for an UNMAPPED ref, killing a stale concurrent set
     delivered after the winning delete on every replica."""
 
     ref: str = Field(min_length=1, max_length=EXTERNAL_REF_MAX_LENGTH)
 
 
 class CardSrsState(_Strict):
-    """One SRS state snapshot (op-types.ts ``cardSrsStateSchema``): the full
-    scheduling state carried by a ``card.review`` transition.
+    """One SRS state snapshot (op-types.ts ``cardSrsStateSchema ``): the full
+    scheduling state carried by a ``card.review `` transition.
 
-    ``due`` is a YYYY-MM-DD calendar day, NULL = unseen;
+    ``due `` is a YYYY-MM-DD calendar day, NULL = unseen;
     ease/difficulty/stability stay NULL until the chosen algorithm
     initializes them (the SM2 ease factor / the FSRS difficulty and
     stability in days). The applier stores the wire JSON verbatim, so the
@@ -739,16 +738,16 @@ class CardSrsState(_Strict):
 class CardReviewPayload(_Strict):
     """Memorization-card review record (the SRS substrate, SCHEMA.md
     "Memorization cards"): one op per graded review, carrying the full SRS
-    state transition (``stateBefore``/``stateAfter``) so every replica
+    state transition (``stateBefore ``/ ``stateAfter ``) so every replica
     applies the same scheduling outcome without depending on a local
     algorithm implementation.
 
-    ``grade`` is the four-button scale; ``algorithm`` names which scheduler
-    produced the states; ``sessionId`` groups the reviews of one study
-    session (uuid, no referential integrity); ``reviewedAt`` is the ISO
+    ``grade `` is the four-button scale; ``algorithm `` names which scheduler
+    produced the states; ``sessionId `` groups the reviews of one study
+    session (uuid, no referential integrity); ``reviewedAt `` is the ISO
     timestamp of the grading. The store keeps every review as HISTORY-ONLY
-    derived rows — the latest row's ``stateAfter`` is the card's derived
-    SRS state (``LocalStore.list_card_reviews``).
+    derived rows — the latest row's ``stateAfter `` is the card's derived
+    SRS state (``LocalStore.list_card_reviews ``).
     """
 
     card_id: UUID = Field(alias="cardId")
@@ -760,7 +759,7 @@ class CardReviewPayload(_Strict):
     session_id: UUID = Field(alias="sessionId")
 
 
-#: Registry mirroring ``OP_PAYLOAD_SCHEMAS`` (op-types.ts) one-for-one.
+#: Registry mirroring ``OP_PAYLOAD_SCHEMAS `` (op-types.ts) one-for-one.
 PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "object.create": ObjectCreatePayload,
     "object.update": ObjectUpdatePayload,
@@ -793,16 +792,16 @@ PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
 
 
 def payload_schema_for(op_type: str) -> type[BaseModel] | None:
-    """Return the strict payload model for ``op_type`` (``None`` when unknown)."""
+    """Return the strict payload model for ``op_type `` (``None `` when unknown)."""
     return PAYLOAD_SCHEMAS.get(op_type)
 
 
 def validate_payload(op_type: str, payload: dict[str, Any]) -> None:
-    """Validate ``payload`` against the strict schema for ``op_type``.
+    """Validate ``payload `` against the strict schema for ``op_type ``.
 
     Raises:
         ValueError: Unknown op type, or the payload deviates from the wire
-            schema (extra keys — e.g. a retired ``name`` field —, bad uuid
+            schema (extra keys — e.g. a retired ``name `` field —, bad uuid
             shapes, violated refines). The message names the deviation.
     """
     schema = PAYLOAD_SCHEMAS.get(op_type)
@@ -835,12 +834,12 @@ def build_object_create(
     before_id: str | None = None,
     list_style: str | None = None,
 ) -> dict[str, Any]:
-    """Build an ``object.create`` payload (web ``WorkspaceClient.createObject``).
+    """Build an ``object.create `` payload (web ``WorkspaceClient.createObject ``).
 
-    Title-is-content: the protocol has no object ``name``. The ``name``
+    Title-is-content: the protocol has no object ``name ``. The ``name ``
     convenience becomes the node's initial text content (a single text
-    token) when no explicit ``content_ast`` is given; when both are given,
-    ``content_ast`` wins and ``name`` is dropped. ``is_embedded`` is the
+    token) when no explicit ``content_ast `` is given; when both are given,
+    ``content_ast `` wins and ``name `` is dropped. ``is_embedded `` is the
     Revision-12 embedding flag; omit it and the applier defaults it by context
     (false/standalone when parentless, true/embedded otherwise).
     """
@@ -882,15 +881,15 @@ def build_object_update(
     list_style: str | None | object = _UNSET,
     active: bool | None = None,
 ) -> dict[str, Any]:
-    """Build an ``object.update`` payload (at least one field required).
+    """Build an ``object.update `` payload (at least one field required).
 
-    ``color=None`` sends an explicit null that CLEARS the node's color
-    (the UI's "No color"); omitting ``color`` leaves it untouched. The wire
-    node fields (``cover_asset_id`` / ``banner_asset_id`` /
-    ``aliased_node_id`` / ``description``) follow the same convention:
-    ``None`` sends an explicit null that CLEARS the column, omitting leaves
-    it untouched. ``list_style`` rides the same nullable contract. The
-    archival bit is presence-only: ``active=False`` archives, ``active=True``
+    ``color=None `` sends an explicit null that CLEARS the node's color
+    (the UI's "No color"); omitting ``color `` leaves it untouched. The wire
+    node fields (``cover_asset_id `` / ``banner_asset_id `` /
+    ``aliased_node_id `` / ``description ``) follow the same convention:
+    ``None `` sends an explicit null that CLEARS the column, omitting leaves
+    it untouched. ``list_style `` rides the same nullable contract. The
+    archival bit is presence-only: ``active=False `` archives, ``active=True ``
     unarchives, omitting leaves the bit untouched (an explicit null is
     rejected by the strict schema).
     """
@@ -921,17 +920,17 @@ def build_object_update(
 
 
 def build_object_delete(object_id: str, *, permanent: bool = False) -> dict[str, Any]:
-    """Build an ``object.delete`` payload (soft delete unless ``permanent``)."""
+    """Build an ``object.delete `` payload (soft delete unless ``permanent ``)."""
     return _validated("object.delete", {"objectId": object_id, "permanent": permanent})
 
 
 def build_object_restore(object_id: str) -> dict[str, Any]:
-    """Build an ``object.restore`` payload (whole-tree trash restore)."""
+    """Build an ``object.restore `` payload (whole-tree trash restore)."""
     return _validated("object.restore", {"objectId": object_id})
 
 
 def build_trash_empty() -> dict[str, Any]:
-    """Build a ``trash.empty`` payload — strictly ``{}`` (the apply-time trash
+    """Build a ``trash.empty `` payload — strictly ``{} `` (the apply-time trash
     table is the target set; nothing rides the wire)."""
     return _validated("trash.empty", {})
 
@@ -943,7 +942,7 @@ def build_object_move(
     after_id: str | None = None,
     before_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build an ``object.move`` payload (``parent_id`` None = workspace root)."""
+    """Build an ``object.move `` payload (``parent_id `` None = workspace root)."""
     payload: dict[str, Any] = {"objectId": object_id, "parentId": parent_id}
     if after_id is not None:
         payload["afterId"] = after_id
@@ -963,13 +962,13 @@ def build_class_create(
     parentless_role: str | None = None,
     display_template: str | None = None,
 ) -> dict[str, Any]:
-    """Build a ``class.create`` payload (web ``WorkspaceClient.createClass``).
+    """Build a ``class.create `` payload (web ``WorkspaceClient.createClass ``).
 
-    The class's title IS its (text-only) content: the ``name`` convenience
-    wraps into a single text token unless an explicit ``content_ast`` wins.
-    ``parentless_role`` ("page" | "block") is the parentless render role of
+    The class's title IS its (text-only) content: the ``name `` convenience
+    wraps into a single text token unless an explicit ``content_ast `` wins.
+    ``parentless_role `` ("page" | "block") is the parentless render role of
     the class's standalone instances — omitted = the
-    "page" default. ``display_template`` is the class-level displayTemplate
+    "page" default. ``display_template `` is the class-level displayTemplate
     (the members' derived-title format string) — omitted = inherit; on a
     re-issued create (the seed/ensure path) an omitted key PRESERVES the
     stored value (the applier's COALESCE arm).
@@ -1003,14 +1002,14 @@ def build_class_update(
     parentless_role: str | None | object = _UNSET,
     display_template: str | None | object = _UNSET,
 ) -> dict[str, Any]:
-    """Build a ``class.update`` payload (same name convenience as create).
+    """Build a ``class.update `` payload (same name convenience as create).
 
-    ``color=None`` sends an explicit null that CLEARS the class color;
-    omitting ``color`` leaves it untouched. ``parentless_role`` follows the
-    same keep-vs-clear contract: ``None`` clears the flag back to the
-    "page" default, omitting it keeps the stored role. ``display_template``
-    follows the same contract: ``None`` clears back to NULL/inherit,
-    ``""`` writes the explicit opt-out, omitting it keeps the stored value.
+    ``color=None `` sends an explicit null that CLEARS the class color;
+    omitting ``color `` leaves it untouched. ``parentless_role `` follows the
+    same keep-vs-clear contract: ``None `` clears the flag back to the
+    "page" default, omitting it keeps the stored role. ``display_template ``
+    follows the same contract: ``None `` clears back to NULL/inherit,
+    ``"" `` writes the explicit opt-out, omitting it keeps the stored value.
     """
     payload: dict[str, Any] = {"classId": class_id}
     if name is not None and content_ast is None:
@@ -1031,12 +1030,12 @@ def build_class_update(
 
 
 def build_class_unassign(object_id: str, class_id: str) -> dict[str, Any]:
-    """Build a ``class.unassign`` payload (OR-Set remove complement)."""
+    """Build a ``class.unassign `` payload (OR-Set remove complement)."""
     return _validated("class.unassign", {"objectId": object_id, "classId": class_id})
 
 
 def build_class_reorder(object_id: str, class_ids: list[str]) -> dict[str, Any]:
-    """Build a ``class.reorder`` payload (web ``WorkspaceClient.reorderClasses``).
+    """Build a ``class.reorder `` payload (web ``WorkspaceClient.reorderClasses ``).
 
     Display-only user order, LWW-by-arrival: the full ordered member list;
     the applier keeps ordered members first and appends any unlisted present
@@ -1046,15 +1045,15 @@ def build_class_reorder(object_id: str, class_ids: list[str]) -> dict[str, Any]:
 
 
 def build_tag_unassign(object_id: str, tag_id: str) -> dict[str, Any]:
-    """Build a ``tag.unassign`` payload (OR-Set remove, own table)."""
+    """Build a ``tag.unassign `` payload (OR-Set remove, own table)."""
     return _validated("tag.unassign", {"objectId": object_id, "tagId": tag_id})
 
 
 def build_workspace_feature_set(feature: str, enabled: bool) -> dict[str, Any]:
-    """Build a ``workspace.feature.set`` payload (the Features tab).
+    """Build a ``workspace.feature.set `` payload (the Features tab).
 
-    ``feature`` is one of the five core class families, ``journal``, or
-    ``readItLater`` (the ``WORKSPACE_FEATURES`` enum in ``features.py`` —
+    ``feature `` is one of the five core class families, ``journal ``, or
+    ``readItLater `` (the ``WORKSPACE_FEATURES `` enum in ``features.py `` —
     the journal and readItLater entries gate surfaces only, no class bits);
     the strict schema rejects the retired pre-reshape ids
     (journals/library/people/collections) outright. LWW by HLC on
@@ -1064,17 +1063,17 @@ def build_workspace_feature_set(feature: str, enabled: bool) -> dict[str, Any]:
 
 
 def build_external_ref_set(ref: str, node_id: str) -> dict[str, Any]:
-    """Build an ``external_ref.set`` payload (importer/sync-plugin id mapping).
+    """Build an ``external_ref.set `` payload (importer/sync-plugin id mapping).
 
-    ``ref`` is the caller-namespaced ``<provider>:<kind>:<externalId>`` key
-    (opaque to the protocol, 1..512 chars); ``node_id`` is the mapped node —
-    no referential integrity on the wire (the ``property_value`` precedent).
-    One LIVE mapping per ref: LWW by envelope ``(hlc, actor)``, a re-set moves.
+    ``ref `` is the caller-namespaced ``<provider>:<kind>:<externalId> `` key
+    (opaque to the protocol, 1..512 chars); ``node_id `` is the mapped node —
+    no referential integrity on the wire (the ``property_value `` precedent).
+    One LIVE mapping per ref: LWW by envelope ``(hlc, actor) ``, a re-set moves.
     """
     return _validated("external_ref.set", {"ref": ref, "nodeId": node_id})
 
 
 def build_external_ref_delete(ref: str) -> dict[str, Any]:
-    """Build an ``external_ref.delete`` payload — the LWW delete side; the
+    """Build an ``external_ref.delete `` payload — the LWW delete side; the
     derived tombstone lands even when the ref is unmapped."""
     return _validated("external_ref.delete", {"ref": ref})

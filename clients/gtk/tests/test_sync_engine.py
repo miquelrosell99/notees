@@ -813,7 +813,7 @@ class TestRealtime:
         assert result.cursor == 1
 
 
-# --- E2EE boundary (plan 04): wire ciphertext, plaintext mirror, locked skip ----
+# --- E2EE boundary: wire ciphertext, plaintext mirror, locked skip ----
 
 
 class TestE2eeBoundary:

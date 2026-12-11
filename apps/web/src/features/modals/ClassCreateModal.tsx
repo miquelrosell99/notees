@@ -1,5 +1,5 @@
 /**
- * ClassCreateModal (#14, upgraded 2026-10-22 — the classes gallery) — the
+ * ClassCreateModal (#14, upgraded — the classes gallery) — the
  * class-creation dialog, two modes under one Modal:
  *
  *  - Blank: a name, an icon (IconPickerPopup), and a color (ColorButton's

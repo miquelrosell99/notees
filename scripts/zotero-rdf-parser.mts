@@ -1,6 +1,6 @@
 /**
  * The Zotero RDF/XML export parser — the front half of the bulk importer
- * (2026-11-02, the Zotero-full-alignment slice). Dependency-free: a tiny
+ * (the Zotero-full-alignment slice). Dependency-free: a tiny
  * pull parser over the regular Zotero RDF serialization (pretty-printed,
  * elements line-anchored, text entity-escaped on a single line).
  *

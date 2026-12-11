@@ -285,7 +285,7 @@ void main() {
         ..addEnvelope(createEnvelope(node1, 'checkpoint me'));
       final service = await buildService(relay);
       // A class assignment populates the local class_member_set (keyed by
-      // node_uuid); the snapshot image keys by node_id. The 2026-12-07
+      // node_uuid); the snapshot image keys by node_id. The 
       // audit caught the verbatim copy inserting node_uuid into the image
       // and failing the whole build on any workspace with members.
       const classUuid = '50000000-0000-4000-8000-000000000001';

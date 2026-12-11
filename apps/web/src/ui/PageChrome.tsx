@@ -60,7 +60,7 @@ type AnyClient = WorkspaceClient | WorkerClient;
  * collapse toggle, and the "…" node menu. Each panel toggle sits in the
  * cluster above the column it reveals — the context toggle top-left, the
  * properties toggle top-right. The bar composes the fleet SurfaceTopBar
- * primitive (the register the 2026-10-22 hub commit
+ * primitive (the register the hub commit
  * generalized FROM this bar; composing it closes the loop): the bottom
  * hairline rides the primitive's border-bottom, and the ui/app/PanelLayout.css
  * `.surface-topbar.nt-node-topbar` override zeroes the primitive's
@@ -271,7 +271,7 @@ export function PageHeaderChrome({
   const peekInSidebar = useContext(OutlinerContext)?.openInSidebar ?? (() => {});
   // Stable identity — the memoized BlockRow compares it by reference, so a
   // fresh arrow per render would defeat the title row's bail-out. The page's
-  // own header opts out of the class displayTemplate (template:"off") — the
+  // own header opts out of the class displayTemplate (template: "off") — the
   // editable content title stays the authority on the page itself.
   const resolveName = useCallback((id: string) => titleOf(client, id, { template: "off" }), [client]);
   /**

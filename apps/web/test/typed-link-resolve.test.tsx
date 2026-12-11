@@ -1,5 +1,5 @@
 /**
- * Typed-link target resolution (SCHEMA.md, decided 2026-12-02): the verb
+ * Typed-link target resolution (SCHEMA.md, decided): the verb
  * editor lists the mark's recorded candidateSpans nearest-first, every
  * candidate requires explicit confirmation, a missing target renders broken
  * but stays confirmable, zero candidates falls back to explicit selection,

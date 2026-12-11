@@ -1,5 +1,5 @@
 /**
- * sorting — the multi-level sort model (2026-11-25): ONE sort vocabulary
+ * sorting — the multi-level sort model: ONE sort vocabulary
  * for the outline and cards views (the table's column-keyed multi-sort is
  * the same ruling over its columns). A sort is an ordered list of
  * SortFieldSpecs — each level a FIELD (name, created, edited, page, parent,

@@ -563,7 +563,7 @@ describe("L4 breadcrumb edit gestures", () => {
     // which defaults to YYYY-MM-DD — pin the slash format so the assertion
     // does not depend on settings-boot convergence order (the seeded
     // workspace pref and the device fallback can disagree under load,
-    // 2026-11-16 CI).
+    // CI).
     localStorage.setItem(`${DEVICE_SETTINGS_PREFIX}dateFormat`, '"YYYY/MM/DD"');
     const client = await seedClient();
     const chain = await client.ensureDateChain("2026-09-27");
@@ -575,7 +575,7 @@ describe("L4 breadcrumb edit gestures", () => {
     // trail populates from an async store hydration (deep links render null
     // first), so await convergence rather than asserting the first render:
     // under CI load the hydration lands after a synchronous getByRole
-    // (2026-11-16 — the year crumb was present, the month crumb not yet).
+    // (the year crumb was present, the month crumb not yet).
     expect(await screen.findByRole("button", { name: "2026/09" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "2026" })).not.toBeNull();
     // …but every chain edge is locked: no chevron buttons at all, and the

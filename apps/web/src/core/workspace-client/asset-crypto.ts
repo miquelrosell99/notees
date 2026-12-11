@@ -1,5 +1,5 @@
 /**
- * Asset-byte sealing for the CAS channel (plan 05).
+ * Asset-byte sealing for the CAS channel.
  *
  * The asset REST channel never enters the worker (asset-transport is pure
  * fetch on the main thread), and the custody cache is main-thread, so both

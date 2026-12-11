@@ -121,7 +121,7 @@ class PropertySchemaRow {
   final int? numberPad;
   final int? numberDecimals;
   final String? numberRounding;
-  /// Owner review 2026-10-05: the render contracts are
+  /// Owner review: the render contracts are
   /// PROPERTY-level — the value-display position ('panel' | 'bullet' |
   /// 'inline'; NULL = the 'panel' default; sanitized at the effective read).
   /// `hideWhenEmpty` rides the legacy NOT NULL column above (0 = unset);
@@ -264,7 +264,7 @@ class NodeCacheRepository {
   /// The maximum number of bound variables per SQLite statement is capped
   /// (SQLITE_MAX_VARIABLES — 32766 on modern builds, 999 on some Android
   /// SQLCipher builds), and several call sites pass id lists that scale
-  /// with the workspace (subtree purges, snapshot restores). The 2026-12-07
+  /// with the workspace (subtree purges, snapshot restores). The 
   /// live audit hit exactly that: a large-workspace restore built one
   /// `IN (…)` with tens of thousands of placeholders and the read died.
   /// Test-tweakable so the batching itself is pinned.
@@ -908,7 +908,7 @@ class NodeCacheRepository {
   }
 
   /// The effectively-block-flagged class ids of a snapshot database (owner
-  /// 2026-10-24, the parentlessRole render contract): every class whose own
+  ///, the parentlessRole render contract): every class whose own
   /// flag OR any extends-ancestor's (through the snapshot's class_hierarchy
   /// closure) is 'block' — the one-way demote read. Pre-v32 snapshots carry
   /// no `parentless_role` column and no closure guarantee: the guarded
@@ -1022,7 +1022,7 @@ class NodeCacheRepository {
       final content = (jsonDecode(contentJson ?? '[]') as List<dynamic>)
           .cast<Map<String, dynamic>>();
       // The derived content column can hold the CRDT text wrapper
-      // ([{type:'text', text:'<real AST JSON>'}]); unwrap before storing so
+      // ([{type: 'text', text: '<real AST JSON>'}]); unwrap before storing so
       // titles render as text instead of raw JSON.
       final name = jsonEncode(unwrapCrdtContentAst(content));
 
@@ -1041,7 +1041,7 @@ class NodeCacheRepository {
         position: positionByNode[uuid],
         // Document chrome ⇔ class, parentless (flag-aware — a parentless
         // member of a block-flagged class renders in the Block role, owner
-        // 2026-10-24), or main-presenting (the render cascade); the is_page
+        //), or main-presenting (the render cascade); the is_page
         // query flag mirrors it.
         isPage: isClass ||
             (parentId == null
@@ -1179,7 +1179,7 @@ class NodeCacheRepository {
   /// The table carries ONLY the per-class mechanics — the
   /// retired readonly/hide_when_empty columns are gone from the source (and
   /// `required`/`default_value` retired/moved to the schema with the owner
-  /// ruling 2026-10-20, `sequence` retired outright with 2026-10-21), so the
+  /// ruling,`sequence` retired outright with), so the
   /// legacy row model reads them as unset; the column guards keep pre-v25 /
   /// pre-v26 snapshots readable.
   Future<List<ClassPropertyEdgeRow>>
@@ -1670,7 +1670,7 @@ class NodeCacheRepository {
     return rows.first['parentless_role'] as String?;
   }
 
-  /// The class's own displayTemplate (2026-10-29 lockstep with the TS store
+  /// The class's own displayTemplate (lockstep with the TS store
   /// schema v36, `getClassDisplayTemplate` parity — SCHEMA.md): the raw
   /// registry column read. NULL = absent (inherit), '' = the explicit
   /// opt-out, a non-empty string = the template. Read UNFILTERED like
@@ -2913,7 +2913,7 @@ class NodeCacheRepository {
   // === External refs (importer/sync plugin mappings) ==========================
   //
   // The `external_ref.*` op family's derived state (owner requirement
-  // 2026-10-23, SCHEMA.md "External-id mappings" — the TS store schema v30
+  //SCHEMA.md"External-id mappings" — the TS store schema v30
   // mirror): a durable per-workspace `externalId -> nodeId` map carried by
   // the log. One LIVE mapping per (workspace, ref), LWW by envelope
   // (hlc, actor) on the ref key; the delete side keeps a tombstone per ref
@@ -4393,7 +4393,7 @@ class NodeCacheRepository {
   /// every schema [classId] binds (through the class_property rows, active
   /// or not — the web sweep lists `getClassBindings` regardless of the PC4
   /// flag) whose SCHEMA row carries a non-null `default_value` — the default
-  /// is SCHEMA-level since 2026-10-20 (one global default
+  /// is SCHEMA-level since (one global default
   /// per property, whatever class binds it), decoded from its JSON text.
   Future<List<({String propertySchemaId, dynamic defaultValue})>>
   classPropertyDefaultsOf(String classId) async {
@@ -4808,7 +4808,7 @@ class NodeCacheRepository {
   ///  - `property` — node-typed property values (`{"nodeId": ...}`), with
   ///    verb = propertySchemaId;
   ///  - `tag` — tag membership, one edge per tag derived from the node's
-  ///    derived tag list (the "tags are links" ruling, 2026-11-03 — a
+  /// derived tag list (the"tags are links" ruling, — a
   ///    tagged node links to its tag like a content mention; the appliers
   ///    recompute the list before every rebuild). Class assignment and
   ///    class_link chips deliberately stay OUT of the index.

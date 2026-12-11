@@ -16,7 +16,7 @@
    between siblings. The retired alternative — a group wrapper drawing a
    single boundary hairline and suppressing the sections' borders — died
    with the group: it forced an all-empty gate whose only job was
-   protecting the wrapper (2026-10-20). DayPageSections mounts a container
+   protecting the wrapper. DayPageSections mounts a container
    div around its Sections: the container rides the stack slot; its inner
    sections keep their own rhythm (no stack margin inside it). Sections
    elsewhere (side panel, graph cards) don't ride this stack and are

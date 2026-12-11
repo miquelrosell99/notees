@@ -80,7 +80,7 @@ export const mentionTokenSchema = z
 
 /**
  * Class chip — RENDER-ONLY reference to a class node (owner decision,
- * 2026-09-25): inserting or deleting a chip does NOT mutate the block's
+ *): inserting or deleting a chip does NOT mutate the block's
  * class_ids. Assignment is a separate gesture; a lint may suggest it.
  */
 export const classLinkTokenSchema = z
@@ -124,7 +124,7 @@ export const assetRefTokenSchema = z
  * editing-through-the-embed then ride the standard notification/op path.
  * Cycle guard (depth cap + visited set) is a renderer obligation.
  *
- * `view` (additive 2026-10-04) selects the presentation between
+ *`view` (additive) selects the presentation between
  * the two-point mention↔embed spectrum: absent (or the default "embed") =
  * the full live transclusion; "small_card" / "wide_card" = the intermediate
  * card references (a bounded card with the target's identity; navigation

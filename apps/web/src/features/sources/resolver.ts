@@ -229,7 +229,7 @@ export async function resolveSourceInput(
         `/resolve?pmid=${encodeURIComponent(classified.value)}`,
       );
     case "ads":
-      // Plan-07: wrapped prefs are opaque server-side — the unwrapped ADS
+      // wrapped prefs are opaque server-side — the unwrapped ADS
       // credential rides its own header. Fetched lazily so non-ADS inputs
       // never touch prefs.
       const token = options.adsApiToken ?? (await options.getAdsApiToken?.()) ?? "";

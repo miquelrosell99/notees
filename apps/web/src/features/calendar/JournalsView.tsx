@@ -2,7 +2,7 @@
  * JournalsView — the journal feed: a continuous, today-centered scroll of
  * day entries, newest first. A day page is PERMANENTLY ADDRESSABLE
  * scaffolding, not a record that comes and goes (the owner ruling,
- * 2026-10-29): every calendar day in the window renders an entry whether or
+ *): every calendar day in the window renders an entry whether or
  * not the day node exists in the log yet. A REALIZED day (the node exists
  * and is live) renders its full embedded page view; an UNREALIZED day
  * renders a slim virtual entry — the realized entries' own embedded date

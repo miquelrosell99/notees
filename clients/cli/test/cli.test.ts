@@ -627,7 +627,7 @@ describe("export markdown", () => {
   });
 
   it("children render in child-position order from the local store (the bundle never rides a paged scan)", async () => {
-    // The plan-07 local-first architecture: the bundle reads the derived
+    // The local-first architecture: the bundle reads the derived
     // store's position-ordered children, recurses into discovered inline
     // children, skips child pages — and by construction cannot touch a
     // paged object scan (there is no server content read left). The fixture
@@ -1199,7 +1199,7 @@ describe("import koreader (reading state + highlights)", () => {
     ["status"] = "finished",
 }
 `;
-  // 1730000000 = 2024-10-27 (UTC).
+  // 1730000000 = (UTC).
   const READING_LUA = `return {
     ["annotations"] = {
         [1] = { ["pageno"] = 10, ["text"] = "Primera aproximación al problema" },
@@ -1252,7 +1252,7 @@ describe("import koreader (reading state + highlights)", () => {
     const result = JSON.parse(h.io.stdoutText) as { created: number; matched: number; readStateSynced: number; highlightsAdded: number; highlightsExisting: number; skipped: number };
     expect(result).toMatchObject({ created: 2, matched: 0, readStateSynced: 2, highlightsAdded: 3, highlightsExisting: 0, skipped: 1 });
 
-    // Book 1: created with author, finished state + both read dates on the 2024-10-27 day node.
+    // Book 1: created with author, finished state + both read dates on the day node.
     await h.runCli("--json", "object", "list", "--q", "Surgical therapy of peri-implantitis");
     const book1 = (JSON.parse(h.io.stdoutText).objects as Array<{ id: string; name?: string | null }>).find(
       (o) => o.name === "Surgical therapy of peri-implantitis, de Schwarz F",
@@ -2850,7 +2850,7 @@ describe("search (query language)", () => {
     return id;
   }
 
-  it('class:"journal article" AND year:>2010 returns the right pages (DSL → AST → POST /query)', async () => {
+  it('class: "journal article" AND year:>2010 returns the right pages (DSL → AST → POST /query)', async () => {
     const h = harness;
     const old = await makeJournalArticle("dslpaper1901", 1901);
     const modern = await makeJournalArticle("dslpaper2015", 2015);
@@ -3586,7 +3586,7 @@ describe("workspace selection (--workspace)", () => {
     const { id } = JSON.parse(io.stdoutText);
 
     // The object lives in the named workspace, not the server default — the
-    // plan-07 truth is the relay log (the content reads retired).
+    // truth is the relay log (the content reads retired).
     const createsIn = async (ws: string): Promise<string[]> => {
       const res = await h.app.inject({
         method: "POST",
@@ -4008,7 +4008,7 @@ describe("auth store (existing API keys)", () => {
     );
     const created = JSON.parse(createIo.stdoutText) as { id: string };
     // …a user key addresses the server default workspace — the create rode
-    // the relay log there (the content reads retired with plan 07).
+    // the relay log there (the content reads retired with).
     const cup = await h.app.inject({
       method: "POST",
       url: "/api/relay/v2/catch-up",
@@ -5280,7 +5280,7 @@ describe("covers (one-gesture cover)", () => {
 
     // The compiler and AST accept the coverAsset wire-field predicate, but
     // the query-language GRAMMAR has no spelling for it yet — run the AST
-    // through the local store (plan 07 retired POST /api/query; execution
+    // through the local store (retired POST /api/query; execution
     // is local since the rewrite).
     const ast = {
       version: 2,
@@ -5634,7 +5634,7 @@ describe("asset bulk add / attach / list", () => {
 
   /** The derived node_asset rows for a node (the workspace derived SQLite). */
   function attachedAssets(dataDir: string, nodeId: string): Array<{ asset_id: string }> {
-    // The server's own derived file is lazily hydrated since plan 07, so the
+    // The server's own derived file is lazily hydrated since, so the
     // assertion reads the CLI's local derived store (synced from the relay;
     // the harness keeps its state file — and therefore its stores — in
     // dataDir).

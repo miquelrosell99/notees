@@ -1,6 +1,6 @@
 /**
  * The Zotero full-alignment migration (scripts/migrate-zotero-full-alignment.mts)
- * — the 2026-11-02 slice that added the 31 source pool properties (UUID tails
+ * the slice that added the 31 source pool properties (UUID tails
  * …057–…075; `pmcid` pinned onto the base family like `pmid`) and the full
  * per-class binding table (SYSTEM_SOURCE_CLASS_BINDINGS, 39 classes).
  *

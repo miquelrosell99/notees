@@ -1,5 +1,5 @@
 /**
- * verify-migration — the honest post-migration check (2026-11-02, the
+ * verify-migration — the honest post-migration check (the
  * apply-through-server + self-heal-sweep slice).
  *
  * For each workspace: reads the migration's envelopes from the relay log
@@ -12,7 +12,7 @@
  * workspace store may be served from a snapshot-restore temp file with a
  * stub at the derived path, WAL state makes side reads racy, and a
  * fat-fingered UUID literal returns honest-looking nulls (all three burned
- * the 2026-11-02 pmid migration post-check; every layer had actually
+ * the pmid migration post-check; every layer had actually
  * converged). The convergence endpoint answers from the server's own
  * connection — the same read path every route serves from.
  *

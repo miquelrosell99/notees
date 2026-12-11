@@ -5,7 +5,7 @@
  *
  * The worker owns the only store. Reads are synchronous here, so they are
  * served from a small local cache keyed by method+args; the worker posts a
- * {type:"changed"} notification after every local apply and sync completion
+ * {type: "changed"} notification after every local apply and sync completion
  * (coalesced worker-side), and the proxy then re-fetches the
  * impacted cache keys — in ONE multiRead round-trip per drain, and only the
  * keys the change payload actually invalidates — and notifies its own
@@ -352,7 +352,7 @@ export class WorkerClient {
   };
 
   private readonly onSyncPhase: ((phase: string, message: string) => void) | undefined;
-  /** Latest boot-time OPFS durability probe (the {type:"storageHealth"} push). */
+  /** Latest boot-time OPFS durability probe (the {type: "storageHealth"} push). */
   private lastStorageHealth: StorageHealth | null = null;
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
   /** The E2EE workspace key, forwarded to the read replica's init (sealed-snapshot restores). */
@@ -1526,7 +1526,7 @@ export class WorkerClient {
    */
   /**
    * Merge in worker mode: the worker owns the store, so the planner runs
-   * THERE (no server merge route — plan-07 retired it).
+   * THERE (no server merge route — retired it).
    */
   async planMergeSummary(sourceId: string, targetId: string): Promise<MergePlanSummary> {
     return (await this.call("planMergeSummary", [sourceId, targetId])) as MergePlanSummary;
@@ -1596,7 +1596,7 @@ export class WorkerClient {
     // fills it on a macrotask, so a same-tick consumer (this async path reads
     // getAssetInfo synchronously inside) would always see undefined and the
     // thumbnail cache would pin the null for the session — covers rendered
-    // "No image bytes" even with complete data (2026-10-04). Await the worker
+    //"No image bytes" even with complete data. Await the worker
     // read directly; this path is already async.
     const info = (await this.call("getAssetInfo", [assetNodeId])) as AssetInfo | undefined;
     if (info === undefined || !info.mimeType.startsWith("image/")) return null;
@@ -1707,7 +1707,7 @@ export class WorkerClient {
   }
 
   /**
-   * Per-user UI prefs (favorites/recents, server-side). Plan-07: the REST
+   * Per-user UI prefs (favorites/recents, server-side).: the REST
    * call is MAIN-THREAD here (not RPC'd into the worker) because the prefs
    * blob wraps/unwraps with the account master key, and custody never
    * enters the worker. Same device-local cache fallback, tagged `source`.

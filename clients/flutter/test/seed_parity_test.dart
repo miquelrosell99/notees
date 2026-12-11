@@ -7,14 +7,14 @@ import 'package:notees/domain/services/local_workspace_seed.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Seed-parity tests for the citations-model revision (2026-09-27), in
+/// Seed-parity tests for the citations-model revision, in
 /// lockstep with the TS seed manifest (`packages/domain/src/seeds.ts`):
 /// fixed UUIDs, never reused; new classes extend `source`; the creator
-/// family is `authors` (free-text multi, retyped from object 2026-10-23)
+/// family is`authors` (free-text multi, retyped from object)
 /// + `linkedAuthors` (the explicit node-typed person linkage to `agent`,
 /// reinstated at …0006-…0001) + `editors` (free-text multi, …0006-…0002).
 ///
-/// Also pins the #14 follow-up five (owner list, 2026-10-06):
+/// Also pins the #14 follow-up five (owner list):
 /// definition/idea/place/project as plain seeds + trip extending event
 /// (the events-family cascade) — the fixed ids, the static-map coverage,
 /// the local seed emission, and the features.ts gating/family mirror.
@@ -32,7 +32,7 @@ void main() {
   group('system UUID parity', () {
     test('all system class UUIDs are unique and live in the 0001 block', () {
       const uuids = <String>[
-        // …0001 was withdrawn 2026-10-07 (the seeded `class` meta class is
+        // …0001 was withdrawn (the seeded`class` meta class is
         // retired — never reused); no live constant carries it.
         SystemClassUuids.page,
         SystemClassUuids.year,
@@ -98,7 +98,7 @@ void main() {
         SystemPropertyUuids.taskClosedDate,
         SystemPropertyUuids.taskRecurrence,
         // The task→project membership relation (the weblink-extends
-        // plain-seed follow-up, 2026-10-28): the constant joins the block;
+        // plain-seed follow-up): the constant joins the block;
         // the row itself converges through the shared log (the local seed
         // authors no task-family property rows — the documented
         // creator-slice divergence).
@@ -168,7 +168,7 @@ void main() {
         'Card stability',
       ]);
 
-      // authors: object → text, multi (owner retype ruling 2026-10-23) —
+      // authors: object → text, multi (owner retype ruling) —
       // the UUID …0012 unchanged, the object filter superseded.
       final authors = specs['authors']!;
       expect(authors.propertySchemaId, SystemPropertyUuids.authors);
@@ -266,7 +266,7 @@ void main() {
     // The card slice record (seeds.ts `CARD_FAMILY_SEED` +
     // `CARD_PROPERTY_UUIDS` + SYSTEM_PROPERTY_UUIDS): six SRS schedule
     // schemas at the …0004- block, class-bound to `card`, all UNPINNED (the
-    // 2026-10-27 pinned roster is frozen and no card field joins it);
+    // pinned roster is frozen and no card field joins it);
     // cardDue is the datetime-typed due date, the five numbers carry the
     // SM-2 ease factor and the FSRS difficulty/stability alongside
     // reps/interval. The class itself is RENAMED (display name
@@ -342,7 +342,7 @@ void main() {
   });
 
   group('deploy-catalog five (#14 follow-up)', () {
-    // The #14 follow-up seed convergence (owner list, 2026-10-06): the
+    // The #14 follow-up seed convergence (owner list): the
     // deploy catalog's missing everyday classes — definition/idea/place/
     // project as plain seeds, trip extending event so the events-family
     // cascade reaches it. The seeds.ts record (…0043-…0047), pinned here
@@ -361,8 +361,8 @@ void main() {
     ];
 
     // The WITHDRAWN class slots the five must never collide with: …0001
-    // (the seeded `class` meta class, retired 2026-10-07) and …0042
-    // (`cover`, withdrawn 2026-10-04 the day it was minted) — dead slots,
+    // (the seeded`class` meta class, retired) and …0042
+    // (`cover`, withdrawn the day it was minted) — dead slots,
     // never reused (the seeds.ts withdrawal comments).
     const withdrawnClassIds = <String>[
       '00000000-0000-0000-0001-000000000001',
@@ -448,7 +448,7 @@ void main() {
 
   group('workflows slice 2: the question/plan pair (2026-10-30)', () {
     // The workflows-mechanism seed convergence (main-repo commit 0728d80d8,
-    // 2026-10-30): the everyday `question`/`plan` classes the research
+    //): the everyday`question`/`plan` classes the research
     // workflow reuses — deploy-catalog plain seeds in the exact #14
     // follow-up precedent (seeds.ts …0066/…0067, the next genuinely-free
     // slots after the roster's …0065), enabled by default, no extends (no
@@ -796,7 +796,7 @@ void main() {
       expect(systemClassDisplayNames['event'], 'Event');
       expect(systemClassDisplayNames['birthday'], 'Birthday');
       expect(systemClassDisplayNames['trip'], 'Trip');
-      // The 2026-10-28 rename: the UUID …0011 is unchanged, only the
+      // The rename: the UUID …0011 is unchanged, only the
       // display wording moves (the seeds.ts SYSTEM_CLASS_DISPLAY_NAMES
       // record).
       expect(systemClassDisplayNames['card'], 'Memorization card');
@@ -826,9 +826,9 @@ void main() {
             reason: 'extends target $target is seeded');
       }
       // The property-schema axis seeds the creator-family slice
-      // (authors + linkedAuthors + editors — the 2026-10-23 source-library
+      // (authors + linkedAuthors + editors — the source-library
       // lockstep) and the card family's six SRS schedule schemas (the
-      // 2026-10-28 memorization-cards lockstep); the meeting/event/birthday
+      // memorization-cards lockstep); the meeting/event/birthday
       // bindings and the rest of the bibliography pool are server-seeded
       // (the documented divergence).
       expect(
@@ -910,18 +910,18 @@ void main() {
         () async {
       final emitted =
           await LocalWorkspaceSeed(syncService).ensureLocalWorkspace();
-      // 35 class.create (the seeded `class` meta class retired 2026-10-07;
+      // 35 class.create (the seeded`class` meta class retired;
       // web_page joins the source family; meeting + event + birthday join as
-      // the full events family, 2026-10-07; the #14 follow-up five join,
-      // 2026-10-06; the question/plan pair join, 2026-10-30) + 7 class.setExtends (song, tv_series, conference,
+      // the full events family,; the #14 follow-up five join,
+      //; the question/plan pair join) + 7 class.setExtends (song, tv_series, conference,
       // web_page — all extend source; meeting, birthday, trip extend event) +
       // 9 propertySchema.create + 9 class.property.set (the creator-family
       // slice — authors retyped text-multi, linkedEditors node-typed to
       // agent, editors text-multi; source-library slice 1 task 4,
-      // 2026-10-23 — plus the card family's six SRS schedule schemas,
-      // card-bound + all unpinned, memorization-cards slice 2026-10-28) +
+      // plus the card family's six SRS schedule schemas,
+      // card-bound + all unpinned, memorization-cards slice) +
       // 1 object.create (Inbox; the scratchpad seed was
-      // withdrawn 2026-10-05).
+      // withdrawn).
       expect(emitted, 61);
 
       final db = await database.database;
@@ -936,7 +936,7 @@ void main() {
         (SystemClassUuids.event, 'Event'),
         (SystemClassUuids.birthday, 'Birthday'),
         (SystemClassUuids.trip, 'Trip'),
-        // The 2026-10-28 rename: the UUID …0011 is unchanged, the display
+        // The rename: the UUID …0011 is unchanged, the display
         // wording is "Memorization card" (the seeds.ts record).
         (SystemClassUuids.card, 'Memorization card'),
       ]) {
@@ -1045,7 +1045,7 @@ void main() {
         [SystemClassUuids.trip, SystemClassUuids.event],
       );
       expect(tripClosure, hasLength(1));
-      // The full events family (2026-10-07 follow-up): meeting + birthday
+      // The full events family (follow-up): meeting + birthday
       // extend event exactly like trip (edge + closure).
       for (final classId in [
         SystemClassUuids.meeting,
@@ -1094,7 +1094,7 @@ void main() {
       expect(linkedRow.single['type'], 'object');
       expect(linkedRow.single['multi'], 1);
 
-      // The card family (memorization-cards slice, 2026-10-28): the six
+      // The card family (memorization-cards slice): the six
       // SRS schedule schemas land at the …0004- block, class-bound to
       // `card`, all unpinned; cardDue is datetime, the five numbers carry
       // reps/interval/ease/difficulty/stability.

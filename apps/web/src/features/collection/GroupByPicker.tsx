@@ -1,6 +1,6 @@
 /**
  * GroupByPicker — the collection chrome's "Group by" dropdown (the generic
- * group-by, 2026-11-25): the pseudo-axes (page / parent / tag / class /
+ * group-by): the pseudo-axes (page / parent / tag / class /
  * created / edited) plus every groupable (non-text) property the item set
  * carries, with a SEARCH BOX filtering the list by name. Date-typed axes
  * (datetime properties, created, edited) carry a ZOOM SUBMENU — year /

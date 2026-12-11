@@ -5,7 +5,7 @@ import 'package:notees/domain/query/query_placeholders.dart';
 /// period bounds, `{today}` in timestamp vs value positions, unknown tokens
 /// passing through verbatim, pinned `now`.
 void main() {
-  // A Wednesday (2026-11-04 is a Wednesday) so the ISO-week arms have a
+  // A Wednesday (is a Wednesday) so the ISO-week arms have a
   // fixed Monday/Sunday. Local-time fields: the TS reference reads the
   // machine-local calendar day.
   final wednesday = DateTime(2026, 11, 4, 15, 30);

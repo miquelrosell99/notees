@@ -1,5 +1,5 @@
 /**
- * Multi-level sort tests (2026-11-25): the shared sorting.ts model (field
+ * Multi-level sort tests: the shared sorting.ts model (field
  * values — select option order, datetime days, numbers; the stable
  * multi-level comparator with empty-sinks-last), the SortFieldsPanel popup
  * (levels in priority order, direction toggle, reorder, the add-row

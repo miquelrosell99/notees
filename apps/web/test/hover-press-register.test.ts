@@ -1,5 +1,5 @@
 /**
- * The drift-sweep alignment slices (2026-10-16) — CSS-source pins for the
+ * The drift-sweep alignment slices — CSS-source pins for the
  * hover/press/hit-area register, the §7 list-row register, the §8
  * range-syntax media queries across the palette, the hub rows, the settings
  * accents, and the two JS matchMedia call sites, plus the final six-note
@@ -84,7 +84,7 @@ describe("compact hub actions reach the 48px floor and press", () => {
 });
 
 describe("hub/list row names ride the §7 list-row register", () => {
-  // The register's home since the 2026-10-26 ListRow extraction is the fleet
+  // The register's home since the ListRow extraction is the fleet
   // ListRow.css (14px/600 on-surface rides .list-row__primary, the muted
   // stamp color rides .list-row__trailing); the hub stylesheets keep only
   // their deviations — the stamp size override and the button contracts.
@@ -128,7 +128,7 @@ describe("custom buttons carry the pressed layer (skill §6 tactile press)", () 
     // the CTA is the kit primary Button, whose pressed register is pinned
     // here as the single source of truth. The register lives in the Button
     // wrapper's variant classes since the shadcn-catalog migration
-    // (Button.css retired 2026-10-19).
+    // (Button.css retired).
     expect(journalsCss).not.toMatch(/\.journals-empty__action/);
     const buttonSrc = fs.readFileSync(
       path.join(process.cwd(), "src", "components", "ui", "kit", "Button.tsx"),

@@ -1568,7 +1568,7 @@ export function TableView(props: NodeCollectionProps) {
   }, [rows, sort, client, allColumns, props.nestUnderParents, props.defaultSortMode]);
 
   /**
-   * The generic group-by (2026-11-25): with a `groupBy` spec the table
+   * The generic group-by: with a`groupBy` spec the table
    * renders ONE TABLE PER GROUP — the shared engine derives the groups
    * (select axes in option order with empty options included, date axes at
    * their zoom, the no-value group trailing); the sort/column/selection

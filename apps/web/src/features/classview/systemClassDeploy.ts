@@ -170,7 +170,7 @@ export async function deploySystemClass(
   } else {
     // Generic family: the manifest's specs bound to this class (binding rows
     // carry no order — a pin is a classification, never an order;
-    // sequence retired 2026-10-21). The existence check reads
+    // sequence retired). The existence check reads
     // the REGISTRY only (getRegistryBindings):
     // getClassBindings read-synthesizes the seed-spec fallback rows, so a
     // workspace whose binding rows were never authored would LOOK bound

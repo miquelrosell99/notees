@@ -31,7 +31,7 @@
  *     keying, never a hardcoded node set);
  *  3. the Sources FEATURE is on (an absent row or explicit enabled:false —
  *     the family toggle — is the ONLY off switch; generation has no toggle
- *     of its own, the owner ruling 2026-10-29: the opt-out is pinning or a
+ * of its own, the owner ruling: the opt-out is pinning or a
  *     hand-edit, never a default-off switch);
  *  4. a PINNED citekey is never touched;
  *  5. the pattern render from current metadata (collision-suffixed against

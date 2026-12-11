@@ -13,7 +13,7 @@ import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
 import { FakeRelay } from "./fake-relay.js";
 
-// Unit specs for the workflow + feature surface over the plan-07 local-first
+// Unit specs for the workflow + feature surface over the local-first
 // architecture: the CLI syncs through the relay wire protocol into a local
 // derived store (test/fake-relay.ts implements that wire over an in-memory
 // envelope log); the convergence probes read the local store; the writes ride
@@ -120,7 +120,7 @@ describe("workflow list (anchor-only probe)", () => {
 
     const code = await runCli(io, "--json", "workflow", "list");
     expect(code).toBe(EXIT.ok);
-    // No content API route exists on the wire anymore (plan 07 retired it);
+    // No content API route exists on the wire anymore (retired it);
     // the only traffic is the sync cycle (key probe + snapshot meta + catch-up).
     expect(relay.calls.every((call) => !call.path.startsWith("/api/objects"))).toBe(true);
     // Two catch-up cycles: the bootstrap sync, then the keyless seed-shim

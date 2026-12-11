@@ -99,7 +99,7 @@ export async function buildServer(
       methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       // The sealed-asset IV rides asset downloads; browsers refuse to hand a
       // cross-origin client a non-exposed header (the web client reads it to
-      // decrypt — plan 05).
+      // decrypt).
       exposedHeaders: ["x-notees-asset-iv"],
     });
   }

@@ -960,7 +960,7 @@ class TestPrefs:
             return httpx.Response(200, json=body)
 
         client, _ = _make_client(_router({("GET", "/api/me/prefs"): handler}))
-        # ``None`` serializes as an empty body, so the JSON parse itself
+        # ``None `` serializes as an empty body, so the JSON parse itself
         # raises — a ValueError either way, never a half-read default.
         with pytest.raises(ValueError):
             client.get_prefs()

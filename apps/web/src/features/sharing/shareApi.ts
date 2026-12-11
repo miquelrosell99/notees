@@ -248,7 +248,7 @@ export function revokeShare(
 
 /**
  * Attach (or replace) a share's sealed artifact — the b64u iv ‖ tag ‖ ct
- * ciphertext (plan 08). The decryption key NEVER travels here: it lives only
+ * ciphertext. The decryption key NEVER travels here: it lives only
  * in the published link's #fragment.
  */
 export function putShareArtifact(

@@ -1,5 +1,5 @@
 /**
- * TasksHub — the tasks hub's dedicated master–detail surface (2026-11-26):
+ * TasksHub — the tasks hub's dedicated master–detail surface:
  * the stacked live-query sections retire into a LEFT QUERY-LIST PANEL
  * (Overdue / Today / Upcoming / Unscheduled — the taskSections.ts ASTs,
  * unchanged) and the content column renders ONE section's collection at a
@@ -33,9 +33,9 @@
  * stack — a device that persisted "sections" as its hub mode reads it back
  * against the offered set, fails the sanitize, and falls to the outline.
  *
- * Below the sweeps rides the PROJECTS group (2026-11-26): a collapsible,
+ * Below the sweeps rides the PROJECTS group: a collapsible,
  * height-capped, searchable list of the tasks' project contexts — the
- * explicit Project property values (the 2026-10-28 task→project relation),
+ * explicit Project property values (the task→project relation),
  * falling back to each task's containing page, trailing a "No project"
  * bucket. The list derives from the OPEN tasks (closed ones are reachable
  * through All tasks once a project is selected); badges count the sweep ∩
@@ -323,7 +323,7 @@ function TasksHubBody({
 }
 
 /**
- * ProjectsGroup — the panel's projects list (2026-11-26): collapsible
+ * ProjectsGroup — the panel's projects list: collapsible
  * (device-local), height-capped with its own scroll, searchable by title.
  * Rows ride the same nav-list register as the sweeps, counts reading the
  * project ∩ the hub's filtered set; the "No project" bucket trails the

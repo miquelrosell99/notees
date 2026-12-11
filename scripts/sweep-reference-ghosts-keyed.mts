@@ -13,7 +13,7 @@
  * cross-check, and decrypts an OFFLINE relay copy in-memory to run the
  * parity-pinned structural scan.
  *
- * What is plaintext where (verified 2026-12-11 against packages/sync +
+ * What is plaintext where (verified against packages/sync +
  * packages/store before relying on it): the sync engine decrypts envelopes
  * BEFORE the store applies them (packages/sync/src/sync-engine.ts), so the
  * CLI's derived store carries PLAINTEXT payloads only in (a) the quarantine

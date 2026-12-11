@@ -14,7 +14,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// Acceptance for the default-mirror sweep port (web
 /// `unassignClass` parity): removing a class sweeps the node's authored
 /// values that merely MIRROR the schema's global default (schema-level
-/// since 2026-10-20, whatever class binds it) —
+/// since, whatever class binds it) —
 /// explicit property.unset envelopes enqueued BEFORE the class.unassign so
 /// every client converges; values differing from a default survive, marked
 /// unbound; schemas without a default never sweep.

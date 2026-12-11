@@ -342,7 +342,7 @@ describe("NodeContextMenu Share… item", () => {
   });
 });
 
-describe("SharePageModal — sealed links (plan 08)", () => {
+describe("SharePageModal — sealed links", () => {
   const SEALED_ROW: UnifiedShareEntry = unifiedRow("env-sealed-1");
 
   function stubSealedFetch() {

@@ -17,3 +17,8 @@ apps/server/data
 # Runtime data and local verification artifacts (never build context).
 config
 scripts/migrated-verify
+
+# Agent worktrees and per-client tool caches (rebuilt inside the image).
+.worktrees
+**/.venv
+**/.dart_tool

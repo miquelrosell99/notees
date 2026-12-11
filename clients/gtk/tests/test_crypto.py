@@ -135,10 +135,10 @@ def test_wrong_key_fails(fixture: dict[str, Any], envelopes: list[RelayEnvelope]
         decrypt_envelope(wrong, envelopes[0])
 
 
-# --- custody half (plan 04): the scrypt KDF record, key wrap, envelope/bytes encryption -
+# --- custody half: the scrypt KDF record, key wrap, envelope/bytes encryption -
 
 
-#: The plan-01 TS golden vector (``packages/protocol/test/crypto.test.ts``
+#The TS golden vector (``packages/protocol/test/crypto.test.ts ``
 #: "server-format interop") ported with EXACT-string equality: fixed
 #: salt/iv/master bytes, the expected wrapped record + verifier produced by
 #: node:crypto with the server's exact formulas (apps/server/src/auth.ts).

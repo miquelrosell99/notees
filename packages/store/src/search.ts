@@ -316,7 +316,7 @@ export interface RankedSearchHit {
    * subsequence — loose by design, Capacities "find by intent") ·
    * 7 property fan-out. Search consumers that only want direct matches
    * filter `tier <= 3`; treating every row of a search page as a direct
-   * match is the bug this field exists to prevent (2026-11-16: a cleanup
+   * match is the bug this field exists to prevent (a cleanup
    * loop consumed unannotated fuzzy-rescue rows as exact matches).
    */
   tier: number;

@@ -1,5 +1,5 @@
 /**
- * QueryAST v2 — the parameterized grammar (`.plans/…-query-ast-v2` is the
+ * QueryAST v2 — the parameterized grammar (is the
  * design; this file pins the wire contract).
  *
  * v2 folds the v1 64-variant flat condition union into 6 types:

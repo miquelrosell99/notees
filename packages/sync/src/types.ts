@@ -209,10 +209,10 @@ export interface SnapshotUploadProgress {
   totalBytes: number;
 }
 
-// --- E2EE boundary (spec §2) --------------------------------------------------------
+// --- E2EE boundary --------------------------------------------------------
 
 /**
- * E2EE boundary (spec §2): encrypt at the push boundary, decrypt after
+ * E2EE boundary: encrypt at the push boundary, decrypt after
  * receive/before apply, seal snapshot blobs. The engine is key-agnostic —
  * the client owns custody and passes a provider (or null to disable).
  */

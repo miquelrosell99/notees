@@ -18,7 +18,7 @@
  * What this harness deliberately does NOT measure (no browser here): cold
  * settled first paint in-page, pan/zoom and family-toggle p95 FRAME times,
  * GL context-loss recovery. Those need the live-stack probe; the baseline
- * note (.audits/graph-baseline-2026-12-02.md) records them as deferred and
+ * note (.audits/graph-baseline-.md) records them as deferred and
  * names the capture path. Family-toggle GL/worker recreation counts are
  * pinned by test instead (apps/web/test/graph-interactions.test.tsx — zero
  * reconstructions across toggles).

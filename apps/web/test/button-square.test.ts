@@ -3,7 +3,7 @@
  * A button's visible box is never taller than it is wide: the width floor
  * rides the SAME height token as the size, so a short label ("+1") renders
  * as a square and a long label may grow wider, never narrower (owner ruling
- * 2026-10-28, born from the "+N" classes trigger reading as a tall sliver).
+ *born from the"+N" classes trigger reading as a tall sliver).
  * jsdom has no layout — the rule text is the spec (the chevron-test
  * precedent).
  */

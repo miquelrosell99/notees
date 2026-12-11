@@ -5,7 +5,7 @@
  * a MessageChannel).
  *
  * Why a replica and not a second connection to the same file: the OPFS
- * VFSes have no WAL (the opfs-wl spike, 2026-12-04 — a reader blocks for the
+ * VFSes have no WAL (the opfs-wl spike, — a reader blocks for the
  * writer's whole transaction), so a shared-file reader would serialize
  * behind every write transaction. A replica has its own database: reads
  * NEVER wait for the writer — the sync engine's applies, the persist

@@ -30,7 +30,7 @@
  * the content already marks it inline — membership is untouched, and the
  * ×/drag gestures work there the same). A trailing add-class entry (the
  * dashed AddPill) opens the same class picker, anchored at itself — in the
- * GLOBAL MULTI-SELECT variant (2026-11-20): picks append and the picker
+ * GLOBAL MULTI-SELECT variant: picks append and the picker
  * stays open, the assigned classes render as the picker's top pill section
  * (drag to reorder, × to remove — each diff commits the matching write:
  * assign / unassign / reorder), and a checkmarked row pick toggles the
@@ -571,7 +571,7 @@ export function NodePills({
           onClose={() => setPickerOpen(false)}
           searchPlaceholder="Search classes"
           onChange={(next) => {
-            // The multi-select contract (2026-11-20): the picker stays open
+            // The multi-select contract: the picker stays open
             // for consecutive picks; the diff between the reported selection
             // and the node's assigned classes names the write — an addition
             // assigns, a removal unassigns (dissolving inline links), and an

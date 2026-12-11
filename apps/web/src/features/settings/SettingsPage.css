@@ -129,7 +129,7 @@
   transition: border-color var(--motion-duration-short) var(--motion-easing-standard);
 }
 
-/* The hover/press feedback rides state layers (the 2026-10-15 re-audit
+/* The hover/press feedback rides state layers (the re-audit
    removed the IconPickerPopup's hover-scale; hover-scale is not in the
    tactile map). The accent fill is the inline seed color, so the layer
    composes as an inset ::after overlay instead of a background swap. */

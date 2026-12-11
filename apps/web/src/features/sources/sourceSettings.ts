@@ -26,7 +26,7 @@ export interface SourceSettingsClient {
 
 /**
  * The citekey/resolver-surface snapshot of the sources feature settings.
- * Generation has NO toggle (the owner ruling 2026-10-29: citekeys always
+ * Generation has NO toggle (the owner ruling: citekeys always
  * generate while the Sources feature is on — the opt-out is pinning or a
  * hand-edit, never a default-off switch); the snapshot carries the feature
  * gate itself so every consumer keys off ONE read.
@@ -41,7 +41,7 @@ export interface SourceSettingsSnapshot {
    * key is the server default ON — only an explicit `false` disables.
    */
   resolverEnabled: boolean;
-  /** The reading tracker (proposal 2026-11-26): off unless explicitly enabled. */
+  /** The reading tracker (proposal): off unless explicitly enabled. */
   readingTracker: boolean;
   /**
    * The citekey authority (SCHEMA.md "Citations — citekey authority"):

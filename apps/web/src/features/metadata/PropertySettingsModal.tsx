@@ -27,7 +27,7 @@ import type { AnyClient } from "./shared.js";
  * PropertySettingsModal (S2, the property-definition surfaces batch) — the
  * property's BASE-DEFINITION editor, grown from the settings modal (the
  * per-label entry in the properties table stays). v1 PropertyView's config
- * section port 1:1, adapted to the v2 wire (the owner-2026-10-20 update
+ * section port 1:1, adapted to the v2 wire (the owner- update
  * fields) and the fleet kit:
  *
  *  - rename + icon (update {icon}, the keep/clear contract);
@@ -206,7 +206,7 @@ export function PropertySettingsModal({
             bullet/inline positions ride the icon-button register
             (select/multi_select/boolean only); the panel default and the
             pill row — the dedicated pills row under the block, the empty
-            pill the add affordance (2026-11-26, the display-position
+            pill the add affordance (the display-position
             program) — are type-agnostic. */}
         {(() => {
           const iconButtonCapable =

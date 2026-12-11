@@ -1,7 +1,7 @@
 /**
  * Outline-row breadcrumbs tests (jsdom): the containing-page trail rides
  * ABOVE every outline result row by default (`showBreadcrumbs`) — the breadcrumbs retired with the Logseq-era reference rows
- * (2026-10-21) are back as shared outline chrome. The trail is ancestors
+ * are back as shared outline chrome. The trail is ancestors
  * only, read-only navigation context; a reference row carrying
  * `meta.containingPageId` truncates at that page and drops its crumb (the
  * group header / the row itself already names it). The classed-nodes

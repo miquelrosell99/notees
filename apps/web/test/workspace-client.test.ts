@@ -48,7 +48,7 @@ async function createClient(
      * Short outbox retry backoff: A's delete push fails at the offline gate
      * and the production ladder's first retry (5 s) would land after this
      * scenario's own awaits — the delete would never reach the relay before
-     * the convergence assertions (the 2026-11-16 CI flake; the engine itself
+     * the convergence assertions (the CI flake; the engine itself
      * converges, proven by a two-engine probe). 20 ms keeps the retry inside
      * the test's tick.
      */

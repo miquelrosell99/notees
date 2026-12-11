@@ -45,7 +45,7 @@
   min-height: 0;
 }
 
-/* Compact adaptation (audit 2026-10-19 — the 390px Critical): below the
+/* Compact adaptation (audit — the 390px Critical): below the
    medium breakpoint the two panel cards' minima (13rem + 15rem = 28rem)
    outrun the content card and the middle column, squeezed to zero,
    vanishes while the panels clip. The body stacks instead: content first,

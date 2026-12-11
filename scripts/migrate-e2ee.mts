@@ -1,5 +1,5 @@
 /**
- * Plan 06 one-time migration: seal an existing deployment's relay log + CAS
+ * one-time migration: seal an existing deployment's relay log + CAS
  * assets in place (E2EE history migration).
  *
  * Every PLAINTEXT envelope payload in the relay log becomes the reserved
@@ -12,7 +12,7 @@
  * fixture, no lockstep debt.
  *
  * Per member workspace a workspace key is generated, wrapped under the
- * account master key (plan-02 `workspace_key` row, first write wins), and the
+ * account master key (`workspace_key` row, first write wins), and the
  * wrapped record is what later sessions unwrap. The account master key is
  * derived from the account password (env `MIGRATE_E2EE_PASSWORD` or an
  * interactive prompt that never echoes) via the kdf record stored in

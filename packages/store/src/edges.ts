@@ -254,7 +254,7 @@ export function deriveDesiredEdges(db: StoreDatabase, nodeId: string): DesiredEd
     }
   }
 
-  // Tag membership projects into the edge index too (the 2026-11-03 ruling:
+  // Tag membership projects into the edge index too (the ruling:
   // tags ARE links — a tagged node links to its tag exactly like a content
   // mention, so backlinks, the Links / Link path query conditions, and the
   // graph all read tags through this one index; the dedicated Tags condition

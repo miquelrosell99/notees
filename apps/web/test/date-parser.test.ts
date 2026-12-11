@@ -1,7 +1,7 @@
 /**
  * dateParser — the typed/natural-language date grammar behind the date
  * picker and the pickers' typed-date rows. Deterministic: system time is
- * pinned to Tuesday 2026-11-24 14:00 local for every relative arm.
+ * pinned to Tuesday 14:00 local for every relative arm.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

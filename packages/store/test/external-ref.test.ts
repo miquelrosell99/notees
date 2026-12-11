@@ -1,6 +1,6 @@
 /**
  * External-id mappings for importer/sync plugins (owner requirement
- * 2026-10-23 — the plugin mapping substrate): the `external_ref.*` op
+ * the plugin mapping substrate): the`external_ref.*` op
  * family, a durable per-workspace `externalId -> nodeId` map carried by
  * the log (Google Calendar event UID / Readwise highlight id / read-it-later
  * entry id -> the notees node uuid), so re-runs update instead of

@@ -105,7 +105,7 @@ export function buildSystemSeedEnvelopes(stamp: SeedStamp): Envelope[] {
     // the spec is marked `global` (the seed-scope audit: genuinely reusable
     // properties — the task family, the global url seed (bound to `source`
     // since) — are global; family-identity fields like citekey stay local).
-    // A LIST-valued bindTo (the multi-class bind, 2026-11-06 — `repeat`) is
+    // A LIST-valued bindTo (the multi-class bind, —`repeat`) is
     // normalized here: the schema's scope is the UNION of the named classes
     // and the binding-row loop below lands one row per class. Single-class
     // specs normalize to a one-element list — byte-identical envelopes to
@@ -135,7 +135,7 @@ export function buildSystemSeedEnvelopes(stamp: SeedStamp): Envelope[] {
             ? { targetClassFilter: spec.targetClassFilter.map((c) => SYSTEM_CLASS_UUIDS[c]) }
             : {}),
           // The schema-level hide-when-empty render contract (additive
-          // 2026-10-28, the `project` seed — the first seed to carry it).
+          //the`project` seed — the first seed to carry it).
           ...(spec.hideWhenEmpty !== undefined ? { hideWhenEmpty: spec.hideWhenEmpty } : {}),
         },
       ),
@@ -148,12 +148,12 @@ export function buildSystemSeedEnvelopes(stamp: SeedStamp): Envelope[] {
     // The binding is a configuration ROW (class.property.*) carrying the
     // genuinely per-class mechanics ONLY — the active soft-unbind flag,
     // the pinned tier flag (a classification, never a stored order;
-    // sequence retired 2026-10-21: effective-properties derives boundBy
+    // sequence retired: effective-properties derives boundBy
     // from rows; panels sort in pin tiers; the default rides the schema),
     // and the showInNodeRows node-row preview flag (absent = false).
     // The spec's flags ride verbatim — the seed pin sets slice
-    // (2026-10-27) declared the pinned roster, the node-row previews slice
-    // (2026-11-08) the preview roster, in the domain manifests.
+    // declared the pinned roster, the node-row previews slice
+    // the preview roster, in the domain manifests.
     // One row per normalized bound class (the multi-class bind lands a row
     // on every class in the union).
     for (const cls of classes) {
@@ -176,7 +176,7 @@ export function buildSystemSeedEnvelopes(stamp: SeedStamp): Envelope[] {
   // extends-child re-binding an inherited schema so class-local binding reads
   // (calendar quick-create eligibility) see it (eventDate→birthday). The web
   // self-heal authors the same rows idempotently — convergent either way.
-  // (The cover→source row was removed 2026-10-05 — a cover
+  // (The cover→source row was removed — a cover
   // makes no sense on sources.)
   for (const extra of SYSTEM_EXTRA_CLASS_BINDINGS) {
     const classId = SYSTEM_CLASS_UUIDS[extra.bindTo];

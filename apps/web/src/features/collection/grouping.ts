@@ -89,14 +89,14 @@ export function groupByContainingPage(
 /* ------------------------------------------------------------------------ */
 
 /**
- * The group-by model (2026-11-25): every property type EXCEPT text is a
+ * The group-by model: every property type EXCEPT text is a
  * grouping axis, plus the structural pseudo-axes (page / parent / tag /
  * class / created / edited). Date-typed axes (datetime properties, created,
  * edited) carry a ZOOM (year / month / week / day) picked in the picker's
  * submenu. Group ORDER is semantic per axis: select/boolean ride the option
  * /enum order (empty groups kept ONLY where the surface asks — the cards
  * board's columns are drop targets; everywhere else they drop, the
- * 2026-11-26 ruling), numbers sort numeric, dates chronological, node references and
+ * ruling), numbers sort numeric, dates chronological, node references and
  * emails alphabetical; the no-value group always trails. Multi-value axes
  * (multi schemas, tags, classes) are multi-membership: an item rides EVERY
  * group it has a value for, so group counts can exceed the item count.
@@ -333,7 +333,7 @@ function nodeRefOf(value: unknown): string | null {
  * (the cards board keeps its historical "None" column).
  *
  * Empty groups: by default buckets with no items DROP (owner ruling
- * 2026-11-26 — the section-scoped hub surfaces drowned in dead headers: one
+ * the section-scoped hub surfaces drowned in dead headers: one
  * open task rendered five 0-count status groups; the vocabulary lives in
  * the Group by picker, not the chrome). `keepEmpty: true` preserves the
  * original law — every select option / boolean arm keeps its group even at

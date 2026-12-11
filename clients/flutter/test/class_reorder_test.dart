@@ -10,7 +10,7 @@ import 'package:notees/domain/services/relay_appliers.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Lockstep for class ORDER (class.reorder, 2026-10-01, store schema v7
+/// Lockstep for class ORDER (class.reorder,, store schema v7
 /// parity): display-only user ordering, LWW-by-arrival — the applier writes
 /// the order list unconditionally (deterministic per op order, so replicas
 /// converge) and the class_ids projection becomes: ordered members first

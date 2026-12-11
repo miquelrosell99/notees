@@ -1,5 +1,5 @@
 /**
- * The page side of the Notees Connector's tab relay (design spec 2026-11-08,
+ * The page side of the Notees Connector's tab relay (design spec,
  * the citation & capture integrations design). The extension's injected
  * bridge postMessages a `notees-capture-request` into this page; the page
  * stamps the capture through its own sync engine (E2EE-transparent — the

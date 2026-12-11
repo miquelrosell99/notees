@@ -1,6 +1,6 @@
 /**
  * ImportOptionsModal — the unified import hub (the v1 register ported 1:1
- * per spec §2, plus the new Logseq DB source): one form phase with the
+ * per, plus the new Logseq DB source): one form phase with the
  * workspace-name field (workspace-creating sources only, client-side
  * availability check via listWorkspaces), the source radio group in v1
  * order, a per-source input (FileDropZone / hints / folder picker), a

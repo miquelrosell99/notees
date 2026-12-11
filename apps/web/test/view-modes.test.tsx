@@ -556,7 +556,7 @@ describe("tasks hub", () => {
 
     // The DEFAULT group-by is the task Status (both tasks read the derived
     // Pending): the table renders ONE TABLE for the non-empty Pending group
-    // — empty options render nothing at all (the 2026-11-26 ruling).
+    // empty options render nothing at all (the ruling).
     fireEvent.click(hubBar().getByRole("radio", { name: "Table" }));
     const table = screen.getByRole("table");
     expect(within(table).getByText("Zoo parent task")).not.toBeNull();

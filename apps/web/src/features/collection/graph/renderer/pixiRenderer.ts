@@ -1,6 +1,6 @@
 /**
  * PixiJS v8 graph renderer — the ONLY graph renderer since the owner
- * graduation ruling (2026-10-14): the WebGL adapter reached parity, beat it
+ * graduation ruling: the WebGL adapter reached parity, beat it
  * at 50k nodes (2× pan/zoom, 5× hover, no texture-overflow wall), and
  * deleted; GraphView constructs this class behind the GraphRenderer
  * contract.
@@ -55,7 +55,7 @@
  *     selection/mask/time-lapse changes still force the full rebuild.
  *   • u_communityDim is stored and accepted but inert, matching the GL
  *     adapter: the same-community flag is hard-wired to 1 in the data path.
- *   • Zoom-geometry hysteresis (the 2026-12-02 zoom-tail fix): three
+ * • Zoom-geometry hysteresis (the zoom-tail fix): three
  *     geometry inputs are zoom-dependent — the 1px min-screen-width clamp
  *     (1/zoom), the class-link sine amplitude (2/zoom), and the
  *     min-screen-radius node clamp — so every wheel tick used to force a
@@ -134,7 +134,7 @@ const BIG_MOTION_FRACTION = 1 / 8;
  * Rolling wide-motion rebuild: buckets re-stroked per streamed frame. A
  * full rebuild of ~38k edges is one 60–90ms long frame; spread across the
  * bucket ring it is ~1ms per bucket, so a few per frame ride inside the
- * vsync budget (measured 2026-12-02 at 10k: 12 buckets ≈ 5.5–8ms of
+ * vsync budget (measured at 10k: 12 buckets ≈ 5.5–8ms of
  * streamed work per frame — over the quantum once the ~10k moving sprites
  * are paid for; 6 buckets ≈ 3–4ms fits). A full cycle completes in
  * EDGE_BUCKETS/BUDGET streamed frames (~22 ≈ 360ms at 60fps) — that cycle
@@ -186,7 +186,7 @@ export function zoomGeometryExitDue(builtZoom: number, zoom: number): boolean {
 // ─── Pure helpers (unit-tested without a GPU) ───────────────────────────────
 
 /**
- * The  (2026-10-14) hover recolor, shared by nodes, edges, and
+ * The hover recolor, shared by nodes, edges, and
  * arrowheads: a pure COLOR operation. `flag` is the neighborhood level —
  * nodes are three-level (0 outside · 1 neighbor · 2 hovered, accent at ≥2),
  * edges/arrowheads are binary (0 non-incident · 1 incident, accent at ≥1).
@@ -1269,7 +1269,7 @@ export class GraphPixiRenderer implements GraphRenderer {
     // most two endpoints — so the tier decision almost never needs the set
     // itself. Materializing it for a wide-motion frame was the storm's
     // biggest per-frame cost (~70ms of Set adds at 10k, measured
-    // 2026-12-02) — spent on a value the wide path then threw away.
+    //) — spent on a value the wide path then threw away.
     const bigFloor = this.edgePlan.keep.length * BIG_MOTION_FRACTION;
     let incidence = 0;
     for (const idx of changed) {
@@ -1689,7 +1689,7 @@ export class GraphPixiRenderer implements GraphRenderer {
         // state. Treating this as stream-end ran a FULL rebuild on the
         // first quiet rAF of every throttle window — with rebuilds slower
         // than the window, every storm frame rebuilt everything (the
-        // 2026-12-02 settling-storm profile).
+        // settling-storm profile).
         if (this.bigMotion) this.rollStreamedRebuild();
       } else {
         // Stream genuinely quiet: return the dynamic edges to their

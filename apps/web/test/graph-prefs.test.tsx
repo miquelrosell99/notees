@@ -1,7 +1,7 @@
 /**
  * graph-prefs tests — the versioned device-local prefs store:
  *
- *  - the pre-versioning marker-key bags (the 2026-11-13 gravity/semantic
+ * the pre-versioning marker-key bags (the gravity/semantic
  *    default-flip markers) migrate exactly once into the `{version, prefs}`
  *    envelope — idempotent, and a genuine re-enable survives;
  *  - a marker-era bag (markers present) keeps its recorded choices;

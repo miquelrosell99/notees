@@ -1,5 +1,5 @@
 /**
- *  batch 2026-10-04 — web level (jsdom over the in-process
+ * batch — web level (jsdom over the in-process
  * WorkspaceClient):
  *
  *  - PB1 broken-target rendering: a node-typed value whose target was

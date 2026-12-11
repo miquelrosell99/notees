@@ -1,5 +1,5 @@
 /**
- * Key-in-fragment share publishing (plan 08, spec §4).
+ * Key-in-fragment share publishing.
  *
  * The publisher renders the shared subtree to self-contained HTML, seals it
  * with a FRESH random 256-bit share key, and the server stores ONLY the

@@ -279,7 +279,7 @@ describe("Class View", () => {
     );
     // PIN TIERS, alphabetical by property name within each tier (binding
     // sequence retired; the seeded class panel has no configurable order).
-    // The 2026-10-27 seed pin declaration pins the six base heads (authors/
+    // The seed pin declaration pins the six base heads (authors/
     // citekey/doi/linked authors/publication date/URL), so the pinned tier
     // leads and the unpinned rest follows.
     // The source family panel shows ONLY the shared base: the bibliographic pool's type-specific fields are
@@ -303,8 +303,8 @@ describe("Class View", () => {
     expect(names).toEqual(expectedNames);
 
     const rows = [...container.querySelectorAll(".nt-propdef")];
-    // RETYPED 2026-10-23 (source-library slice 1 task 4):
-    // authors is free TEXT, multi — the 2026-09-27 node-typed commitment is
+    // RETYPED (source-library slice 1 task 4):
+    // authors is free TEXT, multi — the node-typed commitment is
     // superseded; node-typed authorship survives as `linkedAuthors`.
     const authorsRow = rows.find((row) =>
       row.querySelector(".nt-propdef-name")?.textContent === "Authors",
@@ -320,8 +320,8 @@ describe("Class View", () => {
     expect(within(authorsRow as HTMLElement).queryByText("Target classes")).toBeNull();
     fireEvent.click(within(authorsRow as HTMLElement).getByRole("button", { name: "Definition settings for Authors" }));
     await flushWrites();
-    // Authors is TEXT-typed since the 2026-10-23 retype: the definition
-    // modal carries the ordinary default editor (the 2026-10-20 ruling
+    // Authors is TEXT-typed since the retype: the definition
+    // modal carries the ordinary default editor (the ruling
     // withholds it only from object/asset/image/datetime schemas).
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("heading", { name: "Property settings" })).not.toBeNull();

@@ -2,74 +2,74 @@
 
 Owns the offline-capable client cache: the relay outbox (pending/quarantined
 envelopes), the op-id dedupe log, the sync watermark (seq cursor +
-``restore_epoch``), and the mirrored node table with the applier semantics
-ported from ``packages/store/src/appliers.ts``: row-level last-write-wins by
-``(hlc_physical, hlc_logical, actor_id)``, OR-Set class/tag/collection
-membership, user-defined class order (``class.reorder``, LWW-by-arrival),
-title-is-content (a node's title IS its content — no ``name`` writes; nodes
+``restore_epoch ``), and the mirrored node table with the applier semantics
+ported from ``packages/store/src/appliers.ts ``: row-level last-write-wins by
+``(hlc_physical, hlc_logical, actor_id) ``, OR-Set class/tag/collection
+membership, user-defined class order (``class.reorder ``, LWW-by-arrival),
+title-is-content (a node's title IS its content — no ``name `` writes; nodes
 with document chrome carry text-only content), the Revision-11 render-state
-model (``is_class`` identity + ``is_embedded`` embedding flag; classes are
+model (``is_class `` identity + ``is_embedded `` embedding flag; classes are
 containers and always roots), m2m class extends with an
 applier-maintained transitive closure (cycles fail loud), fractional
 child-order positions, property values with tombstones, soft/permanent
 deletes with trash retention, per-workspace feature toggles
-(``workspace.feature.set`` — LWW rows, the family re-derivation, the
-class-node ``object.delete`` routing onto the family toggle, the
-``tasks`` enable family seed-ensure), the archival ``active`` bit
-(``object.update {active}`` presence-writes
-project to ``node.is_active`` with a class-registry mirror on class
+(``workspace.feature.set `` — LWW rows, the family re-derivation, the
+class-node ``object.delete `` routing onto the family toggle, the
+``tasks `` enable family seed-ensure), the archival ``active `` bit
+(``object.update {active} `` presence-writes
+project to ``node.is_active `` with a class-registry mirror on class
 rows; class removal — archive or trash — never touches memberships,
 they ride), PG5 per-element value
 identity (the row id IS the element id; OR-Set add-wins removes with element
 tombstones; the visible-set derivation every read consults), PC4 binding
-``active`` (soft-unbind), PC6 date-node-backed qualifiers (normalize-on-write,
+``active `` (soft-unbind), PC6 date-node-backed qualifiers (normalize-on-write,
 read-lenient), and the unset-carrier semantics (unsetting a node-backed
 text value trashes the orphaned carrier block), PG4 extends-aware binding
 resolution (the diamond rule: own binding → shortest extends-path → earliest
-class-assignment HLC, ties by class id; ``bound_by`` names the supplying
+class-assignment HLC, ties by class id; ``bound_by `` names the supplying
 ancestor), and PG6 apply-time value validation (one-shape-per-type + scalar
 typing + cardinality/precision/filter/existence fail-loud at the property.set
-write path), the M27 wire node fields (``object.update`` maps
-``coverAssetId``/``bannerAssetId``/``aliasedNodeId`` presence-writes /
+write path), the M27 wire node fields (``object.update `` maps
+``coverAssetId ``/ ``bannerAssetId ``/ ``aliasedNodeId `` presence-writes /
 present-null-clears onto the derived node columns — the icon/color
 convention; the alias target gets the M12 write-time cycle check and
-:meth:`resolve_alias` is the cycle-safe chain walker) plus the 2026-10-09
-page-subtitle field (``description`` — uncapped plain text, the same
-nullish convention, web schema v18 parity), the 2026-10-07
+:meth:`resolve_alias` is the cycle-safe chain walker) plus the
+page-subtitle field (``description `` — uncapped plain text, the same
+nullish convention, web schema v18 parity), the
 title-flatten ruling (class rows stay text-only; every other node keeps the
 rich token stream on content writes — create-as-main and promotion remain
-the lossy boundaries), the class conversion capability (``class.create``
+the lossy boundaries), the class conversion capability (``class.create ``
 on an existing node DECLARES it a class: the identity bit flips, a parented
 node is cut to a root, the render bit clears, absent registry fields
-preserve), the M38 ``asset`` property type (node-typed values validated
+preserve), the M38 ``asset `` property type (node-typed values validated
 as asset-node references — the filter is implicit in the type), and the
-2026-10-23 ``external_ref.*`` family (the importer/sync-plugin external-id
-mapping substrate — one LIVE mapping per ``(workspace, ref)`` key, LWW by
-envelope ``(hlc, actor)``, the delete side keeping a per-ref tombstone that
+``external_ref.* `` family (the importer/sync-plugin external-id
+mapping substrate — one LIVE mapping per ``(workspace, ref) `` key, LWW by
+envelope ``(hlc, actor) ``, the delete side keeping a per-ref tombstone that
 kills stale concurrent sets under any delivery order, the reads
 :meth:`resolve_external_ref` / :meth:`external_refs_of`, and the hard-delete
 purge of a subtree's live rows — soft-trash keeps them, the tombstones
-survive either way), and the derived reference-edge index (``edge`` +
-``node_link``: mention/typed_link/property/tag edges + link assertions,
+survive either way), and the derived reference-edge index (``edge `` +
+``node_link ``: mention/typed_link/property/tag edges + link assertions,
 rebuilt by the appliers from content, property values, and tag membership —
-``packages/store/src/edges.ts`` parity, PB1's incoming-rows-survive rule,
+``packages/store/src/edges.ts `` parity, PB1's incoming-rows-survive rule,
 the live-aware alias-terminal resolution), plus the materialized node
-counts (``node_stats``: child/backlink/reference/descendant counts +
-the node-row updated_at mirror — ``packages/store/src/stats.ts`` parity,
+counts (``node_stats ``: child/backlink/reference/descendant counts +
+the node-row updated_at mirror — ``packages/store/src/stats.ts `` parity,
 rebuilt over the affected ancestor closure).
 
 Thread-safety: the store is constructed on the GTK main thread while the sync
 engine runs on worker threads against the same connection. The connection is
-therefore opened with ``check_same_thread=False`` and every public method
+therefore opened with ``check_same_thread=False `` and every public method
 serializes through a re-entrant lock (see :func:`_synchronized`); private
 helpers are only ever called from locked public methods.
 
 Schema notes: the client cache keeps its own table shapes where they match the
-derived schema — the ``nodes`` mirror is keyed ``(workspace_id, id)`` (the
-server keys ``id`` alone; node ids are uuid7, so the difference is
+derived schema — the ``nodes `` mirror is keyed ``(workspace_id, id) `` (the
+server keys ``id `` alone; node ids are uuid7, so the difference is
 theoretical) and carries the same column names. Placement invariants the
 server enforces as CHECK constraints (Revision 11: the single
-``is_class = 0 OR parent_id IS NULL`` check) are enforced in the applier here
+``is_class = 0 OR parent_id IS NULL `` check) are enforced in the applier here
 (:class:`~notees_gtk.data.errors.MoveGuardError`), so a corrupt local row
 stays repairable via the restore-epoch wipe instead of wedging a table
 rebuild.
@@ -156,55 +156,55 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 
-#: Latest schema version applied to the database (see ``_MIGRATIONS``).
+#: Latest schema version applied to the database (see ``_MIGRATIONS ``).
 #: v5 adds the tag OR-Set (web schema v5→v6 parity); v6 adds the per-node
 #: class order list (web schema v6→v7 parity); v7 is the Revision-11
 #: render-state model (web schema v7→v8 parity): the node_type enumeration is
-#: replaced by ``is_class`` + ``present_as_main`` (Revision 12 renames + inverts it to ``is_embedded``); v8 adds the per-workspace
+#: replaced by ``is_class `` + ``present_as_main `` (Revision 12 renames + inverts it to ``is_embedded ``); v8 adds the per-workspace
 #: feature toggle table (web schema v9→v10 parity); v9 is the
 #: property-wire batch (web schema v10→v11 parity): PG5 element
 #: tombstones + the property_value rebuild (the UNIQUE(node, schema, idx)
-#: retires — the row id IS the element id), PC4 ``class_property.active``,
+#: retires — the row id IS the element id), PC4 ``class_property.active ``,
 #: and the property_schema date columns PC6 normalizes through.
 #: v10 (SCHEMA.md "Number formats"): property_schema gained
 #: number_pad / number_decimals / number_rounding (display-only formatting
 #: for number schemas).
-#: v11: class_property gained ``display`` — the binding's
+#: v11: class_property gained ``display `` — the binding's
 #: value-display position (NULL/'panel' = the properties section only).
 #: v12: the render contracts are
 #: PROPERTY-level — property_schema gains display / readonly /
 #: hide_when_empty (NULL = panel / unset), and class_property is REBUILT
 #: without the retired binding columns (readonly/hide_when_empty pre-v3.1.0,
-#: display the v11 experiment); ``required`` survives on the row —
+#: display the v11 experiment); ``required `` survives on the row —
 #: the owner's per-class exception.
 #: v13 (the M27/M12 lockstep — web schema v15→v16
 #: parity): the wire node fields land as three nullable node columns
-#: (``cover_asset_id`` / ``banner_asset_id`` / ``aliased_node_id``) mapped
+#: (``cover_asset_id `` / ``banner_asset_id `` / ``aliased_node_id ``) mapped
 #: by object.update (presence writes, present-null clears — the color
-#: convention); object.update of ``aliasedNodeId`` runs the write-time
+#: convention); object.update of ``aliasedNodeId `` runs the write-time
 #: alias-cycle check (the extends-DAG precedent) and the store gains the
-#: ``resolve_alias`` chain walker.
+#: ``resolve_alias `` chain walker.
 #: v14 (web schema v17→v18 parity): the page-subtitle
-#: wire node field — ``description``, the Capacities header precedent,
+#: wire node field — ``description ``, the Capacities header precedent,
 #: uncapped plain text — lands as a nullable node column mapped by
 #: object.update (presence writes, present-null clears — the color
 #: convention); object.create carries none.
 #: v15 (web schema v21 parity): the Revision-12
-#: embedding model — ``present_as_main`` renamed to ``is_embedded`` WITH
+#: embedding model — ``present_as_main `` renamed to ``is_embedded `` WITH
 #: POLARITY INVERSION (the nodes table rebuild).
 #: v16 (web schema v22→v24 parity):
-#: the per-block list style lands as a nullable ``list_style`` node column
+#: the per-block list style lands as a nullable ``list_style `` node column
 #: (the listStyle wire node field; NULL = bullet); the property_schema
-#: table REBUILDS (the v12 precedent) — the display-only ``scope`` column
-#: retires (the locality authority is the new ``scope_class_ids`` JSON
-#: column, NULL = global) and the schema gains ``icon`` +
-#: ``validation_rules``.
+#: table REBUILDS (the v12 precedent) — the display-only ``scope `` column
+#: retires (the locality authority is the new ``scope_class_ids `` JSON
+#: column, NULL = global) and the schema gains ``icon `` +
+#: ``validation_rules ``.
 #: v17 (the property-definition surfaces batch —
 #: web schema v24→v25 parity): `required` retires outright and
-#: ``default_value`` MOVES from class_property to property_schema (one
+#: ``default_value `` MOVES from class_property to property_schema (one
 #: global default per property, the Logseq shape). The binding table
 #: REBUILDS without both columns (SQLite cannot drop a column on old
-#: builds); the schema gains ``default_value`` TEXT additively (NULL = no
+#: builds); the schema gains ``default_value `` TEXT additively (NULL = no
 #: default). The moved values arrive from the live log rewrite (the
 #: monorepo's migrate-drop-binding-required.mts, Path B — appended
 #: propertySchema.update compensation per affected schema) + the epoch
@@ -216,76 +216,76 @@ _log = logging.getLogger(__name__)
 #: configuration, so clients derive readonly-ness from the system property
 #: list instead of storing it.
 #: v20 (web schema v30 parity): the
-#: ``external_ref.*`` op family — the importer/sync-plugin external-id
+#: ``external_ref.* `` op family — the importer/sync-plugin external-id
 #: mapping substrate (SCHEMA.md "External-id mappings"). Purely additive:
-#: the ``external_ref`` live-row table (PK (workspace_id, ref), LWW by
-#: envelope (hlc, actor)) + the ``external_ref_tombstone`` table (the
+#: the ``external_ref `` live-row table (PK (workspace_id, ref), LWW by
+#: envelope (hlc, actor)) + the ``external_ref_tombstone `` table (the
 #: property_value_tombstone precedent — a winning delete records its
 #: causality per ref, killing stale concurrent sets under any delivery
 #: order); a node's hard delete purges its live rows (applier-side, the
 #: subtreeIds pattern), soft-trash keeps them.
 #: v21 (web schema v29→v30 parity — the
-#: ``workspace.feature.set`` settings payload): the winning feature row
+#: ``workspace.feature.set `` settings payload): the winning feature row
 #: gains the optional per-feature configuration record (JSON text; NULL =
 #: the winning payload carried no settings — distinct from the empty
 #: record). Purely additive — the guarded ALTER is a no-op for fresh
 #: databases whose canonical aux DDL already carries the column.
 #: v22 (web schema v31→v32 parity — the class-level
-#: ``parentlessRole`` render contract, SCHEMA.md "Node structure"): the
-#: node table gains ``parentless_role`` TEXT and the class registry gains
-#: ``parentless_role`` TEXT (both NULL = the "page" default; meaningful on
+#: ``parentlessRole `` render contract, SCHEMA.md "Node structure"): the
+#: node table gains ``parentless_role `` TEXT and the class registry gains
+#: ``parentless_role `` TEXT (both NULL = the "page" default; meaningful on
 #: class rows only — the icon/color two-table precedent, mapped by
 #: class.create/update). Purely additive guarded ALTERs, no-ops for fresh
 #: v22 creates.
 #: v23 (web schema v34→v35 parity — the memorization-card review
-#: history, SCHEMA.md "Memorization cards"): the derived ``card_review``
-#: table lands for the ``card.review`` op — one append-only row per graded
+#: history, SCHEMA.md "Memorization cards"): the derived ``card_review ``
+#: table lands for the ``card.review `` op — one append-only row per graded
 #: review, HISTORY-ONLY (no LWW gate), with the (card_id, hlc) read index.
 #: Purely additive CREATE IF NOT EXISTS — a no-op for fresh databases whose
 #: canonical aux DDL already carries the table (the v20/v21 precedent).
 #: v24 (web schema v35→v36 parity — the class-level displayTemplate,
-#: SCHEMA.md): the class registry gains ``display_template`` TEXT (the
+#: SCHEMA.md): the class registry gains ``display_template `` TEXT (the
 #: optional-nullable class.create/class.update payload key; the
-#: parentlessRole presence/presence-null idiom). The ``nodes`` table is NOT
+#: parentlessRole presence/presence-null idiom). The ``nodes `` table is NOT
 #: touched — display reads go through the store helpers, unlike the
-#: page-predicate ``parentless_role`` which the node row needed. Purely
+#: page-predicate ``parentless_role `` which the node row needed. Purely
 #: additive guarded ALTER, a no-op for fresh v24 creates; NULL = inherit,
 #: '' = the explicit opt-out, existing rows converge by default (NULL) and
 #: the log's class.update envelopes carry any live values.
 #: v25 (the edge-index slice — web schema v17 parity, SCHEMA.md "Broken
-#: references"): the derived ``edge`` + ``node_link`` tables land (the
+#: references"): the derived ``edge `` + ``node_link `` tables land (the
 #: reference index, never authored — mention/typed_link/property/tag edges
-#: plus the link-assertion rows, ``packages/store/src/edges.ts`` parity).
+#: plus the link-assertion rows, ``packages/store/src/edges.ts `` parity).
 #: Purely additive CREATE IF NOT EXISTS — a no-op for fresh databases whose
 #: canonical aux DDL already carries the tables (the v23 precedent).
 #: v26 (the node_stats slice — web schema v17 parity): the materialized
-#: node-count table lands (``packages/store/src/stats.ts`` parity —
-#: child/backlink/reference/descendant counts, ``updated_at`` mirroring the
+#: node-count table lands (``packages/store/src/stats.ts `` parity —
+#: child/backlink/reference/descendant counts, ``updated_at `` mirroring the
 #: node row). Purely additive CREATE IF NOT EXISTS — a no-op for fresh
 #: databases whose canonical aux DDL already carries the table.
-#: v27 (the search-text parity slice): the derived ``nodes.search_plain``
-#: column — the query compiler's ``content``-condition backend, the TS
-#: ``search_index`` row's counterpart (``packages/store/src/content.ts``
-#: ``extractSearchPlaintext`` + the index-time ``foldSearchText`` of
-#: ``search.ts``): mention-resolved content plaintext + asset original
+#: v27 (the search-text parity slice): the derived ``nodes.search_plain ``
+#: column — the query compiler's ``content ``-condition backend, the TS
+#: ``search_index `` row's counterpart (``packages/store/src/content.ts ``
+#: ``extractSearchPlaintext `` + the index-time ``foldSearchText `` of
+#: ``search.ts ``): mention-resolved content plaintext + asset original
 #: names + text-ish property values, diacritic-folded at derive time.
-#: ``content_plain`` stays the display excerpt. Purely additive guarded
+#: ``content_plain `` stays the display excerpt. Purely additive guarded
 #: ALTER + a backfill that derives every existing row (the reindexAllSearch
 #: precedent) — a no-op for fresh v27 creates.
 #: v28 (the graph slice): the edge-index backfill the v25 slice deferred —
-#: pre-v25 databases created the derived ``edge`` + ``node_link`` tables
+#: pre-v25 databases created the derived ``edge `` + ``node_link `` tables
 #: additively and re-derived a node's rows only when a later op rewrote that
 #: node, so a database that never rewrote a node kept an empty index for it.
 #: v28 derives every stored node's edges in place, reusing the applier-time
 #: rebuild (the v27 backfill precedent): the derive is a pure function of the
 #: committed mirror, content-derived edge ids are content-addressed (the
-#: ``at`` stamp lands in ``created_at`` only), and the backfill stamps with
-#: the node row's own ``updated_at`` so any pre-v28 database converges to
+#: ``at `` stamp lands in ``created_at `` only), and the backfill stamps with
+#: the node row's own ``updated_at `` so any pre-v28 database converges to
 #: the same rows. No DDL change — a no-op for a database whose index is
 #: already complete (the rebuild re-derives identical rows).
-#: v29 (web schema v36→v37 parity — the binding row's ``showInNodeRows``
-#: node-row preview flag, additive 2026-11-08): ``class_property`` gains
-#: ``show_in_node_rows INTEGER NOT NULL DEFAULT 0`` — a flagged binding's
+#: v29 (web schema v36→v37 parity — the binding row's ``showInNodeRows ``
+#node-row preview flag, additive): ``class_property `` gains
+#: ``show_in_node_rows INTEGER NOT NULL DEFAULT 0 `` — a flagged binding's
 #: property value renders in the node's row (the outliner line/chrome
 #: preview), not only in the properties panel; absent = false (the default;
 #: no log rewrite, existing rows converge by the default). Purely additive
@@ -298,17 +298,17 @@ SCHEMA_VERSION = 30
 _IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 #: Node tables a snapshot blob may provide. The server's derived schema uses
-#: ``node`` (singular); the plural ``nodes`` is the *client* cache's table and
+#: ``node `` (singular); the plural ``nodes `` is the *client* cache's table and
 #: must never be accepted (it is how the original restore bug hid in tests).
 _SNAPSHOT_TABLES = frozenset({"node"})
 
 #: Snapshot node columns copied verbatim (client cache column → server column).
-#: Server derived schema: same names, same polarity (``is_active`` is active on
-#: both sides now); ``updated_at`` falls back to an empty string literal and
+#: Server derived schema: same names, same polarity (``is_active `` is active on
+#: both sides now); ``updated_at `` falls back to an empty string literal and
 #: the LWW columns seed the row baseline when the snapshot carries them.
-#: ``tag_ids``/``class_order`` ride along when the snapshot was taken from a
+#: ``tag_ids ``/ ``class_order `` ride along when the snapshot was taken from a
 #: schema v6+/v7+ store (absent columns are skipped, the cache defaults win).
-#: Revision 12: ``is_class``/``is_embedded`` (the Revision-11 ``present_as_main``
+#: Revision 12: ``is_class ``/ ``is_embedded `` (the Revision-11 ``present_as_main ``
 #: retired and inverted) replace the retired node_type.
 _SNAPSHOT_VERBATIM_COLUMNS: dict[str, str] = {
     "id": "id",
@@ -324,7 +324,7 @@ _SNAPSHOT_VERBATIM_COLUMNS: dict[str, str] = {
     "color": "color",
     # Wire node fields (web schema v16): ride along when the snapshot was
     # taken from a post-M27 store; older snapshots lack the columns and the
-    # mapping skips them (the cache default NULL wins). ``description``
+    # mapping skips them (the cache default NULL wins). ``description ``
     # (web schema v18, the page subtitle) rides the same way.
     "cover_asset_id": "cover_asset_id",
     "banner_asset_id": "banner_asset_id",
@@ -356,7 +356,7 @@ _SNAPSHOT_EXPORT_COLUMNS: tuple[str, ...] = (
 
 
 def _quote_ident(name: str) -> str:
-    """Quote ``name`` for SQL, rejecting anything outside the strict pattern."""
+    """Quote ``name `` for SQL, rejecting anything outside the strict pattern."""
     if not _IDENT_RE.match(name):
         raise ValueError(f"unsafe snapshot identifier: {name!r}")
     return f'"{name}"'
@@ -381,7 +381,7 @@ def _snapshot_select_exprs(remote_columns: set[str]) -> dict[str, str]:
 @dataclass(frozen=True)
 class PropertySchemaSummary:
     """One active property schema row, the query-builder facts' read shape
-    (the ``BuilderFacts.boundProperties`` record — id/name/type plus the
+    (the ``BuilderFacts.boundProperties `` record — id/name/type plus the
     select options the value dropdown offers)."""
 
     id: str
@@ -393,9 +393,9 @@ class PropertySchemaSummary:
 @dataclass(frozen=True)
 class CardReview:
     """One memorization-card review history row (SCHEMA.md "Memorization
-    cards"): the derived projection of a ``card.review`` envelope (the
-    ``CardReview`` store.ts parity). The state snapshots parse back to the
-    ``CardSrsState`` wire shape.
+    cards"): the derived projection of a ``card.review `` envelope (the
+    ``CardReview `` store.ts parity). The state snapshots parse back to the
+    ``CardSrsState `` wire shape.
 
     Attributes:
         session_id: The study-session grouping uuid (no referential integrity).
@@ -403,7 +403,7 @@ class CardReview:
         algorithm: The scheduler that produced the states (sm2/fsrs).
         state_before: The SRS state before the grading (wire JSON, camelCase).
         state_after: The SRS state after the grading — the LATEST row's
-            ``state_after`` is the card's derived SRS state.
+            ``state_after `` is the card's derived SRS state.
         reviewed_at: The ISO timestamp of the grading.
     """
 
@@ -422,7 +422,7 @@ class NodeRow:
     Attributes:
         id: Node id (uuid7).
         workspace_id: Workspace the node belongs to.
-        parent_id: Parent node id, or ``None`` for roots (legal for any
+        parent_id: Parent node id, or ``None `` for roots (legal for any
             non-class node; classes are always roots).
         is_class: Identity marker (Revision 11) — true = class node, always a
             root, renders the ClassView.
@@ -436,26 +436,26 @@ class NodeRow:
         name: Legacy display-name cache, never written by the appliers
             (title-is-content: a node's title IS its content). Remaining
             readers are transition-only; snapshot restores may populate it.
-        class_ids: OR-Set class membership projected from ``class_member_set``
-            (ordered members first when ``class.reorder`` wrote a user order,
+        class_ids: OR-Set class membership projected from ``class_member_set ``
+            (ordered members first when ``class.reorder `` wrote a user order,
             then any unlisted present members sorted by id).
-        tag_ids: OR-Set tag membership projected from ``tag_member_set``
+        tag_ids: OR-Set tag membership projected from ``tag_member_set ``
             (sorted by id).
-        icon: Emoji/icon string or ``None``.
-        color: Preset token or custom ``#RRGGBB`` hex (colors.py grammar), or
-            ``None`` (never written / cleared).
+        icon: Emoji/icon string or ``None ``.
+        color: Preset token or custom ``#RRGGBB `` hex (colors.py grammar), or
+            ``None `` (never written / cleared).
         cover_asset_id: The asset node behind the page cover (the M27 wire
-            node field), or ``None`` — set/cleared by object.update only.
-        banner_asset_id: The asset node behind the page banner, or ``None``.
+            node field), or ``None `` — set/cleared by object.update only.
+        banner_asset_id: The asset node behind the page banner, or ``None ``.
         aliased_node_id: The main page this node is an alias of (many-to-one
-            FROM the alias), or ``None``.
+            FROM the alias), or ``None ``.
         description: The page subtitle in the core page chrome (the wire node
             field, web schema v18 parity) — uncapped plain text, or
-            ``None`` (never written / cleared); set/cleared by object.update
+            ``None `` (never written / cleared); set/cleared by object.update
             only.
         is_active: False once the node (soft-)deleted; the trash table keeps
             the deletion record.
-        content: Serialized flat token array (JSON); ``None`` when the node
+        content: Serialized flat token array (JSON); ``None `` when the node
             never carried content.
         content_plain: Plaintext derived by the applier (FTS/sidebar excerpt).
     """
@@ -475,10 +475,10 @@ class NodeRow:
     aliased_node_id: str | None
     description: str | None
     # Per-block list style (the listStyle wire node field): "numbered" |
-    # "alpha" | "roman", or ``None`` = the bullet default.
+    # "alpha" | "roman", or ``None `` = the bullet default.
     list_style: str | None
     # Class-level parentlessRole (the class.create/update wire field): "block" = a parentless member of the class renders in the
-    # Block role, or ``None`` = the "page" default. Meaningful on class rows
+    # Block role, or ``None `` = the "page" default. Meaningful on class rows
     # only (the icon/color two-table precedent); extends-aware at read time
     # (own flag OR any extends-ancestor's — one-way demote).
     parentless_role: str | None
@@ -496,15 +496,15 @@ def _now_iso() -> str:
 class EffectivePropertySchema:
     """Property schema projection inside an :class:`EffectiveProperty` row.
 
-    Carries the PROPERTY-level render contracts (``display``
-    sanitized — ``"bullet"``/``"inline"`` or ``None`` for NULL/"panel";
-    the ``hide_when_empty`` tri-state flag — ``readonly`` retired
+    Carries the PROPERTY-level render contracts (``display ``
+    sanitized — ``"bullet" ``/ ``"inline" `` or ``None `` for NULL/"panel";
+    the ``hide_when_empty `` tri-state flag — ``readonly `` retired
     outright, derived from the system list) —
     the same for every carrier, class-bound or not. The R3 locality
     authority rides too:
-    ``scope_class_ids`` (None = global — eligibility walks the node's class
-    closure against this list), the ``icon`` (None = none), and the R2
-    ``validation_rules`` (None = none)."""
+    ``scope_class_ids `` (None = global — eligibility walks the node's class
+    closure against this list), the ``icon `` (None = none), and the R2
+    ``validation_rules `` (None = none)."""
 
     id: str
     name: str
@@ -519,22 +519,22 @@ class EffectivePropertySchema:
 
 @dataclass(frozen=True)
 class EffectiveProperty:
-    """One effective ``(schema, idx)`` row for a node — the property panel's
-    read surface (SCHEMA.md "Class properties", 2026-09-27; PG5/PC4).
+    """One effective ``(schema, idx) `` row for a node — the property panel's
+    read surface (SCHEMA.md"Class properties",; PG5/PC4).
 
-    ``source`` tags authored vs derived; ``bound_by`` is the class supplying
+    ``source `` tags authored vs derived; ``bound_by `` is the class supplying
     the binding metadata — the winning class for a default, the
-    currently-binding class for an authored row, or ``None`` when no current
+    currently-binding class for an authored row, or ``None `` when no current
     class binds the schema (an authored value whose binding went away stays
-    visible, marked unbound). ``element_id`` is the PG5 element identity —
+    visible, marked unbound). ``element_id `` is the PG5 element identity —
     the property_value row id for an authored row (the address multi-value
-    removes target), ``default:{schema}:0`` for a derived default.
+    removes target), ``default:{schema}:0 `` for a derived default.
    the render contracts
-    ``hide_when_empty``/``display`` are PROPERTY-level — SCHEMA-sourced and
+    ``hide_when_empty ``/ ``display `` are PROPERTY-level — SCHEMA-sourced and
     identical on authored and derived rows, unbound authored values
-    included. ``required`` retired outright from
+    included. ``required `` retired outright from
     the binding — there is no required field on effective rows anymore.
-   ``readonly`` retired outright — derived from
+   ``readonly `` retired outright — derived from
     the system property list, not stored.
     """
 
@@ -559,7 +559,7 @@ class EffectiveProperty:
 
 
 def _content_class_link_ids(tokens: Any) -> list[str]:
-    """Content-asserted membership (the no-divergence law): every ``class_link`` token in a stored content stream IS a
+    """Content-asserted membership (the no-divergence law): every ``class_link `` token in a stored content stream IS a
     classing of its node — the object appliers apply the OR-set add, so any
     writer converges. Deep walk (tokens nest in quote/heading children)."""
     found: list[str] = []
@@ -590,10 +590,10 @@ def _envelope_ts(env: RelayEnvelope) -> str:
 
 
 def _class_node_fields(payload: dict[str, Any]) -> dict[str, Any]:
-    """Map a ``class.*`` payload onto the class-node upsert field names.
+    """Map a ``class.* `` payload onto the class-node upsert field names.
 
-    ``color`` and ``parentless_role`` keep wire PRESENCE: the key lands in
-    the result only when the payload carried it, so an explicit ``null``
+    ``color `` and ``parentless_role `` keep wire PRESENCE: the key lands in
+    the result only when the payload carried it, so an explicit ``null ``
     (clear) survives the mapping instead of collapsing into "absent".
     """
     fields: dict[str, Any] = {"content_ast": payload.get("contentAst"), "icon": payload.get("icon")}
@@ -617,7 +617,7 @@ _ALIAS_CHAIN_DEPTH_CAP = 32
 
 #: The object.update fields whose explicit null is a real write (the CLEAR)
 #: rather than a missing value: the nullish schema fields (the color
-#: precedent + the M27 wire node fields + ``description``, the page
+#: precedent + the M27 wire node fields + ``description ``, the page
 #: subtitle). The outbox writable-field guard keys off this set — the
 #: server's refine is key-PRESENCE-based, so a nullish-only update is a
 #: legitimate envelope, while a null on any other field (icon/contentAst
@@ -629,7 +629,7 @@ _NULLISH_OBJECT_UPDATE_FIELDS = frozenset(
 
 def _node_ref_of_value(value: Any) -> str | None:
     """The node id a value references, when it is reference-shaped: either the
-    canonical ``{"nodeId": …}`` or a legacy bare uuid. Scalar strings that are
+    canonical ``{"nodeId": …} `` or a legacy bare uuid. Scalar strings that are
     not uuid-shaped return None (they are text, not references)."""
     if isinstance(value, Mapping) and "nodeId" in value:
         node_id = value["nodeId"]
@@ -641,31 +641,31 @@ def _node_ref_of_value(value: Any) -> str | None:
 
 # ----------------------------------------------------------- derived search text
 #
-# The query compiler's ``content``-condition backend: the derived
-# ``nodes.search_plain`` column, the TS ``search_index`` row's counterpart
-# (``packages/store/src/content.ts`` ``extractSearchPlaintext`` + the
-# index-time ``foldSearchText`` of ``search.ts``). ``content_plain`` stays
+# The query compiler's ``content ``-condition backend: the derived
+# ``nodes.search_plain `` column, the TS ``search_index `` row's counterpart
+# (``packages/store/src/content.ts `` ``extractSearchPlaintext `` + the
+# index-time ``foldSearchText `` of ``search.ts ``). ``content_plain `` stays
 # the DISPLAY excerpt (content-only, unfolded); the search row is the
 # superset — mention-resolved content plaintext + asset original names +
 # text-ish property values — diacritic-folded at derive time, so the
-# compare-time needle stays verbatim (the one mirror pair: ``peru`` matches
+# compare-time needle stays verbatim (the one mirror pair: ``peru `` matches
 # "Perú" while "perú" matches nothing folded). The derivation is a pure
 # function of the committed mirror — every replica converges under any
 # delivery order. The web's client-side mirror of the same contract lives
-# in ``apps/web/src/features/collection/sectionViewResolve.ts``
-# (``searchPlaintextOf`` / ``EvalContext``).
+# in ``apps/web/src/features/collection/sectionViewResolve.ts ``
+# (``searchPlaintextOf `` / ``EvalContext ``).
 
 #: Schema types whose values contribute searchable text
-#: (``SEARCH_INDEXED_VALUE_TYPES`` — packages/store/src/content.ts).
+#: (``SEARCH_INDEXED_VALUE_TYPES `` — packages/store/src/content.ts).
 _SEARCH_INDEXED_VALUE_TYPES = frozenset({"text", "email", "select", "multi_select", "number"})
 
 _WS_COLLAPSE_RE = re.compile(r"\s+")
 
 
 def _fold_search_text(text: str) -> str:
-    """Diacritic folding — the mirror of the store's ``foldSearchText``
+    """Diacritic folding — the mirror of the store's ``foldSearchText ``
     (packages/store/src/search.ts): NFD, then strip every combining mark
-    (all ``\\p{M}`` categories), so ``peru`` and "Perú" compare equal."""
+    (all ``\\p{M} `` categories), so ``peru `` and "Perú" compare equal."""
     return "".join(ch for ch in unicodedata.normalize("NFD", text) if not unicodedata.category(ch).startswith("M"))
 
 
@@ -673,11 +673,11 @@ def _mention_resolving_excerpt(
     tokens: Sequence[Any] | None,
     resolve_mention: Callable[[str], str | None],
 ) -> str:
-    """``plainTextExcerpt`` WITH the mention resolver (packages/domain/src/
-    node.ts): a mention contributes its one-off ``customLabel`` (the only
+    """ ``plainTextExcerpt `` WITH the mention resolver (packages/domain/src/
+    node.ts): a mention contributes its one-off ``customLabel `` (the only
     text the wire carries — a bare mention stores no captured text), else the
     target's CURRENT display name via the resolver; a class chip contributes
-    its one-off ``displayText`` only (no class resolver rides the search
+    its one-off ``displayText `` only (no class resolver rides the search
     path); text/typed_link/math/hard_break and the quote/heading recursion
     are the domain excerpt's arms."""
     parts: list[str] = []
@@ -714,8 +714,8 @@ def _mention_resolving_excerpt(
 
 
 def _search_content_plaintext(conn: sqlite3.Connection, tokens: Sequence[Any] | None) -> str:
-    """Port of ``contentPlaintext`` (packages/store/src/content.ts): the
-    mention-resolved excerpt plus the ASSET ORIGINAL NAMES of ``asset_ref``
+    """Port of ``contentPlaintext `` (packages/store/src/content.ts): the
+    mention-resolved excerpt plus the ASSET ORIGINAL NAMES of ``asset_ref ``
     tokens (first name per asset; quote/heading children walked). A mention
     resolves the target's CURRENT display name from the derived node row,
     cascading through link-bearing titles with a PATH guard (a diamond's
@@ -735,7 +735,7 @@ def _search_content_plaintext(conn: sqlite3.Connection, tokens: Sequence[Any] | 
         path.discard(target_id)
         if not excerpt:
             return None
-        # ``deriveDisplayName`` parity: date labels format, then the cap.
+        # ``deriveDisplayName `` parity: date labels format, then the cap.
         name = format_date_node_name(excerpt) or excerpt
         return name[:DISPLAY_NAME_MAX] or None
 
@@ -766,7 +766,7 @@ def _search_content_plaintext(conn: sqlite3.Connection, tokens: Sequence[Any] | 
 
 
 def _search_property_values_plaintext(conn: sqlite3.Connection, node_id: str) -> str:
-    """Port of ``propertyValuesPlaintext`` (packages/store/src/content.ts):
+    """Port of ``propertyValuesPlaintext `` (packages/store/src/content.ts):
     text-ish property values of a node, ONE level deep — the VISIBLE set
     only (a tombstoned element's text leaves the row with its element); a
     text carrier contributes the carrier's content plaintext (the carrier's
@@ -805,7 +805,7 @@ def _search_property_values_plaintext(conn: sqlite3.Connection, node_id: str) ->
             if isinstance(parsed, str) and parsed:
                 parts.append(parsed)
         elif schema_type == "number":
-            # ``Number.isFinite`` + ``String(number)`` parity: JS renders an
+            # ``Number.isFinite `` + ``String(number) `` parity: JS renders an
             # integral double without a fraction ("11607", not "11607.0").
             if isinstance(parsed, bool):
                 continue
@@ -841,8 +841,8 @@ def _search_property_values_plaintext(conn: sqlite3.Connection, node_id: str) ->
 
 
 def _derive_search_plain(conn: sqlite3.Connection, workspace_id: str, node_id: str) -> str:
-    """Port of ``extractSearchPlaintext`` (packages/store/src/content.ts) +
-    the index-time fold (``search.ts`` ``reindexNode``): content plaintext +
+    """Port of ``extractSearchPlaintext `` (packages/store/src/content.ts) +
+    the index-time fold (``search.ts `` ``reindexNode ``): content plaintext +
     text-ish property values, whitespace-collapsed, diacritic-FOLDED. An
     empty result is the absent search row (the column's '' default)."""
     row = conn.execute(
@@ -929,7 +929,7 @@ def _visible_property_value_rows(conn: sqlite3.Connection, node_id: str) -> list
 def _normalize_qualifier_metadata(schema: dict[str, Any] | None, metadata: Any) -> Any:
     """PC6 normalize-on-write (SCHEMA.md "Datetime"): for a dateQualified
     schema, the reserved qualifier keys canonicalize to date-node refs
-    ``{"nodeId": <day chain node>}``. A well-formed ``YYYY-MM-DD`` string is
+    ``{"nodeId": <day chain node>} ``. A well-formed ``YYYY-MM-DD `` string is
     the legacy encoding (the pre-PC6 panel wrote input[type=date] values) and
     rewrites to the deterministic day-node id — pure value rewriting, no graph
     side effects; the ref joins the year/month/day chain whenever the chain
@@ -1008,10 +1008,10 @@ def _shape_error_detail(type_: str) -> str:
 def _datetime_slot(value: Any) -> dict[str, Any] | None | Any:
     """One anchored datetime endpoint (property-values.ts `slot`): the chain
     node plus an optional wall-clock time. Returns the normalized slot dict
-    (``{"nodeId": …}`` / ``{"nodeId": …, "time": …}``), ``None`` for an open
+    (``{"nodeId": …} `` / ``{"nodeId": …, "time": …} ``), ``None `` for an open
     side, or :data:`_MISSING` when the side is absent or malformed. A legacy
-    bare-uuid string side normalizes to ``{"nodeId"}``. ``time`` must be a
-    well-formed ``HH:MM`` and ride a DAY-precision date-node anchor — a
+    bare-uuid string side normalizes to ``{"nodeId"} ``. ``time `` must be a
+    well-formed ``HH:MM `` and ride a DAY-precision date-node anchor — a
     year/month ref (or a non-date id) has no wall-clock time."""
     if value is _MISSING:
         return _MISSING
@@ -1036,7 +1036,7 @@ def _assert_value_shape_for_type(type_: str, value: Any, op_type: str) -> Any:
     """The PB2 one-shape-per-type gate (SCHEMA.md "Node-backed text
     properties" / "Datetime"), invoked by the PG6 validator. Returns the
     normalized value to store (a legacy bare-uuid reference becomes
-    ``{"nodeId": …}``); ``None`` bypasses. Raises
+    ``{"nodeId": …} ``); ``None `` bypasses. Raises
     :class:`~notees_gtk.data.errors.PropertyValueShapeError` on mismatch."""
     if value is None:
         return value
@@ -1151,7 +1151,7 @@ def _is_valid_default_for_type(type_: str, value: Any) -> bool:
 def _json_array_of_row(raw: Any) -> list[str] | None:
     """A stored JSON array column as a string array (NULL/malformed → None —
     a corrupt column reads as "no list", never a crash; the effective.ts
-    ``parseJsonArray`` parity)."""
+    ``parseJsonArray `` parity)."""
     if not isinstance(raw, str):
         return None
     try:
@@ -1166,7 +1166,7 @@ def _json_array_of_row(raw: Any) -> list[str] | None:
 def _validation_rules_of_row(raw: Any) -> dict[str, Any] | None:
     """The stored validation_rules column parsed to the rule object (None on
     NULL or unparseable — a corrupt column reads as "no rules", never a
-    crash; the property-values.ts ``validationRulesOfRow`` parity)."""
+    crash; the property-values.ts ``validationRulesOfRow `` parity)."""
     if not isinstance(raw, str):
         return None
     try:
@@ -1191,8 +1191,8 @@ def _validation_rules_of_row(raw: Any) -> dict[str, Any] | None:
 def _assert_validation_rules_applicable(schema_type: str, rules: dict[str, Any], op_type: str) -> None:
     """R2 applicability: the update payload is a
     patch carrying no type, so validationRules applicability is enforced
-    against the schema's STORED type — min/max only on ``number`` schemas,
-    pattern only on ``text``/``email``. (min <= max is a parse-time
+    against the schema's STORED type — min/max only on ``number `` schemas,
+    pattern only on ``text ``/ ``email ``. (min <= max is a parse-time
     rule.) Fail loud — the rules would be provably inert or wrong-typed."""
     if (rules.get("min") is not None or rules.get("max") is not None) and schema_type != "number":
         raise PropertyValueShapeError(
@@ -1283,7 +1283,7 @@ def _synchronized[**P, R](method: Callable[Concatenate[LocalStore, P], R]) -> Ca
     """Run a :class:`LocalStore` public method while holding the instance lock.
 
     The single SQLite connection is shared between the GTK main thread and
-    worker threads (``check_same_thread=False``); this decorator serializes
+    worker threads (``check_same_thread=False ``); this decorator serializes
     every public entry point. The lock is re-entrant, so locked methods may
     call each other (and private helpers) freely.
     """
@@ -1303,10 +1303,10 @@ class LocalStore:
         path: Filesystem path of the database file.
 
     All migrations are idempotent: opening a fresh database applies the full
-    chain, and re-opening (or downgrading ``user_version``) never fails with
+    chain, and re-opening (or downgrading ``user_version ``) never fails with
     "duplicate column name" / "table already exists". The instance is safe to
     share across threads: the connection is opened with
-    ``check_same_thread=False`` and every public method serializes through a
+    ``check_same_thread=False `` and every public method serializes through a
     re-entrant lock.
     """
 
@@ -1344,7 +1344,7 @@ class LocalStore:
             "external_ref.delete": self._apply_external_ref_delete,
             "card.review": self._apply_card_review,
         }
-        # Change-notification subscribers (``subscribe``) — the live UI
+        # Change-notification subscribers (``subscribe ``) — the live UI
         # surfaces (query sections, …) re-derive from the mirror when an
         # apply mutates it. The list is plain; fan-out copies it under the
         # lock so listeners may unsubscribe re-entrantly.
@@ -1357,7 +1357,7 @@ class LocalStore:
         """Subscribe to mirror-change notifications; returns the unsubscribe.
 
         Notifications fire AFTER a mutating apply's transaction has
-        committed (``apply_remote``, ``restore_snapshot``, ``wipe``) — a
+        committed (``apply_remote ``, ``restore_snapshot ``, ``wipe ``) — a
         subscriber that immediately re-reads the mirror sees the new state.
         A failing listener is logged, never propagated: the store must stay
         green for every other subscriber (the sync engine applies on a
@@ -1385,10 +1385,10 @@ class LocalStore:
     # ------------------------------------------------------------------ schema
 
     def _migrate(self) -> None:
-        """Apply every migration step newer than the stored ``user_version``.
+        """Apply every migration step newer than the stored ``user_version ``.
 
         The canonical aux DDL is applied first on every upgrade (the web
-        schema.ts ``migrate`` parity: ``db.exec(schemaSql())`` runs before
+        schema.ts ``migrate `` parity: ``db.exec(schemaSql()) `` runs before
         the version-specific steps), so a database missing a table — an
         interrupted upgrade, a handcrafted pre-release DB — converges to the
         full table set before the guarded ALTERs run. Every statement is
@@ -1415,11 +1415,11 @@ class LocalStore:
 
     @staticmethod
     def _add_column_if_missing(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
-        """Add ``column`` to ``table`` unless it already exists.
+        """Add ``column `` to ``table `` unless it already exists.
 
         Every column-adding migration goes through this guard: upgrade paths
         from versions predating the column create the table at its current
-        shape, so an unguarded ``ALTER TABLE ... ADD COLUMN`` would fail with
+        shape, so an unguarded ``ALTER TABLE ... ADD COLUMN `` would fail with
         "duplicate column name" on exactly those paths (mobile gotcha).
         """
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -1433,15 +1433,15 @@ class LocalStore:
         """Append an envelope to the relay outbox for later submission.
 
         The producer-side guard mirrors the server-side payload validation: an
-        ``object.update`` carrying no writable field (empty payload beyond
-        ``objectId``, or only nulls on non-nullish fields) would be rejected
+        ``object.update `` carrying no writable field (empty payload beyond
+        ``objectId ``, or only nulls on non-nullish fields) would be rejected
         with 422 and quarantined, so it is skipped here and logged. A null on
-        a NULLISH field (``color``, the M27 wire node fields, and
-        ``description`` — an explicit clear the server's presence-based
+        a NULLISH field (``color ``, the M27 wire node fields, and
+        ``description `` — an explicit clear the server's presence-based
         refine accepts) IS writable.
         Payloads of every known op type are also validated against the strict
-        wire schemas (``core.protocol.payloads``): a retired/renamed key
-        (e.g. the title-is-content ``name`` field) or a malformed value fails
+        wire schemas (``core.protocol.payloads ``): a retired/renamed key
+        (e.g. the title-is-content ``name `` field) or a malformed value fails
         loud here instead of riding the outbox to a certain 422.
         """
         if env.op_type == "object.update":
@@ -1466,7 +1466,7 @@ class LocalStore:
 
     @_synchronized
     def pending_outbox(self, workspace_id: str, limit: int = 100) -> list[RelayEnvelope]:
-        """Return up to ``limit`` pending envelopes for a workspace, oldest first."""
+        """Return up to ``limit `` pending envelopes for a workspace, oldest first."""
         rows = self._conn.execute(
             "SELECT envelope_json FROM relay_outbox WHERE workspace_id = ? AND state = 'pending' ORDER BY id LIMIT ?",
             (workspace_id, limit),
@@ -1475,7 +1475,7 @@ class LocalStore:
 
     @_synchronized
     def mark_outbox_sent(self, ids: Iterable[str]) -> None:
-        """Remove outbox rows whose envelope id is in ``ids`` (whole-chunk ack)."""
+        """Remove outbox rows whose envelope id is in ``ids `` (whole-chunk ack)."""
         row_ids = self._matching_outbox_rows(ids)
         if not row_ids:
             return
@@ -1485,7 +1485,7 @@ class LocalStore:
 
     @_synchronized
     def quarantine_outbox(self, ids: Iterable[str], reason: str) -> None:
-        """Park outbox rows whose envelope id is in ``ids`` as ``quarantined``."""
+        """Park outbox rows whose envelope id is in ``ids `` as ``quarantined ``."""
         row_ids = self._matching_outbox_rows(ids)
         if not row_ids:
             return
@@ -1526,7 +1526,7 @@ class LocalStore:
 
     @_synchronized
     def stored_restore_epoch(self, workspace_id: str) -> int:
-        """Return the persisted server ``restore_epoch`` (0 when never synced)."""
+        """Return the persisted server ``restore_epoch `` (0 when never synced)."""
         row = self._conn.execute(
             "SELECT restore_epoch FROM sync_watermark WHERE workspace_id = ?", (workspace_id,)
         ).fetchone()
@@ -1534,7 +1534,7 @@ class LocalStore:
 
     @_synchronized
     def set_restore_epoch(self, workspace_id: str, epoch: int) -> None:
-        """Persist the server ``restore_epoch`` for a workspace."""
+        """Persist the server ``restore_epoch `` for a workspace."""
         with self._conn:
             self._conn.execute(
                 "INSERT INTO sync_watermark (workspace_id, cursor_seq, restore_epoch) VALUES (?, 0, ?)"
@@ -1587,17 +1587,17 @@ class LocalStore:
     def apply_remote(self, env: RelayEnvelope) -> bool:
         """Apply one remote envelope to the local cache.
 
-        The envelope id is recorded in ``relay_operations`` first, making the
+        The envelope id is recorded in ``relay_operations `` first, making the
         apply idempotent across catch-up/live overlap. Known op payloads are
         validated against the strict wire schemas before anything is recorded
-        (the web store's ``validateEnvelope``): a deviation raises
+        (the web store's ``validateEnvelope ``): a deviation raises
         :class:`~notees_gtk.data.errors.EnvelopeValidationError` and nothing
         is written. A guard violation (cycle close, move guard, placement)
         raises the corresponding typed error and rolls the whole apply back —
         including the dedupe record, so the envelope can be retried after a
-        wipe/resync. Returns ``True`` when an applier mutated state, ``False``
+        wipe/resync. Returns ``True `` when an applier mutated state, ``False ``
         for dedupe hits, unknown op types (logged and skipped), and
-        LWW/re-create drops. A mutating apply notifies ``subscribe`` listeners
+        LWW/re-create drops. A mutating apply notifies ``subscribe `` listeners
         after its transaction commits.
         """
         applier = self._appliers.get(env.op_type)
@@ -1652,7 +1652,7 @@ class LocalStore:
     def _incoming_wins(
         env: RelayEnvelope, stored_hlc_physical: Any, stored_hlc_logical: Any, stored_actor: Any
     ) -> bool:
-        """Row-level LWW: incoming ``(hlc, actor)`` must beat the stored tuple."""
+        """Row-level LWW: incoming ``(hlc, actor) `` must beat the stored tuple."""
         incoming = (env.hlc.physical, env.hlc.logical, env.actor_id)
         stored = (int(stored_hlc_physical), int(stored_hlc_logical), stored_actor or "")
         return incoming > stored
@@ -1672,7 +1672,7 @@ class LocalStore:
 
     def _ancestor_ids(self, workspace_id: str, node_id: str) -> list[str]:
         """Ancestor ids (exclusive, the node itself excluded) via a parent_id
-        walk; deterministic id order (the ``ancestorIds`` port)."""
+        walk; deterministic id order (the ``ancestorIds `` port)."""
         rows = self._conn.execute(
             """WITH RECURSIVE ancestors(id) AS (
                  SELECT parent_id FROM nodes WHERE workspace_id = ? AND id = ? AND parent_id IS NOT NULL
@@ -1686,8 +1686,8 @@ class LocalStore:
         return [str(row[0]) for row in rows]
 
     def _stats_ancestor_closure(self, workspace_id: str, node_ids: list[str]) -> list[str]:
-        """The self-inclusive ancestor closure of ``node_ids`` (the
-        ``getAncestorClosure`` port): every id plus its parent chain up to
+        """The self-inclusive ancestor closure of ``node_ids `` (the
+        ``getAncestorClosure `` port): every id plus its parent chain up to
         the roots, so a rebuild recomputes descendant counts all the way up.
         Ids without a live node row are skipped by the node join
         (order-invariance: same semantic state -> same rows)."""
@@ -1720,7 +1720,7 @@ class LocalStore:
         """True when ANY of the row's classes effectively carries
         parentlessRole "block" — its own flag OR an extends-ancestor's via
         the class_hierarchy closure (the one-way demote;
-        ``appliers.ts rowIsParentlessBlock`` parity — the same EXISTS the
+        ``appliers.ts rowIsParentlessBlock `` parity — the same EXISTS the
         query compiler flattens). No/empty class context = False (the
         "page" default)."""
         raw_class_ids = row[6]
@@ -1745,10 +1745,10 @@ class LocalStore:
 
     def get_class_display_template(self, class_id: str) -> str | None:
         """The class's own display template (web schema v36 parity,
-        ``store.ts getClassDisplayTemplate`` — SCHEMA.md): the raw registry
+        ``store.ts getClassDisplayTemplate `` — SCHEMA.md): the raw registry
         column read. NULL = absent (inherit), '' = the explicit opt-out, a
         non-empty string = the template. The registry column is the ONLY
-        projection — unlike ``parentless_role`` the node row is not a
+        projection — unlike ``parentless_role `` the node row is not a
         carrier. A pure read, deterministic on every replica.
         """
         row = self._conn.execute("SELECT display_template FROM class WHERE id = ?", (class_id,)).fetchone()
@@ -1756,7 +1756,7 @@ class LocalStore:
 
     def resolve_effective_display_template(self, class_id: str) -> str | None:
         """The EFFECTIVE display template (extends-aware, the
-        ``store.ts resolveEffectiveDisplayTemplate`` parity): a class's own
+        ``store.ts resolveEffectiveDisplayTemplate `` parity): a class's own
         non-empty template wins; its own '' is an explicit opt-out and STOPS
         (None, never inherits); absent (NULL) walks the extends-ancestors
         NEAREST-FIRST (BFS over class_extends, within a level the smallest
@@ -1798,7 +1798,7 @@ class LocalStore:
         parentlessRole "block" (the guard must see the
         same role render sees, or a standalone claim could be stored under a
         block-role parent — an impossible RENDERED state); and a parented row
-        does exactly when ``is_embedded = 0`` (the standalone claim) AND its
+        does exactly when ``is_embedded = 0 `` (the standalone claim) AND its
         parent also renders with document chrome. Cycles are impossible
         (subtree moves are guarded); a missing parent row is a defensive
         "not a page"."""
@@ -1821,7 +1821,7 @@ class LocalStore:
         must exist. Class parents are legal targets (Revision 11, spec I4:
         classes are containers of non-class children); the complementary
         guard — a class node itself may never have a parent — lives in
-        ``_apply_object_move`` (the moving side of the tree)."""
+        ``_apply_object_move `` (the moving side of the tree)."""
         parent = self._node_row(workspace_id, parent_id)
         if parent is None:
             raise NotFoundError(f"{op_type}: parent {parent_id} does not exist", op_type)
@@ -1829,7 +1829,7 @@ class LocalStore:
 
     def _assert_alias_acyclic(self, workspace_id: str, node_id: str, target_id: str, op_type: str) -> None:
         """M12 write-time alias-cycle validation (the extends-DAG precedent):
-        ``object.update {aliasedNodeId: T}`` on node N must not close an alias
+        ``object.update {aliasedNodeId: T} `` on node N must not close an alias
         cycle. The would-be chain is N → T → T's target → … — walk it from T;
         a revisit of any visited node (including N itself — the 1-edge
         self-alias) means the write would create a cycle, so it fails loud
@@ -2044,7 +2044,7 @@ class LocalStore:
             # surfaces break), a promotion is a standalone claim the UI never
             # makes. The parent lock lives in object.move, the class lock in
             # the object.create / class guards — this closes the last carrier
-            # (packages/store/src/appliers.ts ``applyObjectUpdate`` parity).
+            # (packages/store/src/appliers.ts ``applyObjectUpdate `` parity).
             if parse_date_node_id(object_id) is not None:
                 raise MoveGuardError(
                     f"{op_type}: date-chain node {object_id} has a platform-fixed journal role;"
@@ -2083,8 +2083,8 @@ class LocalStore:
             values.append(payload["icon"])
         # Color is nullable on the wire: a present null CLEARS the column, so
         # the write keys off payload PRESENCE, not value (zod
-        # ``colorValueSchema.nullish()`` parity — the TS applier gates on
-        # ``p.color !== undefined``); a ``is not None`` test here would
+        # ``colorValueSchema.nullish() `` parity — the TS applier gates on
+        # ``p.color !== undefined ``); a ``is not None `` test here would
         # silently drop the clear.
         if "color" in payload:
             sets.append("color = ?")
@@ -2092,7 +2092,7 @@ class LocalStore:
         # Wire node fields (the icon/color precedent): presence writes,
         # present-null clears (SQL NULL) — the payload schema's nullable
         # fields make absence and clear distinguishable, exactly like
-        # ``color``. They ride the row-level LWW with the rest of the
+        # ``color ``. They ride the row-level LWW with the rest of the
         # update. Cover/banner map without validating (asset existence is a
         # read/client-layer concern); the alias target DOES validate —
         # see _assert_alias_acyclic (the extends-DAG precedent: structural
@@ -2127,7 +2127,7 @@ class LocalStore:
         # Archival bit (the classes-gallery batch):
         # presence writes — `false` archives, `true` unarchives. A reversible
         # STATE, distinct from the trash table (deletion). Archival REFUSALS
-        # (packages/store/src/appliers.ts ``applyObjectUpdate`` parity): the
+        # (packages/store/src/appliers.ts ``applyObjectUpdate `` parity): the
         # locked system classes can never be archived, and family bases are
         # toggle-managed (the Features setting is their single archive path)
         # both fail loud below; unarchiving is harmless and stays legal.
@@ -2161,7 +2161,7 @@ class LocalStore:
             # still flattens to text for labels (SCHEMA.md title-is-content).
             # Create-as-main and the promotion stringify above remain the
             # lossy boundaries (packages/store/src/appliers.ts parity, the
-            # 2026-10-07 title-flatten ruling).
+            # title-flatten ruling).
             flatten = bool(row[3])
             tokens: Any = payload["contentAst"] if not flatten else stringify_content_ast(payload["contentAst"])
             sets.append("content = ?")
@@ -2204,7 +2204,7 @@ class LocalStore:
             if asserted_class_ids:
                 self._recompute_class_ids(object_id)
             # On a class row the archival bit ALSO mirrors to the registry
-            # projection (``class.active``, the pickers/class-hubs read —
+            # projection (``class.active ``, the pickers/class-hubs read —
             # the feature-derivation pattern): the class node's bit is the
             # authority, the registry column its direct projection. No
             # HLC/timestamp writes on the registry row — the op's HLC
@@ -2237,28 +2237,28 @@ class LocalStore:
         return True
 
     def _apply_object_delete(self, env: RelayEnvelope) -> bool:
-        """Delete (lockstep with the TS reference's ``applyObjectDelete``,
-        ``packages/store/src/appliers.ts``).
+        """Delete (lockstep with the TS reference's ``applyObjectDelete ``,
+        ``packages/store/src/appliers.ts ``).
 
         Class-node delete routing (the retired
-        ``class.delete`` op's routing, moved here; SCHEMA.md "Workspace
+        ``class.delete `` op's routing, moved here; SCHEMA.md "Workspace
         features"). Classes are nodes: one delete op, four applier-decided
         outcomes, all a pure function of the class id so every replica takes
         the same branch. MEMBERSHIP RIDES in every arm —
-        ``class_member_set`` rows are never touched by class removal
+        ``class_member_set `` rows are never touched by class removal
         (archive or trash); stripping a class from nodes stays the explicit
-        per-node ``class.unassign``.
+        per-node ``class.unassign ``.
 
         Date-chain nodes are delete-locked entirely (the fourth lock, beside
         the parent/class/embedding locks): a date-chain node id fails loud
         with :class:`~notees_gtk.data.errors.MoveGuardError` REGARDLESS of
-        ``permanent`` — the permanent journal chain can never leave the
+        ``permanent `` — the permanent journal chain can never leave the
         graph. The locked-system-class arm below (the year/month/day system
         CLASSES) is untouched — the guard matches node ids only.
 
         Arm 1 — LOCKED system classes (the date chain + table, asset, query,
         code, template, comment): platform structure, never archivable or
-        deletable. Fails loud, never applied — regardless of ``permanent``.
+        deletable. Fails loud, never applied — regardless of ``permanent ``.
         Arm 2 — a family BASE class (task, event, meeting, source, person):
         routed to the toggle, applied as a feature-disable (the LWW row +
         the family re-derivation — the Features setting stays the single
@@ -2266,11 +2266,11 @@ class LocalStore:
         with the base). The route decision rides the envelope's HLC, so a
         racing toggle converges under either delivery order (the row gate).
         Arm 3 — any OTHER non-locked system class: re-wired to ARCHIVAL
-        (``active = false``), NOT trash (the gallery's disable gesture; the
+        (``active = false ``), NOT trash (the gallery's disable gesture; the
         system picks the most reversible interpretation — disable = delete).
         No trash row: the node is restorable with ``object.update
-        {active: true}``, not ``object.restore`` (archive is not deletion).
-        ``permanent`` is ignored on this arm — archival is the only delete a
+        {active: true} ``, not ``object.restore `` (archive is not deletion).
+        ``permanent `` is ignored on this arm — archival is the only delete a
         system class admits.
         Arm 4 — a USER class: falls through to the plain trash path (soft
         delete with a trash row, restorable from the Trash hub — the whole
@@ -2353,7 +2353,7 @@ class LocalStore:
                 # to their last live link.
                 self._reresolve_edge_targets(env.workspace_id, ids)
                 # Counts recompute for the deleted node + its ancestor chain
-                # (the TS ``affected`` set — the closure expansion covers the
+                # (the TS ``affected `` set — the closure expansion covers the
                 # whole path up to the roots).
                 self._rebuild_node_stats(
                     env.workspace_id, [object_id, *self._ancestor_ids(env.workspace_id, object_id)]
@@ -2365,11 +2365,11 @@ class LocalStore:
 
     def _permanently_delete_subtree(self, workspace_id: str, object_id: str, ts: str) -> None:
         """Hard-delete a subtree and record the root's permanent retention row
- the shared body of ``object.delete {permanent: true}`` and
-        ``trash.empty`` (lockstep with the TS reference's
-        ``permanentlyDeleteSubtree``, ``packages/store/src/appliers.ts``).
+ the shared body of ``object.delete {permanent: true} `` and
+        ``trash.empty `` (lockstep with the TS reference's
+        ``permanentlyDeleteSubtree ``, ``packages/store/src/appliers.ts ``).
         Every descendant table owned by the subtree is purged; the root's
-        ``is_permanent = 1`` trash row survives with ``deleted_at = ts``."""
+        ``is_permanent = 1 `` trash row survives with ``deleted_at = ts ``."""
         ids = self._subtree_ids(workspace_id, object_id)
         placeholders = ", ".join("?" for _ in ids)
         # Everything that loses a materialized count in this purge, collected
@@ -2438,17 +2438,17 @@ class LocalStore:
 
     def _apply_trash_empty(self, env: RelayEnvelope) -> bool:
         """Empty the trash (lockstep with the TS reference's
-        ``applyTrashEmpty``, ``packages/store/src/appliers.ts``):
+        ``applyTrashEmpty ``, ``packages/store/src/appliers.ts ``):
         permanently delete every node carrying a non-permanent trash row.
         The root set is snapshotted at apply time, ordered by node_id for
         determinism, and each root runs the same subtree purge as
-        ``object.delete {permanent: true}``. A root whose node row is gone
+        ``object.delete {permanent: true} ``. A root whose node row is gone
         (consumed by an earlier iteration's subtree, or a legacy dangling
         trash row) is swept, never fatal. Replay is idempotent: an empty
         trash table no-ops.
 
         Concurrency is plain log order, not special-cased: an
-        ``object.restore`` landing BEFORE this op removed the node from the
+        ``object.restore `` landing BEFORE this op removed the node from the
         apply-time set (it survives); one landing after is LWW against the
         permanent tombstones like any delete pair."""
         ts = _envelope_ts(env)
@@ -2477,16 +2477,16 @@ class LocalStore:
 
     def _apply_object_restore(self, env: RelayEnvelope) -> bool:
         """Restore from the trash (lockstep with the TS reference's
-        ``applyObjectRestore``). Whole-tree: the subtree that rode THIS trash
+        ``applyObjectRestore ``). Whole-tree: the subtree that rode THIS trash
         event reactivates; a descendant with its OWN trash row was trashed
         independently and stays trashed (its subtree rides with it). The
         root's trash row is consumed. With NO trash row on the root there is
         nothing to restore: a safe no-op (archive is not trash — an archived
-        node's unarchive path is ``object.update {active: true}``, never
+        node's unarchive path is ``object.update {active: true} ``, never
         object.restore). Corner: a missing parent row (parent
         permanently deleted / legacy data) reparents to the workspace root;
         a present-but-inactive parent is left alone — restoring the parent
-        later heals the tree. LWW against ``object.delete`` is log order."""
+        later heals the tree. LWW against ``object.delete `` is log order."""
         op_type = "object.restore"
         object_id = str(env.payload["objectId"])
         row = self._require_node(env.workspace_id, object_id, op_type)
@@ -2496,7 +2496,7 @@ class LocalStore:
         # is a safe no-op (the promote-gesture precedent: restoring a live
         # carrier no-ops). An ARCHIVED node (is_active = 0, no trash row)
         # is therefore NOT reactivated here: unarchive rides
-        # ``object.update {active: true}``.
+        # ``object.update {active: true} ``.
         if self._conn.execute("SELECT 1 FROM trash WHERE node_id = ?", (object_id,)).fetchone() is None:
             return False
         with self._conn:
@@ -2603,7 +2603,7 @@ class LocalStore:
         # stringifies content in the same op, mirroring the object.update
         # promotion (the lossy main-role boundary). Parentless members of a
         # parentlessRole "block" class are block-role citizens by the
-        # 2026-10-24 contract — the claim stays inert for them, so they keep
+        # contract — the claim stays inert for them, so they keep
         # the bit and stay blocks.
         claims_main = (
             row[2] is None
@@ -2647,7 +2647,7 @@ class LocalStore:
         # Pre-move ancestor chain: the stats rebuild seeds (old ancestors
         # lose the subtree, new ancestors gain it — the seeds must be
         # captured before the reparenting, exactly like the TS
-        # ``oldAncestors``).
+        # ``oldAncestors ``).
         old_ancestors = self._ancestor_ids(env.workspace_id, object_id)
 
         sets = ["parent_id = ?"]
@@ -2706,11 +2706,11 @@ class LocalStore:
     def _allocate_child_position(
         self, parent_id: str, child_id: str, after_id: str | None, before_id: str | None = None
     ) -> str:
-        """Fractional position for ``child_id`` under ``parent_id``, by anchor:
+        """Fractional position for ``child_id `` under ``parent_id ``, by anchor:
 
-        - ``afterId``: sibling midpoint between afterId's position and the
+        - ``afterId ``: sibling midpoint between afterId's position and the
           next sibling's, append-at-end when afterId is the last sibling;
-        - ``beforeId``: sibling midpoint between the previous sibling's
+        - ``beforeId ``: sibling midpoint between the previous sibling's
           position and beforeId's — or, when beforeId is the first child,
           one slot below it (midpoint against the empty string: the only
           way to place BEFORE the current first sibling, which the
@@ -2718,7 +2718,7 @@ class LocalStore:
         - no usable anchor (absent, or not a current sibling): defensive
           plain append.
 
-        When both anchors are present ``afterId`` wins (the TS reference
+        When both anchors are present ``afterId `` wins (the TS reference
         never sends both)."""
         if after_id is not None:
             after = self._conn.execute(
@@ -2792,11 +2792,11 @@ class LocalStore:
         )
 
     def _recompute_class_ids(self, node_id: str) -> None:
-        """Recompute ``nodes.class_ids`` from the OR-Set's present rows.
+        """Recompute ``nodes.class_ids `` from the OR-Set's present rows.
 
-        User order (``class_order``, written by class.reorder, LWW-by-arrival)
+        User order (``class_order ``, written by class.reorder, LWW-by-arrival)
         wins: ordered members first (filtered to present members), then any
-        unlisted present members sorted by id (``recomputeClassIds`` in the
+        unlisted present members sorted by id (``recomputeClassIds `` in the
         web appliers)."""
         rows = self._conn.execute(
             "SELECT class_id FROM class_member_set WHERE node_id = ? AND present = 1 ORDER BY class_id",
@@ -2817,7 +2817,7 @@ class LocalStore:
 
     def _tag_member_upsert(self, node_id: str, tag_id: str, env: RelayEnvelope) -> None:
         """Seed OR-Set tag membership from an object.create's tagIds — the tag
-        convergence carrier, mirroring the web ``tagMemberUpsert`` exactly
+        convergence carrier, mirroring the web ``tagMemberUpsert `` exactly
         (packages/store/src/appliers.ts): strictly-greater actor tiebreak, so
         an exact-(hlc, actor) tie between the add and a tag.unassign resolves
         first-in-log-wins. The relay log is the single global order, so every
@@ -2855,7 +2855,7 @@ class LocalStore:
         )
 
     def _recompute_tag_ids(self, node_id: str) -> None:
-        """Recompute ``nodes.tag_ids`` from the tag OR-Set's present rows."""
+        """Recompute ``nodes.tag_ids `` from the tag OR-Set's present rows."""
         rows = self._conn.execute(
             "SELECT tag_id FROM tag_member_set WHERE node_id = ? AND present = 1 ORDER BY tag_id",
             (node_id,),
@@ -2864,7 +2864,7 @@ class LocalStore:
         self._conn.execute("UPDATE nodes SET tag_ids = ? WHERE id = ?", (json.dumps(tag_ids), node_id))
 
     def _refresh_search_plain(self, workspace_id: str, node_id: str) -> None:
-        """Re-derive the node's derived search row — the TS ``reindexNode``
+        """Re-derive the node's derived search row — the TS ``reindexNode ``
         counterpart. A pure function of the committed mirror, so every
         replica converges under any delivery order; the refresh triggers
         mirror the TS reindex sites (content writes, class create/update,
@@ -2886,9 +2886,9 @@ class LocalStore:
         class-only config.
 
         Title-is-content: the class's title IS its (text-only) content — the
-        node's ``content`` flattens the create/update ``contentAst``
-        (``stringifyContentAst``), and the retired ``name`` column is never
-        written (``NULL``; remaining readers are transition-only). Node
+        node's ``content `` flattens the create/update ``contentAst ``
+        (``stringifyContentAst ``), and the retired ``name `` column is never
+        written (``NULL ``; remaining readers are transition-only). Node
         fields update only when the envelope wins the row-level LWW."""
         ts = _envelope_ts(env)
         has_content = fields.get("content_ast") is not None
@@ -2988,7 +2988,7 @@ class LocalStore:
                 "class.create",
             )
         ts = _envelope_ts(env)
-        # Registry ``name`` is a denormalized cache of the class node's title
+        # Registry ``name `` is a denormalized cache of the class node's title
         # text (NOT NULL — the empty string is the absent sentinel; the
         # authority is node.content). A conversion (class.create on an
         # existing node) carries no contentAst: absent fields PRESERVE the
@@ -3083,19 +3083,19 @@ class LocalStore:
                     values.append(payload[column])
             # Color is nullable on the wire: a present null CLEARS the column,
             # so the write keys off payload PRESENCE, not value (TS parity:
-            # ``p.color !== undefined``); a ``is not None`` test would silently
+            # ``p.color !== undefined ``); a ``is not None `` test would silently
             # drop the clear.
             if "color" in payload:
                 sets.append("color = ?")
                 values.append(payload["color"])
             # parentless_role is nullable with the same contract (TS parity:
-            # ``p.parentlessRole !== undefined``): a present null clears the
+            # ``p.parentlessRole !== undefined ``): a present null clears the
             # flag back to the "page" default, absence keeps it.
             if "parentlessRole" in payload:
                 sets.append("parentless_role = ?")
                 values.append(payload["parentlessRole"])
             # display_template is nullable with the same contract (TS parity:
-            # ``p.displayTemplate !== undefined``): a present null clears back
+            # ``p.displayTemplate !== undefined ``): a present null clears back
             # to NULL/inherit, a present "" writes the explicit opt-out
             # (stored as '', distinct from NULL), absence keeps the stored
             # value.
@@ -3162,11 +3162,11 @@ class LocalStore:
 
     def _apply_class_reorder(self, env: RelayEnvelope) -> bool:
         """Class ORDER (class.reorder): display-only user ordering,
-        LWW-by-arrival — the applier writes ``class_order``
+        LWW-by-arrival — the applier writes ``class_order ``
         unconditionally, so it is deterministic per op order and convergent
         replicas agree. The class_ids projection merges: ordered members
         first, then unlisted present members sorted by id
-        (``_recompute_class_ids``)."""
+        (``_recompute_class_ids ``)."""
         op_type = "class.reorder"
         payload = env.payload
         object_id = str(payload["objectId"])
@@ -3183,7 +3183,7 @@ class LocalStore:
     def _apply_tag_unassign(self, env: RelayEnvelope) -> bool:
         """Tag removal (tag.unassign): the OR-Set remove complement of the
         re-issued object.create add carrier — identical gating to
-        class.unassign, own table — then ``tag_ids`` is recomputed from the
+        class.unassign, own table — then ``tag_ids `` is recomputed from the
         surviving present rows."""
         op_type = "tag.unassign"
         payload = env.payload
@@ -3205,7 +3205,7 @@ class LocalStore:
         parent_ids = [str(parent) for parent in (payload.get("parentClassIds") or [])]
         self._require_node(env.workspace_id, class_id, op_type)
 
-        # System-extends lock (SCHEMA.md "Class properties"; packages/store/src/appliers.ts ``applyClassSetExtends``
+        # System-extends lock (SCHEMA.md "Class properties"; packages/store/src/appliers.ts ``applyClassSetExtends ``
         # parity): a system class's extends mapping is seeded platform
         # structure — the feature-toggle cascade (system_class_ancestors)
         # and binding inheritance (the class_extends walk) both derive from
@@ -3263,13 +3263,13 @@ class LocalStore:
         order with sorted ancestor order, so replay converges to identical
         bytes. Historical cycles terminate via the visited set.
 
-        EVERY class row participates — archival (``class.active = 0``, the
+        EVERY class row participates — archival (``class.active = 0 ``, the
         gallery/picker visibility bit) is NOT an absence: an archived class
         must still resolve through extends for class:/classAny queries, the
         family-members read, scope eligibility, and the effective-properties
         reach (the source-library slice — an
         archived-by-default type still IS-A source; appliers.ts
-        ``rebuildClassHierarchy`` parity). The default reads filter the bit;
+        ``rebuildClassHierarchy `` parity). The default reads filter the bit;
         the closure never does."""
         classes = [str(row[0]) for row in self._conn.execute("SELECT id FROM class ORDER BY id")]
         edges = self._conn.execute(
@@ -3303,15 +3303,15 @@ class LocalStore:
 
     def _apply_class_property_set(self, env: RelayEnvelope) -> bool:
         """Binding upsert — the genuinely per-class mechanics ONLY: the
-        ``active`` soft-unbind flag and ``showInNodeRows``, the binary
+        ``active `` soft-unbind flag and ``showInNodeRows ``, the binary
         node-row preview flag (row LWW by envelope HLC).
 
         (the property-definition surfaces batch):
-        ``required`` and ``defaultValue`` left the binding entirely —
-        ``required`` retired outright, ``defaultValue`` moved to the
+        ``required `` and ``defaultValue `` left the binding entirely —
+        ``required `` retired outright, ``defaultValue `` moved to the
         property schema (one global default per property, the Logseq shape;
         the strict payload schema rejects both keys like any retired key).
-       ``sequence`` retired too — class panels
+       ``sequence `` retired too — class panels
         render alphabetically by property name (a read-time derivation), so
         panel order no longer exists to configure; the strict schema rejects
         the key outright (the monorepo's
@@ -3467,7 +3467,7 @@ class LocalStore:
                     payload.get("numberDecimals"),
                     payload.get("numberRounding"),
                     # Render contracts (PROPERTY-level): absent or
-                    # null stores NULL (panel / unset). (``readonly``
+                    # null stores NULL (panel / unset). (``readonly ``
                     # retired outright — derived
                     # from the system list, not stored.)
                     payload.get("display"),
@@ -3568,7 +3568,7 @@ class LocalStore:
             # keep-vs-clear contract — absent keeps the stored value, a
             # present null clears back to panel / unset. `required` retired
             # from the binding; the default
-            # lives here. `readonly` retired outright 2026-10-21 (derived
+            # lives here.`readonly` retired outright (derived
             # from the system list, not stored).
             if "display" in payload:
                 sets.append("display = ?")
@@ -3690,7 +3690,7 @@ class LocalStore:
         liveness — trash is a state, not an absence), the targetClassFilter
         (extends-aware: a carried class satisfies the filter when it equals an
         entry or descends from one through class_hierarchy — the bibliography
-        model filters authors by ``agent`` while person/organization EXTEND
+        model filters authors by ``agent `` while person/organization EXTEND
         agent), and the datePrecision ceiling for datetime refs. M38:
         an asset-typed schema's filter is IMPLICIT — the type IS the filter
         (the asset class); an explicit targetClassFilter on an asset schema
@@ -3747,7 +3747,7 @@ class LocalStore:
         """PG6: the full apply-time validation for a property.set against a
         KNOWN schema row — shape/scalar typing, the stored validationRules
         (R2 value enforcement), then the graph checks (existence / class
-        filter / date precision) for the node-typed link family. ``None``
+        filter / date precision) for the node-typed link family. ``None ``
         means "no value" and bypasses everything. Returns the normalized
         value to store."""
         shaped = _assert_value_shape_for_type(schema["type"], value, op_type)
@@ -4079,7 +4079,7 @@ class LocalStore:
         self, workspace_id: str, object_id: str, property_schema_id: str, removed_value_raw: str, timestamp: str
     ) -> None:
         """The carrier-deletion half of property.unset. The value row
-        is already deleted; ``removed_value_raw`` is its stored JSON. Trashes
+        is already deleted; ``removed_value_raw `` is its stored JSON. Trashes
         the now-unreferenced carrier inside the same transaction."""
         schema_row = self._conn.execute(
             "SELECT type FROM property_schema WHERE id = ?", (property_schema_id,)
@@ -4188,20 +4188,20 @@ class LocalStore:
     #
     # Per-workspace feature toggles (RESHAPED): LWW by
     # (workspace, feature) on the envelope (hlc, actor) — the winning row
-    # lands in ``workspace_feature`` and the applier derives the
+    # lands in ``workspace_feature `` and the applier derives the
     # membership-preserving archival of the family's classes from it.
-    # Toggle-off is hide-surfaces-keep-data (F3): the class registry ``active``
-    # bit + the class node's ``is_active`` flip; ``class_member_set`` rows are
+    # Toggle-off is hide-surfaces-keep-data (F3): the class registry ``active ``
+    # bit + the class node's ``is_active `` flip; ``class_member_set `` rows are
     # NEVER touched (membership rides — class
     # removal, archive or trash, never tombstones a pair). An absent row
-    # means ENABLED (F2). An ``object.delete`` addressed at a family BASE
-    # class is ROUTED here (the retired ``class.delete`` op's F4 rule, moved
-    # into the ``object.delete`` applier). The family sets and gating walk
-    # resolve through the STATIC seed map in ``features.py`` — never the
+    # means ENABLED (F2). An ``object.delete `` addressed at a family BASE
+    # class is ROUTED here (the retired ``class.delete `` op's F4 rule, moved
+    # into the ``object.delete `` applier). The family sets and gating walk
+    # resolve through the STATIC seed map in ``features.py `` — never the
     # store's class_extends table — so replicas converge before the seed
-    # envelopes arrive. The ``journal`` toggle gates SURFACES only (the
+    # envelopes arrive. The ``journal `` toggle gates SURFACES only (the
     # journal nav view, Today-page management) — the date classes stay
-    # always-on and it derives no class bits (``is_family_feature`` is the
+    # always-on and it derives no class bits (``is_family_feature `` is the
     # guard).
 
     def _lww_write_feature_row(
@@ -4214,10 +4214,10 @@ class LocalStore:
         """LWW-write one feature row. Returns True when the incoming envelope
         won (the row was written); False when a newer (hlc, actor) row already
         stood (the toggle is dropped, exactly like a stale property.set).
-        ``settings`` rides the same whole-row comparator: the winning
+        ``settings `` rides the same whole-row comparator: the winning
         payload's record is stored as JSON text (compact separators — the
-        ``JSON.stringify`` byte parity), and a winning payload WITHOUT
-        settings stores NULL (absent — distinct from ``{}``)."""
+        ``JSON.stringify `` byte parity), and a winning payload WITHOUT
+        settings stores NULL (absent — distinct from ``{} ``)."""
         existing = self._conn.execute(
             "SELECT hlc_physical, hlc_logical, actor_id FROM workspace_feature WHERE workspace_id = ? AND feature = ?",
             (env.workspace_id, feature),
@@ -4268,7 +4268,7 @@ class LocalStore:
             )
 
     def _ensure_task_family_rows(self, env: RelayEnvelope) -> None:
-        """The ``tasks`` enable path: author the task
+        """The ``tasks `` enable path: author the task
         class + the six family schemas + the task→project relation + their
         bindings at the fixed seed
         ids. Purely additive (INSERT OR IGNORE everywhere) so a server-seeded
@@ -4335,7 +4335,7 @@ class LocalStore:
                     entry.name,
                     entry.type,
                     # The `project` relation is the family's only MULTI
-                    # schema (the seeds.ts spec's ``multi: true``).
+                    # schema (the seeds.ts spec's ``multi: true ``).
                     1 if entry.multi else 0,
                     # Global scope (the seed-scope
                     # audit — the whole task family is reusable, Status
@@ -4376,11 +4376,11 @@ class LocalStore:
         feature = cast(WorkspaceFeature, payload["feature"])
         enabled = bool(payload["enabled"])
         # The optional settings record rides the whole-row LWW (appliers.ts
-        # ``p.settings`` parity): absent key -> NULL, empty record -> ``{}``.
+        # ``p.settings `` parity): absent key -> NULL, empty record -> ``{} ``.
         settings = cast(dict[str, Any] | None, payload.get("settings"))
         # Family toggles derive class archival bits; the journal toggle gates
         # SURFACES only (the date classes stay always-on) — no family, no
-        # derivation, just the LWW row (appliers.ts ``applyWorkspaceFeatureSet``
+        # derivation, just the LWW row (appliers.ts ``applyWorkspaceFeatureSet ``
         # parity).
         family = feature if is_family_feature(feature) else None
         wrote = self._lww_write_feature_row(env, feature, enabled, settings)
@@ -4406,7 +4406,7 @@ class LocalStore:
     ) -> list[tuple[str, bool, int, int, str | None, dict[str, Any] | None]]:
         """The winning feature rows: (feature, enabled, hlc_physical,
         hlc_logical, actor, settings) — settings is the parsed winning
-        payload's record, ``None`` when the winning payload carried no
+        payload's record, ``None `` when the winning payload carried no
         settings (stored NULL, distinct from the empty record)."""
         rows = self._conn.execute(
             "SELECT feature, enabled, hlc_physical, hlc_logical, actor_id, settings FROM workspace_feature"
@@ -4428,7 +4428,7 @@ class LocalStore:
     # ------------------------------------------------------------- external_ref.*
     #
     # External-id mappings for importer/sync plugins (the plugin mapping substrate, SCHEMA.md "External-id
-    # mappings"): a durable per-workspace ``externalId -> nodeId`` map carried
+    # mappings"): a durable per-workspace ``externalId -> nodeId `` map carried
     # by the log. LWW by envelope (hlc, actor) on the (workspace, ref) key
     # against the single standing live-or-tombstone record: a re-set MOVES
     # the mapping, a racing pair converges on the higher tuple under either
@@ -4438,17 +4438,17 @@ class LocalStore:
     # after the winning delete is dropped on every replica and wipe -> replay
     # converges. At most one of {live row, tombstone} stands per key: a
     # winning set deletes the tombstone, a winning delete deletes the live
-    # row. ``nodeId`` carries no referential integrity (the property_value
+    # row. ``nodeId `` carries no referential integrity (the property_value
     # precedent — the mapping may name a node another device has not synced
     # yet); a node's HARD delete purges its live rows (the subtreeIds pattern
-    # in ``_permanently_delete_subtree``), soft-trash keeps them; the ref
+    # in ``_permanently_delete_subtree ``), soft-trash keeps them; the ref
     # tombstones survive their node's purge (keyed by ref).
 
     def _external_ref_record(
         self, workspace_id: str, ref: str
     ) -> tuple[str, str | None, int, int, str | None] | None:
-        """The one live-or-tombstone record per (workspace, ref), ``None``
-        when neither exists (the ``externalRefRecord`` appliers.ts parity)."""
+        """The one live-or-tombstone record per (workspace, ref), ``None ``
+        when neither exists (the ``externalRefRecord `` appliers.ts parity)."""
         row = self._conn.execute(
             "SELECT node_id, hlc_physical, hlc_logical, actor_id FROM external_ref"
             " WHERE workspace_id = ? AND ref = ?",
@@ -4467,7 +4467,7 @@ class LocalStore:
 
     def _apply_external_ref_set(self, env: RelayEnvelope) -> bool:
         """Upsert one LIVE mapping per ref (lockstep with the TS reference's
-        ``applyExternalRefSet``, ``packages/store/src/appliers.ts``).
+        ``applyExternalRefSet ``, ``packages/store/src/appliers.ts ``).
 
         LWW by the full envelope (hlc, actor) against the standing
         live-or-tombstone record: a stale write leaves state untouched; a
@@ -4497,7 +4497,7 @@ class LocalStore:
         return True
 
     def _apply_external_ref_delete(self, env: RelayEnvelope) -> bool:
-        """The LWW delete side (lockstep with ``applyExternalRefDelete``):
+        """The LWW delete side (lockstep with ``applyExternalRefDelete ``):
         the winning delete takes the live row down (when one stands) and
         records its causality on the per-ref tombstone — a delete of an
         UNMAPPED ref still lands the tombstone, which is what kills stale
@@ -4529,8 +4529,8 @@ class LocalStore:
 
     @_synchronized
     def resolve_external_ref(self, workspace_id: str, ref: str) -> str | None:
-        """The mapped node id for ``ref`` — ``None`` when absent or tombstoned
-        (the ``resolveExternalRef`` store.ts parity)."""
+        """The mapped node id for ``ref `` — ``None `` when absent or tombstoned
+        (the ``resolveExternalRef `` store.ts parity)."""
         row = self._conn.execute(
             "SELECT node_id FROM external_ref WHERE workspace_id = ? AND ref = ?",
             (workspace_id, ref),
@@ -4539,7 +4539,7 @@ class LocalStore:
 
     @_synchronized
     def external_refs_of(self, workspace_id: str, node_id: str) -> list[str]:
-        """Every ref mapped to ``node_id``, sorted (the ``externalRefsOf``
+        """Every ref mapped to ``node_id ``, sorted (the ``externalRefsOf ``
         store.ts parity — the reverse read scans the derived table)."""
         rows = self._conn.execute(
             "SELECT ref FROM external_ref WHERE workspace_id = ? AND node_id = ? ORDER BY ref",
@@ -4549,9 +4549,9 @@ class LocalStore:
 
     # ------------------------------------------------------------- query surface
     #
-    # The P2 query-AST v2 surface (``packages/query`` port): strict-parse the
+    # The P2 query-AST v2 surface (``packages/query `` port): strict-parse the
     # serialized AST, compile it against this mirror's derived schema, and run
-    # it on the private connection. The lock is honored (``_synchronized``) —
+    # it on the private connection. The lock is honored (``_synchronized ``) —
     # the UI never touches the connection directly.
 
     @_synchronized
@@ -4567,11 +4567,11 @@ class LocalStore:
 
         Args:
             workspace_id: The workspace the query scans (compiled into every
-                ``nodes``/``edge`` predicate).
+                ``nodes ``/ ``edge `` predicate).
             raw_ast: The serialized AST (strict-parsed — fail loud on any
                 non-v2 shape).
             now: The placeholder clock (tests pin it; default the current time).
-            self_node_id: The hosting page for ``self`` member targets — such
+            self_node_id: The hosting page for ``self `` member targets — such
                 ASTs fail loud without it (spec law).
         """
         ast = parse_query_ast(raw_ast)
@@ -4601,18 +4601,18 @@ class LocalStore:
         now: datetime | None = None,
         self_node_id: str | None = None,
     ) -> QueryResult:
-        """Parse a text query-DSL string (``core.query.dsl`` — the
-        ``packages/query/src/dsl.ts`` port) and run it over the mirror.
+        """Parse a text query-DSL string (``core.query.dsl `` — the
+        ``packages/query/src/dsl.ts `` port) and run it over the mirror.
 
         Name resolution is injected by the parser but reads workspace state,
         so the resolvers close over this mirror INSIDE the lock (the same
         posture as the AST seams): classes and property schemas resolve by
-        name (case-insensitive, active rows — the web ``resolversFor``
+        name (case-insensitive, active rows — the web ``resolversFor ``
         policy), nodes by display name (title-is-content: the
-        ``content_plain`` exact case-insensitive match — the web's
-        ``resolveNodeByName`` additionally consults name equivalents, which
+        ``content_plain `` exact case-insensitive match — the web's
+        ``resolveNodeByName `` additionally consults name equivalents, which
         the GTK mirror does not read). Syntax errors and unresolvable names
-        raise ``QueryLanguageError`` (a ``ValueError``) — the search entry
+        raise ``QueryLanguageError `` (a ``ValueError ``) — the search entry
         surfaces the message.
         """
         resolvers = QueryLanguageResolvers(
@@ -4627,10 +4627,10 @@ class LocalStore:
     # ------------------------------------------------------------- graph surface
     #
     # The deferred graph slice: the topology projection the graph view
-    # renders (``packages/store/src/graph.ts`` reduced — the node set, the
+    # renders (``packages/store/src/graph.ts `` reduced — the node set, the
     # five structural edge families, the block/alias rollup). The store seam
     # only runs the workspace-scoped SQL; the pure projection lives in
-    # ``core.graph.model`` so it is unit-testable without a mirror.
+    # ``core.graph.model `` so it is unit-testable without a mirror.
 
     @_synchronized
     def graph_topology(self, workspace_id: str) -> GraphTopology:
@@ -4726,8 +4726,8 @@ class LocalStore:
     @_synchronized
     def property_schema_names(self, workspace_id: str) -> dict[str, str]:
         """Active property schemas' id → name (the aggregate grid's column
-        labels — TS ``client.listPropertySchemas()`` for
-        ``aggregateColumnLabel``)."""
+        labels — TS ``client.listPropertySchemas() `` for
+        ``aggregateColumnLabel ``)."""
         rows = self._conn.execute(
             "SELECT id, name FROM property_schema WHERE workspace_id = ? AND active = 1", (workspace_id,)
         ).fetchall()
@@ -4736,9 +4736,9 @@ class LocalStore:
     @_synchronized
     def property_schema_summaries(self, workspace_id: str) -> tuple[PropertySchemaSummary, ...]:
         """Active property schemas' id/name/type (+ select options) — the
-        query builder's ``BuilderFacts.boundProperties`` read (the
-        ``listPropertySchemas()`` picker-source seam the web's
-        ``useBuilderFacts`` derives from)."""
+        query builder's ``BuilderFacts.boundProperties `` read (the
+        ``listPropertySchemas() `` picker-source seam the web's
+        ``useBuilderFacts `` derives from)."""
         rows = self._conn.execute(
             "SELECT id, name, type, options FROM property_schema WHERE workspace_id = ? AND active = 1 ORDER BY id",
             (workspace_id,),
@@ -4789,7 +4789,7 @@ class LocalStore:
     # is the review journal, the card_review rows its derived read). Validation
     # is membership-only: the target must resolve to a node row carrying the
     # card system class (fail loud otherwise — the write-time-impossible law;
-    # the ``applyCardReview`` appliers.ts parity).
+    # the ``applyCardReview `` appliers.ts parity).
 
     def _apply_card_review(self, env: RelayEnvelope) -> bool:
         op_type = "card.review"
@@ -4828,11 +4828,11 @@ class LocalStore:
 
     @_synchronized
     def list_card_reviews(self, card_id: str) -> list[CardReview]:
-        """Review history of a memorization card (the ``listCardReviews``
-        store.ts parity): every ``card.review`` row for the node in HLC
+        """Review history of a memorization card (the ``listCardReviews ``
+        store.ts parity): every ``card.review `` row for the node in HLC
         order. The table is append-only history — no LWW collapse — so a
         card reviewed n times lists n rows, and the card's current SRS state
-        is the LATEST row's ``stateAfter``. Empty for a card never reviewed
+        is the LATEST row's ``stateAfter ``. Empty for a card never reviewed
         (or an unknown id)."""
         rows = self._conn.execute(
             """SELECT session_id, grade, algorithm, state_before, state_after, reviewed_at
@@ -4856,14 +4856,14 @@ class LocalStore:
 
     @_synchronized
     def class_extends_edges(self) -> dict[str, tuple[str, ...]]:
-        """The ``class_extends`` edge set as a derived read: class id → its
+        """The ``class_extends `` edge set as a derived read: class id → its
         direct extends parents, sorted by parent id (the replay order the
         hierarchy rebuild writes).
 
         The pure UI resolvers (:mod:`notees_gtk.ui.tag_ops` — the tag pill's
         effective-color and the tag picker's page filter walk the chain
-        client-side over ``nodes()`` rows; the web reads walk the same table
-        per lookup, ``client-reads-refs.ts effectiveClassColor`` parity).
+        client-side over ``nodes() `` rows; the web reads walk the same table
+        per lookup, ``client-reads-refs.ts effectiveClassColor `` parity).
         """
         edges = self._conn.execute(
             "SELECT class_id, parent_class_id FROM class_extends ORDER BY class_id, parent_class_id"
@@ -4877,10 +4877,10 @@ class LocalStore:
     def nodes(self, workspace_id: str, parent_id: str | None = None, include_inactive: bool = False) -> list[NodeRow]:
         """List cached node rows, optionally filtered by parent.
 
-        ``parent_id=None`` applies no parent filter (all nodes in the
+        ``parent_id=None `` applies no parent filter (all nodes in the
         workspace); pass a string to list one parent's children (unordered —
         use :meth:`children` for child-order positions). Soft-deleted nodes are
-        excluded unless ``include_inactive`` is set.
+        excluded unless ``include_inactive `` is set.
         """
         sql = (
             "SELECT id, workspace_id, parent_id, is_class, is_embedded, name, class_ids, tag_ids, icon, color,"
@@ -4902,7 +4902,7 @@ class LocalStore:
         """Direct children in child-order position order (the outliner read).
 
         ACTIVE rows only (the filtering law, packages/store/src/store.ts
-        ``children`` parity): archived and trashed children stay out of every
+        ``children `` parity): archived and trashed children stay out of every
         default read — the Trash hub and the Archived surface read through
         their own seams.
         """
@@ -4921,7 +4921,7 @@ class LocalStore:
 
     @_synchronized
     def node(self, workspace_id: str, node_id: str) -> NodeRow | None:
-        """Return one cached node row, or ``None`` when unknown."""
+        """Return one cached node row, or ``None `` when unknown."""
         row = self._conn.execute(
             "SELECT id, workspace_id, parent_id, is_class, is_embedded, name, class_ids, tag_ids, icon, color,"
             " is_active, content, content_plain, cover_asset_id, banner_asset_id, aliased_node_id, description, list_style,"
@@ -4935,7 +4935,7 @@ class LocalStore:
     def class_members(self, workspace_id: str, class_id: str) -> list[NodeRow]:
         """Active nodes with present OR-Set membership in the class OR any of
         its extends-descendants (the class_hierarchy closure) — port of
-        ``packages/store/src/store.ts`` ``classMembers``: the family-membership
+        ``packages/store/src/store.ts `` ``classMembers ``: the family-membership
         projection the derived-citekey read (and any family-wide sweep) walks.
         """
         rows = self._conn.execute(
@@ -4991,7 +4991,7 @@ class LocalStore:
 
     @_synchronized
     def resolve_alias(self, workspace_id: str, node_id: str) -> str:
-        """The terminal of a node-alias chain: follow ``aliased_node_id``
+        """The terminal of a node-alias chain: follow ``aliased_node_id ``
         links to the final main node (M12 — the wire-field read helper
         behind the alias semantics; the read-path repointing that consumes
         it is a follow-on slice). Cycle-safe by construction: a revisit
@@ -5015,9 +5015,9 @@ class LocalStore:
 
     @_synchronized
     def alias_nodes_of(self, workspace_id: str, node_id: str) -> list[str]:
-        """Every node whose alias-terminal is ``node_id`` — the reverse read
-        of :meth:`resolve_alias` (the monorepo ``Store.aliasNodesOf`` port):
-        the recursive reverse-walk over ``aliased_node_id``, ``node_id``
+        """Every node whose alias-terminal is ``node_id `` — the reverse read
+        of :meth:`resolve_alias` (the monorepo ``Store.aliasNodesOf `` port):
+        the recursive reverse-walk over ``aliased_node_id ``, ``node_id ``
         itself excluded, LIVE rows only, id order. Drives the page chrome's
         Aliases section."""
         rows = self._conn.execute(
@@ -5041,12 +5041,12 @@ class LocalStore:
         precedent: the derive is a pure function of the committed mirror, so
         any pre-v28 database converges to the same index).
 
-        The rebuild's ``at`` stamp lands in ``created_at`` only — content
+        The rebuild's ``at `` stamp lands in ``created_at `` only — content
         edge ids are content-addressed (sha256 over source/type/target/verb/
         metadata/occurrence), so a re-run over an already-complete index
         re-derives identical ids and the earliest-stamp conflict path keeps
         the live rows' stamps. The stamp itself is the node row's own
-        ``updated_at`` (order-invariant — the mirror row is the LWW winner,
+        ``updated_at `` (order-invariant — the mirror row is the LWW winner,
         so the same semantic state always carries the same stamp); property
         edges stamp their causal value row regardless, exactly like the
         applier path.
@@ -5059,7 +5059,7 @@ class LocalStore:
 
     @staticmethod
     def _edge_id(source_id: str, edge: Mapping[str, Any], occurrence: int) -> str:
-        """Deterministic edge identity (``edges.ts`` ``edgeId`` parity):
+        """Deterministic edge identity (``edges.ts `` ``edgeId `` parity):
         sha256 over source \\0 type \\0 target \\0 verb \\0 metadata \\0
         occurrence, so wipe -> replay -> identical rows."""
         material = "\0".join(
@@ -5076,14 +5076,14 @@ class LocalStore:
 
     def _resolve_edge_target(self, workspace_id: str, target_id: str) -> str:
         """The alias-terminal of an edge target, materialized at edge-write
-        time (``edges.ts`` ``resolveEdgeTarget`` parity): follow
-        ``aliased_node_id`` links to the final node — LIVE rows only (a
+        time (``edges.ts `` ``resolveEdgeTarget `` parity): follow
+        ``aliased_node_id `` links to the final node — LIVE rows only (a
         trashed or deleted node never resolves through; a missing/inactive
         row is its own terminal), a non-alias row resolves to itself.
         Cycle-safe: a revisit yields the STARTING id unchanged; depth-capped
         (the furthest node reached is the best-effort terminal). NOT the
         liveness-blind :meth:`resolve_alias` read helper — this walk gates on
-        ``is_active``."""
+        ``is_active ``."""
         visited: set[str] = set()
         current = target_id
         for _ in range(_ALIAS_CHAIN_DEPTH_CAP):
@@ -5100,12 +5100,12 @@ class LocalStore:
         return current  # depth cap — best-effort terminal
 
     def _reresolve_edge_targets(self, workspace_id: str, node_ids: Iterable[str]) -> None:
-        """Re-materialize ``resolved_target_id`` after anything that can shift
-        alias chains: an ``object.update`` writing ``aliasedNodeId``, or a
+        """Re-materialize ``resolved_target_id `` after anything that can shift
+        alias chains: an ``object.update `` writing ``aliasedNodeId ``, or a
         liveness flip (trash / restore / permanent delete / archival) of any
         node that is IN a chain. For every seed id the reverse closure over
-        ``aliased_node_id`` (LIVE rows only, pointer-based — invariant under
-        the seed's own edit or liveness flip; ``alias_nodes_of`` includes the
+        ``aliased_node_id `` (LIVE rows only, pointer-based — invariant under
+        the seed's own edit or liveness flip; ``alias_nodes_of `` includes the
         seed) plus the seed itself re-resolves its edge rows. Idempotent and
         cheap when no aliases involve the seeds (the closure is the seed
         alone)."""
@@ -5131,13 +5131,13 @@ class LocalStore:
             )
 
     def _derive_desired_edges(self, workspace_id: str, node_id: str) -> list[dict[str, Any]]:
-        """The desired edge multiset for one node (``edges.ts``
-        ``deriveDesiredEdges`` parity): content mentions + typed links (top
-        level AND inside ``quote``/``heading`` children — the walker is
+        """The desired edge multiset for one node (``edges.ts ``
+        ``deriveDesiredEdges `` parity): content mentions + typed links (top
+        level AND inside ``quote ``/ ``heading `` children — the walker is
         shape-tolerant, the strict content grammar does not validate heading
         tokens yet), node-typed property values (verb = propertySchemaId,
         datetime refs fan out to their deterministic chain ancestors), and
-        one tag edge per ``nodes.tag_ids`` entry (the 2026-11-03 "tags are
+        one tag edge per ``nodes.tag_ids `` entry (the"tags are
         links" ruling)."""
         content_row = self._conn.execute(
             "SELECT content FROM nodes WHERE workspace_id = ? AND id = ?", (workspace_id, node_id)
@@ -5265,7 +5265,7 @@ class LocalStore:
                 push_ref_edge(schema_id, parsed_value.get("start"), metadata, hlc_physical)
                 push_ref_edge(schema_id, parsed_value.get("end"), metadata, hlc_physical)
 
-        # Tag membership projects into the edge index too (the 2026-11-03
+        # Tag membership projects into the edge index too (the
         # ruling: tags ARE links) — one edge per tag, derived from the node's
         # own tag_ids column (the tag OR-Set's projection — the appliers
         # recompute it before every rebuild). PB1: membership rides deletion,
@@ -5287,11 +5287,11 @@ class LocalStore:
         return desired
 
     def _rebuild_edges(self, workspace_id: str, node_id: str, at: str) -> list[str]:
-        """Synchronize edge + node_link rows for ``node_id`` (``edges.ts``
-        ``rebuildEdges`` parity). ``at`` is the applying envelope's timestamp
+        """Synchronize edge + node_link rows for ``node_id `` (``edges.ts ``
+        ``rebuildEdges `` parity). ``at `` is the applying envelope's timestamp
         (deterministic derived rows). Node gone: drop everything this source
         ever derived. Returns the affected set (source ∪ previous ∪ desired
-        targets) and recomputes ``node_stats`` for it (and the gone arm's
+        targets) and recomputes ``node_stats `` for it (and the gone arm's
         orphaned targets) — the counts ride the same transaction."""
         node_row = self._conn.execute(
             "SELECT workspace_id FROM nodes WHERE workspace_id = ? AND id = ?", (workspace_id, node_id)
@@ -5437,8 +5437,8 @@ class LocalStore:
         return affected
 
     def _rebuild_node_stats(self, workspace_id: str, node_ids: Iterable[str]) -> None:
-        """Recompute ``node_stats`` rows for the given ids plus their
-        ancestor closure (``stats.ts`` ``rebuildNodeStats`` parity — the
+        """Recompute ``node_stats `` rows for the given ids plus their
+        ancestor closure (``stats.ts `` ``rebuildNodeStats `` parity — the
         counts derive from node_child_order + the edge index, so the
         workspace predicate rides every query; the tables' ids are unique
         but only the closure's own workspace ever addresses them). Rows are
@@ -5512,41 +5512,41 @@ class LocalStore:
             effective(node, schema, idx) = authored property_value
                                            ?? the SCHEMA's defaultValue
 
-        Port of ``packages/store/src/effective.ts`` (PG5/PC4).
+        Port of ``packages/store/src/effective.ts `` (PG5/PC4).
         Authored rows always win and survive class removal; derived defaults
         are computed HERE and never materialized (the applier writes no
         property_value rows for them). The default is SCHEMA-level (one global default per property, the Logseq
         shape): a winning ACTIVE binding still decides WHICH properties a
         class's nodes carry (and supplies boundBy), but the default
         VALUE comes from the schema row. Presentation order is PURE
-        ALPHABETICAL by property name (``sequence`` retired from the binding; class panels have no
+        ALPHABETICAL by property name (``sequence `` retired from the binding; class panels have no
         configurable order). Authored rows come through the PG5
         visible-set derivation (:meth:`_visible_property_value_rows` — slot
         tombstones + element tombstones) and carry their stable element id.
         Binding conflicts across the node's classes resolve per the SCHEMA.md
         diamond rule (PG4): candidates are (class, ancestor) pairs
-        discovered by a shortest-path walk (BFS) over ``class_extends`` — own
+        discovered by a shortest-path walk (BFS) over ``class_extends `` — own
         binding (distance 0) first, then inherited bindings by shortest
         extends-path, ties by the class's OR-Set membership add HLC (earliest
-        first), then class id. ``bound_by`` names the ANCESTOR whose binding
+        first), then class id. ``bound_by `` names the ANCESTOR whose binding
         row supplies the metadata (the winning class itself for an own
         binding); with no extends edges this reduces exactly to
         first-class-applied-wins over own bindings. Only ACTIVE binding rows
         are candidates (PC4: an inactive binding stops contributing defaults
         while the ROW survives and authored values read as unbound,
-        ``bound_by`` None; the render
+        ``bound_by `` None; the render
         contracts readonly/hideWhenEmpty/display are SCHEMA-sourced —
         they ride authored and derived rows alike, unbound values included).
         A stored default that no longer matches the schema type yields no
         default (PC2 read-side); a select/multi_select default whose value
         is no longer among the schema's options (dangling option id) yields
-        no default either (the 2026-11-02 read-side option-membership rule).
+        no default either (the read-side option-membership rule).
         R3/R4: every row
         carries the eligibility tag — the schema's scopeClassIds (None =
         global) against the node's extends-aware class closure; an
         ineligible node reads neither the property nor a derived default,
         while authored rows survive scope narrowing tagged
-        ``eligible=False`` (never retroactive).
+        ``eligible=False `` (never retroactive).
         A pure read over derived tables —
         deterministic on every replica, no writes, no clocks.
         """
@@ -5767,7 +5767,7 @@ class LocalStore:
             )
 
         # Deterministic presentation order: PURE ALPHABETICAL by property
-        # name (binding ``sequence`` retired; class
+        # name (binding ``sequence `` retired; class
         # panels have no configurable order), unbound authored rows last;
         # (idx, element id) as the tiebreak (PG5: concurrent adds may share
         # an idx — the element id orders them identically on every replica).
@@ -5793,13 +5793,13 @@ class LocalStore:
     def snapshot_image(self, workspace_id: str) -> bytes:
         """Serialize the derived mirror as a server-shape snapshot image.
 
-        The image carries ONE table — ``node`` (singular, the server's
+        The image carries ONE table — ``node `` (singular, the server's
         derived-schema name: the restore allowlist recognizes only it) —
         with the canonical node columns the mirror shares, filtered to the
         workspace. Relay bookkeeping (outbox, dedupe log, watermarks) never
         rides the wire: other clients restore by column intersection and
         the server sanity gate counts node rows, so the image is exactly
-        the canonical derived shape the web client's ``store.snapshot()``
+        the canonical derived shape the web client's ``store.snapshot() ``
         uploads. Sealing (when keyed) is the engine's job — these are raw
         plaintext bytes.
         """
@@ -5824,7 +5824,7 @@ class LocalStore:
     def compact(self) -> None:
         """Reclaim replay-derived free pages before a snapshot upload (VACUUM).
 
-        Mirrors the TS ``store.compact()``: the engine calls it when the
+        Mirrors the TS ``store.compact() ``: the engine calls it when the
         raw image crosses the compact threshold so the upload does not
         carry the free-page tail. Runs outside any store transaction.
         """
@@ -5844,16 +5844,16 @@ class LocalStore:
         """Restore nodes from a downloaded snapshot blob (serialized derived DB).
 
         The blob is a serialized copy of the server's derived database,
-        whose node table is ``node`` (singular) with the column names
-        (``is_class``/``is_embedded``, ``is_active`` — same polarity as
-        the cache, ``class_ids``, and the row-LWW columns
-        ``hlc_physical``/``hlc_logical``/``actor_id`` which seed the cache's
+        whose node table is ``node `` (singular) with the column names
+        (``is_class ``/ ``is_embedded ``, ``is_active `` — same polarity as
+        the cache, ``class_ids ``, and the row-LWW columns
+        ``hlc_physical ``/ ``hlc_logical ``/ ``actor_id `` which seed the cache's
         LWW baseline when present). The table is discovered from
-        ``snapshot_src.sqlite_master`` but restricted to a small allowlist,
+        ``snapshot_src.sqlite_master `` but restricted to a small allowlist,
         and every interpolated identifier is validated against a strict
         pattern. Snapshot columns the mapping needs but the blob lacks are
         skipped. On any error, unrecognized schema, or empty column mapping
-        the blob is detached and ``False`` is returned with local state
+        the blob is detached and ``False `` is returned with local state
         untouched.
         """
         fd, path = tempfile.mkstemp(prefix="notees-snapshot-", suffix=".db")
@@ -5934,7 +5934,7 @@ class LocalStore:
 
 def _midpoint_between(lo: str, hi: str) -> str:
     """Lexicographic midpoint of two fractional position strings: the shortest
-    string strictly greater than ``lo`` and strictly less than ``hi``
+    string strictly greater than ``lo `` and strictly less than ``hi ``
     (precondition lo < hi, ASCII). Boundary chars use '`' (one below 'a') as
     the floor and '{' (one above 'z') as the ceil, so distinct positions
     always have room. Deterministic — no random suffix — so
@@ -6003,7 +6003,7 @@ def _migrate_v1(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v2(conn: sqlite3.Connection) -> None:
-    """Add the outbox ``attempts`` retry counter (guarded ALTER)."""
+    """Add the outbox ``attempts `` retry counter (guarded ALTER)."""
     LocalStore._add_column_if_missing(conn, "relay_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0")
 
 
@@ -6156,7 +6156,7 @@ CREATE TABLE IF NOT EXISTS class (
     -- string. NULL = inherit, '' = the explicit opt-out (STOPS
     -- extends-inheritance for the class and its subclasses), a non-empty
     -- string = the template. Meaningful on class rows only — the node row
-    -- is NOT a carrier (unlike ``parentless_role`` above); display reads
+    -- is NOT a carrier (unlike ``parentless_role `` above); display reads
     -- go through the store helpers.
     display_template TEXT,
     active INTEGER NOT NULL DEFAULT 1,
@@ -6176,7 +6176,7 @@ CREATE TABLE IF NOT EXISTS property_schema (
     -- v24 parity): a JSON array of class ids, NULL = GLOBAL (any node may
     -- carry the property). A non-empty list is LOCAL to those classes and
     -- their extends-ancestors (eligibility walks class_hierarchy, the same
-    -- closure binding resolution uses). RETIRES the display-only ``scope``
+    -- closure binding resolution uses). RETIRES the display-only ``scope ``
     -- TEXT column (rebuilt away at v16; the live log rewrite is the
     -- monorepo's migrate-property-scope.mts). Bindings (class_property
     -- rows) carry ZERO availability semantics — scope says who MAY carry
@@ -6302,13 +6302,13 @@ CREATE TABLE IF NOT EXISTS trash (
 def _migrate_v3(conn: sqlite3.Connection) -> None:
     """Reshape the client cache to the current model (guarded, data-preserving).
 
-    The ``nodes`` mirror is rebuilt at the current column names (``is_active``
-    replacing ``archived``, plus ``class_ids``/``content_plain`` and the
-    row-LWW columns), the legacy ``node_content_hlc`` watermark is dropped (its
+    The ``nodes `` mirror is rebuilt at the current column names (``is_active ``
+    replacing ``archived ``, plus ``class_ids ``/ ``content_plain `` and the
+    row-LWW columns), the legacy ``node_content_hlc `` watermark is dropped (its
     job is done by the row-LWW columns), and the auxiliary tables
     (child_order, OR-Sets, class registry/extends/closure, property
     registry/values/tombstones, assets, collections, trash) are created.
-    The legacy ``node_type`` enumeration maps straight onto the Revision-11
+    The legacy ``node_type `` enumeration maps straight onto the Revision-11
     booleans here (page → presents as main; block/class → not) — the v7
     rebuild is a no-op for this path.
     """
@@ -6348,7 +6348,7 @@ def _migrate_v3(conn: sqlite3.Connection) -> None:
 
 _CLASS_PROPERTY_DDL = """
 -- Class -> property bindings (active only), per SCHEMA.md
--- "Class properties — bindings, defaults, aggregation" (2026-09-27) and the
+--"Class properties — bindings, defaults, aggregation" and the
 -- (the property-definition surfaces batch).
 -- Registry rows authored by class.property.set/unset; LWW on the row by
 -- (hlc, actor). Defaults are a DERIVED read model (get_effective_properties),
@@ -6366,7 +6366,7 @@ _CLASS_PROPERTY_DDL = """
 -- 'active' (PC4): the soft-unbind flag — an inactive row stops contributing
 -- to the effective read while the ROW survives; absent column means active,
 -- so existing rows converge with zero migration.
--- 'show_in_node_rows' (additive 2026-11-08, web schema v36→v37 parity): the
+--'show_in_node_rows' (additive, web schema v36→v37 parity): the
 -- binary node-row preview flag — a flagged binding's property value renders
 -- in the node's row (the outliner line/chrome preview), not only in the
 -- properties panel; absent = false (the default), omitted on a patch keeps
@@ -6393,14 +6393,14 @@ def _migrate_v4(conn: sqlite3.Connection) -> None:
 
 def _migrate_v5(conn: sqlite3.Connection) -> None:
     """Tags (web schema v5→v6 parity): the tag OR-Set table plus the
-    ``nodes.tag_ids`` projection column, guarded for upgrade paths whose
+    ``nodes.tag_ids `` projection column, guarded for upgrade paths whose
     CREATE TABLE already ran at the previous shape."""
     conn.executescript(_TAG_MEMBER_SET_DDL)
     LocalStore._add_column_if_missing(conn, "nodes", "tag_ids", "TEXT NOT NULL DEFAULT '[]'")
 
 
 def _migrate_v6(conn: sqlite3.Connection) -> None:
-    """Class order (web schema v6→v7 parity): the per-node ``class_order``
+    """Class order (web schema v6→v7 parity): the per-node ``class_order ``
     list written by class.reorder (LWW-by-arrival); the effective class_ids
     merges ordered members first, then unlisted members sorted by id."""
     LocalStore._add_column_if_missing(conn, "nodes", "class_order", "TEXT NOT NULL DEFAULT '[]'")
@@ -6468,7 +6468,7 @@ def _migrate_v7(conn: sqlite3.Connection) -> None:
 
 _TAG_MEMBER_SET_DDL = """
 -- OR-Set of tag assignments; the applier projects present rows into
--- node.tag_ids sorted by id (web schema v5→v6, 2026-10-01 lockstep).
+-- node.tag_ids sorted by id (web schema v5→v6, lockstep).
 CREATE TABLE IF NOT EXISTS tag_member_set (
     node_id TEXT NOT NULL,
     tag_id TEXT NOT NULL,
@@ -6542,14 +6542,14 @@ CREATE TABLE IF NOT EXISTS external_ref_tombstone (
 """
 
 #: The memorization-card review history (SCHEMA.md "Memorization cards"):
-#: one append-only derived row per ``card.review`` envelope — HISTORY-ONLY,
+#: one append-only derived row per ``card.review `` envelope — HISTORY-ONLY,
 #: no LWW gate, no superseded path; the (card_id, hlc) index is the per-card
-#: read seam (``LocalStore.list_card_reviews``). The state snapshots ride as
+#: read seam (``LocalStore.list_card_reviews ``). The state snapshots ride as
 #: the verbatim wire JSON (the payload keys are stored camelCase, byte-identical
 #: across replicas). The op never writes property values — the seeded
 #: card-family property schemas stay the current schedule surface; the op is
-#: the review journal, the ``card_review`` rows its derived read
-#: (``packages/store/src/schema.ts`` ``CARD_REVIEW_DDL`` parity).
+#: the review journal, the ``card_review `` rows its derived read
+#: (``packages/store/src/schema.ts `` ``CARD_REVIEW_DDL `` parity).
 _CARD_REVIEW_DDL = """
 CREATE TABLE IF NOT EXISTS card_review (
     card_id TEXT NOT NULL,
@@ -6566,10 +6566,10 @@ CREATE TABLE IF NOT EXISTS card_review (
 CREATE INDEX IF NOT EXISTS idx_card_review_card ON card_review (card_id, hlc_physical, hlc_logical);
 """
 
-#: The derived reference index (never authored — ``packages/store/src/edges.ts``
+#: The derived reference index (never authored — ``packages/store/src/edges.ts ``
 #: parity): type: mention | typed_link | property | tag. verb: the typed-link
 #: verb (string) or the bound propertySchemaId; NULL for plain mentions AND
-#: for tag edges (the 2026-11-03 "tags are links" ruling — tag membership
+#for tag edges (the"tags are links" ruling — tag membership
 #: projects one edge per tag, derived from nodes.tag_ids). target_id is NULL
 #: for typed_link marks (the target is unresolved by design — RECORD, DON'T
 #: RESOLVE). resolved_target_id: the alias-terminal of target_id,
@@ -6597,7 +6597,7 @@ CREATE INDEX IF NOT EXISTS idx_edge_source ON edge (source_id, type);
 CREATE INDEX IF NOT EXISTS idx_edge_target ON edge (target_id, type);
 
 -- Link identity assertions, keyed by the mention token's optional linkId
--- (SCHEMA.md, decided 2026-09-26; reshaped 2026-12-01). Anonymous mentions
+-- (SCHEMA.md, decided; reshaped). Anonymous mentions
 -- (no linkId) get no row. The row carries link IDENTITY only — click
 -- counts, last-navigation stamps, and visit history are DEVICE-LOCAL
 -- navigation state (the web client's per-device overlay), never derived:
@@ -6617,11 +6617,11 @@ CREATE INDEX IF NOT EXISTS idx_node_link_source_target
     ON node_link (source_id, target_id);
 """
 
-#: Materialized node counts (``packages/store/src/stats.ts`` parity):
+#: Materialized node counts (``packages/store/src/stats.ts `` parity):
 #: child_count from node_child_order (direct children), backlink/reference
 #: counts from the derived edge index (the unified reference index), and
 #: descendant_count via a recursive walk over node_child_order.
-#: ``updated_at`` mirrors the node row's own updated_at (the LWW-winning op),
+#: ``updated_at `` mirrors the node row's own updated_at (the LWW-winning op),
 #: so the table is order-invariant: different envelope orders that produce
 #: the same semantic state produce the same rows, not just the same counts.
 #: Derived, never authored — the appliers rebuild the affected closure after
@@ -6751,15 +6751,15 @@ def _migrate_v10(conn: sqlite3.Connection) -> None:
 
 def _migrate_v11(conn: sqlite3.Connection) -> None:
     """v11 — the binding gains the value-display
-    position. Additive guarded column (the ``_add_column_if_missing`` parity
+    position. Additive guarded column (the ``_add_column_if_missing `` parity
     with PC4's active): the stored NULL default means "panel", so existing
     rows converge with zero backfill and a fresh v11 create is untouched.
 
     Kept in the chain for databases still below v11: v12 rebuilds the table
     without the column the same open. The guard also requires the pre-v12
-    row shape (a ``required`` column): fresh chains create the current
+    row shape (a ``required `` column): fresh chains create the current
     binding shape, where the v11 experiment never
-    existed — adding ``display`` there would only trip v12's rebuild into
+    existed — adding ``display `` there would only trip v12's rebuild into
     copying retired columns."""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(class_property)")}
     if "required" in columns:
@@ -6772,13 +6772,13 @@ def _migrate_v12(conn: sqlite3.Connection) -> None:
     fresh v12 create:
 
     (1) property_schema gains display + readonly/hide_when_empty
-        (NULL = panel / unset). ``required`` deliberately stays on the
+        (NULL = panel / unset). ``required `` deliberately stays on the
         binding (the owner's per-class exception).
     (2) class_property is REBUILT without the retired binding columns
         (readonly/hide_when_empty from the original shape, display from the
         v11 experiment — the v9 property_value rebuild precedent:
         same surviving columns, rows copy verbatim, indexes recreated).
-        ``required`` survives on the row.
+        ``required `` survives on the row.
     """
     LocalStore._add_column_if_missing(conn, "property_schema", "display", "TEXT")
     LocalStore._add_column_if_missing(conn, "property_schema", "readonly", "INTEGER")
@@ -6815,9 +6815,9 @@ def _migrate_v12(conn: sqlite3.Connection) -> None:
 
 
 #: Canonical auxiliary DDL applied on every upgrade before the versioned
-#: steps (the web schema.ts ``migrate`` parity): all CREATE IF NOT EXISTS, so
+#: steps (the web schema.ts ``migrate `` parity): all CREATE IF NOT EXISTS, so
 #: a complete database is untouched and a partial one converges to the full
-#: table set. ``_NODES_DDL`` is deliberately excluded — the node table's
+#: table set. ``_NODES_DDL `` is deliberately excluded — the node table's
 #: shape changes ride the v3/v7 rebuilds, never a blind CREATE.
 _CANONICAL_AUX_DDL = (
     _AUX_DDL
@@ -6851,7 +6851,7 @@ def _migrate_v13(conn: sqlite3.Connection) -> None:
 
 def _migrate_v14(conn: sqlite3.Connection) -> None:
     """v14 — the page-subtitle wire node field (web
-    schema v17→v18 parity): ``description`` lands as a nullable node column
+    schema v17→v18 parity): ``description `` lands as a nullable node column
     mapped by object.update. Purely additive — the column guard keeps the
     ALTER idempotent for fresh v14 creates (CREATE TABLE IF NOT EXISTS never
     alters), the v10/v13 precedent."""
@@ -6861,7 +6861,7 @@ def _migrate_v14(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v15(conn: sqlite3.Connection) -> None:
-    """v15 — the Revision-12 embedding model (web schema v21 parity): ``present_as_main`` is renamed to ``is_embedded`` WITH
+    """v15 — the Revision-12 embedding model (web schema v21 parity): ``present_as_main `` is renamed to ``is_embedded `` WITH
     POLARITY INVERSION (is_embedded = 1 - present_as_main: the old
     main-zone bit 1 becomes the standalone claim 0, the old inline-body 0
     becomes the embedded default 1; class rows converge to 0 so the ladder
@@ -6928,7 +6928,7 @@ def _migrate_v15(conn: sqlite3.Connection) -> None:
 def _migrate_v16(conn: sqlite3.Connection) -> None:
     """v16 — two guarded blocks (web schema v22→v24 parity):
 
-    1. The per-block list style: ``list_style`` lands as
+    1. The per-block list style: ``list_style `` lands as
        a nullable node column mapped by object.create/update. Purely
        additive — the column guard keeps the ALTER idempotent for fresh
        v16 creates (the v14 precedent), and it runs after every node-table
@@ -6936,10 +6936,10 @@ def _migrate_v16(conn: sqlite3.Connection) -> None:
        through the same path.
     2. The property-scope batch: the
        property_schema table REBUILDS (the v12 precedent — SQLite cannot
-       drop a column on old builds): the display-only ``scope`` TEXT column
-       retires (the locality authority is the new ``scope_class_ids`` JSON
-       column, NULL = global), and the schema gains ``icon`` +
-       ``validation_rules`` (both NULL = unset). Rows copy through with
+       drop a column on old builds): the display-only ``scope `` TEXT column
+       retires (the locality authority is the new ``scope_class_ids `` JSON
+       column, NULL = global), and the schema gains ``icon `` +
+       ``validation_rules `` (both NULL = unset). Rows copy through with
        the new columns NULL — the live log rewrite (the monorepo's
        migrate-property-scope.mts, Path B) sets scope_class_ids from the
        retired enum and the epoch bump makes every replica wipe + resync,
@@ -7003,7 +7003,7 @@ def _migrate_v17(conn: sqlite3.Connection) -> None:
     parity): `required` retires outright and `default_value` MOVES from
     class_property to property_schema (one global default per property, the
     Logseq shape). The binding table REBUILDS without both columns (SQLite
-    cannot drop a column on old builds); the schema gains ``default_value``
+    cannot drop a column on old builds); the schema gains ``default_value ``
     additively (NULL = no default). The moved values arrive from the live
     log rewrite (the monorepo's migrate-drop-binding-required.mts, Path B —
     appended propertySchema.update compensation per affected schema) + the
@@ -7081,7 +7081,7 @@ def _migrate_v19(conn: sqlite3.Connection) -> None:
     v26→v27 parity): the `readonly` render contract retires from the
     property schema — never user configuration (no seed ever carried the
     flag), so clients derive readonly-ness from the system property list
-    (``is_readonly_property``, features.py) instead of storing it. The
+    (``is_readonly_property ``, features.py) instead of storing it. The
     schema table REBUILDS without the column (SQLite cannot drop a column
     on old builds); there is NO data backfill (derived, not stored).
     Guarded on the old column so the step is a no-op for databases already
@@ -7136,8 +7136,8 @@ def _migrate_v19(conn: sqlite3.Connection) -> None:
 
 def _migrate_v22(conn: sqlite3.Connection) -> None:
     """v22 — the class-level parentlessRole render contract (web schema v31→v32 parity, SCHEMA.md "Node structure"):
-    the node table gains ``parentless_role`` TEXT and the class registry
-    gains ``parentless_role`` TEXT — "block" = a parentless member of the
+    the node table gains ``parentless_role `` TEXT and the class registry
+    gains ``parentless_role `` TEXT — "block" = a parentless member of the
     class renders in the Block role; NULL = the "page" default (the
     zero-migration default, so the backfill is deliberately NULL).
     Meaningful on class rows only (the icon/color two-table precedent).
@@ -7150,8 +7150,8 @@ def _migrate_v22(conn: sqlite3.Connection) -> None:
 
 def _migrate_v23(conn: sqlite3.Connection) -> None:
     """v23 — the memorization-card review history (web schema v34→v35
-    parity, SCHEMA.md "Memorization cards"): the derived ``card_review``
-    table for the ``card.review`` op — one append-only HISTORY-ONLY row per
+    parity, SCHEMA.md "Memorization cards"): the derived ``card_review ``
+    table for the ``card.review `` op — one append-only HISTORY-ONLY row per
     graded review plus the (card_id, hlc) read index. Purely additive
     CREATE IF NOT EXISTS, a no-op for fresh databases whose canonical aux
     DDL already carries the table (the v20 precedent).
@@ -7161,7 +7161,7 @@ def _migrate_v23(conn: sqlite3.Connection) -> None:
 
 def _migrate_v24(conn: sqlite3.Connection) -> None:
     """v24 — the class-level displayTemplate (web schema v35→v36 parity,
-    SCHEMA.md): the class registry gains ``display_template`` TEXT — the
+    SCHEMA.md): the class registry gains ``display_template `` TEXT — the
     optional-nullable class.create/class.update payload key (the
     parentlessRole presence/presence-null idiom). NULL = inherit,
     '' = the explicit opt-out, a non-empty string = the template. The node
@@ -7174,10 +7174,10 @@ def _migrate_v24(conn: sqlite3.Connection) -> None:
 
 def _migrate_v25(conn: sqlite3.Connection) -> None:
     """v25 — the derived reference-edge index (web schema v17 parity,
-    SCHEMA.md "Broken references"): the ``edge`` + ``node_link`` tables —
+    SCHEMA.md "Broken references"): the ``edge `` + ``node_link `` tables —
     mention/typed_link/property/tag edges plus the link-assertion rows,
     rebuilt by the appliers from content, property values, and tag
-    membership (``packages/store/src/edges.ts`` parity). Purely additive
+    membership (``packages/store/src/edges.ts `` parity). Purely additive
     CREATE IF NOT EXISTS — a no-op for fresh databases whose canonical aux
     DDL already carries the tables (the v23 precedent)."""
     conn.executescript(_EDGE_DDL)
@@ -7185,8 +7185,8 @@ def _migrate_v25(conn: sqlite3.Connection) -> None:
 
 def _migrate_v26(conn: sqlite3.Connection) -> None:
     """v26 — the materialized node counts (web schema v17 parity): the
-    derived ``node_stats`` table for the child/backlink/reference/descendant
-    counts (``packages/store/src/stats.ts`` parity). Purely additive
+    derived ``node_stats `` table for the child/backlink/reference/descendant
+    counts (``packages/store/src/stats.ts `` parity). Purely additive
     CREATE IF NOT EXISTS — a no-op for fresh databases whose canonical aux
     DDL already carries the table (the v25 precedent)."""
     conn.executescript(_NODE_STATS_DDL)
@@ -7194,9 +7194,9 @@ def _migrate_v26(conn: sqlite3.Connection) -> None:
 
 def _migrate_v27(conn: sqlite3.Connection) -> None:
     """v27 — the derived search-text column (the search-text parity slice):
-    ``nodes.search_plain``, the query compiler's ``content``-condition
-    backend (the TS ``search_index`` row's counterpart — content.ts
-    ``extractSearchPlaintext`` + the index-time ``foldSearchText``). Purely
+    ``nodes.search_plain ``, the query compiler's ``content ``-condition
+    backend (the TS ``search_index `` row's counterpart — content.ts
+    ``extractSearchPlaintext `` + the index-time ``foldSearchText ``). Purely
     additive guarded ALTER, then a backfill that derives every existing row
     (the TS reindexAllSearch precedent): the derive is a pure function of
     the committed mirror, so any pre-v27 database converges to the same
@@ -7212,24 +7212,24 @@ def _migrate_v27(conn: sqlite3.Connection) -> None:
 
 def _migrate_v28(conn: sqlite3.Connection) -> None:
     """v28 — the edge-index backfill (the graph slice): pre-v25 databases
-    created the derived ``edge`` + ``node_link`` tables additively (the v25
+    created the derived ``edge `` + ``node_link `` tables additively (the v25
     step is DDL-only for them) and re-derived a node's rows only when a later
     op rewrote that node. The backfill itself is NOT run here — the rebuild
     is a :class:`LocalStore` method while migration steps take a bare
     connection, so :meth:`LocalStore._migrate` invokes
-    ``LocalStore._backfill_edge_index`` inside this step's transaction (the
+    ``LocalStore._backfill_edge_index `` inside this step's transaction (the
     version bump and the backfill commit or roll back together). This
     function documents the step; the tables themselves are already canonical
-    (``_CANONICAL_AUX_DDL`` runs before the chain)."""
+    (``_CANONICAL_AUX_DDL `` runs before the chain)."""
     _ = conn
 
 
 def _migrate_v29(conn: sqlite3.Connection) -> None:
-    """v29 — the binding row's ``showInNodeRows`` node-row preview flag
-    (web schema v36→v37 parity, additive 2026-11-08):
-    ``class_property.show_in_node_rows INTEGER NOT NULL DEFAULT 0`` — absent
+    """v29 — the binding row's ``showInNodeRows `` node-row preview flag
+    (web schema v36→v37 parity, additive):
+    ``class_property.show_in_node_rows INTEGER NOT NULL DEFAULT 0 `` — absent
     = false (the default; existing rows converge by the default), an omitted
-    key on a patch keeps the stored flag (the ``active`` patch semantics).
+    key on a patch keeps the stored flag (the ``active `` patch semantics).
     Purely additive guarded ALTER — a no-op for fresh v29 creates, whose
     canonical aux DDL already carries the column (the v24 precedent)."""
     LocalStore._add_column_if_missing(conn, "class_property", "show_in_node_rows", "INTEGER NOT NULL DEFAULT 0")
@@ -7237,8 +7237,8 @@ def _migrate_v29(conn: sqlite3.Connection) -> None:
 
 def _migrate_v30(conn: sqlite3.Connection) -> None:
     """v30 — link analytics authority moves device-local (web schema
-    v37→v38 parity, 2026-12-01): ``node_link`` drops the never-written
-    ``click_count`` / ``last_navigated_at`` columns — the derived row carries
+    v37→v38 parity): ``node_link `` drops the never-written
+    ``click_count `` / ``last_navigated_at `` columns — the derived row carries
     link identity only; visits live in the web client's per-device overlay
     (SCHEMA.md "Link analytics"). Table rebuild guarded by column presence
     (a no-op for fresh v30 creates, whose canonical DDL already lacks the
@@ -7268,7 +7268,7 @@ def _migrate_v30(conn: sqlite3.Connection) -> None:
     )
 
 
-#: Ordered migration chain; each entry bumps ``PRAGMA user_version`` to its target.
+#: Ordered migration chain; each entry bumps ``PRAGMA user_version `` to its target.
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),

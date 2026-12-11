@@ -252,7 +252,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: ServerContext)
   });
 
   /**
-   * Run-audit upload: the client-side evaluator (the plan-07 port; the server
+   * Run-audit upload: the client-side evaluator (the client-side port; the server
    * evaluates nothing since the probes retired) posts its run rows so the
    * coordination table holds every device's audit. Any authenticated
    * principal — runs are observability, not secrets.

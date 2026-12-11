@@ -1,5 +1,5 @@
 /**
- * markdown-workspace flow — the v1 ImportMarkdownModal semantics (spec §2):
+ * markdown-workspace flow — the v1 ImportMarkdownModal semantics:
  * a NEW empty workspace is created server-side, then every picked .md file
  * is parsed with the Logseq-md grammar and written into it: one page per
  * file (fresh uuidv7), nested blocks as plain-text content (no classes, no

@@ -189,7 +189,7 @@ describe("calendar subscription routes", () => {
       .get(standupId) as { content: string; class_ids: string };
     expect(standup.content).toContain("Daily standup");
     expect(JSON.parse(standup.class_ids)).toContain(SYSTEM_CLASS_UUIDS.event);
-    // 09:30 Europe/Madrid on 2026-11-25 — the wall clock survives verbatim.
+    // 09:30 Europe/Madrid on — the wall clock survives verbatim.
     const dateRow = store.database
       .prepare(
         "SELECT value FROM property_value WHERE node_id = ? AND property_schema_id = ?",

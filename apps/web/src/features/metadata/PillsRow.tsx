@@ -1,5 +1,5 @@
 /**
- * PillsRow — the pill display position (2026-11-26, the display-position
+ * PillsRow — the pill display position (the display-position
  * program): properties whose schema carries `display: "pill"` render as
  * pills in a dedicated row UNDER the block — including when the value is
  * EMPTY, the pill itself the add/edit affordance (the owner's ask: the

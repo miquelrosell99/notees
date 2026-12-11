@@ -681,7 +681,7 @@ export class GraphEngine {
     //     nodes need the full relax, exactly as before.
     //   • Same node set, edges ADDED (a link family switched on): only the
     //     added edges' neighborhoods wake, with the drag reheat's radius
-    //     and alpha — the 2026-12-02 settling-storm fix. The global reheat
+    // and alpha — the settling-storm fix. The global reheat
     //     woke every node for a family toggle, and the renderer paid for
     //     ~10k moving sprites per streamed frame until the sim settled.
     //     Adding most of the web at once falls back to global (scoping is

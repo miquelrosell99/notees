@@ -37,7 +37,7 @@
  * corpus case says so (`knownDivergence` in corpus.ts) — this evaluator
  * always implements the normative reading. The register is empty today: the
  * two confirmed gaps it carried (extends-inherited binding defaults and the
- * R4 scope gate in the derived arm) were fixed in the compiler 2026-12-02.
+ * R4 scope gate in the derived arm) were fixed in the compiler.
  */
 
 import type {

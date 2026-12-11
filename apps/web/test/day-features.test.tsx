@@ -237,7 +237,7 @@ describe("calendarViewUtils day helpers", () => {
   });
 
   it("weekDaysOfIso returns the containing week, honoring the first day", () => {
-    // 2026-10-04 is a Sunday.
+    // is a Sunday.
     const monFirst = weekDaysOfIso("2026-10-04", 1);
     expect(monFirst).toEqual([
       "2026-09-28",
@@ -629,7 +629,7 @@ describe("Task sections (tasks hub)", () => {
     // Today is the default scope — the row lands with the query run.
     expect(await screen.findByText("Toggle me")).toBeDefined();
     // The status bullet (the bullet display position) owns closing — the
-    // done checkbox retired 2026-11-26: open the status menu, pick Done.
+    // done checkbox retired: open the status menu, pick Done.
     fireEvent.click(
       document.querySelector(`.nt-propicon[data-property-schema-id="${schema.id}"]`) as HTMLElement,
     );

@@ -1,6 +1,6 @@
 /**
  * logseq-db flow specs — the Logseq DB (.sqlite) reconcile against a
- * MemoryTransport client (spec §4): the transit-kvs fixture decodes
+ * MemoryTransport client: the transit-kvs fixture decodes
  * through decodeKvs/buildLogseqDbModel, classes map by title
  * (unmapped → reported, members imported unclassed), the explicit
  * property table drives typed writes, matched nodes fill MISSING values

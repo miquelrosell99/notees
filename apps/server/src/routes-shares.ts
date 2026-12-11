@@ -149,7 +149,7 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
     return { ok: true };
   });
 
-  // Plan 08: attach (or replace) the SEALED ARTIFACT for a share — the
+  // attach (or replace) the SEALED ARTIFACT for a share — the
   // ciphertext of the self-contained HTML render, sealed key-in-fragment
   // (b64u iv ‖ tag ‖ ct). The decryption key never reaches this route (or
   // any route): it lives only in the published link's #fragment.
@@ -196,7 +196,7 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       throw new AppError(404, "not_found", "share link not found");
     }
     if (share.artifact !== null) {
-      // Plan 08: the sealed artifact is self-contained — serve the viewer
+      // the sealed artifact is self-contained — serve the viewer
       // (it decrypts locally with the link's #fragment key). No store touch:
       // the artifact outlives the source node's liveness.
       return reply

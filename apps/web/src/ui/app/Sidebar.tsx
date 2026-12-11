@@ -19,7 +19,7 @@
  * second home for the same list.
  *
  * The bottom row is the user profile: avatar + name + email (the identity
- * line, owner restore 2026-10-19) with a sync-state badge on the avatar's
+ * line, owner restore) with a sync-state badge on the avatar's
  * corner (the sync dot relocated off the top bar). While a measurable sync
  * cycle runs (a paged pull, or a push draining the backlog), a labelled
  * determinate progress bar rides directly below the profile row — "N
@@ -56,7 +56,7 @@ export type NavKey = "today" | "journal" | "calendar" | "inbox" | "pages" | "cla
  * The nav register: labels, icons, and `/`-paths for every hub — the tab
  * title and the URL table read it. `menuOnly` marks hubs that don't render
  * a sidebar row: they open from the account popup (Trash, Archived, Shares
- * — / the classes-gallery batch 2026-10-22), but they keep
+ * / the classes-gallery batch), but they keep
  * their entry so the routing/title machinery names them.
  */
 export const NAV_ENTRIES: Array<{ key: NavKey; label: string; icon: string; menuOnly?: boolean }> = [

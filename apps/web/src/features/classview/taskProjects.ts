@@ -1,5 +1,5 @@
 /**
- * taskProjects — the tasks hub's Projects-group derivation (2026-11-26),
+ * taskProjects — the tasks hub's Projects-group derivation,
  * extracted pure so the golden-vector suite and sibling clients pin the
  * exact same semantics (SCHEMA.md "Task management"): per OPEN task, its
  * project contexts are the explicit Project property values (object refs,

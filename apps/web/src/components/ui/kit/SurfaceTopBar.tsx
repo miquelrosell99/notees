@@ -6,7 +6,7 @@
  * Calendar, Trash, Archived, Shares, the collection hubs, Search, Queries)
  * compose this instead of hand-rolled `__header` blocks so every hub's
  * chrome reads identically and the scroller underneath rides flush to the
- * card border. The title never carries an icon (owner ruling 2026-11-26:
+ * card border. The title never carries an icon (owner ruling:
  * the view titles read cleaner with just the word).
  *
  * The actions cluster composes fleet Buttons (`variant="ghost" size="sm"`);

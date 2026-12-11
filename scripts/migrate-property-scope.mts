@@ -386,7 +386,7 @@ function snapshotCarriesScopeColumn(snapshotFile: string): boolean {
 }
 
 /**
- * Apply the same move to a snapshot's bytes. ORDER MATTERS (the 2026-10-20
+ * Apply the same move to a snapshot's bytes. ORDER MATTERS (the 
  * live-run fix): the serialized derived store's property_schema rows carry
  * the retired `scope` column, and the store's v24 rebuild hard-codes NULL for
  * the new columns — so the mapping must be captured BEFORE Store.open runs,

@@ -1,5 +1,5 @@
 /**
- * notees-dump flow — the v1 "Notees Dump" source adapted per spec §5: a
+ * notees-dump flow — the v1"Notees Dump" source adapted per: a
  * v2-produced export (a `.json` archive or a zip with `dump.json` +
  * optional `assets/`) is validated, rebuilt into a client-side derived
  * STORE IMAGE (a fresh sql.js @notees/store the archive's envelopes replay

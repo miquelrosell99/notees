@@ -4,7 +4,7 @@
  * Clean-break properties (the Revision-11 assessment):
  *  - camelCase everywhere, on the wire and in payloads;
  *  - `protocolVersion: 3` is mandatory (a missing version is rejected, and
- *    only 3 is accepted — Revision 11, 2026-10-02);
+ * only 3 is accepted — Revision 11);
  *  - first-class `deviceId` and optional `client` provenance claims;
  *  - `payload` is a plaintext object OR the encryption slot `{"$e": {iv, ct}}`
  *    (reserved for E2EE; defined since envelope v2 so E2EE never breaks

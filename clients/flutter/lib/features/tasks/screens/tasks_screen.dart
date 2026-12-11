@@ -938,7 +938,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget _buildSegmentSelector(ColorScheme colors) {
     // The six segments don't fit a phone width — inside a horizontal
     // scroll view the button sizes to its content (labels keep one line;
-    // the 2026-12-07 audit caught "Today" wrapping per-character when the
+    // the audit caught"Today" wrapping per-character when the
     // strip was squeezed).
     // The scrollability fade (audit N2): the strip overflows at phone width,
     // and a hard cutoff betrayed nothing of the hidden segments. A gradient

@@ -126,7 +126,7 @@ describe("seed sweep", () => {
 
   it("declareOnly carries no icon and no seeded title; the adopted title rides verbatim", () => {
     // Regression: a re-issued create with a seeded title/icon would clobber
-    // fleet-side state on the applier's conflict arm (the 2026-12-10 incident
+    // fleet-side state on the applier's conflict arm (the incident
     // — the owner's renamed classes must survive the repair).
     const state = convergedState();
     const personId = SYSTEM_CLASS_UUIDS.person;

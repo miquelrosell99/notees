@@ -9,7 +9,7 @@
  * (rosellramos-design-system, assets/templates/ListRow.css.template) with
  * the app's §7 recipe for the primary line: 14px/600 on the app type
  * scale — the exact values the seven feature stylesheets this component
- * was extracted from already agreed on (fleet audit 2026-10-26,
+ * was extracted from already agreed on (fleet audit,
  * TEMPLATE-GAP finding: the only fleet-owned template with no app
  * component; its register was copy-pasted across pickers/NodeResultItem,
  * page-sections/{ActivityLog,Comments,VersionHistory}, trash/TrashHub,

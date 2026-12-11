@@ -530,7 +530,7 @@ describe("snapshot upload — the content-verification gate", () => {
 
     // New ops move the watermark; B applies them via catch-up — but the
     // sub-watermark bytes stay unverified, so the upload gate must refuse
-    // (the 2026-11-24 poisoned-checkpoint lineage: a restored device
+    // (the poisoned-checkpoint lineage: a restored device
     // re-uploading its stale image re-poisons every fresh restore).
     nowMs += 60_000;
     a.engine.enqueue(

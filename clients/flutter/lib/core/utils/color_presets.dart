@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/relay/colors.dart';
 
 /// Notees data-level color presets, matching the web app
-/// (`apps/web/src/ui/variables.css` `--color-preset-*` values, 2026-10-03
+/// (`apps/web/src/ui/variables.css``--color-preset-*` values, 
 /// refresh — brighter, perceptually even hues + light blue and gray).
 ///
 /// The wire carries the preset TOKEN (`sky`) or a custom `#RRGGBB`

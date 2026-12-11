@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS share_tokens (
     created_at INTEGER NOT NULL,
     expires_at INTEGER,
     revoked_at INTEGER,
-    -- Plan 08: a SEALED ARTIFACT (b64u iv(12) ‖ tag(16) ‖ ct — the viewer in
+    -- a SEALED ARTIFACT (b64u iv(12) ‖ tag(16) ‖ ct — the viewer in
     -- share-viewer.ts is the format's other half). NULL = legacy plaintext
     -- share (server-rendered). The decryption key lives ONLY in the link
     -- #fragment — the server never sees it.

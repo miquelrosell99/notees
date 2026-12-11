@@ -1,5 +1,5 @@
 /**
- * JSON archive (2026-10-04):
+ * JSON archive:
  * the object-graph slice as structured JSON in a versioned envelope —
  * every node with its verbatim `contentAst`, `classIds`, authored
  * `properties`, position-ordered `children`, and explicit `edges` metadata
@@ -37,7 +37,7 @@
  * }
  * ```
  *
- * Additive note (2026-10-07): each node record carries the three wire node
+ * Additive note: each node record carries the three wire node
  * fields — `coverAssetId`, `bannerAssetId`, `aliasedNodeId` (uuid or null) —
  * the platform-fixed node fundamentals set via object.update (SCHEMA.md
  * "Node structure"). The envelope version stays 1: the fields are additive,
@@ -100,7 +100,7 @@ export interface JsonArchiveNode {
   edges: readonly JsonArchiveEdge[];
   /** Wire node fields (the icon/color precedent): the page cover/banner
    *  asset refs and the main page a node alias points at. Always present,
-   *  null when unset (additive 2026-10-07; see the format note above). */
+   * null when unset (additive; see the format note above). */
   coverAssetId: string | null;
   bannerAssetId: string | null;
   aliasedNodeId: string | null;

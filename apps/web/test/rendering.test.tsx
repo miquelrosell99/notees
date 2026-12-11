@@ -210,7 +210,7 @@ describe("PageView rendering", () => {
       parentId: pageId,
       contentAst: [{ type: "class_link", classId }],
     });
-    // Membership RIDES since the 2026-10-22 classes-gallery batch: every
+    // Membership RIDES since the classes-gallery batch: every
     // write path (content assertion, unassign-refusal) keeps membership and
     // content in lockstep, and no class removal tombstones the pair — so
     // the "referenced, not assigned" divergence is now ONLY a legacy /

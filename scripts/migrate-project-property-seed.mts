@@ -2,7 +2,7 @@
  * The `project` property seed: the task→project membership relation joins
  * the system seed manifest (packages/domain SYSTEM_PROPERTY_SPECS —
  * object-typed, multi, targetClassFilter ["project"], GLOBAL scope per the
- * 2026-10-20 seed-scope audit, hideWhenEmpty, with the class-local BINDING
+ * seed-scope audit, hideWhenEmpty, with the class-local BINDING
  * ROW on `task`; the url→source precedent).
  *
  * Seeds only shape NEW workspaces (the server seed authors both rows); live

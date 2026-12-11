@@ -8,7 +8,7 @@ import 'package:notees/domain/models/relay/store_errors.dart';
 import 'package:notees/domain/services/relay_appliers.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Lockstep for first-class TAGS (2026-10-01, store schema v6 parity):
+/// Lockstep for first-class TAGS (store schema v6 parity):
 /// object.create's `tagIds` seeds the tag membership OR-Set and
 /// `tag.unassign` is the OR-Set remove complement — identical gating to
 /// class.unassign (strictly-greater on (hlc, actor)), own table
@@ -278,7 +278,7 @@ void main() {
       );
     });
 
-    // --- tag edges (the "tags are links" ruling, 2026-11-03) -------------
+    // --- tag edges (the"tags are links" ruling) -------------
 
     Future<List<Map<String, Object?>>> tagEdges() async {
       final db = await database.database;

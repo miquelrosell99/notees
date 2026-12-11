@@ -252,7 +252,7 @@ export const LINK_TYPE_IDS: Record<GraphEdgeKind, number> = {
 
 /**
  * The zoom-dependent edge LOD mask — which link families render AMBIENTLY at
- * this zoom. Owner ruling (2026-11-13): every family renders at every zoom
+ * this zoom. Owner ruling: every family renders at every zoom
  * ("make edges visible at more far away zoom levels") — the per-family
  * Visibility chips are the sole ambient authority (see familyMaskForPrefs),
  * and a node hover reveals its incident edges regardless of either mask.

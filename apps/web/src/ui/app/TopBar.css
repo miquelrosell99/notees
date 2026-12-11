@@ -73,7 +73,7 @@
 }
 
 /* The journal cluster's disabled buttons ride the fleet register's own
-   disabled styling (opacity-50) since the 2026-10-20 catalog conversion. */
+   disabled styling (opacity-50) since the catalog conversion. */
 
 /* Revealed chevron: tuck -1px against the undo button so the pair reads as
    a split button; --height-md matches the sibling icon buttons; the 18px
@@ -89,7 +89,7 @@
 }
 
 /* The pressed toggles (focus/condensed/layout/calendar) ride the fleet
-   ghost button's active classes since the 2026-10-20 conversion. */
+   ghost button's active classes since the conversion. */
 
 .nt-wordmark {
   font-weight: var(--font-weight-semibold);

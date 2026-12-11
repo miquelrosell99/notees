@@ -15,7 +15,7 @@
    Fonts; brand/guidelines/fonts.md). Falls back to the system serif when
    Newsreader is not installed; the GTK client bundles no fonts. Chrome keeps
    the system UI font — install Instrument Sans, Newsreader and JetBrains
-   Mono system-wide for the full identity (see CHANGELOG, 2026-10-08). */
+   Mono system-wide for the full identity (see CHANGELOG). */
 .page-content {
   font-family: "Newsreader", Georgia, "Times New Roman", serif;
 }

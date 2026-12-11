@@ -21,7 +21,7 @@
  *    250/250 applied + VERIFY-MIGRATION-PASS — pre-fix the capped endpoint
  *    would have answered the tail 150 as unapplied and the run FAILed.
  *
- * The sealed boundary (2026-11-06, the mandatory-keying dev-ops contract):
+ * The sealed boundary (the mandatory-keying dev-ops contract):
  * the report line carries `sealed-invisible: S` — the count of encrypted
  * payloads in the device's filtered set — and it is a REPORT, never a fail
  * criterion (PASS stays "all applied + pending === 0"). A real server can

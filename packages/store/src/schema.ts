@@ -1393,7 +1393,7 @@ export function migrate(
     );
     CREATE INDEX IF NOT EXISTS idx_node_property_node ON node_property (node_id);
   `);
-  // v29 -> v30 (owner requirement 2026-10-23): external-id mappings for
+  // v29 -> v30 (owner requirement): external-id mappings for
   // importer/sync plugins — the external_ref.* op family. Purely additive:
   // CREATE IF NOT EXISTS is a no-op for fresh v31 creates; existing
   // databases gain the empty tables (the workspace_feature precedent).
@@ -1449,7 +1449,7 @@ export function migrate(
       db.exec("ALTER TABLE class ADD COLUMN parentless_role TEXT;");
     }
   }
-  // v32 -> v33 (2026-10-27 — cascading mention resolution in the FTS
+  // v32 -> v33 (cascading mention resolution in the FTS
   // plaintext): the index-time mention resolution now cascades through
   // link-bearing titles (block→block→page chains resolve the page name at
   // every level; before v33 it stopped at one level). The extraction
@@ -1477,7 +1477,7 @@ export function migrate(
       }
     }
   }
-  // v33 -> v34 (2026-10-27 — the binding row's `pinned` tier flag,
+  // v33 -> v34 (the binding row's`pinned` tier flag,
   // SCHEMA.md "Class properties"): `class_property` gains `pinned`
   // (0 = the unpinned default). Purely additive — a guarded ALTER,
   // a no-op for fresh v34 creates; existing rows converge by default (0),
@@ -1491,7 +1491,7 @@ export function migrate(
       db.exec("ALTER TABLE class_property ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;");
     }
   }
-  // v34 -> v35 (2026-10-28 — the memorization-card review history,
+  // v34 -> v35 (the memorization-card review history,
   // SCHEMA.md "Memorization cards"): `card_review` lands as the derived
   // read seam over the card.review op (append-only history — no LWW, no
   // superseded path). Purely additive: the canonical CREATE TABLE IF NOT
@@ -1503,7 +1503,7 @@ export function migrate(
     // Additive — CARD_REVIEW_DDL was re-executed by the canonical schema
     // exec at the top of migrate(); the delta is documented here.
   }
-  // v35 -> v36 (2026-10-29 — the class-level displayTemplate,
+  // v35 -> v36 (the class-level displayTemplate,
   // SCHEMA.md): the class registry gains `display_template`
   // (the optional-nullable class.create/class.update payload key; the
   // parentlessRole presence/presence-null idiom). The `node` table is NOT
@@ -1518,7 +1518,7 @@ export function migrate(
       db.exec("ALTER TABLE class ADD COLUMN display_template TEXT;");
     }
   }
-  // v36 -> v37 (2026-11-08 — the binding row's `showInNodeRows` node-row
+  // v36 -> v37 (the binding row's`showInNodeRows` node-row
   // preview flag, SCHEMA.md "Class properties"): `class_property` gains
   // `show_in_node_rows` (0 = no node-row preview, the default). Purely
   // additive — a guarded ALTER, a no-op for fresh v37 creates; existing rows
@@ -1532,7 +1532,7 @@ export function migrate(
       db.exec("ALTER TABLE class_property ADD COLUMN show_in_node_rows INTEGER NOT NULL DEFAULT 0;");
     }
   }
-  // v37 -> v38 (2026-12-02 — link-analytics authority, SCHEMA.md "Link
+  // v37 -> v38 (link-analytics authority, SCHEMA.md"Link
   // analytics"): navigation analytics are device-local state, never
   // derived — the inert `node_link.click_count` / `last_navigated_at`
   // columns (nothing ever wrote them) are retired. A guarded DROP COLUMN
@@ -1549,7 +1549,7 @@ export function migrate(
       db.exec("ALTER TABLE node_link DROP COLUMN last_navigated_at;");
     }
   }
-  // v38 -> v39 (2026-12-10 — the quarantine drain): the quarantine row
+  // v38 -> v39 (the quarantine drain): the quarantine row
   // carries the envelope's LWW stamps (hlc physical/logical + actor) so a
   // drained op re-applies with its ORIGINAL winner identity. Purely additive
   // nullable columns — legacy rows read NULL and the drain falls back to the

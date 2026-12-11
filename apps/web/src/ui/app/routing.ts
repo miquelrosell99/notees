@@ -127,12 +127,12 @@ export function isIsoDay(value: string): boolean {
   );
 }
 
-/** The compact URL form of a dashed local iso day (2026-10-20 -> 20261020). */
+/** The compact URL form of a dashed local iso day (-> 20261020). */
 function compactIso(iso: string): string {
   return iso.replace(/-/g, "");
 }
 
-/** The dashed internal form of a compact URL day (20261020 -> 2026-10-20). */
+/** The dashed internal form of a compact URL day (20261020 ->). */
 export function dashedIso(compact: string): string {
   return `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
 }
@@ -356,7 +356,7 @@ export function tabTitle(opts: {
    * The calendar view's period title (e.g. "October 2026" — the UI_DATE_LOCALE
    * pin keeps it English), set while the surface is mounted. The register
    * appends " - Notees" here, matching the day-page title
-   * ("2026-11-30 - Notees"); null/absent cedes to the hub register.
+   * (" - Notees"); null/absent cedes to the hub register.
    */
   calendarTitle?: string | null;
   /** The cards-review subroute is showing (law 9 — "Review - Notees"). */

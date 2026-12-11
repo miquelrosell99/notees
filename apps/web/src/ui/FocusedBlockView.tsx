@@ -9,7 +9,7 @@
  * table have no defined parent display yet — the view wears outline for
  * them until the mode decides.
  *
- * A bare call since 2026-10-23: the collection's BODY MODE (`rootId`) +
+ * A bare call since: the collection's BODY MODE (`rootId`) +
  * the self-hosted bundle carry everything — the outliner context (rooted
  * at the focused block), the edit thread (the overlay walks from the
  * focused block down to the editing child), and the "+ Add block" ghost

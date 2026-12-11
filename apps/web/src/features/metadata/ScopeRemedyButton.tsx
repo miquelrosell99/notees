@@ -1,6 +1,6 @@
 /**
  * ScopeRemedyButton — the guided scope remedy (owner-approved Tier 3,
- * 2026-10-26): rendered at the scope-rejection surfaces (the add-property
+ *): rendered at the scope-rejection surfaces (the add-property
  * picker's ineligible matches, the effective read's eligible:false rows,
  * the property-write failure line). For every scope class the node's class
  * closure misses, one offer — "Let <class> extend <scope class>?" — opens a

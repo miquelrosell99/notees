@@ -56,7 +56,7 @@ export function countSnapshotNodes(bytes: Buffer): number | null {
 }
 
 /**
- * The seed-parity probe (the 2026-12-10 seed-convergence hardening): a
+ * The seed-parity probe (the seed-convergence hardening): a
  * snapshot/restore baseline MUST carry the platform-fixed seed manifest —
  * every seeded class node, system page, property schema, extends edge, and
  * binding row. A workspace whose log lost the seed envelopes (a prune below
@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS asset (
     size INTEGER NOT NULL,
     original_name TEXT NOT NULL,
     uploaded_at TEXT NOT NULL,
-    -- E2EE (plan 05): b64u of the per-asset random 12-byte GCM nonce for
+    -- E2EE: b64u of the per-asset random 12-byte GCM nonce for
     -- sealed blobs (tag ‖ ct). NULL = plaintext asset — behaves as today.
     iv TEXT
 );
@@ -503,8 +503,7 @@ export class RelayStorage {
   /** Simulated backup restore: bumps the epoch (clients wipe + resync) and
    *  voids the workspace's snapshots — a bumped epoch means the log no longer
    *  matches the checkpoints (the repair's whole point), and a stale image
-   *  kept in place would be re-restored after every client wipe (2026-11-24:
-   *  an epoch bump alone left a poisoned checkpoint being served, and the
+   * kept in place would be re-restored after every client wipe (   *  an epoch bump alone left a poisoned checkpoint being served, and the
    *  wipe+restore cycle re-poisoned every client). Rows + files together, the
    *  saveSnapshot retention idiom. */
   bumpRestoreEpoch(workspaceId: string): number {

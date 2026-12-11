@@ -1,5 +1,5 @@
 /**
- * The scalar value row's node context menu (the 2026-11-02 wiring): a
+ * The scalar value row's node context menu (the wiring): a
  * plain-string text value renders as the scalar block row; the RIGHT-CLICK
  * mints the carrier WITHOUT the editor hand-off and opens the node context
  * menu ON the minted carrier (the scalar isn't a node yet — the menu

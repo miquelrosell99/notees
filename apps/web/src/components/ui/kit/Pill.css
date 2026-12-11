@@ -56,7 +56,7 @@
   cursor: pointer;
   font: var(--font-body-medium);
   line-height: 1;
-  /* corner-full like every fleet button (ruling 2026-10-19) — the hover
+  /* corner-full like every fleet button (ruling) — the hover
      wash was a square before. */
   border-radius: var(--shape-medium);
   opacity: var(--opacity-70);
@@ -201,7 +201,7 @@
 
 /* …and reveal the add affordance only when the group is hovered or
    keyboard-focused (a focusable-but-invisible button is the rejected
-   hover-only pattern — fleet audit 2026-10-26). */
+   hover-only pattern — fleet audit). */
 .nt-property-chips:not(:hover):not(:focus-within) .pill--add.pill--icon-only {
   opacity: 0;
 }

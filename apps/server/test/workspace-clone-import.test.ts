@@ -51,7 +51,7 @@ async function createWorkspace(target: TestServer, token: string, name: string):
     method: "POST",
     url: "/api/workspaces",
     headers: sessionHeaders(token),
-    payload: { name },
+    payload: { name, wrappedKey: "Y3JlYXRlZA" },
   });
   expect(res.statusCode).toBe(201);
   return res.json().id as string;
@@ -67,7 +67,7 @@ async function cloneWorkspace(
     method: "POST",
     url: `/api/workspaces/${sourceId}/clone`,
     headers: sessionHeaders(token),
-    payload: { name },
+    payload: { name, wrappedKey: "Y2xvbmVk" },
   });
 }
 
@@ -141,7 +141,7 @@ describe("POST /api/workspaces/:id/clone", () => {
 
     // Node reads against the clone return the source's nodes (this is the
     // first touch of the clone's store — it hydrates by RESTORING the
-    // installed snapshot, the load-bearing rebuild path). Plan-07: read the
+    // installed snapshot, the load-bearing rebuild path).: read the
     // derived store directly — the content API is retired.
     const cloneStore = server.ctx.workspaces.storeFor(cloneId);
     for (const nodeId of nodeIds) {

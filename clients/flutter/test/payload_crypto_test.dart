@@ -167,7 +167,7 @@ void main() {
     });
   });
 
-  group('custody (KDF record + key wrap, plan-04 port)', () {
+  group('custody (KDF record + key wrap)', () {
     const password = 'golden horse battery';
     final salt = List<int>.generate(16, (i) => i + 1);
     final fixedIv = List<int>.generate(12, (i) => 0xa0 + i);
@@ -175,7 +175,7 @@ void main() {
 
     /// Builds the KDF record EXACTLY as the server's createKdfRecord does
     /// (apps/server/src/auth.ts), with fixed bytes where the server draws
-    /// random — the plan-01 TS golden vector ported with exact-string
+    /// random — the TS golden vector ported with exact-string
     /// equality (the expected strings were produced independently with
     /// node:crypto).
     Future<KdfRecord> buildServerStyleRecord() async {

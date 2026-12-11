@@ -6,7 +6,7 @@
  * tracker mirror (metadata title match → Estado + read dates onto the date
  * chain).
  *
- * Protocol verified 2026-11-27 against the public specs (ryOS kosync-api
+ * Protocol verified against the public specs (ryOS kosync-api
  * doc, nperez0111/koreader-sync, oboku's koReader sync notes).
  */
 

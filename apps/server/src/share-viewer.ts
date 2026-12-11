@@ -1,5 +1,5 @@
 /**
- * The key-in-fragment share viewer (plan 08, spec §4 — Standard Notes /
+ * The key-in-fragment share viewer (Standard Notes /
  * Proton Drive pattern).
  *
  * A shared page can be a SEALED ARTIFACT: the publisher rendered the subtree

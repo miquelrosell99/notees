@@ -1,6 +1,6 @@
 /**
  * IndexedDB persistence for the derived account master key (owner decision
- * 2026-11-04, replacing the plan-02 memory-only ruling for UX): a reload
+ *replacing the memory-only ruling for UX): a reload
  * within a signed-in session must NOT require re-unlocking.
  *
  * - Database `notees-custody`, object store `keys`, ONE record:
@@ -10,7 +10,7 @@
  *   record can never yield raw bytes, and no re-import dance is needed.
  * - Fallback shape (`keyBytes`): Firefox REFUSES to structured-clone a
  *   CryptoKey into IndexedDB (DataCloneError on put — live finding,
- *   2026-11-04), so after a failed CryptoKey put the custody module stores
+ *), so after a failed CryptoKey put the custody module stores
  *   the raw 32-byte key instead and restore re-imports it non-extractably.
  *   Threat model: the raw bytes are same-origin readable — exactly like the
  *   session token the app already keeps in localStorage; Chromium keeps the

@@ -338,7 +338,7 @@ describe("MergeDuplicatesModal (worker client — the local worker merge)", () =
     plan: ReturnType<typeof vi.fn>;
     apply: ReturnType<typeof vi.fn>;
   } {
-    // Plan-07: both legs run locally in the worker (the server merge route
+    // both legs run locally in the worker (the server merge route
     // is retired) — the stub speaks the worker RPC shape.
     const plan = vi.fn(async (_source: string, _target: string) => ({
       summary: { ...EMPTY_SUMMARY, childrenMoved: 1 },

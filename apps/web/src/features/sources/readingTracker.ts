@@ -1,5 +1,5 @@
 /**
- * The reading tracker (proposal 2026-11-26, Phase 1) — the feature's data
+ * The reading tracker (proposal, Phase 1) — the feature's data
  * seed and the shared vocabulary it syncs through.
  *
  * Four user-extensible properties, created ONCE when the Sources settings

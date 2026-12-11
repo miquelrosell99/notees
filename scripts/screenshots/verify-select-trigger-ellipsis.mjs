@@ -1,5 +1,5 @@
 // Verify probe: the kit SelectTrigger label clips a long node title with an
-// ellipsis (owner report 2026-11-02: the Edit Link modal's target line read
+// ellipsis (owner report: the Edit Link modal's target line read
 // as a hard cut / overflow instead of "…"). Seeds a long-titled target page
 // in the disposable TEST workspace, authors a mention of it through the
 // app's own editor (the client write path), opens Edit Link from the chip's

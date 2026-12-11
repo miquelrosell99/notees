@@ -15,7 +15,7 @@
   /* Light surface ladder — the active
      accent seed tints every role at the fixed LIGHT_RECIPE
      percentages (paper bases); ruling
-     2026-12-09 "one seed, whole scheme". */
+     "one seed, whole scheme". */
   --md-sys-color-background: color-mix(in oklab, var(--md-sys-color-primary) 8%, #f7f4ec);
   --md-sys-color-on-background: color-mix(in oklab, var(--md-sys-color-primary) 5%, #221a13);
   --md-sys-color-surface: color-mix(in oklab, var(--md-sys-color-primary) 6%, #ffffff);
@@ -51,7 +51,7 @@
   /* Dark surface ladder — the active
      accent seed tints every role at the fixed DARK_RECIPE
      percentages (graphite bases); ruling
-     2026-12-09 "one seed, whole scheme". */
+     "one seed, whole scheme". */
   --md-sys-color-background: color-mix(in oklab, var(--md-sys-color-primary) 6%, #141414);
   --md-sys-color-on-background: color-mix(in oklab, var(--md-sys-color-primary) 3%, #f4f3f1);
   --md-sys-color-surface: color-mix(in oklab, var(--md-sys-color-primary) 8%, #1b1b1a);

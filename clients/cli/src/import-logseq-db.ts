@@ -2,7 +2,7 @@
  * `notees import logseq-db <file.sqlite>` — the Logseq DB (.sqlite) drift
  * reconcile, productized from the owner-approved one-off driver (the
  * /tmp/logseq-drift plan/run rehearsals against a live workspace graph,
- * 2026-10-26). The semantics are ported, not redesigned:
+ *). The semantics are ported, not redesigned:
  *
  *   - decode the kvs transit-datom store via @notees/export `decodeKvs` +
  *     `buildLogseqDbModel` (the sqlite itself is read through Node's built-in
@@ -56,7 +56,7 @@ import type { CliIo } from "./cli.js";
 import { CliError, EXIT } from "./exit-codes.js";
 import { uuidv7 } from "./uuid.js";
 
-/** The validated Logseq → Notees property mapping (owner-approved 2026-10-26). */
+/** The validated Logseq → Notees property mapping (owner-approved). */
 const PROP_MAP: Record<string, string> = {
   "Autor": "Linked authors",
   "Título original": "Título original",
@@ -1015,7 +1015,7 @@ export async function runLogseqDbImport(options: LogseqDbImportOptions): Promise
   }
 }
 
-/** "20261026" → "2026-10-26" for the domain's chainNodeIds/parseIsoDate. */
+/**"20261026" →"" for the domain's chainNodeIds/parseIsoDate. */
 function isoDay(day: string): string {
   return `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 }

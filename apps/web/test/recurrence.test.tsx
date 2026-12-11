@@ -482,7 +482,7 @@ describe("the Properties panel Repeat row", () => {
       classIds: [gatheringId],
     });
     // A Friday anchor: the weekly preselect + the monthly prefill are
-    // deterministic (2026-03-06 is a Friday, the 6th).
+    // deterministic (is a Friday, the 6th).
     await client.setDatetimeProperty(id, whenId, { iso: "2026-03-06" });
 
     const { container } = render(<PageView client={client} pageId={id} onOpenPage={vi.fn()} />);

@@ -35,7 +35,7 @@
  *    rejected (a scalar is not a node reference).
  *  - number: a finite number; a NUMERIC STRING is a migrated-legacy
  *    encoding (live data carries epoch-millis strings — verified against
- *    the owner's derived store 2026-10-04) and normalizes to a number,
+ * the owner's derived store) and normalizes to a number,
  *    anything else is rejected.
  *  - boolean: a boolean. url / email / select: a string. multi_select: an
  *    array of strings (the option-id list).

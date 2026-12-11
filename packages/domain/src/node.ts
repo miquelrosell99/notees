@@ -141,7 +141,7 @@ export function plainTextExcerpt(
 }
 
 /**
- * Display-name derivation (SCHEMA.md, "title-is-content", 2026-10-01): a
+ * Display-name derivation (SCHEMA.md,"title-is-content"): a
  * node's title IS its own text content — there is no separate name field
  * for any node (pages, blocks AND classes); the display name is the content
  * excerpt; renames never propagate (mentions render the target's current

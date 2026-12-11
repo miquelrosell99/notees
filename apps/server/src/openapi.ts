@@ -467,7 +467,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/admin/convergence", {
     summary: "OPERATOR: per-workspace convergence state + whether specific envelope ids are applied",
     description:
-      "The honest post-migration check THROUGH the server's own read path: how far the open derived handle has applied the log ({hydrated, lastSeq, latestSeq, pending, appliedCount}) and, per comma-separated `envelopeIds`, whether each is applied. Never probe derived/*.db with raw sqlite — snapshot-restore temp files, WAL raciness, and mistyped UUIDs all masquerade as \"not converged\" (2026-11-02). OPERATOR API KEY ONLY.",
+      "The honest post-migration check THROUGH the server's own read path: how far the open derived handle has applied the log ({hydrated, lastSeq, latestSeq, pending, appliedCount}) and, per comma-separated`envelopeIds`, whether each is applied. Never probe derived/*.db with raw sqlite — snapshot-restore temp files, WAL raciness, and mistyped UUIDs all masquerade as \"not converged\". OPERATOR API KEY ONLY.",
     tags: ["Admin"],
     requiredScope: "admin",
     query: {
@@ -1235,7 +1235,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     },
   }],
   ["put", "/api/shares/:token/artifact", {
-    summary: "Attach (or replace) a share's sealed artifact — key-in-fragment (plan 08)",
+    summary: "Attach (or replace) a share's sealed artifact — key-in-fragment",
     description:
       "Stores the SEALED artifact (b64u iv ‖ tag ‖ ct, self-contained HTML render sealed with the share key) verbatim. The decryption key never reaches any route — it lives only in the published link's #fragment; the viewer at GET /s/:token decrypts locally. Re-publish replaces the artifact; legacy rows without one keep the server-rendered path.",
     tags: ["Shares"],
@@ -1397,7 +1397,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/confidential-shares", {
     summary: "Publish a CONFIDENTIAL read share — a password-sealed subtree render for a non-member (owner/admin only)",
     description:
-      "The shipped half of confidential sharing (proposal §3.3, read-only): the owner's client renders the subtree, seals it with a key derived from a password shared OUT OF BAND (scrypt → AES-GCM, the plan-08 iv‖tag‖ct layout), and this route stores ONLY the ciphertext + the KDF salt/params (non-secret) + the recipient email (the delivery hint). The password never reaches any route. The grantee needs no membership on the source workspace — an account on this server matching the recipient email (the inbox can address her) + the password is the whole capability. displayName is the owner's plaintext label (often the node title): the grantee cannot resolve the node (not a member), so the row carries its own name.",
+      "The shipped half of confidential sharing (read-only): the owner's client renders the subtree, seals it with a key derived from a password shared OUT OF BAND (scrypt → AES-GCM, the iv‖tag‖ct layout), and this route stores ONLY the ciphertext + the KDF salt/params (non-secret) + the recipient email (the delivery hint). The password never reaches any route. The grantee needs no membership on the source workspace — an account on this server matching the recipient email (the inbox can address her) + the password is the whole capability. displayName is the owner's plaintext label (often the node title): the grantee cannot resolve the node (not a member), so the row carries its own name.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1580,7 +1580,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/workflows/:id/runs", {
     summary: "Upload the client-side evaluator's run rows (any authenticated principal)",
     description:
-      "The plan-07 port: the server evaluates nothing since the probes retired, so each device's workflow evaluator posts its run rows here — the coordination table holds every device's audit and the GET stays the single read surface.",
+      "The port: the server evaluates nothing since the probes retired, so each device's workflow evaluator posts its run rows here — the coordination table holds every device's audit and the GET stays the single read surface.",
     tags: ["Workflows"],
     requestBody: {
       type: "object",
@@ -1700,14 +1700,14 @@ export function buildOpenApiDocument(serverVersion: string): JsonSchema {
         "collections.write",
       ],
       mapping: {
-        "objects.read": "GET /api/classes*, /api/property-schemas*, /api/properties/:id/values, GET /api/features, GET /api/operations (plan-07 retired the object/search/query content reads — clients read their local derived stores)",
-        "objects.write": "POST/PATCH/DELETE /api/property-schemas, class property bind/unbind (plan-07 retired the object write API — content changes ride the relay log)",
-        "objects.delete": "retired with the object API (plan-07)",
+        "objects.read": "GET /api/classes*, /api/property-schemas*, /api/properties/:id/values, GET /api/features, GET /api/operations (retired the object/search/query content reads — clients read their local derived stores)",
+        "objects.write": "POST/PATCH/DELETE /api/property-schemas, class property bind/unbind (retired the object write API — content changes ride the relay log)",
+        "objects.delete": "retired with the object API",
         "assets.read": "GET /api/assets/*",
         "assets.write": "POST /api/assets",
         "capture.write": "POST /api/capture/web-page",
-        "search": "GET /api/resolve (name→id + the metadata resolver), POST /api/resolve/pdf (the PDF→DOI flow) — /api/search and /api/query retired (plan-07)",
-        "export": "retired (plan-07) — the web client builds the workspace zip locally",
+        "search": "GET /api/resolve (name→id + the metadata resolver), POST /api/resolve/pdf (the PDF→DOI flow) — /api/search and /api/query retired",
+        "export": "retired — the web client builds the workspace zip locally",
         "admin": "the whole /api/plugins surface — the FIRST enforcement of the reserved admin scope; sessions additionally require the administrator flag (routes-plugins requireAdmin)",
       },
       relaySurface: "scoped keys are rejected on all /api/relay/v2 routes (403 scope_denied)",

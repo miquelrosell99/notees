@@ -48,7 +48,7 @@ export function collectMarkedDates(client: AnyClient): Set<string> {
 
 export interface DateSlotControlProps {
   client: AnyClient;
-  /** The committed value as an ISO day ("2026-09-27"), null when unset. */
+  /** The committed value as an ISO day (""), null when unset. */
   value: string | null;
   /** Button text; defaults to the value itself ("…" when unset). */
   display?: string;

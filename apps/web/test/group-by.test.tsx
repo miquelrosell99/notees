@@ -95,7 +95,7 @@ describe("groupsForSpec: select", () => {
     const client = await seedClient();
     const { schemaId, alpha, beta, gamma, empty } = await seedSelectSet(client);
     const items = await itemsOf(client, [alpha, beta, gamma, empty]);
-    // The default: an empty option owns NO group (the 2026-11-26 ruling —
+    // The default: an empty option owns NO group (the ruling —
     // the section-scoped surfaces drowned in dead headers).
     const groups = groupsForSpec(client, items, { kind: "property", schemaId });
     expect(groups.map((group) => group.label)).toEqual(["Backlog", "Doing", "No Status"]);
@@ -219,7 +219,7 @@ describe("groupsForSpec: datetime + the zoom", () => {
 
   it("isoWeekOf follows the Thursday rule (year boundaries)", () => {
     expect(isoWeekOf("2026-11-25")).toEqual({ week: 48, weekYear: 2026 });
-    // 2025-12-29 (Monday) belongs to ISO week 1 OF 2026.
+    // (Monday) belongs to ISO week 1 OF 2026.
     expect(isoWeekOf("2025-12-29")).toEqual({ week: 1, weekYear: 2026 });
   });
 
@@ -326,7 +326,7 @@ describe("the grouped table view", () => {
       />,
     );
     // Two non-empty groups → two tables; the empty option renders no
-    // chrome at all (the 2026-11-26 ruling — no dead headers).
+    // chrome at all (the ruling — no dead headers).
     expect(screen.getAllByRole("table").length).toBe(2);
     const groupNames = [...document.querySelectorAll(".nt-table-group__name")].map((el) => el.textContent);
     expect(groupNames).toEqual(["Backlog", "Doing"]);

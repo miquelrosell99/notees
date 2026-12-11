@@ -1,5 +1,5 @@
 /**
- * The Zotero full-alignment seed batch (2026-11-02): the 31 source pool
+ * The Zotero full-alignment seed batch: the 31 source pool
  * properties (packages/domain SYSTEM_PROPERTY_UUIDS tails …057–…075 —
  * `pmcid` pinned onto the source base family alongside `pmid`, the other 30
  * bind:false pool fields scoped [source]) and the full per-class binding

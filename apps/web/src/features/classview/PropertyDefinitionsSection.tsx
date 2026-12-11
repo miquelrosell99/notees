@@ -15,7 +15,7 @@
  * base-definition editor).
  *
  * The row (the Notion database-property-row LOOK, with an explicit-action
- * twist): the schema icon (the owner-2026-10-20
+ * twist): the schema icon (the owner-
  * icon field, per-type glyph fallback) and the name (min-width 0 +
  * ellipsis) are IDENTITY DISPLAY ONLY — the name is NOT a button. NOTHING
  * else in the body — no chevron, no expansion, no inline fields, no drag.

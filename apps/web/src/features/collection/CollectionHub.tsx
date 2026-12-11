@@ -152,7 +152,7 @@ export interface CollectionHubProps {
   /** Cards board: the select property whose options seed the board columns. */
   groupByProperty?: string | undefined;
   /**
-   * The hub's DEFAULT group-by axis (the generic group-by, 2026-11-25): the
+   * The hub's DEFAULT group-by axis (the generic group-by): the
    * "Group by" picker in the bar offers every groupable axis and persists
    * the choice device-locally under `groupBy.<persistKey>`; this names the
    * axis a fresh device opens on (the tasks hub: Status). The picker rides

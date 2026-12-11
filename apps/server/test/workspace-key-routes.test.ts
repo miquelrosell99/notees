@@ -10,7 +10,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeTestServer, makeTestServer, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -251,7 +251,7 @@ describe("workspace-key routes", () => {
   });
 });
 
-describe("key-gated content reads (plan-07 ruling)", () => {
+describe("key-gated content reads (ruling)", () => {
   async function seedContent(workspaceId: string): Promise<{ nodeId: string; schemaId: string }> {
     // A page + a property value, through the relay (the object API is retired).
     const nodeId = crypto.randomUUID();

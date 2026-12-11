@@ -17,7 +17,7 @@
  * documented CURRENT behavior so the gate stays green while the divergence
  * stays loud. The register is EMPTY today — the two gaps it carried (the
  * extends-inherited binding default and the missing R4 scope gate in the
- * derived arm) were fixed in the compiler 2026-12-02, in lockstep with the
+ * derived arm) were fixed in the compiler, in lockstep with the
  * GTK and Flutter compiler ports; their cases are ordinary parity assertions
  * now. Neither gap was an AST change; both were compiler-arm fixes.
  */

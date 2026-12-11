@@ -1,6 +1,6 @@
 /**
  * The shared scratch-store lib — the sealed gate + the keyed-workspace guard
- * every migrate script rides (the 2026-11-06 mandatory-keying slice).
+ * every migrate script rides (the mandatory-keying slice).
  *
  * `buildScratchStore` is the ONE copy of the scratch-builder every
  * `migrate-*.mts` script carried locally (extracted verbatim from
@@ -9,7 +9,7 @@
  * restored into a fresh in-memory store, then every log envelope after it.
  * A SEALED latest snapshot (an E2EE-keyed workspace's checkpoint) is NEVER
  * restored — the blob cannot open into a plaintext projection
- * (workspace-store.ts hydration, the 2026-11-05 ruling), so the tail replay
+ * (workspace-store.ts hydration, the ruling), so the tail replay
  * rebuilds the plaintext prefix from the log instead. Encrypted payloads
  * skip the apply and StoreError skips count as pending — a keyed workspace's
  * sealed content is invisible to a server-side plan BY DESIGN (reported via
@@ -72,7 +72,7 @@ export interface ScratchHooks {
  * apply every log envelope after it (the hydration shape the sync server
  * uses). A SEALED latest snapshot (an E2EE-keyed client's checkpoint) is
  * never restored — the blob cannot open into a plaintext projection
- * (workspace-store.ts hydration, the 2026-11-05 ruling), so the tail replay
+ * (workspace-store.ts hydration, the ruling), so the tail replay
  * rebuilds the plaintext prefix from the log instead. Encrypted payloads
  * skip the apply and StoreError skips count as pending — a keyed workspace's
  * sealed content is invisible to a server-side plan BY DESIGN (reported via

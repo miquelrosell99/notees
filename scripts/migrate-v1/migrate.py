@@ -674,7 +674,7 @@ class WorkspaceTransformer:
             "type": schema_type,
             "multi": multi,
         }
-        # v1's `scope` enum retired 2026-10-20: the strict
+        # v1's`scope` enum retired: the strict
         # v2 payload rejects the key outright — global is the omission, and
         # v1's class scope is display-only in v2 (locality rides
         # scopeClassIds, authored post-import). Drop the key.

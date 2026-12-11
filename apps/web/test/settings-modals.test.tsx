@@ -715,7 +715,7 @@ describe("ManageWorkspacesModal", () => {
       .mockImplementation(function (this: HTMLAnchorElement) {
         captured = this;
       });
-    // Plan-07: the zip builds locally from the CONNECTED workspace's store —
+    // the zip builds locally from the CONNECTED workspace's store —
     // the server export.zip route is retired. An empty-root stub store is
     // enough (the bundle is just the manifest for an empty workspace).
     const activeClient = { roots: () => [] } as unknown as import("../src/ui/app/clients.js").AnyClient;

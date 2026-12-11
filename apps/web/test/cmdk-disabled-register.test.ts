@@ -9,7 +9,7 @@
  * — so the shadcn-style `data-[disabled]:opacity-50
  * data-[disabled]:pointer-events-none` pair dims and click-blocks EVERY
  * menu item of every fleet Dropdown, enabled or not (shipped bug,
- * 2026-10-19 cmdk rebuild; live symptom: every operator option in the
+ * cmdk rebuild; live symptom: every operator option in the
  * structured-filters panel rendered greyed and unclickable).
  *
  * The register: cmdk-state utilities must pin the value —

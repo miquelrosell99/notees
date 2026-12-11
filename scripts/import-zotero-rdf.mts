@@ -1,5 +1,5 @@
 /**
- * The Zotero RDF bulk importer (2026-11-02, the Zotero-full-alignment
+ * The Zotero RDF bulk importer (the Zotero-full-alignment
  * slice): a Zotero library export becomes citekey-keyed upsert envelopes
  * on the workspace's op log — the sources library converges by APPENDED
  * envelopes (migrations.md Path A), never by editing the relay log.
@@ -439,7 +439,7 @@ function normalizeCitekey(value: string): string {
 
 /** A stored property value flattened to its comparison text: strings as-is,
  *  {nodeId} refs to the target's display name (date refs to ISO truncated at
- *  the ref's precision — "2022" / "2022-03" / "2022-03-15", the spelling the
+ * the ref's precision —"2022" /"2022-03" /"", the spelling the
  *  RDF side arrives in), ranges as their two side labels. */
 function valueTextOf(store: Store, raw: unknown): string {
   if (typeof raw === "string") return raw;
@@ -593,7 +593,7 @@ const MONTH_ABBR_TO_NUMBER: ReadonlyMap<string, number> = new Map(
  *  "2022", "(June 2016)" → "June 2016" (INFIX wrappers never strip:
  *  "2022 (repr.)" stays unparsable); strip a leading circa marker
  *  ("c2022", "C2022", "ca. 2022", "ca 2022") and parse the rest — the
- *  rest's precision is kept ("ca. 2022" → year, "ca. 2022-03-15" → day).
+ * rest's precision is kept ("ca. 2022" → year,"ca." → day).
  *  Zotero's `dc:date` carries these decorations verbatim from real
  *  library catalogs; without the pre-pass the end-anchored strict ISO
  *  tier demotes every decorated date to hand-resolution.
@@ -603,7 +603,7 @@ const MONTH_ABBR_TO_NUMBER: ReadonlyMap<string, number> = new Map(
  *     fraction, `Z` or `±hh:mm` offset): the time part strips and the
  *     leading date parses at its own precision; the time must be real
  *     (hh 00-23, mm/ss 00-59) and the tier is end-anchored, so
- *     "2023-10-05 xyz" and "2023-10-05 25:99:99" reject;
+ *" xyz" and" 25:99:99" reject;
  *  1. strict ISO — `YYYY[-M[-D]]`, 1-2 digit month/day zero-padded in the
  *     iso ("2010-2-24" → day, "2025-8" → month), END-ANCHORED: a year
  *     prefix with trailing garbage ("2022 (repr.)", "2023/09/07") rejects
@@ -656,7 +656,7 @@ export function parseRdfDate(value: string): { iso: string; precision: "year" | 
     text = text.replace(/^c(?:a\.?)?\s*(?=\d)/i, "");
     if (text === before) break;
   }
-  // ISO datetime — "2023-10-05 18:10:23", "2025-08-15T11:49:34+00:00":
+  // ISO datetime —" 18:10:23","2025-08-15T11:49:34+00:00":
   // the time part (T or space + hh:mm[:ss], optional fraction/offset/Z)
   // is stripped and the leading date parses at its own precision. The
   // time must be a real time (hh 00-23, mm/ss 00-59) and the regex is

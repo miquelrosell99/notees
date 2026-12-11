@@ -5,7 +5,7 @@
  * date-picker popup to recognize typed dates and natural-language literals.
  *
  * Supported formats:
- * - ISO: 20260804, 202604, 2026-02-09, 2026/02/09
+ * ISO: 20260804, 202604,, 2026/02/09
  * - US: 02/09/2026, 02-09-2026
  * - EU: 09/02/2026, 09-02-2026, 09.02.2026
  *   (the slash/dash trailing-year forms are AMBIGUOUS between the US and EU
@@ -21,7 +21,7 @@
  *   next friday (strictly after the coming one when today matches),
  *   last friday (the most recent past one)
  * - An optional trailing wall-clock time: "tomorrow 14:30",
- *   "2026-10-09 09:15" (24h, minute precision), 12h with am/pm
+ *" 09:15" (24h, minute precision), 12h with am/pm
  *   ("tomorrow at 5pm", "friday 5:30 pm"), "noon", "midnight" — the unified
  *   datetime value's time arm; callers at a coarser precision drop it.
  */

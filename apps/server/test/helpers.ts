@@ -117,7 +117,7 @@ export async function ingest(
 /**
  * Apply the full platform seed sequence to a workspace through the one write
  * path — every fixture the seed-parity gates/audit touch must carry the seed
- * manifest (an unseeded scratch store is exactly what the 2026-12-10
+ * manifest (an unseeded scratch store is exactly what the 
  * hardening refuses to let spread).
  */
 export async function seedSystem(server: TestServer, workspaceId: string): Promise<void> {

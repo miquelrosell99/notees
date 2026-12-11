@@ -1,5 +1,5 @@
 /**
- * Per-user prefs tests — ONE OPAQUE BLOB (plan 07).
+ * Per-user prefs tests — ONE OPAQUE BLOB.
  *
  * The server stores/returns the blob verbatim (64 KiB cap); it never
  * interprets it. The unwrapped JSON form (the keyless self-host shape) is

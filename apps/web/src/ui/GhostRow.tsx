@@ -19,7 +19,7 @@
  * wears card mode (the page body), the add affordance is a ghost CARD in
  * the grid's last cell, not a row: the same dashed, muted slot the card
  * grid reads it as, "+ Add card", realizing into a new child block (a new
- * card) after the last one. Since 2026-10-23 the COLLECTION owns the
+ * card) after the last one. Since the COLLECTION owns the
  * choice: NodeCollection's `ghost` opt constructs the mode-appropriate
  * affordance (outline/prose trail GhostRow, cards passes GhostCard through
  * the collection's `trailingGhost` slot) and the write (create + caret

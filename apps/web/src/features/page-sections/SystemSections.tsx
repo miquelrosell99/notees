@@ -1,7 +1,7 @@
 /**
  * SystemSections — the page's reference family as THREE SELF-GATING
  * sections (the `SystemSections` group component died by
- * subtraction — 2026-10-20 retired its wrapper chrome and its all-empty
+ * subtraction — retired its wrapper chrome and its all-empty
  * gate; this slice retires the component itself). Each section renders ONLY
  * while its OWN eager count reads > 0 (the hide-when-empty ruling,-12 — the gate lives IN the section now, the ExtendedBySection
  * pattern: an eager count read, `null` when 0, then the lazy section
@@ -62,7 +62,7 @@
  * Embedded feeds render the sections read-only: no create affordance, and
  * a childless feed entry hides the section as before.
  *
- * Extracted from PageView.tsx; the group component subtracted 2026-10-21.
+ * Extracted from PageView.tsx; the group component subtracted.
  */
 
 import { useCallback, useState, type ReactNode } from "react";

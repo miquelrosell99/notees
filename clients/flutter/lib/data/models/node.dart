@@ -93,7 +93,7 @@ class Node {
 
   /// Legacy scalar title slot, kept only so pre-title-is-content rows
   /// still render. The relay protocol has no object `name` field (title-is-
-  /// content, 2026-10-01): appliers never set this from relay payloads; the
+  /// content): appliers never set this from relay payloads; the
   /// display name derives from the content AST stored in [name].
   final String? title;
 
@@ -130,10 +130,10 @@ class Node {
   final int hlcLogical;
   final String? actorId;
 
-  /// Wire node fields (the icon/color precedent, 2026-10-07 lockstep):
+  /// Wire node fields (the icon/color precedent, lockstep):
   /// an asset node for the page cover, an asset node for the page banner,
   /// and the main page this node aliases at (many-to-one FROM the alias).
-  /// [description] (2026-10-09 lockstep) is the page subtitle in the core
+  /// [description] (lockstep) is the page subtitle in the core
   /// page chrome (the Capacities header precedent, uncapped plain text).
   /// `object.update` only — `object.create` carries none. Derived columns
   /// (`cover_asset_id` / `banner_asset_id` / `aliased_node_id` /
@@ -145,7 +145,7 @@ class Node {
   final String? description;
 
   /// Per-block list style ('numbered' | 'alpha' | 'roman'; the per-block
-  /// listStyle wire node field, 2026-10-16 lockstep): null = the bullet
+  /// listStyle wire node field, lockstep): null = the bullet
   /// default. The marker NUMBER is never stored — clients derive it at
   /// render time from the contiguous run of same-style siblings. Rides
   /// object.create (initial style) and object.update (present-null clears);

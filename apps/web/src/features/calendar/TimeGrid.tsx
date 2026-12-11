@@ -209,7 +209,7 @@ export function TimeGrid({
 
   // The red now-line (the Google register): a THIN line marks the current
   // hour across every visible day column — it rides WHICHEVER week/day the
-  // grid shows (an off-week keeps the hour marker; owner ruling 2026-11-26).
+  // grid shows (an off-week keeps the hour marker; owner ruling).
   // TODAY's column additionally rides a THICKER segment over the thin line's
   // overlap (the dot marks the segment's left edge); the thick half renders
   // only while today is on screen. One re-render per minute, cleaned up

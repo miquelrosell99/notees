@@ -73,7 +73,7 @@ export function sniffAssetType(bytes: Buffer): SniffResult | null {
 /**
  * Audio extensions accepted when content sniffing is inconclusive. The
  * allowlist advertises audio, but several real-world audio containers carry
- * no magic bytes in their first frames (ADTS .aac — observed 2026-10-26
+ * no magic bytes in their first frames (ADTS.aac — observed 
  * rejecting a real voice memo) or only past byte offsets the sniffer does
  * not reach. The extension is a hint of last resort: sniffing wins whenever
  * it produces an answer, and genuinely unknown binaries still reject.
@@ -163,7 +163,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     } catch {
       throw new AppError(422, "validation_failed", "upload exceeded the multipart size limit");
     }
-    // E2EE uploads (plan 05): the client DECLARES encryption via multipart
+    // E2EE uploads: the client DECLARES encryption via multipart
     // fields (encrypted / mimeType / iv) — sniffing is impossible over
     // ciphertext, so the declared type is trusted ONLY on this arm; a
     // plaintext client cannot smuggle a declared type past sniffing.
@@ -249,7 +249,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       if (outcome.savedIds.length === 0) {
         // Fail loud, never half-attach: the CAS bytes are already stored, but
         // an unsaved attach envelope leaves the node without its node_asset
-        // row and the UI without bytes (observed 2026-10-04: 801 of 1,351
+        // row and the UI without bytes (observed: 801 of 1,351
         // bulk uploads returned 201 with the attach silently unsaved). The
         // objects route's empty-save
         // analog answers 409; here the 500 says the write SHOULD have

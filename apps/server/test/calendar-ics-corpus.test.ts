@@ -163,7 +163,7 @@ describe("RR5 expansion pins (the corpus rules through the repo's expander)", ()
 
 describe("workspace-timezone behavior pins (DST gap/fold, zone changes)", () => {
   it("a wall time in the spring-forward gap resolves forward across the gap", () => {
-    // Europe/Madrid 2026-03-29: 02:00 CET jumps to 03:00 CEST — the 02:30
+    // Europe/Madrid: 02:00 CET jumps to 03:00 CEST — the 02:30
     // wall time does not exist. The two-pass conversion lands on the instant
     // one hour later (03:30 CEST): the event survives, shifted by the gap,
     // never dropped and never silently moved to another day.
@@ -173,7 +173,7 @@ describe("workspace-timezone behavior pins (DST gap/fold, zone changes)", () => 
   });
 
   it("a wall time in the autumn fold resolves to the SECOND occurrence", () => {
-    // Europe/Madrid 2026-10-25: 03:00 CEST falls back to 02:00 CET — the
+    // Europe/Madrid: 03:00 CEST falls back to 02:00 CET — the
     // 02:30 wall time happens twice. The conversion lands on the second
     // (CET) occurrence; the wall clock round-trips either way.
     const utcMs = zonedWallToUtcMs(2026, 10, 25, 2, 30, "Europe/Madrid");
@@ -238,7 +238,7 @@ describe("the independent parser's strictness (it must be able to fail)", () => 
     ).toThrow(Rfc5545ParseError);
   });
 
-  it("rejects a content line without a ':' separator", () => {
+  it("rejects a content line without a ': ' separator", () => {
     expect(() => parseICalendar(wrap("JUSTATEXT"))).toThrow(Rfc5545ParseError);
   });
 

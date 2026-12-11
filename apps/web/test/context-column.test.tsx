@@ -205,7 +205,7 @@ describe("the context column (three-column panelled layout)", () => {
 describe("context-column feed type rides the §7 list-row register (CSS source)", () => {
   // jsdom applies no layout — the type register is asserted at the CSS
   // source level (the css-token-drift pattern). The register's home since
-  // the 2026-10-26 ListRow extraction is the fleet ListRow.css: primary
+  // the ListRow extraction is the fleet ListRow.css: primary
   // 14px/600 on-surface, the muted trailing color. The sections keep only
   // their deviations — the dense min-height and the stamp size override.
   const process_ = process as unknown as {

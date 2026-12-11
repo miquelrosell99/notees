@@ -4,29 +4,29 @@ A block node's content is ONE flat, ordered token array. This module holds the
 shared, UI-free operations both the store (plaintext derivation on apply) and
 the renderer (display) consume:
 
-- :func:`parse_content_ast` — normalize the stored ``content`` column
+- :func:`parse_content_ast` — normalize the stored ``content `` column
   (serialized JSON array, or legacy plaintext) to a token list;
-- :func:`plaintext_excerpt` — port of ``plainTextExcerpt``
-  (``packages/domain/src/node.ts``): the FTS/sidebar text derived from tokens
-  (text + typed_link text, a mention's ``customLabel`` — the only text the
+- :func:`plaintext_excerpt` — port of ``plainTextExcerpt ``
+  (``packages/domain/src/node.ts ``): the FTS/sidebar text derived from tokens
+  (text + typed_link text, a mention's ``customLabel `` — the only text the
   wire carries, else the resolver's current target name when one is passed —
-  math expressions, recursive quote/heading children, ``hard_break`` as a
+  math expressions, recursive quote/heading children, ``hard_break `` as a
   space);
-- :func:`stringify_content_ast` — port of ``stringifyContentAst``: flatten any
+- :func:`stringify_content_ast` — port of ``stringifyContentAst ``: flatten any
   token stream to text-only content (pages and classes carry text-only
-  content — SCHEMA.md "title-is-content"; structural ``whiteboard``/``query``
-  widgets survive, and ``code_block`` is a promotion survivor too —
+  content — SCHEMA.md "title-is-content"; structural ``whiteboard ``/ ``query ``
+  widgets survive, and ``code_block `` is a promotion survivor too —
   a code page is a real surface);
 - :func:`validate_content_ast` / :func:`validate_content_token` — the strict
-  v3 content-grammar validators (``contentTokenSchema`` parity):
-  every token variant incl. ``code_block {language?, text}`` (the language
-  hint is a strict lowercase tag) and ``hr {}``, plus the ``embed_ref.view``
+  v3 content-grammar validators (``contentTokenSchema `` parity):
+  every token variant incl. ``code_block {language?, text} `` (the language
+  hint is a strict lowercase tag) and ``hr {} ``, plus the ``embed_ref.view ``
   enum ("embed" | "small_card" | "wide_card", absent = full);
-- :func:`derive_display_name` — port of ``deriveDisplayName``: the display
+- :func:`derive_display_name` — port of ``deriveDisplayName ``: the display
   name IS the content excerpt (date labels in the YYYYMMDD shape format as
   YYYY/MM(/DD));
 - :func:`tokens_from_plaintext` — the editor's honest MVP mapping: one source
-  line becomes one ``text`` run, with ``hard_break`` between lines.
+  line becomes one ``text `` run, with ``hard_break `` between lines.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ __all__ = [
     "validate_content_token",
 ]
 
-#: Display-name excerpt cap (``DISPLAY_NAME_MAX`` in domain/node.ts).
+#: Display-name excerpt cap (``DISPLAY_NAME_MAX `` in domain/node.ts).
 DISPLAY_NAME_MAX = 80
 
 #: Mark names (content-mark.ts MARKS): attributes on text runs, not nodes.
@@ -63,7 +63,7 @@ EMBED_VIEW_MODES: tuple[str, ...] = ("embed", "small_card", "wide_card")
 _WHITESPACE_RE = re.compile(r"\s+")
 _DATE_LABEL_RE = re.compile(r"^\d{8}$")
 #: The code_block language hint: a strict lowercase tag (content-mark.ts
-#: ``/^[a-z0-9+#-]+$/``).
+#: ``/^[a-z0-9+#-]+$/ ``).
 _LANGUAGE_RE = re.compile(r"^[a-z0-9+#-]+$")
 _UUID_LIKE_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
@@ -71,7 +71,7 @@ _UUID_LIKE_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 def parse_content_ast(raw: str | Sequence[Any] | None) -> list[Any]:
     """Normalize stored content to a raw token list.
 
-    The ``content`` column holds a serialized JSON array of typed tokens;
+    The ``content `` column holds a serialized JSON array of typed tokens;
     legacy plaintext (anything that is not a JSON array) is returned as a
     single text token so old mirrors still render instead of vanishing.
     """
@@ -94,14 +94,14 @@ def parse_content_ast(raw: str | Sequence[Any] | None) -> list[Any]:
 def plaintext_excerpt(tokens: Sequence[Any], resolve_mention: Callable[[str], str | None] | None = None) -> str:
     """Derive the search/sidebar plaintext of a token array.
 
-    Port of ``plainTextExcerpt``: text and typed-link runs contribute their
-    text; a mention contributes its one-off ``customLabel`` — THE ONLY text a
+    Port of ``plainTextExcerpt ``: text and typed-link runs contribute their
+    text; a mention contributes its one-off ``customLabel `` — THE ONLY text a
     mention stores (the retired captured-text keys are rejected by the strict
-    grammar) — else the target's CURRENT display name when ``resolve_mention``
+    grammar) — else the target's CURRENT display name when ``resolve_mention ``
     is passed; without a resolver a bare mention contributes nothing (the
     caller falls back to its own placeholder). A class chip contributes its
-    ``displayText``; math its expression; quotes and headings recurse into
-    their children, ``hard_break`` becomes a space; every other token is
+    ``displayText ``; math its expression; quotes and headings recurse into
+    their children, ``hard_break `` becomes a space; every other token is
     silent. Whitespace collapses to single spaces. Plaintext is derived, never
     stored as truth.
     """
@@ -137,15 +137,15 @@ def plaintext_excerpt(tokens: Sequence[Any], resolve_mention: Callable[[str], st
 def stringify_content_ast(tokens: Sequence[Any] | None) -> list[Any]:
     """Flatten any token stream to text-only content.
 
-    Port of ``stringifyContentAst`` (packages/domain/src/node.ts):
+    Port of ``stringifyContentAst `` (packages/domain/src/node.ts):
     pages and classes carry text-only content (SCHEMA.md
     "title-is-content"). Inline rich tokens (mentions, chips, links, marks)
     fold into their plain text; block-scale structural widgets
-    (``whiteboard``, ``query``) survive as tokens — they are displays, not
-    prose — and ``code_block`` survives with them (a code page is a real
-    surface; flattening would destroy the source). ``hr`` is deliberately
+    (``whiteboard ``, ``query ``) survive as tokens — they are displays, not
+    prose — and ``code_block `` survives with them (a code page is a real
+    surface; flattening would destroy the source). ``hr `` is deliberately
     NOT a survivor: it carries no prose (a rule in a page title is
-    meaningless). The flattened stream is one leading ``text`` token (when
+    meaningless). The flattened stream is one leading ``text `` token (when
     non-empty) followed by the surviving widgets, so replicas deriving from
     any rich source converge byte-equal.
     """
@@ -163,9 +163,9 @@ def stringify_content_ast(tokens: Sequence[Any] | None) -> list[Any]:
 
 # ------------------------------------------------------- strict token grammar
 #
-# ``contentTokenSchema`` parity (content-mark.ts): the strict v3
+# ``contentTokenSchema `` parity (content-mark.ts): the strict v3
 # validators every client shares. The op payload schemas carry contentAst as
-# ``z.array(z.unknown())`` (the query token's loose-optional forward-compat
+# ``z.array(z.unknown()) `` (the query token's loose-optional forward-compat
 # union forbids rejecting unknown payloads at the wire gate), so these
 # validators are the authoring/build surface — producers validate what they
 # write; the store's applier grammar (stringify/plaintext above) stays
@@ -197,10 +197,10 @@ def validate_content_token(token: Any) -> None:
     """Validate ONE content token against the strict v3 grammar.
 
     Raises:
-        ValueError: The token deviates from ``contentTokenSchema`` — an
-            unknown type, an extra key (``.strict()`` parity), a bad uuid, a
+        ValueError: The token deviates from ``contentTokenSchema `` — an
+            unknown type, an extra key (``.strict() `` parity), a bad uuid, a
             code_block language outside the lowercase tag grammar, or an
-            ``embed_ref.view`` outside :data:`EMBED_VIEW_MODES`.
+            ``embed_ref.view `` outside :data:`EMBED_VIEW_MODES`.
     """
     if not isinstance(token, Mapping):
         raise _fail("token must be an object")
@@ -326,7 +326,7 @@ def validate_content_token(token: Any) -> None:
         _check_no_extra(token, {"children"})
         for child in children:
             # The heading union is the INLINE set only — the same union as
-            # quote (content-mark.ts ``headingTokenSchema``).
+            # quote (content-mark.ts ``headingTokenSchema ``).
             if not isinstance(child, Mapping) or child.get("type") in (
                 "asset_ref",
                 "embed_ref",
@@ -355,9 +355,9 @@ def validate_content_ast(tokens: Any) -> None:
 
 
 def format_date_node_name(name: str, class_ids: Sequence[str] | None = None) -> str | None:
-    """Format a raw date-node label; ``None`` when not the YYYYMMDD shape.
+    """Format a raw date-node label; ``None `` when not the YYYYMMDD shape.
 
-    Port of ``formatDateNodeName``: 20290000 → 2029, 20290600 → 2029/06,
+    Port of ``formatDateNodeName ``: 20290000 → 2029, 20290600 → 2029/06,
     20290627 → 2029/06/27 (zero-padded segments dropped). The class check is
     deliberately NOT required — migrated date pages may lack the
     day/month/year classes, and an 8-digit label is unambiguous.
@@ -377,8 +377,8 @@ def format_date_node_name(name: str, class_ids: Sequence[str] | None = None) -> 
 def derive_display_name(tokens: Sequence[Any] | None, class_ids: Sequence[str] | None = None) -> str:
     """Derive the display name from a node's content (title-is-content).
 
-    Port of ``deriveDisplayName`` (packages/domain/src/node.ts,
-    2026-10-01): a node's title IS its own text content — there is no name
+    Port of ``deriveDisplayName `` (packages/domain/src/node.ts,
+    ): a node's title IS its own text content — there is no name
     field for any node (pages, blocks AND classes); renames never propagate.
     Callers fall back to a human "Untitled" label when this returns "".
     Date nodes (year/month/day system classes) carry the raw YYYYMMDD-style
@@ -394,7 +394,7 @@ def derive_display_name(tokens: Sequence[Any] | None, class_ids: Sequence[str] |
 def tokens_from_plaintext(text: str) -> list[dict[str, Any]]:
     """Map editor plaintext to the flat token array (the honest MVP form).
 
-    Each source line becomes one ``text`` run; ``hard_break`` separates lines
+    Each source line becomes one ``text `` run; ``hard_break `` separates lines
     (shift+enter is the only break in the grammar — Enter creates a new
     node, which the plain-text editor cannot express). Empty input is an
     empty stream.

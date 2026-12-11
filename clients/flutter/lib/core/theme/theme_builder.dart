@@ -5,7 +5,7 @@ import './generated/fleet_theme.g.dart';
 /// Available theme modes.
 enum AppThemeMode { light, dark, system }
 
-/// The fleet curated accent picker (owner ruling 2026-12-09): one seed,
+/// The fleet curated accent picker (owner ruling): one seed,
 /// whole scheme — the accent tints every surface in BOTH modes, the only
 /// pure black is OLED, and the only no-hue experience is Monochrome. The
 /// ids match the web client's `data-accent` values and the generated

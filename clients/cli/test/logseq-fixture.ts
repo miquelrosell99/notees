@@ -138,7 +138,7 @@ export function buildFixtureFile(dir: string): string {
       // the Persona tag: the Linked authors filter requires the ref to carry it
       [E.PERSONA_NODE, kw("block/tags"), E.CLASS_PERSONA, 1],
     ],
-    // journal day 2026-10-25
+    // journal day 
     [
       [E.JOURNAL, kw("block/uuid"), uu(U.journal), 1],
       [E.JOURNAL, kw("block/journal-day"), Number(FIXTURE_DAY), 1],

@@ -139,7 +139,7 @@ export function AssetView({
       document.body.removeChild(anchor);
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) {
-      // Sealed-without-key and decrypt failures name themselves (plan 05):
+      // Sealed-without-key and decrypt failures name themselves:
       // the chip stays as the honest fallback, never a corrupted render.
       const note =
         error instanceof Error && error.message !== "" ? ` — ${error.message}` : "";

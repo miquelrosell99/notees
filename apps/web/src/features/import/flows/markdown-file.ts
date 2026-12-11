@@ -1,6 +1,6 @@
 /**
  * markdown-file flow — the v1 `POST /import/markdown` semantics ported
- * (spec §2): frontmatter (the @notees/export grammar) drives identity,
+ *frontmatter (the @notees/export grammar) drives identity,
  * classes, node fields, and typed properties; the title precedence is
  * frontmatter `title` → `name` → the first `# ` heading → "Untitled"; the
  * body appends as ONE child block, markdown-inline parsed; the frontmatter
@@ -102,7 +102,7 @@ export async function importMarkdownFile(
     id = uuid;
   }
 
-  // Classes: uuid or case-insensitive name; unknown fails loud (spec §2).
+  // Classes: uuid or case-insensitive name; unknown fails loud.
   const classIds: string[] = [];
   if (metadata.classes !== undefined && Array.isArray(metadata.classes)) {
     const classes = client.listClasses();
@@ -188,7 +188,7 @@ export async function importMarkdownFile(
   // Frontmatter properties → schemas matched by name; values coerced per
   // schema type (datetime chains resolve BEFORE the batch — the
   // ensureDateChain ids anchor the setProperty ops); un-preparable values
-  // warn and never abort (spec §2).
+  // warn and never abort.
   if (
     metadata.properties !== undefined &&
     typeof metadata.properties === "object" &&

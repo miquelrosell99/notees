@@ -12,7 +12,7 @@ import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
 import { FakeRelay } from "./fake-relay.js";
 
-// Unit specs for the tag surface over the plan-07 local-first architecture:
+// Unit specs for the tag surface over the local-first architecture:
 // the CLI syncs the workspace through the relay wire protocol into a local
 // derived store (test/fake-relay.ts implements that wire over an in-memory
 // envelope log), the title resolution and the assign/unassign reads run
@@ -133,7 +133,7 @@ describe("tag assign/unassign", () => {
     expect(io.stdoutText).toBe(`assigned ${OBJECT_ID} — tags now: ${TAG_ID}\n`);
     // The write rides the outbox as ONE envelope — the object.create carrier
     // carrying the tag OR-Set add (the retired PUT /objects/:id/tags/:tagId
-    // route is plan-07 history).
+    // route is history).
     const batches = relay.batchBodies();
     expect(batches).toHaveLength(1);
     expect(batches[0]!.envelopes).toHaveLength(1);

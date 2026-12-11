@@ -152,7 +152,7 @@ export interface ObjectResolver {
  * Cached full-object fetch shared by both exporters; parent ids kept on the
  * side for containing-page walks (ExportNode carries placement since
  * Revision 11 — the map stays as the walk's cheap lookup). The reads ride
- * the local derived store (the server retired its content API in plan 07).
+ * the local derived store (the server retired its content API in).
  */
 export function makeObjectResolver(local: LocalWorkspace, schemaIndex?: SchemaIndex): ObjectResolver {
   const objectCache = new Map<string, ExportNode | undefined>();

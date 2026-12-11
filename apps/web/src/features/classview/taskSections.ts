@@ -1,13 +1,13 @@
 /**
- * taskSections — the tasks hub's query sections (2026-11-25; the queries
- * became the TasksHub master–detail panel's list 2026-11-26): each section
+ * taskSections — the tasks hub's query sections (the queries
+ * became the TasksHub master–detail panel's list): each section
  * is a QueryAST over the task class, executed through the query-run seam
  * (`{today}` placeholders resolve at compile time) and intersected with the
  * hub's filtered item set — "overdue is a query, unscheduled another query
  * section". The TasksHub sidebar lists them; the selected one's id set
  * narrows the collection.
  *
- * The sections are the DATE-BASED open-work sweeps (2026-11-25 revision):
+ * The sections are the DATE-BASED open-work sweeps (revision):
  * Overdue / Today / Upcoming / Unscheduled — every one filters the closed
  * set OUT (a task Done or Cancelled leaves every section; the hub's other
  * modes list the whole set). The bucket semantics survive verbatim, expressed

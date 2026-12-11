@@ -1,6 +1,6 @@
 /**
  * The meeting-date retirement migration's node-free planning core — the
- * client-side executor pattern (F3, 2026-11-06).
+ * client-side executor pattern (F3).
  *
  * Everything a keyed client needs to RUN this content-class migration
  * against its local UNSEALED derived store lives here: the pending probe,

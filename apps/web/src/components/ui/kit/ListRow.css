@@ -1,6 +1,6 @@
 /* ListRow — the fleet list item: 44px-min row, 32px leading slot, */
 /* primary/secondary lines, trailing affordance, full-row state layers, */
-/* accent marker on the active row. Token-only; extracted 2026-10-26 from */
+/* accent marker on the active row. Token-only; extracted from */
 /* seven feature stylesheets (the fleet audit's TEMPLATE-GAP finding). */
 /* Register: the skill's ListRow template with the app's §7 primary recipe */
 /* (14px/600 — --font-size-base/--font-weight-semibold). */

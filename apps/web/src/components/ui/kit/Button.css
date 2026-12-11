@@ -10,8 +10,8 @@
  * rides the size token for EVERY button (h-button-xs/sm/md/lg — 26/30/36/
  * 44px); the INVISIBLE min-w-touch/min-h-touch overlay span inside carries
  * the 48dp hit area, the exact division the overlay was built for. The
- * 2026-10-16 ruling stays honored (the floor lives on, as hit area); the
- * 2026-10-20 icon-only visible-register ruling now extends to text buttons
+ * ruling stays honored (the floor lives on, as hit area); the
+ * icon-only visible-register ruling now extends to text buttons
  *.
  *
  * min-height/min-width 0 here ride the legacy `btn` hook class — measured

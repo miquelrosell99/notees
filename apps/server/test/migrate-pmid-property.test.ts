@@ -1,6 +1,6 @@
 /**
  * The pmid property seed migration (scripts/migrate-pmid-property.mts) — the
- * resolver's PMID support slice (2026-11-02).
+ * resolver's PMID support slice.
  *
  * End-to-end harness in the migrate-seed-pins shape: the test builds a
  * scratch relay whose workspace predates the pmid property (the source class

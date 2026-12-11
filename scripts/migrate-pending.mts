@@ -23,7 +23,7 @@
  * without a schema_meta marker row — their idempotency is "the plan is empty",
  * not a recorded fact — so they stay per-script invocations (below).
  *
- * REGISTRY + EXCLUSIONS (surveyed 2026-10-22, every scripts/migrate-*.mts):
+ * REGISTRY + EXCLUSIONS (surveyed, every scripts/migrate-*.mts):
  *  - migrate-node-type.mts, migrate-color-tokens.mts, migrate-is-embedded.mts,
  *    migrate-class-delete.mts — the only marker-keyed rewrite scripts; all
  *    four registered below, kind "rewrite".

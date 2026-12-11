@@ -1,9 +1,9 @@
 /**
- * Seed pin sets convergence (2026-10-27, amended 2026-10-30 by the
- * meetingDate retirement, amended 2026-11-24 by the priority-surfacing
+ * Seed pin sets convergence (amended by the
+ * meetingDate retirement, amended by the priority-surfacing
  * slice): the domain seed manifests DECLARE
  * binding-row pins now — the source base family (authors/citekey/doi/
- * linkedAuthors/publicationDate/url — pmid/pmcid pinned since 2026-11-02,
+ * linkedAuthors/publicationDate/url — pmid/pmcid pinned since,
  * their schema+binding+pin converged by migrate-pmid-property.mts /
  * migrate-zotero-full-alignment.mts; an already-pinned row is never
  * re-planned), the meeting family's location
@@ -32,7 +32,7 @@
  *
  * LOCKSTEP GATE (the strict-payload additive law, migrations.md §0): the
  * appended envelopes carry the `pinned` key on `class.property.set` — a
- * pre-batch client REJECTS them and its sync stalls. Check ran 2026-10-27:
+ * pre-batch client REJECTS them and its sync stalls. Check ran:
  * the GTK port's ClassPropertySetPayload is extra="forbid" without the
  * field, the Flutter port's payload builder carries `active` only, and the
  * CLI's vendored notees predates the pinned machinery (strict zod) — so run
@@ -157,7 +157,7 @@ export function deriveSeedPinTargets(): SeedPinTarget[] {
   for (const [name, spec] of Object.entries(SYSTEM_PROPERTY_SPECS)) {
     if (spec === undefined) continue;
     if (spec.bindTo === undefined || spec.bind === false || spec.pinned !== true) continue;
-    // The multi-class bind (2026-11-06, the `repeat` seed) names a class LIST
+    // The multi-class bind (the`repeat` seed) names a class LIST
     // — one pin target per bound class.
     const bindTo = Array.isArray(spec.bindTo) ? spec.bindTo : [spec.bindTo];
     for (const className of bindTo) {

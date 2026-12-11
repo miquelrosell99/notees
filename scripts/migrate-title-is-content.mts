@@ -1,5 +1,5 @@
 /**
- * Title-is-content data migration (SCHEMA.md 2026-10-01): the node `name`
+ * Title-is-content data migration (SCHEMA.md): the node`name`
  * column is retired — a node's title IS its text content. This pass folds
  * every stored name into the node's content and normalizes page/class
  * content to the text-only invariant (rich inline tokens flatten to their

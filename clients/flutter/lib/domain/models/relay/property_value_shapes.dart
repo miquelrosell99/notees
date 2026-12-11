@@ -243,7 +243,7 @@ int datePrecisionRank(String? precision) => switch (precision) {
     };
 
 /// The parsed validationRules column (the R2 value enforcement, owner
-/// 2026-10-20 — SCHEMA.md "Properties"): number schemas bound values with
+/// SCHEMA.md"Properties"): number schemas bound values with
 /// inclusive min/max; text/email schemas full-string-test scalar values
 /// against an authored pattern (the HTML pattern semantics — the value check
 /// adds the anchors around the stored source). A null map = no rules.

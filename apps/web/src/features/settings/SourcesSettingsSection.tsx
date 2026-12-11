@@ -22,7 +22,7 @@
  *     `setArchived(id, false)` write).
  *
  * Generation has NO toggle (citekeys always generate while the Sources
- * feature is on — the owner ruling 2026-10-29; pinning or a hand-edit is
+ * feature is on — the owner ruling; pinning or a hand-edit is
  * the opt-out), so the settings vocabulary carries two keys only:
  * `citekeyPattern` + `resolverEnabled`.
  *
@@ -68,13 +68,13 @@ const SOURCE_TYPE_CLASS_ROSTER = Object.keys(SYSTEM_SOURCE_CLASS_BINDINGS) as Sy
 /** The feature-scoped settings vocabulary (the first consumer; SCHEMA.md
  *  "Workspace features" names it normatively). Citekey generation has NO
  *  toggle — it is always on while the Sources feature is on (the owner
- *  ruling 2026-10-29: the opt-out is pinning or hand-editing, not a
+ * ruling: the opt-out is pinning or hand-editing, not a
  *  default-off switch); the vocabulary keeps only the pattern + the
  *  resolver gate. */
 export interface SourcesFeatureSettings {
   citekeyPattern: string | undefined;
   resolverEnabled: boolean;
-  /** The reading tracker (proposal 2026-11-26): off unless explicitly enabled. */
+  /** The reading tracker (proposal): off unless explicitly enabled. */
   readingTracker: boolean;
   /** The citekey authority (the migration script owns the flip; the section
    *  only LABELS it — "the UI labels its authority"). */

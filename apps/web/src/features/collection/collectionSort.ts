@@ -26,7 +26,7 @@ type NameResolver = (classId: string) => string | null;
 
 /**
  * The precision-aware sort key of a date-chain node id — `2026`,
- * `2026-10`, `2026-10-13` — so a plain lexicographic compare orders the
+ *`2026-10`,`` — so a plain lexicographic compare orders the
  * chain coherently (a day sorts with its date, after its month, after its
  * year); null for any non-date id.
  */

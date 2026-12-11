@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * The prefs wire shape (plan 07): ONE opaque blob.
+ * The prefs wire shape: ONE opaque blob.
  *
  * - Keyless: the blob is the unwrapped JSON verbatim (self-host compat).
  * - Master key in memory: seal produces b64u(iv ‖ tag ‖ ct) ciphertext

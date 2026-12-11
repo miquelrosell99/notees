@@ -16,7 +16,7 @@ import '../secure/secure_storage.dart';
 /// per session), unwrapped from the login response's kdf record at auth
 /// time — and PERSISTED at derive time in OS-keystore-backed secure storage
 /// (the `master_key` record, mirroring the web client's IndexedDB
-/// `notees-custody` persistence; owner decision 2026-11-04, replacing the
+///`notees-custody` persistence; owner decision, replacing the
 /// earlier memory-only ruling so a signed-in session survives an app
 /// restart without re-unlocking). Raw workspace keys stay memory-only and
 /// are cleared on sign-out. [ensureWorkspaceKey] fetches the wrapped key

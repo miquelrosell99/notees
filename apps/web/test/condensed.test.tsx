@@ -403,7 +403,7 @@ describe("condensed layer switch surfaces", () => {
     const active = screen.getByRole("button", { name: "Exit condensed mode" });
     expect(active).toHaveAttribute("aria-pressed", "true");
     // The fleet ghost button's active classes carry the pressed chrome
-    // since the 2026-10-20 catalog conversion (nt-icon-btn retired).
+    // since the catalog conversion (nt-icon-btn retired).
     expect(active.classList.contains("bg-surface-container-active")).toBe(true);
   });
 

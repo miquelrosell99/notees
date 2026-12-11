@@ -1,5 +1,5 @@
 // graph-baseline-probe.mjs — the browser half of the graph-view performance
-// baseline (.audits/graph-baseline-2026-12-02.md "Deferred" section). Drives
+// baseline (.audits/graph-baseline-.md"Deferred" section). Drives
 // the THROWAWAY graphbase stack (never the dev/prod stacks) through the
 // deterministic seeded workspace (graph-baseline-seed.mts, generator seed 42)
 // and captures, per size:

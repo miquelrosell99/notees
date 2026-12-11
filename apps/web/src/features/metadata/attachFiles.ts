@@ -10,7 +10,7 @@
  * Two write shapes (`attachFilesToProperty`):
  *
  *  - **multi** — append at the next free slot (the `attachments` gesture —
- *    the seeded property is GLOBAL since 2026-12-02, so every node is
+ * the seeded property is GLOBAL since, so every node is
  *    eligible; `attachFilesToNode` is the attachments-scoped wrapper).
  *  - **single** — set the one slot. An occupied slot only reaches the
  *    pipeline after the surface's replace confirmation; the set at idx 0

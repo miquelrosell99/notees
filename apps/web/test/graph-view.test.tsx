@@ -725,7 +725,7 @@ describe("GraphView component", () => {
     // This spec seeds the heaviest graph of the file (three nodes, a
     // topology read, an engine warm-up) and drives three display settles.
     // Two load-sensitive failure modes were diagnosed from full-suite
-    // failures (2026-11-22/23, green in isolation every time):
+    // failures (/23, green in isolation every time):
     //   1. STARVATION — the settles starve past waitFor's default 1 s cap
     //      under the FULL suite's parallel load (the common mode: ~half the
     //      full runs pre-fix). The explicit 5 s budget below fixed it

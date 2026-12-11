@@ -1,4 +1,4 @@
-/* Migrated from ui/app.css (2026-10-28 co-location pass) — the rules
+/* Migrated from ui/app.css (co-location pass) — the rules
    below moved verbatim; the cascade order is preserved by importing
    this file at the app.css import site in App.tsx, in the original
    chunk order. Edit here, not in app.css. */
@@ -10,7 +10,7 @@
    TEXT-DECORATION, not the old border-bottom technique: on the chip's
    <button> the fragmented inline box painted the border on ONE wrapped line
    only, while text-decoration paints across every line of the label
-   (verified in-browser 2026-10-28). Propagation names the whole rich label
+   (verified in-browser). Propagation names the whole rich label
    (icon + nested inert elements) one continuous line — the nested elements'
    own decorations stay chip-scoped off below. */
 .nt-link {
@@ -74,7 +74,7 @@ span.nt-link--broken {
   vertical-align: middle;
 }
 
-/* The linked node's effective icon rides ahead of the label (alignment fixed 2026-10-19 — the value was designed from the
+/* The linked node's effective icon rides ahead of the label (alignment fixed — the value was designed from the
    start but the component's INLINE vertical-align: middle beat this class,
    so mentions rendered a hair LOW; the base-class move above makes the
    designed offset live: -0.15em sets the glyph's center on the cap height,

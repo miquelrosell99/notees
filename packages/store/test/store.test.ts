@@ -1182,7 +1182,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       const month = "00000000-0000-0000-00aa-202407000000";
       const day = "00000000-0000-0000-00dd-202407260000";
       const store = makeStore();
-      // The prefix applies cleanly: the 2024-07-26 chain, each level with
+      // The prefix applies cleanly: the chain, each level with
       // its precision's system class and the standalone claim.
       store.applyMany([yearE!, monthE!, dayE!]);
       expect(store.getNode(year)).toMatchObject({ parent_id: null, is_embedded: 0 });
@@ -1206,7 +1206,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       const month = "00000000-0000-0000-00aa-202407000000";
       const day = "00000000-0000-0000-00dd-202407260000";
       const store = makeStore();
-      // The prefix applies cleanly: the 2024-07-26 chain, each level with
+      // The prefix applies cleanly: the chain, each level with
       // its precision's system class and the standalone claim.
       store.applyMany([yearE!, monthE!, dayE!]);
       expect(store.getNode(year)).toMatchObject({ parent_id: null, is_embedded: 0 });
@@ -1461,7 +1461,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
         }, 1727200005000));
         store.apply(createPage(PAGE, 1727200005100));
         // An embedded Task block under the page, then un-parented: parentless
-        // with the bit 1 AND a block-role class — the 2026-10-24 contract
+        // with the bit 1 AND a block-role class — the contract
         // wins, it stays a block when parented.
         store.apply(
           env(
@@ -1550,7 +1550,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
     }
 
     /**
-     * Bind a schema to a class (active-only row — sequence retired 2026-10-21)
+     * Bind a schema to a class (active-only row — sequence retired)
      * and set the schema's GLOBAL default (defaults
      * are schema-level, one per property; the last default write wins across
      * classes).
@@ -2783,7 +2783,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       expect(direct[0]).toEqual(expect.objectContaining({ nodeId: NODE_BOOK, tier: 0 }));
       // No direct match at all: the ordered-subsequence rescue arm still
       // admits "aet" (a→e→t in order) — annotated as the fuzzy tier, never
-      // silently promoted to a direct match (2026-11-16: a cleanup loop
+      // silently promoted to a direct match (a cleanup loop
       // consumed unannotated fuzzy rows as exact matches).
       const fuzzy = store.search("aet");
       const book = fuzzy.find((h) => h.nodeId === NODE_BOOK);
@@ -4073,7 +4073,7 @@ for (const adapter of adapters) {
         ["mdiCloseCircle", "red"],
       ]);
       // The six family binding rows carry no order (sequence retired
-      // 2026-10-21, store v26 — panels sort alphabetically at read time);
+      //store v26 — panels sort alphabetically at read time);
       // the id order asserts the full family is bound. The repeat
       // recurrence binding (…0013, unpinned) rides alongside — pinned in
       // its own spec below.

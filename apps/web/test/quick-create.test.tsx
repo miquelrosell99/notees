@@ -300,7 +300,7 @@ describe("existingCitekeys + findSourceByIdentifier", () => {
     });
     expect(existingCitekeys(client)).toEqual(["Herbert1965Dune"]);
     // DOI compare is case-insensitive; ISBN is digit/X-normalized; citekey
-    // compare is case-insensitive (the 2026-10-26 owner addition).
+    // compare is case-insensitive (the owner addition).
     expect(findSourceByIdentifier(client, { doi: "10.1000/xyz" })?.id).toBe(id);
     expect(findSourceByIdentifier(client, { isbn: "9780123456789" })?.id).toBe(id);
     expect(findSourceByIdentifier(client, { citekey: "herbert1965dune" })?.id).toBe(id);
@@ -329,7 +329,7 @@ describe("creators — createClassedObject flush", () => {
     expect(deriveDisplayName(node!)).toBe("Dune");
 
     // Authors are PLAIN TEXT elements ("Family, Given"), in order — NO
-    // person find-or-create (the 2026-10-24 rewire).
+    // person find-or-create (the rewire).
     const authors = client
       .getEffectiveProperties(id)
       .filter((row) => row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.authors);

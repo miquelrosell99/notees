@@ -1,4 +1,4 @@
-/* Migrated from ui/app.css (2026-10-28 co-location pass) — the rules
+/* Migrated from ui/app.css (co-location pass) — the rules
    below moved verbatim; the cascade order is preserved by importing
    this file at the app.css import site in App.tsx, in the original
    chunk order. Edit here, not in app.css. */
@@ -422,7 +422,7 @@
    Used by the shell components AND the boot screens (ThemeToggle), so it
    stays global; the topbar/sidebar chrome rules moved to components/. */
 
-/* The ad-hoc .nt-icon-btn retired 2026-10-20 — every icon button composes
+/* The ad-hoc.nt-icon-btn retired — every icon button composes
    from the fleet catalog Button (ghost/sm/icon-only), the top bar's
    conversion being the last call site. */
 

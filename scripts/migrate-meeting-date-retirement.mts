@@ -1,5 +1,5 @@
 /**
- * Meeting-date retirement (2026-10-30): the `meetingDate` property (…0003-
+ * Meeting-date retirement: the`meetingDate` property (…0003-
  * …0007, "Meeting date") is WITHDRAWN from the system seed manifest — a
  * meeting IS-A event and already carries the inherited `eventDate` (…0003-
  * …0010) through the extends-aware binding resolution, so the class-local
@@ -39,7 +39,7 @@
  *
  * LOCKSTEP GATE: every appended op type (property.set/unset, unassign,
  * class.property.unset, propertySchema.delete) parses on all three appliers
- * TODAY (checked 2026-10-30 against the GTK/Flutter checkouts — the delete
+ * TODAY (checked against the GTK/Flutter checkouts — the delete
  * op ships the property-schema-delete.json fixture). The property.unassign
  * envelopes ride TS-only assignment state; ports skip them as no-ops.
  * Confirm the RELEASED client versions parse propertySchema.delete before

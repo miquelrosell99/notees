@@ -102,7 +102,7 @@ export class WorkspaceClientDates {
     await ensureLive(ids.month);
     await ensureLive(ids.day);
     // Heal the chain parentage AND labels: older writers created chain nodes
-    // parentless and with ISO-dashed content ("2026-10-05"); the stored label
+    // parentless and with ISO-dashed content (""); the stored label
     // must be the compact form ("20261005" — the lookup/sort contract), so
     // an existing-but-wrong level is rewritten, idempotently — one op per
     // stray, only while it actually differs.

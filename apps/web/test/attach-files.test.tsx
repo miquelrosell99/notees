@@ -1,5 +1,5 @@
 /**
- * File-drop attach tests (2026-12-02): OS files dropped on a node land as
+ * File-drop attach tests: OS files dropped on a node land as
  * its `attachments` property values through the attachFilesToNode pipeline —
  * the AssetUploadModal's validation (accept list + size caps), the CAS
  * upload, the asset node, the asset.attach record, and the property.set at

@@ -6,7 +6,7 @@
  *  - move_move: two `object.move` ops on the same objectId targeting
  *    different parents concurrently — parent/position converge by row-level
  *    LWW (envelope HLC), but the user's intent is ambiguous (two
- *    concurrent re-parents). object.move landed 2026-09-26; the detector
+ * concurrent re-parents). object.move landed; the detector
  *    below still keys move_move off `object.create` envelopes carrying an
  *    explicit parentId (the legacy reparent carrier for in-flight logs — a
  *    create re-issued on an existing id is now a strict no-op in the store).

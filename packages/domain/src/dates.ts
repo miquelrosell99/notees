@@ -15,7 +15,7 @@
  * (year < month < day of the same period), which the query compiler relies
  * on for date comparisons.
  *
- * Amendment 2026-10-09 (the unified-datetime change): time-of-day rides the
+ * Amendment (the unified-datetime change): time-of-day rides the
  * property VALUE beside the day-node anchor — a datetime slot is
  * `{nodeId, time?: "HH:MM"}` (full-day = no `time`, the default). The id
  * layout itself is unchanged and stays FIXED; only the value vocabulary
@@ -225,7 +225,7 @@ export function parseDateNodeId(id: string): ParsedDateNodeId | null {
   return null;
 }
 
-// --- datetime property values (unified-datetime, 2026-10-09) ------------------
+// --- datetime property values (unified-datetime) ------------------
 // The `datetime` property type (SCHEMA.md "Datetime") — the retired `date` and
 // `date_range` types unified. A value is anchored to the year/month/day node
 // chain above and MAY carry a wall-clock time-of-day; full-day is the absence

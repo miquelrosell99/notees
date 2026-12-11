@@ -492,7 +492,7 @@ export function CommandPalette({
     }
 
     if (!chip.commands && !chip.classes && !chip.blocks && (dailyOnly || text !== "")) {
-      // Parsed-date suggestions: formatted keywords ("feb 14", "2026-02-09",
+      // Parsed-date suggestions: formatted keywords ("feb 14","",
       // "yesterday") map onto the deterministic date chain — offered even
       // when the chain nodes do not exist yet (ensureDateChain creates
       // them). An ambiguous all-numeric date offers EVERY valid reading

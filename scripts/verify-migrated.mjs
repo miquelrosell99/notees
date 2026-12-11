@@ -2,7 +2,7 @@
 // the PRODUCTION stack (notees-web :8378 + notees-sync :8377).
 //
 // Premise: a server-side snapshot now exists for this workspace (created
-// 2026-09-28 during verification), so the client's first boot is the snapshot
+// during verification), so the client's first boot is the snapshot
 // fast path: metadata probe + blob download + local restore + ~0 catch-up.
 // The earlier full-catch-up run of this verification (no snapshot) took
 // ~20 min for the 153k envelopes — both timings are reported.
@@ -32,7 +32,7 @@
 //        display name) + >= 1 block row; an empty chrome title on a name-null
 //        migrated page is recorded as a finding (known cross-model display
 //        gap: TitleEditor renders the stored name only),
-//      - the rendered page body contains NO raw JSON fragments (`"type":"`
+//      - the rendered page body contains NO raw JSON fragments (`"type": "`
 //        or `[{"type"`),
 //      - mention tokens render as chips.
 //   3. Three screenshots into migrated-verify/ (sidebar+page, search

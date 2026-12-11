@@ -1,6 +1,6 @@
 /**
  * scopeRemedy — the guided remedy for scope rejections (owner-approved Tier 3,
- * 2026-10-26). Property scope is the sole locality authority: a schema is eligible only when the node's class closure — its
+ *). Property scope is the sole locality authority: a schema is eligible only when the node's class closure — its
  * own classes PLUS their transitive extends-ancestors — intersects the
  * schema's scopeClassIds. When it doesn't, every surface used to be a dead
  * end: the owner had to discover the missing extends edge by hand and fire

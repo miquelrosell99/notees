@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/domain/models/relay/asset_crypto.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 
-/// Asset-byte sealing (plan 05): the tag-first blob + external-IV layout
+/// Asset-byte sealing: the tag-first blob + external-IV layout
 /// every port shares (TS WebCrypto reference, GTK cryptography, Flutter
 /// package:cryptography). Round-trip, layout, and fail-closed tamper cases.
 void main() {

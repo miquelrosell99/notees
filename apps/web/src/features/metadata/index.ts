@@ -1,7 +1,7 @@
 /**
  * The metadata feature — the page's effective-properties panel (renamed
  * "Metadata"). First folder under `src/features/`
- * (tree realignment, 2026-10-19): moved verbatim from
+ * (tree realignment): moved verbatim from
  * `ui/components/metadata/` (the ui/components stage of the
  * modularization pipeline), with the public import surface re-homed
  * here. The panel's stylesheet is co-located and loads through this
@@ -33,6 +33,6 @@ export {
   isSchemaEligibleForNode,
   eligibleSchemasForNode,
 } from "./schemaEligibility.js";
-// The guided scope remedy (owner-approved Tier 3, 2026-10-26): the pure
+// The guided scope remedy (owner-approved Tier 3): the pure
 // derivation behind the "Let <class> extend <scope class>?" offer.
 export { missingScopeClasses, nearestRemedyClass } from "./scopeRemedy.js";

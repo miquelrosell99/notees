@@ -110,7 +110,7 @@ void main() {
       final mention = ContentToken.fromJson({
         'type': 'mention',
         'targetNodeId': '0192a000-0000-7000-8000-000000000011',
-        // Pre-customLabel log shape (the 2026-12-07 audit's live pull died
+        // Pre-customLabel log shape (the audit's live pull died
         // on these): stored text is never read, never re-emitted.
         'text': 'old label',
         'displayText': 'older label',

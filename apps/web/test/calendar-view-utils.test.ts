@@ -169,7 +169,7 @@ describe("partitionOpenTasks", () => {
   it("a repeating task lands in scheduled on every occurrence day, never overdue", () => {
     const weekly = { freq: "weekly" as const, interval: 1 };
     const rows = [
-      // Anchored 2026-10-04 (a Sunday); viewed day 2026-10-11 is an occurrence.
+      // Anchored (a Sunday); viewed day is an occurrence.
       {
         id: "series",
         scheduledIso: "2026-10-04",

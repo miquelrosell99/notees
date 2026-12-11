@@ -45,7 +45,7 @@ describe("end-to-end (listening socket + fetch)", () => {
     expect(((await batch.json()) as { savedCount: number }).savedCount).toBe(1);
 
     const objectId = (envelope.payload as { objectId: string }).objectId;
-    // Plan-07: the content read API is retired — read the envelope back
+    // the content read API is retired — read the envelope back
     // through the relay catch-up (the surviving read surface).
     const caught = await fetch(`${base}/api/relay/v2/catch-up`, {
       method: "POST",

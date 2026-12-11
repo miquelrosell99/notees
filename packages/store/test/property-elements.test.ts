@@ -434,7 +434,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       let ts = 1727200024000;
       store.apply(env("class.property.set", { classId: CLASS_A, propertySchemaId: SCHEMA_SINGLE_TEXT, active: false }, (ts += 100)));
       // A fieldless patch still rides the row LWW: causality updates, the
-      // stored flag survives (sequence retired 2026-10-21 — active is the
+      // stored flag survives (sequence retired — active is the
       // only binding field left).
       store.apply(env("class.property.set", { classId: CLASS_A, propertySchemaId: SCHEMA_SINGLE_TEXT }, (ts += 100)));
       expect(
@@ -716,7 +716,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       // Display/readonly/hideWhenEmpty/required/defaultValue/sequence are
       // retired on the binding op — the store validates envelopes at apply
       // and rejects them loud (the strict-wire law, same as nodeType;
-      // for required/defaultValue, 2026-10-21 for
+      // for required/defaultValue, for
       // sequence — class panels render alphabetically by property name).
       expect(() =>
         store.apply(

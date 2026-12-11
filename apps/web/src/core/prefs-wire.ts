@@ -1,5 +1,5 @@
 /**
- * The prefs wire shape (plan 07): ONE opaque blob riding GET/PUT /me/prefs.
+ * The prefs wire shape: ONE opaque blob riding GET/PUT /me/prefs.
  *
  * - WRAPPED: `b64u(iv ‖ tag ‖ ct)` of the prefs JSON, sealed with the
  *   account master key (`encryptBytes` — the master key carries

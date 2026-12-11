@@ -79,7 +79,7 @@ async function seedClient(options: { serverUrl?: string; apiKey?: string } = {})
 
 /**
  * fetch stub routing /api/auth/me + /api/me/prefs. `handler` speaks PREFS
- * OBJECTS; the wire speaks the plan-07 opaque blob — these tests run keyless
+ * OBJECTS; the wire speaks the opaque blob — these tests run keyless
  * (no master key in custody), so the blob is the unwrapped JSON and the
  * stub wraps/unwraps transparently.
  */
@@ -166,7 +166,7 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
     expect(prefs.source).toBe("server");
     const prefsCalls = calls.filter((call) => call.url === `${SERVER}/api/me/prefs`);
     expect(prefsCalls).toHaveLength(1);
-    // Plan-07: the wire carries ONE opaque blob (unwrapped here — keyless).
+    // the wire carries ONE opaque blob (unwrapped here — keyless).
     expect(JSON.parse((JSON.parse(prefsCalls[0]!.body!) as { blob: string }).blob)).toEqual(
       expect.objectContaining({ favorites: [PAGE_ALPHA] }),
     );

@@ -1,5 +1,5 @@
-// One-off verification probe (2026-10-23; the time-grid + agenda pass
-// 2026-10-24; the URL-addressable routing pass 2026-10-24): the calendar
+// One-off verification probe (the time-grid + agenda pass
+//; the URL-addressable routing pass): the calendar
 // events element — the quick-create pills row is gone, the calendar renders
 // the Day/Week time grid, the Month/Year grids, or the Agenda column per
 // the zoom, and the ladder reads five options. Routing: opening the

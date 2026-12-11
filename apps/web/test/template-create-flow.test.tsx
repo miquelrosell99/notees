@@ -7,7 +7,7 @@
  * engine; the gallery and apply-to-existing suites cover that write).
  *
  * (The picker's former only driver — the Calendar day view's Tasks New
- * affordance — retired 2026-10-24 with the day view's sections; the
+ * affordance — retired with the day view's sections; the
  * calendar's Day zoom is the agenda now, and the tasks hub never carried a
  * create flow. The picker component remains the shared register for any
  * classed create surface that offers templates.)

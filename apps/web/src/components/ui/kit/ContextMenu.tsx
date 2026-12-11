@@ -5,7 +5,7 @@
  * at the specified position.
  *
  * Rebuilt on the Radix context-menu/sub composition (the register's
- * scheduled migration, 2026-10-19): MenuPrimitive Content owns popper
+ * scheduled migration): MenuPrimitive Content owns popper
  * positioning (viewport flip/shift/clamp replace the old imperative
  * fit), the roving-focus arrow-key walk, and the submenu flyout
  * placement. The fleet register stays fleet-owned per the sourcing

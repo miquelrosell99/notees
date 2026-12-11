@@ -74,7 +74,7 @@ export interface LinkEditResult {
   /** Verb mode: the mark's locator (empty string clears it). */
   locator?: string | undefined;
   /**
-   * Verb mode — target resolution (SCHEMA.md, decided 2026-12-02): the
+   * Verb mode — target resolution (SCHEMA.md, decided): the
    * confirmed candidate. The host lowers it to an ordinary property write
    * over the bound verb schema; the mark itself is never rewritten.
    */
@@ -719,7 +719,7 @@ function candidatesOf(
 
 /**
  * Lower a confirmed resolution to an ordinary property write (SCHEMA.md,
- * decided 2026-12-02): the confirmed target becomes a value of the bound
+ * decided): the confirmed target becomes a value of the bound
  * verb schema on the mark's owning block. The mark itself is never
  * rewritten — its recorded candidateSpans stay exactly as captured. A
  * target the block already carries for the schema is an honest no-op.

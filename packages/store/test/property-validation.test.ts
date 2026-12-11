@@ -1,12 +1,12 @@
 /**
- * PG6 + PB1 validation batch ( pass 2026-10-04):
+ * PG6 + PB1 validation batch (pass):
  *
  *  - PG6 apply-time fail-loud validation, extending the one-shape
  *    validator: scalar typing
  *    (number/boolean/text/email/select/multi_select), the multi cardinality
  *    ceiling, datePrecision ceilings, targetClassFilter membership, and
  *    node-typed target existence — asserted on BOTH store adapters.
- *    Evidence-scoped deviations (live-owner-data verified 2026-10-04):
+ * Evidence-scoped deviations (live-owner-data verified):
  *    numeric strings normalize for number (epoch-millis legacy), image stays
  *    unchecked (PG14 zombie — legacy asset payloads ride the log), text
  *    carriers skip existence checks (PB2 legacy leniency).

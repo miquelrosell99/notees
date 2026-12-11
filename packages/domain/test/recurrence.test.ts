@@ -153,7 +153,7 @@ describe("parseRecurrenceRule / formatRecurrenceRule (RR5)", () => {
 
 describe("weekdayOfIso / RECURRENCE_WEEKDAYS", () => {
   it("exposes the canonical weekday order and maps ISO days to codes", () => {
-    // 2026-10-04 is a Sunday.
+    // is a Sunday.
     expect(RECURRENCE_WEEKDAYS).toEqual(["MO", "TU", "WE", "TH", "FR", "SA", "SU"]);
     expect(weekdayOfIso("2026-10-04")).toBe("SU");
     expect(weekdayOfIso("2026-10-05")).toBe("MO");
@@ -264,7 +264,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("weekly without BYDAY recurs on the anchor's weekday", () => {
-    // Anchor Wednesday 2026-10-07; the window starts on the Monday before.
+    // Anchor Wednesday; the window starts on the Monday before.
     expect(
       occurrenceIsosOf(
         { rule: { freq: "weekly", interval: 1 }, anchorIso: "2026-10-07" },
@@ -275,7 +275,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("weekly with BYDAY=MO,FR — every Monday and Friday of each week", () => {
-    // Anchor Monday 2026-10-05.
+    // Anchor Monday.
     expect(
       occurrenceIsosOf(
         { rule: { freq: "weekly", interval: 1, byday: ["MO", "FR"] }, anchorIso: "2026-10-05" },
@@ -286,7 +286,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("weekdays Mon–Fri via BYDAY (the retired 'weekdays' freq)", () => {
-    // 2026-10-02 is a Friday; 10-03/10-04 are the weekend.
+    // is a Friday; 10-03/10-04 are the weekend.
     expect(
       occurrenceIsosOf(
         {
@@ -465,7 +465,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("COUNT reaches back across the anchor-to-window gap (indices count from the anchor)", () => {
-    // Daily COUNT=3 ends the series on 2026-10-03 — long before the window.
+    // Daily COUNT=3 ends the series on — long before the window.
     expect(
       occurrenceIsosOf(
         { rule: { freq: "daily", interval: 1, count: 3 }, anchorIso: "2026-10-01" },
@@ -485,7 +485,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("weekly COUNT pre-counts a block-0 BYDAY weekday preceding the anchor's", () => {
-    // Anchor Wednesday 2026-10-07; BYDAY=MO,WE ⇒ #1 Wed 10-07, #2 Mon 10-12,
+    // Anchor Wednesday; BYDAY=MO,WE ⇒ #1 Wed 10-07, #2 Mon 10-12,
     // #3 Wed 10-14, #4 Mon 10-19. The window starts after #2, so the
     // pre-count must account for both block-0 occurrences — 10-19 is #4,
     // past COUNT=3.
@@ -502,7 +502,7 @@ describe("occurrenceIsosOf (RR5 expansion)", () => {
   });
 
   it("weekly INTERVAL=2 + COUNT: block 0 counts exactly, skipped weeks give no index", () => {
-    // Anchor Tuesday 2026-10-20; BYDAY=MO,WE ⇒ block 0: Wed 10-21 (#1),
+    // Anchor Tuesday; BYDAY=MO,WE ⇒ block 0: Wed 10-21 (#1),
     // Mon 10-26 (#2); block 2: Wed 11-04 (#3), Mon 11-09 (#4). COUNT=4 ends
     // the series — Wed 12-02 (block 4) is #5 and must not appear.
     expect(

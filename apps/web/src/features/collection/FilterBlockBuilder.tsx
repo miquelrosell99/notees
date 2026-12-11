@@ -5,7 +5,7 @@
  * precedent), composed from kit primitives only. The condition model
  * (families, operator options, the operator-application morphs) lives in
  * filterBlockModel.ts and the value-column pickers in
- * filterBlockValueControls.tsx (Stage D monolith split, 2026-10-19); this
+ * filterBlockValueControls.tsx (Stage D monolith split); this
  * file keeps the builder composition (the root, GroupBlock, NotBlock, and
  * the condition row).
  *

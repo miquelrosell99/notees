@@ -1,4 +1,4 @@
-/* Migrated from ui/app.css (2026-10-28 co-location pass) — the rules
+/* Migrated from ui/app.css (co-location pass) — the rules
    below moved verbatim; the cascade order is preserved by importing
    this file at the app.css import site in App.tsx, in the original
    chunk order. Edit here, not in app.css. */
@@ -45,7 +45,7 @@
    half-tracks make the boundary between them the bullet center column —
    the row places the grip across them (centered by construction), and
    the children container spans from that boundary, so the indent rail
-   rides the bullet column with NO margin arithmetic (the 2026-10-20 fix
+   rides the bullet column with NO margin arithmetic (the fix
    corrected the hand-derived 22px; this replaces the derivation with a
    shared coordinate system). The constants live once here; the row
    gutter and the grip width both re-express from them, so a grip resize

@@ -225,7 +225,7 @@ class MentionToken extends ContentToken {
   /// immutable and older entries still carry them; the label is computed
   /// at render time (`customLabel ??` the target's current display name),
   /// so the stored text is never read and [toJson] never re-emits it (TS
-  /// parity, the 2026-11-03 lockstep-debt entry; the 2026-12-07 audit's
+  /// parity, the lockstep-debt entry; the audit's
   /// live pull died here: `FormatException: mention: unknown key text`).
   factory MentionToken.fromJson(Map<String, dynamic> json) {
     for (final key in json.keys) {
@@ -269,7 +269,7 @@ class MentionToken extends ContentToken {
 }
 
 /// RENDER-ONLY reference to a class node: inserting or deleting a chip does
-/// NOT mutate the block's class ids (owner decision, 2026-09-25).
+/// NOT mutate the block's class ids (owner decision).
 class ClassLinkToken extends ContentToken {
   const ClassLinkToken({required this.classId, this.displayText});
 
@@ -337,7 +337,7 @@ class AssetRefToken extends ContentToken {
 /// Embed — RENDER THE LIVE SUBTREE, NEVER A CLONE (cycle guard is a
 /// renderer obligation). Rendered as a labeled placeholder here.
 ///
-/// [view] (B8, additive 2026-10-04 lockstep) selects the
+/// [view] (B8, additive lockstep) selects the
 /// presentation on the mention↔embed spectrum: absent (or the explicit
 /// "embed") = the full live transclusion; "small_card" / "wide_card" = the
 /// intermediate bounded identity cards (cards never transclude). Unknown

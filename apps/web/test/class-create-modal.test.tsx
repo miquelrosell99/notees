@@ -4,7 +4,7 @@
  *
  *  - blank mode creates a class through client.createClass (name carried
  *    from the picker's query);
- *  - gallery mode (the 2026-10-22 classes-gallery upgrade) authors a
+ * gallery mode (the classes-gallery upgrade) authors a
  *    seeded system class at its FIXED uuid — ancestors first (extends
  *    edges), then the property family from the seed manifest — convergent
  *    with the server seed;

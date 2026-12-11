@@ -1409,7 +1409,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     if (!mounted) return;
 
     // The Status schema's Pending default (seeds.ts `defaultValue` parity,
-    // 2026-11-02) derives at READ time once the task class binds it — the
+    //) derives at READ time once the task class binds it — the
     // assign arm authors NO status row (the web taskCycle parity): an
     // unchanged status disappears with the class instead of surviving as an
     // orphaned authored row. The local copy below still carries 'Pending'

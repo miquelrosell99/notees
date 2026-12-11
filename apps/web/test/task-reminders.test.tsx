@@ -351,7 +351,7 @@ function Probe({ client, onOpenNode }: { client: WorkspaceClient; onOpenNode: (i
 }
 
 describe("useTaskReminders", () => {
-  // 2026-11-24 14:00 local — moments before it are due, after it pending.
+  // 14:00 local — moments before it are due, after it pending.
   const NOW = new Date(2026, 10, 24, 14, 0, 0);
 
   it("fires a due moment once (persistent toast + fired state), never re-firing on remount", async () => {

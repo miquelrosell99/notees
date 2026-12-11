@@ -161,7 +161,7 @@ describe("buildLogseqDbModel", () => {
         [PERSON_NODE, kw("block/uuid"), uu("cccccccc-0000-4000-8000-000000000030"), 1],
         [PERSON_NODE, kw("block/title"), "Ada Lovelace", 1],
       ],
-      // journal day 2024-02-03
+      // journal day 
       [
         [JOURNAL, kw("block/uuid"), uu("dddddddd-0000-4000-8000-000000000050"), 1],
         [JOURNAL, kw("block/journal-day"), 20240203, 1],

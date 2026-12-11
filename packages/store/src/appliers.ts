@@ -1418,7 +1418,7 @@ function applyObjectRestore(db: StoreDatabase, env: Envelope): ChangeSummary {
  * cannot be parented under a class or an embedded block — fail loud) and
  * stringifies content in the same op, mirroring the object.update promotion
  * (the lossy main-role boundary). Parentless members of a parentlessRole
- * "block" class are block-role citizens by the 2026-10-24 contract — the
+ *"block" class are block-role citizens by the contract — the
  * claim stays inert for them, so they keep the bit and stay blocks.
  */
 function applyObjectMove(db: StoreDatabase, env: Envelope): ChangeSummary {
@@ -2037,9 +2037,9 @@ function applyClassSetExtends(db: StoreDatabase, env: Envelope): ChangeSummary {
 // properties panel; absent = false): the render contracts
 // (readonly/hideWhenEmpty/display) moved to the property schema
 //, `required`/`defaultValue` left the binding
-// entirely (2026-10-20 — `required` retired outright, `defaultValue` moved
+// entirely (`required` retired outright,`defaultValue` moved
 // to the schema, one global default per property), and `sequence` retired
-// outright (2026-10-21 — class panels render alphabetically by property
+// outright (class panels render alphabetically by property
 // name, a pure read-time derivation in effective.ts). Row-level LWW by
 // envelope HLC; on update the payload PATCHES the row — omitted fields keep
 // their existing values. Defaults are never materialized into
@@ -3179,7 +3179,7 @@ function ensureTaskFamilyRows(db: StoreDatabase, env: Envelope): void {
        VALUES (?, ?, ?, ?, 0, 0, NULL)`,
     ).run(classId, schemaId, entry.pinned === true ? 1 : 0, entry.showInNodeRows === true ? 1 : 0);
   }
-  // The `repeat` recurrence binding (2026-11-06): the repeat SCHEMA and
+  // The`repeat` recurrence binding: the repeat SCHEMA and
   // the EVENT-side binding ride the seed envelopes (new workspaces) and
   // the live-workspace migration — only the task side self-heals here, so
   // every tasks-enabled store binds repeat on task. Seeds UNPINNED + no
@@ -3228,7 +3228,7 @@ function applyWorkspaceFeatureSet(db: StoreDatabase, env: Envelope): ChangeSumma
 // --- external_ref.* ---------------------------------------------------------
 //
 // External-id mappings for importer/sync plugins (owner requirement
-// 2026-10-23): a durable per-workspace `externalId -> nodeId` map carried by
+//): a durable per-workspace`externalId -> nodeId` map carried by
 // the log. LWW by envelope (hlc, actor) on the ref key: a re-set MOVES the
 // mapping, racing sets converge on the higher tuple. The delete side keeps
 // a tombstone per ref (the property_value_tombstone precedent) — including

@@ -1,6 +1,6 @@
 /**
  * The zotero-full-alignment migration's node-free planning core — the
- * client-side executor pattern (F3 fleet extraction, 2026-11-06), the
+ * client-side executor pattern (F3 fleet extraction), the
  * Stage-1 proving pattern repeated. NODE-DEP-FREE by contract: imports only
  * the browser-safe workspace packages (protocol/domain/store), no node
  * builtins, no better-sqlite3, no RelayStorage, no fs.
@@ -77,7 +77,7 @@ interface BatchEntry {
 
 /**
  * The 31-property alignment batch: every SYSTEM_PROPERTY_UUIDS entry whose
- * pool tail lands in the reserved …057–…075 block (2026-11-02). Deriving
+ * pool tail lands in the reserved …057–…075 block. Deriving
  * (instead of hand-listing) means manifest drift changes the plan — and the
  * e2e count pins fail loudly. Load-time assertions guard the seed invariants
  * the envelopes depend on.

@@ -1,5 +1,5 @@
 /**
- * migrate-repair-parent-order.mts end-to-end (the 2026-10-26 parent-order
+ * migrate-repair-parent-order.mts end-to-end (the parent-order
  * audit): a synthetic relay seeded with deliberately out-of-order
  * `object.create` pairs is repaired by the operator script exactly as the
  * runbook documents — dry run writes nothing, --apply rewrites the offending

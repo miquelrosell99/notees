@@ -161,7 +161,7 @@ button.outline-group__label:hover {
   margin-bottom: var(--spacing-1);
 }
 
-/* --- Task row chrome (2026-11-25): the done checkbox leads a task-classed
+/* --- Task row chrome: the done checkbox leads a task-classed
    row; the postpone action hover-reveals at the row's right. ------------- */
 
 /* The checkbox centers on the row's first text line (the row is

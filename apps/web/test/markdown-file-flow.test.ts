@@ -1,6 +1,6 @@
 /**
  * markdown-file flow specs — the v1 `POST /import/markdown` semantics
- * (spec §2): frontmatter grammar via @notees/export, title precedence
+ *frontmatter grammar via @notees/export, title precedence
  * (frontmatter title → name → first `# ` heading → "Untitled"), the
  * frontmatter uuid honored through a client-supplied id with the
  * block | return_existing conflict modes, classes resolved by uuid or

@@ -51,7 +51,7 @@
  * Comments
  * section (the original model: child blocks classed `comment`, threaded,
  * quick-add/reply). (The footer with the word count + Created/Updated
- * stamps retired 2026-10-28 — owner call; the column ends at Comments.)
+ * stamps retired — owner call; the column ends at Comments.)
  * Column collapse: EACH panel column keeps its own
  * device-local collapse, toggled from the nodeview top bar (the
  * properties hamburger pattern, now a pair) — the `layout` prop stays
@@ -1038,7 +1038,7 @@ export function PageView({
             session owns them); every PageView tree is a workspace editing
             surface, standalone renders included — without a host the grips
             stay inert (the context-presence law). (The edit thread is the
-            collection's chrome since 2026-10-23 — no host provider here;
+            collection's chrome since — no host provider here;
             the editable outline collection mounts its own overlay.) */}
         <WorkspaceDragScopeContext.Provider value={true}>
         <div

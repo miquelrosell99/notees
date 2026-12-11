@@ -111,7 +111,7 @@ describe("ensureTaskFamily", () => {
     );
     expect(schemas.get(SYSTEM_PROPERTY_UUIDS.taskScheduled)?.type).toBe("datetime");
     expect(schemas.get(SYSTEM_PROPERTY_UUIDS.taskDeadline)?.type).toBe("datetime");
-    // The date pills (2026-11-26, the display-position program): Scheduled
+    // The date pills (the display-position program): Scheduled
     // and Deadline ride the pills row — display "pill" from the first author.
     expect(schemas.get(SYSTEM_PROPERTY_UUIDS.taskScheduled)?.display).toBe("pill");
     expect(schemas.get(SYSTEM_PROPERTY_UUIDS.taskDeadline)?.display).toBe("pill");
@@ -308,7 +308,7 @@ describe("ensureTaskFamily", () => {
 
     expect(spy.mock.calls.map(([, fields]) => fields)).toEqual([
       { display: "bullet", defaultValue: TASK_STATUS_OPTION_UUIDS.pending },
-      // The date-pills upgrade pass (2026-11-26) rides the same ensure:
+      // The date-pills upgrade pass rides the same ensure:
       // the authored date schemas also converge to the pills row.
       { display: "pill" },
       { display: "pill" },
@@ -441,7 +441,7 @@ describe("ensureTaskFamily: the project relation (2026-10-28 seed)", () => {
       .getClassBindings(SYSTEM_CLASS_UUIDS.task)
       .find((row) => row.propertySchemaId === SYSTEM_PROPERTY_UUIDS.project);
     expect(binding).toBeDefined();
-    // The new binding rides NO declared pin set (the 2026-10-27 pin ruling).
+    // The new binding rides NO declared pin set (the pin ruling).
     expect(binding?.pinned).toBe(false);
     expect(taskFamilyPresent(client)).toBe(true);
   });

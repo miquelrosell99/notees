@@ -43,7 +43,7 @@ const resolveQuerySchema = z
   .strict();
 
 export /**
- * Plan-07 ruling (controller-carried): a workspace with a workspace_key row
+ * ruling (controller-carried): a workspace with a workspace_key row
  * is encrypted — the server serves it NO content reads (they are client-side
  * over the local derived store). Keyless workspaces keep the reads for
  * CLI/legacy compat. Same gate as the seed shim (context.ts ensureSeeded).
@@ -185,7 +185,7 @@ interface SchemaRow {
   datePrecision: string | null;
   dateQualified: number | null;
   /** Render contracts (PROPERTY-level; NULL = panel / unset). `readonly`
-   *  retired 2026-10-21 — derived from the system list, not stored. */
+   * retired — derived from the system list, not stored. */
   display: string | null;
   hideWhenEmpty: number | null;
   /** The GLOBAL default; null = none. */
@@ -522,7 +522,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     if (doi !== undefined || isbn !== undefined || arxiv !== undefined || pmid !== undefined || ads !== undefined) {
       const workspaceId = workspaceFor(ctx, request);
       await ctx.ensureSeeded(workspaceId);
-      // Plan-07: the prefs blob is opaque — the ADS credential comes from
+      // the prefs blob is opaque — the ADS credential comes from
       // the explicit header (wrapped prefs) or the unwrapped blob (keyless).
       const adsApiToken = ads !== undefined ? adsTokenFor(ctx, request) : undefined;
       return resolveSourceMetadata(ctx, workspaceId, { doi, isbn, arxiv, pmid, ads }, { adsApiToken });

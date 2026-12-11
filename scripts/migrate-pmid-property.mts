@@ -1,9 +1,9 @@
 /**
- * The `pmid` property seed (the resolver's PMID support, 2026-11-02): the
+ * The`pmid` property seed (the resolver's PMID support): the
  * PubMed identifier joins the source base family (packages/domain
  * SYSTEM_PROPERTY_SPECS — `pmid: { type: "text", bindTo: "source",
  * pinned: true }`, pool slot …0006-…056, display name "PMID"; the
- * 2026-10-27 pinned roster amendment). A base-family identifier like doi —
+ * pinned roster amendment). A base-family identifier like doi —
  * the schema seeds scoped to [source] with a real, PINNED binding row on the
  * family base.
  *

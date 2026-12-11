@@ -37,7 +37,7 @@ class Asset {
   final String mimeType;
   final int sizeBytes;
 
-  /// Server-side E2EE metadata (plan 05): b64u of the 12-byte GCM nonce for
+  /// Server-side E2EE metadata: b64u of the 12-byte GCM nonce for
   /// sealed bytes (blob layout `tag‖ct`, see asset_crypto.dart). Null means
   /// the asset is plaintext and every path behaves as before.
   final String? iv;
@@ -63,7 +63,7 @@ class Asset {
 
 /// The asset REST channel against the shipped server routes: `POST
 /// /api/assets` (multipart CAS upload), `GET /api/assets/:id` (bytes, Range
-/// capable), `GET /api/assets/:id/info`, `GET /api/assets` (index). Plan-05
+/// capable),`GET /api/assets/:id/info`,`GET /api/assets` (index). 
 /// sealing rides this transport: keyed sessions seal at upload and declare
 /// (`encrypted` / `mimeType` / `iv`), sealed downloads open through the
 /// custody cache's active workspace key.

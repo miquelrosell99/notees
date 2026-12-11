@@ -12,7 +12,7 @@ import 'package:notees/domain/services/relay_appliers.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Acceptance for the class.property.* lockstep ops (SCHEMA.md "Class
-/// properties — bindings, defaults, aggregation", 2026-09-27; the default
+/// properties — bindings, defaults, aggregation",; the default
 /// moved to the schema), replaying the canonical
 /// `class-property-defaults.json` fixture through the appliers with
 /// intermediate reads through the ported `getEffectiveProperties`:

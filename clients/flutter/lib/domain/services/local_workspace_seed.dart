@@ -12,19 +12,18 @@ import './sync_v2_service.dart';
 /// slice — title-is-content; the server seed authors the same display
 /// titles, never the raw keys) — then `object.create` for the Inbox. (The
 /// scratchpad page the local seed used to mint as a personal page was
-/// withdrawn 2026-10-05 ("not wanted";
+/// withdrawn ("not wanted";
 /// the web/server seed no longer creates it either.)
 ///
 /// The events family seeds as a UNIT (meeting + event + birthday + trip,
-/// 2026-10-07 follow-up): the server seed keeps the full family, so the
+/// follow-up): the server seed keeps the full family, so the
 /// local subset mirrors it whole — the workspace-feature cascade (the
 /// applier's archival re-derivation over familyClassNames) then flips real
 /// rows instead of no-opping over absent ones.
 ///
 /// The property-SCHEMA axis seeds the source family's CREATOR slice
-/// (authors + linkedAuthors + editors, 2026-10-23 source-library lockstep)
-/// and the card family's six SRS schedule schemas (2026-10-28
-/// memorization-cards lockstep, class-bound to `card`, all unpinned): the
+/// (authors + linkedAuthors + editors, source-library lockstep)
+/// and the card family's six SRS schedule schemas (/// memorization-cards lockstep, class-bound to `card`, all unpinned): the
 /// meeting/event/birthday bindings and the rest of the bibliography pool
 /// are not locally seeded — a server attach converges them through the
 /// shared log (the mobile app reads no event/meeting property surfaces).
@@ -41,8 +40,7 @@ class LocalWorkspaceSeed {
   /// Class name → fixed system class UUID. Matches `SYSTEM_CLASS_UUIDS` in
   /// `frontend/src/constants/systemProperties.ts` (the obsolete `page` class
   /// is not seeded; page status derives from the node kind). The seeded
-  /// `class` meta class (…0001) was retired 2026-10-07 (
-  /// lockstep with the TS seed manifest): nodes bound to it become real
+  ///`class` meta class (…0001) was retired (  /// lockstep with the TS seed manifest): nodes bound to it become real
   /// classes (the class.create conversion capability) and the seed no
   /// longer emits it; the UUID is withdrawn, never reused.
   static const Map<String, String> systemClassNames = {
@@ -71,13 +69,13 @@ class LocalWorkspaceSeed {
     'song': SystemClassUuids.song,
     'tv_series': SystemClassUuids.tvSeries,
     'conference': SystemClassUuids.conference,
-    // The full events family (2026-10-07 follow-up): the server seed keeps
+    // The full events family (follow-up): the server seed keeps
     // meeting + event + birthday (+ trip below), so the local subset mirrors
     // the family as a unit — the workspace-feature cascade flips real rows.
     'meeting': SystemClassUuids.meeting,
     'event': SystemClassUuids.event,
     'birthday': SystemClassUuids.birthday,
-    // The #14 follow-up five (owner list, 2026-10-06 — the deploy catalog's
+    // The #14 follow-up five (owner list, — the deploy catalog's
     // missing everyday classes, plain seeds per the meeting-system ruling;
     // seeds.ts …0043-…0047). trip extends `event` (the events cascade) —
     // see [systemClassExtends].
@@ -86,7 +84,7 @@ class LocalWorkspaceSeed {
     'place': SystemClassUuids.place,
     'project': SystemClassUuids.project,
     'trip': SystemClassUuids.trip,
-    // Workflows slice 2 (2026-10-30 — the everyday `question`/`plan` classes
+    // Workflows slice 2 (the everyday`question`/`plan` classes
     // the research workflow reuses; seeds.ts …0066/…0067): plain seeds, no
     // extends, no parentlessRole flag — the server seed authors them enabled
     // by default, so the local subset mirrors them like the #14 follow-up
@@ -97,9 +95,9 @@ class LocalWorkspaceSeed {
 
   /// Icons for the seeded classes that carry one (TS manifest
   /// `SYSTEM_CLASS_ICONS` slice — the citations-model revision's four plus
-  /// the #14 follow-up five plus the 2026-10-30 question/plan pair); the
+  /// the #14 follow-up five plus the question/plan pair); the
   /// rest of the legacy mobile subset seeds without icons. card's entry
-  /// lands 2026-10-28 (memorization-cards
+  /// lands (memorization-cards
   /// slice): the renamed class carries the playing-cards outline, exactly
   /// the server seed's shape.
   static const Map<String, String> systemClassIcons = {
@@ -121,8 +119,8 @@ class LocalWorkspaceSeed {
   /// Canonical extends edges for the seeded classes that carry one (TS
   /// manifest `SYSTEM_CLASS_EXTENDS` slice): the citations-model revision's
   /// four all extend `source` — the web page IS a cited web source (owner
-  /// ruling, 2026-10-07 seed convergence; RENAMED weblink → web_page
-  /// 2026-10-23, source-library roster — the UUID …0034 is unchanged) —
+  /// ruling, seed convergence; RENAMED weblink → web_page
+  ///, source-library roster — the UUID …0034 is unchanged) —
   /// and the events family rides its root (meeting + birthday + trip extend
   /// `event`; a trip is calendar-bound, so the events toggle cascades to
   /// it — this map is the cascade authority).
@@ -138,7 +136,7 @@ class LocalWorkspaceSeed {
 
   /// System property specs the source family's CREATOR slice carries (TS
   /// manifest `SYSTEM_PROPERTY_SPECS`, source-library slice 1 task 4,
-  /// 2026-10-23): `authors` is free TEXT again (object → text-multi retype,the UUID …0012 unchanged, the object filter superseded);
+  ///):`authors` is free TEXT again (object → text-multi retype,the UUID …0012 unchanged, the object filter superseded);
   /// `linkedAuthors` is the reinstated node-typed authorship experiment
   /// (new UUID …0006-…0001 — the withdrawn …0025 stays burned, never
   /// reused), explicit person linkage to `agent`; `editors` is free-text
@@ -146,9 +144,9 @@ class LocalWorkspaceSeed {
   /// server-seeded (the documented divergence — a server attach converges
   /// it through the shared log).
   ///
-  /// The card family joins 2026-10-28 (memorization-cards slice, TS
+  /// The card family joins (memorization-cards slice, TS
   /// manifest `SYSTEM_PROPERTY_SPECS` slice): the six SRS schedule schemas,
-  /// class-bound to `card` at the …0004- block, all UNPINNED (the 2026-10-27
+  /// class-bound to`card` at the …0004- block, all UNPINNED (the 
   /// pinned roster is frozen). `cardDue` is the datetime-typed due date (day
   /// precision); the five numbers carry the SM-2 ease factor and the FSRS
   /// difficulty/stability alongside reps/interval. All scalar — multi is

@@ -7,7 +7,7 @@
  * cascading through link-bearing titles with a path guard, so a
  * block→block→page chain resolves the page name at every level and a
  * mention cycle folds to nothing at the loop point, SCHEMA.md FTS spec
- * 2026-10-27); asset original names are joined
+ *); asset original names are joined
  * from node_asset; text-ish property values are appended from
  * property_value — a carrier block's content for node-backed text, scalar
  * strings as-is, select option labels, numbers in string form. Plaintext is

@@ -131,7 +131,7 @@ import { useTabRelay } from "./app/useTabRelay.js";
 import { useTaskReminders } from "./app/useTaskReminders.js";
 import { useTaskCreate } from "../features/classview/useTaskCreate.js";
 // The global stylesheet family, in cascade order — the contract the
-// 2026-10-28 co-location pass established: app.css was the LAST css import,
+// co-location pass established: app.css was the LAST css import,
 // so every file below imports at this same spot, in this exact order, and
 // the cascade is unchanged. app.css itself is the remnant (the fonts/
 // variables imports, the tailwind layers, the preflight-lite resets);

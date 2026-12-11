@@ -2,7 +2,7 @@
  * sweep-reference-ghosts-keyed.mts end-to-end, the keyed V4 sweep: a REAL
  * server holds a SEALED workspace (a genuine wrap under the account master
  * key, every envelope encrypted with encryptEnvelope) whose log carries the
- * 2026-11-02 prune incident shape; a torn-free offline copy of the relay is
+ * prune incident shape; a torn-free offline copy of the relay is
  * swept by the operator script through the CLI's keyed session exactly as the
  * runbook documents.
  *
@@ -221,7 +221,7 @@ async function seedSealed(workspaceKey: Parameters<typeof encryptEnvelope>[0]): 
 }
 
 beforeAll(async () => {
-  server = await makeTestServer({ requireKeyed: false });
+  server = await makeTestServer();
   await server.app.listen({ port: 0, host: "127.0.0.1" });
   const port = (server.app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;

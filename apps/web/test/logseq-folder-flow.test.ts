@@ -164,7 +164,7 @@ describe("importLogseqFolder", () => {
     const child = first.children[0]!;
     expect(child.node.contentAst).toContainEqual({ type: "mention", targetNodeId: beta });
 
-    // Journal page under the deterministic 2026-10-26 day node.
+    // Journal page under the deterministic day node.
     const journalPage = client.resolveNodeByName("2026_10_26");
     expect(journalPage).not.toBeNull();
     const journalNode = client.getNode(journalPage!)!;

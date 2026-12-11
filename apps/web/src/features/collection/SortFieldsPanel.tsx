@@ -1,5 +1,5 @@
 /**
- * SortFieldsPanel — the multi-level sort popup (2026-11-25): the active
+ * SortFieldsPanel — the multi-level sort popup: the active
  * sort levels in PRIORITY ORDER (each with its asc/desc toggle, move
  * up/down, remove) plus the add-field row with a SEARCH BOX filtering the
  * fields by name. One panel serves the outline and cards views (the

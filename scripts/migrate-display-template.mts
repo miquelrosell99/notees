@@ -1,5 +1,5 @@
 /**
- * displayTemplate seed convergence (2026-10-29): the domain seed manifest
+ * displayTemplate seed convergence: the domain seed manifest
  * DECLARES class-level display templates now — `source` ships the
  * citekey-centric header template "@{{citekey}}" and the seven media-type
  * classes (film, tv_broadcast, audio_recording, radio_broadcast, podcast,
@@ -37,7 +37,7 @@
  *
  * LOCKSTEP SHIPPED (the strict-payload additive law, migrations.md §0): the
  * appended envelopes carry the `displayTemplate` key on `class.update`.
- * SCHEMA.md carries the LOCKSTEP SHIPPED 2026-10-29 marker for the
+ * SCHEMA.md carries the LOCKSTEP SHIPPED marker for the
  * displayTemplate payload (TS reference + GTK schema v24 + Flutter schema
  * v40 — every port accepts `class-display-template.json`), so the ports'
  * half of the gate is satisfied; run --apply only after the CLI bumps its

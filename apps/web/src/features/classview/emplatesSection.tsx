@@ -9,7 +9,7 @@
  * T4 additions: per-card "Apply to node…" (the apply-to-existing gesture —
  * graft the template onto an existing node and write generatedFrom; a node
  * already generated from the template is skipped, the A4 merge marker).
- * The "Browse gallery" entry retired 2026-10-12 — it duplicated the bind
+ * The"Browse gallery" entry retired — it duplicated the bind
  * pill's picker (owner: the pill is the better UX).
  */
 

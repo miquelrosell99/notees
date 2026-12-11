@@ -1,6 +1,6 @@
 /**
  * The local-first workspace session: the CLI's content surface since the
- * server retired its object/content API (plan 07). One derived SQLite store
+ * server retired its object/content API. One derived SQLite store
  * per workspace lives under the CLI data dir (`<state-dir>/stores/`), the
  * vendored @notees/sync SyncEngine (HLC + seq cursor, snapshot shortcut,
  * durable local op log) keeps it converged with the relay, and EVERY content
@@ -22,7 +22,7 @@
  * endpoint's 404.
  *
  * The read projections below are the retired server content reads
- * (routes-objects.ts, plan-07 commit) ported to run over the local derived
+ * (routes-objects.ts, commit) ported to run over the local derived
  * store — response shapes are byte-compatible with what the REST API
  * returned, so the command layer and `--json` contract are unchanged.
  */
@@ -499,7 +499,7 @@ export class LocalWorkspace {
     }
     await engine.sync();
     // Keyless fresh workspace: the server's seed shim fires lazily, triggered
-    // by a coordination read (plan 07 kept GET /api/classes for exactly this
+    // by a coordination read (kept GET /api/classes for exactly this
     // legacy-CLI contract) — a read-first CLI command must not see an empty
     // workspace. Keyed workspaces are the opposite: client-seeded below.
     if (this.crypto === undefined && this.storeIsEmpty()) {

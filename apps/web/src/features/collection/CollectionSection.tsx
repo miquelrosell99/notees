@@ -59,7 +59,7 @@ export interface CollectionSectionProps {
    * (undefined until the first resolution). Either way the gate stays
    * UNFILTERED — an active transient filter narrows the rows, never the
    * gate (a hosted skin names the count on the active tab's badge, never
-   * the header — refined 2026-10-23).
+   * the header — refined).
    */
   count?: number | undefined;
   /** Collapsed on first render unless overridden. */

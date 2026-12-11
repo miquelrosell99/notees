@@ -9,7 +9,7 @@
 /// ingest. Payloads are strict (zod `.strict()` parity): unknown keys are
 /// rejected.
 ///
-/// Title-is-content (SCHEMA.md, 2026-10-01 lockstep): the protocol has no
+/// Title-is-content (SCHEMA.md, lockstep): the protocol has no
 /// object/class `name` field — a node's title IS its content. The builders
 /// keep a [name] convenience that wraps the value in a single text token
 /// (`[{type: 'text', text: name}]`) when no explicit `contentAst` is given
@@ -17,14 +17,14 @@
 /// `contentAst` wins and `name` is dropped. The validators reject a `name`
 /// key in object/class payloads like the relay does.
 ///
-/// Color grammar (2026-10-03): `color` on object.update /
+/// Color grammar:`color` on object.update /
 /// class.create / class.update is a preset token (`sky`) or `#RRGGBB` hex —
 /// see [isColorValue]. `null` CLEARS (object.update gained null-clear here;
 /// class.update documented it). The builders take [color] as an `Object?`
 /// [_undefined]-defaulted sentinel so an explicit `null` reaches the wire as
 /// `"color": null` while an omitted argument stays absent.
 ///
-/// Property-wire batch (2026-10-04 lockstep, TS reference
+/// Property-wire batch (lockstep, TS reference
 /// shipped inert — the parsers land here; authoring stays disabled until
 /// every client parses the new shapes):
 ///  - `workspace.feature.set {feature, enabled}` — the per-workspace
@@ -45,16 +45,16 @@
 ///    `datePrecision` (year|month|day) and `dateQualified` (PC6: values may
 ///    carry date-node qualifier refs in metadata startDate/endDate).
 ///
-/// Node-fields + asset-type batch (2026-10-07 lockstep):
+/// Node-fields + asset-type batch (lockstep):
 ///  - `object.update` gains the optional nullable wire node fields
 ///    `coverAssetId` / `bannerAssetId` / `aliasedNodeId` (presence writes,
 ///    present-null clears; `object.create` carries none — the strict
 ///    validator rejects them there like any unknown key); `description`
-///    (the page subtitle, uncapped plain text) joins them 2026-10-09;
+/// (the page subtitle, uncapped plain text) joins them;
 ///  - the `propertySchema.create` type enum gains `"asset"` (an asset-node
 ///    reference whose class filter is implicit in the type).
 ///
-/// Classes-gallery batch (2026-10-22 lockstep):
+/// Classes-gallery batch (lockstep):
 ///  - `object.update` gains the optional `active` boolean (archival state:
 ///    `false` ARCHIVES, `true` UNARCHIVES — a platform node field like
 ///    icon/color; `object.create` carries none);
@@ -65,7 +65,7 @@
 ///    `object.delete` (four applier-decided arms, SCHEMA.md "Workspace
 ///    features").
 ///
-/// Node-rows + read-it-later batch (2026-11-09 lockstep):
+/// Node-rows + read-it-later batch (lockstep):
 ///  - `class.property.set` gains the optional `showInNodeRows` boolean — the
 ///    binding row's node-row preview flag (a flagged binding's value renders
 ///    in the node's row, not only the properties panel; absent = false, the
@@ -74,7 +74,7 @@
 ///    seventh toggle — a SURFACES-only gate like `journal` (the capture
 ///    surface; no class family, no archival bits).
 ///
-/// External-ref batch (2026-10-23 lockstep, SCHEMA.md "External-id
+/// External-ref batch (lockstep, SCHEMA.md"External-id
 /// mappings"):
 ///  - `external_ref.set {ref, nodeId}` — one LIVE mapping per
 ///    (workspace, ref), LWW by envelope (hlc, actor); a re-set MOVES the
@@ -86,7 +86,7 @@
 ///    delete of an UNMAPPED ref, so a stale concurrent set delivered after
 ///    the winning delete is dropped on every replica.
 ///
-/// Class parentlessRole batch (2026-10-24 lockstep, SCHEMA.md "Node
+/// Class parentlessRole batch (lockstep, SCHEMA.md"Node
 /// structure"): `class.create`/`class.update` gain the
 /// OPTIONAL NULLABLE `parentlessRole` — `"page" | "block"` (`"block"` = a
 /// parentless member of the class renders in the Block role, no document
@@ -95,7 +95,7 @@
 /// key is additive, so pre-change clients reject it — the lockstep law
 /// gates mixed writers.
 ///
-/// Class displayTemplate batch (2026-10-29 lockstep, SCHEMA.md):
+/// Class displayTemplate batch (lockstep, SCHEMA.md):
 /// `class.create`/`class.update` gain the OPTIONAL NULLABLE
 /// `displayTemplate` — a format string render surfaces apply to the derived
 /// titles of the class's members. Tri-state, exactly like `color`: absent =
@@ -105,7 +105,7 @@
 /// null = clear back to NULL/inherit. Strict payloads: the key is additive,
 /// so pre-change clients reject it — the lockstep law gates mixed writers.
 ///
-/// Card-review batch (2026-10-28 memorization-cards lockstep, SCHEMA.md
+/// Card-review batch (memorization-cards lockstep, SCHEMA.md
 /// "Memorization cards"): `card.review` — one op per graded review, strict
 /// `{cardId, grade, algorithm, stateBefore, stateAfter, reviewedAt,
 /// sessionId}`. `grade` is the four-button enum (again|hard|good|easy);
@@ -165,7 +165,7 @@ class OperationPayloads {
   static bool isKnownOpType(String opType) => knownOpTypes.contains(opType);
 
   /// The per-workspace feature toggle ids (reshaped per owner
-  /// directive 2026-10-04): the toggles ARE the five core class
+  /// directive): the toggles ARE the five core class
   /// families — tasks=task, events=event, meetings=meeting, sources=source,
   /// persons=person — plus `journal` and `readItLater`, SURFACES-only
   /// toggles (the journal nav view + Today-page management; the read-later
@@ -253,7 +253,7 @@ class OperationPayloads {
   /// Color: [color] is a preset token or `#RRGGBB` hex; pass `null`
   /// explicitly to CLEAR the node's color (the wire carries `"color": null`).
   ///
-  /// Wire node fields (the icon/color precedent, 2026-10-07 lockstep):
+  /// Wire node fields (the icon/color precedent, lockstep):
   /// [coverAssetId] (an asset node for the page cover), [bannerAssetId]
   /// (an asset node for the page banner), [aliasedNodeId] (the main page
   /// a node alias points at) and [description] (the page subtitle in the
@@ -344,7 +344,7 @@ class OperationPayloads {
         'objectId': objectId,
       });
 
-  /// Empty-trash carrier (2026-10-14 lockstep): the payload is a strict
+  /// Empty-trash carrier (lockstep): the payload is a strict
   /// empty object — any key is rejected like the relay's 422 gate. The op
   /// permanently deletes every soft-trashed root at apply time (the apply-
   /// time trash set, not the payload, names the victims).
@@ -537,7 +537,7 @@ class OperationPayloads {
         'classId': classId,
       });
 
-  /// Class ORDER (display-only, 2026-10-01): the membership OR-Set projects
+  /// Class ORDER (display-only): the membership OR-Set projects
   /// class_ids sorted by id; user-defined order rides this dedicated op as an
   /// LWW-by-arrival array. The effective class_ids = ordered members first,
   /// then any unlisted members sorted by id (the store's recomputeClassIds).
@@ -569,7 +569,7 @@ class OperationPayloads {
   /// [dateQualified] (PC6) allows datetime and node-typed values to carry
   /// date qualifiers (metadata startDate/endDate as date-node refs).
   ///
-  /// Owner review 2026-10-05: the render contracts are
+  /// Owner review: the render contracts are
   /// PROPERTY-level — [display] ('panel' | 'bullet' | 'inline' | 'pill'; where a
   /// select/multi_select/boolean value renders on a block row; NULL/'panel'
   /// = the properties section only) and [hideWhenEmpty] (a property is
@@ -833,7 +833,7 @@ class OperationPayloads {
   // --- external refs -----------------------------------------------------------
 
   /// External-id mapping for importer/sync plugins (the plugin mapping
-  /// substrate, owner requirement 2026-10-23): a durable per-workspace
+  /// substrate, owner requirement): a durable per-workspace
   /// `externalId -> nodeId` map carried by the log, so re-runs of an
   /// importer or a provider sync UPDATE the mapped node instead of
   /// duplicating it. LWW by envelope (hlc, actor) on the (workspace, ref)
@@ -858,7 +858,7 @@ class OperationPayloads {
 
   // --- card review (SRS) --------------------------------------------------------
 
-  /// Memorization-card review record (the SRS substrate, 2026-10-28
+  /// Memorization-card review record (the SRS substrate, 
   /// memorization-cards lockstep, SCHEMA.md "Memorization cards"): one op
   /// per graded review, carrying the full SRS state transition
   /// ([stateBefore]/[stateAfter] — the strict `cardSrsState` records:
@@ -944,14 +944,14 @@ class OperationPayloads {
     'text',
     'number',
     'boolean',
-    // The unified date property type (2026-10-09): the retired `date` and
+    // The unified date property type: the retired`date` and
     // `date_range` types rewrite to `datetime` in live logs; the strict
     // schema rejects the retired values outright. A value is a point
     // `{nodeId, time?}` or a range `{start: slot|null, end: slot|null}`
     // (slot = `{nodeId, time?}`) anchored to the year/month/day node
     // chain — see SCHEMA.md "Datetime".
     'datetime',
-    // RETIRED 2026-10-28: the dedicated `url` property type is gone — the
+    // RETIRED: the dedicated`url` property type is gone — the
     // seeded `url` property (…0000-000000000024) survives by name/uuid as a
     // `text`-typed schema and legacy url values render inline as plain text
     // (bare URLs linkify through the markdownLinks grammar, the only
@@ -1151,7 +1151,7 @@ class OperationPayloads {
         // alphabetically by property name within each pin tier); all reject
         // here like any retired key, as do the PROPERTY-level render
         // contracts
-        // (hideWhenEmpty/display; `readonly` retired outright 2026-10-21 —
+        // (hideWhenEmpty/display;`readonly` retired outright —
         // derived from the system list, not stored).
         _strict(payload, {
           'classId',

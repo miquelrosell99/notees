@@ -153,7 +153,7 @@
   margin: var(--spacing-1) 0;
 }
 
-/* Target resolution (SCHEMA.md, decided 2026-12-02): the recorded
+/* Target resolution (SCHEMA.md, decided): the recorded
    candidateSpans listed nearest-first, each with its confirm action. */
 .link-edit-modal__resolve {
   display: flex;
