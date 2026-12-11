@@ -222,9 +222,11 @@ describe("sidebar row context menus", () => {
 
   it("closes on an outside press and on Escape", async () => {
     const client = await seedClient();
-    await client.createObject({ isEmbedded: false, name: "Eta" });
-    const alphaPage = client.listPages().find((p) => client.getDisplayName(p.id) === "Alpha")!;
-    localStorage.setItem("notees.favorites", JSON.stringify([alphaPage.id]));
+    const etaId = await client.createObject({ isEmbedded: false, name: "Eta" });
+    // Any page id renders the favorites row (the seeded inbox would serve
+    // too) — the created one is the honest pick (the old listPages()[0]
+    // pinned the pre-seed "first page" slot).
+    localStorage.setItem("notees.favorites", JSON.stringify([etaId]));
     const { container } = renderSidebar(client);
 
     openRowMenu(container, "Eta");
