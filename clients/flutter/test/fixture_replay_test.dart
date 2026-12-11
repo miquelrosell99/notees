@@ -76,6 +76,8 @@ void main() {
   /// permanent arms both fail loud regardless of `permanent`;
   /// object-delete-inbox-lock deletes the seeded Inbox page — the soft and
   /// the permanent arms both fail loud regardless of `permanent`;
+  /// object-update-inbox-archive-lock archives the seeded Inbox page — the
+  /// archival arm fails loud (unarchiving stays legal);
   /// property-validation-rules' rejecting tail — below-min/above-max number,
   /// pattern rejects, a bad multi element, an uncompilable pattern — throws
   /// on apply by design, each reject pinned deliberately in the replay
@@ -90,6 +92,7 @@ void main() {
     'object-delete-class-routing.json',
     'object-delete-date-chain.json',
     'object-delete-inbox-lock.json',
+    'object-update-inbox-archive-lock.json',
     'property-validation-rules.json',
   };
 
@@ -1735,6 +1738,40 @@ void main() {
       // The page stays live: no trash row, still active.
       expect((await cache.getByUuid(inbox))!.isArchived, isFalse);
       expect(await cache.trashRootIds([inbox]), isEmpty);
+    });
+
+    test('object-update-inbox-archive-lock: archiving the seeded Inbox page '
+        'fails loud; the ordinary-page control archives; unarchiving the '
+        'Inbox stays legal', () async {
+      final envelopes = fixtureEnvelopes('object-update-inbox-archive-lock.json');
+      final inboxE = envelopes[0];
+      final ordinaryE = envelopes[1];
+      final archiveOrdinary = envelopes[2];
+      final archiveInbox = envelopes[3];
+      final unarchiveInbox = envelopes[4];
+      const inbox = '00000000-0000-0000-0002-000000000002';
+      const ordinary = '0192a000-0000-7000-8000-000000000031';
+
+      // The prefix applies cleanly: the seeded Inbox page at its fixed id
+      // and an ordinary sibling page.
+      expect(await appliers.apply(inboxE), isTrue);
+      expect(await appliers.apply(ordinaryE), isTrue);
+
+      // The control: the guard is id-specific — an ordinary page still
+      // archives.
+      expect(await appliers.apply(archiveOrdinary), isTrue);
+      expect((await cache.getByUuid(ordinary))!.isArchived, isTrue);
+
+      // The Inbox is permanent capture scaffolding: the archival write fails
+      // loud, before any row mutation — the page stays live.
+      expect(() => appliers.apply(archiveInbox),
+          throwsA(isA<MoveGuardError>()));
+      expect((await cache.getByUuid(inbox))!.isArchived, isFalse);
+
+      // The inverse direction stays legal: unarchiving heals, never
+      // diverges harmfully (a no-op LWW write on the already-live page).
+      expect(await appliers.apply(unarchiveInbox), isTrue);
+      expect((await cache.getByUuid(inbox))!.isArchived, isFalse);
     });
 
     group('class-parentless-role', () {

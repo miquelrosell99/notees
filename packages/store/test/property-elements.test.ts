@@ -953,6 +953,7 @@ describe("fixture convergence (property-wire batch)", () => {
           f !== "object-delete-class-routing.json" &&
           f !== "object-delete-date-chain.json" &&
           f !== "object-delete-inbox-lock.json" &&
+          f !== "object-update-inbox-archive-lock.json" &&
           f !== "property-validation-rules.json",
       )
       .sort();

@@ -61,7 +61,10 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "wire"
 #: applied deliberately in its own test below;
 #: object-delete-inbox-lock.json deletes the seeded Inbox page (the soft and
 #: the permanent arms — the system-page delete lock) and fails loud by design —
-#: applied deliberately in its own test below.
+#: applied deliberately in its own test below;
+#: object-update-inbox-archive-lock.json archives the seeded Inbox page (the
+#: system-page lock's archival arm) and fails loud by design — applied
+#: deliberately in its own test below.
 #: GTK-main lockstep-pending additions (the TS reference parses and replays
 #: both; this client's wire models do not yet — remove from this set when the
 #: wire lands): class-property-pinned.json's class.property.set carries the
@@ -79,6 +82,7 @@ REPLAY_EXCLUDED = {
     "object-delete-class-routing.json",
     "object-delete-date-chain.json",
     "object-delete-inbox-lock.json",
+    "object-update-inbox-archive-lock.json",
     "property-assign.json",
     "property-validation-rules.json",
 }
@@ -1434,6 +1438,45 @@ class TestObjectDeleteInboxLockFixture:
             store.apply_remote(purge_inbox)
         assert store.node(WS, inbox).is_active is True
         assert raw(store, "SELECT COUNT(*) FROM trash") == [(1,)]
+
+
+class TestObjectUpdateInboxArchiveLockFixture:
+    def test_archiving_the_seeded_inbox_page_throws_unarchiving_stays_legal(
+        self, store: LocalStore
+    ) -> None:
+        """object-update-inbox-archive-lock.json (the system-page lock's
+        archival arm — monorepo store.test.ts parity): the seeded Inbox page
+        at its fixed id and an ordinary sibling page apply cleanly, the
+        ordinary page archives (the guard is id-specific), the archival
+        write on the Inbox fails loud with MoveGuardError — the page stays
+        live — and the unarchival write on the same id applies (unarchiving
+        heals, never diverges)."""
+        inbox_e, ordinary_e, archive_ordinary, archive_inbox, unarchive_inbox = (
+            RelayEnvelope.model_validate(item)
+            for item in load_fixture("object-update-inbox-archive-lock.json")
+        )
+        inbox = "00000000-0000-0000-0002-000000000002"
+        ordinary = "0192a000-0000-7000-8000-000000000031"
+        # The prefix applies cleanly: the seeded Inbox page at its fixed id
+        # and an ordinary sibling page.
+        assert store.apply_remote(inbox_e) is True
+        assert store.apply_remote(ordinary_e) is True
+
+        # The control: the guard is id-specific — an ordinary page still
+        # archives.
+        assert store.apply_remote(archive_ordinary) is True
+        assert store.node(WS, ordinary).is_active is False
+
+        # The Inbox is permanent capture scaffolding: the archival write
+        # fails loud, state unchanged — the page stays live.
+        with pytest.raises(MoveGuardError, match="seeded Inbox page"):
+            store.apply_remote(archive_inbox)
+        assert store.node(WS, inbox).is_active is True
+
+        # The inverse direction stays legal: unarchiving heals, never
+        # diverges harmfully (a no-op write on the already-live page).
+        assert store.apply_remote(unarchive_inbox) is True
+        assert store.node(WS, inbox).is_active is True
 
 
 class TestClassParentlessRoleFixture:

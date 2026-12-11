@@ -39,6 +39,7 @@ import {
   SYSTEM_CLASS_PARENTLESS_ROLE_BLOCK,
   SYSTEM_CLASS_UUIDS,
   SYSTEM_EXTRA_CLASS_BINDINGS,
+  SYSTEM_PAGE_DISPLAY_NAMES,
   SYSTEM_PAGE_UUIDS,
   SYSTEM_PROPERTY_DISPLAY_NAMES,
   SYSTEM_PROPERTY_SPECS,
@@ -192,7 +193,10 @@ export function planSeedSweep(
   const createdClassIds = new Set(classCreates.map((c) => c.classId));
   const pageCreates = Object.entries(SYSTEM_PAGE_UUIDS)
     .filter(([, pageId]) => !state.nodeIds.has(pageId))
-    .map(([title, pageId]) => ({ pageId, title }));
+    .map(([name, pageId]) => ({
+      pageId,
+      title: SYSTEM_PAGE_DISPLAY_NAMES[name as keyof typeof SYSTEM_PAGE_DISPLAY_NAMES],
+    }));
   const schemaCreates: PlannedSchemaCreate[] = [];
   for (const name of Object.keys(SYSTEM_PROPERTY_SPECS) as SystemPropertyName[]) {
     if (SYSTEM_PROPERTY_SPECS[name] === undefined) continue;

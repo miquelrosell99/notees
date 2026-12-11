@@ -58,6 +58,7 @@ const REPLAY_EXCLUDED_FIXTURES = new Set([
   "object-delete-class-routing.json",
   "object-delete-date-chain.json",
   "object-delete-inbox-lock.json",
+  "object-update-inbox-archive-lock.json",
   "property-validation-rules.json",
 ]);
 

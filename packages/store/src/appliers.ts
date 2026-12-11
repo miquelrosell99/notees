@@ -908,12 +908,24 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
   // Archival bit:
   // presence writes — `false` archives, `true` unarchives. A reversible
   // STATE, distinct from the trash table (deletion). Archival REFUSALS:
+  // the seeded Inbox page can never be archived (the system-page lock),
   // the locked system classes can never be archived, and family bases are
   // toggle-managed (the Features setting is their single archive path) —
-  // both fail loud below; unarchiving is harmless and stays legal. Class
+  // all fail loud below; unarchiving is harmless and stays legal. Class
   // rows mirror the bit to the registry projection below (the
   // feature-derivation pattern).
   if (p.active !== undefined) {
+    // The seeded Inbox page can never be archived (SCHEMA.md "System seed
+    // manifest" — the system-page lock's archival arm): it is the
+    // platform's canonical capture destination and stays live so the
+    // capture surfaces never lose their target. Unarchiving stays legal —
+    // it heals a legacy archived state, never diverges harmfully.
+    if (p.active === false && p.objectId === SYSTEM_PAGE_UUIDS.inbox) {
+      throw new MoveGuardError(
+        `${opType}: ${p.objectId} is the seeded Inbox page — it is permanent platform scaffolding and can never be archived`,
+        opType,
+      );
+    }
     if (p.active === false && row.is_class === 1) {
       // Locked system classes can never be archived (the delete routing's
       // locked arm applies to the archival write path too).

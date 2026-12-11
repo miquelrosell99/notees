@@ -2129,13 +2129,26 @@ class LocalStore:
         # presence writes — `false` archives, `true` unarchives. A reversible
         # STATE, distinct from the trash table (deletion). Archival REFUSALS
         # (packages/store/src/appliers.ts ``applyObjectUpdate `` parity): the
-        # locked system classes can never be archived, and family bases are
-        # toggle-managed (the Features setting is their single archive path)
-        # both fail loud below; unarchiving is harmless and stays legal.
-        # Class rows mirror the bit to the registry projection after the
-        # write (the feature-derivation pattern).
+        # seeded Inbox page can never be archived (the system-page lock — the
+        # delete lock's archival arm), the locked system classes can never be
+        # archived, and family bases are toggle-managed (the Features setting
+        # is their single archive path) — all fail loud below; unarchiving is
+        # harmless and stays legal. Class rows mirror the bit to the registry
+        # projection after the write (the feature-derivation pattern).
         if "active" in payload:
             active = bool(payload["active"])
+            # The seeded Inbox page can never be archived (SCHEMA.md "System
+            # seed manifest" — the system-page lock's archival arm): it is
+            # the platform's canonical capture destination and stays live so
+            # the capture surfaces never lose their target. Unarchiving
+            # stays legal — it heals a legacy archived state, never
+            # diverges harmfully.
+            if not active and object_id == SYSTEM_PAGE_INBOX:
+                raise MoveGuardError(
+                    f"{op_type}: {object_id} is the seeded Inbox page"
+                    " — it is permanent platform scaffolding and can never be archived",
+                    op_type,
+                )
             if not active and bool(row[3]):
                 if is_locked_system_class_id(object_id):
                     raise LockedSystemClassError(

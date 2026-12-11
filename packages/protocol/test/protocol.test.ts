@@ -90,6 +90,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       "object-move.json",
       "object-restore.json",
       "object-update-active.json",
+      "object-update-inbox-archive-lock.json",
       "object-wire-fields.json",
       "property-asset-type.json",
       "property-assign.json",

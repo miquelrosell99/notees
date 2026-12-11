@@ -517,6 +517,13 @@ export const SYSTEM_PAGE_UUIDS = {
   inbox: "00000000-0000-0000-0002-000000000002",
 } as const;
 
+/** The system pages' seeded titles in NORMAL WORDING (title-is-content —
+ * authored display names, never the camelCase manifest keys; the Flutter
+ * seed carries the same strings). */
+export const SYSTEM_PAGE_DISPLAY_NAMES: { [K in keyof typeof SYSTEM_PAGE_UUIDS]: string } = {
+  inbox: "Inbox",
+};
+
 export const SYSTEM_PROPERTY_UUIDS = {
   tags: "00000000-0000-0000-0000-000000000001",
   showHierarchy: "00000000-0000-0000-0000-000000000003",

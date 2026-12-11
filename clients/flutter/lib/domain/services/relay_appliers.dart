@@ -106,7 +106,9 @@ import '../models/relay/workspace_features.dart';
 ///    destination) fails loud with the same MoveGuardError in BOTH arms,
 ///    before the class routing and any row mutation — the date-chain
 ///    lock's mold; clearing the Inbox means deleting its content, never
-///    the page;
+///    the page. The lock's archival arm refuses an `object.update
+///    {active: false}` on the same id the same way (unarchiving stays
+///    legal — it heals, never diverges);
 /// class-level parentlessRole (lockstep, SCHEMA.md"Node
 ///    structure"): `class.create`/`class.update` carry the
 ///    OPTIONAL NULLABLE `parentlessRole` ('page' | 'block'; absent/null =
@@ -670,11 +672,21 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // Archival bit (the classes-gallery batch):
     // presence writes — `false` archives, `true` unarchives. A reversible
     // STATE, distinct from the trash table (deletion). Archival REFUSALS
-    // fail loud: the locked system classes can never be archived, and
-    // family bases are toggle-managed (the Features setting is their
-    // single archive path) — unarchiving is harmless and stays legal.
-    // Class rows mirror the bit to the registry projection below (the
-    // feature-derivation pattern).
+    // fail loud: the seeded Inbox page can never be archived (the
+    // system-page lock — the delete lock's archival arm), the locked system
+    // classes can never be archived, and family bases are toggle-managed
+    // (the Features setting is their single archive path) — unarchiving is
+    // harmless and stays legal. Class rows mirror the bit to the registry
+    // projection below (the feature-derivation pattern).
+    if (payload.containsKey('active') &&
+        payload['active'] != true &&
+        objectId == SystemPageUuids.inbox) {
+      throw MoveGuardError(
+        '$opType: $objectId is the seeded Inbox page — it is permanent '
+        'platform scaffolding and can never be archived',
+        opType,
+      );
+    }
     if (payload.containsKey('active') && node.isClass) {
       _assertArchivalAllowed(opType, objectId, payload['active'] == true);
     }

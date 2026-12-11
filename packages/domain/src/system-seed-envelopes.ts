@@ -20,6 +20,7 @@ import {
   SYSTEM_CLASS_PARENTLESS_ROLE_BLOCK,
   SYSTEM_CLASS_UUIDS,
   SYSTEM_EXTRA_CLASS_BINDINGS,
+  SYSTEM_PAGE_DISPLAY_NAMES,
   SYSTEM_PAGE_UUIDS,
   SYSTEM_PROPERTY_DISPLAY_NAMES,
   SYSTEM_PROPERTY_SPECS,
@@ -240,11 +241,16 @@ export function buildSystemSeedEnvelopes(stamp: SeedStamp): Envelope[] {
     envelopes.push(
       stamp(
         "object.create",
-        // Title-is-content: the system page's name is its text content; the
-        // embedding-flag defaults are reproduced by the new appliers, so only
-        // an explicit isEmbedded would be needed to deviate (parentless
-        // pages are standalone by construction).
-        { objectId: pageId, isEmbedded: false, contentAst: [{ type: "text", text: name }] },
+        // Title-is-content: the system page's display name is its text
+        // content (SYSTEM_PAGE_DISPLAY_NAMES — normal wording, never the
+        // raw manifest key); the embedding-flag defaults are reproduced by
+        // the new appliers, so only an explicit isEmbedded would be needed
+        // to deviate (parentless pages are standalone by construction).
+        {
+          objectId: pageId,
+          isEmbedded: false,
+          contentAst: [{ type: "text", text: SYSTEM_PAGE_DISPLAY_NAMES[name as keyof typeof SYSTEM_PAGE_DISPLAY_NAMES] }],
+        },
         [pageId],
       ),
     );

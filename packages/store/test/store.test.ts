@@ -95,6 +95,8 @@ async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
  * object-delete-inbox-lock.json deletes the seeded Inbox page (the soft and
  * the permanent arms — the system-page delete lock) and fails loud by
  * design;
+ * object-update-inbox-archive-lock.json archives the seeded Inbox page (the
+ * system-page lock's archival arm) and fails loud by design;
  * property-validation-rules.json pins its reject tail (below-min/above-max,
  * pattern rejects, one bad multi element, one un compilable pattern) after
  * an accepting prefix — all applied deliberately in their own tests;
@@ -109,6 +111,7 @@ const REPLAY_EXCLUDED_FIXTURES = new Set([
   "object-delete-class-routing.json",
   "object-delete-date-chain.json",
   "object-delete-inbox-lock.json",
+  "object-update-inbox-archive-lock.json",
   "property-validation-rules.json",
 ]);
 
@@ -1248,6 +1251,33 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       // unchanged — the page stays live.
       expect(() => store.apply(deleteInbox!)).toThrow(MoveGuardError);
       expect(() => store.apply(purgeInbox!)).toThrow(MoveGuardError);
+      expect(store.getNode(inbox)).toMatchObject({ is_active: 1 });
+    });
+
+    it("object-update-inbox-archive-lock fixture throws the Inbox archive lock on apply", async () => {
+      const [inboxE, ordinaryE, archiveOrdinary, archiveInbox, unarchiveInbox] =
+        await loadFixture("object-update-inbox-archive-lock.json");
+      const inbox = "00000000-0000-0000-0002-000000000002";
+      const ordinary = "0192a000-0000-7000-8000-000000000031";
+      const store = makeStore();
+      // The prefix applies cleanly: the seeded Inbox page at its fixed id
+      // and an ordinary sibling page.
+      store.applyMany([inboxE!, ordinaryE!]);
+      expect(store.getNode(inbox)).toMatchObject({ is_active: 1 });
+
+      // The control: the guard is id-specific — an ordinary page still
+      // archives.
+      store.apply(archiveOrdinary!);
+      expect(store.getNode(ordinary)).toMatchObject({ is_active: 0 });
+
+      // The Inbox is permanent scaffolding: the archival write fails loud,
+      // state unchanged — the page stays live.
+      expect(() => store.apply(archiveInbox!)).toThrow(MoveGuardError);
+      expect(store.getNode(inbox)).toMatchObject({ is_active: 1 });
+
+      // The inverse direction stays legal: unarchiving heals, never
+      // diverges harmfully (a no-op LWW write on the already-live page).
+      store.apply(unarchiveInbox!);
       expect(store.getNode(inbox)).toMatchObject({ is_active: 1 });
     });
 
