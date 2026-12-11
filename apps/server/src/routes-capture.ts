@@ -230,8 +230,8 @@ export function registerCaptureRoutes(app: FastifyInstance, ctx: ServerContext):
       );
     }
     const workspaceId = workspaceFor(ctx, request);
-    // The readItLater feature row gates the whole endpoint (F2: an absent
-    // row is enabled); a disabled row loses to validation but wins over E2EE.
+    // The readItLater feature row gates the endpoint (F2: an absent row is
+    // enabled); a disabled row loses to validation but wins over E2EE.
     const featureRow = ctx.workspaces.storeFor(workspaceId).getFeatureRow(workspaceId, "readItLater");
     if (featureRow !== undefined && !featureRow.enabled) {
       throw new AppError(
@@ -240,152 +240,15 @@ export function registerCaptureRoutes(app: FastifyInstance, ctx: ServerContext):
         "the workspace's readItLater feature is disabled",
       );
     }
-    // A workspace with a workspace_key row is client-encrypted: the server
-    // holds no plaintext channel into encrypted stores, so capture is
-    // rejected before any store lookup or stamping (the client captures
-    // through the tab relay instead).
-    if (ctx.auth.getWorkspaceKey(workspaceId) !== undefined) {
-      throw new AppError(
-        409,
-        "e2ee_required",
-        "workspace is end-to-end encrypted — capture through an open Notees client (tab relay)",
-      );
-    }
-    const store = ctx.workspaces.storeFor(workspaceId);
-    // Idempotent re-capture: the URL already lives on an active web_page
-    // node — return it (201, same body) and stamp nothing new, except that
-    // a readlater capture promotes the existing node into the inbox instead
-    // of duplicating it.
-    const existing = findWebPageByUrl(store, workspaceId, parsed.data.url);
-    if (existing !== undefined) {
-      let collectionId: string | undefined;
-      if (parsed.data.mode === "readlater") {
-        collectionId = await ensureReadLaterCollection(ctx, workspaceId);
-        if (!isCollectionMember(store, collectionId, existing)) {
-          await ctx.submit({
-            workspaceId,
-            opType: "collection.member.add",
-            payload: { collectionId, objectId: existing },
-            affectedNodeIds: [collectionId, existing],
-            client: "capture",
-          });
-        }
-      }
-      reply.code(201);
-      return collectionId === undefined ? { objectId: existing } : { objectId: existing, collectionId };
-    }
-    // accessDate is a datetime property at day precision: the value links
-    // today's deterministic date-chain day node (SCHEMA.md "Datetime"), and
-    // the store fails loud on a ref to a missing node — so the chain
-    // (year → month → day) is ensured through the same write path first.
-    const today = new Date().toISOString().slice(0, 10);
-    const parts = parseIsoDate(today);
-    const chain = chainNodeIds(today);
-    const dateSpecs: Array<{
-      id: string;
-      parentId: string | null;
-      classId: string;
-      label: string;
-    }> = [
-      {
-        id: chain.year,
-        parentId: null,
-        classId: SYSTEM_CLASS_UUIDS.year,
-        label: dateNodeLabel(parts, "year"),
-      },
-      {
-        id: chain.month,
-        parentId: chain.year,
-        classId: SYSTEM_CLASS_UUIDS.month,
-        label: dateNodeLabel(parts, "month"),
-      },
-      {
-        id: chain.day,
-        parentId: chain.month,
-        classId: SYSTEM_CLASS_UUIDS.day,
-        label: dateNodeLabel(parts, "day"),
-      },
-    ];
-    for (const spec of dateSpecs) {
-      const exists = store.database
-        .prepare("SELECT 1 FROM node WHERE id = ?")
-        .get(spec.id) !== undefined;
-      if (exists) continue;
-      await ctx.submit({
-        workspaceId,
-        opType: "object.create",
-        payload: {
-          objectId: spec.id,
-          parentId: spec.parentId,
-          isEmbedded: false,
-          classIds: [spec.classId],
-          contentAst: [{ type: "text", text: spec.label }],
-        },
-        affectedNodeIds: [spec.id],
-        client: "capture",
-      });
-    }
-    const objectId = uuidv7();
-    await ctx.submit({
-      workspaceId,
-      opType: "object.create",
-      payload: {
-        objectId,
-        classIds: [SYSTEM_CLASS_UUIDS.web_page],
-        contentAst: [{ type: "text", text: parsed.data.title }],
-        isEmbedded: false,
-      },
-      affectedNodeIds: [objectId],
-      client: "capture",
-    });
-    await ctx.submit({
-      workspaceId,
-      opType: "property.set",
-      payload: { objectId, propertySchemaId: SYSTEM_PROPERTY_UUIDS.url, value: parsed.data.url },
-      affectedNodeIds: [objectId],
-      client: "capture",
-    });
-    await ctx.submit({
-      workspaceId,
-      opType: "property.set",
-      payload: {
-        objectId,
-        propertySchemaId: SYSTEM_PROPERTY_UUIDS.accessDate,
-        value: { nodeId: chain.day },
-      },
-      affectedNodeIds: [objectId],
-      client: "capture",
-    });
-    if (parsed.data.identifiers !== undefined) {
-      await stampResolvedFields(ctx, workspaceId, objectId, parsed.data.identifiers);
-    }
-    if (parsed.data.note !== undefined) {
-      const noteBlockId = uuidv7();
-      await ctx.submit({
-        workspaceId,
-        opType: "object.create",
-        payload: {
-          objectId: noteBlockId,
-          parentId: objectId,
-          isEmbedded: true,
-          contentAst: [{ type: "text", text: parsed.data.note }],
-        },
-        affectedNodeIds: [objectId, noteBlockId],
-        client: "capture",
-      });
-    }
-    let collectionId: string | undefined;
-    if (parsed.data.mode === "readlater") {
-      collectionId = await ensureReadLaterCollection(ctx, workspaceId);
-      await ctx.submit({
-        workspaceId,
-        opType: "collection.member.add",
-        payload: { collectionId, objectId },
-        affectedNodeIds: [collectionId, objectId],
-        client: "capture",
-      });
-    }
-    reply.code(201);
-    return collectionId === undefined ? { objectId } : { objectId, collectionId };
+    // UNCONDITIONAL — every workspace is client-encrypted (E2EE is the only
+    // mode): the server holds no plaintext channel into encrypted stores,
+    // so capture is rejected before any store lookup or stamping (the
+    // client captures through the tab relay instead).
+    void reply;
+    throw new AppError(
+      409,
+      "e2ee_required",
+      "workspace is end-to-end encrypted — capture through an open Notees client (tab relay)",
+    );
   });
 }

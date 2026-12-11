@@ -772,6 +772,15 @@ export async function refreshSubscription(
   fetcher: typeof fetchIcs = fetchIcs,
 ): Promise<string> {
   try {
+    // A keyed workspace has no plaintext channel: the poller skips the
+    // subscription (a status row records the retirement) instead of writing
+    // plaintext VEVENTs into a sealed log. Legacy keyless rows keep polling
+    // until the deployment's migrate-e2ee run keys them.
+    if (ctx.auth.getWorkspaceKey(subscription.workspaceId) !== undefined) {
+      const status = "error: workspace is end-to-end encrypted — the subscription is retired (no plaintext channel; capture calendars through an open Notees client)";
+      ctx.calendars.recordFetch(subscription.id, { status });
+      return status;
+    }
     const outcome = await fetcher(subscription.url, {
       etag: subscription.etag,
       lastModified: subscription.lastModified,

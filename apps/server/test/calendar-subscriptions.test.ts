@@ -135,6 +135,39 @@ async function makeServer(): Promise<TestServer> {
   return server;
 }
 
+/** The ingest machinery driven directly: the POST /api/calendars route is
+ * retired (unconditional 409 — E2EE-only), but refreshSubscription survives
+ * for legacy keyless workspaces until the deployment's migrate-e2ee run.
+ * The pins below exercise the machinery through the storage seam + the
+ * module refresh, exactly what the legacy poller rides. */
+async function createSubscriptionDirect(
+  s: TestServer,
+  fetcher: ReturnType<typeof fakeFetcher>,
+  url = "https://calendar.example.com/feed.ics",
+): Promise<{ id: string }> {
+  const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+  const row = s.ctx.calendars.create({
+    id: crypto.randomUUID(),
+    workspaceId: s.ctx.defaultWorkspace,
+    url,
+    name: "Test feed",
+    timezone: "Europe/Madrid",
+    refreshMinutes: 60,
+  });
+  await refreshSubscription(s.ctx, row, fetcher);
+  return { id: row.id };
+}
+
+/** The retirement pin's helper: POST /api/calendars refuses unconditionally. */
+async function postCalendars(s: TestServer, payload: Record<string, unknown>) {
+  return s.app.inject({
+    method: "POST",
+    url: "/api/calendars",
+    headers: { "content-type": "application/json", ...s.authHeaders },
+    payload,
+  });
+}
+
 function fakeFetcher(bodies: Array<string | null>): typeof import("../src/calendar-subscriptions.js").fetchIcs {
   let call = 0;
   return async (_url, conditional): Promise<FetchOutcome> => {
@@ -162,25 +195,35 @@ afterEach(() => {
 });
 
 describe("calendar subscription routes", () => {
-  it("POST creates the row and ingests: event nodes with dates + the mapped rule", async () => {
+  it("POST /api/calendars is RETIRED — the unconditional 409 creates no row (E2EE-only)", async () => {
     const s = await makeServer();
-    const calls = { count: 0 };
-    stubGlobalFetch(ICS, calls);
-    const response = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
+    const response = await postCalendars(s, {
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://calendar.example.com/feed.ics",
+      name: "Test feed",
+      timezone: "Europe/Madrid",
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe("e2ee_required");
+    expect(s.ctx.calendars.list(s.ctx.defaultWorkspace)).toHaveLength(0);
+  });
+
+  it("the ingest machinery (legacy keyless path) ingests: event nodes with dates + the mapped rule", async () => {
+    const s = await makeServer();
+    const status = await (async () => {
+      const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+      const row = s.ctx.calendars.create({
+        id: crypto.randomUUID(),
         workspaceId: s.ctx.defaultWorkspace,
         url: "https://calendar.example.com/feed.ics",
         name: "Test feed",
         timezone: "Europe/Madrid",
-      },
-    });
-    expect(response.statusCode).toBe(200);
-    const body = response.json() as { subscription: { id: string; lastStatus: string } };
-    expect(body.subscription.lastStatus).toContain("2 new");
-    expect(body.subscription.lastStatus).toContain("1 skipped");
+        refreshMinutes: 60,
+      });
+      return refreshSubscription(s.ctx, row, fakeFetcher([ICS]));
+    })();
+    expect(status).toContain("2 new");
+    expect(status).toContain("1 skipped");
 
     const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const standupId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/feed.ics", "standup@example.com");
@@ -221,32 +264,24 @@ describe("calendar subscription routes", () => {
 
   it("re-refresh is idempotent and propagates a feed rename", async () => {
     const s = await makeServer();
-    const calls = { count: 0 };
-    stubGlobalFetch(ICS, calls);
-    const created = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
-        workspaceId: s.ctx.defaultWorkspace,
-        url: "https://calendar.example.com/feed.ics",
-        timezone: "Europe/Madrid",
-      },
+    const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+    const row = s.ctx.calendars.create({
+      id: crypto.randomUUID(),
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://calendar.example.com/feed.ics",
+      name: "Test feed",
+      timezone: "Europe/Madrid",
+      refreshMinutes: 60,
     });
-    const { id } = (created.json() as { subscription: { id: string } }).subscription;
+    await refreshSubscription(s.ctx, row, fakeFetcher([ICS]));
 
     // The feed renames the standup.
-    globalThis.fetch = (async () =>
-      new Response(ICS.replace("SUMMARY:Daily standup", "SUMMARY:Daily sync"), {
-        status: 200,
-      })) as typeof fetch;
-    const refreshed = await s.app.inject({
-      method: "POST",
-      url: `/api/calendars/${id}/refresh`,
-      headers: s.authHeaders,
-    });
-    expect(refreshed.statusCode).toBe(200);
-    expect((refreshed.json() as { status: string }).status).toContain("2 updated");
+    const status = await refreshSubscription(
+      s.ctx,
+      row,
+      fakeFetcher([ICS.replace("SUMMARY:Daily standup", "SUMMARY:Daily sync")]),
+    );
+    expect(status).toContain("2 updated");
 
     const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const standupId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/feed.ics", "standup@example.com");
@@ -262,25 +297,18 @@ describe("calendar subscription routes", () => {
 
   it("the 304 path touches the status without re-ingesting", async () => {
     const s = await makeServer();
-    const calls = { count: 0 };
-    stubGlobalFetch(ICS, calls);
-    const created = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
-        workspaceId: s.ctx.defaultWorkspace,
-        url: "https://calendar.example.com/feed.ics",
-      },
+    const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+    const row = s.ctx.calendars.create({
+      id: crypto.randomUUID(),
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://calendar.example.com/feed.ics",
+      name: "Test feed",
+      timezone: "Europe/Madrid",
+      refreshMinutes: 60,
     });
-    const { id } = (created.json() as { subscription: { id: string } }).subscription;
-    stubGlobalFetch(null, calls);
-    const refreshed = await s.app.inject({
-      method: "POST",
-      url: `/api/calendars/${id}/refresh`,
-      headers: s.authHeaders,
-    });
-    expect((refreshed.json() as { status: string }).status).toBe("ok (not modified)");
+    await refreshSubscription(s.ctx, row, fakeFetcher([ICS]));
+    const status = await refreshSubscription(s.ctx, row, fakeFetcher([null]));
+    expect(status).toBe("ok (not modified)");
   });
 
   it("gates on auth and refuses bad timezones; DELETE keeps the events", async () => {
@@ -296,29 +324,28 @@ describe("calendar subscription routes", () => {
     });
     expect(unauthenticated.statusCode).toBe(401);
 
-    const badZone = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
-        workspaceId: s.ctx.defaultWorkspace,
-        url: "https://x.example.com/f.ics",
-        timezone: "Not/AZone",
-      },
+    // The retirement precedes the timezone validation (the refusal is
+    // unconditional now) — the bad-zone shape answers the same 409.
+    const badZone = await postCalendars(s, {
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://x.example.com/f.ics",
+      timezone: "Not/AZone",
     });
-    expect(badZone.statusCode).toBe(422);
+    expect(badZone.statusCode).toBe(409);
 
-    const created = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
-        workspaceId: s.ctx.defaultWorkspace,
-        url: "https://x.example.com/f.ics",
-        timezone: "Europe/Madrid",
-      },
+    // The DELETE bookkeeping route survives for legacy rows: create the row
+    // through the storage seam, ingest, then delete.
+    const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+    const row = s.ctx.calendars.create({
+      id: crypto.randomUUID(),
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://x.example.com/f.ics",
+      name: "X feed",
+      timezone: "Europe/Madrid",
+      refreshMinutes: 60,
     });
-    const { id } = (created.json() as { subscription: { id: string } }).subscription;
+    await refreshSubscription(s.ctx, row, fakeFetcher([ICS]));
+    const { id } = row;
     const removed = await s.app.inject({
       method: "DELETE",
       url: `/api/calendars/${id}`,
@@ -390,22 +417,18 @@ describe("calendar subscription routes", () => {
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n");
-    const calls = { count: 0 };
-    stubGlobalFetch(DETACHED, calls);
-    const response = await s.app.inject({
-      method: "POST",
-      url: "/api/calendars",
-      headers: { "content-type": "application/json", ...s.authHeaders },
-      payload: {
-        workspaceId: s.ctx.defaultWorkspace,
-        url: "https://calendar.example.com/detached.ics",
-        timezone: "Europe/Madrid",
-      },
+    const { refreshSubscription } = await import("../src/calendar-subscriptions.js");
+    const row = s.ctx.calendars.create({
+      id: crypto.randomUUID(),
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://calendar.example.com/detached.ics",
+      name: "Detached feed",
+      timezone: "Europe/Madrid",
+      refreshMinutes: 60,
     });
-    expect(response.statusCode).toBe(200);
-    const body = response.json() as { subscription: { lastStatus: string } };
-    expect(body.subscription.lastStatus).toContain("1 new");
-    expect(body.subscription.lastStatus).toContain("1 detached instance(s) skipped (RECURRENCE-ID)");
+    const status = await refreshSubscription(s.ctx, row, fakeFetcher([DETACHED]));
+    expect(status).toContain("1 new");
+    expect(status).toContain("1 detached instance(s) skipped (RECURRENCE-ID)");
 
     // The series' node carries the MASTER's data — the instance never
     // overwrote it (the mapping is UID-keyed; applying the instance would
@@ -450,5 +473,30 @@ describe("calendar subscription routes", () => {
     // Freshly fetched — the next sweep skips it (the interval has not elapsed).
     await poller.sweep(fetcher);
     expect(fetched).toBe(1);
+  });
+
+  it("a KEYED workspace's subscription is skipped — the poller never writes plaintext into a sealed log", async () => {
+    const s = await makeServer();
+    const row = s.ctx.calendars.create({
+      id: crypto.randomUUID(),
+      workspaceId: s.ctx.defaultWorkspace,
+      url: "https://keyed.example.com/f.ics",
+      name: "keyed sweep",
+      timezone: "Europe/Madrid",
+      refreshMinutes: 60,
+    });
+    // The workspace carries a key row (born keyed, like every workspace).
+    s.ctx.auth.putWorkspaceKey(s.ctx.defaultWorkspace, "wrapped-test-key");
+    const poller = new CalendarPoller(s.ctx);
+    let fetched = 0;
+    const fetcher = (async () => {
+      fetched += 1;
+      return { body: ICS, etag: null, lastModified: null };
+    }) as typeof import("../src/calendar-subscriptions.js").fetchIcs;
+
+    await poller.sweep(fetcher);
+    expect(fetched).toBe(0);
+    expect(s.ctx.calendars.get(row.id)!.lastStatus).toContain("workspace is end-to-end encrypted");
+    expect(server!.ctx.relay.envelopeCount(s.ctx.defaultWorkspace)).toBe(0);
   });
 });

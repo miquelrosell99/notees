@@ -141,25 +141,46 @@ async function createEvent(
   return id;
 }
 
+/**
+ * The feed capability is RETIRED with the E2EE-only removal: minting and
+ * rotating refuse UNCONDITIONALLY (409 e2ee_required — the route held a
+ * plaintext channel into the workspace) and the public render route answers
+ * the same 404 for every token, live row or not. The ICS SERIALIZATION
+ * contract survives — renderCalendarFeed is a pure function over the
+ * server's projection and the pins below drive it directly (the legacy
+ * keyless shape the serializer still serves).
+ */
 interface MintedFeed {
   feed: { id: string; name: string; timezone: string; rotatedAt: number | null; revokedAt: number | null };
   token: string;
   urlPath: string;
 }
 
+/** The storage seam: the row + its one-reveal token (minting is retired). */
 async function mintFeed(s: TestServer, body: Record<string, unknown> = {}): Promise<MintedFeed> {
-  const response = await s.app.inject({
-    method: "POST",
-    url: "/api/calendar-feeds",
-    headers: { "content-type": "application/json", ...s.authHeaders },
-    payload: { workspaceId: s.ctx.defaultWorkspace, timezone: "Europe/Madrid", ...body },
+  const { row, token } = s.ctx.calendarFeeds.create({
+    id: crypto.randomUUID(),
+    workspaceId: s.ctx.defaultWorkspace,
+    name: (body.name as string | undefined) ?? "Team events",
+    timezone: (body.timezone as string | undefined) ?? "Europe/Madrid",
+    fromDate: (body.fromDate as string | null | undefined) ?? null,
+    toDate: (body.toDate as string | null | undefined) ?? null,
+    createdBy: null,
+    expiresAt: (body.expiresAt as number | null | undefined) ?? null,
   });
-  expect(response.statusCode).toBe(201);
-  return response.json() as MintedFeed;
+  return { feed: row, token, urlPath: `/cal/${token}.ics` };
 }
 
 async function getFeed(s: TestServer, urlPath: string) {
   return s.app.inject({ method: "GET", url: urlPath });
+}
+
+/** The serialization pins' vehicle: render the feed's ICS directly. */
+async function renderFeed(s: TestServer, feedId: string): Promise<string> {
+  const { renderCalendarFeed } = await import("../src/calendar-feeds.js");
+  const row = s.ctx.calendarFeeds.get(feedId);
+  if (row === undefined) throw new Error("feed row missing");
+  return renderCalendarFeed(s.ctx, row).ics;
 }
 
 function day(dayIso: string) {
@@ -184,11 +205,31 @@ function semantic(partial: Partial<SemanticEvent> & Pick<SemanticEvent, "uid" | 
 // --- the capability ---------------------------------------------------------------
 
 describe("the feed capability", () => {
-  it("mint reveals the raw token once and stores only its digest", async () => {
+  it("minting is RETIRED — the unconditional 409 creates no row; unauthenticated still 401s first", async () => {
+    const s = await makeServer();
+    const refused = await s.app.inject({
+      method: "POST",
+      url: "/api/calendar-feeds",
+      headers: { "content-type": "application/json", ...s.authHeaders },
+      payload: { workspaceId: s.ctx.defaultWorkspace },
+    });
+    expect(refused.statusCode).toBe(409);
+    expect((refused.json() as { error: { code: string } }).error.code).toBe("e2ee_required");
+    expect(s.ctx.calendarFeeds.list(s.ctx.defaultWorkspace)).toHaveLength(0);
+
+    const unauthenticated = await s.app.inject({
+      method: "POST",
+      url: "/api/calendar-feeds",
+      headers: { "content-type": "application/json" },
+      payload: { workspaceId: s.ctx.defaultWorkspace },
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+  });
+
+  it("the storage seam reveals the raw token once and stores only its digest", async () => {
     const s = await makeServer();
     const minted = await mintFeed(s, { name: "Team events" });
     expect(minted.token).toMatch(/^[A-Za-z0-9_-]{32}$/); // 24 random bytes, base64url
-    expect(minted.urlPath).toBe(`/cal/${minted.token}.ics`);
     expect(minted.feed.name).toBe("Team events");
     // The management view never carries token material.
     expect(JSON.stringify(minted.feed)).not.toContain(minted.token);
@@ -208,14 +249,6 @@ describe("the feed capability", () => {
     expect(body.feeds).toHaveLength(1);
     expect(JSON.stringify(body.feeds[0])).not.toContain(minted.token);
     expect(JSON.stringify(body.feeds[0])).not.toContain(row.tokenDigest);
-
-    const unauthenticated = await s.app.inject({
-      method: "POST",
-      url: "/api/calendar-feeds",
-      headers: { "content-type": "application/json" },
-      payload: { workspaceId: s.ctx.defaultWorkspace },
-    });
-    expect(unauthenticated.statusCode).toBe(401);
   });
 
   it("unknown, revoked, expired tokens and rotated-away URLs all answer the same 404", async () => {
@@ -225,18 +258,15 @@ describe("the feed capability", () => {
     const unknown = await getFeed(s, "/cal/does-not-exist.ics");
     expect(unknown.statusCode).toBe(404);
 
-    // Rotate: the old URL dies immediately, the new one resolves.
+    // Rotate is RETIRED with minting (the same unconditional 409) — no new
+    // token can ever be issued; the existing URL answers the same 404.
     const rotated = await s.app.inject({
       method: "POST",
       url: `/api/calendar-feeds/${minted.feed.id}/rotate`,
       headers: s.authHeaders,
     });
-    expect(rotated.statusCode).toBe(200);
-    const rotatedBody = rotated.json() as MintedFeed;
-    expect(rotatedBody.token).not.toBe(minted.token);
+    expect(rotated.statusCode).toBe(409);
     expect((await getFeed(s, minted.urlPath)).statusCode).toBe(404);
-    expect((await getFeed(s, rotatedBody.urlPath)).statusCode).toBe(200);
-    expect(s.ctx.calendarFeeds.get(minted.feed.id)!.rotatedAt).not.toBeNull();
 
     // Revoke: effective on the next request; the row stays as the audit record.
     const revoked = await s.app.inject({
@@ -245,9 +275,10 @@ describe("the feed capability", () => {
       headers: s.authHeaders,
     });
     expect(revoked.statusCode).toBe(200);
-    expect((await getFeed(s, rotatedBody.urlPath)).statusCode).toBe(404);
+    expect((await getFeed(s, minted.urlPath)).statusCode).toBe(404);
     expect(s.ctx.calendarFeeds.get(minted.feed.id)!.revokedAt).not.toBeNull();
-    // A revoked feed cannot be revoked or rotated again.
+    // A revoked feed cannot be revoked again (404 — the row read dies) and
+    // rotating is retired anyway (the unconditional 409 precedes it).
     expect(
       (
         await s.app.inject({
@@ -265,7 +296,7 @@ describe("the feed capability", () => {
           headers: s.authHeaders,
         })
       ).statusCode,
-    ).toBe(404);
+    ).toBe(409);
 
     // An expired token answers the same 404.
     const expired = s.ctx.calendarFeeds.create({
@@ -283,19 +314,15 @@ describe("the feed capability", () => {
     expect(expiredResponse.body).toBe(unknown.body); // indistinguishable
   });
 
-  it("the public route carries privacy-sane headers and rate-limits per presented token", async () => {
+  it("the public route rate-limits per presented token — 404s charge the same window", async () => {
     const s = await makeServer();
     const minted = await mintFeed(s);
     const first = await getFeed(s, minted.urlPath);
-    expect(first.statusCode).toBe(200);
-    expect(first.headers["content-type"]).toContain("text/calendar");
-    expect(first.headers["cache-control"]).toBe("no-store");
-    expect(first.headers["x-content-type-options"]).toBe("nosniff");
-    expect(first.headers["referrer-policy"]).toBe("no-referrer");
+    expect(first.statusCode).toBe(404);
 
     // 60/min per presented token — the 61st request 429s.
     for (let i = 0; i < 59; i++) {
-      expect((await getFeed(s, minted.urlPath)).statusCode).toBe(200);
+      expect((await getFeed(s, minted.urlPath)).statusCode).toBe(404);
     }
     expect((await getFeed(s, minted.urlPath)).statusCode).toBe(429);
     // Unknown tokens charge the same window: 60 404s, then a 429 — the
@@ -306,16 +333,16 @@ describe("the feed capability", () => {
     expect((await getFeed(s, "/cal/probe-probe-probe.ics")).statusCode).toBe(429);
   });
 
-  it("E2EE workspaces: minting refuses and a since-keyed feed serves no plaintext", async () => {
+  it("the retirement is unconditional: a live feed row serves no plaintext, key row or not", async () => {
     const s = await makeServer();
     const minted = await mintFeed(s);
-    expect((await getFeed(s, minted.urlPath)).statusCode).toBe(200);
+    // No key row on the default workspace: the render refuses regardless
+    // (E2EE is the only mode — every workspace is keyed).
+    expect((await getFeed(s, minted.urlPath)).statusCode).toBe(404);
 
     s.ctx.auth.putWorkspaceKey(s.ctx.defaultWorkspace, "wrapped-test-key");
-    // The feed minted BEFORE keying now answers the same 404 — the server
-    // holds no plaintext channel into a keyed store.
     expect((await getFeed(s, minted.urlPath)).statusCode).toBe(404);
-    // And no new feed can be minted or rotated.
+    // And no new feed can be minted.
     const refused = await s.app.inject({
       method: "POST",
       url: "/api/calendar-feeds",
@@ -358,9 +385,8 @@ describe("the ICS serialization", () => {
     });
 
     const minted = await mintFeed(s);
-    const response = await getFeed(s, minted.urlPath);
-    expect(response.statusCode).toBe(200);
-    const projection = projectVevents(parseICalendar(response.body));
+    const ics = await renderFeed(s, minted.feed.id);
+    const projection = projectVevents(parseICalendar(ics));
     expect(projection.invalid).toBe(0);
     const byUid = new Map(projection.events.map((event) => [event.uid, event]));
     expect(byUid.size).toBe(5);
@@ -392,24 +418,24 @@ describe("the ICS serialization", () => {
     });
 
     // The calendar-level props + the generated VTIMEZONE.
-    expect(response.body).toContain("VERSION:2.0");
-    expect(response.body).toContain("PRODID:-//Notees//Calendar Feed//EN");
-    expect(response.body).toContain("X-WR-TIMEZONE:Europe/Madrid");
-    expect(response.body).toContain("BEGIN:VTIMEZONE");
-    expect(response.body).toContain("TZID:Europe/Madrid");
+    expect(ics).toContain("VERSION:2.0");
+    expect(ics).toContain("PRODID:-//Notees//Calendar Feed//EN");
+    expect(ics).toContain("X-WR-TIMEZONE:Europe/Madrid");
+    expect(ics).toContain("BEGIN:VTIMEZONE");
+    expect(ics).toContain("TZID:Europe/Madrid");
     // Madrid's 2026 transitions, explicit observances.
-    expect(response.body).toContain("DTSTART:20260329T020000");
-    expect(response.body).toContain("TZOFFSETFROM:+0100");
-    expect(response.body).toContain("TZOFFSETTO:+0200");
-    expect(response.body).toContain("DTSTART:20261025T030000");
+    expect(ics).toContain("DTSTART:20260329T020000");
+    expect(ics).toContain("TZOFFSETFROM:+0100");
+    expect(ics).toContain("TZOFFSETTO:+0200");
+    expect(ics).toContain("DTSTART:20261025T030000");
     // Every VEVENT carries a valid DTSTAMP, LAST-MODIFIED, and SEQUENCE:0.
     const veventCount = projection.events.length;
-    expect(response.body.match(/DTSTAMP:\d{8}T\d{6}Z/g)).toHaveLength(veventCount);
-    expect(response.body.match(/LAST-MODIFIED:\d{8}T\d{6}Z/g)).toHaveLength(veventCount);
-    expect(response.body.match(/SEQUENCE:0/g)).toHaveLength(veventCount);
+    expect(ics.match(/DTSTAMP:\d{8}T\d{6}Z/g)).toHaveLength(veventCount);
+    expect(ics.match(/LAST-MODIFIED:\d{8}T\d{6}Z/g)).toHaveLength(veventCount);
+    expect(ics.match(/SEQUENCE:0/g)).toHaveLength(veventCount);
     // RFC 5545 folding: no physical line exceeds 75 octets.
     const encoder = new TextEncoder();
-    for (const line of response.body.split("\r\n")) {
+    for (const line of ics.split("\r\n")) {
       expect(encoder.encode(line).length).toBeLessThanOrEqual(75);
     }
   });
@@ -450,8 +476,8 @@ describe("the ICS serialization", () => {
     });
 
     const minted = await mintFeed(s);
-    const response = await getFeed(s, minted.urlPath);
-    const projection = projectVevents(parseICalendar(response.body));
+    const ics = await renderFeed(s, minted.feed.id);
+    const projection = projectVevents(parseICalendar(ics));
     const byUid = new Map(projection.events.map((event) => [event.uid, event]));
 
     expect(byUid.get(`urn:uuid:${weekly}`)).toMatchObject({
@@ -474,7 +500,7 @@ describe("the ICS serialization", () => {
       recurrenceId: null,
     });
     // A RECURRENCE-ID is never guessed — the model stores no exception link.
-    expect(response.body).not.toContain("RECURRENCE-ID");
+    expect(ics).not.toContain("RECURRENCE-ID");
   });
 
   it("escapes TEXT and folds long UTF-8 lines without losing a code point", async () => {
@@ -486,8 +512,8 @@ describe("the ICS serialization", () => {
     const longId = await createEvent(s, { title: long, date: dayRef("2026-12-10") });
 
     const minted = await mintFeed(s, { name: "Team, events; 2026" });
-    const response = await getFeed(s, minted.urlPath);
-    const projection = projectVevents(parseICalendar(response.body));
+    const ics = await renderFeed(s, minted.feed.id);
+    const projection = projectVevents(parseICalendar(ics));
     const byUid = new Map(projection.events.map((event) => [event.uid, event]));
     // The title rides the display-name derivation, which flattens newlines
     // to spaces — the escaped comma/semicolon/backslash round-trip exactly.
@@ -497,11 +523,11 @@ describe("the ICS serialization", () => {
     expect(escapeIcsText("a\nb")).toBe("a\\nb"); // the \n arm, unit-level
     expect(byUid.get(`urn:uuid:${longId}`)?.summary).toBe(long);
     // The escaped calendar name survives too.
-    expect(parseICalendar(response.body).properties.find((p) => p.name === "X-WR-CALNAME")?.value).toBe(
+    expect(parseICalendar(ics).properties.find((p) => p.name === "X-WR-CALNAME")?.value).toBe(
       "Team\\, events\\; 2026",
     );
     const encoder = new TextEncoder();
-    for (const line of response.body.split("\r\n")) {
+    for (const line of ics.split("\r\n")) {
       expect(encoder.encode(line).length).toBeLessThanOrEqual(75);
     }
   });
@@ -522,12 +548,12 @@ describe("the ICS serialization", () => {
     const valid = await createEvent(s, { title: "Plain event", date: dayRef("2026-12-10") });
 
     const minted = await mintFeed(s);
-    const response = await getFeed(s, minted.urlPath);
-    const projection = projectVevents(parseICalendar(response.body));
+    const ics = await renderFeed(s, minted.feed.id);
+    const projection = projectVevents(parseICalendar(ics));
     expect(projection.events.map((event) => event.uid)).toEqual([`urn:uuid:${valid}`]);
 
     // The diagnostics name the UID + the reason — never the title.
-    const diagnostics = parseICalendar(response.body).properties.filter(
+    const diagnostics = parseICalendar(ics).properties.filter(
       (property) => property.name === "X-NOTEES-DIAGNOSTIC",
     );
     expect(diagnostics).toHaveLength(2);
@@ -535,8 +561,8 @@ describe("the ICS serialization", () => {
     const corruptDiagnostic = diagnostics.find((property) => property.value.includes(corrupt));
     expect(bydayDiagnostic?.value).toContain("BYDAY");
     expect(corruptDiagnostic?.value).toContain("not exportable");
-    expect(response.body).not.toContain("Secret standup title");
-    expect(response.body).not.toContain("Another secret title");
+    expect(ics).not.toContain("Secret standup title");
+    expect(ics).not.toContain("Another secret title");
   });
 
   it("the date-range option bounds the exported collection (series included by occurrence)", async () => {
@@ -554,8 +580,8 @@ describe("the ICS serialization", () => {
     });
 
     const minted = await mintFeed(s, { fromDate: "2026-06-01", toDate: "2026-06-30" });
-    const response = await getFeed(s, minted.urlPath);
-    const projection = projectVevents(parseICalendar(response.body));
+    const ics = await renderFeed(s, minted.feed.id);
+    const projection = projectVevents(parseICalendar(ics));
     const uids = projection.events.map((event) => event.uid).sort();
     expect(uids).toEqual([`urn:uuid:${inRange}`, `urn:uuid:${recurring}`].sort());
   });

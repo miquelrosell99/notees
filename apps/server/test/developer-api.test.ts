@@ -183,7 +183,9 @@ describe("scoped API keys", () => {
     const { token } = await setupAndKey(["objects.read"]);
     const headers = { "x-api-key": token };
 
-    const list = await server.app.inject({ method: "GET", url: "/api/classes", headers });
+    // Content reads retired server-side (E2EE-only) — the scoped READ rides
+    // the operation feed, the surviving metadata read.
+    const list = await server.app.inject({ method: "GET", url: "/api/operations?limit=1", headers });
     expect(list.statusCode).toBe(200);
 
     const write = await server.app.inject({

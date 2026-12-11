@@ -300,21 +300,21 @@ describe("key-gated content reads (ruling)", () => {
     }
   }
 
-  it("a keyed workspace gets NO content reads; a keyless workspace keeps them", async () => {
+  it("content reads answer 404 for EVERY workspace — the gate is unconditional (E2EE-only)", async () => {
     server = await makeTestServer();
     const { token } = await setupUser();
     const headers = { authorization: `Bearer ${token}` };
 
-    const keyless = await createWorkspace(token);
-    const keylessContent = await seedContent(keyless);
-    const keylessHeaders = { "x-workspace-id": keyless, ...server.authHeaders };
-    expect((await server.app.inject({ method: "GET", url: `/api/resolve?name=${encodeURIComponent("Gated page")}`, headers: keylessHeaders })).statusCode).toBe(200);
-    expect((await server.app.inject({ method: "GET", url: `/api/classes`, headers: keylessHeaders })).statusCode).toBe(200);
-    expect((await server.app.inject({ method: "GET", url: `/api/properties/${keylessContent.schemaId}/values`, headers: keylessHeaders })).statusCode).toBe(200);
+    // There is no keyless half anymore: every workspace is keyed and the
+    // gate refuses unconditionally. A workspace WITHOUT a key row (the
+    // relay-mint shape) gets the same 404 as one with the row put.
+    const minted = await createWorkspace(token);
+    const mintedContent = await seedContent(minted);
+    void headers;
+    await assertGated(minted, mintedContent.schemaId);
 
     const keyed = await createWorkspace(token);
     const keyedContent = await seedContent(keyed);
-    void headers;
     server.ctx.auth.putWorkspaceKey(keyed, "b64u-opaque-wrapped-key");
     await assertGated(keyed, keyedContent.schemaId);
   });

@@ -57,13 +57,15 @@ const createBodySchema = z
   .strict();
 
 function refuseKeyed(ctx: ServerContext, workspaceId: string): void {
-  if (ctx.auth.getWorkspaceKey(workspaceId) !== undefined) {
-    throw new AppError(
-      409,
-      "e2ee_required",
-      "calendar subscriptions need a plaintext workspace — the server cannot write into an encrypted store",
-    );
-  }
+  // UNCONDITIONAL — every workspace is keyed (E2EE is the only mode) and the
+  // server holds no plaintext channel into an encrypted store.
+  void ctx;
+  void workspaceId;
+  throw new AppError(
+    409,
+    "e2ee_required",
+    "calendar subscriptions need a plaintext workspace — the server cannot write into an encrypted store",
+  );
 }
 
 function subscriptionFor(ctx: ServerContext, id: string): CalendarSubscriptionRow {

@@ -494,9 +494,11 @@ describe("GET /api/resolve — metadata branch", () => {
       "https://api.unpaywall.org/v2/": () => jsonResponse({ best_oa_location: null }),
     });
 
-    // The operator key (the suite's default headers) is not a user.
+    // The operator key carries no ADS credential and no user prefs to read
+    // (the unwrapped-blob arm died with the E2EE-only removal) — the honest
+    // answer is the 422, before any upstream fetch.
     const operator = await api("GET", "/api/resolve?ads=2023ApJ...7..123C");
-    expect(operator.statusCode).toBe(401);
+    expect(operator.statusCode).toBe(422);
 
     // A user principal without a prefs token: an honest 422, no fetch.
     const { hashPassword } = await import("../src/auth.js");
@@ -515,24 +517,25 @@ describe("GET /api/resolve — metadata branch", () => {
     expect(noToken.json().error.code).toBe("validation_failed");
     expect(noToken.json().error.message).toContain("ADS API token");
 
-    // The user sets their token (the Settings → Account write path) — the
-    // prefs blob is opaque; the KEYLESS self-host form is the unwrapped JSON
-    // the server can still read the ADS credential out of.
+    // The user keeps their token in the WRAPPED prefs blob (opaque to the
+    // server since the E2EE-only removal) — the ADS credential for the
+    // lookup rides the explicit x-ads-api-token header, the only surviving
+    // surface (the unwrapped-blob read arm is retired).
     const put = await server.app.inject({
       method: "PUT",
       url: "/api/me/prefs",
       headers: { "content-type": "application/json", ...userHeaders },
       payload: {
-        blob: JSON.stringify({ v: 1, favorites: [], recents: [], cardsAlgorithm: "fsrs", adsApiToken: "ads-token-abc" }),
+        blob: "b64u-wrapped-opaque-blob-the-server-never-reads",
       },
     });
     expect(put.statusCode).toBe(200);
 
-    // …and the lookup resolves, the token riding ONLY the ADS Authorization.
+    // …and the lookup resolves, the token riding the explicit header.
     const res = await server.app.inject({
       method: "GET",
       url: "/api/resolve?ads=2023ApJ...7..123C",
-      headers: userHeaders,
+      headers: { ...userHeaders, "x-ads-api-token": "ads-token-abc" },
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
@@ -672,12 +675,15 @@ describe("GET /api/resolve — metadata branch", () => {
     });
     expect(created.statusCode).toBe(200);
 
+    // The name→id arm is RETIRED with the E2EE-only removal — content reads
+    // are client-side over the local derived store; the route answers 404
+    // unconditionally (the metadata branch above is untouched).
     const resolved = await api("GET", "/api/resolve?name=Dune");
-    expect(resolved.statusCode).toBe(200);
-    expect(resolved.json()).toMatchObject({ name: "Dune", id: objectId });
+    expect(resolved.statusCode).toBe(404);
+    expect(resolved.json().error.message).toContain("content reads are client-side");
   });
 
-  it("name→id resolve accepts queries past 512 characters (no 422)", async () => {
+  it("name→id resolve is retired — a long title answers the same unconditional 404 (no 422, no read)", async () => {
     server = await makeTestServer();
     const objectId = crypto.randomUUID();
     const longTitle = "Quote ".repeat(120).trim();
@@ -692,8 +698,7 @@ describe("GET /api/resolve — metadata branch", () => {
     expect(created.statusCode).toBe(200);
 
     const resolved = await api("GET", `/api/resolve?name=${encodeURIComponent(longTitle)}`);
-    expect(resolved.statusCode).toBe(200);
-    expect(resolved.json()).toMatchObject({ name: longTitle, id: objectId });
+    expect(resolved.statusCode).toBe(404);
 
     const missing = await api("GET", `/api/resolve?name=${encodeURIComponent(`${longTitle} missing`)}`);
     expect(missing.statusCode).toBe(404);

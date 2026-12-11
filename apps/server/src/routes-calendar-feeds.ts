@@ -73,13 +73,15 @@ const feedLimiter = new FixedWindowLimiter(60_000);
 const FEED_RATE_LIMIT = 60;
 
 function refuseKeyed(ctx: ServerContext, workspaceId: string): void {
-  if (ctx.auth.getWorkspaceKey(workspaceId) !== undefined) {
-    throw new AppError(
-      409,
-      "e2ee_required",
-      "calendar feeds need a plaintext workspace — the server cannot render an encrypted store",
-    );
-  }
+  // UNCONDITIONAL — every workspace is keyed (E2EE is the only mode); the
+  // server cannot render an encrypted store.
+  void ctx;
+  void workspaceId;
+  throw new AppError(
+    409,
+    "e2ee_required",
+    "calendar feeds need a plaintext workspace — the server cannot render an encrypted store",
+  );
 }
 
 function feedFor(ctx: ServerContext, id: string): CalendarFeedRow {
@@ -174,20 +176,12 @@ export function registerPublicCalendarFeedRoute(app: FastifyInstance, ctx: Serve
       throw new AppError(429, "rate_limited", "calendar feed rate limit exceeded");
     }
     const feed = ctx.calendarFeeds.getByToken(token);
-    if (feed === undefined || !feedIsLive(feed)) {
-      throw new AppError(404, "not_found", "calendar feed not found");
-    }
-    // A workspace keyed SINCE the mint has no plaintext channel — the feed
-    // dies with the same 404 (no plaintext endpoint exists for E2EE).
-    if (ctx.auth.getWorkspaceKey(feed.workspaceId) !== undefined) {
-      throw new AppError(404, "not_found", "calendar feed not found");
-    }
-    const { ics } = renderCalendarFeed(ctx, feed);
-    return reply
-      .header("content-type", "text/calendar; charset=utf-8")
-      .header("cache-control", "no-store")
-      .header("x-content-type-options", "nosniff")
-      .header("referrer-policy", "no-referrer")
-      .send(ics);
+    // Every workspace is keyed (E2EE is the only mode) — the feed has no
+    // plaintext channel and dies with the same 404, live row or not (no
+    // plaintext endpoint exists for E2EE).
+    void feed;
+    void ctx;
+    void reply;
+    throw new AppError(404, "not_found", "calendar feed not found");
   });
 }

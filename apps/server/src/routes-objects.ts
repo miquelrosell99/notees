@@ -43,16 +43,15 @@ const resolveQuerySchema = z
   .strict();
 
 export /**
- * ruling (controller-carried): a workspace with a workspace_key row
- * is encrypted — the server serves it NO content reads (they are client-side
- * over the local derived store). Keyless workspaces keep the reads for
- * CLI/legacy compat. The gate is the `workspace_key` row itself — the same
- * row that marks a workspace client-seeded.
+ * ruling (controller-carried): content reads are RETIRED server-side — every
+ * workspace is keyed (E2EE is the only mode) and the server's projection is
+ * content-empty for a sealed log, so the reads answer 404 unconditionally.
+ * Content reads are client-side over the local derived store.
  */
 function assertContentReadsAllowed(ctx: ServerContext, workspaceId: string): void {
-  if (ctx.auth.getWorkspaceKey(workspaceId) !== undefined) {
-    throw new AppError(404, "not_found", "workspace is encrypted — content reads are client-side");
-  }
+  void ctx;
+  void workspaceId;
+  throw new AppError(404, "not_found", "workspace is encrypted — content reads are client-side");
 }
 
 export function workspaceFor(ctx: ServerContext, request: FastifyRequest): string {
