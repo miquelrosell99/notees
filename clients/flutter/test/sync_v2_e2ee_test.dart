@@ -11,7 +11,7 @@ import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// The E2EE sync boundary (spec §2, plan-04): decrypt-before-apply at the
+/// The E2EE sync boundary: decrypt-before-apply at the
 /// single remote-apply chokepoint, encrypt-a-copy at push (outbox row +
 /// local echo stay plaintext), snapshot seal/decrypt at the engine
 /// boundary, and the locked semantic (no key ⇒ `$e` skipped with a counted

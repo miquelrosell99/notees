@@ -13,13 +13,13 @@
  * (registered-mapping mode of the drift gate).
  *
  * Radius: the rounded-square shape at every size (the view-mode switcher's shape-medium, superseding the
- * 2026-10-19 corner-full).
+ * corner-full).
  *
  * Borders: none. The register is a weight ladder: accent fill (primary) → neutral fills (default,
  * outline — surface steps) → quiet (ghost) → soft-danger wash. The
  * border property stays transparent on every variant for size parity;
  * bordered buttons are retired (the naked-outline danger detour,
- * 2026-10-26 morning, read broken and was reverted the same day).
+ * morning, read broken and was reverted the same day).
  *
  * Legacy hook classes: `btn` and `btn--icon-only` stay on the root so
  * feature CSS that compounds on them (calendar days, icon-picker items,
@@ -276,7 +276,7 @@ export const Button = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonPr
       {!isDisabled && (
         // Invisible minimum hit-area overlay (M3's 48dp floor) — carried
         // by EVERY button: the visible box rides the size token, the floor
-        // lives here (extending the 2026-10-20 icon-only
+        // lives here (extending the icon-only
         // register to text buttons).
         <span
           aria-hidden="true"

@@ -5,7 +5,7 @@
  * UI offers ×-removal (NodePills — the page classes row AND the block-row
  * classes column —, the classed-nodes section, the node context menu, and
  * the selection bar's bulk unassign). (The seeded `class` meta class left
- * the list with its 2026-10-07 retirement — it is no longer seeded.)
+ * the list with its retirement — it is no longer seeded.)
  *
  * The refusal is UI-level and honest: the × stays visible, the click
  * surfaces an explanatory toast, and no write is issued. (The server/CLI

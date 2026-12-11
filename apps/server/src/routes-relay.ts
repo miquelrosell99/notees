@@ -517,7 +517,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       // the watermark, leaving this image as the ONLY source for the pruned
       // envelopes — if it lacks the platform-fixed seed manifest, every seed
       // entity below the watermark is gone for every fresh client (the
-      // 2026-12-10 incident: seed creates pruned, baseline never checked).
+      // incident: seed creates pruned, baseline never checked).
       const parity = probeSnapshotSeedParity(data);
       if (parity === null) {
         throw new AppError(

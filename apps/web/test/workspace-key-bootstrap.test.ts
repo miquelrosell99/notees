@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Workspace-key threading (plan-02 Task 7): a client bootstrapped with a raw
+ * Workspace-key threading: a client bootstrapped with a raw
  * workspace key seals the wire — pushed envelopes carry the $e slot — and a
  * second keyed client decrypts them on pull. Without a key the wire stays
  * plaintext (today's behavior; crypto is opt-in).

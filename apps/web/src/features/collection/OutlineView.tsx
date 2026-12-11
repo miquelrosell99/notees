@@ -62,7 +62,7 @@
  *
  * BREADCRUMBS: every result row rides the containing-page
  * breadcrumb trail ABOVE it by default (`showBreadcrumbs`, default true) —
- * the breadcrumbs retired with the Logseq-era reference rows (2026-10-21)
+ * the breadcrumbs retired with the Logseq-era reference rows 
  * are back as shared outline chrome, not a backlinks snowflake. The trail
  * is ancestors only, read-only navigation context; a reference row carrying
  * `meta.containingPageId` truncates at that page and drops its crumb (the
@@ -137,7 +137,7 @@ function isTree(items: NodeCollectionItem[]): boolean {
  * that page and drops its crumb — the page the block lives on is named by
  * the group header (the containing-page grouping) or the row itself (a page
  * source), so the trail shows only the in-page path above the row (the
- * pre-2026-10-21 backlinks rendering, recovered as shared outline chrome).
+ * pre- backlinks rendering, recovered as shared outline chrome).
  *
  * `showPropertyHops`: the trail also NAMES the properties
  * the walk steps through — a row node stored on the crumb above it as that
@@ -335,7 +335,7 @@ function FlatRows({
     defaultCollapsed,
   });
   /**
-   * Task row chrome (2026-11-25; the done checkbox retired 2026-11-26 — the
+   * Task row chrome (the done checkbox retired — the
    * clickable status icon in the bullet display position owns closing, one
    * control instead of two): a task-classed row carries the
    * hover-revealed Push-to-tomorrow action when eligible. Membership reads
@@ -418,7 +418,7 @@ export function OutlineView(props: NodeCollectionProps) {
    * `defaultSortMode` names the UN-PICKED default (the ranked quick search
    * rides it — while the search ranks the pool the section passes
    * "position" so the ranked order shows); the multi-level sort popup
-   * (2026-11-25 — SortFieldsPanel over the shared sorting.ts model) is the
+   * (SortFieldsPanel over the shared sorting.ts model) is the
    * user pick: once any level exists it LATCHES and survives default
    * flips, and Reset (every level removed) returns to the container
    * default.

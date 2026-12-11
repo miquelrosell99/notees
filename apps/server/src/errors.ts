@@ -89,7 +89,7 @@ export const ERROR_TAXONOMY: Readonly<
   idempotency_replay: { status: 409, description: "an Idempotency-Key was replayed with a different request than the original" },
   // the upload route's fail-loud guard — the CAS bytes stored but the
   // asset.attach write never reached the log (never half-attach; observed
-  // 2026-10-04 as 801 silent losses in a bulk run).
+  // as 801 silent losses in a bulk run).
   attach_failed: { status: 500, description: "the upload's asset.attach write never reached the log (fail loud, never half-attach)" },
   // GET /api/resolve metadata egress: the workspace's sources settings turned
   // the resolver hard-off (task-5 web toggle owns the bit).

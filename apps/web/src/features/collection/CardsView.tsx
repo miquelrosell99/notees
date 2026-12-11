@@ -520,7 +520,7 @@ function FlatCards({
    * The sort state (session-local). TWO layers (the outline precedent):
    * the container's `defaultSortMode` names the UN-PICKED default (Last
    * edited — the ranked quick search rides the live-default re-derivation);
-   * the multi-level sort popup (2026-11-25 — SortFieldsPanel over the
+   * the multi-level sort popup (SortFieldsPanel over the
    * shared sorting.ts model) is the user pick: once any level exists it
    * LATCHES, and Reset (every level removed) returns to the default. The
    * flat grid sorts; a tree context keeps the content order and hides the

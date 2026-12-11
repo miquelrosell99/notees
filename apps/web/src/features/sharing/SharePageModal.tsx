@@ -14,7 +14,7 @@
  * the unified DELETE by envelope id. Kit primitives only (Modal / Button /
  * Spinner / EmptyState).
  *
- * Plan 08 (key-in-fragment): when a store client is present, creating a link
+ * (key-in-fragment): when a store client is present, creating a link
  * publishes a SEALED artifact — the subtree renders client-side, seals with
  * a fresh random key, and only the ciphertext reaches the server; the link
  * carries the key in its #fragment. Copy preserves the fragment; copying a
@@ -100,7 +100,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     setError(null);
     try {
       if (client !== undefined) {
-        // Plan 08: render + seal client-side; the server stores ciphertext
+        // render + seal client-side; the server stores ciphertext
         // only and the key travels in the link's #fragment.
         const sealed = await publishSealedShare(client, serverUrl, token, nodeUuid);
         if (sealed.entry.id != null) {

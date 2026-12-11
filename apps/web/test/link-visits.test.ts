@@ -1,5 +1,5 @@
 /**
- * link-visits overlay (SCHEMA.md "Link analytics", decided 2026-12-02):
+ * link-visits overlay (SCHEMA.md"Link analytics", decided):
  * device-local navigation state — per-link counts, last navigation, and the
  * capped append-only visit history. Never semantic, never synced; clearing
  * it never touches links.

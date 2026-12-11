@@ -177,7 +177,7 @@ describe("compareItemsByEditDate", () => {
       item("id-tie-b", "Tie B", "2026-10-13T10:00:00.000Z"),
       item("id-tie-a", "Tie A", "2026-10-13T10:00:00.000Z"),
     ];
-    // The three 2026-10-13 rows tie on updatedAt → the name tiebreak:
+    // The three rows tie on updatedAt → the name tiebreak:
     // New < Tie A < Tie B, all before the older row; the null sinks last.
     expect(orderOf(items, compareItemsByEditDate())).toEqual([
       "id-new",

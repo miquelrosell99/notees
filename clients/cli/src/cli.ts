@@ -3430,7 +3430,7 @@ async function propertyUnbind(ctx: CommandContext, classRef: string, schemaRef: 
  * bibliographic schemas, so the create path only fires for unseeded ones.
  *
  * Drift note (no migration): workspaces seeded during the brief
- * 2026-09-27 text-authors window carry `authors` as text-multi from that
+ * text-authors window carry`authors` as text-multi from that
  * seed spec. The fixed UUID matches, so this get-or-create is a no-op
  * there and the stored row keeps its old type (throwaway data).
  */
@@ -5161,7 +5161,7 @@ async function upsertSource(
       }
       if (fill.name === "accessDate") {
         // accessDate is a datetime schema (day precision): a Zotero
-        // dcterms:dateSubmitted value ("2021-04-05", optionally with a time
+        // dcterms:dateSubmitted value ("", optionally with a time
         // part) resolves through the date chain at day precision; anything
         // else falls back to the raw string (the publicationDate precedent).
         const day = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(String(fill.value));
@@ -5445,7 +5445,7 @@ async function exportBibtex(ctx: CommandContext, options: {
   let skipped = 0;
 
   // The authorship read contract is dual-track (SCHEMA.md "Citations", owner
-  // 2026-10-23): `authors` text rows ("Family, Given") are the citation
+  //):`authors` text rows ("Family, Given") are the citation
   // source of truth; `linkedAuthors` ({nodeId} refs to agent nodes) is the
   // people-graph track that nodeToCsl resolves through resolveAgentName only
   // when no authors row resolves. Both ref kinds resolve to current display

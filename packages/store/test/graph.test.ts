@@ -157,7 +157,7 @@ describe("graphTopology", () => {
     );
     const topology = graphTopology(store, WS);
     // The class_link token names the class inline — the owner's ruling
-    // (2026-10-15): it is a CLASS MARKER, never a node link, so backlinks,
+    //it is a CLASS MARKER, never a node link, so backlinks,
     // the backlink gutter, the graph, and link analytics must not see an
     // edge for it (edges.ts extracts mention/typed_link only).
     expect(topology.edges.every((e) => e.target !== CLASS_X && e.source !== CLASS_X)).toBe(true);

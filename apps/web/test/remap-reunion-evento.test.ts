@@ -240,7 +240,7 @@ describe("remap apply (through the script's ensure + plan + apply flow)", () => 
     // The ensured family sits at the reserved ids: both classes, the
     // meeting→event extends edge, the event date binding, and the meeting
     // family's own bindings (the date rides the inherited eventDate — the
-    // meetingDate duplicate retired 2026-10-30).
+    // meetingDate duplicate retired).
     expect(fx.client.getNodeRaw(EVENT_CLASS_ID)?.isClass).toBe(true);
     expect(fx.client.getNodeRaw(MEETING_CLASS_ID)?.isClass).toBe(true);
     expect(fx.client.getClassParents(MEETING_CLASS_ID)).toContain(EVENT_CLASS_ID);

@@ -1,9 +1,9 @@
 /**
- * ensureMeetingFamily tests (owner reshape directive 2026-10-04:
+ * ensureMeetingFamily tests (owner reshape directive:
  * plain seeds). `event` is the calendar family root (its single eventDate
  * date binding is the calendar-eligibility anchor); `meeting` extends it
  * with its own family (location/agenda — the date rides the inherited
- * eventDate; the meetingDate duplicate retired 2026-10-30). A fresh/offline
+ * eventDate; the meetingDate duplicate retired). A fresh/offline
  * workspace authors BOTH classes + schemas + bindings + the extends edge at
  * their reserved ids on first call; the call is a complete no-op once
  * present. The server-seed shape (same ids, key names, edge) is
@@ -194,7 +194,7 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
     // The meeting family rides the seed-spec fallback (read-synthesized at
     // the reserved ids — the ensure's bound-check sees them and authors no
     // duplicate rows). The list renders in PIN TIERS — pinned first,
-    // alphabetical by property name within each tier (the 2026-10-27 seed
+    // alphabetical by property name within each tier (the seed
     // pin declaration, amended by the meetingDate retirement: location
     // pinned, agenda unpinned).
     const byTierThenName = (

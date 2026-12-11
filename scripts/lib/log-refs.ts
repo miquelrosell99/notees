@@ -16,7 +16,7 @@
  *
  * The V4 key set is the audit's superset, deliberately: the audit judges
  * only property.set values + external_ref.set nodeIds (the quarantine-
- * tolerant carriers of the 2026-11-02 prune incident); the repair
+ * tolerant carriers of the prune incident); the repair
  * additionally judges the direct address keys — object.update/object.delete/
  * class.unassign/collection.member.add|remove and every class.* classId —
  * because those poison every fresh replay through the fail-loud requireNode

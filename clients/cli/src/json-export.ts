@@ -1,5 +1,5 @@
 /**
- * Shared JSON-archive export machinery (2026-10-04): seeds + closure +
+ * Shared JSON-archive export machinery: seeds + closure +
  * position-ordered child ids → the
  * `notees-json-archive` envelope via @notees/export. Used by
  * `notees export json`; mirrors markdown-export.ts's selection/resolver

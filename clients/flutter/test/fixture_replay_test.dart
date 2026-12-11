@@ -1633,7 +1633,7 @@ void main() {
       const month = '00000000-0000-0000-00aa-202407000000';
       const day = '00000000-0000-0000-00dd-202407260000';
 
-      // The prefix applies cleanly: the 2024-07-26 chain, each level with
+      // The prefix applies cleanly: the chain, each level with
       // its precision's system class and the standalone claim
       // (the ensureDateChain shape).
       expect(await appliers.apply(yearE), isTrue);
@@ -1674,7 +1674,7 @@ void main() {
       const month = '00000000-0000-0000-00aa-202407000000';
       const day = '00000000-0000-0000-00dd-202407260000';
 
-      // The prefix applies cleanly: the 2024-07-26 chain (the
+      // The prefix applies cleanly: the chain (the
       // ensureDateChain shape — year at the root, month under year, day
       // under month, each with its precision's system class).
       expect(await appliers.apply(yearE), isTrue);

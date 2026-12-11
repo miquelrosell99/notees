@@ -1,6 +1,6 @@
 /* CalendarGrid — the calendar's Month / Year zooms (the
    google-calendar slice 2; the Day/Week zooms moved to the TimeGrid
-   2026-10-24). The blocks wear the event's effective color with the
+   ). The blocks wear the event's effective color with the
    contrast text colorPresets derives; the layout uses the frame's grid
    with adaptive cell heights. */
 

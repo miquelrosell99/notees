@@ -25,7 +25,7 @@ afterEach(async () => {
 async function createNode(
   body: Record<string, unknown>,
 ): Promise<{ id: string; response: Awaited<ReturnType<TestServer["app"]["inject"]>> }> {
-  // Plan-07: seed through the relay (the object write API is retired).
+  // seed through the relay (the object write API is retired).
   await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
   const id = crypto.randomUUID();
   const response = await server!.app.inject({
@@ -394,7 +394,7 @@ describe("the public share view", () => {
   });
 });
 
-describe("key-in-fragment share artifacts (plan 08)", () => {
+describe("key-in-fragment share artifacts", () => {
   /** A stand-in sealed artifact: b64u of iv(12) ‖ tag(16) ‖ ct — opaque bytes. */
   const ARTIFACT = Buffer.concat([Buffer.alloc(12, 1), Buffer.alloc(16, 2), Buffer.from("sealed-html-bytes")])
     .toString("base64url");

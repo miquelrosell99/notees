@@ -1,37 +1,37 @@
 """Two-way relay sync engine for the Notees GTK client.
 
-Mirrors the mobile client's sync contract (``mobile-sync.md``): the outbox is
+Mirrors the mobile client's sync contract (``mobile-sync.md ``): the outbox is
 drained in chunks of 100 with whole-chunk ack semantics (the server dedupes by
-envelope id, so ``saved_ids`` may omit ids that were sent), 401/403 abort the
+envelope id, so ``saved_ids `` may omit ids that were sent), 401/403 abort the
 push so the caller can re-authenticate, other 4xx quarantine the chunk, and
 network/5xx/429 failures retry within the same push on the backoff schedule
-``[5, 15, 60, 300, 1800]`` seconds (429 honors ``Retry-After`` when present).
+``[5, 15, 60, 300, 1800] `` seconds (429 honors ``Retry-After `` when present).
 Pull pages catch-up from the persisted seq cursor, persisting the cursor after
 every page so a mid-page crash only re-fetches the tail; op-id dedupe makes
 catch-up/live overlap harmless.
 
 Realtime (WIRE.md): :meth:`start_realtime` subscribes to the workspace's WS
-acceleration path. Live ``ops`` apply directly; ops arriving while a catch-up
+acceleration path. Live ``ops `` apply directly; ops arriving while a catch-up
 pull is in flight are buffered and drained when the pull finishes (op-id
 dedupe makes the overlap harmless — every envelope applies exactly once). A
-fresh ``hello`` after a reconnect advertises ``latest_seq``/``restore_epoch``:
+fresh ``hello `` after a reconnect advertises ``latest_seq ``/ ``restore_epoch ``:
 an epoch change wipes local state (the server was restored from backup), and a
-``latest_seq`` ahead of the cursor triggers a normal pull from the cursor.
+``latest_seq `` ahead of the cursor triggers a normal pull from the cursor.
 The socket is only an accelerator — the seq cursor stays the authoritative
 recovery mechanism.
 
-E2EE (the ``EnvelopeCrypto`` boundary): when a crypto provider is installed,
+E2EE (the ``EnvelopeCrypto `` boundary): when a crypto provider is installed,
 push seals a COPY of each outbox chunk before it hits the wire — outbox rows
 and the local mirror's self-apply stay plaintext — and every remote envelope
 decrypts at the single apply chokepoint before store validation. Snapshot
-blobs follow the probe's ``sealed`` declaration: keyed clients decrypt and
+blobs follow the probe's ``sealed `` declaration: keyed clients decrypt and
 restore ONLY sealed images; a plaintext server image is skipped with a
 counted warning (catch-up replays the log — restoring the content-empty
 image would blank the workspace). With NO provider (a genuinely keyless
 workspace) the wire stays plaintext, remote `$e` envelopes and sealed
 snapshots are skipped with counted warnings, and the cursor still advances.
 Keyed engines also PUBLISH the local derived image when the server snapshot
-lags it: buffer, compact, seal, declare ``sealed=1`` — chunked part+commit
+lags it: buffer, compact, seal, declare ``sealed=1 `` — chunked part+commit
 above the comfort threshold, single PUT below (keyless engines upload the
 raw image undeclared). Fail-loud ruling: a client that KNOWS the workspace
 is keyed but has no usable key sets :attr:`SyncEngine.encrypted_locked`,
@@ -106,11 +106,11 @@ def _has_sqlite_magic(blob: bytes) -> bool:
 
 
 class EnvelopeCrypto(Protocol):
-    """The E2EE boundary (the TS ``packages/sync`` ``EnvelopeCrypto`` port).
+    """The E2EE boundary (the TS ``packages/sync `` ``EnvelopeCrypto `` port).
 
     The engine is key-agnostic: the client owns custody and passes a
-    provider (or ``None`` to keep the wire plaintext). All four operations
-    are synchronous — ``cryptography`` has no async surface.
+    provider (or ``None `` to keep the wire plaintext). All four operations
+    are synchronous — ``cryptography `` has no async surface.
     """
 
     def encrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope: ...
@@ -122,7 +122,7 @@ class EnvelopeCrypto(Protocol):
 #: Retry backoff schedule (seconds) for network/5xx/429 push failures.
 BACKOFF_SECONDS: tuple[float, ...] = (5, 15, 60, 300, 1800)
 
-#: Outbox envelopes submitted per ``POST /batch`` chunk.
+#: Outbox envelopes submitted per ``POST /batch `` chunk.
 OUTBOX_CHUNK_SIZE = 100
 
 
@@ -169,9 +169,9 @@ class SyncEngine:
         clock: Local HLC clock. Every catch-up page merges the newest received
             HLC into it so envelopes stamped after a sync stay causally ahead
             of state the client just pulled; defaults to a fresh clock bound
-            to ``actor_id`` (callers that stamp envelopes, e.g. the GTK
+            to ``actor_id `` (callers that stamp envelopes, e.g. the GTK
             window, should inject their shared instance).
-        sleeper: Callable sleeping ``n`` seconds between retries; injectable so
+        sleeper: Callable sleeping ``n `` seconds between retries; injectable so
             tests can record the backoff schedule without real delays.
         page_size: Catch-up page size (server clamps to [1, 10,000]).
     """
@@ -199,7 +199,7 @@ class SyncEngine:
                 :class:`notees_gtk.core.protocol.crypto.WorkspaceKeyCrypto`).
                 When installed, push seals a COPY of each envelope before it
                 hits the wire and remote envelopes decrypt before apply;
-                snapshot blobs seal/decrypt at the engine boundary. ``None``
+                snapshot blobs seal/decrypt at the engine boundary. ``None ``
                 keeps the whole wire plaintext (a keyless/API-key session or
                 a locked workspace).
             snapshot_upload_limit: Pre-flight upload cap in bytes — at or
@@ -224,7 +224,7 @@ class SyncEngine:
         self._snapshot_compact_threshold = snapshot_compact_threshold
         self._snapshot_chunk_threshold = snapshot_chunk_threshold
         self._snapshot_part_size = snapshot_part_size
-        # Fail-loud ruling (owner decision, 2026-11-04): a KEYED workspace
+        # Fail-loud ruling (owner decision): a KEYED workspace
         # opened without its key must NOT silently sync plaintext — the
         # client sets this when it knows the workspace is encrypted but has
         # no usable key, and push/pull/snapshot-restore refuse with a
@@ -262,9 +262,9 @@ class SyncEngine:
     # -------------------------------------------------------------------- E2EE
 
     def set_crypto(self, crypto: EnvelopeCrypto | None) -> None:
-        """Install, swap, or clear the E2EE provider (``None`` → plaintext wire).
+        """Install, swap, or clear the E2EE provider (``None `` → plaintext wire).
 
-        Synchronous — ``cryptography`` is sync — and safe to call between
+        Synchronous — ``cryptography `` is sync — and safe to call between
         rounds; the next push/pull uses the new provider. Installing a key
         also clears the snapshot-decline marker and the fail-loud lock (a
         provider is proof the workspace opened with its key); clearing the
@@ -287,9 +287,9 @@ class SyncEngine:
     def push(self) -> PushResult:
         """Drain the outbox in chunks of :data:`OUTBOX_CHUNK_SIZE`.
 
-        Whole-chunk ack semantics: once ``submit_batch`` returns (HTTP 200),
+        Whole-chunk ack semantics: once ``submit_batch `` returns (HTTP 200),
         the entire chunk is applied to the local cache and removed from the
-        outbox — the server dedupes by envelope id, so ``saved_ids`` may omit
+        outbox — the server dedupes by envelope id, so ``saved_ids `` may omit
         ids that were sent. 401/403 re-raise so the caller re-authenticates;
         other 4xx quarantine the chunk and the loop continues with the next
         one; network/5xx/429 retry on the backoff schedule, then give up for
@@ -334,10 +334,10 @@ class SyncEngine:
     def _submit_with_retry(self, chunk: list[RelayEnvelope]) -> bool:
         """Submit one chunk, sleeping :data:`BACKOFF_SECONDS` between attempts.
 
-        Makes at most ``len(BACKOFF_SECONDS)`` attempts per round. Returns
-        ``True`` when the batch was accepted; ``False`` when every attempt
+        Makes at most ``len(BACKOFF_SECONDS) `` attempts per round. Returns
+        ``True `` when the batch was accepted; ``False `` when every attempt
         failed transiently (the chunk stays in the outbox for the next round).
-        ``RateLimitedError.retry_after`` overrides the schedule slot when
+        ``RateLimitedError.retry_after `` overrides the schedule slot when
         advertised. Quarantined (4xx) and authentication failures propagate to
         the caller.
         """
@@ -363,11 +363,11 @@ class SyncEngine:
         re-fetches the tail (op-id dedupe covers the overlap). The local HLC
         clock merges the newest envelope HLC of every page so subsequently
         stamped envelopes stay causally ahead of pulled state. The final
-        page's ``next_after_seq`` covers the tail and is adopted as the
+        page's ``next_after_seq `` covers the tail and is adopted as the
         stored cursor; a page reporting no cursor progress breaks the loop
         instead of spinning on a misbehaving server.
 
-        A ``restore_epoch`` change on a catch-up response means the server was
+        A ``restore_epoch `` change on a catch-up response means the server was
         restored from backup: local state is wiped, the epoch re-persisted,
         and the pull restarts from seq 0. Envelopes whose application violates
         a store guard (a cycle close, a move guard, ...) are logged and
@@ -435,7 +435,7 @@ class SyncEngine:
 
         The single remote-apply chokepoint (catch-up pages, live frames, the
         realtime buffer all route here): under E2EE an encrypted envelope
-        decrypts BEFORE ``store.apply_remote`` — the store's `$e` rejection
+        decrypts BEFORE ``store.apply_remote `` — the store's `$e` rejection
         is unreachable for decrypted envelopes, and everything below reads
         plaintext. Locked semantic: with NO provider installed, a `$e`
         envelope is skipped with a counted warning BEFORE store validation
@@ -507,12 +507,12 @@ class SyncEngine:
     def _on_rt_hello(self, info: HelloInfo) -> None:
         """Fresh handshake (initial connect or reconnect).
 
-        A ``restore_epoch`` change means the server was restored from backup:
+        A ``restore_epoch `` change means the server was restored from backup:
         wipe local state and re-persist the epoch. When the advertised
-        ``latest_seq`` is ahead of the cursor, run the normal pull from the
+        ``latest_seq `` is ahead of the cursor, run the normal pull from the
         cursor (idempotent overlap with anything buffered); otherwise drain
         the buffer directly. Runs on the WS reader thread; the pull is
-        serialized with any in-flight pull via ``_rt_lock``.
+        serialized with any in-flight pull via ``_rt_lock ``.
         """
         if info.restore_epoch != self._store.stored_restore_epoch(self._workspace_id):
             stored = self._store.stored_restore_epoch(self._workspace_id)
@@ -542,7 +542,7 @@ class SyncEngine:
                 self._apply_guarded(env)
 
     def _drain_rt_buffer_locked(self) -> int:
-        """Apply every buffered live frame (caller holds ``_rt_lock``).
+        """Apply every buffered live frame (caller holds ``_rt_lock ``).
 
         Returns the number of envelopes newly applied; dedupe hits (the pull
         already applied the envelope) count as 0.
@@ -559,21 +559,21 @@ class SyncEngine:
     def maybe_restore_snapshot(self) -> bool:
         """Probe the server and restore a newer snapshot when worthwhile.
 
-        A ``restore_epoch`` change means the server was restored from backup:
+        A ``restore_epoch `` change means the server was restored from backup:
         the local cache and watermarks are wiped and the epoch re-persisted.
-        When a snapshot exists whose ``up_to_seq`` beats the local cursor, the
-        blob is downloaded and its ``nodes`` table copied over (column
-        intersection) with the cursor set to ``up_to_seq``.
+        When a snapshot exists whose ``up_to_seq `` beats the local cursor, the
+        blob is downloaded and its ``nodes `` table copied over (column
+        intersection) with the cursor set to ``up_to_seq ``.
 
-        The restore contract (WIRE.md — keyed off the probe's ``sealed`` flag,
+        The restore contract (WIRE.md — keyed off the probe's ``sealed `` flag,
         the wire's declaration of what the blob IS):
 
-        - keyed + ``sealed=True``: decrypt, then restore; a sealed blob the
+        - keyed + ``sealed=True ``: decrypt, then restore; a sealed blob the
           key cannot open throws (real corruption).
-        - keyed + ``sealed=False`` — a keyless upload or the server's own
+        - keyed + ``sealed=False `` — a keyless upload or the server's own
           self-heal image (built from a derived store that SKIPS sealed
           envelopes, so the image is content-empty while claiming
-          ``up_to_seq`` = latest): SKIP with a counted warning, cursor stays
+          ``up_to_seq `` = latest): SKIP with a counted warning, cursor stays
           put, and seq catch-up replays the log from the durable cursor.
           Restoring it and jumping the cursor would blank the workspace (the
           empty-store trap).
@@ -582,8 +582,8 @@ class SyncEngine:
         - keyless + plaintext: restore as-is (a genuinely keyless
           workspace's contract).
 
-        Returns ``True`` only when a snapshot blob was restored. Snapshots with
-        ``up_to_seq=None`` (pre-cursor era) are skipped: this store tracks no
+        Returns ``True `` only when a snapshot blob was restored. Snapshots with
+        ``up_to_seq=None `` (pre-cursor era) are skipped: this store tracks no
         HLC watermark to compare, and catch-up from 0 converges via op-id
         dedupe. Fail-loud ruling: :attr:`encrypted_locked` refuses the restore
         (a locked client must not install an image into a workspace it cannot
@@ -644,14 +644,14 @@ class SyncEngine:
 
     def _maybe_upload_snapshot(self) -> None:
         """Publish the local derived image when the server snapshot lags it
-        (the TS ``maybeUploadSnapshot`` port — best-effort, runs at the end
+        (the TS ``maybeUploadSnapshot `` port — best-effort, runs at the end
         of every pull).
 
         Watermarks: the local cursor must be ahead of both the server's
-        snapshot coverage (``meta.up_to_seq``) and the checkpoint this
+        snapshot coverage (``meta.up_to_seq ``) and the checkpoint this
         session already uploaded. Keyed engines BUFFER a copy of the image
         (:meth:`LocalStore.snapshot_image`), VACUUM it past the compact
-        threshold, seal it, and declare ``sealed=1`` — above the chunk
+        threshold, seal it, and declare ``sealed=1 `` — above the chunk
         threshold the upload rides the multipart part+commit flow, below it
         the single PUT (the transport falls back automatically). Keyless
         engines upload the raw image undeclared. A projection carrying

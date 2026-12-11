@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Key-in-fragment share publishing tests (plan 08): the artifact layout is
+ * Key-in-fragment share publishing tests: the artifact layout is
  * iv(12) ‖ tag(16) ‖ ct (b64u), the key never reaches the publish routes,
  * and the returned link pins the #fragment.
  */

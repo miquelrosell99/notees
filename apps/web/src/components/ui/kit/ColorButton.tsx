@@ -204,7 +204,7 @@ export const ColorButton = forwardRef<HTMLButtonElement, ColorButtonProps>(funct
 
   // The picker declares role="dialog" aria-modal — a bare dialog is fleet
   // law, so focus is trapped (Tab cycles the swatches + inputs) and restored
-  // to the anchor button on close (fleet audit 2026-10-26).
+  // to the anchor button on close (fleet audit).
   useFocusTrap(pickerRef, {
     enabled: isPickerOpen,
     restoreFocus: true,

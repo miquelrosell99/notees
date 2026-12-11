@@ -1,6 +1,6 @@
 /**
  * logseq-folder flow — the v1 client-side Logseq Markdown-folder importer
- * ported 1:1 (spec §2): the folder walk (FileList + webkitRelativePath,
+ * ported 1:1: the folder walk (FileList + webkitRelativePath,
  * pages/ + journals/ + assets/), the pageMap seeded from page titles then
  * wiki-link stub pages, `[[links]]` → mention tokens when the target
  * resolves (literal text otherwise), pure-asset blocks and inline refs →

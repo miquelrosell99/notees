@@ -1,4 +1,4 @@
-/* Migrated from ui/app.css (2026-10-28 co-location pass) — the rules
+/* Migrated from ui/app.css (co-location pass) — the rules
    below moved verbatim; the cascade order is preserved by importing
    this file at the app.css import site in App.tsx, in the original
    chunk order. Edit here, not in app.css. */
@@ -214,11 +214,11 @@
    it reveals.
    The bar composes the fleet SurfaceTopBar primitive: the bottom
    hairline rides the primitive's own border-bottom (the divider returns —
-   the 2026-10-13 retirement predated the body scrolling tight under the
+   the retirement predated the body scrolling tight under the
    bar; the hub commit's second pass established the seam rule, the clipped
    content read as cut). The TOP padding stays zeroed: the host page root's
    own spacing-2 carries the bar's top gap; the override carries the bar's horizontal
-   inset itself since 2026-10-26 — see there.
+   inset itself since — see there.
    The primitive's base padding rules — the base rule and its small-width
    variant — both lose to the higher specificity. The bottom gap stays the
    margin-bottom spacing-2: the bar is
@@ -242,7 +242,7 @@
      spacing-2 top padding AND the bar's own spacing-2 doubled the top
      gap to 16, and spacing-3 bottom + the spacing-2 margin stacked to 20
      below): the top padding retires (the host root's spacing-2 carries
-     the bar's top gap alone, the original 2026-10-13 register), the
+     the bar's top gap alone, the original register), the
      bottom is spacing-2 padding + the spacing-2 margin — 8 above the
      hairline, 8 below it. The primitive's base padding and its
      small-width variant both still lose to this two-class rule. */
@@ -253,7 +253,7 @@
   min-width: 0;
 }
 
-/* Corner convention: pills only, no "Classes:" label. */
+/* Corner convention: pills only, no "Classes: " label. */
 .nt-node-topbar__classes .section-label {
   display: none;
 }

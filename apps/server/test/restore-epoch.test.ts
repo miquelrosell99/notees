@@ -2,7 +2,7 @@
  * restore-epoch bumps void the workspace's snapshots (rows + files) — a
  * bumped epoch means the log no longer matches the checkpoints (the
  * repair's whole point), and a stale image kept in place would be
- * re-restored after every client wipe (the 2026-11-24 poisoned-checkpoint
+ * re-restored after every client wipe (the poisoned-checkpoint
  * lineage: bump alone left the stale image being served, and the
  * wipe+restore cycle re-poisoned every client).
  */

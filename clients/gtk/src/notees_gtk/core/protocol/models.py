@@ -1,12 +1,12 @@
 """Pydantic wire models for the Notees relay sync protocol v3.
 
-Mirrors ``packages/protocol/src/envelope.ts`` and ``WIRE.md``
-(camelCase everywhere on the wire, ``protocolVersion: 3`` mandatory — only 3
-is accepted, Revision 11, 2026-10-02 — first-class ``deviceId``, optional
-``client`` provenance claim, and the E2EE payload slot ``{"$e": {iv, ct}}``).
-The envelope schema accepts only camelCase keys (``populate_by_name`` is
+Mirrors ``packages/protocol/src/envelope.ts `` and ``WIRE.md ``
+(camelCase everywhere on the wire, ``protocolVersion: 3 `` mandatory — only 3
+is accepted, Revision 11, — first-class ``deviceId ``, optional
+``client `` provenance claim, and the E2EE payload slot ``{"$e": {iv, ct}} ``).
+The envelope schema accepts only camelCase keys (``populate_by_name `` is
 deliberately off) and forbids extra keys — the fail-loud parity of the zod
-``.strict()`` schemas. ``seq`` never appears inside an envelope; it rides on
+``.strict() `` schemas. ``seq `` never appears inside an envelope; it rides on
 catch-up responses and WS frames.
 """
 
@@ -45,19 +45,19 @@ __all__ = [
     "new_envelope",
 ]
 
-#: Version of the relay envelope schema (``envelope.ts`` PROTOCOL_VERSION).
+#: Version of the relay envelope schema (``envelope.ts `` PROTOCOL_VERSION).
 #: Mandatory on every envelope; only 3 is accepted (Revision 11) — a missing
 #: version or any other value fails loud.
 PROTOCOL_VERSION = 3
 
-#: Version of the WebSocket message framing (``WIRE.md``). Versioned
+#: Version of the WebSocket message framing (``WIRE.md ``). Versioned
 #: independently of PROTOCOL_VERSION; a newer framing version fails loud.
 WS_PROTOCOL_VERSION = 2
 
 #: Maximum serialized payload size per envelope (WIRE.md).
 MAX_ENVELOPE_SIZE_BYTES = 1_000_000
 
-#: Provenance claim shape from ``envelope.ts`` clientClaimSchema.
+#: Provenance claim shape from ``envelope.ts `` clientClaimSchema.
 _CLIENT_CLAIM_RE = re.compile(r"^[a-z][a-z0-9-]*(:[a-z0-9-]+)?$")
 
 
@@ -69,7 +69,7 @@ def check_payload_size(payload: dict[str, Any]) -> None:
 
     Raises:
         ValueError: If the UTF-8 byte count of the JSON-serialized payload
-            exceeds ``MAX_ENVELOPE_SIZE_BYTES``.
+            exceeds ``MAX_ENVELOPE_SIZE_BYTES ``.
     """
     if len(json.dumps(payload).encode("utf-8")) > MAX_ENVELOPE_SIZE_BYTES:
         raise ValueError(f"Payload exceeds maximum payload size of {MAX_ENVELOPE_SIZE_BYTES} bytes")
@@ -81,7 +81,7 @@ class RelayEnvelope(BaseModel):
     Envelope fields are unencrypted so the server can route operations, enforce
     permissions, and serve catch-up queries without accessing payload contents.
     The wire format is camelCase-only and rejects unknown keys, matching the
-    zod ``envelopeSchema`` (``.strict()``) in ``packages/protocol``.
+    zod ``envelopeSchema `` (``.strict() ``) in ``packages/protocol ``.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
@@ -132,8 +132,8 @@ class RelayEnvelope(BaseModel):
     def _validate_payload_shape(cls, value: dict[str, Any]) -> dict[str, Any]:
         """Validate the E2EE slot shape only — contents stay opaque.
 
-        A payload carrying the ``$e`` key must be exactly ``{"$e": {iv, ct}}``
-        with string ``iv``/``ct``; anything else is a plaintext object, free-form.
+        A payload carrying the ``$e `` key must be exactly ``{"$e": {iv, ct}} ``
+        with string ``iv ``/ ``ct ``; anything else is a plaintext object, free-form.
         """
         if "$e" not in value:
             return value
@@ -147,11 +147,11 @@ class RelayEnvelope(BaseModel):
         return value
 
     def known_op_type(self) -> bool:
-        """Return whether ``op_type`` is in the producer registry.
+        """Return whether ``op_type `` is in the producer registry.
 
-        The envelope accepts any non-empty op type (``envelope.ts`` validates
-        only ``min(1)``); unknown types are rejected at relay ingest with a 422
-        ``validation_failed``. Producers should consult ``KNOWN_OP_TYPES``.
+        The envelope accepts any non-empty op type (``envelope.ts `` validates
+        only ``min(1) ``); unknown types are rejected at relay ingest with a 422
+        ``validation_failed ``. Producers should consult ``KNOWN_OP_TYPES ``.
         """
         return self.op_type in KNOWN_OP_TYPES
 
@@ -165,10 +165,10 @@ class BatchRequest(BaseModel):
 
 
 class BatchResponse(BaseModel):
-    """Acknowledgement of a committed batch: ``{"savedCount", "savedIds"}``.
+    """Acknowledgement of a committed batch: ``{"savedCount", "savedIds"} ``.
 
     Duplicate envelope ids are silently ignored server-side (idempotent
-    retry), so ``saved_ids`` may omit ids that were sent.
+    retry), so ``saved_ids `` may omit ids that were sent.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -180,7 +180,7 @@ class BatchResponse(BaseModel):
 class CatchUpRequest(BaseModel):
     """Request operations for a workspace newer than the seq cursor.
 
-    ``after_seq`` is the server-assigned sequence number of the last envelope
+    ``after_seq `` is the server-assigned sequence number of the last envelope
     the client has applied (0 for a cold start); it is an exclusive lower
     bound. The server seq is the sole ordering authority. Wire fields are
     camelCase (WIRE.md).
@@ -197,7 +197,7 @@ class CatchUpPaginatedResponse(BaseModel):
     """A paginated page of operation envelopes for catch-up sync.
 
     Own fields are camelCase on the wire (WIRE.md); the nested envelopes
-    are relay envelopes. ``restore_epoch`` change ⇒ wipe local state and resync.
+    are relay envelopes. ``restore_epoch `` change ⇒ wipe local state and resync.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -223,7 +223,7 @@ class WsHelloMessage(BaseModel):
 
     Advertises the workspace restore epoch plus the highest server-assigned
     sequence number, which clients compare against their stored seq cursor to
-    decide whether a catch-up is needed before accepting live ``ops``.
+    decide whether a catch-up is needed before accepting live ``ops ``.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -242,9 +242,9 @@ class WsHelloMessage(BaseModel):
 class WsOpsMessage(BaseModel):
     """Batch of envelopes broadcast to workspace subscribers (WIRE.md).
 
-    ``seqs`` maps envelope id → server-assigned seq so receivers can advance
+    ``seqs `` maps envelope id → server-assigned seq so receivers can advance
     their seq cursor from live frames alone. It lives on the frame, not inside
-    the envelopes — the envelope schema carries no ``seq``.
+    the envelopes — the envelope schema carries no ``seq ``.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -263,8 +263,8 @@ class WsOpsMessage(BaseModel):
 class WsBatchMessage(BaseModel):
     """Client → server frame submitting a batch over the socket.
 
-    Same path and limits as HTTP ``POST /batch``; the server answers with an
-    ``ack`` frame. Carries no framing version (WIRE.md).
+    Same path and limits as HTTP ``POST /batch ``; the server answers with an
+    ``ack `` frame. Carries no framing version (WIRE.md).
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -313,16 +313,16 @@ def new_envelope(
     Args:
         workspace_id: Workspace the operation belongs to.
         actor_id: Public id of the producing user.
-        device_id: Stable per-install device id (``config_store.ensure_device_id()``);
+        device_id: Stable per-install device id (``config_store.ensure_device_id() ``);
             the HLC clock should be bound to the same id.
-        op_type: Operation type; producers should stick to ``KNOWN_OP_TYPES``
+        op_type: Operation type; producers should stick to ``KNOWN_OP_TYPES ``
             (unknown types are rejected at ingest with 422).
         payload: Operation payload; rejected when it exceeds the serialized
             size limit (WIRE.md) or deviates from the op's strict payload
-            schema (the relay's 422 ``validation_failed`` gate, client-side).
-            May be the E2EE slot ``{"$e": ...}`` (shape-checked only).
-        clock: Local HLC clock; advanced with ``now_ms()`` to stamp causality.
-        client: Optional provenance claim (``"gtk"`` by default).
+            schema (the relay's 422 ``validation_failed `` gate, client-side).
+            May be the E2EE slot ``{"$e": ...} `` (shape-checked only).
+        clock: Local HLC clock; advanced with ``now_ms() `` to stamp causality.
+        client: Optional provenance claim (``"gtk" `` by default).
         affected_node_ids: Node ids the operation touches.
         now_ms: Wall-clock milliseconds source for the HLC advance.
 

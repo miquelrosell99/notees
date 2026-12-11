@@ -122,7 +122,7 @@ void main() {
       expect(familyClassNames('tasks'), ['task']);
       expect(familyClassNames('meetings'), ['meeting']);
       expect(familyClassNames('persons'), ['person']);
-      // The #14 follow-up (owner list, 2026-10-06): trip extends event — a
+      // The #14 follow-up (owner list): trip extends event — a
       // trip is calendar-bound, so the events family set archives it with
       // meeting and birthday (the four-strong cascade).
       expect(familyClassNames('events'), ['event', 'birthday', 'meeting', 'trip']);
@@ -365,7 +365,7 @@ void main() {
         null, // Closed
         null, // Recurrence
       ]);
-      // The six binding rows carry no order (sequence retired 2026-10-21);
+      // The six binding rows carry no order (sequence retired);
       // the id order asserts the full family is bound.
       final bindings = await raw(
         'SELECT property_schema_id FROM class_property '
@@ -390,7 +390,7 @@ void main() {
 
     test('only the Status manifest entry carries a default_value (seeds.ts '
         'parity)', () {
-      // The 2026-11-02 seeds.ts `TASK_FAMILY_SEED.defaultValue` parity: the
+      // The seeds.ts`TASK_FAMILY_SEED.defaultValue` parity: the
       // Status schema seeds the Pending option id — the task class supplies
       // "Pending" as a derived read, never materialized; every other entry
       // keeps null (absent = no default).
@@ -494,7 +494,7 @@ void main() {
 
     test('a dangling select default derives nothing; restoring the option '
         'resurfaces it', () async {
-      // Read-side option membership (the 2026-11-02 effective.ts rule): a
+      // Read-side option membership (the effective.ts rule): a
       // select default whose value is no longer among the schema's stored
       // options yields no default — write-time validation stays type-only,
       // so a drifted workspace never fails loud and never derives a
@@ -628,7 +628,7 @@ void main() {
           ('event', SystemClassUuids.event),
           ('meeting', SystemClassUuids.meeting),
           ('birthday', SystemClassUuids.birthday),
-          // The #14 follow-up (owner list, 2026-10-06): trip extends
+          // The #14 follow-up (owner list): trip extends
           // event, so the events toggle cascades to it too.
           ('trip', SystemClassUuids.trip),
         ]) {

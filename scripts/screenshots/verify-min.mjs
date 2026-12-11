@@ -70,10 +70,9 @@ const api = async (path) => {
 };
 
 // Server canary: /api/workspaces proves auth + liveness (a coordination read,
-// never key-gated). The content-read layer is key-gated since the plan-07
+// never key-gated). The content-read layer is key-gated since the 
 // follow-up: /api/classes answers 200 for keyless workspaces and 404
-// "workspace is encrypted" for keyed ones — both are PASS shapes (plan-07
-// retired /api/search + /api/query; UI search runs client-side).
+//"workspace is encrypted" for keyed ones — both are PASS shapes (// retired /api/search + /api/query; UI search runs client-side).
 // IDEMPOTENT ENVIRONMENT (the Odoo setUp shape): the harness CREATES the
 // disposable test workspace when absent instead of failing on a missing one —
 // every run starts from an ensured environment. Non-fatal by contract: the
@@ -111,7 +110,7 @@ page.on("pageerror", (e) => consoleErrors.push("pageerror: " + String(e).slice(0
 page.on("requestfailed", (r) => consoleErrors.push("reqfail: " + r.url().slice(-60) + " " + (r.failure()?.errorText ?? "")));
 page.on("response", (r) => { if (r.status() >= 400) consoleErrors.push("http" + r.status() + ": " + r.url().slice(-60)); });
 context.on("workercreated", (w) => {
-  console.log("worker created:", w.url().slice(-40));
+  console.log("worker created: ", w.url().slice(-40));
   w.on("console", (m) => consoleErrors.push("worker: " + m.text().slice(0, 300)));
   w.on("pageerror", (e) => consoleErrors.push("worker-error: " + String(e).slice(0, 300)));
 });
@@ -153,8 +152,8 @@ await page.waitForSelector(".nt-sidebar *, [class*=sidebar] *", { timeout: 5_000
 console.log("resume-connect in flight");
 // Diagnostic first: what did the boot actually show?
 await page.waitForTimeout(8000);
-console.log("body text:", JSON.stringify(await page.evaluate(() => document.body.innerText)));
-console.log("workers:", page.workers().length);
+console.log("body text: ", JSON.stringify(await page.evaluate(() => document.body.innerText)));
+console.log("workers: ", page.workers().length);
 const manual = await page.evaluate(async () => {
   const urls = [...document.querySelectorAll("script")].map((s) => s.src).filter(Boolean);
   const workerUrl = urls.find((u) => /store-worker/.test(u));
@@ -165,13 +164,13 @@ const manual = await page.evaluate(async () => {
     setTimeout(() => resolve("worker spawned OK (no error in 5s)"), 5000);
   });
 });
-console.log("manual worker probe:", manual);
-console.log("body after connect:", (await page.evaluate(() => document.body.innerText)).slice(0, 400).replace(/\n+/g, " | "));
-console.log("inputs:", await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => i.placeholder + "=" + (i.value || "").slice(0, 30)).join(" | ")));
+console.log("manual worker probe: ", manual);
+console.log("body after connect: ", (await page.evaluate(() => document.body.innerText)).slice(0, 400).replace(/\n+/g, " | "));
+console.log("inputs: ", await page.evaluate(() => [...document.querySelectorAll("input")].map((i) => i.placeholder + "=" + (i.value || "").slice(0, 30)).join(" | ")));
 const probe = setInterval(async () => {
   try {
     console.log(`[probe] body=${(await page.evaluate(() => document.body.innerText.length))} errors=${consoleErrors.length}`);
-    if (consoleErrors.length) { console.log("ERRORS:", consoleErrors.slice(0, 6)); clearInterval(probe); }
+    if (consoleErrors.length) { console.log("ERRORS: ", consoleErrors.slice(0, 6)); clearInterval(probe); }
   } catch {}
 }, 15_000);
 // Two boot modes: WITH a snapshot (the steady state — the relay self-heals
@@ -197,7 +196,7 @@ console.log(`boot+settle: ${bootSecs}s; body text length: ${(await page.evaluate
 
 // Encrypted workspace: a session-token resume carries no master key (a reload
 // drops it by design), so the locked banner is up and the store is empty of
-// sealed content. Drive the unlock flow (plan-04 W2) so the smoke exercises
+// sealed content. Drive the unlock flow so the smoke exercises
 // the real encrypted path: re-login derives the master key, the workspace
 // re-opens, and the decrypting replay streams in.
 const lockedBanner = await page.evaluate(() =>
@@ -285,9 +284,9 @@ const footerText = await page.evaluate(() => {
   const el = [...document.querySelectorAll("*")].find((e) => /sync/i.test(e.className) && e.children.length < 6);
   return el ? el.textContent : "(no footer found)";
 });
-console.log("footer:", footerText.slice(0, 120));
+console.log("footer: ", footerText.slice(0, 120));
 const footerBad = /sync error|illegal invocation/i.test(footerText);
-console.log("footer clean:", !footerBad);
+console.log("footer clean: ", !footerBad);
 
 // UI search — via the command palette. The top-bar button is a11y-named
 // "Search" but its mount depends on shell state (it moved from the sidebar
@@ -297,7 +296,7 @@ const box = page.getByPlaceholder(/search/i).first();
 try {
   await box.waitFor({ timeout: 15_000 });
 } catch {
-  console.log("search box not found; inputs:", await page.evaluate(() =>
+  console.log("search box not found; inputs: ", await page.evaluate(() =>
     [...document.querySelectorAll("input")].map((i) => i.placeholder + "=" + (i.value || "").slice(0, 30)).join(" | ")));
   throw new Error("command palette did not open on Ctrl+K");
 }
@@ -321,12 +320,12 @@ await box.press("Escape").catch(() => {});
 await page.waitForTimeout(500);
 const body = await page.evaluate(() => document.body.innerText);
 const found = body.includes("20180900") || body.includes("2018/09");
-console.log("ui search found hit:", found);
+console.log("ui search found hit: ", found);
 await page.screenshot({ path: join(OUT_DIR, "verify.jpg"), type: "jpeg", quality: 85 });
 
 const rawJson = body.includes('"type":"') || body.includes('[{"type"');
-console.log("raw JSON in rendered body:", rawJson);
-console.log("console errors:", consoleErrors.length ? consoleErrors.slice(0, 5) : "none");
+console.log("raw JSON in rendered body: ", rawJson);
+console.log("console errors: ", consoleErrors.length ? consoleErrors.slice(0, 5) : "none");
 
 await browser.close();
 if (footerBad || !found || rawJson) {

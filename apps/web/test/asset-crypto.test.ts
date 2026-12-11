@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Asset-byte sealing tests (plan 05): seal at upload when keyed, open at
+ * Asset-byte sealing tests: seal at upload when keyed, open at
  * download when sealed; keyless is legal both directions (plaintext
  * passthrough); sealed-without-key throws the honest locked error; decrypt
  * failure never yields corrupted bytes.

@@ -1,7 +1,7 @@
 /**
  * Seed parity — the platform-fixed seed manifest as a CHECKABLE contract, and
  * the missing-only sweep that re-authors whatever the log (or a restore
- * baseline) lost. The 2026-12-10 seed-convergence hardening: a workspace whose
+ * baseline) lost. The seed-convergence hardening: a workspace whose
  * log/restore baseline lacks seed envelopes must be detected everywhere the
  * loss could propagate (snapshot upload, prune, install/clone, hydration
  * audit) and healed by re-issuing exactly the missing pieces through the

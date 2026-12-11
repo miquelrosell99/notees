@@ -291,7 +291,7 @@ export const DATE_WORLD: WorldSpec = {
       id: DATE.D5,
       content: text("Date five"),
       tick: at("2026-09-01T10:00:00Z"),
-      // An icon write bumps updated_at to 2026-09-06.
+      // An icon write bumps updated_at to.
       updates: [{ tick: at("2026-09-06T10:00:00Z"), icon: "mdiCalendar" }],
     },
     { id: DATE.D6, content: text("Date six"), tick: at("2026-09-03T10:00:00Z") },
@@ -352,14 +352,14 @@ export const DST = {
 
 export const DST_WORLD: WorldSpec = {
   nodes: [
-    // Spring forward 2026-03-29 (CET→CEST): the local day spans
+    // Spring forward (CET→CEST): the local day spans
     // [2026-03-28T23:00:00Z, 2026-03-29T21:59:59.999Z] — 23 hours.
     { id: DST.SP_BEFORE, content: text("Before spring"), tick: at("2026-03-28T22:59:59.000Z") },
     { id: DST.SP_START, content: text("Spring day start"), tick: at("2026-03-28T23:00:00.000Z") },
     { id: DST.SP_NOON, content: text("Spring noon"), tick: at("2026-03-29T12:00:00.000Z") },
     { id: DST.SP_END, content: text("Spring day end"), tick: at("2026-03-29T21:59:59.999Z") },
     { id: DST.SP_AFTER, content: text("After spring"), tick: at("2026-03-29T22:00:00.000Z") },
-    // Fall back 2026-10-25 (CEST→CET): the local day spans
+    // Fall back (CEST→CET): the local day spans
     // [2026-10-24T22:00:00Z, 2026-10-25T22:59:59.999Z] — 25 hours.
     { id: DST.FA_BEFORE, content: text("Before fall"), tick: at("2026-10-24T21:59:59.999Z") },
     { id: DST.FA_START, content: text("Fall day start"), tick: at("2026-10-24T22:00:00.000Z") },

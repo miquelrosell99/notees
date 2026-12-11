@@ -170,7 +170,7 @@ export const objectRestorePayload = z
   .strict();
 
 /**
- * Empty the trash (the web Trash hub's "Empty trash" bulk gesture, 2026-10-14).
+ * Empty the trash (the web Trash hub's"Empty trash" bulk gesture).
  * Permanently deletes every node carrying a non-permanent trash row — the
  * whole subtree rides with each root, exactly as `object.delete
  * {permanent: true}` — evaluated at APPLY time against the trash table, not
@@ -296,7 +296,7 @@ export const classUnassignPayload = z
   .strict();
 
 /**
- * Class ORDER (display-only, 2026-10-01): the membership OR-Set projects
+ * Class ORDER (display-only): the membership OR-Set projects
  * class_ids sorted by id; user-defined order rides this dedicated op as an
  * LWW-by-arrival array. The effective class_ids = ordered members first,
  * then any unlisted members sorted by id (see recomputeClassIds).
@@ -353,7 +353,7 @@ export const classSetExtendsPayload = z
  * rejects the key outright; live logs rewrite in place via
  * scripts/migrate-drop-binding-sequence.mts (a plain in-place strip — no
  * compensation, alphabetical order is pure derivation). `pinned` (additive
- * 2026-10-27) joins WITHOUT reviving order: a binary tier classification
+ *) joins WITHOUT reviving order: a binary tier classification
  * (pinned properties render first, alphabetical within each tier) — a
  * stored/configurable ORDER stays retired.
  *
@@ -363,13 +363,13 @@ export const classSetExtendsPayload = z
  * always survive (the row is kept, never deleted). Omitted = keep the stored
  * flag.
  *
- * `pinned` (additive 2026-10-27, LOCKSTEP-PENDING): the binary
+ *`pinned` (additive, LOCKSTEP-PENDING): the binary
  * tier flag — a pinned binding's property renders in the FIRST tier of
  * class property lists (alphabetical within the tier, then the unpinned
  * tier, also alphabetical). Omitted = keep the stored flag (patch
  * semantics identical to `active`; row LWW by envelope HLC).
  *
- * `showInNodeRows` (additive 2026-11-08, LOCKSTEP-PENDING): the binary
+ *`showInNodeRows` (additive, LOCKSTEP-PENDING): the binary
  * node-row preview flag — a flagged binding's property value renders in
  * the node's ROW (the outliner line/chrome preview), not only in the
  * properties panel. Absent = false (the default): no node-row preview.
@@ -400,7 +400,7 @@ export const classPropertyUnsetPayload = z
   .strict();
 
 /**
- * A select/multi_select option record (PG16, additive 2026-10-04):
+ * A select/multi_select option record (PG16, additive):
  * `{ id, label }` plus an OPTIONAL color — a preset
  * token or a custom `#RRGGBB` hex; absent/null = no color (the token
  * palette renders the pill like any uncolored one). Additive JSON inside
@@ -429,7 +429,7 @@ export const propertySchemaCreatePayload = z
       "number",
       "boolean",
       /**
-       * The unified date property type (2026-10-09): the retired `date` and
+       * The unified date property type: the retired`date` and
        * `date_range` types rewrite to `datetime` in live logs
        * (scripts/migrate-unified-datetime.mts, Path B); strict schemas reject
        * the retired values outright. A value is a point `{nodeId, time?}` or
@@ -438,7 +438,7 @@ export const propertySchemaCreatePayload = z
        */
       "datetime",
       /**
-       * RETIRED 2026-10-28: the dedicated `url` property type is gone — the
+       * RETIRED: the dedicated`url` property type is gone — the
        * seeded `url` property (…0000-000000000024) survives by name/uuid as a
        * `text`-typed schema and legacy url values render inline as plain text
        * (bare URLs linkify through the markdownLinks grammar, the only
@@ -522,7 +522,7 @@ export const propertySchemaCreatePayload = z
      * "panel" (absent/null) keeps the value in the properties section only;
      * "bullet" renders it as an icon button next to the block bullet;
      * "inline" renders it before the block content (the icon_visibility /
-     * Logseq-DB "UI position" port); "pill" (2026-11-26) renders it as a
+     * Logseq-DB"UI position" port);"pill" renders it as a
      * pill in a dedicated pills row UNDER the block — rendered even when
      * the value is empty, the pill itself the add/edit affordance. A
      * render contract only — never read by queries or appliers beyond
@@ -609,7 +609,7 @@ export const propertySchemaUpdatePayload = z
      */
     display: z.enum(["panel", "bullet", "inline", "pill"]).nullable().optional(),
     /** The render contract (create-side doc above) — same absent-keeps /
-     *  null-clears contract. (`readonly` retired outright 2026-10-21 —
+     * null-clears contract. (`readonly` retired outright —
      *  derived from the system list instead; the strict schema rejects it.) */
     hideWhenEmpty: z.boolean().nullable().optional(),
   })
@@ -724,7 +724,7 @@ export const propertyEmptyPayload = z
   .strict();
 
 // --- associations ------------------------------------------------------------
-// First-class relation entities were deleted 2026-09-25:
+// First-class relation entities were deleted:
 // associations are node-typed property values (m2o/m2m) or typed-link word
 // marks riding in contentAst — both project into the derived edge index. There
 // is deliberately NO relation.* op type, and no seeded relation vocabulary
@@ -746,7 +746,7 @@ export const assetDetachPayload = z
   .strict();
 
 // --- collections -------------------------------------------------------------
-// Reconciliation (SCHEMA.md owed work, decided 2026-09-26): collections ARE
+// Reconciliation (SCHEMA.md owed work, decided): collections ARE
 // nodes — created via object.create with the `collection` class. There
 // are deliberately NO collection.create/update/delete ops (that would be a
 // parallel write path to the node model). Only membership carries dedicated
@@ -832,7 +832,7 @@ export const workspaceFeatureSetPayload = z
 
 /**
  * External-id mappings for importer/sync plugins (owner requirement
- * 2026-10-23 — the plugin mapping substrate): a durable, per-workspace,
+ * the plugin mapping substrate): a durable, per-workspace,
  * log-carried `externalId -> nodeId` map so re-runs of an importer or a
  * provider sync UPDATE the mapped node instead of duplicating it — a Google
  * Calendar event UID, a Readwise highlight id, a read-it-later entry id

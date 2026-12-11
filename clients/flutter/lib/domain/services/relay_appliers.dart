@@ -21,10 +21,10 @@ import '../models/relay/workspace_features.dart';
 ///
 ///  - row-level LWW by (hlc_physical, hlc_logical, actor_id): higher HLC
 ///    wins, equal HLC breaks the tie on actor id (deterministic);
-///  - title-is-content (2026-10-01 lockstep): the protocol has no node
+/// title-is-content (lockstep): the protocol has no node
 ///    `name` field — a node's title IS its content; the display name is the
 ///    content excerpt (date labels formatted), derived at apply time;
-///  - render-state model (Revision 11, 2026-10-02): `is_class` (identity;
+/// render-state model (Revision 11):`is_class` (identity;
 ///    classes are always roots, containers of non-class children) +
 ///    `is_embedded` (embedding flag for parented non-class nodes) replace
 ///    the retired page/block/class enumeration — document-chrome nodes
@@ -82,25 +82,25 @@ import '../models/relay/workspace_features.dart';
 ///    enable payload); an object.delete on a family base routes to the
 ///    toggle (the class-node delete routing);
 ///  - external-id mappings (external_ref.set / external_ref.delete,
-///    2026-10-23 lockstep) LWW by envelope (hlc, actor) on the
+/// lockstep) LWW by envelope (hlc, actor) on the
 ///    (workspace, ref) key with a delete-side tombstone per ref (including
 ///    a delete of an unmapped ref), so a stale concurrent set delivered
 ///    after the winning delete is dropped on every replica; a node's hard
 ///    delete purges its live rows, soft-trash keeps them (SCHEMA.md
 ///    "External-id mappings");
-///  - trash.empty (2026-10-14 lockstep) permanently deletes every node
+/// trash.empty (lockstep) permanently deletes every node
 ///    carrying a non-permanent trash_root row through the same hard-delete
 ///    body as `object.delete {permanent: true}`; the root set is an
 ///    apply-time snapshot (restore-before-empty survives, log order
 ///    otherwise), a consumed or nodeless row is swept, never fatal;
-///  - date-chain delete lock (2026-10-29 lockstep, SCHEMA.md "Datetime"): an
+/// date-chain delete lock (lockstep, SCHEMA.md"Datetime"): an
 ///    object.delete on a deterministic year/month/day journal node id fails
 ///    loud with [MoveGuardError] in BOTH arms — soft trash and permanent
 ///    purge — before the class routing and any row mutation; the journal
 ///    chain is permanent scaffolding (clear the day's content instead), and
 ///    the guard matches node ids only (parseDateNodeId is prefix-strict), so
 ///    the locked-system-class delete arm is untouched;
-///  - class-level parentlessRole (2026-10-24 lockstep, SCHEMA.md "Node
+/// class-level parentlessRole (lockstep, SCHEMA.md"Node
 ///    structure"): `class.create`/`class.update` carry the
 ///    OPTIONAL NULLABLE `parentlessRole` ('page' | 'block'; absent/null =
 ///    'page', presence writes, present-null clears, the color contract).
@@ -115,7 +115,7 @@ import '../models/relay/workspace_features.dart';
 ///    bits; the parent-page guard (_isPageRow) reads the same predicate, so
 ///    a standalone claim under a block-role parentless node fails loud (the
 ///    same MoveGuardError, no new error type);
-///  - class-level displayTemplate (2026-10-29 lockstep, SCHEMA.md):
+/// class-level displayTemplate (lockstep, SCHEMA.md):
 ///    `class.create`/`class.update` carry the OPTIONAL NULLABLE
 ///    `displayTemplate` (the members' derived-title format string; absent =
 ///    inherit, '' = an explicit opt-out that STOPS extends-inheritance,
@@ -126,7 +126,7 @@ import '../models/relay/workspace_features.dart';
 ///    class_cache × class_extends BFS nearest-first (the TS store
 ///    `resolveEffectiveDisplayTemplate` parity — no stored-bit projection
 ///    here, render is this client's own release);
-///  - card.review (2026-10-28 memorization-cards lockstep, SCHEMA.md
+/// card.review (memorization-cards lockstep, SCHEMA.md
 ///    "Memorization cards") is HISTORY-ONLY: one append-only row per graded
 ///    review in the derived card_review table — NO LWW gate, NO superseded
 ///    path, and the op never writes property values (the seeded card-family
@@ -327,7 +327,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     final parentId = payload['parentId'] as String?;
     final afterId = payload['afterId'] as String?;
     final beforeId = payload['beforeId'] as String?;
-    // Date-chain class lock (SCHEMA.md "Datetime", 2026-10-13 lockstep): a
+    // Date-chain class lock (SCHEMA.md"Datetime", lockstep): a
     // date node's class set is FIXED to its precision's system class. The
     // re-issued object.create is the OR-Set add carrier (this client has no
     // class.assign op; class.assign rides the create, also on an existing
@@ -444,7 +444,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         // Tags project into the edge index (the "tags are links" ruling):
         // a tag add on the convergence carrier re-derives the node's edges
         // even though every other tree side effect stays skipped here
-        // (the TS appliers' 2026-11-03 ruling).
+        // (the TS appliers' ruling).
         await _cache.rebuildEdges(objectId, at: envelope.timestamp);
       }
       return false;
@@ -647,7 +647,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
       newDisplay = deriveDisplayName(newName);
     }
 
-    // Wire node fields (the icon/color precedent, 2026-10-07 lockstep):
+    // Wire node fields (the icon/color precedent, lockstep):
     // presence writes, present-null clears — exactly like `color` above.
     // Cover/banner map without validating (asset existence is a read/
     // client-layer concern); the alias target DOES validate — see
@@ -963,7 +963,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     }
   }
 
-  /// Empties the trash (the trash.empty op, 2026-10-14 lockstep):
+  /// Empties the trash (the trash.empty op, lockstep):
   /// permanently deletes every node carrying a non-permanent trash_root
   /// row. The root set is SNAPSHOT at apply time, ordered by node_id for
   /// determinism; each root goes through the SAME hard-delete body as
@@ -1168,7 +1168,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
       }
     }
 
-    // Date-chain parenting lock (SCHEMA.md "Datetime", 2026-10-13 lockstep):
+    // Date-chain parenting lock (SCHEMA.md"Datetime", lockstep):
     // a date node may ONLY live under its deterministic chain parent
     // (year → root, month → year, day → month). The chain self-heal
     // re-issues exactly this move, so the chain-correct parent stays legal;
@@ -1237,7 +1237,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         sequence: double.tryParse(position ?? '') ?? node.sequence,
         // Document chrome ⇔ the landing is parentless (flag-aware — a
         // block-flagged parentless node stays Block-role, owner
-        // 2026-10-24) or the resulting standalone claim is set; the
+        //) or the resulting standalone claim is set; the
         // treat-as-main acquisition is the one move that writes the bit.
         isPage: parentId == null
             ? !(await _cache.classEffectivelyBlockFlagged(node.classesUuid))
@@ -1821,7 +1821,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
   ) async {
     final opType = envelope.opType;
     final classId = payload['classId'] as String;
-    // Date-chain class lock (SCHEMA.md "Datetime", 2026-10-13 lockstep): a
+    // Date-chain class lock (SCHEMA.md"Datetime", lockstep): a
     // date node is a journal entry, never a class — declaring it one (fresh
     // or the conversion flip) would sever its identity.
     if (parseDateNodeId(classId) != null) {
@@ -2178,7 +2178,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // MOVED to the property schema (one global default per property) and
     // `required` retired outright — both reject at the strict payload gate
     // before this applier runs. `sequence` followed them with the owner
-    // ruling 2026-10-21 (class panels render alphabetically by property
+    // ruling (class panels render alphabetically by property
     // name within each pin tier — panel order no longer exists to
     // configure). The row carries active + pinned + showInNodeRows; all
     // ride the row LWW, omitted fields keep their stored values (the
@@ -2216,7 +2216,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     if (await _cache.getByUuid(objectId) == null) {
       throw NodeNotFoundError('$opType: node $objectId does not exist', opType);
     }
-    // Date-chain class lock (SCHEMA.md "Datetime", 2026-10-13 lockstep): the
+    // Date-chain class lock (SCHEMA.md"Datetime", lockstep): the
     // precision's system class IS the date node's identity — removing it is
     // illegal. Unassigning a FOREIGN class stays legal: it cleans up a
     // legacy violation rather than freezing one.
@@ -2299,7 +2299,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     }
     await _cache.recomputeTagIds(objectId);
     // Tags project into the edge index (the "tags are links" ruling): the
-    // untag re-derives the node's edges — port of the TS appliers' 2026-11-03
+    // untag re-derives the node's edges — port of the TS appliers' 
     // change (tag.unassign previously re-derived tag_ids only).
     await _cache.rebuildEdges(objectId, at: envelope.timestamp);
     return true;
@@ -2362,7 +2362,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         numberPad: payload['numberPad'] as int?,
         numberDecimals: payload['numberDecimals'] as int?,
         numberRounding: payload['numberRounding'] as String?,
-        // Owner review 2026-10-05: the render contracts are
+        // Owner review: the render contracts are
         // PROPERTY-level — the display position + hideWhenEmpty ride the
         // schema row (absent = the 'panel'/unset defaults). `readonly`
         // retired outright (derived from the
@@ -2495,7 +2495,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         // contract as the number formats (absent keeps, present null
         // clears; `required` retired outright and `defaultValue` lives
         // on this schema row — both left the binding under the owner
-        // ruling 2026-10-20). `readonly` retired outright 2026-10-21
+        // ruling).`readonly` retired outright 
         // (derived, not stored).
         display: payload.containsKey('display')
             ? payload['display'] as String?
@@ -2659,13 +2659,13 @@ List<String> _contentClassLinkIds(dynamic tokens) {
                 if (option['color'] != null) 'color': option['color'],
               },
           ],
-          // Owner review 2026-10-05: the display position is
+          // Owner review: the display position is
           // PROPERTY-level — the Status schema defaults to 'bullet' (its
           // value rides the block bullet as an icon button); the rest stay
           // in the properties panel (null).
           display: entry.display,
           // The schema-level default rides the SCHEMA entry (seeds.ts
-          // `defaultValue` parity 2026-11-02 — only Status carries one, the
+          //`defaultValue` parity — only Status carries one, the
           // Pending option id). The column stores JSON (the row encoder
           // stringifies, the propertySchema.create/update appliers'
           // contract) — the ensure must match or reads parse the raw string.
@@ -2714,7 +2714,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
   // --- external_ref.* ---------------------------------------------------------
   //
   // External-id mappings for importer/sync plugins (owner requirement
-  // 2026-10-23): a durable per-workspace `externalId -> nodeId` map carried
+  //): a durable per-workspace`externalId -> nodeId` map carried
   // by the log. LWW by envelope (hlc, actor) on the ref key: a re-set MOVES
   // the mapping, racing sets converge on the higher tuple under either
   // delivery order. The delete side keeps a tombstone per ref (the
@@ -2778,7 +2778,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
   // --- card.review ----------------------------------------------------------------
   //
   // Memorization-card review history (SCHEMA.md "Memorization cards",
-  // 2026-10-28 memorization-cards lockstep): one append-only derived row per
+  // memorization-cards lockstep): one append-only derived row per
   // graded review. HISTORY-ONLY — no LWW gate, no superseded path, and the
   // op never writes property values (the seeded card-family property schemas
   // stay the current schedule surface; the op is the review journal, the

@@ -1,5 +1,5 @@
 /**
- * PB1 broken-mention rendering (2026-12-01): a mention whose target is
+ * PB1 broken-mention rendering: a mention whose target is
  * trashed or permanently deleted keeps its reference visible and honest —
  * the raw id (or the resolved name for a trashed target) with the broken
  * affordance, never a healthy-looking link and never a silently empty chip.

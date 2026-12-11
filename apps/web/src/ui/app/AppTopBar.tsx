@@ -5,7 +5,7 @@
  * (the New-node class picker, the history menu, the calendar popup).
  * Pure composition: every behavior arrives via props from App.
  *
- * The New flow (2026-11-20, create-first): the New button opens the class
+ * The New flow (create-first): the New button opens the class
  * picker in the GLOBAL MULTI-SELECT variant — picks append (the selection
  * renders as reorderable class pills above the results), an arrow button at
  * the picker's foot continues. Continue creates ONE node carrying every
@@ -127,7 +127,7 @@ export function AppTopBar(props: AppTopBarProps) {
     setManagerOpen,
     setWorkspaceName,
   } = props;
-  // The New flow's continue routing, create-first (2026-11-20): the picker
+  // The New flow's continue routing, create-first: the picker
   // is a MULTI-SELECT (one node carries every picked class); the class-fields
   // step rides the app-level host (the picker unmounts on continue).
   const [newClassIds, setNewClassIds] = useState<string[]>([]);

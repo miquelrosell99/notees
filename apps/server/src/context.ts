@@ -136,7 +136,7 @@ export class ServerContext {
     this.clock = new Clock("notees-server", this.relay.globalMaxHlc());
     this.workspaces = new WorkspaceManager(this.relay, `${config.dataDir}/derived`);
     this.factory = new EnvelopeFactory(this.clock, this.actorId);
-    // Plan 07: rule STORAGE stays (coordination data — CRUD + run audit),
+    // rule STORAGE stays (coordination data — CRUD + run audit),
     // but post-ingest probe evaluation retires: the server serves no content
     // reads, and criteria probes were derived-store reads. Client-side
     // evaluation is recorded debt (no web rule shapes exist to port — the
@@ -170,7 +170,7 @@ export class ServerContext {
    * The one write path: apply to the derived store FIRST (a payload-semantic
    * rejection throws before anything persists — a poison envelope never
    * enters the stored log), then persist to the relay log, then broadcast to
-   * WS subscribers. (Plan 07: workflow probes retired — rules
+   * WS subscribers. (workflow probes retired — rules
    * are storage-only until the client-side evaluator lands.)
    * `envelopes` may span workspaces (grouped here); per-workspace rate
    * accounting is charged per envelope on client-authorized ingests only.

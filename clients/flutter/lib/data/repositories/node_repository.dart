@@ -357,7 +357,7 @@ class NodeRepository {
   }
 
   /// The full year → month → day chain for [date] (the web `ensureDateChain`
-  /// port). Ruling 2 (2026-10-28): the `getOrCreateDailyJournal` seam above
+  /// port). Ruling 2: the`getOrCreateDailyJournal` seam above
   /// is DAY-ONLY — a day node created without its month would land
   /// parentless (legal at birth, but divergent from the web's chain shape,
   /// and the date-chain nodes are parent-locked so nothing repairs it

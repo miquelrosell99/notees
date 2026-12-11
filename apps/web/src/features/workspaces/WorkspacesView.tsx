@@ -56,7 +56,7 @@ export interface WorkspacesViewProps {
   activeWorkspaceId: string | null;
   /**
    * The connected store client (null before the first connect). The zip
-   * export builds locally from this store — plan-07 retired the server
+   * export builds locally from this store — retired the server
    * `export.zip` route, so export is offered for the connected workspace.
    */
   activeClient?: AnyClient | null | undefined;
@@ -273,7 +273,7 @@ export function WorkspacesView({
     if (exportTarget === null) return;
     const target = exportTarget;
     if (target.id !== activeWorkspaceId || activeClient === null || activeClient === undefined) {
-      // The server no longer bundles exports (plan 07) — the zip is built
+      // The server no longer bundles exports — the zip is built
       // from the connected workspace's local store.
       setExportError("Open this workspace to export it — exports are built locally now.");
       setExportTarget(null);

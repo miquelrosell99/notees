@@ -1,6 +1,5 @@
 /**
- * Meeting/event family — the owner's reshape directive (2026-10-04:
- * PLAIN SEEDS, zero wire cost — seed convergence only, no lockstep).
+ * Meeting/event family — the owner's reshape directive ( * PLAIN SEEDS, zero wire cost — seed convergence only, no lockstep).
  *
  * `event` is the CALENDAR family root: a date-only base class (its single
  * `eventDate` date binding is what makes an event datable — the Calendar
@@ -9,7 +8,7 @@
  * `meeting` IS-A event (SYSTEM_CLASS_EXTENDS): a meeting is an event with a
  * meeting-specific family on top (text location/agenda — the DATE rides the
  * inherited eventDate; the class-local meetingDate duplicate retired
- * 2026-10-30). `birthday` IS-A
+ *).`birthday` IS-A
  * event too: a person's birthday is an
  * event on the calendar — the date rides eventDate through the extends chain,
  * and the family is person-typed (birthdayPerson links the event TO the
@@ -136,11 +135,11 @@ export const BIRTHDAY_FAMILY: ReadonlyArray<{
 
 /**
  * The meeting family in seed order (binding rows carry no order — sequence
- * retired 2026-10-21; the array order is authoring order only). Schema names
+ * retired; the array order is authoring order only). Schema names
  * ride SYSTEM_PROPERTY_DISPLAY_NAMES (normal wording), so an offline-first
  * workspace that self-heals converges name-for-name with a server-seeded
- * one (the system-names pass, 2026-10-05). The pinned set mirrors the seed
- * specs (2026-10-27, amended by the 2026-10-30 meetingDate retirement):
+ * one (the system-names pass). The pinned set mirrors the seed
+ * specs (amended by the meetingDate retirement):
  * location pinned, agenda unpinned — the flag rides NEW binding rows only;
  * the ensures stay existence-only (an existing row, pinned or not, is never
  * re-patched).

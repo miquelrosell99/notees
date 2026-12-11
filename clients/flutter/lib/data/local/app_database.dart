@@ -26,12 +26,12 @@ class AppDatabase {
 
   /// Returns an in-memory database instance for tests.
   factory AppDatabase.inMemory() =>
-      _inMemoryInstance ??= AppDatabase._internal(':memory:');
+      _inMemoryInstance ??= AppDatabase._internal(':memory: ');
   static AppDatabase? _inMemoryInstance;
 
   /// Wraps an already-opened database for tests.
   factory AppDatabase.fromDatabase(Database db) {
-    final instance = AppDatabase._internal(':memory:');
+    final instance = AppDatabase._internal(':memory: ');
     instance._db = db;
     return instance;
   }
@@ -84,7 +84,7 @@ class AppDatabase {
   }
 
   Future<String> get _path async {
-    if (_dbName == ':memory:') return ':memory:';
+    if (_dbName == ':memory: ') return ':memory: ';
     final dir = await getApplicationDocumentsDirectory();
     return join(dir.path, _dbName);
   }
@@ -348,8 +348,7 @@ class AppDatabase {
     );
   }
 
-  /// v31 — the property-scope + per-block list-style batch (2026-10-20
-  /// lockstep with the TS store schema v23→v24 + the listStyle node
+  /// v31 — the property-scope + per-block list-style batch (  /// lockstep with the TS store schema v23→v24 + the listStyle node
   /// column):
   ///  - `property_schema.scope_class_ids`: the JSON scope list (NULL =
   ///    global) — the SOLE locality authority;
@@ -368,7 +367,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'node_cache', 'list_style', 'TEXT');
   }
 
-  /// v28 — the page-subtitle wire node field (2026-10-09 lockstep with the
+  /// v28 — the page-subtitle wire node field (lockstep with the
   /// TS store schema v17→v18): `node_cache` gains `description` — the
   /// direct projection of `object.update`'s description (the page subtitle
   /// in the core page chrome, uncapped plain text; presence writes,
@@ -379,7 +378,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'node_cache', 'description', 'TEXT');
   }
 
-  /// v27 — the wire node fields (2026-10-07 lockstep with the TS store
+  /// v27 — the wire node fields (lockstep with the TS store
   /// schema v16): `node_cache` gains `cover_asset_id` / `banner_asset_id` /
   /// `aliased_node_id` — the direct projections of `object.update`'s
   /// coverAssetId / bannerAssetId / aliasedNodeId (presence writes,
@@ -394,7 +393,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'node_cache', 'aliased_node_id', 'TEXT');
   }
 
-  /// v26 — owner review 2026-10-05 (the render contracts move from
+  /// v26 — owner review (the render contracts move from
   /// the binding to the property; supersedes the never-shipped v25
   /// experiment, folded away like the TS store's v13→v14):
   ///  (1) `property_schema.display` — where a select/multi_select (or
@@ -581,7 +580,7 @@ class AppDatabase {
   ///  - `node_cache` gains the wire row shape: scalar `title` (the old `name`
   ///    slot, split from the content `name` column; since retired — the
   ///    protocol has no node `name` field anymore (title-is-content,
-  ///    2026-10-01) — the column stays for legacy rows only), lexicographic
+  ///) — the column stays for legacy rows only), lexicographic
   ///    fractional `position`, `node_type` (retired by v20: the render-state
   ///    migration rebuilds the table with `is_class`/`present_as_main` and
   ///    drops it), and the row-LWW winner
@@ -612,7 +611,7 @@ class AppDatabase {
     await _createCollectionMember(db);
   }
 
-  /// v19 — first-class tags + class ORDER (2026-10-01 protocol lockstep,
+  /// v19 — first-class tags + class ORDER (protocol lockstep,
   /// store schema v6→v7 parity):
   ///  - `tag_member_set`: the tag-assignment OR-Set (same membership
   ///    semantics as `class_member_set`, own table, no role overlap);
@@ -629,7 +628,7 @@ class AppDatabase {
     );
   }
 
-  /// v20 — Revision-11 render-state model (2026-10-02 protocol lockstep,
+  /// v20 — Revision-11 render-state model (protocol lockstep,
   /// store schema v7→v8 parity): the retired `node_type` enumeration
   /// (`page`/`block`/`class`) is replaced by two booleans — `is_class` (the
   /// only identity marker; classes are always roots) and `present_as_main`
@@ -956,7 +955,7 @@ class AppDatabase {
   /// node-row preview flag (a flagged binding's property value renders in
   /// the node's row, not only the properties panel; absent = false).
   /// The render contracts moved to the property schema (owner review
-  /// 2026-10-05); `required`/`defaultValue` left the binding entirely
+  ///);`required`/`defaultValue` left the binding entirely
   /// (`required` retired outright, `defaultValue`
   /// moved to the schema — one global default per property, the Logseq
   /// shape; the local `property_schema` table carries the legacy
@@ -1157,7 +1156,7 @@ class AppDatabase {
     }
   }
 
-  /// v35 — diacritic folding in the local search index (2026-10-21, the web
+  /// v35 — diacritic folding in the local search index (the web
   /// store's `foldSearchText` mirror): `tokenize()` now strips diacritics,
   /// so every pre-v35 row holds unfolded terms that an unaccented query can
   /// never hit. The index is derived state — clear it; the sync service's
@@ -1167,8 +1166,7 @@ class AppDatabase {
     await db.delete('search_index');
   }
 
-  /// v36 — external-id mappings for importer/sync plugins (2026-10-23
-  /// lockstep with the TS store schema v29→v30 + SCHEMA.md "External-id
+  /// v36 — external-id mappings for importer/sync plugins (  /// lockstep with the TS store schema v29→v30 + SCHEMA.md "External-id
   /// mappings"): the `external_ref.*` op family. One LIVE mapping per
   /// (workspace, ref) — LWW by envelope (hlc, actor) on the ref key, so a
   /// re-set MOVES the mapping and racing writes converge on the higher
@@ -1209,7 +1207,7 @@ class AppDatabase {
     ''');
   }
 
-  /// v37 — the `workspace.feature.set` settings payload (2026-10-23 lockstep
+  /// v37 — the`workspace.feature.set` settings payload (lockstep
   /// with the TS store schema v29→v30): `workspace_feature` gains `settings`
   /// TEXT — the winning payload's optional per-feature configuration record
   /// as JSON text. NULL = the winning payload carried no settings (absent is
@@ -1221,8 +1219,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'workspace_feature', 'settings', 'TEXT');
   }
 
-  /// v38 — the class-level parentlessRole render contract (2026-10-24
-  /// lockstep with the TS store schema v31→v32, SCHEMA.md "Node structure"): `class_cache` gains `parentless_role` TEXT — the
+  /// v38 — the class-level parentlessRole render contract (  /// lockstep with the TS store schema v31→v32, SCHEMA.md "Node structure"): `class_cache` gains `parentless_role` TEXT — the
   /// class registry's copy of the class.create/class.update
   /// `parentlessRole` payload field (`'block'` = parentless members render
   /// in the Block role; NULL = the 'page' default; presence writes,
@@ -1238,7 +1235,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'class_cache', 'parentless_role', 'TEXT');
   }
 
-  /// v39 — the memorization-card review history (2026-10-28 lockstep with
+  /// v39 — the memorization-card review history (lockstep with
   /// the TS store schema v34→v35, SCHEMA.md "Memorization cards"): the
   /// `card.review` op family. One append-only derived row per graded review
   /// — HISTORY-ONLY, NO LWW gate, NO tombstone/superseded path (every
@@ -1269,7 +1266,7 @@ class AppDatabase {
     );
   }
 
-  /// v40 — the class-level displayTemplate (2026-10-29 lockstep with the TS
+  /// v40 — the class-level displayTemplate (lockstep with the TS
   /// store schema v35→v36, SCHEMA.md): `class_cache` gains `display_template`
   /// TEXT — the class registry's copy of the class.create/class.update
   /// `displayTemplate` payload field (the members' derived-title format
@@ -1286,7 +1283,7 @@ class AppDatabase {
     await _addColumnIfMissing(db, 'class_cache', 'display_template', 'TEXT');
   }
 
-  /// v41 — the E2EE-fixture re-vendor batch (2026-11-03 lockstep with the
+  /// v41 — the E2EE-fixture re-vendor batch (lockstep with the
   /// TS store schema v34 `pinned` tier flag + the node-level assignment
   /// `node_property` table, SCHEMA.md "Class properties"):
   ///  - `class_property.pinned`: the binding row's binary tier flag — a
@@ -1308,7 +1305,7 @@ class AppDatabase {
     await _createNodeProperty(db);
   }
 
-  /// v42 — the query-surface batch (2026-11-04, the P3 slice-1 schema the
+  /// v42 — the query-surface batch (the P3 slice-1 schema the
   /// query-AST v2 compiler ports against):
   ///  - `node_cache.created_at` / `node_cache.updated_at`: the direct
   ///    projections of the TS store `node.created_at` / `node.updated_at`
@@ -1380,7 +1377,7 @@ class AppDatabase {
     );
   }
 
-  /// v43 — the binding row's node-row preview flag (2026-11-09 lockstep
+  /// v43 — the binding row's node-row preview flag (lockstep
   /// with the TS store schema v36→v37, SCHEMA.md "Class properties"):
   /// `class_property` gains `show_in_node_rows` INTEGER NOT NULL DEFAULT 0
   /// — a flagged binding's property value renders in the node's row (the

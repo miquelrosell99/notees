@@ -350,7 +350,7 @@ button.nt-property-value:focus-visible {
 }
 
 /* The SINGLE-value property row hides its value bullets — one value is not
-   a list, the bullet is noise (the 2026-11-02 ruling, refined: the bullet
+   a list, the bullet is noise (the ruling, refined: the bullet
    is the MULTI-value discriminator, shown there). Nested children keep
    theirs (the collapse affordance) in both. */
 .nt-property-text--single .nt-block-tree > .outline-tree-row > .nt-block > .nt-block-row .nt-bullet,
@@ -778,7 +778,7 @@ button.nt-property-value:focus-visible {
 }
 
 /* The global input focus ring applies — no suppression, per the
-   2026-10-15 ruling that reversed the old quiet-focus exception. */
+    ruling that reversed the old quiet-focus exception. */
 .nt-add-property-popup input:focus {
   border-color: var(--md-sys-color-outline);
 }

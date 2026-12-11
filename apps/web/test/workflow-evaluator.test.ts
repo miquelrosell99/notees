@@ -1,7 +1,6 @@
 // @vitest-environment node
 /**
- * WorkflowEvaluator — PARITY with the retired server probe (plan-07,
- * git 7ca44bed2^ apps/server/test/workflows.test.ts). The same fixture
+ * WorkflowEvaluator — PARITY with the retired server probe ( * git 7ca44bed2^ apps/server/test/workflows.test.ts). The same fixture
  * scenarios, the same observable expectations:
  *
  * 1. a node created matching the criteria gets ONE property.set action

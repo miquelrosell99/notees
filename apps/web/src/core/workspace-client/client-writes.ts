@@ -255,7 +255,7 @@ export class WorkspaceClientWrites {
 
   /**
    * The classed-create gesture (source-library slice 3 task 6, generalized
-   * 2026-10-26 — every class's quick-create flushes through it): when the
+   * every class's quick-create flushes through it): when the
    * picked class is ARCHIVED (the class-visibility flag), the un-archive
    * (object.update {active: true}) rides the SAME undo-journal batch as the
    * object.create AND every staged property write — ONE undo restores the
@@ -263,7 +263,7 @@ export class WorkspaceClientWrites {
    * Returns the new node id.
    *
    * Ordering semantics (documented, review round 1; property writes joined
-   * the batch 2026-10-26):
+   * the batch):
    *  - The un-archive COMMITS EVEN IF THE CREATE THROWS — the batch's flush
    *    runs in the finally, so both applied ops land as one journal entry
    *    regardless; the un-archive is an idempotent, undoable object.update
@@ -741,7 +741,7 @@ export class WorkspaceClientWrites {
   async updatePropertySchema(propertySchemaId: string, fields: UpdatePropertySchemaInput): Promise<void> {
     const payload: Record<string, unknown> = { propertySchemaId };
     if (fields.name !== undefined) payload.name = fields.name;
-    // The owner-2026-10-20 fields ride the wire verbatim — the strict
+    // The owner- fields ride the wire verbatim — the strict
     // payload enforces applicability (empty scopeClassIds rejected,
     // min/max on number schemas, pattern on text/url/email).
     if (fields.icon !== undefined) payload.icon = fields.icon;

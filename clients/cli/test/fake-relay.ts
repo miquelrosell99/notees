@@ -1,7 +1,7 @@
 /**
- * FakeRelay — the mocked-wire replacement for the plan-07 local-first
+ * FakeRelay — the mocked-wire replacement for the local-first
  * architecture. The old unit specs mocked the server's content REST API
- * (GET /api/objects…, retired in plan 07); the CLI now syncs through the
+ * (GET /api/objects…, retired in); the CLI now syncs through the
  * relay wire protocol into a local derived store, so the mock sits one layer
  * down: it implements the few relay/coordination endpoints the sync engine
  * and the surviving reads touch, over an in-memory envelope log.

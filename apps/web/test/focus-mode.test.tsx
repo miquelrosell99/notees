@@ -120,7 +120,7 @@ describe("focus mode page chrome (#12)", () => {
     expect(container.querySelector(".nt-node-topbar__classes")).not.toBeNull();
     expect(container.querySelector(".nt-tags-row")).not.toBeNull();
     expect(container.querySelector(".nt-page-footer")).toBeNull();
-    // The page footer retired entirely (2026-10-28 owner call) — no word
+    // The page footer retired entirely (owner call) — no word
     // count, no Created/Updated stamps, in any layout.
     // The backlinks section would ride below the content, but the hide-when-
     // empty ruling keeps it off: the mention here targets a block inside the
@@ -204,7 +204,7 @@ describe("focus mode page chrome (#12)", () => {
     expect(rule![0]).toContain("padding-inline: var(--spacing-6)");
     // The cell wrapper is the scroll box at full cell width — the
     // scrollbar sits beside the right side pane, not mid-gap (the
-    // 2026-10-26 seam). The register is shared: the focused block view's
+    // seam). The register is shared: the focused block view's
     // panelled shell rides the same rule (the frame's middle cell owns the
     // scroll there too).
     const scrollRule =

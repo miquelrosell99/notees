@@ -127,7 +127,7 @@ IconData iconForNode(Node node) {
 }
 
 /// Revision-11 render cascade as a user-facing label: `is_class` → Class;
-/// the is_page bit (flag-aware since 2026-10-24 — a parentless
+/// the is_page bit (flag-aware since — a parentless
 /// member of a block-flagged class is Block-role, not a page) → Page;
 /// everything else → Block.
 String typeLabel(Node node) {

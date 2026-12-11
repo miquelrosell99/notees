@@ -438,7 +438,7 @@ export class Store {
    * covers two classes: ops failing the move guard from an older model era
    * (e.g. the pre-Revision-11 class-parenting move) and ops whose target node
    * is missing from the applying store (NotFoundError — e.g. a merge batch
-   * authored against a snapshot-skipped history, 2026-10-27). The default
+   * authored against a snapshot-skipped history). The default
    * (local authoring, tests) stays fail-loud; data-quality failures
    * (PropertyValueShapeError et al.) always throw.
    *
@@ -932,7 +932,7 @@ export class Store {
    * edge's op-derived timestamp; pre-timestamp edges — NULL — sort last). The
    * palette home's "Recently linked" section reads this: which pages the
    * current work keeps pointing at. Tags joined the index under the
-   * "tags are links" ruling (2026-11-03), so recently TAGGED targets ride
+   *"tags are links" ruling, so recently TAGGED targets ride
    * here too — a tag is a link, indistinguishable from a mention at this
    * read. Alias-resolved (resolved_target_id), so a link to an alias page
    * counts for its terminal. Liveness/chrome are the CALLER's filters (the

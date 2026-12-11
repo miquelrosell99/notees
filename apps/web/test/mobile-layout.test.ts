@@ -4,7 +4,7 @@
  * block cannot silently rot: the 768px step (tablet chrome + the panelled
  * editor's compact stacking), the drawer-surface + touch-target adaptations,
  * and token-only values inside the block (no hex literals / no raw px).
- * The panelled stacking itself moved to MainContentFrame.css 2026-10-23
+ * The panelled stacking itself moved to MainContentFrame.css 
  * (the composition generalized into the shared frame) — its pin reads that
  * file directly below.
  *
@@ -42,7 +42,7 @@ describe("mobile layout (app.css responsive pass)", () => {
   it("keeps the 768px step and the retired 480px step absent", () => {
     const block = responsiveBlock();
     expect(block).toContain("@media (width <= 768px)");
-    // Retired with the dead bottom-sheet rule (audit 2026-10-19) — the
+    // Retired with the dead bottom-sheet rule (audit) — the
     // 480px step must not creep back in.
     expect(block).not.toContain("@media (width <= 480px)");
   });
@@ -55,7 +55,7 @@ describe("mobile layout (app.css responsive pass)", () => {
     // Touch targets: sidebar rows and the favorite star grow to the button
     // height token (the sidebar is an exception surface — the 48dp touch
     // floor does not apply there). The shell icon buttons ride the fleet
-    // catalog Button since 2026-10-20 — their 48dp hit area is the
+    // catalog Button since — their 48dp hit area is the
     // invisible min-touch overlay inside every icon-only button, present
     // at every width, so the responsive pass no longer enlarges them.
     expect(block).toContain("--height-button-lg");
@@ -66,10 +66,10 @@ describe("mobile layout (app.css responsive pass)", () => {
   });
 
   it("stacks the panelled editor at compact widths (the 390px adaptation)", () => {
-    // The audit-2026-10-19 Critical: the two panel cards' minima outran the
+    // The audit- Critical: the two panel cards' minima outran the
     // content card and the document column vanished at 390px. The page now
     // stacks — content first, panels full-width below. The rule lives in
-    // MainContentFrame.css since 2026-10-23 (the composition generalized
+    // MainContentFrame.css since (the composition generalized
     // into the shared frame).
     expect(frameCss).toContain(".nt-main-frame__body");
     expect(frameCss).toMatch(/@media \(width <= 768px\)\s*\{[^]*?\.nt-main-frame__body\s*\{[^}]*flex-direction:\s*column/s);

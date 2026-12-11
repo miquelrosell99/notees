@@ -1,7 +1,7 @@
 /**
  * DST boundary cases: `{today}` and day-granular date equality across the
- * Europe/Madrid spring-forward (2026-03-29, a 23-hour local day) and
- * fall-back (2026-10-25, a 25-hour local day). The local-day bounds resolve
+ * Europe/Madrid spring-forward (a 23-hour local day) and
+ * fall-back (a 25-hour local day). The local-day bounds resolve
  * to UTC instants — the spring day spans [2026-03-28T23:00:00Z,
  * 2026-03-29T21:59:59.999Z], the fall day [2026-10-24T22:00:00Z,
  * 2026-10-25T22:59:59.999Z] — and both the compiled SQL and the independent

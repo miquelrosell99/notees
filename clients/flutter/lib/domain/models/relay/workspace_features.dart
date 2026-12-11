@@ -1,4 +1,4 @@
-/// Workspace feature map (reshaped per owner directive 2026-10-04) — the
+/// Workspace feature map (reshaped per owner directive) — the
 /// Dart port of `packages/domain/src/features.ts` in the
 /// Notees monorepo.
 ///
@@ -33,7 +33,7 @@
 ///    gates the journal SURFACES (the journal nav view, Today-page
 ///    management) while the date classes stay always-on structural seeds
 ///    (F1); it derives no class bits ([isFamilyFeature] is the guard).
-///    The `readItLater` toggle (2026-11-09 lockstep) is the same kind of
+/// The`readItLater` toggle (lockstep) is the same kind of
 ///    surface gate: the read-later capture surface, no classes, no
 ///    archival bits.
 library;
@@ -63,7 +63,7 @@ class WorkspaceFeatureSpec {
   final String powers;
 }
 
-/// The core class families (owner directive 2026-10-04).
+/// The core class families (owner directive).
 const Map<WorkspaceFeature, WorkspaceFeatureSpec> workspaceFeatureMap = {
   'tasks': WorkspaceFeatureSpec(
     baseClass: 'task',
@@ -110,7 +110,7 @@ const Map<String, String> systemClassUuids = {
   'conference': SystemClassUuids.conference,
   'person': SystemClassUuids.person,
   'agent': SystemClassUuids.agent,
-  // The #14 follow-up five (owner list, 2026-10-06 — the deploy catalog's
+  // The #14 follow-up five (owner list, — the deploy catalog's
   // missing everyday classes, plain seeds per the meeting-system ruling;
   // the TS manifest `SYSTEM_CLASS_UUIDS` parity). trip rides the events
   // family through its extends edge; the four plain seeds stay unmanaged
@@ -122,7 +122,7 @@ const Map<String, String> systemClassUuids = {
   'project': SystemClassUuids.project,
   'trip': SystemClassUuids.trip,
   // The web link IS a source (
-  // RENAMED weblink → web_page 2026-10-23, source-library roster — the
+  // RENAMED weblink → web_page, source-library roster — the
   // UUID …0034 is unchanged).
   'web_page': SystemClassUuids.webPage,
   // Source-library roster: the 30 NEW
@@ -160,7 +160,7 @@ const Map<String, String> systemClassUuids = {
   'statute': SystemClassUuids.statute,
   'tv_broadcast': SystemClassUuids.tvBroadcast,
   'video_recording': SystemClassUuids.videoRecording,
-  // Workflows slice 2 (2026-10-30 — the everyday `question`/`plan` classes
+  // Workflows slice 2 (the everyday`question`/`plan` classes
   // the research workflow reuses; the TS manifest `SYSTEM_CLASS_UUIDS`
   // parity). Plain seeds exactly like the #14 follow-up four: unmanaged (no
   // gating, not a family base — features.ts parity, absent from the TS
@@ -171,7 +171,7 @@ const Map<String, String> systemClassUuids = {
 
 /// Icons for the family classes (TS manifest `SYSTEM_CLASS_ICONS` slice).
 const Map<String, String> systemClassIcons = {
-  // RENAMED 2026-10-28 (memorization-cards slice, lockstep with the TS seed
+  // RENAMED (memorization-cards slice, lockstep with the TS seed
   // manifest `SYSTEM_CLASS_ICONS`): card's icon moves from the generic
   // summary glyph to the playing-cards outline (the UUID …0011 is
   // unchanged; icon strings ride the stored class rows).
@@ -231,7 +231,7 @@ const Map<String, String> systemClassIcons = {
   'statute': 'mdiScaleBalance',
   'tv_broadcast': 'mdiTelevision',
   'video_recording': 'mdiVideoOutline',
-  // Workflows slice 2 (2026-10-30 — the everyday `question`/`plan` classes;
+  // Workflows slice 2 (the everyday`question`/`plan` classes;
   // the seeds.ts `SYSTEM_CLASS_ICONS` slice).
   'question': 'mdiHelpCircleOutline',
   'plan': 'mdiClipboardTextOutline',
@@ -241,7 +241,7 @@ const Map<String, String> systemClassIcons = {
 /// content (seeds.ts `SYSTEM_CLASS_DISPLAY_NAMES` slice — title-is-content;
 /// the raw keys stay code-facing vocabulary, these are the human wordings).
 /// Covers every class the local workspace seed emits AND the source-library
-/// roster the synced server seed carries (2026-10-23) — the local seed
+/// roster the synced server seed carries — the local seed
 /// writes its subset into its class.create content, exactly the server
 /// seed's shape (normal wording, "TV series" not "tv_series"). The
 /// seed-parity suite pins one entry per local-seed class key plus the
@@ -255,7 +255,7 @@ const Map<String, String> systemClassDisplayNames = {
   'code': 'Code',
   'asset': 'Asset',
   'whiteboard': 'Whiteboard',
-  // RENAMED 2026-10-28 (memorization-cards slice, lockstep with the TS seed
+  // RENAMED (memorization-cards slice, lockstep with the TS seed
   // manifest `SYSTEM_CLASS_DISPLAY_NAMES` — the UUID …0011 is unchanged, the
   // key `card` stays code-facing vocabulary): the compact-summary wording
   // retires in favor of the spaced-repetition recall role.
@@ -274,7 +274,7 @@ const Map<String, String> systemClassDisplayNames = {
   'source': 'Source',
   'web_page': 'Web page',
   // The pre-roster source-family children (the seeds.ts
-  // `SYSTEM_CLASS_DISPLAY_NAMES` slice; RENAMED 2026-10-23: article →
+  //`SYSTEM_CLASS_DISPLAY_NAMES` slice; RENAMED: article →
   // journal_article, movie → film — the local seed emits only web_page of
   // these, the rest arrive via a server attach).
   'book': 'Book',
@@ -291,7 +291,7 @@ const Map<String, String> systemClassDisplayNames = {
   'meeting': 'Meeting',
   'event': 'Event',
   'birthday': 'Birthday',
-  // The #14 follow-up five (owner list, 2026-10-06).
+  // The #14 follow-up five (owner list).
   'definition': 'Definition',
   'idea': 'Idea',
   'place': 'Place',
@@ -330,7 +330,7 @@ const Map<String, String> systemClassDisplayNames = {
   'statute': 'Statute',
   'tv_broadcast': 'TV broadcast',
   'video_recording': 'Video recording',
-  // Workflows slice 2 (2026-10-30 — the everyday `question`/`plan` classes).
+  // Workflows slice 2 (the everyday`question`/`plan` classes).
   'question': 'Question',
   'plan': 'Plan',
 };
@@ -338,7 +338,7 @@ const Map<String, String> systemClassDisplayNames = {
 /// Canonical `extends` edges between the family classes (TS manifest
 /// `SYSTEM_CLASS_EXTENDS` slice): the source family's full set — the
 /// pre-roster children, the RENAMED web_page (weblink → web_page
-/// 2026-10-23, source-library roster), and the 30-new roster ALL extending
+///, source-library roster), and the 30-new roster ALL extending
 /// source — plus meeting + birthday + trip under event (the event cascade)
 /// and person under agent.
 const Map<String, List<String>> systemClassExtends = {
@@ -354,7 +354,7 @@ const Map<String, List<String>> systemClassExtends = {
   'person': ['agent'],
   'meeting': ['event'],
   'birthday': ['event'],
-  // A trip IS an event (the #14 follow-up, owner list 2026-10-06): a trip
+  // A trip IS an event (the #14 follow-up, owner list): a trip
   // is calendar-bound, so the events toggle cascades to it — this map is
   // the cascade authority (seeds.ts `SYSTEM_CLASS_EXTENDS` parity).
   'trip': ['event'],
@@ -477,7 +477,7 @@ const Map<String, String> systemClassSeedUuids = {
   'statute': SystemClassUuids.statute,
   'tv_broadcast': SystemClassUuids.tvBroadcast,
   'video_recording': SystemClassUuids.videoRecording,
-  // Workflows slice 2 (2026-10-30 — the everyday `question`/`plan` classes
+  // Workflows slice 2 (the everyday`question`/`plan` classes
   // join the frozen-extends authority: the system lock must know EVERY
   // system class UUID or a server-origined class.setExtends on one of them
   // would be treated as a user-class op; both map to the empty parent set).
@@ -488,7 +488,7 @@ const Map<String, String> systemClassSeedUuids = {
 /// The seeded `extends` edges the feature-cascade slice [systemClassExtends]
 /// omits — the TS manifest `SYSTEM_CLASS_EXTENDS` is complete: organization
 /// under agent (RENAMED web_page carries its edge in [systemClassExtends]
-/// since 2026-10-23).
+/// since).
 const Map<String, List<String>> systemClassExtendsLockExtra = {
   'organization': ['agent'],
 };
@@ -663,13 +663,13 @@ List<WorkspaceFeature> gatingFeaturesForClass(String name) {
 /// binding, authored idempotently when the `tasks` feature enables
 /// (closes the "task property schemas never authored" row). Fixed ids end
 /// to end (schema + option uuids). Binding rows carry NO order (owner
-/// ruling 2026-10-21 — `sequence` retired from the binding; class panels
+/// ruling —`sequence` retired from the binding; class panels
 /// render alphabetically by property name). Status options carry the
 /// designed glyphs (the owner-mandated icon + color set);
 /// [display] (PROPERTY-level after the owner review) rides the
 /// SCHEMA entry — the Status schema defaults to 'bullet' (its value rides
 /// the block bullet as an icon button), the rest stay in the properties
-/// panel (null). [defaultValue] (schema-level, seeds.ts parity 2026-11-02)
+/// panel (null). [defaultValue] (schema-level, seeds.ts parity)
 /// rides the SCHEMA entry the same way — only the Status schema carries
 /// one (the Pending option id, a derived read). The binding row carries
 /// only the soft-unbind flag.
@@ -706,7 +706,7 @@ const List<TaskFamilySeedEntry> taskFamilySeed = [
     name: 'Status',
     type: 'select',
     display: 'bullet',
-    // seeds.ts `TASK_FAMILY_SEED.defaultValue` (2026-11-02): the Status
+    // seeds.ts`TASK_FAMILY_SEED.defaultValue`: the Status
     // schema's Pending default derives at read time — the class supplies
     // it, never materialized.
     defaultValue: TaskFamilyOptionUuids.pending,

@@ -33,7 +33,7 @@ type AnyClient = WorkspaceClient | WorkerClient;
  * the button element IS the badge: the count rides the ghost button as its
  * own label — transparent, no border at rest; the `active` fill is the only
  * background. A nested Badge pill doubled the box and overlapped (owner
- * screenshot 2026-10-28) — one element, one chrome.
+ * screenshot) — one element, one chrome.
  */
 export function BlockBacklinkToggle({
   count,

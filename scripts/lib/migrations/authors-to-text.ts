@@ -1,6 +1,6 @@
 /**
  * The authors-to-text migration's node-free planning core — the client-side
- * executor pattern (F3 fleet extraction, 2026-11-06), the Stage-1 proving
+ * executor pattern (F3 fleet extraction), the Stage-1 proving
  * pattern repeated: everything a keyed client needs to RUN this content-
  * class migration against its local UNSEALED derived store. NODE-DEP-FREE
  * by contract: no better-sqlite3, no RelayStorage, no fs, no node builtins
@@ -169,7 +169,7 @@ export interface WorkspacePlan {
   savedViews: SavedViewHit[];
   /**
    * Legacy saved views whose stored AST fails the current strict query-ast
-   * schema (live discovery 2026-10-24: a pre-strict view aborted the whole
+   * schema (live discovery: a pre-strict view aborted the whole
    * dry run). Listed as skipped, never aborting — planning, apply, verify.
    */
   unparseableViews: UnparseableView[];
@@ -242,7 +242,7 @@ function flattenedTitle(store: Store, nodeId: string): string {
  *
  * A stored view whose AST fails the current strict query-ast schema (a
  * legacy pre-strict token) is LISTED as unparseable-and-skipped, never an
- * abort — live discovery 2026-10-24: one such view in the personal workspace
+ * abort — live discovery: one such view in the personal workspace
  * killed the whole --all dry run before any planning output.
  */
 function enumerateSavedViews(store: Store): {

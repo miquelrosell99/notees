@@ -1,5 +1,5 @@
 /**
- * Block-level metadata tests (2026-10-01 layout): classes ride the block
+ * Block-level metadata tests (layout): classes ride the block
  * row's right-hand column, tags a dedicated row below (only when set — the
  * focused block view's root row excepted: it stays mounted even empty so
  * the zoomed block's Add-tag affordance is always reachable), and
@@ -208,7 +208,7 @@ describe("focused block view tags row", () => {
       <FocusedBlockView client={client} node={node!} viewMode="outline" />,
     );
     await flush();
-    // The root row's tags row renders EMPTY — the "Tags:" cue plus the
+    // The root row's tags row renders EMPTY — the "Tags: " cue plus the
     // dashed Add-tag affordance, no pills.
     const root = container.querySelector(`[data-block-id="${blockId}"]`)!;
     const tags = root.querySelector(":scope > .nt-block-tags");

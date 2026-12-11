@@ -95,7 +95,7 @@ try {
   if (names.length !== 3) fail(`expected 3 bindings, got ${JSON.stringify(names)}`);
 
   // Rename Summary to a very long name (truncation evidence). R7
-  // (2026-10-20): the panel is class-level only — the rename lives in the
+  //the panel is class-level only — the rename lives in the
   // definition modal, reachable from the row's COG.
   await pg.getByRole("button", { name: "Definition settings for Summary" }).click();
   const nameInput = pg.getByLabel("Property name");
@@ -154,7 +154,7 @@ try {
   await pg.waitForTimeout(500);
   await shot("02-config-panel-1440");
 
-  // The datetime row's definition modal (R7, 2026-10-20: precision/qualified
+  // The datetime row's definition modal (R7,: precision/qualified
   // are definition-level — they moved out of the inline panel into this
   // modal). DOM-dispatched clicks: the sidebar re-measures under Playwright's
   // pointer and role-clicks land unreliably here. The long row collapses

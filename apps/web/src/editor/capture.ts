@@ -3,7 +3,7 @@
  *
  * SCHEMA.md says candidateSpans is an "ordered nearest-first token id list",
  * but the flat content grammar has no token ids (the protocol amendment on
- * the typed_link row, decided 2026-09-26). The pragmatic interpretation,
+ * the typed_link row, decided). The pragmatic interpretation,
  * computed on every block save: each typed_link mark's candidateSpans is the
  * list of targetNodeIds of the MENTION tokens in the same block, ordered by
  * prose distance from the mark's start to the mention's start, deduped,

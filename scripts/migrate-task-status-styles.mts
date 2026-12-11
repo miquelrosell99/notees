@@ -1,5 +1,5 @@
 /**
- * Task-status styles migration (2026-10-05): the designed task-status
+ * Task-status styles migration: the designed task-status
  * options gained circle-family icons + colors (yellow pending, blue
  * review, red cancel, green done — owner-mandated), and the task class's
  * Status binding gained the "bullet" value-display position (the status value

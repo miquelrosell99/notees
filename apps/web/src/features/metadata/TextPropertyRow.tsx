@@ -39,7 +39,7 @@
  * gesture materializes it first, the ghost-realize precedent); carrier
  * rows render BlockRow, whose own grip menu covers them. A bound-but-empty row
  * renders the platform GHOST ROW (ui/GhostRow — the same muted "+ Add
- * block" affordance the outliner trails; the 2026-11-02 ruling: the ghost
+ * block" affordance the outliner trails; the ruling: the ghost
  * is the sole add affordance everywhere, never a field) — the realize
  * click mints the first carrier and opens the block editor.
  *
@@ -594,7 +594,7 @@ export function TextPropertyRow({
 
   /**
    * The empty-state cell: the platform GHOST ROW (ui/GhostRow — the same
-   * muted "+ Add block" affordance the outliner trails) — the 2026-11-02
+   * muted"+ Add block" affordance the outliner trails) — the 
    * ruling: empty text properties wear the ghost idiom, not a field. The
    * realize click mints an EMPTY carrier and opens the block editor on it
    * (the fresh-carrier effect); walking away without typing leaves the

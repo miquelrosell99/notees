@@ -157,7 +157,7 @@ export interface KdfRecord {
    * proving WHICH master key a record wraps. Lets the password-change route
    * verify the NEW record wraps the SAME master key before installing it
    * (without the fp, a mistyped new password would lock every other device
-   * out). Absent on legacy records (pre-2026-11-05): the server accepts those
+   * out). Absent on legacy records (pre): the server accepts those
    * but cannot verify key sameness.
    */
   keyFp?: string;
@@ -229,7 +229,7 @@ export function importMasterKey(bytes: Uint8Array, extractable = false): Promise
   ]);
 }
 
-// --- recovery codes (the only account-recovery path; 2026-11-05) ---------------------
+// --- recovery codes (the only account-recovery path) ---------------------
 //
 // A recovery code derives a key (fast scrypt — the work factor is the defense
 // against offline guessing of a high-entropy code) that WRAPS THE MASTER KEY
@@ -260,7 +260,7 @@ export function generateRecoveryCode(): string {
   return b64uEncode(randomBytes(10));
 }
 
-// --- machine keys (API-key custody; 2026-11-05) --------------------------------------
+// --- machine keys (API-key custody) --------------------------------------
 //
 // The recovery-code shape applied to API keys: a machine key token (nk_ +
 // 32 chars, ~190 bits) derives a key (fast scrypt — the token's entropy is
@@ -292,7 +292,7 @@ export function machineKeyVerifierOf(machineKeyBytes: Uint8Array): Uint8Array {
  * KDF contract) yielding BOTH the non-extractable handle (the session's
  * working key) and the raw 32-byte material. `bytes` exists so a caller
  * that must persist the key through a storage layer refusing CryptoKey
- * structured-clone (Firefox + IndexedDB, 2026-11-04) can do so without a
+ * structured-clone (Firefox + IndexedDB) can do so without a
  * second scrypt; the caller must not retain it beyond the put. The verifier
  * is checked before touching the wrapped key so a wrong password fails loud.
  */
@@ -445,7 +445,7 @@ export function exportWorkspaceKey(workspaceKey: CryptoKey): Promise<Uint8Array>
   return crypto.subtle.exportKey("raw", workspaceKey).then((buf) => new Uint8Array(buf));
 }
 
-// --- asset-byte sealing (plan 05) ------------------------------------------------
+// --- asset-byte sealing ------------------------------------------------
 //
 // CAS asset bytes seal with a PER-ASSET random 12-byte IV that lives OUTSIDE
 // the blob as server-side asset metadata (never wire/op-log state). The blob

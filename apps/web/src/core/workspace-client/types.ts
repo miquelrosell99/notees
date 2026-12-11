@@ -494,7 +494,7 @@ export interface ArchivedEntry {
 }
 
 /** Editable fields of a propertySchema.update write (all optional — patch).
- *  The owner-2026-10-20 fields ride the keep/clear contract: absent keeps
+ * The owner- fields ride the keep/clear contract: absent keeps
  *  the stored value, present-null clears (SCHEMA.md "Class properties"). */
 export interface UpdatePropertySchemaInput {
   name?: string;
@@ -519,7 +519,7 @@ export interface UpdatePropertySchemaInput {
    *  clears (PC2-typed at apply against the schema's stored type). */
   defaultValue?: unknown;
   /** The render contracts (PROPERTY-level): absent keeps, null clears.
-   *  (`readonly` retired 2026-10-21 — derived from the system list via
+   * (`readonly` retired — derived from the system list via
    *  @notees/domain isReadonlyProperty, never stored.) */
   display?: PropertyDisplay | null;
   hideWhenEmpty?: boolean | null;
@@ -547,7 +547,7 @@ export interface ClientPropertySchema {
   numberDecimals?: number | null;
   numberRounding?: "round" | "floor" | "ceil" | "truncate" | null;
   /** The render contracts (PROPERTY-level; null = panel / unset).
-   *  (`readonly` retired 2026-10-21 — derived from the system list, not
+   * (`readonly` retired — derived from the system list, not
    *  stored.) */
   display?: PropertyDisplay | null;
   hideWhenEmpty?: boolean | null;
@@ -559,7 +559,7 @@ export interface ClientPropertySchema {
 
 /**
  * The unified datetime write (SCHEMA.md "Datetime"): one point or a range.
- * `iso` is a calendar day ("2026-09-27"); the write path ensures the
+ *`iso` is a calendar day (""); the write path ensures the
  * year/month/day chain and links the ref at the schema's precision. `time`
  * (a well-formed "HH:MM") rides only day-precision schemas — the write fails
  * loud otherwise. A null range side writes an open side.
@@ -671,7 +671,7 @@ export interface EffectiveProperty {
     numberDecimals?: number | null;
     numberRounding?: "round" | "floor" | "ceil" | "truncate" | null;
     /** The render contracts (PROPERTY-level; null = panel / unset).
-     *  (`readonly` retired 2026-10-21 — derived from the system list.) */
+     * (`readonly` retired — derived from the system list.) */
     display?: PropertyDisplay | null;
     hideWhenEmpty?: boolean | null;
   } | null;
@@ -1009,7 +1009,7 @@ export interface WorkspaceClientOptions {
    * `snapshotUploadMinIntervalMs: 0` where a scenario's convergence rides on
    * per-cycle snapshot uploads — the production default (6 h) throttles
    * them, and pure log replay surfaces a delete-vs-concurrent-edit
-   * divergence the snapshot shortcut otherwise masks (2026-11-16).
+   * divergence the snapshot shortcut otherwise masks.
    */
   sync?: {
     snapshotUploadMinIntervalMs?: number;

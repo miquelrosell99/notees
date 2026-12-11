@@ -1,11 +1,11 @@
 """Synchronous REST client for a Notees server (relay protocol v2).
 
 Covers the endpoints the sync engine drives: v2 relay endpoints under
-``/api/relay/v2`` (WIRE.md: batch submit, catch-up, snapshot probe/download/
+``/api/relay/v2 `` (WIRE.md: batch submit, catch-up, snapshot probe/download/
 upload, stats) plus the object/assets API (CAS upload/download/info with the
-plan-05 encrypted-upload fields), the workspace listing and key routes, and
+ encrypted-upload fields), the workspace listing and key routes, and
 the login path (kept for servers that still issue bearer sessions; the v2
-relay authenticates with a single-user API key, ``X-API-Key``). All relay
+relay authenticates with a single-user API key, ``X-API-Key ``). All relay
 request/response bodies are camelCase JSON; envelopes travel inside them per
 the protocol models.
 """
@@ -46,28 +46,28 @@ __all__ = [
     "normalize_user_prefs",
 ]
 
-#: Maximum envelopes per ``POST /batch`` submission (WIRE.md).
+#: Maximum envelopes per ``POST /batch `` submission (WIRE.md).
 MAX_BATCH_SIZE = 1000
 
 #: Base path of the v2 relay API (WIRE.md).
 RELAY_V2_BASE = "/api/relay/v2"
 
 #: The spaced-repetition scheduler for the memorization-cards surface
-#: (``prefs.ts`` ``CardsAlgorithm`` parity).
+#: (``prefs.ts `` ``CardsAlgorithm `` parity).
 CardsAlgorithm = Literal["sm2", "fsrs"]
 
 #: The algorithm when neither the prefs store nor the device cache carried
-#: one (``prefs.ts`` ``DEFAULT_CARDS_ALGORITHM`` parity).
+#: one (``prefs.ts `` ``DEFAULT_CARDS_ALGORITHM `` parity).
 DEFAULT_CARDS_ALGORITHM: CardsAlgorithm = "fsrs"
 
 
 class AuthResult(BaseModel):
     """Successful authentication: bearer token plus the server user record.
 
-    Mirrors the server's login response — ``token``, ``expiresAt`` (epoch
-    millis), ``user``, and the password-derived ``kdf`` record (kept on the
+    Mirrors the server's login response — ``token ``, ``expiresAt `` (epoch
+    millis), ``user ``, and the password-derived ``kdf `` record (kept on the
     model; consumers that don't need it ignore it). Reads stay additive-tolerant
-    (the server may extend the response); missing ``token``/``expiresAt`` fail
+    (the server may extend the response); missing ``token ``/ ``expiresAt `` fail
     validation, which is what catches a drifted contract.
     """
 
@@ -80,11 +80,11 @@ class AuthResult(BaseModel):
 
 
 class WorkspaceRef(BaseModel):
-    """Workspace membership entry from ``GET /api/workspaces``.
+    """Workspace membership entry from ``GET /api/workspaces ``.
 
-    The server sends ``id``, ``name`` (null when unnamed), ``role``,
-    ``createdAt``, the relay ``envelopeCount`` / ``latestSeq`` stats, and
-    ``encrypted`` (a workspace_key row exists — the workspace is
+    The server sends ``id ``, ``name `` (null when unnamed), ``role ``,
+    ``createdAt ``, the relay ``envelopeCount `` / ``latestSeq `` stats, and
+    ``encrypted `` (a workspace_key row exists — the workspace is
     client-encrypted); the ref carries what the chrome addresses workspaces
     by.
     """
@@ -95,13 +95,13 @@ class WorkspaceRef(BaseModel):
 
 
 class SnapshotMeta(BaseModel):
-    """Snapshot metadata from ``GET /api/relay/v2/snapshot`` (WIRE.md).
+    """Snapshot metadata from ``GET /api/relay/v2/snapshot `` (WIRE.md).
 
-    Wire shape: ``snapshotId``, ``hlc``, ``hasSnapshot``, ``restoreEpoch``,
-    ``upToSeq`` (null when no snapshot exists), ``sealed``. ``workspaceId``
+    Wire shape: ``snapshotId ``, ``hlc ``, ``hasSnapshot ``, ``restoreEpoch ``,
+    ``upToSeq `` (null when no snapshot exists), ``sealed ``. ``workspaceId ``
     deliberately does not ride along — the client asked for exactly one
-    workspace. ``sealed`` declares what the blob IS: ``True`` = a sealed
-    image (a keyed client sealed it); ``False`` = a plaintext derived store
+    workspace. ``sealed `` declares what the blob IS: ``True `` = a sealed
+    image (a keyed client sealed it); ``False `` = a plaintext derived store
     (a keyless client upload, or the server's own self-heal snapshot) — the
     restore contract in :meth:`SyncEngine.maybe_restore_snapshot` keys off it.
     """
@@ -117,7 +117,7 @@ class SnapshotMeta(BaseModel):
 
 
 class SnapshotUploadResult(BaseModel):
-    """Acknowledgement of ``PUT /snapshot/data`` (201): the server's checkpoint."""
+    """Acknowledgement of ``PUT /snapshot/data `` (201): the server's checkpoint."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
@@ -128,7 +128,7 @@ class SnapshotUploadResult(BaseModel):
 
 
 class RelayStats(BaseModel):
-    """Relay statistics from ``GET /api/relay/v2/stats`` (WIRE.md).
+    """Relay statistics from ``GET /api/relay/v2/stats `` (WIRE.md).
 
     The projection-readiness fields (the reindex-observability slice) are
     optional: servers predating the signal omit them, and the strict model
@@ -149,11 +149,11 @@ class RelayStats(BaseModel):
 
 
 class AssetInfo(BaseModel):
-    """Asset metadata from ``GET /api/assets/:id/info``.
+    """Asset metadata from ``GET /api/assets/:id/info ``.
 
-    Wire shape: ``assetId``, ``hash``, ``mimeType``, ``size``, ``originalName``,
-    ``refs`` (the CAS ref count), and — plan 05 — ``iv``: the b64u 12-byte GCM
-    nonce of a sealed upload, ``None`` for plaintext assets (server metadata,
+    Wire shape: ``assetId ``, ``hash ``, ``mimeType ``, ``size ``, ``originalName ``,
+    ``refs `` (the CAS ref count), and — ``iv ``: the b64u 12-byte GCM
+    nonce of a sealed upload, ``None `` for plaintext assets (server metadata,
     never op-log state). The mime type of a sealed asset is the DECLARED type
     (sniffing is skipped on encrypted uploads).
     """
@@ -170,12 +170,12 @@ class AssetInfo(BaseModel):
 
 
 class AssetUploadResult(BaseModel):
-    """Acknowledgement of ``POST /api/assets`` (201).
+    """Acknowledgement of ``POST /api/assets `` (201).
 
     Carries the same metadata as :class:`AssetInfo` plus the optional
-    ``objectId`` when the upload attached to an object, and ``iv`` (plan 05):
+    ``objectId `` when the upload attached to an object, and ``iv ``:
     the b64u nonce just stored as asset metadata on an encrypted upload,
-    ``None`` on a plaintext one.
+    ``None `` on a plaintext one.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -191,8 +191,8 @@ class AssetUploadResult(BaseModel):
 
 
 def _as_id_list(input_value: Any) -> tuple[str, ...]:
-    """The prefs string-list filter (``prefs.ts`` ``normalizeUserPrefs``
-    ``asIds`` port): a list keeps its string entries, anything else is empty."""
+    """The prefs string-list filter (``prefs.ts `` ``normalizeUserPrefs ``
+    ``asIds `` port): a list keeps its string entries, anything else is empty."""
     if not isinstance(input_value, list):
         return ()
     return tuple(entry for entry in input_value if isinstance(entry, str))
@@ -200,8 +200,8 @@ def _as_id_list(input_value: Any) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class UserPrefs:
-    """Per-user UI prefs (the ``prefs.ts`` ``UserPrefs`` port): favorites /
-    recents are server-side UI state, ``cards_algorithm`` is the
+    """Per-user UI prefs (the ``prefs.ts `` ``UserPrefs `` port): favorites /
+    recents are server-side UI state, ``cards_algorithm `` is the
     memorization-cards scheduler. Tuples keep the record immutable."""
 
     favorites: tuple[str, ...]
@@ -210,12 +210,12 @@ class UserPrefs:
 
 
 def normalize_user_prefs(body: Any) -> UserPrefs:
-    """Server body → :class:`UserPrefs` (the ``prefs.ts:123``
-    ``normalizeUserPrefs`` port).
+    """Server body → :class:`UserPrefs` (the ``prefs.ts:123 ``
+    ``normalizeUserPrefs `` port).
 
     Field grammar is tolerant exactly like the web's normalize (list filters
-    keep strings, ``cardsAlgorithm`` accepts only ``"sm2"``/anything-else →
-    ``"fsrs"``), but a body that is not a JSON object at all fails loud —
+    keep strings, ``cardsAlgorithm `` accepts only ``"sm2" ``/anything-else →
+    ``"fsrs" ``), but a body that is not a JSON object at all fails loud —
     the response is never half-read.
 
     Raises:
@@ -238,9 +238,9 @@ class NoteesClient:
     Args:
         base_url: Server base URL; a trailing slash is stripped.
         token: Optional bearer token applied to every request (login path).
-        api_key: Optional single-user API key (``X-API-Key``) applied to every
+        api_key: Optional single-user API key (``X-API-Key ``) applied to every
             request; this is the v2 relay auth mode and works without login.
-        transport: Optional httpx transport (e.g. ``httpx.MockTransport`` in tests).
+        transport: Optional httpx transport (e.g. ``httpx.MockTransport `` in tests).
         timeout: Per-request timeout in seconds.
 
     Attributes:
@@ -272,10 +272,10 @@ class NoteesClient:
         """Log in and store the issued bearer token for subsequent requests.
 
         The v2 relay does not need this: an API key passed to the constructor
-        (or persisted via ``config_store.save_api_key``) authenticates every
+        (or persisted via ``config_store.save_api_key ``) authenticates every
         relay endpoint directly.
 
-        The login body is exactly ``{email, password}``: the server schema is
+        The login body is exactly ``{email, password} ``: the server schema is
         strict (extra keys are rejected with 422), and session lifetime is
         server-owned — 30-day sessions with sliding renewal, with no
         remember-me or 2FA fields (the Flutter client documents the same
@@ -297,20 +297,20 @@ class NoteesClient:
         self._client.headers["Authorization"] = f"Bearer {result.token}"
         return result
     def ws_token(self) -> str | None:
-        """Return the credential for the WebSocket ``Authorization: Bearer``
+        """Return the credential for the WebSocket ``Authorization: Bearer ``
         upgrade header.
 
         Prefers the API key (v2 relay auth); falls back to the bearer token
-        from login. ``None`` when the client is unauthenticated.
+        from login. ``None `` when the client is unauthenticated.
         """
         return self._api_key or self._token
 
     def unlock(self, email: str, password: str) -> dict[str, Any]:
-        """Re-derive the master key in-session (``POST /api/auth/unlock`` —
+        """Re-derive the master key in-session (``POST /api/auth/unlock `` —
         the W2 unlock re-prompt port).
 
         The caller already holds a live credential (a remembered session or
-        an API key), so this endpoint mints NO session — it answers ``{kdf}``
+        an API key), so this endpoint mints NO session — it answers ``{kdf} ``
         only. It is a password oracle all the same: the SAME per-IP counter
         and per-account lockout as login, so a 429 carries the server's
         retry detail and a wrong password answers 401.
@@ -320,13 +320,13 @@ class NoteesClient:
             password: Account password.
 
         Returns:
-            The validated ``kdf`` record body (feed to
+            The validated ``kdf `` record body (feed to
             :class:`notees_gtk.core.protocol.crypto.KdfRecord`).
 
         Raises:
-            AuthenticationError: 401 ``invalid_credentials``.
+            AuthenticationError: 401 ``invalid_credentials ``.
             RateLimitedError: 429 — the per-IP counter or the account
-                lockout (``account_locked``; the detail carries the retry).
+                lockout (``account_locked ``; the detail carries the retry).
             ApiError: The request failed otherwise.
             ValueError: The server answered a malformed body.
         """
@@ -341,9 +341,9 @@ class NoteesClient:
     def list_workspaces(self) -> list[WorkspaceRef]:
         """List the current user's workspaces.
 
-        ``GET /api/workspaces`` answers ``{ "workspaces": [...] }`` — one entry
-        per membership with ``id``, ``name`` (null when unnamed), ``role``,
-        ``createdAt``, and the relay ``envelopeCount`` / ``latestSeq`` stats.
+        ``GET /api/workspaces `` answers ``{ "workspaces": [...] } `` — one entry
+        per membership with ``id ``, ``name `` (null when unnamed), ``role ``,
+        ``createdAt ``, and the relay ``envelopeCount `` / ``latestSeq `` stats.
         """
         data = self._get_json("/api/workspaces")
         return [WorkspaceRef.model_validate(item) for item in data["workspaces"]]
@@ -351,7 +351,7 @@ class NoteesClient:
     # -------------------------------------------------------- workspace key
 
     def fetch_workspace_key(self, workspace_id: str) -> str | None:
-        """Fetch the workspace's E2EE wrapped key (``GET /workspaces/:id/key``).
+        """Fetch the workspace's E2EE wrapped key (``GET /workspaces/:id/key ``).
 
         The server stores ONE opaque wrapped-key string per workspace (the
         client wrapped the workspace key with its account master key; the
@@ -359,7 +359,7 @@ class NoteesClient:
         principal (operator) is 403 on this route, as is a non-member.
 
         Returns:
-            The wrapped key string, or ``None`` on 404 — either no key is
+            The wrapped key string, or ``None `` on 404 — either no key is
             stored yet (the caller ensures one with :meth:`store_workspace_key`)
             or the membership does not exist (existence is never revealed).
 
@@ -379,7 +379,7 @@ class NoteesClient:
         return wrapped
 
     def store_workspace_key(self, workspace_id: str, wrapped_key: str) -> str:
-        """Ensure the workspace's wrapped key (``PUT /workspaces/:id/key``).
+        """Ensure the workspace's wrapped key (``PUT /workspaces/:id/key ``).
 
         First write wins: the server NEVER overwrites an existing key row —
         a concurrent sibling's PUT that lands first answers 409, and the
@@ -389,11 +389,11 @@ class NoteesClient:
 
         Args:
             workspace_id: Workspace to key.
-            wrapped_key: The b64u ``iv ‖ tag ‖ ct`` record to store when the
+            wrapped_key: The b64u ``iv ‖ tag ‖ ct `` record to store when the
                 workspace is not yet keyed.
 
         Returns:
-            The wrapped key now authoritatively stored — ``wrapped_key`` on
+            The wrapped key now authoritatively stored — ``wrapped_key `` on
             a first write, the winner's on a 409 adopt.
 
         Raises:
@@ -414,8 +414,8 @@ class NoteesClient:
     # ------------------------------------------------------------------ prefs
 
     def get_prefs(self) -> UserPrefs:
-        """Fetch the account's per-user UI prefs (``GET /api/me/prefs``, the
-        ``client-server.ts:54`` port — header auth as the other methods).
+        """Fetch the account's per-user UI prefs (``GET /api/me/prefs ``, the
+        ``client-server.ts:54 `` port — header auth as the other methods).
 
         Raises:
             ValueError: The server answered a malformed body.
@@ -426,13 +426,13 @@ class NoteesClient:
         return normalize_user_prefs(self._get_json("/api/me/prefs"))
 
     def patch_prefs(self, *, cards_algorithm: CardsAlgorithm) -> UserPrefs:
-        """Merge-patch the account's prefs (``PUT /api/me/prefs``, the
-        ``client-server.ts`` ``patchPrefs`` port); this slice carries the
-        ``cardsAlgorithm`` scalar the hub selector writes. The server's
+        """Merge-patch the account's prefs (``PUT /api/me/prefs ``, the
+        ``client-server.ts `` ``patchPrefs `` port); this slice carries the
+        ``cardsAlgorithm `` scalar the hub selector writes. The server's
         normalized answer is returned.
 
         Raises:
-            ValueError: ``cards_algorithm`` is not ``"sm2"``/``"fsrs"``.
+            ValueError: ``cards_algorithm `` is not ``"sm2" ``/ ``"fsrs" ``.
             ApiError: The request failed.
         """
         if cards_algorithm not in ("sm2", "fsrs"):
@@ -446,8 +446,8 @@ class NoteesClient:
         """Submit a batch of envelopes to the relay, returning the server-saved ids.
 
         Duplicate envelope ids are silently ignored server-side, so
-        ``savedIds`` may omit ids that were sent (retry-safe). Client-side
-        pre-checks (WIRE.md limits) raise ``ValueError`` before any request
+        ``savedIds `` may omit ids that were sent (retry-safe). Client-side
+        pre-checks (WIRE.md limits) raise ``ValueError `` before any request
         is made: at most :data:`MAX_BATCH_SIZE` envelopes, each payload at most
         :data:`MAX_ENVELOPE_SIZE_BYTES` bytes serialized.
 
@@ -474,7 +474,7 @@ class NoteesClient:
 
         Args:
             workspace_id: Workspace to catch up on.
-            after_seq: Exclusive seq cursor; ``0`` fetches from the beginning.
+            after_seq: Exclusive seq cursor; ``0 `` fetches from the beginning.
             limit: Page size, clamped server-side to [1, 10,000].
         """
         body = CatchUpRequest(workspace_id=workspace_id, after_seq=after_seq, limit=limit).model_dump(
@@ -499,14 +499,14 @@ class NoteesClient:
         Args:
             workspace_id: Workspace the snapshot belongs to.
             data: Raw snapshot bytes (a serialized derived-state SQLite db,
-                or a sealed image — see ``sealed``).
+                or a sealed image — see ``sealed ``).
             hlc: The HLC up to which the snapshot covers the operation log;
-                sent as the ``physical``/``logical`` query parameters.
+                sent as the ``physical ``/ ``logical `` query parameters.
             sealed: Declare the body a SEALED image (the engine's crypto
-                branch is the only sealer) via ``sealed=1``; absent means a
+                branch is the only sealer) via ``sealed=1 ``; absent means a
                 plaintext derived store. Sealed uploads skip the server's
                 sanity gate (ciphertext is opaque) — the flag rides the
-                snapshot row and is served back as ``sealed`` in the probe.
+                snapshot row and is served back as ``sealed `` in the probe.
 
         Returns:
             The server's acknowledgement (snapshot id + covered seq).
@@ -521,11 +521,11 @@ class NoteesClient:
         """Stage one part of a multipart snapshot upload (WIRE.md).
 
         Optional transport — large checkpoints only; the single
-        :meth:`upload_snapshot` stays the default path. ``upload`` is a
-        client-generated uuid naming the multipart upload; ``index`` is
+        :meth:`upload_snapshot` stays the default path. ``upload `` is a
+        client-generated uuid naming the multipart upload; ``index `` is
         zero-based and each index stages exactly once (a duplicate index is
         rejected 422). The part body is binary; 201 acknowledges
-        ``{upload, index}``.
+        ``{upload, index} ``.
         """
         if index < 0:
             raise ValueError(f"part index must be non-negative, got {index}")
@@ -547,8 +547,8 @@ class NoteesClient:
 
         Concatenates the upload's parts 0..N-1 in order and stores the
         result as the checkpoint — the same sanity gate (sealed uploads are
-        exempt) and the same ``sealed`` flag as the single PUT; the 201 body
-        mirrors it. An unknown upload is 404; a ``parts`` count that does
+        exempt) and the same ``sealed `` flag as the single PUT; the 201 body
+        mirrors it. An unknown upload is 404; a ``parts `` count that does
         not match the staged indexes is 422; a gate failure is 422 with the
         staged parts left in place.
 
@@ -559,7 +559,7 @@ class NoteesClient:
             parts: The number of parts claimed; must match the staged
                 indexes exactly.
             hlc: The HLC up to which the snapshot covers the operation log.
-            sealed: Declare the committed image sealed (``sealed=1``).
+            sealed: Declare the committed image sealed (``sealed=1 ``).
 
         Returns:
             The server's acknowledgement (snapshot id + covered seq).
@@ -595,28 +595,28 @@ class NoteesClient:
         object_id: str | None = None,
         workspace_id: str | None = None,
     ) -> AssetUploadResult:
-        """Upload bytes to CAS (``POST /api/assets``, multipart).
+        """Upload bytes to CAS (``POST /api/assets ``, multipart).
 
-        Plaintext path (``iv is None``): today's shape — one file part (+
-        optional ``objectId`` text field); the server magic-byte-sniffs the
-        type. Encrypted path (plan 05): ``data`` is the sealed ``tag ‖ ct``
+        Plaintext path (``iv is None ``): today's shape — one file part (+
+        optional ``objectId `` text field); the server magic-byte-sniffs the
+        type. Encrypted path: ``data `` is the sealed ``tag ‖ ct ``
         blob (see :func:`notees_gtk.core.protocol.crypto.seal_asset_if_keyed`)
-        and the upload DECLARES itself — ``encrypted``, the declared
-        ``mimeType``, and the b64u ``iv`` multipart fields — so the server
+        and the upload DECLARES itself — ``encrypted ``, the declared
+        ``mimeType ``, and the b64u ``iv `` multipart fields — so the server
         skips sniffing and stores the declared type + the iv as asset
         metadata. A plaintext client cannot smuggle a declared type past
-        sniffing: without ``encrypted`` the fields are ignored.
+        sniffing: without ``encrypted `` the fields are ignored.
 
         Args:
             data: The bytes to store (plaintext or the sealed blob).
-            filename: The file part's name (``originalName`` server-side).
-            mime_type: Declared type — REQUIRED when ``iv`` is given.
-            iv: b64u 12-byte nonce of a sealed upload, else ``None``.
-            object_id: Optional node to ``asset.attach`` the upload to.
-            workspace_id: Optional ``X-Workspace-Id`` (else the server default).
+            filename: The file part's name (``originalName `` server-side).
+            mime_type: Declared type — REQUIRED when ``iv `` is given.
+            iv: b64u 12-byte nonce of a sealed upload, else ``None ``.
+            object_id: Optional node to ``asset.attach `` the upload to.
+            workspace_id: Optional ``X-Workspace-Id `` (else the server default).
 
         Raises:
-            ValueError: ``iv`` given without a declared ``mime_type``.
+            ValueError: ``iv `` given without a declared ``mime_type ``.
             ApiError: The server rejected the upload.
         """
         fields: dict[str, str] = {}
@@ -639,20 +639,20 @@ class NoteesClient:
         return AssetUploadResult.model_validate(response.json())
 
     def get_asset(self, asset_id: str, *, workspace_id: str | None = None) -> bytes:
-        """Download an asset's raw stored bytes (``GET /api/assets/:id``).
+        """Download an asset's raw stored bytes (``GET /api/assets/:id ``).
 
         The bytes are exactly what CAS stores — plaintext or the sealed
-        ``tag ‖ ct`` blob; openness is the caller's job via the asset info's
-        ``iv`` (see :func:`notees_gtk.core.protocol.crypto.open_asset_if_sealed`).
+        ``tag ‖ ct `` blob; openness is the caller's job via the asset info's
+        ``iv `` (see :func:`notees_gtk.core.protocol.crypto.open_asset_if_sealed`).
         """
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
         response = self._send("GET", f"/api/assets/{asset_id}", headers=headers)
         return response.content
 
     def get_asset_info(self, asset_id: str) -> AssetInfo:
-        """Fetch an asset's metadata (``GET /api/assets/:id/info``).
+        """Fetch an asset's metadata (``GET /api/assets/:id/info ``).
 
-        ``iv`` present means the bytes are sealed — download + decrypt needs
+        ``iv `` present means the bytes are sealed — download + decrypt needs
         the workspace key, and without one the caller's honest-fallback
         surface applies (never a throw).
         """

@@ -1,8 +1,8 @@
 /**
- * Per-user UI prefs — ONE OPAQUE BLOB (plan 07).
+ * Per-user UI prefs — ONE OPAQUE BLOB.
  *
  * favorites/recents/cardsAlgorithm/adsApiToken are per-user UI state (never
- * op-log state), previously four server-interpreted columns. Plan 07
+ * op-log state), previously four server-interpreted columns. 
  * collapses them into a single opaque string the client owns:
  *
  *  - UNWRAPPED form: the JSON `{v:1, favorites, recents, cardsAlgorithm,

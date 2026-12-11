@@ -31,7 +31,7 @@
  *      - object.create that fails a write-time guard (MoveGuardError) with
  *        zero later ops referencing the node (a negative-test "bad claim"
  *        the server API accepted into the log without applying).
- *  V4  Reference-ghost envelopes — the 2026-11-02 prune class: creates
+ * V4 Reference-ghost envelopes — the prune class: creates
  *      deleted below an unchecked watermark left later ops that REFERENCE
  *      the never-created nodes (object.update/class.unassign naming missing
  *      nodes, property.set {nodeId} values to ghosts, missing date-chain

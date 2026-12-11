@@ -214,7 +214,7 @@ const ASSET_MIME_EXTENSIONS: Record<string, string> = {
 
 /** Extracts a credential from X-API-Key or Authorization: Bearer.
  *
- * Query-string credentials were retired (2026-10-22): a bearer token in a
+ * Query-string credentials were retired: a bearer token in a
  * URL lands in every proxy/access/error log along the way. Browser
  * WebSocket clients mint a short-lived single-use ticket instead
  * (POST /tickets, WIRE.md §2); native clients set headers normally.

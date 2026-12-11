@@ -354,7 +354,7 @@ class TestWireNodeFields:
     def test_object_update_accepts_the_field_and_its_null_clear(self, key: str) -> None:
         validate_payload("object.update", {"objectId": UUID_1, key: UUID_2})
         # A null-only update still satisfies the at-least-one-field refine
-        # (key presence, the zod ``Object.keys(p).length > 1`` parity).
+        # (key presence, the zod ``Object.keys(p).length > 1 `` parity).
         validate_payload("object.update", {"objectId": UUID_1, key: None})
 
     @pytest.mark.parametrize(
@@ -374,7 +374,7 @@ class TestWireNodeFields:
     def test_description_accepts_text_and_its_null_clear(self) -> None:
         validate_payload("object.update", {"objectId": UUID_1, "description": "Subtitle text"})
         # A null-only update still satisfies the at-least-one-field refine
-        # (key presence, the zod ``Object.keys(p).length > 1`` parity).
+        # (key presence, the zod ``Object.keys(p).length > 1 `` parity).
         validate_payload("object.update", {"objectId": UUID_1, "description": None})
 
     def test_description_accepts_text_past_512_chars(self) -> None:
@@ -1074,7 +1074,7 @@ class TestPropertyDisplayPositions:
             )
 
     def test_schema_render_contract_flags_parse_on_create_and_update(self) -> None:
-        # ``readonly`` retired outright (derived
+        # ``readonly `` retired outright (derived
         # from the system list, not stored): the strict schemas reject it
         # on both payloads like any retired key.
         for op_type, base in (

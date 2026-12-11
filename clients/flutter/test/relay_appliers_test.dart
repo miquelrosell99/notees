@@ -319,7 +319,7 @@ void main() {
       ));
 
       // Both nested containers recurse (TS edges.ts parity — the heading
-      // arm was missing until 2026-11-03).
+      // arm was missing until).
       final db = await database.database;
       final edges = await db.rawQuery(
         "SELECT type, target_id FROM edge WHERE source_id = ? AND type = 'mention'",
@@ -2495,7 +2495,7 @@ void main() {
         ));
         // An embedded Task block under the page, then un-parented:
         // parentless with the bit 1 AND a block-role class — the
-        // 2026-10-24 contract wins, it stays a block when parented.
+        // contract wins, it stays a block when parented.
         await appliers.apply(envelope(
           id: '0192a000-0000-7000-8000-000000000233',
           opType: 'object.create',

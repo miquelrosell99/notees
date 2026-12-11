@@ -71,9 +71,9 @@ describe("system seeds (ported)", () => {
 
   it("property specs bind to real classes (when bound — PG10 made bindTo optional for the global alias); options carry unique ids", () => {
     for (const [name, spec] of Object.entries(SYSTEM_PROPERTY_SPECS)) {
-      // PG10 (2026-10-04): bindTo-less specs seed the schema at global scope
+      // PG10: bindTo-less specs seed the schema at global scope
       // with no class binding (the alias property — "page" is not a class).
-      // The multi-class bind (2026-11-06, `repeat`): bindTo may name a class
+      // The multi-class bind (`repeat`): bindTo may name a class
       // LIST — the schema's scope is the union, one binding row per class.
       if (spec.bindTo !== undefined) {
         const boundClasses = Array.isArray(spec.bindTo) ? spec.bindTo : [spec.bindTo];
@@ -97,7 +97,7 @@ describe("system seeds (ported)", () => {
     // The url spec is bound (the source binding row lands —
     // url is a default source-family property, not web_page-only) but
     // explicitly global — a url is generically reusable. The dedicated `url`
-    // property type is RETIRED (2026-10-28): the spec seeds `type: "text"`
+    // property type is RETIRED: the spec seeds`type: "text"`
     // (the uuid …0000-000000000024 unchanged; live logs converge by
     // scripts/migrate-url-type-to-text.mts).
     expect(SYSTEM_PROPERTY_SPECS.url).toMatchObject({ type: "text", bindTo: "source", global: true });
@@ -111,12 +111,12 @@ describe("system seeds (ported)", () => {
     // The task family (TASK_FAMILY_SEED, authored by the applier ensure +
     // the web self-heal) is global by ruling — the manifest seeds no scope.
     expect(TASK_FAMILY_SEED.map((entry) => entry.property)).toContain("taskStatus");
-    // `project` joins the global list (2026-10-28): the task→project
+    //`project` joins the global list: the task→project
     // membership relation is generically reusable — only the BINDING ROW on
     // `task` is task-local (the url→source precedent).
     expect(SYSTEM_PROPERTY_SPECS.project).toMatchObject({ bindTo: "task", global: true });
-    // `attachments` joins the global list (2026-12-02, the file-drop slice —
-    // amends the 2026-10-20 local ruling): dropping a file on ANY node
+    //`attachments` joins the global list (the file-drop slice —
+    // amends the local ruling): dropping a file on ANY node
     // attaches it; the source binding row stays (the url→source precedent).
     expect(SYSTEM_PROPERTY_SPECS.attachments).toMatchObject({
       type: "asset",
@@ -144,10 +144,10 @@ describe("system seeds (ported)", () => {
     // manifests.
     const pinnedSpecs = new Set<SystemPropertyName>([
       // The source base family (the SPECS-loop binding rows on `source`).
-      // AMENDED 2026-11-02: pmid joins the base family (the resolver's PMID
+      // AMENDED: pmid joins the base family (the resolver's PMID
       // support — a PubMed identifier is a first-class base identifier like
       // doi); live workspaces converge by scripts/migrate-pmid-property.mts.
-      // AMENDED 2026-11-02 (full Zotero alignment, same pass): pmcid pins
+      // AMENDED (full Zotero alignment, same pass): pmcid pins
       // alongside pmid the same way.
       "authors",
       "citekey",
@@ -158,7 +158,7 @@ describe("system seeds (ported)", () => {
       "publicationDate",
       "url",
       // The meeting family (location; agenda stays unpinned — the withdrawn
-      // meetingDate took its pin with it 2026-10-30).
+      // meetingDate took its pin with it).
       "location",
       // The contacts family (contacts-management slice 1): the agent base's
       // at-a-glance channels pin; address/website/jobTitle/worksAt stay
@@ -168,7 +168,7 @@ describe("system seeds (ported)", () => {
       "phone",
     ]);
     const pinnedTaskFamily = new Set<SystemPropertyName>([
-      // AMENDED 2026-11-24 (the priority-surfacing slice): taskPriority joins
+      // AMENDED (the priority-surfacing slice): taskPriority joins
       // the pinned tier; live workspaces converge by re-running
       // scripts/migrate-seed-pins.mts (its targets derive from the manifest).
       "taskStatus",
@@ -331,7 +331,7 @@ describe("system seeds (ported)", () => {
       bindTo: "person",
       targetClassFilter: ["organization"],
     });
-    // Family-identity locality (the 2026-10-20 seed-scope audit): no
+    // Family-identity locality (the seed-scope audit): no
     // contacts spec is global — the given/family split precedent.
     for (const name of ["email", "phone", "address", "website", "jobTitle", "worksAt"] as const) {
       expect(SYSTEM_PROPERTY_SPECS[name]?.global, `spec ${name} must stay local`).toBeUndefined();
@@ -354,7 +354,7 @@ describe("system seeds (ported)", () => {
     ];
     expect(allIds).not.toContain("00000000-0000-0000-0000-000000000018");
     expect(allIds).not.toContain("00000000-0000-0000-0000-000000000025");
-    // The meetingDate property withdrew 2026-10-30 (the meeting class
+    // The meetingDate property withdrew (the meeting class
     // inherits eventDate through the extends chain); the migration converges
     // live logs. Never reuse.
     expect(allIds).not.toContain("00000000-0000-0000-0003-000000000007");
@@ -407,7 +407,7 @@ describe("system seeds (ported)", () => {
     const { readFileSync } = await import("node:fs");
     const { fileURLToPath } = await import("node:url");
     const source = readFileSync(fileURLToPath(new URL("../src/seeds.ts", import.meta.url)), "utf8");
-    const slot = source.indexOf("…0025 WITHDRAWN 2026-10-23");
+    const slot = source.indexOf("…0025 WITHDRAWN");
     expect(slot).toBeGreaterThan(-1);
     expect(source.slice(slot, slot + 400)).toContain("journal_article");
     expect(source.slice(slot, slot + 400)).toContain("never reuse");
@@ -522,16 +522,16 @@ describe("system seeds (ported)", () => {
       expect(SYSTEM_CLASS_EXTENDS[name]).toEqual(["source"]);
       expect(SEEDED_SYSTEM_CLASSES).toContain(name);
     }
-    // 2026-10-23 amendment (source-library slice 1, task 4): `authors` is
+    // amendment (source-library slice 1, task 4):`authors` is
     // RETYPED object→text, multi — free-text author strings on the source
     // family; the node-typed experiment is REINSTATED as `linkedAuthors`
     // (…0006-…0001 — new block, the burned …0025 stays burned). Live values
     // migrate via scripts/migrate-authors-to-text.mts (task 8).
     expect(SYSTEM_PROPERTY_UUIDS.authors).toBe("00000000-0000-0000-0000-000000000012");
-    // The seed pin sets slice (2026-10-27) pins the source base family:
+    // The seed pin sets slice pins the source base family:
     // authors (and citekey/doi/publicationDate/url, asserted in the pin-set
     // declaration test) ride `pinned: true`. The node-row previews slice
-    // (2026-11-08) flags authors for the row (publicationDate too — the
+    // flags authors for the row (publicationDate too — the
     // preview roster is gated by the declaration test).
     expect(SYSTEM_PROPERTY_SPECS.authors).toEqual({
       type: "text",
@@ -563,7 +563,7 @@ describe("system seeds (ported)", () => {
     // docketNumber, reporter, reporterVolume, firstPage, dateDecided — `case`
     // has no class) and the already-seeded fields (isbn/doi/
     // publicationDate/publisher/url/citekey — never duplicated).
-    // RULING 2026-10-24 (owner): only the SHARED BASE binds at source —
+    // RULING (owner): only the SHARED BASE binds at source —
     // linkedAuthors/editors in this block (authors/isbn/doi/publicationDate/
     // publisher/citekey/url/attachments ride the …0000- block) — every
     // type-specific field is `bind: false`: the schema seeds scoped [source]
@@ -657,14 +657,14 @@ describe("system seeds (ported)", () => {
       ["websiteTitle", "000000000053", text, "Website title"],
       ["websiteType", "000000000054", text, "Website type"],
       ["workType", "000000000055", text, "Type"],
-      // Late addition (2026-11-02, the resolver's PMID support): pmid is a
+      // Late addition (the resolver's PMID support): pmid is a
       // BASE-family identifier like doi — real binding row on source + PINNED,
       // NOT a bind:false pool field. It APPENDS at the next free slot (…056):
       // the alphabetical fill order placed …033–…055 and the UUIDs are stable
       // identity, never renumbered. Live workspaces converge by
       // scripts/migrate-pmid-property.mts.
       ["pmid", "000000000056", { type: "text", bindTo: "source", pinned: true }, "PMID"],
-      // Tail block (2026-11-02, full Zotero field alignment): the 31 remaining
+      // Tail block (full Zotero field alignment): the 31 remaining
       // Zotero fields append at …057–…075, after pmid — the UUIDs are stable
       // identity, never renumbered. pmcid mirrors pmid exactly (base family,
       // pinned); every other row is a bind:false pool field whose per-class
@@ -766,7 +766,7 @@ describe("system seeds (ported)", () => {
     const base = new Set<SystemPropertyName>([
       "authors", "linkedAuthors", "editors", "doi", "isbn", "publicationDate",
       "publisher", "citekey", "url", "attachments",
-      // pmid joins the base family 2026-11-02 (the resolver's PMID support) —
+      // pmid joins the base family (the resolver's PMID support) —
       // a real binding row on source, binding defaults true. pmcid joins the
       // same day (full Zotero alignment) — a PubMed Central identifier is a
       // first-class base identifier like pmid/doi, pinned the same way.
@@ -794,7 +794,7 @@ describe("system seeds (ported)", () => {
       expect(SYSTEM_PROPERTY_SPECS[name]?.bindTo, `${name} stays scoped to source`).toBe("source");
     }
     // …and the base in the …0006- block is exactly linkedAuthors + editors
-    // + pmid + pmcid (both joined 2026-11-02).
+    // + pmid + pmcid (both joined).
     const blockBase = (Object.keys(SYSTEM_PROPERTY_UUIDS) as SystemPropertyName[]).filter(
       (name) =>
         SYSTEM_PROPERTY_UUIDS[name].startsWith("00000000-0000-0000-0006-") &&
@@ -808,7 +808,7 @@ describe("system seeds (ported)", () => {
     // never reused); the domain-wide block rule above pins the prefix.
     expect(SYSTEM_PROPERTY_UUIDS.hasTemplate).toBe("00000000-0000-0000-0000-000000000026");
     // D1: the relation lives on the class node, multi, targeting templates.
-    // M47 (2026-10-07): no bindTo — the retired `class` meta class used to
+    // M47: no bindTo — the retired`class` meta class used to
     // host the binding; the schema is global-scope, values authored on class
     // nodes (the aliasOf precedent). The template filter stays.
     expect(SYSTEM_PROPERTY_SPECS.hasTemplate).toEqual({
@@ -864,19 +864,19 @@ describe("system seeds (ported)", () => {
     expect(SYSTEM_CLASS_EXTENDS.meeting).toEqual(["event"]);
     expect(SYSTEM_CLASS_EXTENDS.event).toBeUndefined();
     // The families continue the workflow-properties block (task family
-    // …001–…006; meeting …008–…009 — …007 (meetingDate) withdrew 2026-10-30;
+    // …001–…006; meeting …008–…009 — …007 (meetingDate) withdrew;
     // event …010 — the pinned block rule above covers …0003-…).
     expect(SYSTEM_PROPERTY_UUIDS).not.toHaveProperty("meetingDate");
     expect(SYSTEM_PROPERTY_SPECS).not.toHaveProperty("meetingDate");
     expect(SYSTEM_PROPERTY_UUIDS.location).toBe("00000000-0000-0000-0003-000000000008");
     expect(SYSTEM_PROPERTY_UUIDS.agenda).toBe("00000000-0000-0000-0003-000000000009");
     expect(SYSTEM_PROPERTY_UUIDS.eventDate).toBe("00000000-0000-0000-0003-000000000010");
-    // Amended time-of-day law (2026-10-09): the date bindings are
+    // Amended time-of-day law: the date bindings are
     // datetime-typed — a value may carry a wall-clock time beside the
     // day-node anchor; full-day (no `time`) stays the default.
-    // Seed pin sets slice (2026-10-27, amended by the meetingDate retirement):
+    // Seed pin sets slice (amended by the meetingDate retirement):
     // location pins, agenda stays unpinned (the full declared roster is
-    // gated by the pin-set test). Node-row previews slice (2026-11-08):
+    // gated by the pin-set test). Node-row previews slice:
     // location + eventDate carry the row preview (meeting/trip inherit the
     // date's flag through extends — the preview roster is gated by the
     // declaration test).
@@ -905,7 +905,7 @@ describe("system seeds (ported)", () => {
     expect(SYSTEM_PROPERTY_SPECS).not.toHaveProperty("birthdayDate");
     // The chip-eligibility row: eventDate re-bound on birthday (mirrors the
     // seed; there must be exactly one such extra binding). The row carries
-    // the node-row preview flag (2026-11-08 — a birthday's date reads in
+    // the node-row preview flag (a birthday's date reads in
     // the row).
     const extra = SYSTEM_EXTRA_CLASS_BINDINGS.filter(
       (binding) => binding.property === "eventDate" && binding.bindTo === "birthday",
@@ -921,7 +921,7 @@ describe("system seeds (ported)", () => {
     expect(SYSTEM_PROPERTY_UUIDS.project).toBe("00000000-0000-0000-0003-000000000012");
     // The spec: object-typed ({nodeId} refs), MULTI, filter ["project"],
     // global scope with the class-local binding row on `task` (the
-    // url→source precedent), hideWhenEmpty, NO pin (the 2026-10-27 pin
+    // url→source precedent), hideWhenEmpty, NO pin (the pin
     // ruling declares the roster — project lands in no declared pin set).
     expect(SYSTEM_PROPERTY_SPECS.project).toEqual({
       type: "object",
@@ -1186,7 +1186,7 @@ describe("SYSTEM_SOURCE_CLASS_BINDINGS (source-library slice 1, task 5; skip lis
   // type→workType, ISSN→issn), minus `title` (title-is-content), `citationKey`,
   // and the source-base family riding SYSTEM_PROPERTY_SPECS bindTo (authors/
   // linkedAuthors/editors/doi/isbn/publicationDate/publisher/citekey/url/
-  // attachments/pmid/pmcid) — after the 2026-11-02 full-alignment slice
+  // attachments/pmid/pmcid) — after the full-alignment slice
   // NOTHING else is skipped: the 31 pool properties added in that slice bind
   // every remaining Zotero field, the legal-case set (caseName/court/
   // docketNumber/reporter/reporterVolume/firstPage/dateDecided) riding
@@ -1272,7 +1272,7 @@ describe("SYSTEM_SOURCE_CLASS_BINDINGS (source-library slice 1, task 5; skip lis
       book: ["title", "abstractNote", "series", "seriesNumber", "volume", "numberOfVolumes", "edition", "date", "publisher", "place", "originalDate", "originalPublisher", "originalPlace", "format", "numPages", "ISBN", "DOI", "citationKey", "url", "accessDate", "ISSN", "archive", "archiveLocation", "shortTitle", "language", "libraryCatalog", "callNumber", "rights", "extra"],
       bookSection: ["title", "abstractNote", "bookTitle", "series", "seriesNumber", "volume", "numberOfVolumes", "edition", "date", "publisher", "place", "originalDate", "originalPublisher", "originalPlace", "format", "pages", "ISBN", "DOI", "citationKey", "url", "accessDate", "ISSN", "archive", "archiveLocation", "shortTitle", "language", "libraryCatalog", "callNumber", "rights", "extra"],
       // Zotero's legal-case type — no Notees class; its fields ride the
-      // `document` fallback (full-alignment slice, 2026-11-02). v45 case
+      //`document` fallback (full-alignment slice). v45 case
       // carries no `title` (caseName is the title).
       case: ["caseName", "abstractNote", "court", "dateDecided", "docketNumber", "reporter", "reporterVolume", "firstPage", "history", "DOI", "citationKey", "url", "accessDate", "shortTitle", "language", "rights", "extra"],
       computerProgram: ["title", "abstractNote", "seriesTitle", "versionNumber", "date", "system", "company", "place", "programmingLanguage", "rights", "citationKey", "url", "accessDate", "DOI", "ISBN", "archive", "archiveLocation", "libraryCatalog", "callNumber", "shortTitle", "extra"],
@@ -1945,7 +1945,7 @@ describe("workspace feature map", () => {
     }
     for (const entry of TASK_FAMILY_SEED) {
       expect(SYSTEM_PROPERTY_UUIDS).toHaveProperty(entry.property);
-      // Binding rows carry no order (sequence retired 2026-10-21).
+      // Binding rows carry no order (sequence retired).
       expect(entry).not.toHaveProperty("sequence");
     }
     // Status/priority option labels match the original option vocabulary.

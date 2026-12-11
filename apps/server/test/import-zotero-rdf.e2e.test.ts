@@ -56,7 +56,7 @@ const NODE_A = "01930000-0000-7000-8000-0000000000a1";
 /** The pre-existing doi-only node (a journal article). */
 const NODE_B = "01930000-0000-7000-8000-0000000000b2";
 /** Day-precision publicationDate node — the RDF item carries the full ISO
- *  date "2022-03-15", which must compare EQUAL to the stored day ref. */
+ * date"", which must compare EQUAL to the stored day ref. */
 const NODE_C = "01930000-0000-7000-8000-0000000000c3";
 /** Month-precision publicationDate node — the RDF item carries "2022-03",
  *  which must compare EQUAL to the stored month ref. */
@@ -187,7 +187,7 @@ function fixtureEnvelopes(): Envelope[] {
   );
   push("property.set", { objectId: NODE_B, propertySchemaId: SYSTEM_PROPERTY_UUIDS.doi, value: "10.1000/smith2020", idx: 0 }, [NODE_B]);
 
-  // Node C — day-precision publicationDate (2022-03-15); the RDF item carries
+  // Node C — day-precision publicationDate; the RDF item carries
   // the full ISO date and must compare EQUAL (no conflict, no set).
   push(
     "object.create",

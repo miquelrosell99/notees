@@ -48,7 +48,7 @@ export interface PersistedSyncState {
    * bytes may lag the watermark it claims). The snapshot-upload gate:
    * uploading requires verifiedSeq >= cursorSeq, so a device that restored a
    * lagging checkpoint can never re-upload the stale bytes under a fresh id
-   * (the 2026-11-24 poisoned-checkpoint lineage). Absent = unverified.
+   * (the poisoned-checkpoint lineage). Absent = unverified.
    */
   verifiedSeq?: number;
   /**

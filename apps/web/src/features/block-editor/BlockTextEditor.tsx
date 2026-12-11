@@ -21,12 +21,12 @@
  * marks. Edit mode stays plain-text visual by design (per-run DOM rendering
  * would break caret stability); marks render in read mode as today.
  *
- * Capture gestures (owner-refined 2026-09-26; node-picker popups 2026-10-01;
- * @-over-selection + link context menu 2026-10-01):
+ * Capture gestures (owner-refined; node-picker popups;
+ * @-over-selection + link context menu):
  * - `@`  mention/link: the node picker popup (ported NodeSelector) opens
  *   anchored at the caret with its own search field — Main/Blocks scope tabs
  *   (document-chrome nodes incl. classes vs inline child blocks, Main first)
- *   scoping the search; picking inserts `{type:"mention", targetNodeId, text, linkId}`
+ *   scoping the search; picking inserts `{type: "mention", targetNodeId, text, linkId}`
  *   at the trigger; the create row links a new page named by the query (the
  *   create completes asynchronously — the picker may close while it runs;
  *   the completion splices the mention from the capture snapshot taken when

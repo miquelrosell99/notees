@@ -1,6 +1,6 @@
 /**
  * The pmid-property migration's node-free planning core — the client-side
- * executor pattern (F3 fleet extraction, 2026-11-06), the Stage-1 proving
+ * executor pattern (F3 fleet extraction), the Stage-1 proving
  * pattern repeated. NODE-DEP-FREE by contract: imports only the
  * browser-safe workspace packages (protocol/domain/store), no node builtins,
  * no better-sqlite3, no RelayStorage, no fs.

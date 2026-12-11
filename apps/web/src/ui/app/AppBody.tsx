@@ -379,7 +379,7 @@ export function AppBody(props: AppBodyProps) {
           /* The Trash hub: browse / restore / permanently delete trashed
              subtrees (the data path always existed — this is the v1
              sidebar surface restored for the web). Reached from the
-             account popup since 2026-10-19. */
+             account popup since. */
           <TrashHub client={client} onOpenNode={openPage} />
         ) : activeNav === "archived" ? (
           /* The Archived hub (the classes-gallery

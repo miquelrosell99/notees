@@ -142,7 +142,7 @@ function fixtureEnvelopes(): Envelope[] {
     { classId: MEETING_ID, property: "agenda" },
     { classId: TASK_ID, property: "taskStatus" },
     { classId: TASK_ID, property: "taskScheduled" },
-    // taskPriority rides an EXISTING unpinned row (the 2026-11-24 amendment
+    // taskPriority rides an EXISTING unpinned row (the amendment
     // plans its pin); taskDeadline has NO row at all (missing → skipped).
     { classId: TASK_ID, property: "taskPriority" },
   ];
@@ -217,13 +217,13 @@ describe("migrate-seed-pins.mts", () => {
   });
 
   it("derives the pin target set from the manifests: 15 rows, no duplicates", () => {
-    // The pinned roster: DECLARED 2026-10-27 (the source base family, the
+    // The pinned roster: DECLARED (the source base family, the
     // meeting family's location, the task family's status/scheduled/deadline),
-    // AMENDED 2026-11-02 for pmid (the resolver's PMID support) and — the full
+    // AMENDED for pmid (the resolver's PMID support) and — the full
     // Zotero alignment, same pass — for pmcid (a PubMed Central identifier is
     // a first-class base identifier the same way; it rides the source base
-    // like pmid, never the per-class table), AMENDED 2026-11-24 for
-    // taskPriority (the priority-surfacing slice), AMENDED 2026-12-02 for the
+    // like pmid, never the per-class table), AMENDED for
+    // taskPriority (the priority-surfacing slice), AMENDED for the
     // contacts family's agent-base email/phone (contacts-management slice 1 —
     // their schema + binding + flags land together via
     // scripts/migrate-contact-properties.mts).
@@ -262,7 +262,7 @@ describe("migrate-seed-pins.mts", () => {
     // before, and pmid — the fixture predates the PMID property, whose schema
     // + binding + pin land together via scripts/migrate-pmid-property.mts
     // (the pins script only flips EXISTING rows). pmcid joins the same
-    // missing list (the 2026-11-02 full-alignment slice pins it onto the base
+    // missing list (the full-alignment slice pins it onto the base
     // family alongside pmid): its schema + binding + pin land together via
     // scripts/migrate-zotero-full-alignment.mts. The contacts family's
     // agent-base email/phone join it too (contacts-management slice 1):
@@ -321,7 +321,7 @@ describe("migrate-seed-pins.mts", () => {
       expect(pinnedOf(fresh, MEETING_ID, "location")).toBe(1);
       expect(pinnedOf(fresh, TASK_ID, "taskStatus")).toBe(1);
       expect(pinnedOf(fresh, TASK_ID, "taskScheduled")).toBe(1);
-      // The 2026-11-24 amendment: the fixture's existing unpinned priority
+      // The amendment: the fixture's existing unpinned priority
       // row converges to pinned.
       expect(pinnedOf(fresh, TASK_ID, "taskPriority")).toBe(1);
       // Unpinned everywhere else — the declaration never bleeds.

@@ -1,13 +1,13 @@
 /**
  * Confidential-share crypto — the password-sealed READ half of confidential
- * sharing (proposal §3.3): the subtree render is sealed client-side with a
+ * sharing: the subtree render is sealed client-side with a
  * key derived from a PASSWORD the owner shares out of band (scrypt →
  * AES-GCM — the Bitwarden-Send / Proton link-password pattern). The server
  * stores ONLY the ciphertext + the KDF salt/params; the password never
  * reaches any route, and decryption fails GCM auth locally on a wrong
  * password — never a partial render.
  *
- * The artifact layout rides the plan-08 convention verbatim: random 12-byte
+ * The artifact layout rides the convention verbatim: random 12-byte
  * IV, blob iv(12) ‖ tag(16) ‖ ct, b64u when carried. sealShareHtml does the
  * AES-GCM given key bytes; this module only owns the password → key-bytes
  * half (noble scrypt — WebCrypto has no scrypt).

@@ -91,7 +91,7 @@
  *                         add/remove is a no-op, not journaled).
  *  - workspace.feature.set→ the same op restoring the captured prior row —
  *                         prior enabled AND prior settings (the row is one
- *                         whole-row LWW unit, 2026-10-24): the inverse
+ * whole-row LWW unit): the inverse
  *                         carries the prior settings when the row had them
  *                         and OMITS the key when the prior row was
  *                         old-shape (a winning payload without `settings`
@@ -171,7 +171,7 @@ export interface UndoHistoryEntry {
 
 /** Facts about a node row needed to invert ops that touched it. */
 export interface UndoNodeSnapshot {
-  /** Class identity bit — the delete-routing arms key off it (2026-10-22). */
+  /** Class identity bit — the delete-routing arms key off it. */
   isClass: boolean;
   isEmbedded: boolean;
   icon: string | null;
@@ -217,7 +217,7 @@ export interface UndoSchemaSnapshot {
   datePrecision: string | null;
   dateQualified: boolean | null;
   /** The render contracts (PROPERTY-level): null = panel / unset.
-   *  (`readonly` retired 2026-10-21 — derived from the system list.) */
+   * (`readonly` retired — derived from the system list.) */
   display: "panel" | "bullet" | "inline" | "pill" | null;
   hideWhenEmpty: boolean | null;
   /** The GLOBAL default: null = none. */
@@ -355,7 +355,7 @@ function restoreUpdateSpec(
   if (hasOwn(payload, "listStyle") && opType === "object.update") {
     restore.listStyle = snap.listStyle;
   }
-  // The archival bit (2026-10-22): always expressible — restore the captured
+  // The archival bit: always expressible — restore the captured
   // pre-op state (a prior active = true node unarchives honestly, and an
   // unarchive gesture on a node that was archived restores the archive).
   if (hasOwn(payload, "active") && opType === "object.update") {
@@ -451,7 +451,7 @@ export function invertEnvelope(
         const feature = featureForManagedClass(objectId);
         if (feature !== null) {
           // The delete applied as a feature-disable — restore the prior
-          // row (toggle AND settings — whole-row LWW, 2026-10-24).
+          // row (toggle AND settings — whole-row LWW).
           return [
             {
               opType: "workspace.feature.set",
@@ -509,7 +509,7 @@ export function invertEnvelope(
       const feature = featureForManagedClass(classId);
       if (feature !== null) {
         // Removing a family base is toggle-managed — restore the prior row
-        // (toggle AND settings — whole-row LWW, 2026-10-24).
+        // (toggle AND settings — whole-row LWW).
         return [
           {
             opType: "workspace.feature.set",

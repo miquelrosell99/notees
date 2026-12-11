@@ -315,7 +315,7 @@ export class WorkspaceClientReadsProps {
             ? null
             : (row.number_rounding as "round" | "floor" | "ceil" | "truncate"),
         // The render contracts (PROPERTY-level; null = panel / unset).
-        // (`readonly` retired 2026-10-21 — derived from the system list,
+        // (`readonly` retired — derived from the system list,
         // not stored.)
         display: row.display === "bullet" || row.display === "inline" || row.display === "pill" ? row.display : null,
         hideWhenEmpty:

@@ -1,5 +1,5 @@
 /**
- * Server workspace seeding: the `project` property seed (2026-10-28) rides
+ * Server workspace seeding: the`project` property seed rides
  * the generic SYSTEM_PROPERTY_SPECS loop — one `propertySchema.create` at
  * the reserved id (global scope, multi, the project target filter,
  * hideWhenEmpty) plus one unpinned `class.property.set` on the task class.
@@ -56,7 +56,7 @@ describe("buildSeedEnvelopes: the project property seed", () => {
           SYSTEM_PROPERTY_UUIDS.project,
     );
     expect(binding).toBeDefined();
-    // The binding carries NO pin (the 2026-10-27 pin ruling — the payload
+    // The binding carries NO pin (the pin ruling — the payload
     // lands bare: classId + propertySchemaId only).
     expect(binding!.payload).toEqual({
       classId: SYSTEM_CLASS_UUIDS.task,

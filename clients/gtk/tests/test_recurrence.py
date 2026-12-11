@@ -94,7 +94,7 @@ class TestExpansion:
         ]
 
     def test_weekly_without_byday_recurs_on_the_anchor_weekday(self) -> None:
-        # Anchor Wednesday 2026-10-07; the window starts on the Monday before.
+        # Anchor Wednesday; the window starts on the Monday before.
         assert expand(RecurrenceRule(freq="weekly", interval=1), "2026-10-07", "2026-10-05", "2026-10-19") == [
             "2026-10-07",
             "2026-10-14",

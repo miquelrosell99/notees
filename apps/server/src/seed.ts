@@ -5,7 +5,7 @@
  * seeding runs only while the workspace is completely empty, so a second
  * call is a no-op (seededCount 0).
  *
- * The parity sweep (the 2026-12-10 seed-convergence hardening): a keyless
+ * The parity sweep (the seed-convergence hardening): a keyless
  * workspace that already has content but LOST seed envelopes from its log
  * (a prune below an unchecked watermark, a poisoned restore lineage) heals
  * itself here — the same seed sequence filtered to what the derived store is

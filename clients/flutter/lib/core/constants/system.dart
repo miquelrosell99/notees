@@ -3,7 +3,7 @@
 class SystemClassUuids {
   SystemClassUuids._();
 
-  // …0001 WITHDRAWN 2026-10-07 (lockstep with the TS seed
+  // …0001 WITHDRAWN (lockstep with the TS seed
   // manifest `SYSTEM_CLASS_UUIDS`): the seeded `class` META class is
   // retired — nodes bound to it become REAL classes (class.create on an
   // existing node, the conversion capability) and the seed no longer emits
@@ -31,7 +31,7 @@ class SystemClassUuids {
   static const String cloze = '00000000-0000-0000-0001-000000000022';
   static const String source = '00000000-0000-0000-0001-000000000023';
 
-  // Citations-model revision (2026-09-27, lockstep with the TS seed
+  // Citations-model revision (lockstep with the TS seed
   // manifest `SYSTEM_CLASS_UUIDS` — fixed ids, never reuse).
   static const String song = '00000000-0000-0000-0001-000000000036';
   static const String tvSeries = '00000000-0000-0000-0001-000000000037';
@@ -41,11 +41,11 @@ class SystemClassUuids {
   /// itself is not part of the mobile seed delta (TS manifest …029).
   static const String agent = '00000000-0000-0000-0001-000000000029';
 
-  // Feature-family classes (2026-10-04 lockstep, TS manifest
+  // Feature-family classes (lockstep, TS manifest
   // `SYSTEM_CLASS_UUIDS` — the five family bases and their
   // extends-children; fixed ids, never reuse).
   static const String book = '00000000-0000-0000-0001-000000000024';
-  // …0025 WITHDRAWN 2026-10-23 (source-library roster, lockstep with the TS
+  // …0025 WITHDRAWN (source-library roster, lockstep with the TS
   // seed manifest `SYSTEM_CLASS_UUIDS`): Zotero has no "paper" — nodes
   // migrate to journal_article — never reuse.
   static const String journalArticle = '00000000-0000-0000-0001-000000000026';
@@ -54,7 +54,7 @@ class SystemClassUuids {
   static const String person = '00000000-0000-0000-0001-000000000030';
   static const String film = '00000000-0000-0000-0001-000000000035';
   // The web page IS a source (
-  // RENAMED weblink → web_page 2026-10-23 in the source-library roster,
+  // RENAMED weblink → web_page in the source-library roster,
   // lockstep with the TS seed manifest — the UUID …0034 is unchanged):
   // a bookmarked page is a cited web source — web_page inherits the source
   // family's bibliographic bindings while its own `url` binding stays the
@@ -64,7 +64,7 @@ class SystemClassUuids {
   static const String event = '00000000-0000-0000-0001-000000000040';
   static const String birthday = '00000000-0000-0000-0001-000000000041';
 
-  // The #14 follow-up five (owner list, 2026-10-06, lockstep with the TS
+  // The #14 follow-up five (owner list,, lockstep with the TS
   // seed manifest `SYSTEM_CLASS_UUIDS` — plain seeds per the meeting-system
   // ruling: zero wire cost, seed convergence only; the deploy catalog's
   // missing everyday classes). trip extends `event` — a trip is
@@ -123,7 +123,7 @@ class SystemClassUuids {
   static const String tvBroadcast = '00000000-0000-0000-0001-000000000064';
   static const String videoRecording = '00000000-0000-0000-0001-000000000065';
 
-  // Workflows slice 2 (2026-10-30, lockstep with the TS seed manifest
+  // Workflows slice 2 (lockstep with the TS seed manifest
   // `SYSTEM_CLASS_UUIDS`): the everyday `question`/`plan` classes the
   // research workflow reuses — deploy-catalog plain seeds per the
   // definition/idea/place/project/trip precedent (zero wire cost, seed
@@ -151,7 +151,7 @@ class SystemPropertyUuids {
   static const String extends_ = '00000000-0000-0000-0000-000000000008';
   static const String whiteboardData = '00000000-0000-0000-0000-000000000010';
 
-  // RETYPED 2026-10-23 (source-library slice 1 task 4,
+  // RETYPED (source-library slice 1 task 4,
   // lockstep with the TS seed manifest `SYSTEM_PROPERTY_SPECS`): object →
   // text, multi — authors are free-text strings on the source family; the
   // node-typed experiment is reinstated as `linkedAuthors` (…0006-…0001).
@@ -161,7 +161,7 @@ class SystemPropertyUuids {
 
   // …0025 withdrawn (was `linkedAuthors` in the reverted text-authors
   // revision) — never reuse (fixed-UUID manifest rule). REINSTATED
-  // 2026-10-23 at a NEW uuid (…0006-…0001) after the 2026-09-27
+  // at a NEW uuid (…0006-…0001) after the 
   // withdrawal: the node-typed authorship experiment returns as its own
   // property, coexisting with the free-text `authors` (source-library
   // lockstep with the TS seed manifest).
@@ -170,7 +170,7 @@ class SystemPropertyUuids {
 
   // The source base family + the venue pool (packages/domain seeds —
   // `SYSTEM_PROPERTY_SPECS` / the source-class binding roster). Added for
-  // the add-source-by-DOI flow (2026-12-10): the resolver record's fields
+  // the add-source-by-DOI flow: the resolver record's fields
   // map onto these reserved schema ids, the citekey generates at
   // …0023, and the dedupe/fill reads key on …0014. The UUIDs are the
   // platform-fixed seeds — this manifest only catches the constants up.
@@ -206,13 +206,13 @@ class SystemPropertyUuids {
   static const String taskClosedDate = '00000000-0000-0000-0003-000000000005';
   static const String taskRecurrence = '00000000-0000-0000-0003-000000000006';
 
-  // The card family (memorization cards slice, 2026-10-28 lockstep with the
+  // The card family (memorization cards slice, lockstep with the
   // TS seed manifest `SYSTEM_PROPERTY_UUIDS`): the six SRS schedule schemas,
   // class-bound to `card`, at the …0004- property block (…0003- is the
   // task/meeting/event family). The select-OPTION ids (assetRole …0001–…0007,
   // task status/priority …0008–…0011) ride the same namespace — options are
   // nested schema data, never property-schema ids, so the spaces never meet.
-  // All scalar (datetime/number), all seed UNPINNED — the 2026-10-27 pinned
+  // All scalar (datetime/number), all seed UNPINNED — the pinned
   // roster is frozen and no card field joins it.
   static const String cardDue = '00000000-0000-0000-0004-000000000001';
   static const String cardReps = '00000000-0000-0000-0004-000000000002';
@@ -222,7 +222,7 @@ class SystemPropertyUuids {
   static const String cardStability = '00000000-0000-0000-0004-000000000006';
 
   // The task→project membership relation (lockstep with the TS seed
-  // manifest `SYSTEM_PROPERTY_SPECS`, 2026-10-28): object-typed {nodeId}
+  // manifest`SYSTEM_PROPERTY_SPECS`): object-typed {nodeId}
   // refs, MULTI (a task may span several projects; a project collects many
   // tasks), targetClassFilter ["project"] (extends-aware apply-time
   // validation — the linkedAuthors precedent), GLOBAL scope with the
@@ -242,7 +242,7 @@ class SystemPropertyUuids {
 
 /// Deterministic select-option ids for the applier-side task-family
 /// seed-ensure (the `workspace.feature.set
-/// {feature:"tasks", enabled:true}` path authors the six schemas at apply
+/// {feature: "tasks", enabled:true}` path authors the six schemas at apply
 /// time, so its option ids must be fixed, not client-random). The
 /// select-option namespace (`…0004-…`) continues after the role options
 /// (`…0001–…0007`); appended, never reused (TS manifest

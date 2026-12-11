@@ -2,7 +2,7 @@
  * url→source binding: the `url`
  * property's binding row moves from web_page-only (the class then keyed
  * `weblink`, renamed to `web_page`) to the `source` family base
- * (the SCHEMA stays global per the 2026-10-20 seed-scope audit; only the
+ * (the SCHEMA stays global per the seed-scope audit; only the
  * binding row's class changes — SYSTEM_PROPERTY_SPECS.url bindTo "source" +
  * the url→web_page row in SYSTEM_EXTRA_CLASS_BINDINGS, packages/domain).
  *

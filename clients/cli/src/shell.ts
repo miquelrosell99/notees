@@ -91,7 +91,7 @@ export interface ShellHelpers {
   /**
    * PATCH fields (isEmbedded, icon, color, contentAst). `name` is accepted as
    * the title-is-content shorthand: it becomes a single text token
-   * (`contentAst: [{type:"text",text: name}]`), so it is mutually exclusive
+   * (`contentAst: [{type: "text",text: name}]`), so it is mutually exclusive
    * with an explicit `contentAst` in the same call.
    */
   update(id: string, fields: Record<string, unknown>): Promise<unknown>;
@@ -213,7 +213,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
   // `export` is a reserved word — not callable from plain script/REPL syntax,
   // so the ergonomic entry point is the exportMd alias (same function). The
   // content reads ride the local derived store (the server retired its
-  // content API in plan 07); the schema index is a surviving coordination read.
+  // content API in); the schema index is a surviving coordination read.
   const exportMarkdown = async (ids: string[]): Promise<string> => {
     const schemaIndex = await fetchSchemaIndex(client);
     const bundle = await buildMarkdownBundle(local, schemaIndex, { ids, depth: 3 });

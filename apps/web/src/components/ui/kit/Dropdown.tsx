@@ -4,7 +4,7 @@
  * A dropdown selection component with search and multi-select support.
  *
  * Rebuilt on the catalog combobox composition (the register's scheduled
- * migration, 2026-10-19): the Radix popover owns portal + popper
+ * migration): the Radix popover owns portal + popper
  * positioning (viewport flip/shift/clamp replace the old imperative
  * useViewportFlip fit) and the cmdk command (absorbed from the retired
  * src/components/ui/command.tsx layer — the six primitives below, private

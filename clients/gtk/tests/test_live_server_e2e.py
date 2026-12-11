@@ -340,7 +340,7 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
     assert block_one.content_plain == "See Target Page for context."
 
     # --- 4: the server's surviving read surface agrees — three-way equality.
-    # plan-07 retired the object/search/query content reads; the surviving
+    # retired the object/search/query content reads; the surviving
     # content probes are the name resolver, the class catalog, and the
     # operation feed (the log is the authority — content is audited there).
     # Name→id resolution against the server's derived FTS state:

@@ -1,5 +1,5 @@
 /**
- * Repeat-property migration (2026-11-06, the recurrence redesign): the
+ * Repeat-property migration (the recurrence redesign): the
  * date-value recurrence model retires — a datetime value carries NO
  * recurrence metadata at all (SCHEMA.md "Recurrence", the legacy-convergence
  * ruling). Live workspaces written under the old model carry the recurrence

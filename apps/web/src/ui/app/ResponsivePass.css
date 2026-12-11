@@ -1,4 +1,4 @@
-/* Migrated from ui/app.css (2026-10-28 co-location pass) — the rules
+/* Migrated from ui/app.css (co-location pass) — the rules
    below moved verbatim; the cascade order is preserved by importing
    this file at the app.css import site in App.tsx, in the original
    chunk order. Edit here, not in app.css. */
@@ -37,7 +37,7 @@
     color: var(--md-sys-color-on-surface);
     box-shadow: var(--shadow-elevation-2);
     cursor: pointer;
-    /* The z-index scale owns stacking (audit 2026-10-19: was a hardcoded
+    /* The z-index scale owns stacking (audit: was a hardcoded
        40 — under every floating layer). FAB rides the fixed layer: above
        card content, below popovers/menus, toasts, and modals. */
     z-index: var(--z-fixed);

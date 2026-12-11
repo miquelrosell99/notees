@@ -1,6 +1,6 @@
 /**
  * Confidential-share crypto tests — the password-sealed READ half of
- * confidential sharing (proposal §3.3): scrypt → AES-GCM with the plan-08
+ * confidential sharing: scrypt → AES-GCM with the 
  * iv‖tag‖ct layout, round-tripped in-browser; a wrong password fails GCM
  * auth (throws), never a partial render.
  */

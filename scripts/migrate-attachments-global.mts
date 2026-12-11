@@ -1,6 +1,6 @@
 /**
- * Attachments goes global (2026-12-02, the file-drop slice — amends the
- * 2026-10-20 seed-scope audit's local ruling): dropping a file on ANY node
+ * Attachments goes global (the file-drop slice — amends the
+ * seed-scope audit's local ruling): dropping a file on ANY node
  * attaches it through the seeded `attachments` property, so every node must
  * be ELIGIBLE to carry it. The seed flips to `global: true` (absent
  * scopeClassIds); the source binding row stays (bindings are per-class

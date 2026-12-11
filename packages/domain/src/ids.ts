@@ -1,7 +1,7 @@
 /**
  * Deterministic UUID derivation — the single implementation every stack
  * member shares (the server used to own this in apps/server/src/identity.ts;
- * it moved here 2026-10-30 so the packages' pure planners — the workflow
+ * it moved here so the packages' pure planners — the workflow
  * op-plan builder (workflows.ts), consumed by the web client AND the CLI —
  * derive byte-identical ids without depending on the server app).
  *

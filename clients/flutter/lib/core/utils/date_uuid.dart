@@ -120,7 +120,7 @@ const _dateUuidMinYear = 1900;
 const _dateUuidMaxYear = 2200;
 
 /// The parent a date-chain node is LOCKED to (SCHEMA.md "Datetime", owner
-/// 2026-10-13): year → null (workspace root), month → its year node,
+///): year → null (workspace root), month → its year node,
 /// day → its month node; null for a non-date id.
 String? dateChainParentId(String id) {
   final parsed = parseDateNodeId(id);

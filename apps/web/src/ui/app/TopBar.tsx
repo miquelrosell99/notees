@@ -2,7 +2,7 @@
  * TopBar — the slim, transparent shell header in three sections:
  *  LEFT   dock-left (sidebar show/hide at every width), the workspace
  *         selector (the wordmark's permanent replacement), and icon-only New + search buttons to its right;
- *         the sync indicator left the top bar 2026-10-19 — it rides the
+ * the sync indicator left the top bar — it rides the
  *         sidebar profile circle's corner now
  *  CENTER the current node's breadcrumbs, left-aligned within the section
  *  RIGHT  the in-app Back/Forward arrows (relocated

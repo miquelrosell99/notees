@@ -12,7 +12,7 @@
  *                             own stores converge INSTANTLY — no restart,
  *                             no derived-cache wipe, no side-channel
  *                             relay.db writes while the server runs
- *                             (the 2026-11-02 lesson: an external script
+ * (the lesson: an external script
  *                             appending to relay.db bypassed the live
  *                             process, and only a restart — or now the
  *                             self-heal sweep — let the server see the
@@ -29,7 +29,7 @@
  *                             envelope ids (a migration's batch) are
  *                             applied — the honest post-migration check
  *                             THROUGH THE SERVER's own read path (the
- *                             2026-11-02 lesson the other way: raw sqlite
+ * lesson the other way: raw sqlite
  *                             probes of derived/*.db lie — snapshot-restore
  *                             temp files, WAL raciness, and fat-fingered
  *                             UUIDs all masquerade as "not converged").

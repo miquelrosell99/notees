@@ -3,7 +3,7 @@ import 'package:notees/features/tasks/widgets/task_row.dart';
 
 void main() {
   group('humanizeTaskDueDate', () {
-    // 2026-08-22 is a Saturday.
+    // is a Saturday.
     final now = DateTime(2026, 8, 22);
 
     test('returns Today for the current day', () {

@@ -1,6 +1,6 @@
 // Dialog-radius evidence probe — the `/`-filter palette chrome and a fleet
 // Modal, captured at 1440 with the computed border-radius read live.
-// Evidence for the 2026-10-22 dialog-corner ruling (28px → 16px).
+// Evidence for the dialog-corner ruling (28px → 16px).
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 

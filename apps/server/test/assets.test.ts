@@ -205,7 +205,7 @@ describe("assets API", () => {
 
   it("emits asset.attach when objectId is provided", async () => {
     server = await makeTestServer();
-    // Plan-07: seed the attach host through the relay (object API retired).
+    // seed the attach host through the relay (object API retired).
     const object = { id: crypto.randomUUID() };
     await server.app.inject({
       method: "POST",
@@ -241,7 +241,7 @@ describe("assets API", () => {
     const store = server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
     const targets = await Promise.all(
       Array.from({ length: 20 }, async (_, i) => {
-        // Plan-07: seed through the relay (object API retired).
+        // seed through the relay (object API retired).
         const id = crypto.randomUUID();
         const res = await app.inject({
           method: "POST",
@@ -318,7 +318,7 @@ describe("assets API", () => {
 
   it("lists workspace assets newest-first with attached object ids", async () => {
     server = await makeTestServer();
-    // Plan-07: seed through the relay (object API retired).
+    // seed through the relay (object API retired).
     const object = { id: crypto.randomUUID() };
     await server.app.inject({
       method: "POST",
@@ -385,7 +385,7 @@ describe("assets API", () => {
   });
 });
 
-describe("encrypted asset uploads (plan 05)", () => {
+describe("encrypted asset uploads", () => {
   it("a declared-encrypted upload skips sniffing, stores the declared mime + iv, and round-trips both", async () => {
     server = await makeTestServer();
     // Sealed bytes: no magic signature (would 422 the plaintext path).

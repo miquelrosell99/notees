@@ -43,7 +43,7 @@ const SCHEMA_NOTES = "0192a000-0000-7000-8000-0000000000d2";
 const SCHEMA_REF = "0192a000-0000-7000-8000-0000000000d3";
 const SCHEMA_SINGLE_REF = "0192a000-0000-7000-8000-0000000000d4";
 
-// Embedding-guard repro shapes (owner workspace 2026-10-26 — Logseq-imported
+// Embedding-guard repro shapes (owner workspace — Logseq-imported
 // person/org duplicates merged into their twins).
 const LIST_PAGE = "0192a000-0000-7000-8000-0000000000c1";
 const EMBEDDED_SOURCE = "0192a000-0000-7000-8000-0000000000c2";

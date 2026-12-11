@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Client-side seeding of empty KEYED workspaces (plan-02 Task 8): the server
+ * Client-side seeding of empty KEYED workspaces: the server
  * shim skips keyed workspaces (they are client-seeded), so the first keyed
  * device stamps the system seeds itself — applied local-first via enqueue
  * and pushed as $e envelopes. A non-empty store is never reseeded; a keyless
@@ -138,7 +138,7 @@ describe("client-side seeding of empty keyed workspaces", () => {
     // createdAt/updatedAt are per-side APPLICATION stamps — each device
     // applied its own seed envelope first and the duplicate create no-ops
     // by design — so they legitimately differ (the runner's event loop can
-    // skew the two bootstraps by hundreds of ms under load, 2026-11-16 CI).
+    // skew the two bootstraps by hundreds of ms under load, CI).
     // The converged CONTENT is what this pin compares.
     const inboxA = a.getNode(INBOX);
     const inboxB = b.getNode(INBOX);

@@ -215,7 +215,7 @@ describe("bibToCsl / cslToBib", () => {
     expect(bibToCsl(entries[1]!).type).toBe("article-journal"); // journal_article class → CSL article-journal
     expect(bibToCsl(entries[2]!).type).toBe("thesis");
     expect(bibToCsl(parseBibtex("@misc{w}")[0]!).type).toBe("document"); // document class exports CSL document
-    // The extended source family (owner decision 2026-09-27, now over the full roster).
+    // The extended source family (owner decision, now over the full roster).
     expect(bibToCsl(parseBibtex("@inproceedings{w}")[0]!).type).toBe("paper-conference");
     expect(bibToCsl(parseBibtex("@conference{w}")[0]!).type).toBe("paper-conference");
     expect(bibToCsl(parseBibtex("@proceedings{w}")[0]!).type).toBe("paper-conference");

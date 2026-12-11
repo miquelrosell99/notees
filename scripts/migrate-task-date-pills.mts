@@ -1,5 +1,5 @@
 /**
- * Task date-pills convergence (2026-11-26, the display-position program):
+ * Task date-pills convergence (the display-position program):
  * the task Scheduled and Deadline schemas (…0003-…0003 / …0003-…0002,
  * "Scheduled"/"Deadline", datetime) now carry the schema-level render
  * contract `display: "pill"` (packages/domain TASK_FAMILY_SEED) — the

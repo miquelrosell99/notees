@@ -1,5 +1,5 @@
 /**
- * Master-key persistence tests (owner decision 2026-11-04): the derived
+ * Master-key persistence tests (owner decision): the derived
  * account master key is persisted in IndexedDB as a NON-EXTRACTABLE CryptoKey
  * handle so a reload within a signed-in session does not require re-unlocking.
  *
@@ -67,7 +67,7 @@ function fakeStore(): MasterKeyStore & { record: MasterKeyRecord | null } {
 
 /**
  * Firefox fake: refuses to structured-clone a CryptoKey (DataCloneError on
- * put, the live 2026-11-04 finding) and accepts the raw-bytes fallback.
+ * put, the live finding) and accepts the raw-bytes fallback.
  */
 function firefoxStore(): {
   store: MasterKeyStore;

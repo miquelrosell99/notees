@@ -1,5 +1,5 @@
 /**
- * Parent-order repair (the 2026-10-26 audit): the live relay log carries
+ * Parent-order repair (the audit): the live relay log carries
  * out-of-order `object.create` envelopes — a child create whose
  * `payload.parentId`'s own first create appears LATER in the log (a
  * bulk-import session's batches raced; the import client re-issued creates

@@ -6,7 +6,7 @@
  *
  * Protocol (the de-facto kosync shape shared by the official
  * koreader-sync-server, kosync-dotnet, and the field's implementations —
- * verified 2026-11-27 against the public specs):
+ * verified against the public specs):
  *
  *  - GET  /kosync/healthcheck           → { state: "OK" }   (also /health)
  *  - POST /kosync/users/create          → register { username, password };

@@ -30,7 +30,7 @@ const VIEWPORT_MARGIN = 16;
 
 /** Default panel width — read from the --layout-size-6xl token (280px) so
  *  this JS mirror never drifts from the CSS source of truth (fleet audit
- *  2026-10-26). Falls back to 280 where the token is unavailable. */
+ *). Falls back to 280 where the token is unavailable. */
 function defaultPanelWidth(): number {
   if (typeof window === "undefined" || typeof getComputedStyle !== "function") return 280;
   const fromToken = Number.parseFloat(

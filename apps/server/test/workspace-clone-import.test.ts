@@ -141,7 +141,7 @@ describe("POST /api/workspaces/:id/clone", () => {
 
     // Node reads against the clone return the source's nodes (this is the
     // first touch of the clone's store — it hydrates by RESTORING the
-    // installed snapshot, the load-bearing rebuild path). Plan-07: read the
+    // installed snapshot, the load-bearing rebuild path).: read the
     // derived store directly — the content API is retired.
     const cloneStore = server.ctx.workspaces.storeFor(cloneId);
     for (const nodeId of nodeIds) {

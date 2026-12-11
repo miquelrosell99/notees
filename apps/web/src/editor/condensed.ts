@@ -1,6 +1,6 @@
 /**
  * hiddenLinksOf — the condensed layer's honest link count (owner idea,
- * 2026-10-15): a hidden link is a MENTION token whose prose span starts at
+ *): a hidden link is a MENTION token whose prose span starts at
  * or after the excerpt's cutOffset, computed from the same `proseSpans`
  * projection the editor rides — one coordinate system, no second grammar.
  * A mention straddling the cut starts before it, so it counts as visible.

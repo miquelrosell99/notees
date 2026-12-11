@@ -113,7 +113,7 @@ void main() {
 
   /// Revision-11 render cascade as a user-facing label (typeLabel in
   /// lib/shared/views/_view_helpers.dart): is_class → Class; the is_page
-  /// bit → Page — flag-aware since 2026-10-24, when a parentless
+  /// bit → Page — flag-aware since, when a parentless
   /// member of a block-flagged class demoted to the Block role (the bit is
   /// the authority; the store re-derives it at write time, so labels never
   /// re-derive placement by hand); everything else → Block.

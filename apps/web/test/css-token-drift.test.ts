@@ -133,7 +133,7 @@ const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\brgba?\(/g;
  *    fails (name it outside the namespace, or register it here with a
  *    reason). Separately, a SURFACE ALIAS — a token named for ONE surface —
  *    may only be CITED on that surface's home files. This is the
- *    "menu cites --md-sys-color-sidebar-card" failure (2026-10-16): an
+ *"menu cites --md-sys-color-sidebar-card" failure: an
  *    alias leaks one surface's semantics into another; the citation
  *    should be the Material role directly.
  */
@@ -162,7 +162,7 @@ const REGISTERED_MD_SYS_EXTENSIONS = new Set([
   "hover-overlay", "pressed-overlay", "focus-overlay",
   "primary-hover", "primary-pressed", "secondary-hover", "secondary-pressed",
   "tertiary-hover", "tertiary-pressed", "error-hover", "error-pressed",
-  // Soft status wash (fleet ruling 2026-10-26 — the "subtle status"
+  // Soft status wash (fleet ruling — the"subtle status"
   // register, GitHub danger-subtle style); the skill's build-tokens
   // generates these since v2.0.4.
   "error-soft", "warning-soft", "success-soft",
@@ -182,10 +182,10 @@ const REGISTERED_MD_SYS_EXTENSIONS = new Set([
 
 // Surface aliases and the only files allowed to cite them (basename
 // regex). Homes are the surface's own stylesheets plus the token file.
-// MainContentFrame.css joined the sidebar-card homes 2026-10-23: the
+// MainContentFrame.css joined the sidebar-card homes: the
 // raised-card panel registers moved there with the shared frame (the
 // .nt-page-context / .nt-page-side-panel card rules), so the alias's home
-// moved with its surface. TasksHub.css joined 2026-11-26: the tasks hub's
+// moved with its surface. TasksHub.css joined: the tasks hub's
 // section panel wears the SAME raised-card register the journals
 // navigator panel does (the alias follows its register).
 const SURFACE_ALIAS_HOMES = new Map<string, RegExp>([
@@ -365,7 +365,7 @@ describe("css token drift gate", () => {
 
     // 7b. A surface alias may only be CITED on its home files — citing
     // --md-sys-color-sidebar-card from a menu stylesheet was the
-    // 2026-10-16 failure. Cite the Material role directly instead.
+    // failure. Cite the Material role directly instead.
     for (const file of cssFiles) {
       const css = stripComments(fs.readFileSync(file, "utf8"));
       for (const match of css.matchAll(/var\((--md-sys-color-[a-zA-Z0-9-]+)/g)) {

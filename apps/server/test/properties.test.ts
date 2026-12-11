@@ -27,7 +27,7 @@ function api(method: string, url: string, options: { payload?: unknown } = {}) {
 }
 
 async function createObject(name: string, classIds: string[] = []): Promise<string> {
-  // Plan-07: seed through the relay (the object write API is retired).
+  // seed through the relay (the object write API is retired).
   const objectId = crypto.randomUUID();
   const res = await api("POST", "/api/relay/v2/batch", {
     payload: {
@@ -50,7 +50,7 @@ async function createObject(name: string, classIds: string[] = []): Promise<stri
 }
 
 async function setProperty(objectId: string, propertySchemaId: string, value: unknown): Promise<void> {
-  // Plan-07: property values ride the relay (the objects write API is retired).
+  // property values ride the relay (the objects write API is retired).
   const res = await api("POST", "/api/relay/v2/batch", {
     payload: {
       envelopes: [
@@ -134,13 +134,13 @@ describe("property schemas", () => {
       multi: false,
     });
 
-    // RETYPED 2026-10-23 (source-library slice 1 task 4):
+    // RETYPED (source-library slice 1 task 4):
     // authors is free TEXT, multi — the node-typed spec is superseded.
     const authors = await api("GET", `/api/property-schemas/${SYSTEM_PROPERTY_UUIDS.authors}`);
     expect(authors.json().propertySchema).toMatchObject({ multi: true, type: "text" });
     expect(authors.json().propertySchema.targetClassFilter).toBeNull();
 
-    // linkedAuthors REINSTATED 2026-10-23 at its own …0006- block UUID —
+    // linkedAuthors REINSTATED at its own …0006- block UUID —
     // node-typed to agent nodes; the withdrawn …0025 stays unseeded.
     const linked = await api("GET", `/api/property-schemas/${SYSTEM_PROPERTY_UUIDS.linkedAuthors}`);
     expect(linked.json().propertySchema).toMatchObject({ multi: true, type: "object" });
@@ -245,7 +245,7 @@ describe("property schema update/delete routes", () => {
 
 describe("class property binding routes", () => {
   async function createClass(name: string): Promise<string> {
-    // Plan-07: seed through the relay (the object write API is retired).
+    // seed through the relay (the object write API is retired).
     const classId = crypto.randomUUID();
     const res = await api("POST", "/api/relay/v2/batch", {
       payload: {
@@ -282,7 +282,7 @@ describe("class property binding routes", () => {
     expect(bound.statusCode).toBe(200);
     // The binding echo carries ONLY the per-class mechanics (the
     // soft-unbind + pinned tier + showInNodeRows preview flags — sequence
-    // retired 2026-10-21, panels render in pin tiers).
+    // retired, panels render in pin tiers).
     expect(bound.json()).toMatchObject({
       classId,
       propertySchemaId: schemaId,

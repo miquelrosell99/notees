@@ -4,7 +4,7 @@
  *
  * `buildScratchStore` must be byte-compatible with the reference
  * implementation every migration script carried locally (extracted from
- * scripts/migrate-repeat-property.mts, 2026-11-06): the hydration shape the
+ * scripts/migrate-repeat-property.mts): the hydration shape the
  * sync server uses — latest snapshot (never when `sealed=1`) + full log tail,
  * encrypted payloads skipping the apply, StoreError skips counting as
  * pending, anything else throwing. The pins:

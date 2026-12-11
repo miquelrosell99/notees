@@ -265,7 +265,7 @@ describe("workspace-key routes", () => {
   });
 });
 
-describe("key-gated content reads (plan-07 ruling)", () => {
+describe("key-gated content reads (ruling)", () => {
   async function seedContent(workspaceId: string): Promise<{ nodeId: string; schemaId: string }> {
     // A page + a property value, through the relay (the object API is retired).
     const nodeId = crypto.randomUUID();

@@ -4,7 +4,7 @@
  * dead without an author) links a CLASS node to its template nodes
  * (node-typed, multi, `targetClassFilter: ["template"]` — SCHEMA.md
  * "Templates", owner decision), authored as property values on the class
- * node itself. The class-class retirement (2026-10-07): the schema is
+ * node itself. The class-class retirement: the schema is
  * GLOBAL scope with NO class binding — the retired `class` meta class used
  * to host the binding (the only "every class" host), and no class can host
  * a universal binding (the global-unbound-schema precedent — the same
@@ -12,7 +12,7 @@
  * the effective-properties read with or without a binding, so the read
  * paths (listClassTemplateBindings below, the TemplatesSection) are
  * unchanged; the write path is plain setProperty on the class node. The
- * `generated-from` property (owner amendment 2026-10-03) is instantiation
+ *`generated-from` property (owner amendment) is instantiation
  * PROVENANCE: every generated node records its template INSTANCE-SIDE
  * (single node-typed, same class filter, never class-bound).
  *

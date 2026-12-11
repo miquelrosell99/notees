@@ -10,7 +10,7 @@
  */
 
 export const SYSTEM_CLASS_UUIDS = {
-  // …0001 WITHDRAWN 2026-10-07: the seeded `class` META class
+  // …0001 WITHDRAWN: the seeded`class` META class
   // is retired — nodes bound to it become REAL classes (class.create on an
   // existing node, the conversion capability) and the seed no longer emits
   // it. The `has-template` family relocated to a global-scope schema (no
@@ -37,7 +37,7 @@ export const SYSTEM_CLASS_UUIDS = {
   cloze: "00000000-0000-0000-0001-000000000022",
   source: "00000000-0000-0000-0001-000000000023",
   book: "00000000-0000-0000-0001-000000000024",
-  // …0025 WITHDRAWN 2026-10-23 (source-library roster; Zotero has no "paper"
+  // …0025 WITHDRAWN (source-library roster; Zotero has no"paper"
   // — nodes migrate to journal_article) — never reuse.
   journal_article: "00000000-0000-0000-0001-000000000026",
   thesis: "00000000-0000-0000-0001-000000000027",
@@ -65,7 +65,7 @@ export const SYSTEM_CLASS_UUIDS = {
   // via the birthday binding row seeded in SYSTEM_EXTRA_CLASS_BINDINGS); the
   // family itself is person-typed (birthdayPerson), not a date duplicate.
   birthday: "00000000-0000-0000-0001-000000000041",
-  // …0042 WITHDRAWN 2026-10-04 (same day it was minted): the `cover` system
+  // …0042 WITHDRAWN (same day it was minted): the`cover` system
   // class duplicated the cover PROPERTY's meaning (a cover
   // is an ordinary ASSET-classed node; the property value stays the only
   // authority, the card-view badge derives from it). Never reuse.
@@ -112,7 +112,7 @@ export const SYSTEM_CLASS_UUIDS = {
   statute: "00000000-0000-0000-0001-000000000063",
   tv_broadcast: "00000000-0000-0000-0001-000000000064",
   video_recording: "00000000-0000-0000-0001-000000000065",
-  // Workflows slice 2 (2026-10-30): the everyday `question`/`plan` classes
+  // Workflows slice 2: the everyday`question`/`plan` classes
   // the research workflow reuses (SCHEMA.md "Starter vocabulary" — everyday,
   // NOT research vocabulary). Deploy-catalog plain seeds per the
   // definition/idea/place/project/trip precedent (zero wire cost, seed
@@ -407,7 +407,7 @@ export const SYSTEM_CLASS_EXTENDS: Partial<Record<SystemClassName, SystemClassNa
   // Reshape: meeting IS-A event — the
   // calendar family root. meeting's own family (location/agenda) stays
   // meeting-specific on top of the inherited event date (the meetingDate
-  // duplicate retired 2026-10-30).
+  // duplicate retired).
   meeting: ["event"],
   // A birthday IS an event (a person's birthday lands on the
   // calendar through the event chain, exactly like a meeting).
@@ -540,10 +540,10 @@ export const SYSTEM_PROPERTY_UUIDS = {
   familyName: "00000000-0000-0000-0000-000000000022",
   citekey: "00000000-0000-0000-0000-000000000023",
   url: "00000000-0000-0000-0000-000000000024",
-  // …0025 WITHDRAWN 2026-09-27 (`linkedAuthors`, reversed same day) — never reuse.
+  // …0025 WITHDRAWN (`linkedAuthors`, reversed same day) — never reuse.
   // T2 — a class's bound templates (D1: relation lives on the class,
   // multi, targets the template system class). GLOBAL scope since
-  // 2026-10-07 (the class-class retirement): the retired `class` meta class
+  // (the class-class retirement): the retired`class` meta class
   // used to host the binding; values are authored on class nodes directly
   // (the aliasOf precedent — no class can host a universal binding).
   hasTemplate: "00000000-0000-0000-0000-000000000026",
@@ -554,7 +554,7 @@ export const SYSTEM_PROPERTY_UUIDS = {
   // — `bind: false` excepted); the web client
   // self-heals the schema (ensureGeneratedFromProperty).
   generatedFrom: "00000000-0000-0000-0000-000000000027",
-  // PG10 (owner recommendation 2026-10-04) — aliases are
+  // PG10 (owner recommendation) — aliases are
   // BACK (the contradiction resolves to the parity side): a
   // multi-value text schema, GLOBAL scope with no class binding — aliases
   // are page metadata, and "page" is not a class in the render-state
@@ -577,14 +577,14 @@ export const SYSTEM_PROPERTY_UUIDS = {
   taskScheduled: "00000000-0000-0000-0003-000000000003",
   taskPriority: "00000000-0000-0000-0003-000000000004",
   taskClosedDate: "00000000-0000-0000-0003-000000000005",
-  // WITHDRAWN 2026-11-06 (`taskRecurrence`) — the optionless placeholder
+  // WITHDRAWN (`taskRecurrence`) — the optionless placeholder
   // select never carried an executable grammar; superseded by the dedicated
   // `repeat` RRULE-text property (…0003-…0013 below). The entry stays — seed
   // ids are never removed or reused (TASK_FAMILY_SEED still authors the
   // schema at this id for migrated workspaces).
   taskRecurrence: "00000000-0000-0000-0003-000000000006",
   // Meeting family — the workflow-properties block continues (task
-  // family …001–…006; meeting family …007–…009). …007 WITHDRAWN 2026-10-30
+  // family …001–…006; meeting family …007–…009). …007 WITHDRAWN 
   // (`meetingDate` — the class-local date duplicate; meeting inherits
   // `event`'s eventDate …0003-…0010 through the extends chain). Never reuse.
   // Live values converge by scripts/migrate-meeting-date-retirement.mts.
@@ -593,7 +593,7 @@ export const SYSTEM_PROPERTY_UUIDS = {
   // Event-family reshape: the EVENT family's minimal date binding — the one that
   // makes `event` (and, via extends, `meeting`) calendar quick-create
   // eligible. Datetime-typed per the amended time-of-day law (SCHEMA.md
-  // "Time-of-day on dates", AMENDED 2026-10-09): values may carry a
+  //"Time-of-day on dates", AMENDED): values may carry a
   // wall-clock `time` beside the day-node anchor — full-day stays the default.
   eventDate: "00000000-0000-0000-0003-000000000010",
   // The birthday family's ONLY own property — the person the
@@ -603,10 +603,10 @@ export const SYSTEM_PROPERTY_UUIDS = {
   // MULTI, filter ["project"], GLOBAL scope with the class-local BINDING ROW
   // on `task` (the url→source precedent; see the spec comment). The next
   // genuinely-free slot in the workflow-properties block at seeding time
-  // (…001–…011 used; taskRecurrence's WITHDRAWN marker came 2026-11-06,
+  // (…001–…011 used; taskRecurrence's WITHDRAWN marker came,
   // after this slot was taken).
   project: "00000000-0000-0000-0003-000000000012",
-  // The dedicated recurrence property (2026-11-06): single-value text
+  // The dedicated recurrence property: single-value text
   // carrying the RR5 RRULE (packages/domain/src/recurrence.ts), bound to the
   // event+task calendar/task families (the multi-class bind — union scope,
   // one binding row per class; `meeting` inherits the scope through the
@@ -647,7 +647,7 @@ export const SYSTEM_PROPERTY_UUIDS = {
   worksAt: "00000000-0000-0000-0005-000000000006",
   // Bibliographic property pool (source-library slice 1
   // task 4): ONE reusable schema per Zotero field, every entry seeded at the
-  // family base (`bindTo: "source"` — the schema's scope; RULING 2026-10-24:
+  // family base (`bindTo: "source"` — the schema's scope; RULING:
   // only the shared base seeds a BINDING row on source, every type-specific
   // field is `bind: false` and binds on its own class via
   // SYSTEM_SOURCE_CLASS_BINDINGS). Slots …0001/…0002 are pinned by the
@@ -659,7 +659,7 @@ export const SYSTEM_PROPERTY_UUIDS = {
   // fields (isbn …0013/doi …0014/publicationDate …0015/publisher …0016/
   // url …0024/citekey …0023 — never duplicated). Zotero's `type` field is
   // keyed `workType` (`type` cannot be a TS object key).
-  // REINSTATED 2026-10-23 after the 2026-09-27 withdrawal (the node-typed
+  // REINSTATED after the withdrawal (the node-typed
   // authorship experiment returns as its own property; the withdrawn …0025
   // UUID stays burned, never reused).
   linkedAuthors: "00000000-0000-0000-0006-000000000001",
@@ -747,19 +747,19 @@ export const SYSTEM_PROPERTY_UUIDS = {
   websiteTitle: "00000000-0000-0000-0006-000000000053",
   websiteType: "00000000-0000-0000-0006-000000000054",
   workType: "00000000-0000-0000-0006-000000000055",
-  // PubMed identifier (the resolver PMID support slice, 2026-11-02): a
+  // PubMed identifier (the resolver PMID support slice): a
   // base-family identifier like doi/isbn — seeded scoped to `source` with a
-  // real binding row on the family base AND PINNED (the 2026-10-27 roster
+  // real binding row on the family base AND PINNED (the roster
   // amendment). The alphabetical fill order placed the pool keys place…workType
   // at …033–…055; a late addition APPENDS at the next free slot — the UUIDs
   // are stable identity and never renumber. Live workspaces converge by
   // scripts/migrate-pmid-property.mts.
   pmid: "00000000-0000-0000-0006-000000000056",
-  // Tail block (2026-11-02, full Zotero field alignment): the 31 remaining
+  // Tail block (full Zotero field alignment): the 31 remaining
   // Zotero fields append at …057–…075, after pmid — a late addition APPENDS
   // at the next free slot; the UUIDs are stable identity and never renumber.
   // pmcid mirrors pmid exactly (base family, pinned — one deliberate
-  // deviation from strict Zotero scoping, the owner precedent 2026-11-02);
+  // deviation from strict Zotero scoping, the owner precedent);
   // the other 30 are bind:false pool fields whose per-class binding rows ride
   // SYSTEM_SOURCE_CLASS_BINDINGS. Live workspaces converge by
   // scripts/migrate-zotero-full-alignment.mts.
@@ -831,7 +831,7 @@ export function isReadonlyProperty(schemaId: string): boolean {
  * the old `node` type maps to `object`; `classFilter` → `targetClassFilter`).
  * The type union mirrors the wire enum (op-types.ts) — the spec manifest
  * must never outrun it (PG14). `bindTo` is optional since PG10
- * (2026-10-04): a spec WITHOUT it seeds the schema alone at global scope
+ *a spec WITHOUT it seeds the schema alone at global scope
  * (the alias property is deliberately class-unbound — "page" is not a
  * class, and every binding would narrow aliases to one class's members). */
 export interface SystemPropertySpec {
@@ -848,7 +848,7 @@ export interface SystemPropertySpec {
     | "asset";
   multi?: boolean;
   /**
-   * The bound class — or, for the multi-class bind (2026-11-06, the `repeat`
+   * The bound class — or, for the multi-class bind (the`repeat`
    * seed), a class LIST: the schema's scopeClassIds is the UNION of the named
    * classes and the binding-row loop lands one `class.property.set` per
    * class. A single-class spec keeps the historical shape (scope [bindTo],
@@ -877,18 +877,18 @@ export interface SystemPropertySpec {
   global?: boolean;
   /**
    * the binding row's binary TIER flag (additive
-   * 2026-10-27): pinned properties render FIRST in class property lists
+   *): pinned properties render FIRST in class property lists
    * (alphabetical within each tier) — a classification, never a stored
-   * order. DECLARED 2026-10-27 (the seed pin sets slice): the source base
+   * order. DECLARED (the seed pin sets slice): the source base
    * family (authors/citekey/doi/linkedAuthors/publicationDate/url), the
    * meeting family's location (meetingDate's pin retired with the property
-   * 2026-10-30), and the task family's taskStatus/taskScheduled/taskDeadline
+   *), and the task family's taskStatus/taskScheduled/taskDeadline
    * (TASK_FAMILY_SEED) — everything else seeds unpinned. Live workspaces
-   * converge by scripts/migrate-seed-pins.mts. AMENDED 2026-11-02: the
+   * converge by scripts/migrate-seed-pins.mts. AMENDED: the
    * resolver's PMID support pins `pmid` onto the source base family (a PubMed
    * identifier is a first-class base identifier like doi); live workspaces
    * converge by scripts/migrate-pmid-property.mts (the schema + binding + pin
-   * land in one pass there). AMENDED 2026-11-02 (the full Zotero alignment,
+   * land in one pass there). AMENDED (the full Zotero alignment,
    * same pass): `pmcid` pins onto the base family alongside pmid — a PubMed
    * Central identifier is a first-class base identifier the same way (one
    * deliberate deviation from strict Zotero scoping: Zotero scopes PMID/PMCID
@@ -898,9 +898,9 @@ export interface SystemPropertySpec {
   pinned?: boolean;
   /**
    * the binding row's binary NODE-ROW PREVIEW flag (additive
-   * 2026-11-08): true = the bound property's value renders in the node's
+   *): true = the bound property's value renders in the node's
    * ROW (the outliner line/chrome preview), not only in the properties
-   * panel. Absent = false (no preview — the default). DECLARED 2026-11-08
+   * panel. Absent = false (no preview — the default). DECLARED 
    * (the node-row previews slice): the task family's taskStatus/taskDeadline
    * (TASK_FAMILY_SEED), the event family's eventDate (meeting/trip inherit
    * it through the extends chain; meeting's location rides its own row),
@@ -917,7 +917,7 @@ export interface SystemPropertySpec {
   options?: { id: string; label: string }[];
   /**
    * the SCHEMA-level hide-when-empty render contract
-   * riding the seeded propertySchema.create payload (additive 2026-10-28, the
+   * riding the seeded propertySchema.create payload (additive, the
    * `project` seed — the first seed to carry it; the url seeds never did):
    * true = an unvalued carrier shows NO empty row (the bound-empty/assigned
    * synthesis is suppressed for hide-when-empty schemas at the effective
@@ -932,13 +932,13 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // in the type (an explicit targetClassFilter is redundant — dropped here;
   // live rows retype via scripts/migrate-attachments-asset-type.mts, values
   // already point at asset nodes and need no rewrite). attachments leads the
-  // type out of `object`. GLOBAL since 2026-12-02 (the file-drop slice —
-  // amends the 2026-10-20 seed-scope audit's local ruling): dropping a file
+  // type out of`object`. GLOBAL since (the file-drop slice —
+  // amends the seed-scope audit's local ruling): dropping a file
   // on ANY node attaches it, so every node is eligible; the source binding
   // row stays (bindings are per-class config — the url→source precedent).
   // Live workspaces converge by scripts/migrate-attachments-global.mts.
   attachments: { type: "asset", multi: true, bindTo: "source", global: true },
-  // RETYPED 2026-10-23 (source-library slice 1 task 4):
+  // RETYPED (source-library slice 1 task 4):
   // object→text, multi — authors are free-text strings on the source
   // family; the node-typed experiment is reinstated as `linkedAuthors`
   // (…0006-…0001). Live values migrate via scripts/migrate-authors-to-text.mts
@@ -970,7 +970,7 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // see the UUID map comment). The channel roster binds the `agent` BASE so
   // person and organization both carry it through the extends chain (the
   // source-family binding precedent); the schemas seed LOCAL to the bound
-  // class per the 2026-10-20 seed-scope audit (family-identity fields —
+  // class per the seed-scope audit (family-identity fields —
   // the given/family split precedent). email/phone are the at-a-glance
   // channels: PINNED + node-row-previewed (the declared rosters below).
   // Work/personal typing rides per-value metadata qualifiers (SCHEMA.md
@@ -991,18 +991,18 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // source of any kind carries a link), not web_page-only — bindTo moves to
   // `source` with web_page re-bound class-locally via
   // SYSTEM_EXTRA_CLASS_BINDINGS (the birthday→eventDate shape). The SCHEMA
-  // stays GLOBAL per the 2026-10-20 seed-scope audit — a url is generically
+  // stays GLOBAL per the seed-scope audit — a url is generically
   // reusable (the binding row lands on source either way; bindings are
   // per-class config, zero availability semantics). The source base row is
   // PINNED (the seed pin sets slice); web_page's own extra row below stays
-  // unpinned. RETYPED 2026-10-28: the dedicated `url` property type is retired
+  // unpinned. RETYPED: the dedicated`url` property type is retired
   // — the spec seeds `type: "text"` (uuid unchanged); legacy url values are
   // plain strings, legal text values, and live logs converge by
   // scripts/migrate-url-type-to-text.mts.
   url: { type: "text", bindTo: "source", global: true, pinned: true },
   // D1: templates are ordinary nodes of the seeded `template` class;
   // a class binds its templates by authored values on the class node itself.
-  // M47 (2026-10-07): the relation hosts on NO class — global scope, no
+  // M47: the relation hosts on NO class — global scope, no
   // binding (the class-class retirement; the aliasOf precedent). The
   // template target filter stays (write-time validation).
   hasTemplate: { type: "object", multi: true, targetClassFilter: ["template"] },
@@ -1021,15 +1021,15 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // The meeting family: location and agenda are plain text per the
   // section's family list — the DATE rides the inherited eventDate (meeting
   // extends event; the class-local meetingDate duplicate retired
-  // 2026-10-30, live values converge by
+  //live values converge by
   // scripts/migrate-meeting-date-retirement.mts). location is PINNED (the
   // seed pin sets slice, amended by the retirement) and carries the
-  // node-row preview flag (2026-11-08 — a meeting's place reads in the
+  // node-row preview flag (a meeting's place reads in the
   // row); agenda stays unpinned and unpreviewed.
   location: { type: "text", bindTo: "meeting", pinned: true, showInNodeRows: true },
   agenda: { type: "text", bindTo: "meeting" },
   // Event-family reshape: the event family's minimal shape — one date binding.
-  // The date carries the node-row preview flag (2026-11-08): an event's date
+  // The date carries the node-row preview flag: an event's date
   // reads in the row; meeting/trip inherit the flag through the extends
   // chain (no per-subclass rows — the base row never repeats per class).
   eventDate: { type: "datetime", bindTo: "event", showInNodeRows: true },
@@ -1048,14 +1048,14 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // projects and a project collects many tasks; `targetClassFilter:
   // ["project"]` (PG6 extends-aware apply-time validation — the
   // linkedAuthors precedent). The SCHEMA seeds at GLOBAL scope per the
-  // 2026-10-20 seed-scope audit: the relation is generically reusable —
+  // seed-scope audit: the relation is generically reusable —
   // meetings, sources, any node may participate in a project — while the
   // class-local BINDING ROW on `task` is the only task-specific piece
   // (bindings are per-class config, zero availability semantics; task
   // subclasses inherit the binding through extends-aware resolution — no
   // per-subclass rows). `hideWhenEmpty: true`: a task with no project shows
   // no empty row (the first seed to carry the schema-level contract). The
-  // binding seeds UNPINNED — the 2026-10-27 pin ruling declares the pin
+  // binding seeds UNPINNED — the pin ruling declares the pin
   // roster, and `project` lands in no declared pin set. Live workspaces
   // converge by the web ensure (ensureTaskFamily) + the one-time Path A
   // script scripts/migrate-project-property-seed.mts. Rationale: tasks are
@@ -1070,14 +1070,14 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
     targetClassFilter: ["project"],
     hideWhenEmpty: true,
   },
-  // The dedicated recurrence property (2026-11-06): single-value text
+  // The dedicated recurrence property: single-value text
   // carrying the RR5 RRULE (packages/domain/src/recurrence.ts — the parsed
   // grammar, not free text by convention). The FIRST multi-class bind:
   // `bindTo` names the class LIST [event, task] — the schema seeds scoped to
   // the UNION (scopeClassIds [event, task]; meeting inherits the eligibility
   // through the extends chain) and the binding-row loop lands one bare
   // class.property.set per class. LOCAL scope, not global, per the
-  // 2026-10-20 seed-scope audit: an RRULE is family-identity shape, not a
+  // seed-scope audit: an RRULE is family-identity shape, not a
   // generically reusable value. Seeds UNPINNED (lands in no declared pin
   // set). Supersedes the withdrawn taskRecurrence placeholder
   // (…0003-…0006 — the UUID stays burned); the task-family ensure keeps
@@ -1086,9 +1086,9 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   repeat: { type: "text", bindTo: ["event", "task"] },
   // The card family (memorization cards slice): the six SRS schedule schemas,
   // class-bound to `card` at the …0004- block (see the UUID map comment). All
-  // scalar (datetime/number), all seed UNPINNED — the 2026-10-27 pinned roster
+  // scalar (datetime/number), all seed UNPINNED — the pinned roster
   // is frozen (source family, location, the task heads; meetingDate's pin
-  // retired with the property 2026-10-30) and no card field joins it. Live
+  // retired with the property) and no card field joins it. Live
   // schedule state lives in these property values
   // (ordinary LWW property ops); CARD_FAMILY_SEED is the task-family-shaped
   // ensure manifest the web self-heal consumes.
@@ -1101,20 +1101,20 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   // Bibliographic property pool (source-library slice 1
   // task 4): ONE reusable schema per Zotero field, every entry scoped to the
   // family base (`bindTo: "source"` — the scope makes every family member
-  // ELIGIBLE through the extends chain). RULING 2026-10-24 (owner): only the
+  // ELIGIBLE through the extends chain). RULING (owner): only the
   // SHARED BASE seeds a binding row on source — linkedAuthors/editors here
   // (authors/isbn/doi/publicationDate/publisher/citekey/url/attachments ride
   // the …0000- block above) — every type-specific field carries `bind: false`:
   // NO class_property row on source, so a source node renders ONLY the base
   // plus its own class's SYSTEM_SOURCE_CLASS_BINDINGS rows (bindings are
-  // visibility, scope is eligibility). The seed pin sets slice (2026-10-27)
+  // visibility, scope is eligibility). The seed pin sets slice 
   // pins linkedAuthors alongside the pinned …0000- base fields; editors and
   // every type-specific row stay unpinned. All plain single-value text unless
   // noted otherwise; accessDate is datetime (day precision is the schema
   // default). The case-type orphans have no pool slot (see the UUID block
   // comment) and already-seeded fields (isbn/doi/publicationDate/publisher/
   // url/citekey) are not duplicated.
-  // linkedAuthors — REINSTATED 2026-10-23 after the 2026-09-27 withdrawal:
+  // linkedAuthors — REINSTATED after the withdrawal:
   // the node-typed authorship experiment returns as its own property, now
   // coexisting with the free-text `authors` (retyped the same day). The
   // withdrawn …0025 UUID stays burned, never reused.
@@ -1171,9 +1171,9 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   pages: { type: "text", bindTo: "source", bind: false },
   patentNumber: { type: "text", bindTo: "source", bind: false },
   place: { type: "text", bindTo: "source", bind: false },
-  // pmid — the PubMed identifier (2026-11-02): a BASE-family identifier like
+  // pmid — the PubMed identifier: a BASE-family identifier like
   // doi/isbn, NOT a bind:false pool field — the default bind emits the
-  // class_property row on `source` and the pin amends the 2026-10-27 roster.
+  // class_property row on`source` and the pin amends the roster.
   // Slotted …0006-…056 (the next free pool slot — see the UUID map comment).
   pmid: { type: "text", bindTo: "source", pinned: true },
   postType: { type: "text", bindTo: "source", bind: false },
@@ -1210,7 +1210,7 @@ export const SYSTEM_PROPERTY_SPECS: Partial<Record<SystemPropertyName, SystemPro
   websiteTitle: { type: "text", bindTo: "source", bind: false },
   websiteType: { type: "text", bindTo: "source", bind: false },
   workType: { type: "text", bindTo: "source", bind: false },
-  // Tail block (2026-11-02, full Zotero field alignment): the 31 remaining
+  // Tail block (full Zotero field alignment): the 31 remaining
   // Zotero fields append at …057–…075 (see the UUID map comment). pmcid
   // mirrors pmid exactly — a BASE-family identifier, pinned, NOT a bind:false
   // pool field; the other 30 stay bind:false pool fields scoped [source].
@@ -1296,14 +1296,14 @@ export const SYSTEM_PROPERTY_DISPLAY_NAMES: Record<SystemPropertyName, string> =
   taskPriority: "Priority",
   taskClosedDate: "Closed",
   taskRecurrence: "Recurrence",
-  // meetingDate's display name retired with the property (2026-10-30) — the
+  // meetingDate's display name retired with the property — the
   // …0003-…0007 UUID stays burned.
   location: "Location",
   agenda: "Agenda",
   eventDate: "Event date",
   birthdayPerson: "Birthday person",
   project: "Project",
-  // The dedicated recurrence property (2026-11-06) — the RRULE-text carrier.
+  // The dedicated recurrence property — the RRULE-text carrier.
   repeat: "Repeat",
   // The card family — the names mirror CARD_FAMILY_SEED verbatim (the
   // completeness pin below requires one entry per SYSTEM_PROPERTY_UUIDS key).
@@ -1401,7 +1401,7 @@ export const SYSTEM_PROPERTY_DISPLAY_NAMES: Record<SystemPropertyName, string> =
   websiteTitle: "Website title",
   websiteType: "Website type",
   workType: "Type",
-  // Tail block (2026-11-02, full Zotero field alignment — the 31 keys at
+  // Tail block (full Zotero field alignment — the 31 keys at
   // …057–…075; acronyms uppercase per the display-name law).
   pmcid: "PMCID",
   journalAbbreviation: "Journal abbreviation",
@@ -1452,7 +1452,7 @@ export function systemPropertyDisplayName(name: SystemPropertyName): string {
  * family base (web_page→url, url binds to `source` now;
  * web_page's own row survives so own-first resolution keeps naming web_page —
  * see SCHEMA.md "Citations").
- * (The cover→source row lived here until 2026-10-05 — a cover
+ * (The cover→source row lived here until — a cover
  * makes no sense on sources; the binding is removed from the seeds and from
  * live workspaces by the system-names migration,
  * scripts/migrate-system-names.mts.)
@@ -1499,7 +1499,7 @@ export const TASK_PRIORITY_OPTIONS = ["Low", "Medium", "High", "Urgent"] as cons
 
 /**
  * Deterministic select-option ids for the APPLIER-side task-family
- * seed-ensure (the `workspace.feature.set {feature:"tasks", enabled:true}`
+ * seed-ensure (the `workspace.feature.set {feature: "tasks", enabled:true}`
  * path authors the six schemas at apply time, so its option ids must be
  * fixed, not client-random). The select-option namespace (`…0004-…`)
  * continues after the role options (`…0001–…0007`); appended, never reused.
@@ -1531,20 +1531,19 @@ export const TASK_PRIORITY_OPTION_UUIDS = {
  * above). `display` (property-LEVEL after the owner review) rides the
  * SCHEMA entry — the Status schema defaults to "bullet" (its value rides
  * the block bullet as an icon button, the Logseq-DB "beginning of the
- * block" behavior); Scheduled and Deadline default to "pill" (2026-11-26 —
- * the dedicated pills row under the block, the empty pill the add/edit
+ * block" behavior); Scheduled and Deadline default to"pill" ( * the dedicated pills row under the block, the empty pill the add/edit
  * affordance, the display-position program); the rest stay in the
  * properties panel. Binding rows
  * carry NO order: class panels render in pin tiers, alphabetical by
  * property name within each tier (`sequence` retired from the binding;
- * `pinned` is a classification, never an order). DECLARED 2026-10-27 (the
+ *`pinned` is a classification, never an order). DECLARED (the
  * seed pin sets slice): taskStatus/taskScheduled/taskDeadline seed their
  * binding rows PINNED; taskPriority/taskClosedDate/taskRecurrence stay
- * unpinned. AMENDED 2026-11-24 (the priority-surfacing slice): taskPriority
+ * unpinned. AMENDED (the priority-surfacing slice): taskPriority
  * joins the pinned tier. Live workspaces converge by
  * scripts/migrate-seed-pins.mts (its target set derives from this manifest,
  * so the amendment rides the same idempotent script).
- * DECLARED 2026-11-08 (the node-row previews slice): taskStatus/taskDeadline
+ * DECLARED (the node-row previews slice): taskStatus/taskDeadline
  * seed their binding rows with the node-row preview flag (the row value
  * reads in the node's row); the rest preview nothing (the applier ensure
  * writes the column; live workspaces converge by future
@@ -1626,7 +1625,7 @@ export const CARD_PROPERTY_UUIDS = {
 /**
  * The memorization card family ensure manifest (the TASK_FAMILY_SEED
  * precedent): six scalar SRS schedule schemas, class-bound to `card`, all
- * UNPINNED (the 2026-10-27 pinned roster is frozen). cardDue is the
+ * UNPINNED (the pinned roster is frozen). cardDue is the
  * datetime-typed due date (day precision); the five numbers carry the SM-2
  * ease factor and the FSRS difficulty/stability alongside reps/interval.
  * Live schedule state lives in these property values — ordinary LWW
@@ -1797,7 +1796,7 @@ export const SEEDED_SYSTEM_CLASSES: SystemClassName[] = [
   "statute",
   "tv_broadcast",
   "video_recording",
-  // Workflows slice 2 (2026-10-30): the everyday `question`/`plan` classes
+  // Workflows slice 2: the everyday`question`/`plan` classes
   // (see SYSTEM_CLASS_UUIDS above) — enabled by default, like the rest of
   // the deploy catalog.
   "question",

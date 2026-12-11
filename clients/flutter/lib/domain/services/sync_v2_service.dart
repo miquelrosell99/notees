@@ -338,7 +338,7 @@ class SyncV2Service {
 
   /// The default-mirror sweep: for every binding of [classId] whose SCHEMA
   /// carries a non-null default (the default is SCHEMA-level since the owner
-  /// ruling 2026-10-20 — one global default per property, whatever class
+  /// ruling — one global default per property, whatever class
   /// binds it; see [NodeCacheRepository.classPropertyDefaultsOf]), unset the
   /// node's authored rows whose value JSON-text equals the default's
   /// JSON-text (web `unassignClass` parity — a non-string default compares
@@ -426,7 +426,7 @@ class SyncV2Service {
       await _outbox.markInFlight(ids);
       try {
         // E2EE: encrypt a COPY at the push boundary — the outbox row and the
-        // local echo below stay plaintext (encrypt-a-copy, spec §2). With no
+        // local echo below stay plaintext (encrypt-a-copy). With no
         // key (locked) the wire carries plaintext, matching the TS engine.
         final wireEnvelopes = _workspaceKey != null
             ? await Future.wait(
@@ -1775,7 +1775,7 @@ class SyncV2Service {
           tagIds: [op.tagUuid ?? ''],
         );
       case 'remove_tag':
-        // Tag removal (2026-10-01 lockstep): the OR-Set remove complement
+        // Tag removal (lockstep): the OR-Set remove complement
         // of the re-issued object.create add carrier.
         opType = 'tag.unassign';
         payload = OperationPayloads.tagUnassign(

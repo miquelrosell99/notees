@@ -5,7 +5,7 @@
  *
  * The stored shape is a versioned envelope, `{ version, prefs }`. Loading
  * migrates the pre-versioning marker-key bags exactly once (the gravity and
- * semantic default flips of 2026-11-13 rode marker keys; the version number
+ * semantic default flips of rode marker keys; the version number
  * replaces them — a versioned envelope never re-runs the retirement). An
  * envelope from a NEWER build fails closed: the view runs on defaults and
  * never writes back over it. Corrupt values fall back per key with a

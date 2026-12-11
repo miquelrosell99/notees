@@ -314,7 +314,7 @@ export function graphTopology(store: Store, workspaceId: string, options?: Graph
   // alias terminal — graph.ts already steps through aliases, so this is the
   // same projection, one column read instead of a per-endpoint chain walk).
   // Tags joined the reference index under the "tags are links" ruling
-  // (2026-11-03): tag edges render as their own filterable family, and the
+  //tag edges render as their own filterable family, and the
   // co-occurrence projections below still key on mentions only.
   const typedLinkRows = db
     .prepare(

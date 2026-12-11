@@ -458,7 +458,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
         ).toBeUndefined();
       }
       // The shared base keeps its binding rows on source (pmid + pmcid joined
-      // the base family 2026-11-02 — the resolver's PMID/PMCID support).
+      // the base family — the resolver's PMID/PMCID support).
       const baseFamily: SystemPropertyName[] = [
         "authors", "linkedAuthors", "editors", "doi", "isbn",
         "publicationDate", "publisher", "citekey", "url", "attachments",
@@ -504,7 +504,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       // bookTitle is a bind:false pool field bound ONLY on the book family —
       // it must not leak onto the journal through the source base.
       expect(journal).not.toContain(SYSTEM_PROPERTY_UUIDS.bookTitle);
-      // The case orphans joined the pool in the 2026-11-02 full-alignment
+      // The case orphans joined the pool in the full-alignment
       // slice: the "Docket number" schema now exists, bound on `document`
       // only — the journal must not resolve it.
       const docket = store.database

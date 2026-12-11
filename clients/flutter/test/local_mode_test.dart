@@ -223,7 +223,7 @@ void main() {
       // from the citations revision + web_page joining the source family +
       // meeting + event + birthday as the full events family + the #14
       // follow-up five + the question/plan pair; the seeded `class` meta
-      // class retired 2026-10-07 —
+      // class retired —
       // class.create carries the display-wording title) +
       // 7 class.setExtends (the source family four + meeting/birthday/trip
       // extending event) +
@@ -231,8 +231,8 @@ void main() {
       // slice — authors text-multi, linkedAuthors object→agent, editors
       // text-multi; source-library slice 1 task 4 — plus the card family's
       // six SRS schedule schemas, card-bound + all unpinned,
-      // memorization-cards slice 2026-10-28) + 1 page (Inbox; the
-      // scratchpad seed was withdrawn 2026-10-05).
+      // memorization-cards slice) + 1 page (Inbox; the
+      // scratchpad seed was withdrawn).
       final emitted = await seed.ensureLocalWorkspace();
       expect(emitted, 61);
 

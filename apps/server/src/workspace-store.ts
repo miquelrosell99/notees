@@ -488,7 +488,7 @@ export class WorkspaceManager {
     // snapshot's up_to_seq and hasApplied makes any overlap harmless, so a
     // partial-coverage snapshot still saves the full log replay: a 308k-
     // envelope hydrate blocked the event loop for 20+ minutes on a live-
-    // scale workspace (2026-11-02) where restore+tail took seconds. The
+    // scale workspace where restore+tail took seconds. The
     // strict up_to_seq >= maxSeq gate only protected against double-
     // applying envelopes the restore already carries — the replay skips
     // them by id, so the gate bought nothing the idempotency didn't.
@@ -573,7 +573,7 @@ export class WorkspaceManager {
         `workspace ${workspaceId}: derived store hydrated and drift-audited clean ` +
           `(${this.relay.envelopeCount(workspaceId)} envelope(s) in the log, ${replaySkipped.size} pending)`,
       );
-      // Seed-parity audit (the inverse arm — the 2026-12-10 hardening): the
+      // Seed-parity audit (the inverse arm — the hardening): the
       // canary above checks every create the LOG contains; this arm checks
       // the manifest→store direction the canary is structurally blind to.
       // A log that LOST its seed envelopes (a prune below an unchecked
@@ -889,7 +889,7 @@ export class WorkspaceManager {
         nodeCount = (db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
         // Seed-parity gate (INSIDE the open connection): the image becomes the
         // workspace's derived baseline — a clone/import must not propagate a
-        // seed-incomplete lineage into a fresh workspace (the 2026-12-10
+        // seed-incomplete lineage into a fresh workspace (the 
         // seed-loss incident).
         const parity = seedParityMissing(db);
         if (!seedParityOk(parity)) {

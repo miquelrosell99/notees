@@ -1,6 +1,6 @@
 /**
  * WorkflowEvaluator — the client-side port of the retired server probe
- * (plan-07 recorded debt; issue #13): "when X happens to nodes that fall into
+ * (recorded debt; issue #13):"when X happens to nodes that fall into
  * Y criteria, do Z", evaluated on every freshly-applied remote envelope
  * batch, against the LOCAL derived store.
  *

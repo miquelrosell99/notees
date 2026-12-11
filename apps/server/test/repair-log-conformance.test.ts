@@ -1,6 +1,6 @@
 /**
  * repair-log-conformance.mts end-to-end, the V4 arm (reference-ghost
- * deletion — the 2026-11-02 prune class): a synthetic relay seeded with the
+ * deletion — the prune class): a synthetic relay seeded with the
  * incident shape is planned by the operator script exactly as the runbook
  * documents — dry run writes nothing, --apply deletes exactly the ghost
  * envelopes with the epoch bump + verify replay, and a strict in-process

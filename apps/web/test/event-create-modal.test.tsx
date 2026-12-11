@@ -291,8 +291,8 @@ describe("EventCreateModal", () => {
     renderModal(client, { onCreated });
     const dialog = await screen.findByRole("dialog", { name: "New event" });
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Moved" } });
-    // The user moves the start off the dblclicked day: 2026-10-12 is a Monday
-    // (the prefill 2026-10-10 is a Saturday).
+    // The user moves the start off the dblclicked day: is a Monday
+    // (the prefill is a Saturday).
     fireEvent.change(within(dialog).getByLabelText("Start day"), {
       target: { value: "2026-10-12" },
     });

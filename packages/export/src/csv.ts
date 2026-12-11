@@ -1,5 +1,5 @@
 /**
- * CSV view export (2026-10-04): the classed-nodes table and query-result tables download
+ * CSV view export: the classed-nodes table and query-result tables download
  * their CURRENT view as CSV — columns = the visible table columns, rows =
  * the current result set. The package owns only the record serialization
  * (RFC-4180 quoting, dependency-free): callers flatten their view to

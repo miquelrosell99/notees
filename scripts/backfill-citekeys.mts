@@ -1,10 +1,10 @@
 /**
- * One-time citekey backfill (2026-10-29, the citekey-tracking slice): give
+ * One-time citekey backfill (the citekey-tracking slice): give
  * every EXISTING source node in every workspace a citekey, generated from
  * the workspace's own pattern — owner ruling: ALL workspaces, forced. The
  * backfilled keys land UNPINNED (no metadata): generation is always on
  * while the Sources feature is on (no generation toggle — the owner ruling
- * 2026-10-29), so the keys track metadata like any generated key (the
+ *), so the keys track metadata like any generated key (the
  * family toggle off is the only off switch).
  *
  * For each workspace on the relay (or --workspace <uuid>): restore the
@@ -23,7 +23,7 @@
  * epoch bump; the payload keys predate every client, no lockstep gate).
  *
  * DRY RUN BY DEFAULT. --apply backs up relay.db NEXT TO THE DATA DIR (the
- * /tmp scratch filesystem can be full on busy hosts — learned 2026-10-29),
+ * /tmp scratch filesystem can be full on busy hosts — learned),
  * ingests through RelayStorage.ingest, then verifies from the persisted
  * log: the new envelopes read back + protocol-validate, and a FRESH scratch
  * replay shows every planned node carrying its citekey. The sync server's
@@ -475,7 +475,7 @@ function main(): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     // The backup lands NEXT to the relay (the data dir — borgmatic's source,
     // where the prior ops' relay.db.bak-* files live), not /tmp: the scratch
-    // filesystem can be full on busy hosts (learned 2026-10-29 — the apply
+    // filesystem can be full on busy hosts (learned — the apply
     // died on ENOSPC mid-backup with the stack down).
     const backupPath = join(options.dataDir, `relay.db.bak-backfill-citekeys-${stamp}`);
     copyFileSync(join(options.dataDir, "relay.db"), backupPath);

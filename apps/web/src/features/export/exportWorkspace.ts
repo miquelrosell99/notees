@@ -1,6 +1,5 @@
 /**
- * exportWorkspace — the client-side, connected-workspace zip export (plan 07
- * retired the server `export.zip` route). The bundle is built entirely from
+ * exportWorkspace — the client-side, connected-workspace zip export ( * retired the server `export.zip` route). The bundle is built entirely from
  * the local derived store through the same machinery as the subtree export
  * (`exportSubtreeBundle` + `zipExportBundle` + `fetchSubtreeAssets`), over
  * the workspace's exportable roots — the same zip-roots exclusions the server
@@ -9,7 +8,7 @@
  *
  * Capability note: the server route could bundle ANY workspace by id; the
  * local build needs the workspace's store, so export is offered for the
- * CONNECTED workspace (open it from the manager first). Ruled in plan 07.
+ * CONNECTED workspace (open it from the manager first). Ruled in.
  */
 
 import { SYSTEM_PAGE_UUIDS, parseDateNodeId } from "@notees/domain";

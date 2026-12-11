@@ -1,31 +1,31 @@
-"""E2EE crypto primitives — the GTK port of ``packages/protocol/src/crypto.ts``.
+"""E2EE crypto primitives — the GTK port of ``packages/protocol/src/crypto.ts ``.
 
 Both halves of the reference module now live here: the decrypt paths (the
-``{"$e": {iv, ct}}`` envelope payload slot) and the custody half (the scrypt
+``{"$e": {iv, ct}} `` envelope payload slot) and the custody half (the scrypt
 KDF record, master/workspace key wrap, envelope/bytes encryption). Formats
-match the server-side groundwork in ``apps/server/src/auth.ts``: wrapped keys
-and verifiers are ``base64url(iv ‖ tag ‖ ct)`` / ``base64url(HMAC-SHA256(...))``.
+match the server-side groundwork in ``apps/server/src/auth.ts ``: wrapped keys
+and verifiers are ``base64url(iv ‖ tag ‖ ct) `` / ``base64url(HMAC-SHA256(...)) ``.
 
-CAS asset bytes (plan-05 contract, shared byte-for-byte with the TS and
+CAS asset bytes (contract, shared byte-for-byte with the TS and
 Flutter ports — cross-client asset sharing depends on it):
-- stored bytes = ``tag(16) ‖ ct`` — TAG FIRST, same order as the payload
-  slot's ``ct`` field;
-- the IV is EXTERNAL server metadata (the ``asset.iv`` column, b64u on the
+- stored bytes = ``tag(16) ‖ ct `` — TAG FIRST, same order as the payload
+  slot's ``ct `` field;
+- the IV is EXTERNAL server metadata (the ``asset.iv `` column, b64u on the
   wire) — never part of the blob, never op-log state;
 - keyless sessions are legal: no workspace key ⇒ plaintext upload (iv
   absent), and a sealed download without a key surfaces the caller's
   honest-fallback path (never a throw).
 
-Wire formats (``tests/fixtures/wire/envelope-encrypted.json`` is the
+Wire formats (``tests/fixtures/wire/envelope-encrypted.json `` is the
 byte-pinned contract for the slot, and its comment is authoritative):
-- slot ``iv`` = base64url of the 12-byte GCM nonce;
-- slot ``ct`` = base64url of ``tag(16) ‖ ct`` — TAG FIRST, unlike the
-  wrapped-key record format (``iv ‖ tag ‖ ct`` in the server's auth.ts);
+- slot ``iv `` = base64url of the 12-byte GCM nonce;
+- slot ``ct `` = base64url of ``tag(16) ‖ ct `` — TAG FIRST, unlike the
+  wrapped-key record format (``iv ‖ tag ‖ ct `` in the server's auth.ts);
 - plaintext payload = UTF-8 JSON of the payload object;
-- GCM AAD = ``{envelope.id}.{envelope.workspaceId}``.
+- GCM AAD = ``{envelope.id}.{envelope.workspaceId} ``.
 
-Keys are raw 32-byte strings in this port (no WebCrypto ``CryptoKey``
-equivalent — ``cryptography`` takes bytes throughout). Every custody key
+Keys are raw 32-byte strings in this port (no WebCrypto ``CryptoKey ``
+equivalent — ``cryptography `` takes bytes throughout). Every custody key
 stays memory-only; nothing here touches disk.
 """
 
@@ -82,15 +82,15 @@ GCM_NONCE_BYTES = 12
 GCM_TAG_BYTES = 16
 
 #: scrypt minting defaults — new records are created with this triple (the
-#: TS reference's ``SCRYPT_PARAMS``); the unwrap side derives with the
-#: RECORD-carried parameters instead (see ``_scrypt_params_from_record``).
+#: TS reference's ``SCRYPT_PARAMS ``); the unwrap side derives with the
+#: RECORD-carried parameters instead (see ``_scrypt_params_from_record ``).
 SCRYPT_N = 131072
 SCRYPT_R = 8
 SCRYPT_P = 1
 SCRYPT_DKLEN = 32
 
 #: The accepted window for the record-carried scrypt parameters, mirroring
-#: the TS reference's ``SCRYPT_PARAM_LIMITS``: below the floor a record is
+#: the TS reference's ``SCRYPT_PARAM_LIMITS ``: below the floor a record is
 #: weaker than the accepted minimum (fail loud rather than unwrap under a
 #: weak KDF), above the ceiling a corrupted or hostile record would
 #: allocate unreasonable scrypt scratch before any verifier can be checked
@@ -119,12 +119,12 @@ KEY_CHECK_MESSAGE = b"notees-key-check"
 
 
 def b64u_encode(data: bytes) -> str:
-    """Encode unpadded base64url (``b64uEncode`` in the reference crypto.ts)."""
+    """Encode unpadded base64url (``b64uEncode `` in the reference crypto.ts)."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def b64u_decode(text: str) -> bytes:
-    """Decode unpadded base64url (``b64uDecode`` in the reference crypto.ts)."""
+    """Decode unpadded base64url (``b64uDecode `` in the reference crypto.ts)."""
     padded = text.replace("-", "+").replace("_", "/")
     return base64.b64decode(padded + "=" * (-len(padded) % 4))
 
@@ -134,13 +134,13 @@ def b64u_decode(text: str) -> bytes:
 
 @dataclass(frozen=True)
 class KdfRecord:
-    """The password-KDF record (``KdfRecord`` in the reference crypto.ts).
+    """The password-KDF record (``KdfRecord `` in the reference crypto.ts).
 
-    Wire shape (camelCase, exactly the server's record): ``algorithm``
-    (always ``"scrypt"``), ``N``, ``r``, ``p``, ``salt``, ``wrappedMasterKey``
-    (b64u ``iv ‖ tag ‖ ct`` of the master key under the scrypt-derived wrap
-    key), ``keyVerifier`` (b64u HMAC-SHA256 of the derived key over
-    ``"notees-key-check"``).
+    Wire shape (camelCase, exactly the server's record): ``algorithm ``
+    (always ``"scrypt" ``), ``N ``, ``r ``, ``p ``, ``salt ``, ``wrappedMasterKey ``
+    (b64u ``iv ‖ tag ‖ ct `` of the master key under the scrypt-derived wrap
+    key), ``keyVerifier `` (b64u HMAC-SHA256 of the derived key over
+    ``"notees-key-check" ``).
     """
 
     algorithm: str
@@ -153,7 +153,7 @@ class KdfRecord:
 
     @classmethod
     def from_dict(cls, raw: Any) -> KdfRecord:
-        """Validate a server/AuthResult ``kdf`` body, failing loud on drift.
+        """Validate a server/AuthResult ``kdf `` body, failing loud on drift.
 
         Raises:
             ValueError: The body is not a scrypt KDF record with the full
@@ -180,7 +180,7 @@ class KdfRecord:
                     key_verifier=key_verifier)
 
     def to_dict(self) -> dict[str, Any]:
-        """The camelCase wire body (``to_dict`` for the server round-trip)."""
+        """The camelCase wire body (``to_dict `` for the server round-trip)."""
         return {
             "algorithm": self.algorithm,
             "N": self.n,
@@ -196,7 +196,7 @@ def scrypt_key_bytes(password: str, salt: bytes, n: int = SCRYPT_N, r: int = SCR
     """Derive the 32-byte wrap key (the minting defaults unless overridden).
 
     The unwrap path passes the RECORD-carried parameters (validated by
-    ``_scrypt_params_from_record``) — the record is the versioned KDF
+    ``_scrypt_params_from_record ``) — the record is the versioned KDF
     contract, so a future strengthening opens on every shipped client
     without a format break.
     """
@@ -205,21 +205,21 @@ def scrypt_key_bytes(password: str, salt: bytes, n: int = SCRYPT_N, r: int = SCR
 
 
 def key_verifier_of(derived_key_bytes: bytes) -> bytes:
-    """The record's verifier: HMAC-SHA256(derived wrap key, ``notees-key-check``)."""
+    """The record's verifier: HMAC-SHA256(derived wrap key, ``notees-key-check ``)."""
     return hmac.new(derived_key_bytes, KEY_CHECK_MESSAGE, hashlib.sha256).digest()
 
 
 def generate_master_key() -> bytes:
-    """A fresh random 32-byte master key (the ``generateMasterKey`` port)."""
+    """A fresh random 32-byte master key (the ``generateMasterKey `` port)."""
     return secrets.token_bytes(SCRYPT_DKLEN)
 
 
 def create_kdf_record(master_key: bytes, password: str) -> KdfRecord:
-    """Wrap ``master_key`` under ``password`` into a fresh server-shape record.
+    """Wrap ``master_key `` under ``password `` into a fresh server-shape record.
 
-    Mirrors ``createKdfRecord``: random 16-byte salt, scrypt-derived wrap key,
-    random 12-byte GCM iv; the record's ``wrappedMasterKey`` is b64u
-    ``iv ‖ tag ‖ ct`` (the server's layout, NOT the payload slot's tag-first).
+    Mirrors ``createKdfRecord ``: random 16-byte salt, scrypt-derived wrap key,
+    random 12-byte GCM iv; the record's ``wrappedMasterKey `` is b64u
+    ``iv ‖ tag ‖ ct `` (the server's layout, NOT the payload slot's tag-first).
     """
     if len(master_key) != SCRYPT_DKLEN:
         raise ValueError(f"master key must be {SCRYPT_DKLEN} raw bytes, got {len(master_key)}")
@@ -272,16 +272,16 @@ def _check_key_bytes(name: str, key: bytes) -> None:
 
 
 def generate_workspace_key() -> bytes:
-    """A fresh random 32-byte workspace key (the ``generateWorkspaceKey`` port)."""
+    """A fresh random 32-byte workspace key (the ``generateWorkspaceKey `` port)."""
     return secrets.token_bytes(SCRYPT_DKLEN)
 
 
 def wrap_workspace_key(master_key: bytes, workspace_key: bytes) -> str:
-    """Wrap a workspace key under the master key: b64u ``iv ‖ tag ‖ ct``.
+    """Wrap a workspace key under the master key: b64u ``iv ‖ tag ‖ ct ``.
 
-    NOTE the byte order — the OPPOSITE of the payload slot's ``ct`` field
-    (``tag ‖ ct``): wrapped-key records carry the iv first, per the server's
-    auth.ts, while payload slots omit the iv from ``ct`` and lead with the
+    NOTE the byte order — the OPPOSITE of the payload slot's ``ct `` field
+    (``tag ‖ ct ``): wrapped-key records carry the iv first, per the server's
+    auth.ts, while payload slots omit the iv from ``ct `` and lead with the
     tag. The fixture comment is authoritative for the slot; auth.ts for this.
     """
     _check_key_bytes("master key", master_key)
@@ -311,21 +311,21 @@ def unwrap_workspace_key(master_key: bytes, wrapped: str) -> bytes:
 
 
 def envelope_aad(envelope: RelayEnvelope) -> str:
-    """The GCM AAD binding a payload to its envelope: ``{id}.{workspaceId}``."""
+    """The GCM AAD binding a payload to its envelope: ``{id}.{workspaceId} ``."""
     return f"{envelope.id}.{envelope.workspace_id}"
 
 
 def decrypt_payload(workspace_key: bytes, aad: str, slot: dict[str, str]) -> dict[str, Any]:
     """Open an encrypted payload slot and return the plaintext payload object.
 
-    ``slot`` is ``{"iv": ..., "ct": ...}`` with the tag-first ``ct`` layout.
-    ``cryptography`` wants the seal back as ``ct ‖ tag`` (the WebCrypto
+    ``slot `` is ``{"iv": ..., "ct": ...} `` with the tag-first ``ct `` layout.
+    ``cryptography `` wants the seal back as ``ct ‖ tag `` (the WebCrypto
     layout), so the tag is moved back behind the ciphertext before decrypt.
 
     Raises:
         ValueError: wrong key length, malformed slot, or any GCM failure
             (wrong key, wrong AAD, tampered ciphertext, or a port that
-            misread the tag-first layout as ``ct ‖ tag``).
+            misread the tag-first layout as ``ct ‖ tag ``).
     """
     _check_key_bytes("workspace key", workspace_key)
     iv = b64u_decode(slot["iv"])
@@ -346,12 +346,12 @@ def decrypt_payload(workspace_key: bytes, aad: str, slot: dict[str, str]) -> dic
 
 
 def encrypt_payload(workspace_key: bytes, aad: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Seal a payload object into the ``{"$e": {iv, ct}}`` slot (tag-first ``ct``).
+    """Seal a payload object into the ``{"$e": {iv, ct}} `` slot (tag-first ``ct ``).
 
     The exact inverse of :func:`decrypt_payload`: UTF-8 JSON of the payload
-    object, GCM AAD bound to the envelope, and the slot's ``ct`` field is
-    b64u ``tag(16) ‖ ct`` — the payload slot leads with the tag (no iv inside
-    ``ct``), unlike the wrapped-key record's ``iv ‖ tag ‖ ct``.
+    object, GCM AAD bound to the envelope, and the slot's ``ct `` field is
+    b64u ``tag(16) ‖ ct `` — the payload slot leads with the tag (no iv inside
+    ``ct ``), unlike the wrapped-key record's ``iv ‖ tag ‖ ct ``.
     """
     _check_key_bytes("workspace key", workspace_key)
     iv = secrets.token_bytes(GCM_NONCE_BYTES)
@@ -366,7 +366,7 @@ def encrypt_payload(workspace_key: bytes, aad: str, payload: dict[str, Any]) -> 
 def encrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
     """Seal an envelope's payload; every other field (id, HLC, …) is preserved.
 
-    Mirrors ``encryptEnvelope`` in the reference crypto.ts.
+    Mirrors ``encryptEnvelope `` in the reference crypto.ts.
     """
     slot = encrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload)
     return envelope.model_copy(update={"payload": slot})
@@ -375,8 +375,8 @@ def encrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnve
 def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
     """Open an envelope's payload; plaintext envelopes pass through unchanged.
 
-    Mirrors ``decryptEnvelope`` in the reference crypto.ts (the
-    ``isEncryptedPayload`` passthrough gate).
+    Mirrors ``decryptEnvelope `` in the reference crypto.ts (the
+    ``isEncryptedPayload `` passthrough gate).
     """
     if "$e" not in envelope.payload:
         return envelope
@@ -388,7 +388,7 @@ def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnve
 
 
 def encrypt_bytes(workspace_key: bytes, data: bytes) -> bytes:
-    """Seal a snapshot blob: ``iv ‖ tag ‖ ct`` (the wrapped-key record layout)."""
+    """Seal a snapshot blob: ``iv ‖ tag ‖ ct `` (the wrapped-key record layout)."""
     _check_key_bytes("workspace key", workspace_key)
     iv = secrets.token_bytes(GCM_NONCE_BYTES)
     sealed = AESGCM(workspace_key).encrypt(iv, data, None)  # ct ‖ tag
@@ -397,7 +397,7 @@ def encrypt_bytes(workspace_key: bytes, data: bytes) -> bytes:
 
 
 def decrypt_bytes(workspace_key: bytes, data: bytes) -> bytes:
-    """Open :func:`encrypt_bytes`'s blob (``iv ‖ tag ‖ ct`` back to plaintext)."""
+    """Open :func:`encrypt_bytes`'s blob (``iv ‖ tag ‖ ct `` back to plaintext)."""
     _check_key_bytes("workspace key", workspace_key)
     iv, tag, ct = data[:GCM_NONCE_BYTES], data[GCM_NONCE_BYTES:28], data[28:]
     if not iv or len(tag) != GCM_TAG_BYTES or not ct:
@@ -408,16 +408,16 @@ def decrypt_bytes(workspace_key: bytes, data: bytes) -> bytes:
         raise ValueError("byte decryption failed: wrong key or tampered blob") from exc
 
 
-# --- CAS asset bytes (plan-05: external IV, tag-first blob) ----------------------------
+# --- CAS asset bytes (external IV, tag-first blob) ----------------------------
 
 
 @dataclass(frozen=True)
 class SealedAsset:
-    """The seal of one asset upload (the ``encryptAssetBytes`` return shape).
+    """The seal of one asset upload (the ``encryptAssetBytes `` return shape).
 
-    ``iv`` is the random 12-byte GCM nonce — EXTERNAL to the blob, carried as
-    server-side asset metadata (b64u on the wire, the ``asset.iv`` column);
-    ``blob`` is what CAS stores and dedupes on, ``tag(16) ‖ ct``.
+    ``iv `` is the random 12-byte GCM nonce — EXTERNAL to the blob, carried as
+    server-side asset metadata (b64u on the wire, the ``asset.iv `` column);
+    ``blob `` is what CAS stores and dedupes on, ``tag(16) ‖ ct ``.
     """
 
     iv: bytes
@@ -425,12 +425,12 @@ class SealedAsset:
 
 
 def encrypt_asset_bytes(workspace_key: bytes, data: bytes) -> SealedAsset:
-    """Seal CAS asset bytes for upload (the ``encryptAssetBytes`` port).
+    """Seal CAS asset bytes for upload (the ``encryptAssetBytes `` port).
 
-    The blob layout is ``tag(16) ‖ ct`` — tag first, exactly like the payload
-    slot's ``ct`` field and unlike :func:`encrypt_bytes`' snapshot layout
-    (``iv ‖ tag ‖ ct``). The IV never enters the blob: it rides the upload
-    multipart + the server's ``asset.iv`` metadata column instead.
+    The blob layout is ``tag(16) ‖ ct `` — tag first, exactly like the payload
+    slot's ``ct `` field and unlike :func:`encrypt_bytes`' snapshot layout
+    (``iv ‖ tag ‖ ct ``). The IV never enters the blob: it rides the upload
+    multipart + the server's ``asset.iv `` metadata column instead.
     """
     _check_key_bytes("workspace key", workspace_key)
     iv = secrets.token_bytes(GCM_NONCE_BYTES)
@@ -460,12 +460,12 @@ def decrypt_asset_bytes(workspace_key: bytes, iv: bytes, blob: bytes) -> bytes:
 
 
 def seal_asset_if_keyed(workspace_key: bytes | None, data: bytes) -> tuple[bytes, str | None]:
-    """Encrypt-at-upload boundary (the ``sealAssetIfKeyed`` port).
+    """Encrypt-at-upload boundary (the ``sealAssetIfKeyed `` port).
 
-    Keyed ⇒ the sealed blob + b64u iv for the multipart ``iv`` field. Keyless
+    Keyed ⇒ the sealed blob + b64u iv for the multipart ``iv `` field. Keyless
     (a locked/API-key session with no workspace key) is legal: the bytes pass
-    through plaintext and the iv stays ``None`` — the server sniffs and stores
-    ``asset.iv NULL`` exactly as an unkeyed client always has.
+    through plaintext and the iv stays ``None `` — the server sniffs and stores
+    ``asset.iv NULL `` exactly as an unkeyed client always has.
     """
     if workspace_key is None:
         return data, None
@@ -474,12 +474,12 @@ def seal_asset_if_keyed(workspace_key: bytes | None, data: bytes) -> tuple[bytes
 
 
 def open_asset_if_sealed(workspace_key: bytes | None, iv: str | None, blob: bytes) -> bytes | None:
-    """Decrypt-at-download boundary (the ``openAssetIfSealed`` port).
+    """Decrypt-at-download boundary (the ``openAssetIfSealed `` port).
 
-    Plaintext asset (``iv is None``) ⇒ the blob passes through. Sealed asset
+    Plaintext asset (``iv is None ``) ⇒ the blob passes through. Sealed asset
     with a key ⇒ the opened bytes (a GCM failure raises :class:`ValueError` —
     the caller's honest-error surface, never a corrupted render). Sealed asset
-    WITHOUT a key ⇒ ``None`` — the caller shows its existing asset
+    WITHOUT a key ⇒ ``None `` — the caller shows its existing asset
     error/fallback UI; this function never throws in the keyless case.
     """
     if iv is None:
@@ -489,17 +489,17 @@ def open_asset_if_sealed(workspace_key: bytes | None, iv: str | None, blob: byte
     return decrypt_asset_bytes(workspace_key, b64u_decode(iv), blob)
 
 
-# --- engine provider (the sync ``EnvelopeCrypto`` surface) ----------------------------
+# --- engine provider (the sync ``EnvelopeCrypto `` surface) ----------------------------
 
 
 @dataclass(frozen=True)
 class WorkspaceKeyCrypto:
     """The engine's E2EE provider closed over a raw workspace key.
 
-    The GTK shape of the TS ``EnvelopeCrypto`` (``packages/sync``): the sync
+    The GTK shape of the TS ``EnvelopeCrypto `` (``packages/sync ``): the sync
     engine is key-agnostic and drives this surface — encrypt/decrypt envelope
     at the push/apply boundaries, seal/open snapshot bytes. Immutable; the
-    client swaps providers via ``SyncEngine.set_crypto``.
+    client swaps providers via ``SyncEngine.set_crypto ``.
     """
 
     workspace_key: bytes

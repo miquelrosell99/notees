@@ -5,7 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import './payload_crypto.dart' show randomBytes;
 
 /// CAS asset-byte sealing (`encryptAssetBytes`/`decryptAssetBytes` in the
-/// monorepo's crypto module, plan 05) — AES-256-GCM via
+/// monorepo's crypto module) — AES-256-GCM via
 /// package:cryptography, no KDF (the workspace key arrives unwrapped from
 /// crypto custody).
 ///

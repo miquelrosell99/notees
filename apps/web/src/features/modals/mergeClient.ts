@@ -1,5 +1,5 @@
 /**
- * mergeClient — the merge seams the merge modals ride. Plan-07 retired the
+ * mergeClient — the merge seams the merge modals ride. retired the
  * server merge route: BOTH modes plan and apply against the local derived
  * store (in-process on the UI thread, worker mode inside the worker via
  * RPC). One leg, zero server reads.

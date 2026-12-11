@@ -5,8 +5,8 @@
  * Zotero exports `dc:date` verbatim from the user's library, so real files
  * carry human dates the strict ISO tier rejected (~8% of one real library).
  * Rules pinned here:
- *  - strict ISO unchanged: "2022" / "2022-03" / "2022-03-15" at their
- *    precisions; invalid calendars ("2016-13-01") still rejected; the tier
+ * strict ISO unchanged: "2022" /"2022-03" /"" at their
+ * precisions; invalid calendars ("") still rejected; the tier
  *    is end-anchored — trailing garbage ("2022-03-15foo", "2023/09/07")
  *    rejects instead of silently reading a year prefix; bibliographic
  *    DECORATIONS are not garbage: a sanitation pre-pass (whitespace, one
@@ -35,7 +35,7 @@
  *    day; "2023 Sept" rejects), real-calendar validated; year-first month
  *    ranges "YYYY Mon-Mon" take the start month ("2023 Mar-Apr" →
  *    2023-03; "2023 Dec-Jan" rejects like the day-range ruling); ISO
- *    datetimes ("2023-10-05 18:10:23", "2025-08-15T11:49:34+00:00")
+ * datetimes (" 18:10:23","2025-08-15T11:49:34+00:00")
  *    strip the time part and parse the leading date; non-padded ISO
  *    ("2010-2-24", "2025-8") and year-first slashes ("2012/1", "2012/1/24")
  *    zero-pad into the iso;

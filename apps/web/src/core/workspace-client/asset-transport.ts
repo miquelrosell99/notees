@@ -32,7 +32,7 @@ export async function postAssetUpload(
 ): Promise<AssetUploadResult> {
   const form = new FormData();
   if (sealedFields !== undefined) {
-    // Declared-encrypted upload (plan 05): the server trusts the declared
+    // Declared-encrypted upload: the server trusts the declared
     // mime and skips sniffing ONLY on this arm.
     form.append("encrypted", sealedFields.encrypted);
     form.append("mimeType", sealedFields.mimeType);
@@ -88,7 +88,7 @@ export async function fetchAssetBlob(
       // The workspace header is load-bearing: asset bytes live under the
       // workspace's own directory server-side, so without it the route
       // resolves the default workspace and 404s every non-default fetch
-      // (2026-10-04: covers rendered "No image bytes" in worker AND
+      // (covers rendered"No image bytes" in worker AND
       // in-process modes for exactly this reason).
       headers: {
         "X-API-Key": apiKey,
@@ -104,7 +104,7 @@ export async function fetchAssetBlob(
 
 /**
  * The shared upload recipe both clients ride: seal the bytes at the CAS
- * boundary when the workspace is keyed (plan 05; keyless stays plaintext),
+ * boundary when the workspace is keyed (keyless stays plaintext),
  * then POST /api/assets. The REST channel never enters the worker — this
  * runs on the main thread in both modes.
  */

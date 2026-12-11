@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     cards_algorithm TEXT NOT NULL DEFAULT 'fsrs',
     ads_api_token TEXT,
     updated_at INTEGER NOT NULL,
-    -- Plan-07: ONE opaque prefs blob (the legacy columns above stay as the
+    -- ONE opaque prefs blob (the legacy columns above stay as the
     -- one-time migration source but are ignored once blob is set). Wrapped
     -- form = b64u(iv ‖ tag ‖ ct) sealed with the account master key; plain
     -- form = the unwrapped JSON — the server stores the string verbatim and
@@ -1612,7 +1612,7 @@ export class AuthStorage {
 
   // --- per-user UI prefs (favorites/recents — server-side UI state) ---
 
-  /** The account's prefs: ONE opaque blob (wrapped or unwrapped — plan 07). */
+  /** The account's prefs: ONE opaque blob (wrapped or unwrapped). */
   getUserPrefs(userId: string): { blob: string; updatedAt: number } {
     const row = this.db
       .prepare("SELECT blob, updated_at FROM user_prefs WHERE user_id = ?")

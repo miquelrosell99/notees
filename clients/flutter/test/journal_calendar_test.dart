@@ -20,12 +20,12 @@ void main() {
 
   group('calendarLeadingPadding', () {
     test('Sunday-first grid: a Sunday-start month has no padding', () {
-      // 2026-11-01 is a Sunday.
+      // is a Sunday.
       expect(calendarLeadingPadding(2026, 11, 0), 0);
     });
 
     test('Monday-first grid: a Monday-start month has no padding', () {
-      // 2026-06-01 is a Monday.
+      // is a Monday.
       expect(calendarLeadingPadding(2026, 6, 1), 0);
     });
 

@@ -224,7 +224,7 @@ export function ClassedNodesSection({
           // the table rendered exists, so a miss is a read-cache artifact,
           // not a missing node: open the id directly instead of dropping
           // the click (the first-click-no-op found by the live probe
-          // 2026-10-20).
+          //).
           if (member === undefined) {
             onOpenPage?.(id);
             return;

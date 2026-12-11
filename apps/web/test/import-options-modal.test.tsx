@@ -1,5 +1,5 @@
 /**
- * ImportOptionsModal specs — the unified hub (spec §2): the five sources
+ * ImportOptionsModal specs — the unified hub: the five sources
  * listed in v1 order (+ the new Logseq DB), the workspace-name field shown
  * only for workspace-creating sources, the per-source disabled logic, the
  * client-side name-taken check, the offline fail-loud for server sources,

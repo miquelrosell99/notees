@@ -94,8 +94,7 @@ class RelayClient {
 
   /// Stores the workspace's E2EE wrapped key (`PUT /workspaces/:id/key`).
   /// First write wins server-side: a 409 means a concurrent device stored
-  /// its key first — the caller re-fetches and adopts the winner (plan-02
-  /// semantics, never a blind upsert that would split the workspace's keys).
+  /// its key first — the caller re-fetches and adopts the winner (  /// semantics, never a blind upsert that would split the workspace's keys).
   Future<void> storeWorkspaceKey(
     String workspaceId,
     String wrappedKey,
@@ -276,7 +275,7 @@ class RelayClient {
           // only burns CPU on both ends (and splits the wire length from
           // the decoded length, which falsifies the completeness check: the
           // operator server answered an identity body of 163,115,036 bytes
-          // with a gzipped content-length of 163,164,839 — the 2026-12-07
+          // with a gzipped content-length of 163,164,839 — the 
           // audit's "stuck on Catching up").
           headers: const {'Accept-Encoding': 'identity'},
         ),

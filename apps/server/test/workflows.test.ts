@@ -98,7 +98,7 @@ async function createRule(schemaId: string, overrides: Partial<RuleBody> = {}) {
 }
 
 async function createNode(name: string, classIds: string[] = []): Promise<string> {
-  // Plan-07: seed through the relay (the object write API is retired). The
+  // seed through the relay (the object write API is retired). The
   // retired API ensured the system seeds on every call — mirror that so the
   // class tables the rules engine reads exist (relay ingest does not seed).
   await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
@@ -360,7 +360,7 @@ describe("workflow routes (issue #13)", () => {
     const ruleId = created.json().rule.id as string;
     await api("PATCH", `/api/workflows/${ruleId}`, { payload: { name: "renamed" } });
 
-    // Plan 07: post-ingest probes are RETIRED — ingesting a matching
+    // post-ingest probes are RETIRED — ingesting a matching
     // envelope writes no rules-engine op and no run row.
     await createNode("wf-restart", [SYSTEM_CLASS_UUIDS.journal_article]);
     expect(engineEnvelopes()).toHaveLength(0);
@@ -383,7 +383,7 @@ describe("workflow routes (issue #13)", () => {
       expect(list.statusCode).toBe(200);
       expect(list.json().rules).toHaveLength(1);
       expect(list.json().rules[0]).toMatchObject({ id: ruleId, name: "renamed" });
-      // Plan 07: probes retired — the audit table survives the restart but
+      // probes retired — the audit table survives the restart but
       // carries no rows (nothing evaluated).
       const runs = await rebuilt.app.inject({ method: "GET", url: `/api/workflows/${ruleId}/runs`, headers });
       expect(runs.statusCode).toBe(200);
@@ -395,7 +395,7 @@ describe("workflow routes (issue #13)", () => {
   });
 });
 
-describe("post-ingest probes retired (plan 07)", () => {
+describe("post-ingest probes retired", () => {
   it("a matching trigger envelope ingests cleanly with NO evaluation: no rules-engine op, no run row, rule intact", async () => {
     server = await makeTestServer();
     await server.ctx.ensureSeeded(server.ctx.defaultWorkspace);

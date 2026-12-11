@@ -8,7 +8,7 @@ and whose content area flips between the read-only page renderer
 
 Sync contract: the blocking client and engine only ever run on worker
 threads via :func:`notees_gtk.ui.worker.run_in_worker`; results and errors
-marshal back with ``GLib.idle_add``. Opening a workspace restores a snapshot
+marshal back with ``GLib.idle_add ``. Opening a workspace restores a snapshot
 when worthwhile, syncs once, then re-syncs every 30 seconds.
 """
 
@@ -116,7 +116,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         # The session's master key, derived from the login password against
         # the server's kdf record — memory-only, NEVER persisted (no keyring
         # on this client; same threat model as the web's memory-only key).
-        # ``None`` on key-only (API-key) configs: the server 403s operators
+        # ``None `` on key-only (API-key) configs: the server 403s operators
         # on /key, so those workspaces stay keyless (locked sync).
         self._master_key: bytes | None = None
         self._clock = Clock(config_store.ensure_device_id())
@@ -134,7 +134,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self._toast_overlay.set_child(self._stack)
 
-        # The fail-loud locked state (owner ruling, 2026-11-04): a keyed
+        # The fail-loud locked state (owner ruling): a keyed
         # workspace opened without its key refuses content sync and shows
         # this sticky banner until a password sign-in re-derives the master
         # key and the workspace re-opens unlocked. Lives on the main page
@@ -313,7 +313,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         # keep the selector honest when it does.
         self.connect_cards_algorithm(self._cards_hub.set_algorithm)
         # The graph surface: a fourth content-stack sibling, bound per
-        # workspace in ``_show_graph`` (the pinned sidebar row selects it, a
+        # workspace in ``_show_graph `` (the pinned sidebar row selects it, a
         # node selection switches back — the cards-hub pattern).
         self._graph_view = GraphViewWidget(on_open_node=self._open_node)
         self._content_stack.add_named(self._graph_view, "graph")
@@ -356,7 +356,7 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _on_prefs_unreachable(self, _exc: Exception) -> None:
         """Offline/unreachable at login: the cached value answers, else the
-        ``"fsrs"`` default — silently, like the web (an offline start is not
+        ``"fsrs" `` default — silently, like the web (an offline start is not
         an error worth a toast)."""
         self._cards_algorithm = config_store.load_cards_algorithm()
         self._notify_cards_algorithm()
@@ -364,7 +364,7 @@ class NoteesWindow(Adw.ApplicationWindow):
     def cards_algorithm(self) -> CardsAlgorithm:
         """The scheduler the memorization-cards chrome schedules with:
         in-memory when the prefs fetch answered, else the device cache,
-        else ``"fsrs"``."""
+        else ``"fsrs" ``."""
         if self._cards_algorithm is not None:
             return self._cards_algorithm
         return config_store.load_cards_algorithm()
@@ -401,7 +401,7 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _show_cards_hub(self) -> None:
         """The hub surface: a sibling of view/edit in the content stack,
         never a node — the pinned sidebar row selects it, a node selection
-        switches back (``_show_node``)."""
+        switches back (``_show_node ``)."""
         self._refresh_hub()
         self._sidebar.select_cards()
         self._content_stack.set_visible_child_name("cards")
@@ -421,7 +421,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         """Recompute the hub from the live mirror: card members → bucket
         rows over the effective cardDue read → the pure partition. Runs on
         workspace sync, interval sync, and post-session close (the last via
-        ``_show_cards_hub``)."""
+        ``_show_cards_hub ``)."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
@@ -442,7 +442,7 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _show_tasks_hub(self) -> None:
         """The tasks surface: a sibling of view/edit/cards in the content
         stack, never a node — the pinned sidebar row selects it, a node
-        selection switches back (``_show_node``)."""
+        selection switches back (``_show_node ``)."""
         self._refresh_tasks_hub()
         self._sidebar.select_tasks()
         self._content_stack.set_visible_child_name("tasks")
@@ -476,7 +476,7 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _refresh_tasks_hub(self) -> None:
         """Recompute the hub from the live mirror (workspace sync, interval
         sync, post-write). The selected scope persists device-locally
-        (``tasks_section`` — never an op); the model sanitizes a stale key."""
+        (``tasks_section `` — never an op); the model sanitizes a stale key."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
@@ -588,7 +588,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._enqueue_task_write(envelopes, "Pushed to tomorrow")
 
     def _enqueue_task_write(self, envelopes: list[RelayEnvelope], message: str) -> None:
-        """The task-write outbox seam — the ``_enqueue_tag_write`` flow: one
+        """The task-write outbox seam — the ``_enqueue_tag_write `` flow: one
         batch enqueued with the optimistic mirror apply (op-id dedupe makes
         the server echo harmless), then one sync on a worker thread. A
         structural guard failure toasts and stops the loop."""
@@ -687,9 +687,9 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _load_session_card(self, card_id: str) -> LoadedCard | None:
         """The session's lazy card read: the node, its embedded children
         (the back), and the derived SRS state before grading — the
-        JOURNAL-derived state (``card_srs_state`` over ``list_card_reviews``),
+        JOURNAL-derived state (``card_srs_state `` over ``list_card_reviews ``),
         the plan-sanctioned GTK divergence from the web session's
-        effective-properties read (``core.cards.card_srs_state`` is the
+        effective-properties read (``core.cards.card_srs_state `` is the
         journal twin of that read)."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
@@ -716,8 +716,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         """The grade's write path (owner ruling 3 — enqueue + one sync per
         grade; ruling 7 — no undo journal): the Task-4 envelopes in order —
         the due-day date-chain ensure, the property batch at the row's
-        existing idx, the ``card.review`` history op last — all enqueued with
-        the optimistic mirror apply (the ``_enqueue_tag_write`` pattern).
+        existing idx, the ``card.review `` history op last — all enqueued with
+        the optimistic mirror apply (the ``_enqueue_tag_write `` pattern).
         A structural guard failure toasts and stops the loop; the envelopes
         ALREADY enqueued stay in the outbox (the fail-loud house posture —
         the loud report, never a silent partial undo)."""
@@ -879,13 +879,13 @@ class NoteesWindow(Adw.ApplicationWindow):
         workspace key, wrap it under the session master key, and PUT it —
         first write wins, so a lost race adopts the winner's record.
 
-        Returns ``True`` when content sync may proceed. The fail-loud ruling
-        (owner decision, 2026-11-04 — a keyed workspace must never silently
-        open keyless) makes the ``False`` arms loud by contract: the engine
-        gets ``encrypted_locked`` and the window shows the locked banner.
-        ``True`` with no provider is only ever the genuinely-keyless
+        Returns ``True `` when content sync may proceed. The fail-loud ruling
+        (owner decision, — a keyed workspace must never silently
+        open keyless) makes the ``False `` arms loud by contract: the engine
+        gets ``encrypted_locked `` and the window shows the locked banner.
+        ``True `` with no provider is only ever the genuinely-keyless
         workspace (no key row server-side) or the undetectable cases
-        (operator/API-key configs the server 403s on ``/key``, or an
+        (operator/API-key configs the server 403s on ``/key ``, or an
         unreachable server) — both stay honest plaintext, logged.
         """
         master_key = self._master_key
@@ -999,9 +999,9 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         """Re-run the global search on every keystroke. Query-language input
-        (``looks_like_query_language`` — field prefixes, AND/OR/NOT, quoted
+        (``looks_like_query_language `` — field prefixes, AND/OR/NOT, quoted
         phrases) parses through the DSL with names resolved against the
-        mirror; anything else stays the plain ``content contains <text>``
+        mirror; anything else stays the plain ``content contains <text> ``
         path (the store read is lock-guarded and local — the same posture as
         the sidebar refresh)."""
         text = entry.get_text()
@@ -1109,7 +1109,7 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _builder_facts(self, store: LocalStore, workspace_id: str) -> BuilderFacts:
         """The builder's property register: the mirror's active property
-        schemas (the ``useBuilderFacts`` read — bound-property names/types/
+        schemas (the ``useBuilderFacts `` read — bound-property names/types/
         options for the operator + value columns)."""
         return BuilderFacts(
             bound_properties=tuple(
@@ -1137,7 +1137,7 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _on_query_edit(self, node_id: str | None, token_index: int, raw_ast: object) -> None:
         """The section builder's edit seam: open the condition builder over
-        this token. A ``None`` hosting id means the render carried no host —
+        this token. A ``None `` hosting id means the render carried no host —
         nothing to write back, so the builder stays closed (the section only
         offers the affordance with the store-bound render, where the host
         always rides the view record)."""
@@ -1193,7 +1193,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._show_node(node_id)
 
     def _tags_row(self, row: NodeRow) -> Gtk.Widget:
-        """The window-built Tags row for ``row``: pill records alphabetical
+        """The window-built Tags row for ``row ``: pill records alphabetical
         by tag title with effective colors, candidate pages for the add
         picker (label-sorted), both from the pure
         :mod:`notees_gtk.ui.tag_ops` filters over the live rows."""
@@ -1230,7 +1230,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         return entries
 
     def _aliased_main_entry(self, row: NodeRow) -> tuple[str, str] | None:
-        """(id, label) of the alias's main, or ``None`` for an ordinary node."""
+        """(id, label) of the alias's main, or ``None `` for an ordinary node."""
         if row.aliased_node_id is None:
             return None
         store = self._require_store()
@@ -1251,7 +1251,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         return entries
 
     def _open_node(self, node_id: str) -> None:
-        """Navigate to ``node_id`` — the alias chrome's Open/Navigate seam.
+        """Navigate to ``node_id `` — the alias chrome's Open/Navigate seam.
 
         Selects the node in the sidebar (expanding ancestors as needed; the
         selection signal drives the show) and shows it here too, which covers
@@ -1261,8 +1261,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._show_node(node_id)
 
     def _on_alias_repoint(self, node_id: str, target_id: str | None) -> None:
-        """Write the alias's OWN ``aliasedNodeId`` (re-point or present-null
-        clear) through ``object.update``, then push the outbox."""
+        """Write the alias's OWN ``aliasedNodeId `` (re-point or present-null
+        clear) through ``object.update ``, then push the outbox."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
@@ -1300,7 +1300,7 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _on_tag_assign(self, node_id: str, tag_id: str) -> None:
         """Assign a page as a tag: the OR-Set add carrier (a re-issued
-        ``object.create`` over the node's own id), built from the row the
+        ``object.create `` over the node's own id), built from the row the
         pure helper reads."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
@@ -1319,7 +1319,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._enqueue_tag_write(node_id, envelope, "Tag assigned")
 
     def _on_tag_unassign(self, node_id: str, tag_id: str) -> None:
-        """Remove a tag: the ``tag.unassign`` OR-Set tombstone."""
+        """Remove a tag: the ``tag.unassign `` OR-Set tombstone."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return

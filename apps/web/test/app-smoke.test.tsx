@@ -264,7 +264,7 @@ describe("session resume", () => {
     window.history.pushState({}, "", "/");
   });
 
-  it("a deep link opens the remembered workspace (plan-07 retired the server location route)", async () => {
+  it("a deep link opens the remembered workspace (retired the server location route)", async () => {
     rememberSession();
     const nodeId = "11111111-2222-4333-8444-555555555555";
     window.history.pushState({}, "", `/${nodeId}`);

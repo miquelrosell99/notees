@@ -291,7 +291,7 @@ describe('NodeContextMenu "Convert to page" submenu', () => {
   it("the extract rows carry the explanation as hover tooltips (short labels, full text on hover)", () => {
     const { getByText } = renderMenu(inlineTarget, stubClient(scenario()).client);
     fireEvent.click(getByText("Convert to page"));
-    // The owner's ruling (2026-10-16): the rows read short; the full
+    // The owner's ruling: the rows read short; the full
     // explanation — a link block takes the block's place, and "follow"
     // means the SAME node keeps its children (the page is not new; the
     // block's parent_id is removed, identity untouched) — rides the

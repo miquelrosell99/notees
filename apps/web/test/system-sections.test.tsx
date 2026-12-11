@@ -241,7 +241,7 @@ describe("PageView system sections", () => {
   it("a page tagged with the current page appears in its Backlinks section (tags are links)", async () => {
     const client = await seedClient();
     // The tag page itself is the backlink target: a source tagged with it
-    // links to it exactly like a content mention (the 2026-11-03 ruling).
+    // links to it exactly like a content mention (the ruling).
     const tagId = await client.createObject({ isEmbedded: false, name: "Periimplantitis" });
     const sourceId = await client.createObject({ isEmbedded: false, name: "Tagged Source" });
     await client.assignTag(sourceId, tagId);

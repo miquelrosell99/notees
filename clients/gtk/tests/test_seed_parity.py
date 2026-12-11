@@ -70,15 +70,15 @@ TV_SERIES = "00000000-0000-0000-0001-000000000037"
 CONFERENCE = "00000000-0000-0000-0001-000000000038"
 
 #: Withdrawn system property ids — never reuse (seeds.ts registers them as
-#: dead slots): the ``locator`` …0018, and …0025 — WITHDRAWN 2026-09-27
-#: with the old ``linkedAuthors``; the 2026-10-23 reinstatement mints a NEW
+#dead slots): the ``locator `` …0018, and …0025 — WITHDRAWN
+#with the old ``linkedAuthors ``; the reinstatement mints a NEW
 #: id in the …0006- bibliographic pool instead of reusing it.
 WITHDRAWN_PROPERTY_IDS = (
     "00000000-0000-0000-0000-000000000018",
     "00000000-0000-0000-0000-000000000025",
 )
 
-#: WITHDRAWN 2026-10-07: the seeded `class` META class …0001
+#WITHDRAWN: the seeded`class` META class …0001
 #: is retired — nodes bound to it become REAL classes (the class.create
 #: conversion capability) and the seed no longer emits it. Never reuse
 #: (the seeds.ts withdrawal comment, the locator …0018 precedent).
@@ -86,21 +86,21 @@ RETIRED_CLASS_META_ID = "00000000-0000-0000-0001-000000000001"
 
 #: The weblink class joined the source tree:
 #: …0034 extends source, so the SOURCES family toggle archives it. The
-#: source-library rename re-keyed it ``web_page`` — the
+#: source-library rename re-keyed it ``web_page `` — the
 #: fixed UUID is unchanged.
 WEB_PAGE = "00000000-0000-0000-0001-000000000034"
 JOURNAL_ARTICLE = "00000000-0000-0000-0001-000000000026"
 FILM = "00000000-0000-0000-0001-000000000035"
-#: WITHDRAWN 2026-10-23 (source-library roster): ``paper`` — Zotero has no
+#WITHDRAWN (source-library roster): ``paper `` — Zotero has no
 #: "paper", nodes migrate to journal_article. Dead slot, never reused.
 PAPER = "00000000-0000-0000-0001-000000000025"
 ASSET = "00000000-0000-0000-0001-000000000009"
 
-#: The retyped authorship schemas: ``authors`` keeps its
-#: long-standing …0012 id but flips object→text (multi); ``linkedAuthors``
-#: is REINSTATED at its new pool UUID …0006-…0001 (the 2026-09-27 …0025
+#: The retyped authorship schemas: ``authors `` keeps its
+#: long-standing …0012 id but flips object→text (multi); ``linkedAuthors ``
+#is REINSTATED at its new pool UUID …0006-…0001 (the …0025
 #: withdrawal stays burned) as the node-typed experiment, filtered to
-#: agent; ``editors`` is new at …0006-…0002 (text, multi).
+#: agent; ``editors `` is new at …0006-…0002 (text, multi).
 AUTHORS_SCHEMA = "00000000-0000-0000-0000-000000000012"
 LINKED_AUTHORS_SCHEMA = "00000000-0000-0000-0006-000000000001"
 EDITORS_SCHEMA = "00000000-0000-0000-0006-000000000002"
@@ -116,7 +116,7 @@ PROJECT = "00000000-0000-0000-0001-000000000046"
 TRIP = "00000000-0000-0000-0001-000000000047"
 EVENT = "00000000-0000-0000-0001-000000000040"
 
-#: Workflows slice 2 (2026-10-30): the everyday `question`/`plan` classes
+#Workflows slice 2: the everyday`question`/`plan` classes
 #: (seeds.ts …0066/…0067) — deploy-catalog plain seeds per the #14
 #: follow-up's ruling (zero wire cost, seed convergence only). No extends
 #: (neither IS anything else), unmanaged like the four plain #14 seeds.
@@ -128,9 +128,9 @@ PLAN = "00000000-0000-0000-0001-000000000067"
 USER_CLASS = "0192a000-0000-7000-8000-0000000005c1"
 
 #: The WITHDRAWN class slots the five must never collide with: …0001 (the
-#: seeded `class` meta class, retired 2026-10-07), …0042 (`cover`,
-#: withdrawn 2026-10-04 the day it was minted), and …0025 (`paper`,
-#: withdrawn 2026-10-23 with the source-library roster — Zotero has no
+#seeded`class` meta class, retired), …0042 (`cover`,
+#withdrawn the day it was minted), and …0025 (`paper`,
+#withdrawn with the source-library roster — Zotero has no
 #: "paper") — dead slots, never reused (the seeds.ts withdrawal comments,
 #: the locator …0018 precedent).
 WITHDRAWN_CLASS_IDS = (
@@ -277,8 +277,8 @@ class TestNewSourceSubclasses:
             assert class_id.startswith(SYSTEM_CLASS_BLOCK_PREFIX)
         for schema_id in schema_ids:
             assert schema_id.startswith("00000000-0000-0000-000")
-        # Withdrawn ids (locator …0018; the 2026-09-27 linkedAuthors …0025)
-        # are dead slots: never assigned to an active schema — the 2026-10-23
+        # Withdrawn ids (locator …0018; the linkedAuthors …0025)
+        # are dead slots: never assigned to an active schema — the
         # reinstatement minted …0006-…0001 instead.
         assert not set(WITHDRAWN_PROPERTY_IDS) & set(schema_ids)
 

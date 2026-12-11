@@ -514,7 +514,7 @@ export interface NodeCollectionProps {
   boardKey?: string | undefined;
 
   /**
-   * The generic group-by (2026-11-25): any non-text property axis or a
+   * The generic group-by: any non-text property axis or a
    * structural pseudo-axis (page / parent / tag / class / created / edited),
    * date axes carrying a zoom. The outline and table views derive their
    * groups from it via `groupsForSpec` (select axes: option order, empty

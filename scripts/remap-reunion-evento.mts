@@ -17,7 +17,7 @@
  *   - the system family (event root: class + eventDate schema/binding;
  *     meeting subclass: class + location/agenda + the meeting→event extends
  *     edge — the date rides the inherited eventDate, the meetingDate
- *     duplicate retired 2026-10-30) is ensured FIRST at the reserved seed ids,
+ * duplicate retired) is ensured FIRST at the reserved seed ids,
  *     idempotently. The objects API has no class-create or setExtends route,
  *     so missing classes and the edge ride relay-batch envelopes (the
  *     migrate-mention-texts precedent); schemas + bindings ride the REST

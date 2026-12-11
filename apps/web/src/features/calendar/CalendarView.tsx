@@ -54,7 +54,7 @@ import type { AnyClient } from "../../ui/app/Sidebar.js";
 import "./CalendarView.css";
 
 /** The calendar's own zoom ladder (google-calendar slice 2;
-    the Agenda zoom joins 2026-10-24): Day/Week = the time grid, Month/Year =
+    the Agenda zoom joins): Day/Week = the time grid, Month/Year =
     the colored-blocks grids, Agenda = the days-with-events column.
     Grid-first per the owner: month is the default. The switch rides the
     SelectionButton register: icons, radiogroup semantics, the sliding

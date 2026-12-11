@@ -128,7 +128,7 @@ const DEVICE = "migrate-source-library-roster";
 const CLIENT = "migrate-source-library-roster";
 const DEFAULT_WORKSPACE = "c491595f-9f94-5ade-a620-e30ed063d8d2";
 
-/** Withdrawn 2026-10-23 (the roster slice) — not in SYSTEM_CLASS_UUIDS anymore. */
+/** Withdrawn (the roster slice) — not in SYSTEM_CLASS_UUIDS anymore. */
 const PAPER_ID = "00000000-0000-0000-0001-000000000025";
 const JOURNAL_ARTICLE_ID = SYSTEM_CLASS_UUIDS.journal_article;
 
@@ -900,7 +900,7 @@ function verify(
           ast = parseQueryAst((token as { queryAst: unknown }).queryAst);
         } catch {
           // A legacy pre-strict AST — reported as skipped, never an abort
-          // (live discovery 2026-10-24: one such view in the personal
+          // (live discovery: one such view in the personal
           // workspace crashed the roster's verify AFTER its ingest; the
           // migration itself had converged idempotently, but verification
           // must complete on this data).

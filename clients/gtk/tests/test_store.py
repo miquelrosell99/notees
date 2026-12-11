@@ -1231,7 +1231,7 @@ class TestObjectMove:
 
 
 #: The system class a date-chain node is locked to, by precision (seeds.ts
-#: ``SYSTEM_CLASS_UUIDS`` parity — dates.py ``DATE_CHAIN_CLASS_UUIDS``).
+#: ``SYSTEM_CLASS_UUIDS `` parity — dates.py ``DATE_CHAIN_CLASS_UUIDS ``).
 DATE_CLASS_IDS = {
     "year": "00000000-0000-0000-0001-000000000003",
     "month": "00000000-0000-0000-0001-000000000004",
@@ -1548,7 +1548,7 @@ class TestClassOps:
         assert row.is_embedded is False  # classes converge to the standalone 0
         assert row.parent_id is None
         # Title-is-content: the class title IS its content; the registry
-        # ``name`` is a derived cache of that text (never the node column).
+        # ``name `` is a derived cache of that text (never the node column).
         assert row.name is None
         assert row.content == json.dumps([{"type": "text", "text": "Book"}])
         assert row.content_plain == "Book"
@@ -2729,7 +2729,7 @@ class TestSnapshotRestore:
         assert store.restore_snapshot(blob, workspace_id=WS_A) is False
 
     def test_restore_rejects_unrecognized_snapshot_tables(self, store: LocalStore) -> None:
-        # The plural ``nodes`` table is a client-cache invention, not a server
+        # The plural ``nodes `` table is a client-cache invention, not a server
         # snapshot — accepting it is how the original double-fake bug hid.
         conn = sqlite3.connect(":memory:")
         conn.execute("CREATE TABLE nodes (id TEXT, workspace_id TEXT, is_class INTEGER)")
@@ -3788,7 +3788,7 @@ class TestPg6ApplyTimeValidation:
         return rows[0][0] if rows else None
 
     def test_retired_url_type_rejected_outright_on_schema_create(self, store: LocalStore) -> None:
-        # The dedicated `url` property type is retired 2026-10-28 (the seeded
+        # The dedicated`url` property type is retired (the seeded
         # `url` property survives retyped to `text`): the strict payload gate
         # rejects the create, the row never lands (property-validation.test.ts
         # PG6 parity).
@@ -4066,7 +4066,7 @@ class TestDatetimeValueUnion:
 
     def test_each_non_null_range_slot_ref_gets_the_existence_check(self, store: LocalStore) -> None:
         self._seeded(store)
-        # CHAIN_C (2028-01-15) is never materialized — a valid day-node id
+        # CHAIN_C is never materialized — a valid day-node id
         # with no node row (the date_range parity: either end missing fails,
         # open sides skip).
         with pytest.raises(PropertyValueShapeError, match="does not exist"):

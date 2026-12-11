@@ -87,7 +87,7 @@ void main() {
 
   /// Binds [classId] to the schema (active-only row) and, when
   /// [defaultValue] is non-null, writes the schema's GLOBAL default (owner
-  /// ruling 2026-10-20 — one default per property; the LAST default write
+  /// ruling — one default per property; the LAST default write
   /// wins for every node, so the per-binding conflict these tests resolve
   /// is the WINNING BINDING (boundBy), never the value).
   Future<void> bind(

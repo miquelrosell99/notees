@@ -114,7 +114,7 @@ export const SNAPSHOT_CHUNK_THRESHOLD = 48 * 1024 * 1024;
  * without a floor every sync cycle that applied new ops re-runs the
  * compact+seal+upload of the whole projection — on a large sealed workspace
  * that blocks the embedding thread for seconds per cycle (observed
- * 2026-11-16 on a ~160 MiB sealed workspace: uploads every 30–60 min, each
+ * on a ~160 MiB sealed workspace: uploads every 30–60 min, each
  * freezing the web client's worker — and every edit with it — for 5–30 s).
  */
 export const SNAPSHOT_UPLOAD_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -268,7 +268,7 @@ export interface SyncEngineOptions {
   retryDelaysMs?: readonly number[];
   callbacks?: SyncEngineCallbacks;
   /**
-   * Optional E2EE boundary (spec §2): encrypt at the push boundary, decrypt
+   * Optional E2EE boundary: encrypt at the push boundary, decrypt
    * before apply, seal snapshot blobs. Absent → plaintext wire (the default).
    */
   crypto?: EnvelopeCrypto;
@@ -376,7 +376,7 @@ export class SyncEngine {
    * The unverified-content upload latch: a device whose store was built or
    * refreshed from a snapshot restore (verifiedSeq < cursorSeq) must not
    * upload — the image may lag the watermark it claims, and re-uploading it
-   * would re-poison every fresh restore (2026-11-24 lineage). Surfaced ONCE
+   * would re-poison every fresh restore (lineage). Surfaced ONCE
    * per session; reset when an upload succeeds.
    */
   private snapshotUnverifiedReported = false;
@@ -815,7 +815,7 @@ export class SyncEngine {
         // Validation happens inside applyRemote, AFTER decryption — the
         // wire payloads are opaque $e slots that validateEnvelope rejects.
         // The locked branch needs the page's first seq: catch-up pages carry
-        // no per-envelope seqs, and the rewind marker (plan-04 W2 unlock)
+        // no per-envelope seqs, and the rewind marker 
         // is recorded from it.
         // The page applies in sub-batches with a macrotask yield between:
         // one page is otherwise ONE store transaction of up to
@@ -938,7 +938,7 @@ export class SyncEngine {
     // A store that skipped ops (a non-empty quarantine table) must not become
     // the bootstrap source for other devices: the divergence would ride into
     // every fresh client's restore, and ops referencing the skipped state
-    // would then fail on those clients in turn (the 2026-10-27 poisoned-
+    // would then fail on those clients in turn (the poisoned-
     // snapshot lineage). The full replay converges honestly; the server-side
     // snapshot covers restore meanwhile.
     if (this.store.quarantinedEnvelopes().length > 0) {
@@ -958,7 +958,7 @@ export class SyncEngine {
     // RESTORE resets it — the restored bytes are upstream trust and may lag
     // the watermark they claim. Without this gate a device that restored a
     // lagging checkpoint re-uploads the stale bytes under a fresh id and
-    // re-poisons every fresh restore (the 2026-11-24 lineage); the upload
+    // re-poisons every fresh restore (the lineage); the upload
     // resumes once this device has replayed the log itself (an epoch wipe, a
     // fresh store). Snapshots are an optimization, never authority.
     if (this.verifiedSeq < this.cursorSeq) {
@@ -1279,7 +1279,7 @@ export class SyncEngine {
    * with a counted log warning — never applied, never thrown. Plaintext
    * envelopes in the same batch apply normally. The lowest skipped seq is
    * remembered so a later provider install (setCrypto / a fresh engine with
-   * constructor crypto, plan-04 W2's unlock re-open) rewinds the cursor and
+   * constructor crypto, unlock re-open) rewinds the cursor and
    * re-fetches: realtime frames carry per-envelope seqs; catch-up pages don't
    * (the cursor advances by page), so the pull path passes the page's first
    * seq — rewinding there replays already-applied plaintext idempotently.

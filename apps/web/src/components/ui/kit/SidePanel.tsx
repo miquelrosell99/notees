@@ -1,6 +1,6 @@
 /**
  * useSidePanel + SidePanelToggle — the hub side-panel + top-bar toggle as
- * ONE unit (owner 2026-10-27: "link both elements at the component level —
+ * ONE unit (owner: "link both elements at the component level —
  * enabling the sidebar enables the corresponding button, correctly
  * positioned"). A hub declares the panel's SIDE once; the toggle's
  * position, icon, and pressed state derive from it, so the toggle can

@@ -60,7 +60,7 @@ export function writeViewModePref(persistKey: string, mode: string): void {
 
 /**
  * useGroupByPreference — the collection group-by axis (the generic group-by,
- * 2026-11-25), persisted per surface under `groupBy.<persistKey>`
+ *), persisted per surface under`groupBy.<persistKey>`
  * (device-local, never an op). An unset key reads the host's default; the
  * explicit "None" choice stores a "none" sentinel so it never falls back to
  * the default. A persisted spec that no longer validates (the schema

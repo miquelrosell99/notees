@@ -3,7 +3,7 @@
  * envelope whose entity is absent from the projection is divergence — the
  * cursor checks (hasApplied / lastSeq vs latestSeq) can all lie at once
  * when a poisoned snapshot restores applied_envelope rows claiming coverage
- * the content tables lack (the live 2026-11-26 incident: the server's
+ * the content tables lack (the live incident: the server's
  * projection answered 150 schemas where the log's replay proves 189).
  *
  * Pinned here:

@@ -123,7 +123,7 @@ export function taskRowsOf(
 }
 
 /**
- * The one-tap postpone target (2026-11-24): "push to tomorrow" on a single
+ * The one-tap postpone target: "push to tomorrow" on a single
  * task rewrites its Scheduled POINT value to tomorrow, preserving the clock
  * time. Scheduled-only by law — a deadline is never postponed by this
  * gesture (the bulk-review precedent); recurring tasks never postpone (the

@@ -1,6 +1,6 @@
 /**
  * link-visits — the device-local link-navigation overlay (SCHEMA.md "Link
- * analytics", decided 2026-12-02).
+ * analytics", decided).
  *
  * Navigation analytics are DEVICE state, never semantic op-log state: this
  * overlay is the only authority for per-link click counts, last-navigation

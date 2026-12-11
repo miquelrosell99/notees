@@ -5,7 +5,7 @@
  * The form loads dynamically from the picked classes' bound properties
  * (multi-class aggregate: the union across classes, extends-aware,
  * alphabetical — the design law), values STAGED in modal state and flushed
- * to the op log only on Save. Create-first contract (2026-11-20): the node
+ * to the op log only on Save. Create-first contract: the node
  * is created BEFORE the form opens — createNodeWithClasses creates one node
  * carrying every picked class (an empty list is the honest "no class"
  * create), the app opens it, and the title is edited on the page's own
@@ -58,12 +58,12 @@ export { generateCitekey } from "../sources/citekey.js";
  * compose. Satisfied by WorkspaceClient and the WorkerClient proxy (both
  * full surfaces); the node picker extends its own minimal client interface
  * from this so the modal can mount inside the picker with no casts. The
- * source-flow seams added 2026-10-24 are OPTIONAL: minimal hosts without
+ * source-flow seams added are OPTIONAL: minimal hosts without
  * them get the honest fallbacks (no archived-bit read, no undo batching, no
  * CAS attach), the full clients carry every one.
  */
 export interface QuickCreateClient {
-  /** Per-user prefs (the ADS credential for the resolver's header — plan 07). */
+  /** Per-user prefs (the ADS credential for the resolver's header). */
   getPrefs?(): Promise<UserPrefs & { source: string }>;
   listClasses(): ClientNode[];
   getClassParents(classId: string): string[];
@@ -204,7 +204,7 @@ export function isCitationFamilyClass(client: AnyClient, classId: string): boole
 /**
  * Split the modal's monoblock multi-text input into entries: ";" or NEWLINE
  * separates entries — a comma lives INSIDE a "Family, Given" name, so it
- * never splits (the 2026-10-24 ruling). Empty entries drop.
+ * never splits (the ruling). Empty entries drop.
  */
 export function splitAuthorList(text: string): string[] {
   return text
@@ -1008,7 +1008,7 @@ export function citationDraftOf(
   const derived = derivedCitekeysFor(client);
   const collisionSet = derived !== null ? [...derived.values()] : existingCitekeys(client);
   // Generation is unconditional while the feature is on (no autoCitekey
-  // toggle — the owner ruling 2026-10-29); the duplicate-warning draft and
+  // toggle — the owner ruling); the duplicate-warning draft and
   // the flush share this, so what warns is exactly what would write. An
   // empty render (no data for the tokens) stays empty — not an error.
   const citekeyValue =
@@ -1093,7 +1093,7 @@ import { derivedCitekeysFor } from "../sources/derivedCitekey.js";
  * normalized), or CITEKEY (case-insensitive) — any of the four, first hit
  * wins. The modal surfaces it ("Already in your library") — the create
  * stays allowed, the warning is honest. Absent on hosts without the
- * effective read. (The citekey coverage is the 2026-10-26 owner addition —
+ * effective read. (The citekey coverage is the owner addition —
  * a manually typed citekey that collides warns the same way a duplicate
  * DOI does; auto-generated citekeys already carry the collision suffix, so
  * the warning fires for manual values. PMID joined the scan with the

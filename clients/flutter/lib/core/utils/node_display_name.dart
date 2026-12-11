@@ -8,7 +8,7 @@ import './date_uuid.dart';
 /// `packages/domain/src/node.ts`).
 const displayNameMax = 80;
 
-/// Display-name derivation (SCHEMA.md "title-is-content", 2026-10-01
+/// Display-name derivation (SCHEMA.md"title-is-content", 
 /// lockstep with `packages/domain/src/node.ts` deriveDisplayName): a node's
 /// title IS its own text content — there is no separate name field for any
 /// node (pages, blocks AND classes); the display name is the content
@@ -31,7 +31,7 @@ String deriveDisplayName(dynamic contentSource) {
 
 /// Formats a raw date-node name; null when the name is not the YYYYMMDD
 /// shape. Mirrors `formatDateNodeName` in `packages/domain/src/node.ts`:
-/// non-digits are stripped first, so punctuated labels ("2029-06-27")
+/// non-digits are stripped first, so punctuated labels ("")
 /// format too. The class check is deliberately NOT required: an 8-digit
 /// label is unambiguous.
 String? formatDateNodeName(String name) {

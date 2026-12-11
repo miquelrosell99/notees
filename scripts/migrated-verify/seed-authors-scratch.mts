@@ -283,7 +283,7 @@ export function buildSeedEnvelopes(): Envelope[] {
           },
         },
         // A LEGACY pre-strict saved view, hand-shaped to mirror the live
-        // personal-workspace discovery (2026-10-24): the strict query-ast
+        // personal-workspace discovery: the strict query-ast
         // schema rejects it ("Unrecognized key(s): 'type', 'root_group',
         // 'id'"). It shares the host with the parseable views on purpose —
         // the enumeration and verify must report it skipped PER TOKEN and

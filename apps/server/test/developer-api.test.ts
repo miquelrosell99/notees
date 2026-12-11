@@ -98,7 +98,7 @@ describe("GET /api/operations", () => {
 });
 
 describe("Idempotency-Key", () => {
-  // Plan-07: the vehicle is POST /api/property-schemas (the objects write
+  // the vehicle is POST /api/property-schemas (the objects write
   // API is retired) — same encapsulated context, same hooks.
   const SCHEMAS = "/api/property-schemas";
   const schemaBody = (name: string) => ({ propertySchemaId: crypto.randomUUID(), name, type: "text", multi: false });

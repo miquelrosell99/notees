@@ -186,7 +186,7 @@ describe("chevron visibility", () => {
 
     // Card's levels map to the M3 elevation table (// static cards carry level 1, menus/popovers level 2, dialogs level 3).
     // The mapping rides the Tailwind config + Card wrapper classes since
-    // the shadcn-catalog migration (Card.css retired 2026-10-19).
+    // the shadcn-catalog migration (Card.css retired).
     const cardSrc = fs.readFileSync(
       path.join(process.cwd(), "src", "components", "ui", "kit", "Card.tsx"),
       "utf8",

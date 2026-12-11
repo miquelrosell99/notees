@@ -1,5 +1,5 @@
 /**
- * The seed-class-creates repair (the 2026-12-10 seed-convergence hardening,
+ * The seed-class-creates repair (the seed-convergence hardening,
  * Pillar 3 — Path A migration, dry-run default): re-author the seed
  * `class.create` / system-page `object.create` envelopes a workspace's log
  * LOST (a prune below an unchecked watermark, a poisoned restore lineage —

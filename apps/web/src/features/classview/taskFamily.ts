@@ -81,7 +81,7 @@ const TASK_PRIORITY_OPTION_IDS: Record<(typeof TASK_PRIORITY_OPTIONS)[number], s
  * relation; binding rows carry no order — the task panel renders in pin
  * tiers, alphabetical by property name within each tier; `pinned` is a
  * classification, never a stored order). The pinned set mirrors
- * TASK_FAMILY_SEED (2026-10-27, amended 2026-11-24): Status/Scheduled/
+ * TASK_FAMILY_SEED (amended): Status/Scheduled/
  * Deadline/Priority pinned, Closed + project unpinned (no declared pin set
  * carries the new binding); the node-row preview flag mirrors the same seed —
  * Status/Deadline flagged, Scheduled/Priority/Closed/project not. The
@@ -236,7 +236,7 @@ export async function ensureTaskFamily(client: TaskFamilyClient): Promise<void> 
       await client.updatePropertySchema(status.id, patch);
     }
   }
-  // The pills-row convergence (2026-11-26, the display-position program):
+  // The pills-row convergence (the display-position program):
   // Scheduled and Deadline ride display "pill" (the dedicated pills row
   // under the block — the empty pill is the add/edit affordance). Same
   // one-update-when-drifted self-heal as the status pass above; live

@@ -27,7 +27,7 @@
  * has no partial-exact candidate ("gmi" prefixes "GMI Dental", so the row
  * stays below; a query nothing starts with puts creation first — no
  * scrolling). Under a class filter the create row is CREATE-FIRST
- * (2026-11-20): the object is created immediately (the query is its title),
+ *the object is created immediately (the query is its title),
  * the pick resolves on the RPC, and the class-fields step (the
  * QuickCreateModal — the multi-class aggregate of the effective filter set)
  * opens for the new node. A query shaped like a DOI, an arXiv id/URL, an
@@ -187,7 +187,7 @@ export interface NodeSelectorClient extends QuickCreateClient {
   effectiveClassColor?(classId: string): string | null;
   /** The class-chain effective icon (the multi-select section's left icon). */
   effectiveClassIcon?(classId: string): string | null;
-  /** The archival bit (the archived-class Enable row, 2026-10-22). */
+  /** The archival bit (the archived-class Enable row). */
   updateObject(id: string, fields: { active?: boolean }): Promise<void>;
   /**
    * The F4 inverse for an archived family base (the Enable row). Optional:
@@ -302,7 +302,7 @@ interface NodeSelectorProps {
   /** Placeholder + aria-label of the search input. */
   searchPlaceholder?: string;
   /**
-   * Multi-selection variant (2026-11-20): picks APPEND to the selection and
+   * Multi-selection variant: picks APPEND to the selection and
    * the picker STAYS OPEN — the current selection renders as a pill section
    * (standard class pills: effective color, hover-reveal ×, drag to reorder)
    * in a dedicated top section above the results. Selection rides the
@@ -817,7 +817,7 @@ export function NodeSelector({
 
   /**
    * The class-aware create request: when the picker's create row runs under
-   * a class filter, the create-first contract applies (2026-11-20) — the
+   * a class filter, the create-first contract applies — the
    * object is created IMMEDIATELY (the query becomes its title,
    * title-is-content), the pick resolves on the RPC, and the class-fields
    * step opens for the new node through the app-level host (the picker's

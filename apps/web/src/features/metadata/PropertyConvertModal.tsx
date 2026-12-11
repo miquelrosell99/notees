@@ -285,7 +285,7 @@ export function PropertyConvertModal({
       // carries none — patch the new schema with the old row's contracts.
       // Value display only rides types the row button renders (select /
       // multi_select / boolean); hide-when-empty is type-agnostic.
-      // (`readonly` retired 2026-10-21 — derived from the system list on
+      // (`readonly` retired — derived from the system list on
       // the new schema's id, nothing to copy.)
       const carriesDisplay =
         schema.display !== null &&

@@ -1,6 +1,6 @@
 /**
  * CondensedLinksPopup — the condensed layer's links-badge popup (owner idea,
- * 2026-10-15): the bounded list of nodes a condensed block mentions BEYOND
+ *): the bounded list of nodes a condensed block mentions BEYOND
  * its excerpt cut — "N nodes you can't see". Rows reuse the picker row
  * (`NodeResultItem`, the `@` picker convention — a BLOCK target carries its
  * containing page as the breadcrumb); clicking a row opens the node through

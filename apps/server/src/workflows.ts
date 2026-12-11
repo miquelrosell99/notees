@@ -1,6 +1,6 @@
 /**
  * Workflow rules (issue #13) — "when X happens to nodes that fall into Y
- * criteria, do Z". PLAN 07: post-ingest probe evaluation is RETIRED.
+ * criteria, do Z".: post-ingest probe evaluation is RETIRED.
  *
  * What this module IS today: rule STORAGE + creation-time validation + the
  * run-audit table — server coordination state in relay.db (the
@@ -478,7 +478,7 @@ export class WorkflowStorage {
   }
 }
 
-// --- evaluation: RETIRED (plan 07) ---------------------------------------------------
+// --- evaluation: RETIRED ---------------------------------------------------
 //
 // The post-ingest probe evaluation (trigger matching, criteria probes
 // against the derived store, action firing, the re-entrant depth-capped

@@ -1,7 +1,7 @@
 /**
  * Node-scoped hosted views — the custom-tabs store (the prefs channel,
- * the favorites/recents precedent extended 2026-10-07, de-scoped from the
- * user 2026-10-26).
+ * the favorites/recents precedent extended, de-scoped from the
+ * user).
  *
  * Every collection-backed surface may host custom views: named tabs whose
  * query_ast refines the surface's default row set. System sections key by

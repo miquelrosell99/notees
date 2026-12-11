@@ -64,7 +64,7 @@ export interface GraphStageHandles {
   labelCanvasRef: RefObject<HTMLCanvasElement | null>;
   minimapCanvasRef: RefObject<HTMLCanvasElement | null>;
   /** Typed as the interface, constructed as the Pixi adapter — the owner
-   *  graduation ruling (2026-10-14) made Pixi the only graph renderer; the
+   * graduation ruling made Pixi the only graph renderer; the
    *  GraphRenderer contract stays as the seam. */
   rendererRef: MutableRefObject<GraphRenderer | null>;
   engineRef: MutableRefObject<EngineController | null>;

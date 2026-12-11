@@ -15,7 +15,7 @@
  * RPC-mirrored.
  *
  * All six schemas are scalar (one datetime, five numbers) — no select-option
- * pass, no restyle upgrade. All seed UNPINNED (the 2026-10-27 pinned roster
+ * pass, no restyle upgrade. All seed UNPINNED (the pinned roster
  * is frozen), so bindings land with an empty fields object. Schemas are
  * created with GLOBAL scope (no scopeClassIds) — exactly how
  * ensureTaskFamily does it; the bindings below stay per-class config with

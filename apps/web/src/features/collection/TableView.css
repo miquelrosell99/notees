@@ -158,7 +158,7 @@ td.nt-table-name .nt-table-name-row {
    the cell's min-content to the fixed gutter tracks and the auto-layout
    column collapses to gutter width. Inside the cell the row rides plain
    block flow and the column sizes from the title text (live probe
-   2026-10-21 — one-word-per-line wrapping at ~50px). */
+    one-word-per-line wrapping at ~50px). */
 td.nt-table-name .nt-block--title {
   display: block;
   flex: 1;
@@ -584,7 +584,7 @@ td:has(> .nt-table-node > .nt-table-open-btn):focus-within {
    press-scale utility keeps working. The td-qualified selector is
    deliberate: the fleet Button's icon-only `relative` utility (same
    specificity, later source) would otherwise beat a bare class and keep
-   the button in-flow (found by the live probe 2026-10-20). */
+   the button in-flow (found by the live probe). */
 td.nt-table-name .nt-table-open-btn,
 td:has(> .nt-table-node > .nt-table-open-btn) .nt-table-open-btn {
   position: absolute;

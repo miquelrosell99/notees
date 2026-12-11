@@ -67,7 +67,7 @@ export interface EffectivePropertySchema {
   numberDecimals: number | null;
   numberRounding: "round" | "floor" | "ceil" | "truncate" | null;
   /** PROPERTY-level render contracts (NULL = panel / unset). `readonly`
-   *  retired 2026-10-21 — derived from the system list, not stored. */
+   * retired — derived from the system list, not stored. */
   display: "panel" | "bullet" | "inline" | "pill" | null;
   hideWhenEmpty: boolean | null;
 }

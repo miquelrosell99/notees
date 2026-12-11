@@ -442,7 +442,7 @@ describe("MergeNodesModal (worker client — the local worker merge)", () => {
       [L, stubNode({ id: L, contentAst: [{ type: "text", text: "Left" }] })],
       [R, stubNode({ id: R, contentAst: [{ type: "text", text: "Right" }] })],
     ]);
-    // Plan-07: both legs run locally in the worker (the server merge route
+    // both legs run locally in the worker (the server merge route
     // is retired) — the stub speaks the worker RPC shape.
     const plan = vi.fn(async (_source: string, _target: string) => ({
       summary: { ...EMPTY_SUMMARY, childrenMoved: 1 },

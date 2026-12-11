@@ -1,7 +1,7 @@
 /**
  * CalendarGrid — the calendar's Month / Year zooms (the
  * google-calendar proposal slice 2; the Day/Week zooms re-scoped to the
- * TimeGrid 2026-10-24): each rendering the events list's exact membership
+ * TimeGrid): each rendering the events list's exact membership
  * (calendarRows.eventRowsForDays — event-family nodes dated into the day
  * or embedded in the day page) as COLORED BLOCKS (effectiveNodeColor: own
  * color, else the first class's). The Day/Week time grid (TimeGrid) owns

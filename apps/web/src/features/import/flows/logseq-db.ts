@@ -1,5 +1,5 @@
 /**
- * logseq-db flow — the NEW source (spec §4): a Logseq DB-version .sqlite
+ * logseq-db flow — the NEW source: a Logseq DB-version.sqlite
  * export decoded by @notees/export's transit-kvs decoder, reconciled
  * against the CURRENT workspace by uuid with 
  * NOTEES-WINS FILL-MISSING-ONLY.
@@ -55,7 +55,7 @@ export interface LogseqDbReads {
 }
 
 /**
- * The owner-validated property table (2026-10-26): Logseq property title →
+ * The owner-validated property table: Logseq property title →
  * Notees property schema name. Values for properties outside this table
  * are reported, not written.
  */

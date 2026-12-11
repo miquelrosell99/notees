@@ -60,7 +60,7 @@ function chipLabel(token: Record<string, unknown>, resolveClassName?: ClassNameR
 /**
  * A mention's prose contribution — the label the edit-mode pill renders,
  * the same chain read mode uses (SCHEMA.md render grammar, Fork 4
- * 2026-10-26): the one-off `customLabel` when set, else the target's
+ *): the one-off`customLabel` when set, else the target's
  * re-resolved CURRENT full title, else the raw target id when a resolver was
  * threaded (a label-less mention of a broken target still needs SOME pill
  * text in the editable). The mention stores no other text — stored link

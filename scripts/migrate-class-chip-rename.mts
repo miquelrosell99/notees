@@ -11,14 +11,14 @@
  *
  * LOCKSTEP LAW (migrations.md §2): the TS reference ships first, then the
  * GTK + Flutter ports, and only then does this run — a pre-batch client
- * rejects the rewritten envelopes and its sync stalls. The 2026-10-15
+ * rejects the rewritten envelopes and its sync stalls. The 
  * lockstep shipped all three implementations (notees @f8bf5e33 lineage,
  * notees-gtk 0d4e520, notees-flutter 4d915a7).
  *
  * The migrations.md §B sequence this script implements:
  *  1. Plan from authority: scan the relay `envelope` table for payloads
  *     containing the retired token type (raw rows — the rewrite targets
- *     seqs). Live check 2026-10-15: 252 envelopes, all in the personal
+ * seqs). Live check: 252 envelopes, all in the personal
  *     workspace; every token occurrence is inside `contentAst`.
  *  2. Backup: `relay.db` + the server derived DBs to
  *     /tmp/notees-class-link-bak-<timestamp>/ — the LOG is the authority
@@ -223,7 +223,7 @@ function main(): void {
 
   try {
     // 1. Plan: scan the stored log rows for payloads carrying the retired
-    //    token (any workspace; the 2026-10-15 live check found only the
+    // token (any workspace; the live check found only the
     //    personal workspace).
     const rows = relay.db
       .prepare(`SELECT seq, id, workspace_id, op_type, payload FROM envelope WHERE payload LIKE '%${RETIRED}%' ORDER BY seq ASC`)

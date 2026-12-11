@@ -75,7 +75,7 @@ function fakeStore(): WorkspaceKeyStore & { record: WorkspaceKeyRecord | null } 
 
 /**
  * Firefox fake: refuses to structured-clone a CryptoKey (DataCloneError on
- * put — the live 2026-11-04 finding) and accepts the raw-bytes fallback.
+ * put — the live finding) and accepts the raw-bytes fallback.
  */
 function firefoxStore(): {
   store: WorkspaceKeyStore;

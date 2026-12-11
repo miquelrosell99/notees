@@ -157,7 +157,7 @@ import { deriveListMarker } from "./listStyle.js";
 
 /** Display positions (schema-level) a block row surfaces itself; the
  *  collapsed properties panel below omits them (no duplicated value read).
- *  "pill" joined 2026-11-26 — the pills row under the block owns it. */
+ *"pill" joined — the pills row under the block owns it. */
 const ROW_DISPLAY_POSITIONS = ["bullet", "inline", "pill"] as const;
 
 /** Total recursive descendants of a block-tree level — the count hidden
@@ -437,7 +437,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
   // render static everywhere — otherwise the column is mutable on EVERY
   // row, read-only projections included (class
   // membership answers edits from reference rows — ×, "+", drag-sort; the
-  // 2026-10-23 ruling made those rows' CONTENT editable too, so the column
+  // ruling made those rows' CONTENT editable too, so the column
   // is simply mutable on every row that renders it).
   const classesLocked = parseDateNodeId(node.id) !== null;
   // The links-badge popup (condensed layer): position-free state — the

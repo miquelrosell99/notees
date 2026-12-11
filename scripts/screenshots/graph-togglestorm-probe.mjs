@@ -1,5 +1,5 @@
 // graph-togglestorm-probe.mjs — the family-toggle settling-storm measurement
-// (.audits/graph-togglestorm-2026-12-02.md). The committed baseline probe
+// (.audits/graph-togglestorm-.md). The committed baseline probe
 // samples 1.5 s per toggle; the storm (a family toggled ON reheats the
 // engine and streams large position deltas while the sim settles) outlasts
 // that window by an order of magnitude. This probe samples a long window

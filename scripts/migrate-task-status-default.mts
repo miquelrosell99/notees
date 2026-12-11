@@ -1,5 +1,5 @@
 /**
- * Task-Status default convergence (2026-11-02): the task Status schema
+ * Task-Status default convergence: the task Status schema
  * (…0003-…0001, "Status", select, display "bullet") now carries the
  * schema-level `defaultValue` = the Pending option id (…0004-…0009,
  * TASK_STATUS_OPTION_UUIDS.pending — packages/domain TASK_FAMILY_SEED). The
@@ -47,7 +47,7 @@
  *
  * NO LOCKSTEP GATE (the migrate-pmid-property.mts precedent): `defaultValue`
  * is an EXISTING `propertySchema.update` payload key every port already
- * applies (PC2 shipped 2026-10-03), and `property.unset` is ancient wire —
+ * applies (PC2 shipped), and`property.unset` is ancient wire —
  * no new op type, no new payload key, no fixture gate.
  *
  * Fresh ids/HLC at the log tail, NO epoch bump; a snapshot built before the

@@ -1,7 +1,7 @@
 /**
  * Per-occurrence completion for recurring tasks: the done-toggle on a
  * recurring task's occurrence (the calendar day view's checkbox before the
- * 2026-10-23 outline-collections pass retired it — the write path is
+ * outline-collections pass retired it — the write path is
  * shared, still driven by the day page's Tasks section and the tasks hub)
  * records the DATE in the Repeat value's metadata (`completedOccurrences`)
  * instead of the node-level status — the occurrence renders done on that

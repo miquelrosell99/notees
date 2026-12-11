@@ -59,7 +59,7 @@ export interface WorkspaceFeatureSpec {
  * NOT a family — it gates the journal SURFACES (nav view, Today-page
  * management) while the date classes stay always-on structural seeds; it has
  * no base class and derives no archival bits. The `readItLater` toggle
- * (2026-11-08) is the same kind of surface gate: it manages no classes and
+ * is the same kind of surface gate: it manages no classes and
  * derives no archival bits; the server capture endpoint reads its row.
  */
 export type FamilyFeature = Exclude<WorkspaceFeature, "journal" | "readItLater">;
@@ -101,7 +101,7 @@ export const WORKSPACE_FEATURE_MAP: Record<FamilyFeature, WorkspaceFeatureSpec> 
  * The five family bases (task/event/meeting/source/person), their
  * extends-children, and web_page (now a source-family child) are NOT here —
  * they are the toggle set. (The retired `class` meta class left the
- * manifest with its 2026-10-07 retirement — it is nobody's anchor anymore.)
+ * manifest with its retirement — it is nobody's anchor anymore.)
  */
 export const ALWAYS_ON_SYSTEM_CLASSES: readonly SystemClassName[] = [
   "year",

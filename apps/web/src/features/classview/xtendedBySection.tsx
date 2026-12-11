@@ -54,7 +54,7 @@ export function ExtendedBySection({
   // No memo: the tree is rebuilt per render from the eager read. The old
   // [client, classId] memo cached the FIRST sync-window read forever — the
   // gate re-read 34 on the parent's notification while the rows stayed the
-  // mount-time [] ("No subclasses" under a gate of 34, owner-caught 2026-10-12).
+  // mount-time [] ("No subclasses" under a gate of 34, owner-caught).
   // The skin re-renders per client notification (the hook's version) and
   // re-runs the read while expanded, so both halves keep the contract.
   const items = buildTree(client, classId);

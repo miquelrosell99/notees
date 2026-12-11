@@ -23,7 +23,7 @@
   background: var(--md-sys-color-surface-container-low);
   border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
   /* Dialog register: 16px — the 28px sheet
-     rounding (2026-10-15) read too round on dialog surfaces; the 12px it
+     rounding read too round on dialog surfaces; the 12px it
      replaced read too sharp. Centered dialogs only — bottom sheets keep
      --shape-sheet. */
   border-radius: var(--shape-dialog);

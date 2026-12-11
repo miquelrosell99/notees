@@ -220,7 +220,7 @@ describe("clone composition with variables", () => {
 });
 
 describe("computeDynamicTemplateVariables (local, never UTC)", () => {
-  // 2026-10-03 15:04:05 local (month/day constructor = local by design).
+  // 15:04:05 local (month/day constructor = local by design).
   const NOW = new Date(2026, 9, 3, 15, 4, 5);
 
   it("today is the LOCAL date (the UTC bug stays fixed)", () => {

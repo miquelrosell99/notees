@@ -517,7 +517,7 @@ describe("GET /api/resolve — metadata branch", () => {
 
     // The user sets their token (the Settings → Account write path) — the
     // prefs blob is opaque; the KEYLESS self-host form is the unwrapped JSON
-    // the server can still read the ADS credential out of (plan 07).
+    // the server can still read the ADS credential out of.
     const put = await server.app.inject({
       method: "PUT",
       url: "/api/me/prefs",
@@ -654,7 +654,7 @@ describe("GET /api/resolve — metadata branch", () => {
 
   it("the name→id mode still works alongside the metadata branch", async () => {
     server = await makeTestServer();
-    // Plan-07: seed through the relay (object API retired).
+    // seed through the relay (object API retired).
     const objectId = crypto.randomUUID();
     const created = await server.app.inject({
       method: "POST",

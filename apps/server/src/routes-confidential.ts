@@ -17,7 +17,7 @@
  *
  * Threat model: the artifact is a subtree render sealed CLIENT-side with a
  * key derived from a password the owner shares OUT OF BAND (scrypt →
- * AES-GCM, iv‖tag‖ct b64u — the plan-08 layout with a password-derived key
+ * AES-GCM, iv‖tag‖ct b64u — the layout with a password-derived key
  * instead of a fragment key). The server stores ciphertext + the KDF
  * salt/params (non-secret) + the recipient email (the delivery hint).
  * Possession of the inbox row + the password is the capability; revocation

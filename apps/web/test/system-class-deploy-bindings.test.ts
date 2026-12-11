@@ -110,9 +110,9 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
     await shapePreRulingMeetingWorkspace(client);
 
     // The fallback read makes the family LOOK configured — in PIN TIERS
-    // (pinned first, alphabetical within each tier; the 2026-10-27 seed pin
+    // (pinned first, alphabetical within each tier; the seed pin
     // declaration pins location — meetingDate's pin retired with the
-    // property 2026-10-30 — and agenda stays unpinned)…
+    // property — and agenda stays unpinned)…
     const displayIds = client
       .getClassBindings(MEETING_CLASS_ID)
       .map((binding) => binding.propertySchemaId);

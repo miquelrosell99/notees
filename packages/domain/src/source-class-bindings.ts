@@ -1,6 +1,6 @@
 /**
  * Per-class source field bindings (source-library slice 1 task 5; the
- * 2026-11-02 full-alignment slice emptied the skip list): each source
+ * full-alignment slice emptied the skip list): each source
  * type-class → its Zotero field list, as pool property names. Derived
  * mechanically from `zotero/zotero-schema` (`itemTypes[].fields`, the
  * task-snapshot schema JSON):
@@ -44,9 +44,9 @@ import type { SystemClassName, SystemPropertyName } from "./seeds.js";
 /**
  * One source-class binding entry: a bare property name (every entry today),
  * or a ref carrying the binding row's flags — `pinned` (additive
- * 2026-10-27, see `SystemPropertySpec.pinned`: pinned properties render
+ *see`SystemPropertySpec.pinned`: pinned properties render
  * first, alphabetical within each tier) and `showInNodeRows` (additive
- * 2026-11-08, see `SystemPropertySpec.showInNodeRows`: the bound value
+ *see`SystemPropertySpec.showInNodeRows`: the bound value
  * renders in the node's row). Wiring only: no entry pins or previews
  * anything — the source family's preview flags ride the BASE rows
  * (authors/publicationDate on `source`, extends-aware to every

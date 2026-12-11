@@ -12,7 +12,7 @@
  *
  *  (a) an EVENT whose eventDate value carries `repeat: "weekly"` + `exdates`
  *      + `until` — eligible: the grammar converts to the canonical RRULE
- *      anchored at the value's own day (2026-07-06 is a Monday →
+ * anchored at the value's own day (is a Monday →
  *      `RRULE:FREQ=WEEKLY;BYDAY=MO`), the exceptions move onto the Repeat
  *      value's metadata, the date value's metadata strips the four keys;
  *  (b) a TASK whose taskScheduled value carries `repeat: "weekdays"` +
@@ -102,7 +102,7 @@ const DAY_SOURCE = CHAINS[2]!.day;
 /**
  * The pre-redesign fixture: the event/task/source class roots, the three
  * datetime schemas (eventDate scoped [event], taskScheduled global per the
- * 2026-10-20 seed-scope audit, a source-local one), the withdrawn
+ * seed-scope audit, a source-local one), the withdrawn
  * taskRecurrence select schema + its task binding row, and the three nodes
  * covering the eligible-event, eligible-task, and ineligible-source arms.
  */
@@ -139,7 +139,7 @@ function fixtureEnvelopes(): Envelope[] {
     [],
   );
   push("class.property.set", { classId: EVENT_ID, propertySchemaId: EVENT_DATE_ID }, [EVENT_ID]);
-  // The task family's real legacy seed shape: global scope (the 2026-10-20
+  // The task family's real legacy seed shape: global scope (the 
   // seed-scope audit), no scopeClassIds.
   push(
     "propertySchema.create",

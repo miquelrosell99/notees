@@ -168,7 +168,7 @@
   text-align: center;
 }
 
-/* (The "Theme Buttons" block retired 2026-10-26: the theme picker composes
+/* (The"Theme Buttons" block retired: the theme picker composes
    the fleet SelectionButton — ThemeModeControl in SettingsPage.tsx — and no
    markup cites .settings-theme-btn anymore. The fleet audit flagged the
    hand-rolled segmented control; it turned out to be dead CSS.) */

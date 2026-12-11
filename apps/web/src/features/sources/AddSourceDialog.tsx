@@ -1,6 +1,6 @@
 /**
  * AddSourceDialog — the add-source flow's dialog, STREAMLINED since the
- * 2026-11-02 direct-create ruling: ONE input accepting a DOI, ISBN, PMID,
+ * direct-create ruling: ONE input accepting a DOI, ISBN, PMID,
  * ADS bibcode, arXiv id/URL, plain URL, or a PDF file, with the FETCH
  * button INLINE at the field — the action at its object: while no clean
  * fetch is in hand it is the PRIMARY button; once fetched it demotes to a
@@ -42,7 +42,7 @@
  * rides the drop zone with the AssetUploadModal selected-file row (the
  * document icon + name + category chip + size).
  *
- * The manual path is CREATE-FIRST since 2026-11-20 (the global create-first
+ * The manual path is CREATE-FIRST since (the global create-first
  * contract): the node is created with the resolved title the moment the
  * manual form opens (the app opens the page), and the class-fields step
  * (QuickCreateModal with the prefill's staged values + the PDF attach)
@@ -246,7 +246,7 @@ export function AddSourceDialog({
         setFetched({ record, pdfFile: activeFile });
       } else {
         // The ADS credential rides its own header (wrapped prefs are opaque
-        // server-side — plan 07); fetched lazily, only for ADS inputs.
+        // server-side); fetched lazily, only for ADS inputs.
         // Keyless shapes may lack getPrefs.
         const record = await resolveSourceInput(serverUrl, credential, input, {
           getAdsApiToken: async () => (await client.getPrefs?.())?.adsApiToken ?? "",
@@ -325,7 +325,7 @@ export function AddSourceDialog({
     }
   };
 
-  // Step two is the create-first fields step (2026-11-20): the node was
+  // Step two is the create-first fields step: the node was
   // created by the "Add manually" click (the app opens the page); the
   // spinner shell rides while the create is in flight. Same dialog stack:
   // this shell yields so the modal's overlay owns the surface.
