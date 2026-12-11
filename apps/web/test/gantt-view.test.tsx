@@ -183,6 +183,14 @@ describe("buildGantt — lanes, bars, and the time window", () => {
 
 // ── the registered view ─────────────────────────────────────────────────────
 
+
+/** The seeded roster carries its own datetime schemas — the gantt's Start
+ *  picker must read the TEST's property explicitly. */
+async function pickStartProperty(label = "Due"): Promise<void> {
+  fireEvent.click(await screen.findByLabelText("Start"));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${label}$`) }));
+}
+
 describe("gantt as a registry view mode", () => {
   it("registers gantt with label, icon, secondary tier, and the date gate", () => {
     const entry = getViewDefinition("gantt");
@@ -227,6 +235,7 @@ describe("gantt as a registry view mode", () => {
     const { container } = render(
       <NodeCollection viewMode="gantt" client={client} items={items} onNodeClick={() => {}} />,
     );
+    await pickStartProperty();
     const gantt = () => container.querySelector(".gantt") as HTMLElement;
     expect(gantt()).not.toBeNull();
     // The picker defaults to the collection's one date property; the bar
@@ -264,6 +273,7 @@ describe("gantt as a registry view mode", () => {
         onNodeShiftClick={(id) => peeked.push(id)}
       />,
     );
+    await pickStartProperty();
     await act(async () => {});
     const firstBar = container.querySelector(".gantt__bar") as HTMLElement;
     fireEvent.click(firstBar);
@@ -321,6 +331,7 @@ describe("gantt as a registry view mode", () => {
     const { container } = render(
       <NodeCollection viewMode="gantt" client={client} items={seeded.items} onNodeClick={() => {}} />,
     );
+    await pickStartProperty();
     const gantt = () => container.querySelector(".gantt") as HTMLElement;
     // Two date properties → the End picker rides beside Start.
     const end = within(gantt()).getByLabelText("End");

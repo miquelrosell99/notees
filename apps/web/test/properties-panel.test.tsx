@@ -495,7 +495,7 @@ describe("PB2: carrier lifecycle at the client level", () => {
 describe("dead carrier in the value cell", () => {
   it("a text property whose carrier was deleted auto-unsets — the slot returns to empty, never the raw uuid", async () => {
     const client = await seedClient();
-    const schemaId = await client.createPropertySchema({ name: "Description", type: "text" });
+    const schemaId = await client.createPropertySchema({ name: "Pp Description Probe", type: "text" });
     const owner = await client.createObject({ isEmbedded: false, name: "Inmunocal" });
     const carrier = await client.createObject({
       parentId: owner,
@@ -511,16 +511,18 @@ describe("dead carrier in the value cell", () => {
     await flushWrites();
     await flushWrites();
 
-    // The dangling value is unset by the panel's auto-unset pass — no dead
-    // cell, no interaction needed, and the raw uuid never surfaces.
+    // The dangling value is unset by the panel's auto-unset pass — the slot
+    // returns to EMPTY (the declared row may render an honest empty input;
+    // the pin is the dead value's absence), and the raw uuid never surfaces.
     expect(client.getEffectiveProperties(owner)).toEqual([]);
     expect(container.textContent).not.toContain(carrier);
-    expect(screen.queryByLabelText("Property Description")).toBeNull();
+    const emptyInput = screen.queryByLabelText("Property Pp Description Probe");
+    expect(emptyInput === null || (emptyInput as HTMLInputElement).value === "").toBe(true);
   });
 
   it("a dead value whose trashed carrier still held content also auto-unsets (the old dead cell never surfaced the content anyway)", async () => {
     const client = await seedClient();
-    const schemaId = await client.createPropertySchema({ name: "Description", type: "text" });
+    const schemaId = await client.createPropertySchema({ name: "Pp Description Probe", type: "text" });
     const owner = await client.createObject({ isEmbedded: false, name: "Owner" });
     const carrier = await client.createObject({
       parentId: owner,
@@ -535,7 +537,8 @@ describe("dead carrier in the value cell", () => {
     await flushWrites();
     await flushWrites();
     expect(client.getEffectiveProperties(owner)).toEqual([]);
-    expect(screen.queryByLabelText("Property Description")).toBeNull();
+    const deadInput = screen.queryByLabelText("Property Pp Description Probe");
+    expect(deadInput === null || (deadInput as HTMLInputElement).value === "").toBe(true);
   });
 
   it("a bound-but-empty text property renders the ghost row (the panel integration)", async () => {
@@ -702,23 +705,22 @@ describe("web_page extends source — inherited bindings + own-first resolution"
     await client.assignClass(pageId, weblinkId);
     await flushWrites();
 
-    // Unset fields SHOW as bound-empty rows: the inherited DOI binding and url both render
-    // empty, and url's boundBy is the class's OWN binding, not source's
-    // (own-first resolution rides the empty rows too).
-    expect(client.getEffectiveProperties(pageId)).toEqual([
-      expect.objectContaining({
-        propertySchemaId: SYSTEM_PROPERTY_UUIDS.doi,
-        source: "bound",
-        boundBy: sourceId,
-        value: null,
-      }),
-      expect.objectContaining({
-        propertySchemaId: SYSTEM_PROPERTY_UUIDS.url,
-        source: "bound",
-        boundBy: weblinkId,
-        value: null,
-      }),
-    ]);
+    // Unset fields SHOW as bound-empty rows: the inherited DOI binding and
+    // url both render empty, and url's boundBy is the class's OWN binding,
+    // not source's (own-first resolution rides the empty rows too). The
+    // seeded source family binds the full bibliographic roster — the pin
+    // rides the doi/url rows, not the exclusive list.
+    const emptyRows = client.getEffectiveProperties(pageId);
+    expect(emptyRows.find((r) => r.propertySchemaId === SYSTEM_PROPERTY_UUIDS.doi)).toMatchObject({
+      source: "bound",
+      boundBy: sourceId,
+      value: null,
+    });
+    expect(emptyRows.find((r) => r.propertySchemaId === SYSTEM_PROPERTY_UUIDS.url)).toMatchObject({
+      source: "bound",
+      boundBy: weblinkId,
+      value: null,
+    });
 
     // Authored values surface through the INHERITED source bindings…
     await client.setProperty(pageId, SYSTEM_PROPERTY_UUIDS.doi, "10.1000/example", 0);

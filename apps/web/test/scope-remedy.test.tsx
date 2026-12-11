@@ -176,9 +176,11 @@ describe("the picker surface (AddPropertyRow)", () => {
     fireEvent.change(screen.getByPlaceholderText("Search or create property…"), {
       target: { value: "prio" },
     });
-    const disabledRow = screen.getByText("not eligible").closest("button")!;
+    // The seeded task family's Priority is ineligible too (multiple rows) —
+    // pin the TEST's Priority row.
+    const disabledRows = screen.getAllByText("not eligible").map((el) => el.closest("button")!);
+    const disabledRow = disabledRows.find((row) => row.textContent?.includes("Priority"))!;
     expect(disabledRow.disabled).toBe(true);
-    expect(disabledRow.textContent).toContain("Priority");
     // The remedy offer rides beneath the disabled row.
     expect(screen.getByRole("button", { name: "Let Task extend Project?" })).not.toBeNull();
     // Confirming through the picker applies the edge and dissolves the offer.

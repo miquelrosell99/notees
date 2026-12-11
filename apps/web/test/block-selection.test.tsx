@@ -375,7 +375,7 @@ describe("selection action bar group ops", () => {
   it("bulk assign class applies to every selected block", async () => {
     const client = await seedClient();
     const pageId = await seedPage(client, ["one", "two", "three"]);
-    const projectId = await client.createClass("Project");
+    const projectId = await client.createClass("Bs Project Probe");
     const { container } = render(<PageView client={client} pageId={pageId} />);
     const rows = blockContents(container);
     const ids = rows.map((r) => r.closest("[data-block-id]")!.getAttribute("data-block-id")!);
@@ -383,8 +383,8 @@ describe("selection action bar group ops", () => {
     fireEvent.click(rows[0]!, { shiftKey: true });
     fireEvent.click(rows[1]!, { shiftKey: true });
     fireEvent.click(barButton("Assign class"));
-    searchPicker("Proj");
-    await pickRowByText("Project");
+    searchPicker("Bs Proj");
+    await pickRowByText("Bs Project Probe");
 
     const project = client.listClasses().find((c) => c.id === projectId)!;
     expect(client.getNode(ids[0]!)?.classIds).toContain(project.id);
@@ -396,7 +396,7 @@ describe("selection action bar group ops", () => {
 
   it("bulk unassign class removes the membership from every selected block", async () => {
     const client = await seedClient();
-    const classId = await client.createClass("Project");
+    const classId = await client.createClass("Bs Project Probe");
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
     const a = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "one" }], classIds: [classId] });
     const b = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "two" }], classIds: [classId] });
@@ -406,8 +406,8 @@ describe("selection action bar group ops", () => {
     fireEvent.click(rows[0]!, { shiftKey: true });
     fireEvent.click(rows[1]!, { shiftKey: true });
     fireEvent.click(barButton("Unassign class"));
-    searchPicker("Proj");
-    await pickRowByText("Project");
+    searchPicker("Bs Proj");
+    await pickRowByText("Bs Project Probe");
 
     expect(client.getNode(a)?.classIds).toEqual([]);
     expect(client.getNode(b)?.classIds).toEqual([]);
@@ -441,7 +441,7 @@ describe("selection action bar group ops", () => {
   it("bulk tag assigns the picked page as a tag on every selected block", async () => {
     const client = await seedClient();
     const pageId = await seedPage(client, ["one", "two"]);
-    await client.createObject({ isEmbedded: false, name: "Project" });
+    await client.createObject({ isEmbedded: false, name: "Bs Project Probe" });
     const { container } = render(<PageView client={client} pageId={pageId} />);
     const rows = blockContents(container);
     const ids = rows.map((r) => r.closest("[data-block-id]")!.getAttribute("data-block-id")!);
@@ -449,10 +449,12 @@ describe("selection action bar group ops", () => {
     fireEvent.click(rows[0]!, { shiftKey: true });
     fireEvent.click(rows[1]!, { shiftKey: true });
     fireEvent.click(barButton("Add tag"));
-    searchPicker("Proj");
-    await pickRowByText("Project");
+    searchPicker("Bs Proj");
+    await pickRowByText("Bs Project Probe");
 
-    const tag = client.listPages().find((p) => p.id !== pageId)!;
+    // The seeded inbox rides listPages — find the TAG by name, not by
+    // first-other-page.
+    const tag = client.listPages().find((p) => client.getDisplayName(p.id) === "Bs Project Probe")!;
     expect(client.getNode(ids[0]!)?.tagIds).toContain(tag.id);
     expect(client.getNode(ids[1]!)?.tagIds).toContain(tag.id);
   });
@@ -532,7 +534,7 @@ describe("non-removable class rules (block-row column)", () => {
 
   it("a user class pill keeps its working × on the block-row column", async () => {
     const client = await seedClient();
-    const classId = await client.createClass("Project");
+    const classId = await client.createClass("Bs Project Probe");
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
     const blockId = await client.createObject({
       parentId: pageId,

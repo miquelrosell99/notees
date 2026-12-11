@@ -499,12 +499,10 @@ describe("capture: # tag (auto-create + assign) and + class picker", () => {
 
     const editor = clickIntoBlock(container);
     typeWithCaret(editor, "+");
-    // The class picker lists the class vocabulary on an empty query (the
-    // seeded system family included since the covers rework).
-    expect(within(picker()!).getByText("Capture Project Probe")).toBeInTheDocument();
-    // Narrow to the user class — the seeded family rows lead the empty-query
-    // list, so Enter on the unfiltered list would assign a system class.
-    typeInPicker("Pro");
+    // The seeded system family leads the empty-query browse (the class
+    // vocabulary per the covers rework) — narrow to the user class with a
+    // unique query before the pick.
+    typeInPicker("Probe");
     expect(within(picker()!).getByText("Capture Project Probe")).toBeInTheDocument();
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     await act(async () => {});
@@ -600,7 +598,8 @@ describe("selection link chords (Ctrl/Cmd+L)", () => {
     const editor = clickIntoBlock(container);
     selectRange(editor, 0, longQuote.length);
     fireEvent.keyDown(editor, { key: "l", ctrlKey: true, shiftKey: true });
-    typeInPicker("Quote");
+    // A unique query: "Quote" alone prefix-matches the seeded roster first.
+    typeInPicker("Quote source");
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     await act(async () => {});
 
@@ -912,12 +911,13 @@ describe("capture: create-from-@ (async completion)", () => {
     typeWithCaret(editor, "@");
     typeInPicker("Fresh page");
     fireEvent.click(within(picker()!).getByText('Create "Fresh page"'));
-    // Flush the create RPC's promise chain (microtasks): the mention must be
-    // spliced BEFORE the deferred notification (a macrotask) is delivered.
+    // Flush the create RPC's promise chain (microtasks + the sealed push's
+    // WebCrypto awaits): the mention must be spliced BEFORE the deferred
+    // notification (a macrotask) is delivered.
     await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      for (let i = 0; i < 40; i += 1) await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < 40; i += 1) await Promise.resolve();
     });
 
     const created = client.listPages().filter((p) => deriveDisplayName(p) === "Fresh page");

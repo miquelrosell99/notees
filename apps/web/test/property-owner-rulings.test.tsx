@@ -96,9 +96,11 @@ describe("PB1: broken-target rendering (keep-value + render-broken)", () => {
 });
 
 describe("PG10: aliases (seeded schema + name-equivalence)", () => {
-  it("ensureAliasProperty authors the seeded schema idempotently at global scope", async () => {
+  it("ensureAliasProperty converges the seeded schema idempotently at global scope", async () => {
     const client = await seedClient();
-    expect(client.listPropertySchemas().some((s) => s.id === SYSTEM_PROPERTY_UUIDS.alias)).toBe(false);
+    // The client-seeded manifest already carries the alias schema — the
+    // ensure converges on it, authoring nothing.
+    expect(client.listPropertySchemas().some((s) => s.id === SYSTEM_PROPERTY_UUIDS.alias)).toBe(true);
     await ensureAliasProperty(client);
     const schema = client.listPropertySchemas().find((s) => s.id === SYSTEM_PROPERTY_UUIDS.alias);
     expect(schema).toMatchObject({ id: SYSTEM_PROPERTY_UUIDS.alias, name: "Aliases", type: "text", multi: true, scopeClassIds: null });

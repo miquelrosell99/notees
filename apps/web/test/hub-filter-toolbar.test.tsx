@@ -55,6 +55,9 @@ async function seedClient(): Promise<WorkspaceClient> {
   });
   clients.push(client);
   await client.bootstrapWorkspace(WS);
+  // The file's pins assume a two-page world — the seeded inbox would ride
+  // every count and outline.
+  await client.deleteObject(SEED_INBOX_ID, { permanent: true });
   return client;
 }
 
@@ -80,15 +83,12 @@ function hubBar(): HTMLElement {
 
 /** Top-level outline row titles (each row's OWN content read). */
 function outlineTitles(): string[] {
-  return [...document.querySelectorAll(".nt-hub .outline-flat > li")]
-    .map(
-      (li) =>
-        li.querySelector(
-          ":scope > .outline-row > .nt-block > .nt-block-row > .nt-block-content",
-        )?.textContent ?? "",
-    )
-    // The seeded inbox rides every test workspace's pages hub.
-    .filter((title) => title !== "inbox");
+  return [...document.querySelectorAll(".nt-hub .outline-flat > li")].map(
+    (li) =>
+      li.querySelector(
+        ":scope > .outline-row > .nt-block > .nt-block-row > .nt-block-content",
+      )?.textContent ?? "",
+  );
 }
 
 /**
@@ -205,7 +205,7 @@ describe("the hub's lifted filter toolbar", () => {
 
   it("the structured builder constrains the hub collection through the run seam", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "hft-project-probe");
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [classId] });
     await client.createObject({ isEmbedded: false, name: "Beta" });
 
@@ -224,7 +224,7 @@ describe("the hub's lifted filter toolbar", () => {
       }),
     );
     fireEvent.click(within(panel).getByRole("button", { name: "Add class" }));
-    fireEvent.change(screen.getByLabelText("Search..."), { target: { value: "project" } });
+    fireEvent.change(screen.getByLabelText("Search..."), { target: { value: "hft-project" } });
     fireEvent.click(
       document.querySelector(
         ".node-result-item:not(.node-result-item--create):not(.node-result-item--date)",

@@ -76,9 +76,12 @@ async function makeRecurringTask(client: WorkspaceClient, name: string): Promise
 
 /** The node's authored Repeat row (the rule + completion metadata carrier). */
 function repeatRowOf(client: WorkspaceClient, id: string) {
+  // AUTHORED rows only: the seeded task family binds Repeat, so the
+  // effective read synthesizes a bound-empty row for every task — the pins
+  // ride what was actually written.
   return client
     .getEffectiveProperties(id)
-    .find((prop) => prop.propertySchemaId === SYSTEM_PROPERTY_UUIDS.repeat);
+    .find((prop) => prop.propertySchemaId === SYSTEM_PROPERTY_UUIDS.repeat && prop.source === "authored");
 }
 
 describe("per-occurrence completion", () => {

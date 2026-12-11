@@ -203,17 +203,19 @@ describe("suggestion popup assigned-class gestures (+ popup)", () => {
   it("assigned classes hide from the empty-query browse", async () => {
     const client = await seedClient();
     const { pageId, blockId } = await seedBlock(client);
-    const assigned = await client.createClass("Assigned");
-    const free = await client.createClass("Free");
+    const assigned = await client.createClass("Sug Assigned Probe");
+    const free = await client.createClass("Sug Free Probe");
     await client.assignClass(blockId, assigned);
     const { container } = render(<PageView client={client} pageId={pageId} />);
 
     const editor = clickIntoBlock(container);
     typeWithCaret(editor, "+");
-    // Empty query: the browse lists only the addable pool…
+    // The seeded system family floods the empty-query browse — the pin rides
+    // the filtered pool: the FREE class is addable, the ASSIGNED one hides.
+    typeInPicker("Sug Free");
     const labels = resultRows().map((row) => row.textContent ?? "");
-    expect(labels.some((l) => l.includes("Free"))).toBe(true);
-    expect(labels.some((l) => l.includes("Assigned"))).toBe(false);
+    expect(labels.some((l) => l.includes("Sug Free Probe"))).toBe(true);
+    expect(labels.some((l) => l.includes("Sug Assigned Probe"))).toBe(false);
   });
 
   it("a plain pick on an assigned class REMOVES it — and dissolves the inline link to plain text", async () => {

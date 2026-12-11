@@ -357,8 +357,9 @@ describe("query node (nodecollection surface below the content row)", () => {
     // Grid headers: the dimension label + the measure label.
     expect(await screen.findByText("Class")).not.toBeNull();
     expect(screen.getByText("Count")).not.toBeNull();
-    // Non-class workspace contents: 5 nodes (host page, Paris, London, the
-    // body block + the query block itself — the isClass bit is 0). The
+    // Non-class workspace contents: 6 nodes (host page, Paris, London, the
+    // body block, the query block itself + the seeded inbox — the isClass
+    // bit is 0). The
     // class-side count is NOT pinned: merely rendering the page runs the
     // alias self-heal, which authors the alias property schema on first
     // view — the workspace-wide aggregate legitimately sees the write. The
@@ -367,7 +368,7 @@ describe("query node (nodecollection surface below the content row)", () => {
     const cells = Array.from(querySection(container).querySelectorAll(".nt-query-table td")).map(
       (td) => td.textContent,
     );
-    expect(cells.slice(0, 2)).toEqual(["0", "5"]);
+    expect(cells.slice(0, 2)).toEqual(["0", "6"]);
     expect(cells[2]).toBe("1");
     expect(Number(cells[3])).toBeGreaterThanOrEqual(1);
     expect(activeTabBadge(container)).toBe("2");
@@ -658,9 +659,11 @@ describe("query node (nodecollection surface below the content row)", () => {
     pickViewMode("Gantt");
     const gantt = () => container.querySelector(".gantt") as HTMLElement;
     expect(gantt()).not.toBeNull();
-    // …the start picker defaults to the bound date property, the scheduled
-    // member draws one bar, the unscheduled member rides the lane.
-    expect(within(gantt()).getByLabelText("Start")).not.toBeNull();
+    // …the start picker must read the TEST's date property (the seeded
+    // roster carries its own datetime schemas — Card due et al — so the
+    // default pick is ambiguous): select "due" explicitly.
+    fireEvent.click(within(gantt()).getByLabelText("Start"));
+    fireEvent.click(await screen.findByRole("option", { name: /^due$/ }));
     expect(gantt()!.querySelectorAll(".gantt__bar")).toHaveLength(1);
     expect(within(gantt()).getByText("London")).not.toBeNull();
 
@@ -709,7 +712,10 @@ describe("query node (nodecollection surface below the content row)", () => {
     pickViewMode("Calendar");
     const grid = () => container.querySelector(".collection-calendar") as HTMLElement;
     expect(grid()).not.toBeNull();
-    expect(within(grid()).getByLabelText("Date property")).not.toBeNull();
+    // The seeded roster carries its own datetime schemas — pick the TEST's
+    // property explicitly before the grid computes its month.
+    fireEvent.click(within(grid()).getByLabelText("Date property"));
+    fireEvent.click(await screen.findByRole("option", { name: /^when$/ }));
     expect(grid()!.textContent).toContain("March 2026");
     const cell = grid()!.querySelector('.collection-calendar__cell[data-iso="2026-03-10"]') as HTMLElement;
     expect(within(cell).getByText("Paris")).not.toBeNull();

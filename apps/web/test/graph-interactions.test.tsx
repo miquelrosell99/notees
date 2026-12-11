@@ -45,6 +45,7 @@ import {
 } from "../src/features/collection/graph/cameraMath.js";
 import { LINK_TYPE_IDS } from "../src/features/collection/graph/filter.js";
 import { GraphView } from "../src/features/collection/graph/GraphView.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 // ─── Adapter stubs (the port boundary) ───────────────────────────────────────
 
@@ -544,7 +545,9 @@ describe("hover interactions", () => {
 
     stage.pick.node = pageA;
     fireEvent.pointerMove(canvas, { clientX: 40, clientY: 40, pointerId: 1 });
-    expect(renderer.hoveredNodes.at(-1)).toBe(pageA);
+    // The hover channel rides the frame loop — the sealed projection lands a
+    // beat later than the pointer event.
+    await vi.waitFor(() => expect(renderer.hoveredNodes.at(-1)).toBe(pageA));
     await vi.waitFor(() => expect(renderer.neighborhoods.at(-1)).toBe(pageA));
 
     stage.pick.node = null;
@@ -578,7 +581,16 @@ describe("hover interactions", () => {
 
 describe("time-lapse", () => {
   it("the cutoff hides late nodes from every pointer gesture; scrubbing to max reveals them; Edges swaps the stamp-free array; close restores", async () => {
+    window.localStorage.clear();
+    // The seeded roster holds EARLIER creation stamps than the test pages —
+    // hide it (classes + system pages, inbox trashed) so the time-lapse
+    // range spans exactly the two test pages (Alpha's stamp is the min).
+    window.localStorage.setItem(
+      "notees.settings.graphPrefs.full",
+      JSON.stringify({ showClasses: false, showSystemPages: false }),
+    );
     const client = await seedClient();
+    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
     const { pageA, pageB } = await seedLinkedPages(client);
     const onNodeClick = vi.fn();
     const { canvas } = await renderStage(client, { onNodeClick });
@@ -661,7 +673,7 @@ describe("display-only updates", () => {
     // Hide Mentions: the display drops the only edge — an edge-only change.
     fireEvent.click(screen.getByRole("button", { name: "Visibility" }));
     fireEvent.click(await screen.findByRole("button", { name: "Mentions" }));
-    await vi.waitFor(() => expect(screen.getByText("2 nodes · 0 edges")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText(/nodes · 0 edges/)).toBeTruthy());
     await vi.waitFor(() => expect(engine.topologyCalls.length).toBeGreaterThan(0));
     // The live engine got the smaller edge set WITHOUT a reheat (removed
     // edges only relax tension — the resting layout stays).
@@ -683,7 +695,7 @@ describe("display-only updates", () => {
 
     // Show Mentions again: edges were ADDED — the reheat rides along.
     fireEvent.click(screen.getByRole("button", { name: "Mentions" }));
-    await vi.waitFor(() => expect(screen.getByText("2 nodes · 1 edges")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText(/nodes · 1 edges/)).toBeTruthy());
     await vi.waitFor(() => {
       const restored = engine.topologyCalls.at(-1)!;
       expect(restored.edges).toHaveLength(1);

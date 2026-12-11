@@ -136,7 +136,11 @@ describe("SourcesFacets — the type facet list", () => {
     const list = within(region).getByRole("group", { name: "Source types" });
     const chips = within(list).getAllByRole("button");
     const labels = chips.map((chip) => chip.textContent);
-    expect(labels).toEqual([
+    // The seeded roster enables every source type (0-count chips ride the
+    // list) — the pin: the VALUED types in alphabetical order with live
+    // counts.
+    const valued = labels.filter((label) => !label?.endsWith("· 0"));
+    expect(valued).toEqual([
       "Book · 1",
       "Book section · 1",
       "Journal article · 2",

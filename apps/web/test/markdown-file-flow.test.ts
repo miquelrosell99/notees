@@ -115,9 +115,9 @@ describe("importMarkdownFile", () => {
 
   it("assigns classes by uuid or case-insensitive name; unknown fails loud", async () => {
     const client = await seedClient();
-    const cls = await client.createClass("Book");
+    const cls = await client.createClass("Mff Book Probe");
     const byName = await importMarkdownFile(client, {
-      content: "---\nclasses:\n  - book\n---\n\nBody\n",
+      content: "---\nclasses:\n  - mff book probe\n---\n\nBody\n",
     });
     expect(client.getNode(byName.created[0]!.id)!.classIds).toContain(cls);
 
@@ -133,7 +133,7 @@ describe("importMarkdownFile", () => {
 
   it("writes properties matched by name with typed coercion; unresolvable values warn", async () => {
     const client = await seedClient();
-    const pages = await client.createPropertySchema({ name: "pages", type: "number" });
+    const pages = await client.createPropertySchema({ name: "Mff Pages Probe", type: "number" });
     const status = await client.createPropertySchema({
       name: "status",
       type: "select",
@@ -154,7 +154,7 @@ describe("importMarkdownFile", () => {
       content: [
         "---",
         "properties:",
-        "  pages: 120",
+        "  Mff Pages Probe: 120",
         "  status: Done",
         "  published: 2026-10-26",
         `  ref: ${target}`,

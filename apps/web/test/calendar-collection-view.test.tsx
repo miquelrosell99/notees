@@ -160,6 +160,14 @@ describe("month navigation bounds", () => {
 
 // ── the registered view ─────────────────────────────────────────────────────
 
+
+/** The seeded roster carries its own datetime schemas — the calendar's
+ *  Date-property dropdown must read the TEST's property explicitly. */
+async function pickDateProperty(label = "When"): Promise<void> {
+  fireEvent.click(await screen.findByLabelText("Date property"));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${label}$`) }));
+}
+
 describe("calendar as a registry view mode", () => {
   it("registers calendar with label, icon, secondary tier, and the date gate", () => {
     const entry = getViewDefinition("calendar");
@@ -202,6 +210,7 @@ describe("calendar as a registry view mode", () => {
     const { container } = render(
       <NodeCollection viewMode="calendar" client={client} items={items} onNodeClick={() => {}} />,
     );
+    await pickDateProperty();
     const grid = () => container.querySelector(".collection-calendar") as HTMLElement;
     expect(grid()).not.toBeNull();
     // March 2026 is outside the data's month bounds (nothing in Oct 2026) —
@@ -224,6 +233,7 @@ describe("calendar as a registry view mode", () => {
     const { container } = render(
       <NodeCollection viewMode="calendar" client={client} items={items} onNodeClick={() => {}} />,
     );
+    await pickDateProperty();
     const agenda = () => container.querySelector(".collection-calendar__agenda") as HTMLElement;
     expect(agenda()).not.toBeNull();
     // Click the populated day cell → the agenda lists the day's items.
@@ -251,6 +261,7 @@ describe("calendar as a registry view mode", () => {
         onNodeShiftClick={(id) => peeked.push(id)}
       />,
     );
+    await pickDateProperty();
     await act(async () => {});
     const chip = container.querySelector(".collection-calendar__chip") as HTMLElement;
     fireEvent.click(chip);
@@ -274,6 +285,7 @@ describe("calendar as a registry view mode", () => {
     render(
       <NodeCollection viewMode="calendar" client={client} items={allItems} onNodeClick={() => {}} />,
     );
+    await pickDateProperty();
     // Data spans March–May: today (outside) opens clamped at the NEAREST
     // bound (May); prev strides down to the earliest, where it disables.
     expect(screen.getByText("May 2026")).not.toBeNull();
@@ -315,6 +327,7 @@ describe("calendar as a registry view mode", () => {
         onOpenNode={() => {}} 
       />,
     );
+    await pickDateProperty();
     // Armed + persisted: the grid renders through the registry; the overflow
     // toggle carries the active selection.
     expect(await screen.findByText("March 2026")).not.toBeNull();

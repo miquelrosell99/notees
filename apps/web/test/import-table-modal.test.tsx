@@ -60,16 +60,16 @@ interface TableFixture {
 }
 
 async function seedTableWorkspace(client: WorkspaceClient): Promise<TableFixture> {
-  const pages = await client.createPropertySchema({ name: "pages", type: "number" });
+  const pages = await client.createPropertySchema({ name: "Itm Pages Probe", type: "number" });
   const status = await client.createPropertySchema({
-    name: "status",
+    name: "Itm Status Probe",
     type: "select",
     options: [
       { id: "opt-backlog", label: "Backlog" },
       { id: "opt-done", label: "Done" },
     ],
   });
-  const taskClass = await client.createClass("Task");
+  const taskClass = await client.createClass("Itm Task Probe");
   const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
   await client.setProperty(alpha, pages, 10, 0);
   return { pages, status, taskClass, alpha };
@@ -108,7 +108,7 @@ describe("ImportTableModal", () => {
     render(<ImportTableModal isOpen client={client} onClose={() => {}} />);
     pickFile(
       csvFile(
-        `uuid,name,pages\n,New book,120\n${fixture.alpha},,42\n,,\n`,
+        `uuid,name,Itm Pages Probe\n,New book,120\n${fixture.alpha},,42\n,,\n`,
       ),
     );
     const counts = await screen.findByTestId("import-preview-counts");
@@ -116,7 +116,7 @@ describe("ImportTableModal", () => {
     expect(counts.textContent).toContain("1 will create new nodes");
     expect(counts.textContent).toContain("1 empty row skipped");
     // Header mapping chips name every column's role.
-    expect((await screen.findAllByText(/pages \(number\)/)).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText(/Itm Pages Probe \(number\)/)).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/node id \(update\)/)).not.toBeNull();
     expect(screen.getByText(/title \(new nodes\)/)).not.toBeNull();
     // The preview table shows the data rows.
@@ -126,27 +126,27 @@ describe("ImportTableModal", () => {
   it("update-by-uuid writes the cell value; empty cells unset", async () => {
     const client = await seedClient();
     const fixture = await seedTableWorkspace(client);
-    await importCsv(client, `uuid,pages\n${fixture.alpha},42\n`);
+    await importCsv(client, `uuid,Itm Pages Probe\n${fixture.alpha},42\n`);
     expect(valueOf(client, fixture.alpha, fixture.pages)).toBe(42);
 
-    await importCsv(client, `uuid,pages\n${fixture.alpha},\n`);
+    await importCsv(client, `uuid,Itm Pages Probe\n${fixture.alpha},\n`);
     expect(valueOf(client, fixture.alpha, fixture.pages)).toBeUndefined();
   });
 
   it("select cells match option labels to the stored option ids", async () => {
     const client = await seedClient();
     const fixture = await seedTableWorkspace(client);
-    await importCsv(client, `uuid,status\n${fixture.alpha},Done\n`);
+    await importCsv(client, `uuid,Itm Status Probe\n${fixture.alpha},Done\n`);
     expect(valueOf(client, fixture.alpha, fixture.status)).toBe("opt-done");
 
-    await importCsv(client, `uuid,status\n${fixture.alpha},backlog\n`);
+    await importCsv(client, `uuid,Itm Status Probe\n${fixture.alpha},backlog\n`);
     expect(valueOf(client, fixture.alpha, fixture.status)).toBe("opt-backlog");
   });
 
   it("creates nodes with the title, class assignment, and typed properties", async () => {
     const client = await seedClient();
     const fixture = await seedTableWorkspace(client);
-    await importCsv(client, `name,class,pages,status\nGamma,Task,7,Done\n`);
+    await importCsv(client, `name,class,Itm Pages Probe,Itm Status Probe\nGamma,Itm Task Probe,7,Done\n`);
     const created = client.resolveNodeByName("Gamma");
     expect(created).not.toBeNull();
     const node = client.getNode(created!)!;
@@ -165,12 +165,12 @@ describe("ImportTableModal", () => {
   it("collects bad cells into the report and still imports the good rows", async () => {
     const client = await seedClient();
     const fixture = await seedTableWorkspace(client);
-    await importCsv(client, `uuid,name,pages\n${fixture.alpha},,abc\n,Beta,5\n`);
+    await importCsv(client, `uuid,name,Itm Pages Probe\n${fixture.alpha},,abc\n,Beta,5\n`);
     // The failure is reported with row/column/value/reason (the value rides a
     // <strong>, so assert on the list item's full text)…
     expect(await screen.findByText(/1 cell failed/)).not.toBeNull();
     const failure = document.querySelector(".import-modal__failure-list li");
-    expect(failure?.textContent).toContain('Row 2, pages = "abc"');
+    expect(failure?.textContent).toContain('Row 2, Itm Pages Probe = "abc"');
     expect(failure?.textContent).toContain("not a number");
     // …the update row still counted as updated, and the good row created.
     const summary = screen.getByText(/Imported:/);
@@ -183,7 +183,7 @@ describe("ImportTableModal", () => {
     const client = await seedClient();
     await seedTableWorkspace(client);
     const missing = "0192a000-0000-7000-8000-0000000000ff";
-    await importCsv(client, `uuid,pages\n${missing},3\n`);
+    await importCsv(client, `uuid,Itm Pages Probe\n${missing},3\n`);
     expect(await screen.findByText(/no node with this uuid/)).not.toBeNull();
     expect(screen.getByText(/Imported:/).textContent).toContain("0 updated");
   });
@@ -192,7 +192,7 @@ describe("ImportTableModal", () => {
     const client = await seedClient();
     const fixture = await seedTableWorkspace(client);
     const bytes = renderXlsx(
-      ["uuid", "pages"],
+      ["uuid", "Itm Pages Probe"],
       [
         [fixture.alpha, 42],
         ["", 7],

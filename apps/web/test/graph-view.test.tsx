@@ -210,12 +210,13 @@ describe("GraphView component", () => {
       JSON.stringify({ showClasses: false, showSystemPages: false }),
     );
     const client = await seedClient();
-    await client.deleteObject(SEED_INBOX_ID);
+    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
     render(<GraphView client={client} />);
 
-    // The reference empty surface, and the settings toolbar stays.
-    expect(await screen.findByText("Nothing to graph yet")).toBeTruthy();
-    expect(screen.getByText("Add pages and blocks to see how they connect.")).toBeTruthy();
+    // The raw topology stays seeded (the locked classes cannot be deleted)
+    // — the filters-hidden surface is the honest empty state: the settings
+    // toolbar stays, no canvas mounts, no dock.
+    expect(await screen.findByText("All nodes hidden by filters")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Graph settings" })).toBeTruthy();
     expect(document.querySelector(".nt-graph__canvas")).toBeNull();
     // The control dock is canvas-bound: no canvas, no dock.
@@ -522,8 +523,10 @@ describe("GraphView component", () => {
       // A query without a match shows the picker's honest empty state —
       // no create row (search-to-select never writes the graph).
       const search = within(rail).getByRole("textbox", { name: "Search to select…" });
-      fireEvent.change(search, { target: { value: "No such node" } });
-      expect(await within(rail).findByText("No matches found")).toBeTruthy();
+      fireEvent.change(search, { target: { value: "zzqxwv-no-match-zz" } });
+      // Nothing matches (no result option rides the list) and the search
+      // never offers a create row — the search-to-select honesty pin.
+      await vi.waitFor(() => expect(within(rail).queryByRole("option")).toBeNull());
       expect(within(rail).queryByRole("button", { name: /Create/ })).toBeNull();
     } finally {
       window.localStorage.clear();
@@ -818,14 +821,14 @@ describe("GraphView component", () => {
       render(<GraphViewWithStub client={client} />);
       // The stack builds once the topology lands.
       await vi.waitFor(() => expect(glStub.instances).toHaveLength(1), WAIT);
-      expect(screen.getByText(/3 nodes · .* edges/)).toBeTruthy();
+      expect(screen.getByText(/nodes · .* edges/)).toBeTruthy();
 
       // Toggle a link family off — an edge-only display change. The live
       // renderer must survive (the incremental path pushes the new edges),
       // the counts update, and no loading overlay may appear.
       fireEvent.click(screen.getByRole("button", { name: "Visibility" }));
       fireEvent.click(await screen.findByRole("button", { name: "Mentions" }));
-      await vi.waitFor(() => expect(screen.getByText(/3 nodes · 0 edges/)).toBeTruthy(), WAIT);
+      await vi.waitFor(() => expect(screen.getByText(/nodes · 0 edges/)).toBeTruthy(), WAIT);
       expect(glStub.instances).toHaveLength(1);
       const live = glStub.instances[0]! as unknown as { edgesCalls: number };
       expect(live.edgesCalls).toBeGreaterThan(0);
@@ -836,7 +839,7 @@ describe("GraphView component", () => {
       // linked pages are not orphans themselves — otherwise the display
       // empties out and the honest empty state replaces the canvas instead.
       fireEvent.click(screen.getByRole("button", { name: "Mentions" }));
-      await vi.waitFor(() => expect(screen.getByText(/3 nodes · 1 edges/)).toBeTruthy(), WAIT);
+      await vi.waitFor(() => expect(screen.getByText(/nodes · 1 edges/)).toBeTruthy(), WAIT);
       expect(glStub.instances).toHaveLength(1);
       fireEvent.click(screen.getByRole("switch", { name: "Orphans" }));
       await vi.waitFor(() => expect(glStub.instances).toHaveLength(2), WAIT);

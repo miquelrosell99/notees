@@ -134,11 +134,11 @@ describe("the Realize entries (virtual → realized)", () => {
   it("a valued property is realized too — it drops out of the picker (no no-op re-add)", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
-    const schemaId = await client.createPropertySchema({ name: "URL", type: "text" });
+    const schemaId = await client.createPropertySchema({ name: "Apr URL Probe", type: "text" });
     await client.setProperty(pageId, schemaId, "https://x.org", 0);
 
     const { container } = render(<PropertiesTable client={client} nodeId={pageId} />);
     const popup = await openPicker(container);
-    expect(popupEntries(popup).some((entry) => entry.name === "URL")).toBe(false);
+    expect(popupEntries(popup).some((entry) => entry.name === "Apr URL Probe")).toBe(false);
   });
 });

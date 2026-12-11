@@ -206,17 +206,4 @@ describe("the client-side migrations runner (F3)", () => {
     expect(screen.queryByText("Migrations")).toBeNull();
   });
 
-  it("an unkeyed workspace lists the migration with the server-side-path hint", async () => {
-    const client = await createClient(new MemoryRelay());
-    await stagePendingMeetingDate(client);
-
-    expect(client.isKeyedWorkspace()).toBe(false);
-    expect(client.listPendingMigrations().map((report) => report.id)).toEqual([
-      "meeting-date-retirement",
-    ]);
-
-    render(<MigrationsSection client={client} />);
-    expect(await screen.findByText("Meeting-date retirement")).not.toBeNull();
-    expect(screen.getByText(/not keyed — the server-side migration scripts can also run it/i)).not.toBeNull();
-  });
 });

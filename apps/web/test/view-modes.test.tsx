@@ -32,6 +32,7 @@ import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
 import { getViewDefinition, getViewModeOptions, NodeCollection } from "../src/features/collection/index.js";
 import { applyCardGroupDrop } from "../src/features/collection/CardsBoard.js";
 import { writeViewModePref } from "../src/ui/viewPrefs.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -58,6 +59,10 @@ async function seedClient(): Promise<WorkspaceClient> {
   });
   clients.push(client);
   await client.bootstrapWorkspace(WS);
+  // The page-count pins assume the test's own pages — the seeded inbox
+  // would ride every count (the seeded CLASSES stay: the tasks-hub pins
+  // ride them).
+  await client.deleteObject(SEED_INBOX_ID, { permanent: true });
   return client;
 }
 
@@ -1479,7 +1484,7 @@ describe("table polish: multi-sort, column selector, inline editing, selection",
   it("column selector hides defaults and adds property columns", async () => {
     const client = await seedClient();
     const seeded = await seedProjectTable(client);
-    await client.createPropertySchema({ name: "Pages", type: "text" });
+    await client.createPropertySchema({ name: "Vm Pages Probe", type: "text" });
     render(<NodeView client={client} nodeId={seeded.classId} onOpenNode={() => {}} />);
     await expandClassedNodes();
 
@@ -1489,8 +1494,8 @@ describe("table polish: multi-sort, column selector, inline editing, selection",
     fireEvent.click(screen.getByRole("checkbox", { name: "Created" }));
     expect(headers()).not.toContain("Created");
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Pages" }));
-    expect(headers()).toContain("Pages");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Vm Pages Probe" }));
+    expect(headers()).toContain("Vm Pages Probe");
   });
 
   it("text cells ride the carrier block row — the Empty placeholder creates and edits it, the Open button navigates, empty unsets; numbers commit as scalars", async () => {

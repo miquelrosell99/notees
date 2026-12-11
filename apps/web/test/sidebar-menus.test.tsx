@@ -107,7 +107,8 @@ describe("sidebar row context menus", () => {
   it("favorites row: menu offers open/sidebar/copy/unfavorite/delete", async () => {
     const client = await seedClient();
     await client.createObject({ isEmbedded: false, name: "Alpha" });
-    localStorage.setItem("notees.favorites", JSON.stringify([client.listPages()[0]!.id]));
+    const alphaPage = client.listPages().find((p) => client.getDisplayName(p.id) === "Alpha")!;
+    localStorage.setItem("notees.favorites", JSON.stringify([alphaPage.id]));
     const { container } = renderSidebar(client);
 
     const menu = openRowMenu(container, "Alpha");
@@ -222,7 +223,8 @@ describe("sidebar row context menus", () => {
   it("closes on an outside press and on Escape", async () => {
     const client = await seedClient();
     await client.createObject({ isEmbedded: false, name: "Eta" });
-    localStorage.setItem("notees.favorites", JSON.stringify([client.listPages()[0]!.id]));
+    const alphaPage = client.listPages().find((p) => client.getDisplayName(p.id) === "Alpha")!;
+    localStorage.setItem("notees.favorites", JSON.stringify([alphaPage.id]));
     const { container } = renderSidebar(client);
 
     openRowMenu(container, "Eta");
