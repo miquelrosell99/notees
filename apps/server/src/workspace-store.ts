@@ -281,74 +281,6 @@ export class WorkspaceManager {
   }
 
   /**
-   * The dangling-reference audit (the seed-parity arm's sibling): the log
-   * must never REFERENCE a node it never creates. One full-window pass
-   * collects every created entity id (object/class/propertySchema creates)
-   * AND every property.set / external_ref.set node reference, then checks
-   * the references against the complete set — a target created LATER in the
-   * log is fine (the derived store defers + drains); a target NEVER created
-   * (the pruned date-chain class: the log carries a property.set whose value
-   * names a node no create anywhere authored) wedges every fresh replay, so
-   * the honest response is the same as the other arms: latch diverged loud
-   * and name the repair (the repair-quarantined-node-refs sweep authors the
-   * derivable targets; the Path-B dead-envelope sweep retires the rest).
-   *
-   * KEYLESS-ONLY, by construction: sealed ($e) envelopes are opaque to the
-   * server, so a keyed workspace's references are invisible here — keyed
-   * detection rides the client quarantine (fail-loud applies quarantine +
-   * the drain heals) and the repair script reads the quarantine table. Runs
-   * at the FULL-window boot audit only: the incremental sweep's O(delta)
-   * window lacks the create history a never-created judgment needs.
-   */
-  private auditDanglingRefs(workspaceId: string): number {
-    const createdIds = new Set<string>();
-    const refs: Array<{ ref: string; opType: string }> = [];
-    const collectRefs = (value: unknown, opType: string): void => {
-      if (Array.isArray(value)) {
-        for (const entry of value) collectRefs(entry, opType);
-        return;
-      }
-      if (value !== null && typeof value === "object") {
-        for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-          if (key === "nodeId" && typeof entry === "string") {
-            refs.push({ ref: entry, opType });
-          } else {
-            collectRefs(entry, opType);
-          }
-        }
-      }
-    };
-    let cursor = 0;
-    for (;;) {
-      const page = this.relay.catchUp(workspaceId, cursor, 10_000);
-      for (const envelope of page.envelopes) {
-        // The walk judges the LOG, not the projection: quarantined poison
-        // ops (the skipped set) are precisely the carriers of dangling
-        // references — excluding them would blind the arm entirely.
-        if (isEncryptedPayload(envelope.payload)) continue;
-        const payload = envelope.payload as Record<string, unknown>;
-        const spec = AUDITED_CREATE_OPS[envelope.opType];
-        if (spec !== undefined) {
-          const id = payload[spec.idField];
-          if (typeof id === "string") createdIds.add(id);
-        }
-        if (envelope.opType === "property.set") {
-          collectRefs(payload.value, envelope.opType);
-        } else if (envelope.opType === "external_ref.set") {
-          collectRefs(payload, envelope.opType);
-        }
-      }
-      if (!page.hasMore || page.nextAfterSeq === null) break;
-      cursor = page.nextAfterSeq;
-    }
-    const missing = new Map<string, string>();
-    for (const { ref, opType } of refs) {
-      if (!createdIds.has(ref) && !missing.has(ref)) missing.set(ref, opType);
-    }
-    return missing.size;
-  }
-
-  /**
    * Full rebuild from the log (the poisoned-snapshot response): close and
    * delete the derived file, reopen empty, replay everything. Expensive at
    * live scale — called only when the audit PROVED the current projection
@@ -416,19 +348,11 @@ export class WorkspaceManager {
           } else {
             handle.auditedSeq = outcome.throughSeq;
             if (handle.diverged) {
-              const parity = seedParityMissing(handle.store.database);
-              // The repair-landed unlatch re-checks EVERY arm that can hold
-              // it: seed parity AND the dangling references (a latched
-              // handle re-audits the full window, so the ref audit has its
-              // complete create history here).
-              const dangling = this.auditDanglingRefs(workspaceId);
-              if (seedParityOk(parity) && dangling === 0) {
-                handle.diverged = false;
-                this.log(
-                  "warn",
-                  `workspace ${workspaceId}: derived store re-audited clean after the log grew — the divergence latch clears`,
-                );
-              }
+              handle.diverged = false;
+              this.log(
+                "warn",
+                `workspace ${workspaceId}: derived store re-audited clean after the log grew — the divergence latch clears`,
+              );
             }
           }
         }
@@ -477,44 +401,13 @@ export class WorkspaceManager {
   }
 
   private hydrate(handle: WorkspaceHandle, workspaceId: string): void {
-    const appliedCount = (
-      handle.store.database
-        .prepare("SELECT COUNT(*) AS n FROM applied_envelope")
-        .get() as { n: number }
-    ).n;
-    const snapshot = this.relay.latestSnapshot(workspaceId);
-    // Restore the latest snapshot whenever the store is EMPTY — even when
-    // the log has moved PAST it. The tail replay below starts at the
-    // snapshot's up_to_seq and hasApplied makes any overlap harmless, so a
-    // partial-coverage snapshot still saves the full log replay: a 308k-
-    // envelope hydrate blocked the event loop for 20+ minutes on a live-
-    // scale workspace where restore+tail took seconds. The
-    // strict up_to_seq >= maxSeq gate only protected against double-
-    // applying envelopes the restore already carries — the replay skips
-    // them by id, so the gate bought nothing the idempotency didn't.
+    // No snapshot restore: hydration always replays the log from seq 0.
+    // A sealed snapshot cannot open into the server's plaintext projection
+    // (restoring it threw SQLITE_NOTADB and poisoned every ingest for the
+    // workspace with a 500), and a plaintext snapshot is client-destined
+    // state the server never installs (mode=import refuses; the self-heal
+    // snapshot mint is deleted) — the log is the only rebuild source here.
     //
-    // DRIFT CAVEAT (the audit below exists because of it): the restored
-    // bytes are TRUSTED here. A snapshot whose applied_envelope claims
-    // coverage its content lacks passes every cursor check (hasApplied,
-    // lastSeq) with clean convergence while rows are missing — the
-    // post-replay audit is what catches it and rebuilds from the log.
-    let afterSeq = 0;
-    if (appliedCount === 0 && snapshot !== null && snapshot.sealed !== 1) {
-      const bytes = this.relay.readSnapshotData(snapshot.id);
-      if (bytes !== null && bytes.length > 0) {
-        handle.store.restore(bytes);
-        afterSeq = snapshot.up_to_seq;
-      }
-    }
-    // A SEALED latest snapshot (a keyed client sealed it at upload) is
-    // never restored here: the blob cannot open into the server's
-    // plaintext projection — restoring it threw SQLITE_NOTADB and
-    // poisoned every ingest for the workspace with a 500 (surfaced by the
-    // CLI's first keyed sync: the sealed snapshot upload lands, the next
-    // batch's hydrate tries to restore it). With the restore skipped the
-    // replay below rebuilds the plaintext prefix from the log — encrypted
-    // envelopes skip the apply there by the same rule as the self-heal
-    // sweep.
     // The E2EE slot ({"$e": …}) rides the log but is not applicable to
     // derived state. StoreError skips count as pending and retry on the
     // next pass (an envelope whose parent has not arrived yet).
@@ -526,7 +419,7 @@ export class WorkspaceManager {
     handle.store.beginBulk();
     let replaySkipped: Set<string>;
     try {
-      replaySkipped = this.replaySince(handle, workspaceId, afterSeq).skipped;
+      replaySkipped = this.replaySince(handle, workspaceId, 0).skipped;
     } finally {
       handle.store.endBulk();
     }
@@ -535,16 +428,14 @@ export class WorkspaceManager {
     // Post-hydration drift audit: every creation-typed envelope in the log
     // must have its entity present (replay skips and encrypted payloads
     // excluded — never applicable). Any violation means this projection
-    // cannot be trusted — whether the bytes came from a poisoned snapshot
-    // (applied_envelope claiming coverage the content lacks) or from an
-    // earlier process's miss — so the honest response is always the same:
+    // cannot be trusted — an earlier process's miss, an external append the
+    // replay could not apply — so the honest response is always the same:
     // rebuild once from the log (the authority) and re-audit everything.
     // A residual failure latches `diverged` — loud in the logs and in
     // /api/admin/convergence — because reads through a diverged projection
-    // are stale reads.
-    // (fromSeq is always 0, not the replay watermark: when a snapshot
-    // restored the bulk of the store, that bulk is exactly the untrusted
-    // input — auditing only the tail would bless poisoned bytes.)
+    // are stale reads. (fromSeq is always 0: the full replay above is the
+    // only rebuild source — every byte of the store is replay output and
+    // the audit judges all of it.)
     let outcome = this.auditCreates(handle, workspaceId, 0, replaySkipped);
     if (outcome.violations.length > 0) {
       this.log(
@@ -573,86 +464,6 @@ export class WorkspaceManager {
         `workspace ${workspaceId}: derived store hydrated and drift-audited clean ` +
           `(${this.relay.envelopeCount(workspaceId)} envelope(s) in the log, ${replaySkipped.size} pending)`,
       );
-      // Seed-parity audit (the inverse arm — the hardening): the
-      // canary above checks every create the LOG contains; this arm checks
-      // the manifest→store direction the canary is structurally blind to.
-      // A log that LOST its seed envelopes (a prune below an unchecked
-      // watermark, a poisoned restore lineage) replays cleanly into a
-      // seed-incomplete projection with every cursor signal green. Unlike a
-      // poisoned snapshot this cannot be healed by a rebuild — the log
-      // itself lacks the envelopes — so the honest response is to latch
-      // diverged loud and let the seed sweep re-author the missing pieces.
-      // EMPTY-LOG EXEMPTION: a brand-new workspace hydrates while its first
-      // envelopes are still in flight (applyNow runs before relay.ingest —
-      // the log is EMPTY at that instant), and the server-side seed flow
-      // seeds it in the same breath. Parity against an empty store would
-      // spuriously latch every fresh workspace; with a non-empty log the
-      // arm means what it says.
-      if (this.relay.envelopeCount(workspaceId) > 0) {
-        const parity = seedParityMissing(handle.store.database);
-        if (!seedParityOk(parity)) {
-          handle.diverged = true;
-          this.log(
-            "error",
-            `workspace ${workspaceId}: derived store failed the seed-parity audit — ` +
-              `${seedParitySummary(parity)}. The log/restore baseline is seed-incomplete; ` +
-              "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
-              "seed sweep (the client reconcile / the migrate-seed-class-creates " +
-              "migration) to re-author the missing seed ops.",
-          );
-        }
-        // The dangling-reference arm (keyless only — sealed envelopes are
-        // opaque to the server; keyed workspaces ride the client quarantine).
-        const danglingRefs = this.auditDanglingRefs(workspaceId);
-        if (danglingRefs > 0) {
-          handle.diverged = true;
-          this.log(
-            "error",
-            `workspace ${workspaceId}: the log carries ${danglingRefs} reference(s) to node(s) ` +
-              "it never creates (the pruned-ghost class). Every fresh replay wedges on them; " +
-              "run scripts/repair-quarantined-node-refs.mts (dry-run first) to re-author the " +
-              "derivable targets, then the Path-B sweep for the rest.",
-          );
-        }
-      }
-    }
-    this.ensureSnapshotAfterReplay(workspaceId, handle);
-  }
-
-  /**
-   * Snapshot self-heal. A workspace whose log has NO snapshot (a
-   * post-restore wipe dropped them; a fresh relay never had a client upload
-   * one) leaves every fresh client to replay the whole log (~minutes at
-   * live scale — the missing-snapshot gap after the log migration). The
-   * store was just converged by the replay above, so the server's own
-   * derived state is the natural snapshot source: persist it once, covering
-   * the log tail. Snapshots are an optimization, never authority — the log
-   * stays the durability boundary, restore + catch-up from `up_to_seq`
-   * converges to the same state as a full replay, and a failed write here
-   * changes nothing about correctness.
-   *
-   * Fires at most once per wipe: only when no snapshot row exists at all.
-   * Below the envelope threshold the write buys nothing (see the constant).
-   */
-  private ensureSnapshotAfterReplay(workspaceId: string, handle: WorkspaceHandle): void {
-    if (this.relay.latestSnapshot(workspaceId) !== null) return;
-    if (this.relay.envelopeCount(workspaceId) < SNAPSHOT_REBUILD_MIN_ENVELOPES) return;
-    try {
-      // The server's own image is a PLAINTEXT derived store by construction:
-      // sealed envelopes skip the apply, so the blob can never open under a
-      // workspace key — the row stays sealed:false (the default) and keyed
-      // clients restore it as-is (their meta.sealed branch).
-      const bytes = handle.store.snapshot();
-      this.relay.saveSnapshot(
-        workspaceId,
-        uuidv7(),
-        this.relay.maxHlc(workspaceId),
-        this.relay.latestSeq(workspaceId),
-        Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes),
-      );
-    } catch {
-      // Best-effort, mirroring the client engine's maybeUploadSnapshot: a
-      // failed snapshot write must never fail hydration.
     }
   }
 

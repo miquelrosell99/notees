@@ -621,7 +621,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/workspaces/:id/projection/rebuild", {
     summary: "Rebuild the server's derived projection for this workspace (owner-only; session required)",
     description:
-      "Drops the workspace's derived projection so the next touch rehydrates it from the log (snapshot restore + replay + audits). The projection is disposable by construction — the log is the authority — so this is the owner-initiated remedy for a wedged or poisoned server index; heavy on big logs (a full replay), which is why it is a deliberate action, never automatic. While a rebuild is in progress GET /stats reports projectionReady=false and content queries may answer incompletely.",
+      "Drops the workspace's derived projection so the next touch rehydrates it from the log (full replay + the drift audit). The projection is disposable by construction — the log is the authority — so this is the owner-initiated remedy for a wedged or poisoned server index; heavy on big logs (a full replay), which is why it is a deliberate action, never automatic. While a rebuild is in progress GET /stats reports projectionReady=false and content queries may answer incompletely.",
     tags: ["Workspaces"],
     success: { status: 200, description: "{ rebuilt: true, workspaceId }" },
     errors: ["not_found", "forbidden"],

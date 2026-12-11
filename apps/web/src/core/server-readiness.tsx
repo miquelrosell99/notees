@@ -11,10 +11,6 @@ export interface ServerReadiness {
   ready: boolean;
   pending: number;
   diverged: boolean;
-  /** The seed-parity probe (GET /stats seedsConverged): false = the log lacks
-   *  seed envelopes; null = unknown (an old server, or the handle has not
-   *  hydrated yet). */
-  seedsConverged: boolean | null;
 }
 
 const POLL_MS = 30_000;
@@ -43,14 +39,12 @@ export function watchServerReadiness(
         projectionReady?: boolean;
         projectionPending?: number;
         projectionDiverged?: boolean;
-        seedsConverged?: boolean | null;
       };
       if (typeof body.projectionReady !== "boolean") return; // old server — no signal
       onChange({
         ready: body.projectionReady,
         pending: body.projectionPending ?? 0,
         diverged: body.projectionDiverged === true,
-        seedsConverged: typeof body.seedsConverged === "boolean" ? body.seedsConverged : null,
       });
       if (body.projectionReady || stopped) return;
     } catch {
@@ -119,11 +113,11 @@ export function useServerReadiness(): ServerReadiness | null {
 /**
  * The readiness notice as a kit Banner spec — ONE derivation for every
  * surface (the app strip + the Sync details panel), so the copy a user reads
- * never disagrees with itself. Three honest states: a plain REBUILD (the
- * projection rehydrates — transient, progress line), a DIVERGED index (the
- * derived store failed the audit — the rebuild is the remedy), and SEED-
- * INCOMPLETE (the log itself lacks seed envelopes — no rebuild can heal it;
- * the heal is the seed sweep / a keyed client opening the workspace).
+ * never disagrees with itself. Two honest states: a plain REBUILD (the
+ * projection rehydrates — transient, progress line) and a DIVERGED index (the
+ * derived store failed the audit — the rebuild is the remedy). Seed
+ * convergence has no server-side probe (sealed logs are opaque); the client
+ * reconcile owns it.
  */
 export function readinessBannerSpec(readiness: ServerReadiness): {
   tone: "info" | "warning";
@@ -131,16 +125,6 @@ export function readinessBannerSpec(readiness: ServerReadiness): {
   progress: boolean;
   body: string;
 } {
-  if (readiness.diverged && readiness.seedsConverged === false) {
-    return {
-      tone: "warning",
-      icon: "mdi-database-sync-outline",
-      progress: false,
-      body:
-        "The server's index is missing seed data — a rebuild cannot heal it. " +
-        "It heals when a client holding the workspace key opens it (the seed sweep re-authors the missing envelopes).",
-    };
-  }
   if (readiness.diverged) {
     return {
       tone: "warning",

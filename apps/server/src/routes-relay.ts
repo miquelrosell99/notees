@@ -565,26 +565,16 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // silently miss rows). Surface it so clients can warn instead of
     // silently returning incomplete results.
     const convergence = ctx.workspaces.convergence(parsed.data.workspaceId);
-    // Seed parity alongside the readiness flags: the same probe the unlatch
-    // consults, exposed so operators see "the log lacks seed envelopes"
-    // without reading the container log. Two honest gates: an EMPTY log is
-    // exempt by the audit's own ruling (a brand-new workspace seeds in the
-    // same breath — parity against the empty store would be a false
-    // negative), and an UNHYDRATED handle's empty store means "unknown" (null,
-    // never a false negative). Otherwise the live parity probe.
     const stats = ctx.relay.stats(parsed.data.workspaceId);
-    const seedsConverged =
-      stats.envelopeCount === 0
-        ? true
-        : convergence.hydrated
-          ? seedParityOk(seedParityMissing(ctx.workspaces.storeFor(parsed.data.workspaceId).database))
-          : null;
     return {
       ...stats,
-      projectionReady: convergence.hydrated && !convergence.diverged,
+      // Readiness collapses to hydration: the drift audit (created entities
+      // missing from the projection) still latches `diverged`, reported on
+      // its own flag — seed-parity has no server-side arm anymore (sealed
+      // logs are opaque; the client reconcile owns seed convergence).
+      projectionReady: convergence.hydrated,
       projectionPending: convergence.pending,
       projectionDiverged: convergence.diverged,
-      seedsConverged,
     };
   });
 

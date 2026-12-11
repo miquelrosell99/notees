@@ -59,8 +59,6 @@ describe("projection readiness + rebuild", () => {
     expect(res.json()).toMatchObject({
       projectionReady: true,
       projectionDiverged: false,
-      // The hydrated seeded workspace carries the full seed manifest.
-      seedsConverged: true,
     });
     expect(typeof res.json().projectionPending).toBe("number");
   });

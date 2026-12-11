@@ -490,7 +490,6 @@ export function SyncDetailsModal({
                   ready: false as const,
                   pending: serverReadiness?.pending ?? 0,
                   diverged: false,
-                  seedsConverged: null,
                 }
               : serverReadiness;
           return effectiveReadiness !== null && !effectiveReadiness.ready ? (

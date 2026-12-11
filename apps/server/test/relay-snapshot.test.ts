@@ -635,12 +635,11 @@ describe("GET /stats", () => {
       latestSnapshotHlc: null,
       // The projection-readiness signal (the reindex-observability slice):
       // an untouched workspace hydrates instantly (empty log) — ready.
+      // Readiness is hydration alone; seed parity has no server-side arm
+      // anymore (sealed logs are opaque — the client reconcile owns it).
       projectionReady: true,
       projectionPending: 0,
       projectionDiverged: false,
-      // The empty-log parity exemption: a brand-new workspace seeds in the
-      // same breath — not "missing seeds".
-      seedsConverged: true,
     });
   });
 
