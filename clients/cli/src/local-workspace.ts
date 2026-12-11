@@ -17,9 +17,10 @@
  * use, from NOTEES_EMAIL + NOTEES_PASSWORD (/auth/unlock re-derives the KDF
  * record; the master key unwraps locally and its bytes are cached for later
  * invocations). An operator credential can never read a workspace key (403
- * by design) and a keyed workspace is refused loudly; a keyless-workspace
- * detection rides the relay's snapshot meta (`sealed`) plus the key
- * endpoint's 404.
+ * by design) and a workspace whose key this credential cannot unwrap is
+ * refused loudly; every workspace is keyed — E2EE is the only mode — and an
+ * unkeyed (pre-E2EE legacy) workspace is refused with the migrate-e2ee
+ * remediation, never served plaintext.
  *
  * The read projections below are the retired server content reads
  * (routes-objects.ts, commit) ported to run over the local derived
@@ -181,11 +182,13 @@ function durableFileBackend(path: string): StoreBackend {
 }
 
 /**
- * Open the local-first session for a workspace: custody probe (keyed vs
- * keyless), derived store open, engine bootstrap (replay the durable
- * unpushed backlog, sync push+pull, client-side seed of an empty keyed
- * store), and return the session. Every content command starts here; the
- * sync means reads are fresh and writes ride the outbox.
+ * Open the local-first session for a workspace: custody probe (the workspace
+ * is keyed by definition — E2EE is the only mode; the probe resolves the
+ * wrapped key for this credential or refuses loud), derived store open,
+ * engine bootstrap (replay the durable unpushed backlog, sync push+pull,
+ * client-side seed of an empty store), and return the session. Every content
+ * command starts here; the sync means reads are fresh and writes ride the
+ * outbox.
  */
 export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promise<LocalWorkspace> {
   const base = options.server.replace(/\/+$/, "");
@@ -211,7 +214,7 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     }
   }
   let crypto: ReturnType<typeof keyCryptoProvider> | undefined;
-  let keySource: KeySource = null;
+  let keySource: KeySource | null = null;
   if (custody !== null && custody.keyed) {
     if (custody.wrappedKey === undefined) {
       throw new CliError(
@@ -232,6 +235,15 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     });
     crypto = resolved.provider;
     keySource = resolved.source;
+  } else if (custody !== null) {
+    // E2EE is the only mode: an unkeyed workspace is a pre-E2EE legacy row —
+    // the mandatory remediation is the migrate-e2ee script, never a
+    // plaintext session.
+    throw new CliError(
+      EXIT.domain,
+      `workspace ${options.workspaceId} shows no sealed snapshot — it predates E2EE; ` +
+        "run scripts/migrate-e2ee.mts to key it (plaintext sessions are retired)",
+    );
   }
 
   // Store.open (better-sqlite3) creates the store file EAGERLY — capture
@@ -264,8 +276,8 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
   return session;
 }
 
-/** How the envelope crypto for a keyed workspace was resolved (surfaced by `notees auth unlock`). */
-export type KeySource = "cache" | "machine" | "password" | null;
+/** How the envelope crypto for the workspace was resolved (surfaced by `notees auth unlock`). */
+export type KeySource = "cache" | "machine" | "password";
 
 export interface ResolveKeyedCryptoOptions {
   base: string;
@@ -292,7 +304,7 @@ export interface ResolveKeyedCryptoOptions {
  */
 export async function resolveKeyedCrypto(
   options: ResolveKeyedCryptoOptions,
-): Promise<{ provider: ReturnType<typeof keyCryptoProvider>; source: Exclude<KeySource, null> }> {
+): Promise<{ provider: ReturnType<typeof keyCryptoProvider>; source: KeySource }> {
   if (options.statePath !== undefined && options.stateKey !== undefined) {
     const fromCache = await unlockFromCache(options.statePath, options.stateKey, options.wrappedKey);
     if (fromCache !== undefined) return { provider: fromCache, source: "cache" };
@@ -417,13 +429,16 @@ interface CustodyProbe {
 }
 
 /**
- * Keyed-vs-keyless detection, plus the wrapped key when this credential may
- * read it. A user credential answers the key endpoint 200 (wrapped key
- * present) or 404 ("no workspace key stored" = keyless); an operator
- * credential gets 403 by design — the relay snapshot meta's `sealed` flag is
- * the fallback signal (a sealed checkpoint only exists when a keyed client
- * produced it). The KDF record is NOT fetched here: it only exists for the
- * password path (an /auth/unlock round-trip wasted on every cache hit).
+ * Custody detection, plus the wrapped key when this credential may read it.
+ * A user credential answers the key endpoint 200 (wrapped key present) or
+ * 404 ("no workspace key stored" — E2EE is the only mode, so the workspace
+ * is keyed by definition and the custody error below names the unlock
+ * path); an operator credential gets 403 by design — the relay snapshot
+ * meta's `sealed` flag is the fallback signal (a sealed checkpoint only
+ * exists when a keyed client produced it; an unsealed one is a pre-E2EE
+ * legacy row and the open path refuses with the migrate-e2ee remediation).
+ * The KDF record is NOT fetched here: it only exists for the password path
+ * (an /auth/unlock round-trip wasted on every cache hit).
  */
 async function probeCustody(
   base: string,
@@ -496,12 +511,13 @@ export class LocalWorkspace {
   /** Set when a best-effort push failed — callers surface it on stderr. */
   pushWarning: string | null = null;
   /**
-   * How the envelope crypto was resolved for a keyed workspace ("cache" =
-   * the cached master key answered, "password" = NOTEES_EMAIL/PASSWORD
-   * re-derived it); null on a keyless workspace. `notees auth unlock`
-   * reports it so the operator sees whether the cache engaged.
+   * How the envelope crypto was resolved ("cache" = the cached master key
+   * answered, "password" = NOTEES_EMAIL/PASSWORD re-derived it); null only
+   * when the best-effort offline path served the last synced store with
+   * custody unresolved. `notees auth unlock` reports it so the operator sees
+   * whether the cache engaged.
    */
-  keySource: KeySource = null;
+  keySource: KeySource | null = null;
   private cursorSeq = 0;
   private restoreEpoch = 0;
 
@@ -525,20 +541,10 @@ export class LocalWorkspace {
       }
     }
     await engine.sync();
-    // Keyless fresh workspace: the server's seed shim fires lazily, triggered
-    // by a coordination read (kept GET /api/classes for exactly this
-    // legacy-CLI contract) — a read-first CLI command must not see an empty
-    // workspace. Keyed workspaces are the opposite: client-seeded below.
-    if (this.crypto === undefined && this.storeIsEmpty()) {
-      const base = this.options.server.replace(/\/+$/, "");
-      const response = await (this.options.fetchImpl ?? fetch)(`${base}/api/classes`, {
-        headers: { "x-api-key": this.options.apiKey },
-      }).catch(() => null);
-      if (response !== null && response.ok) await engine.pull();
-    }
-    // Client-side seeding of an EMPTY KEYED workspace (the server shim
-    // seeds keyless ones): fixed system-class UUIDs converge across devices.
-    if (this.crypto !== undefined && this.storeIsEmpty()) {
+    // Client-side seeding of an EMPTY workspace (every workspace is keyed
+    // and client-seeded — the server retired its seed shim in the E2EE-only
+    // removal): fixed system-class UUIDs converge across devices.
+    if (this.storeIsEmpty()) {
       const stamp = (
         opType: string,
         payload: Record<string, unknown>,

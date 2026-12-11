@@ -105,7 +105,7 @@ import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets
 import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
-import { openLocalWorkspace, type LocalWorkspace } from "./local-workspace.js";
+import { openLocalWorkspace, type KeySource, type LocalWorkspace } from "./local-workspace.js";
 import {
   buildMarkdownBundle,
   collectClosure,
@@ -5845,15 +5845,14 @@ async function authStatus(ctx: CommandContext): Promise<void> {
  * resolve the workspace, open the local session (the custody probe resolves
  * the envelope crypto from the cached master key or, on first use, from
  * NOTEES_EMAIL + NOTEES_PASSWORD — the bytes then cache in the state file),
- * and report how the key answered. A keyless workspace reports keySource
- * null. Also pre-warms the sync, so the gesture doubles as "make the local
- * store fresh".
+ * and report how the key answered. Also pre-warms the sync, so the gesture
+ * doubles as "make the local store fresh".
  */
 async function unlockWorkspace(
   client: ApiClient,
   statePath: string,
   stateKey: string,
-): Promise<{ workspaceId: string; keySource: "machine" | "password" | "cache" | null }> {
+): Promise<{ workspaceId: string; keySource: KeySource }> {
   const workspaceId = (await client.workspaceId()) ?? DEFAULT_WORKSPACE_ID;
   const session = await openLocalWorkspace({
     server: client.server,
@@ -5864,27 +5863,30 @@ async function unlockWorkspace(
     stateKey,
   });
   try {
+    // Never a best-effort session here: the open resolved custody or
+    // refused loud (E2EE is the only mode — there is no unkeyed unlock).
+    if (session.keySource === null) {
+      throw new Error("auth unlock: custody unresolved without a best-effort session");
+    }
     return { workspaceId, keySource: session.keySource };
   } finally {
     session.close();
   }
 }
 
-function unlockHuman(result: { workspaceId: string; keySource: "machine" | "password" | "cache" | null }): string {
+function unlockHuman(result: { workspaceId: string; keySource: KeySource }): string {
   return result.keySource === "machine"
     ? "unlocked by machine key — this API key carries custody: no password, ever\n"
-    : result.keySource === null
-      ? `workspace ${result.workspaceId} is not encrypted — nothing to unlock\n`
-      : result.keySource === "cache"
-        ? "already unlocked — the cached master key answered (no password needed)\n"
-        : "unlocked — the master key is cached in the state file; later commands need no " +
-          "password (`notees auth lock` reverts)\n";
+    : result.keySource === "cache"
+      ? "already unlocked — the cached master key answered (no password needed)\n"
+      : "unlocked — the master key is cached in the state file; later commands need no " +
+        "password (`notees auth lock` reverts)\n";
 }
 
 /** `notees auth unlock` — one-shot custody unlock for encrypted workspaces. */
 async function authUnlock(ctx: CommandContext): Promise<void> {
   const result = await unlockWorkspace(ctx.client, ctx.statePath, ctx.stateKey);
-  emit(ctx, unlockHuman(result), { workspaceId: result.workspaceId, encrypted: result.keySource !== null, keySource: result.keySource });
+  emit(ctx, unlockHuman(result), { workspaceId: result.workspaceId, encrypted: true, keySource: result.keySource });
 }
 
 /** `notees auth lock` — drop the cached master key; the next keyed command needs the password again. */
@@ -6727,7 +6729,7 @@ function buildProgram(): Command {
     .description(
       "unlock an encrypted (E2EE) workspace once: derive the account master key from NOTEES_EMAIL + " +
         "NOTEES_PASSWORD, unwrap the workspace key, and cache the master key in the state file — later " +
-        "commands need no password until `auth lock` (a no-op message on a keyless workspace)",
+        "commands need no password until `auth lock`",
     )
     .action(async (_options: object, command: Command) => {
       await authUnlock(ctxOf(command));
