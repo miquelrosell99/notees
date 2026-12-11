@@ -32,24 +32,24 @@ plaintext — never a keyless server path. The reference patterns are
 ```
 AGENTS.md
     │
-    ├── notees-cli-development    (project skill — .agents/skills/notees-cli-development/)
-    │      └── development workflow  → references/development-workflow.md
+    ├── notees-development        (root project skill — ../../.agents/skills/notees-development/)
+    │      └── CLI client workflow → references/cli-client.md
     └── notees-cli-operations     (project skill — .agents/skills/notees-cli-operations/)
            └── releases & packaging → references/releases.md
 ```
 
 (The graph-data manipulation playbook — class migrations, carrier blocks,
-bulk jobs — lives in the **user-scope** `notees-cli-manipulation` skill,
+bulk jobs — lives in the **user-scope** `notees-workflows` skill,
 host-global at `~/.agents/skills/`; repo scope stays for development and
 operations.)
 
-- **Any code, test, or doc change → invoke the `notees-cli-development` skill
-  first** and follow its laws (workspace lockstep, gate-before-done,
-  changelog-as-record, docs-in-the-same-pass).
+- **Any code, test, or doc change → invoke the `notees-development` skill
+  first** (`references/cli-client.md`) and follow its laws (workspace lockstep,
+  gate-before-done, changelog-as-record, docs-in-the-same-pass).
 - **Any release or versioning task → invoke the
   `notees-cli-operations` skill first.**
 - **Any task that edits graph data through the CLI (retagging, Description
-  links, batch node edits) → the user-scope `notees-cli-manipulation`
+  links, batch node edits) → the user-scope `notees-workflows`
   skill** (host-global; its model facts — carrier-block refs, the
   root-flatten invariant, idempotent membership — decide whether a script
   is safe to re-run).

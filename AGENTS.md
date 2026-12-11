@@ -24,7 +24,10 @@ AGENTS.md
     ├── notees-development   (project skill — .agents/skills/notees-development/)
     │      ├── architecture          → references/architecture.md
     │      ├── coding conventions    → references/coding-conventions.md
-    │      └── development workflow  → references/development-workflow.md
+    │      ├── development workflow  → references/development-workflow.md
+    │      ├── Flutter client        → references/flutter-client.md
+    │      ├── GTK client            → references/gtk-client.md
+    │      └── CLI client            → references/cli-client.md
     │
     └── notees-operations    (project skill — .agents/skills/notees-operations/)
            ├── deployment             → references/deployment.md

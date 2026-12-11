@@ -1,0 +1,89 @@
+# CLI client (`clients/cli`)
+
+The Notees-specific development contract for `@notees/cli` (`clients/cli`),
+a root pnpm workspace project consuming `packages/*` directly (`workspace:*`
+— there is no `vendor/` submodule). Canonical docs: `clients/cli/README.md`
+and the monorepo root's `docs/developers/development.md`.
+
+## Non-negotiable laws
+
+1. **The monorepo workspace is the lockstep boundary — there is no `vendor/`.**
+   The core packages live in `packages/*`; a wire/applier/model change lands
+   there and the CLI consumes it as a workspace project. A wire/applier/model
+   change is not done until the fixture gate converges (TS reference + GTK +
+   Flutter over byte-identical, sha256-pinned fixtures in
+   `packages/protocol/fixtures/`) — and the root `fixture-drift` workflow
+   fails any commit that changes the canonical corpus without updating the
+   GTK (`clients/gtk/tests/fixtures/wire/`) and Flutter
+   (`clients/flutter/test/fixtures/wire/`) copies in the same commit. Never
+   edit fixture bytes anywhere.
+2. **Dev-condition exports.** vitest resolves `src`, `tsc` resolves `dist`.
+   After changing a `packages/*` public API, run `pnpm -r --filter "@notees/*"
+   build` before `pnpm typecheck` / `pnpm test`.
+3. **The gate is blocking.** Before declaring anything done:
+   `pnpm typecheck && pnpm test` — all green.
+   - **Scoped:** `pnpm typecheck` + `pnpm test` on the test files covering the
+     change (or `pnpm --filter <area> test -- <files>`).
+   - **Full:** `pnpm typecheck && pnpm test` from the repo root at pre-landing,
+     after a rebase onto a moved main, and whenever the change touches the
+     core packages' public API or the batch/shell write paths.
+   - Host memory discipline: one suite at a time — the suite boots a real
+     `@notees/server`; two concurrent full gates OOM the dev host.
+4. **The changelog is the record.** Skim `clients/cli/CHANGELOG.md` for recent
+   related work and check `.plans/` for in-flight proposals; add one entry
+   (what shipped, verification) in the same pass. App changes only — never
+   personal workspace names/ids/samples. No attribution parentheticals.
+5. **Docs are part of the change.** Same-pass updates to `clients/cli/README.md`
+   (commands, flags, behavior) and command help text.
+6. **No legacy version names.** Live wire/format identifiers (`/api/relay/v2`,
+   envelope v3, `notees-json-archive` v1, `v2.0.0-mN` tags) stay exact; no
+   narrative v1/v2 qualifiers or M1–M5 milestone labels.
+7. **`--json` is the stable machine surface.** The JSON output shape is
+   additive-only; human-readable text may change freely. Exit codes follow
+   `src/exit-codes.ts` (0 ok, 1 domain, 2 usage, 3 auth, 4 conflict, 5 network)
+   — a changed exit code is a breaking change.
+
+## Commands
+
+```sh
+corepack enable && corepack prepare pnpm@9.0.0 --activate
+pnpm install                                # from the monorepo root (CI uses --frozen-lockfile)
+pnpm -r --filter "@notees/*" build          # rebuild the core packages' dists (after changing a packages/* public API)
+pnpm build                                  # tsup bundle → dist/cli.js (the `notees` bin)
+pnpm typecheck                              # tsc --noEmit
+pnpm test                                   # vitest run — the blocking gate
+pnpm dev -- --help                          # run the CLI from source via tsx
+```
+
+**better-sqlite3 on node 26:** the core packages declare `better-sqlite3`
+^11, whose native build fails on node 26's V8. The CLI carries its own
+`^12.11.1` pin (node 20–26) in `package.json`. Do not widen it to v13
+without checking the store/server adapter API.
+
+## Test-suite shape
+
+- One file, `test/cli.test.ts`; `vitest.config.ts` includes only
+  `test/**/*.test.ts` so the core packages' own suites never leak into this run.
+- The suite boots a **real** server (`buildServer` from `@notees/server`) on
+  an ephemeral port with a temp workspace — no mocks of the object API. One
+  server per file (per-test boots accumulated handles and flaked).
+- Tests drive the CLI through `run()` with a captured `CliIo` (stdout/stderr
+  captured, exit code asserted) — plus direct `ApiClient` calls where the
+  CLI has no write path.
+- Test data ids/names are arbitrary strings (`t1-cli-page-v2`, `expm-fp-a`);
+  they are data, not version labels — do not "scrub" them.
+
+## Coding conventions
+
+- TypeScript ESM (`"type": "module"`, `.js` import specifiers), strict tsconfig.
+- Commander program built in `buildProgram()` (`src/cli.ts`); every command
+  action resolves its `CommandContext` via `ctxOf(command)`.
+- Output goes through `emit(ctx, humanText, machine)` — `--json` prints the
+  machine object; human text is free to change.
+- Errors: throw `CliError` with an `EXIT` code (`src/exit-codes.ts`). Fetch-level
+  failures are exit 5; wire errors map via `exitCodeForWireError`.
+- No client-side credential-shape checks — the credential is sent verbatim;
+  only the server's 401 maps to exit 3.
+- System ids (class/property UUIDs, date-chain ids) come from `@notees/domain`
+  (`SYSTEM_CLASS_UUIDS`, `SYSTEM_PROPERTY_UUIDS`) — never re-hardcode a copy.
+- Dates are local-midnight (`todayIsoLocal`), never UTC.

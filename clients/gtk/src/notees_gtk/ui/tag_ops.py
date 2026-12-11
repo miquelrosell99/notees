@@ -1,7 +1,7 @@
 """Pure tag-chrome helpers: the write envelopes + the pill/picker logic.
 
 Headless-testable by design: no GTK imports here (the conventions in
-``.agents/skills/notees-gtk-development`` keep pure UI logic importable
+``notees-development``'s GTK client reference keeps pure UI logic importable
 without the ``ui`` extra, exactly like :mod:`notees_gtk.ui.alias_ops`).
 
 Tags are first-class and node-scoped (SCHEMA.md): ANY page can be assigned

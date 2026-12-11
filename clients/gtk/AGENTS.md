@@ -23,15 +23,16 @@ GTK.
 ```
 AGENTS.md
     │
-    ├── notees-gtk-development   (project skill — .agents/skills/notees-gtk-development/)
-    │      └── development workflow  → references/development-workflow.md
+    ├── notees-development       (root project skill — ../../.agents/skills/notees-development/)
+    │      └── GTK client workflow → references/gtk-client.md
     └── notees-gtk-operations    (project skill — .agents/skills/notees-gtk-operations/)
            └── releases & packaging → references/releases.md
 ```
 
 - **Any code, wire, applier, fixture, sync, or UI change → invoke the
-  `notees-gtk-development` skill first** and follow its laws (lockstep fixture
-  gate, the changelog-as-record rule, docs-part-of-change).
+  `notees-development` skill first** (`references/gtk-client.md`) and follow
+  its laws (lockstep fixture gate, the changelog-as-record rule,
+  docs-part-of-change).
 - **Any release/packaging task — tag, CI, PKGBUILD, GitHub Release →
   invoke the `notees-gtk-operations` skill first.**
 - The skills summarize and enforce; the monorepo root's `docs/developers/`

@@ -1,7 +1,7 @@
 """Pure alias-chrome helpers: the write envelope + the repoint candidate set.
 
 Headless-testable by design: no GTK imports here (the conventions in
-``.agents/skills/notees-gtk-development`` keep pure UI logic importable
+``notees-development``'s GTK client reference keeps pure UI logic importable
 without the ``ui`` extra, exactly like :mod:`notees_gtk.ui.ast_render`).
 
 The node-alias system rides the ``aliasedNodeId`` wire node field
