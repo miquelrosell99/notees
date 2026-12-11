@@ -461,9 +461,10 @@ describe("rebuildFromServer — the manual wedge heal", () => {
     b.store.database.prepare("DELETE FROM node WHERE id = ?").run(REF_TARGET);
     b.store.database.prepare("PRAGMA foreign_keys = ON").run();
 
-    // A new op referencing the lost node wedges B's sync: the apply fails
-    // loud and the cursor never advances — a plain push+pull retries this
-    // forever.
+    // A new op referencing the lost node no longer WEDGES B's sync: the
+    // missing-ref class is poison (the deferred-apply follow-up) — the batch
+    // quarantines it, the cursor still advances, reads stay unaffected; the
+    // scar drains on the rebuild below (the heal this suite pins).
     nowMs += 60_000;
     a.engine.enqueue(
       makeEnvelope(DEVICE_A, T0 + 80, "property.set", {
@@ -474,11 +475,10 @@ describe("rebuildFromServer — the manual wedge heal", () => {
       }),
     );
     await a.engine.syncOnce();
-    await expect(b.engine.syncOnce()).rejects.toThrow(
-      `value references node ${REF_TARGET}, which does not exist`,
-    );
-    expect(b.engine.getCursorSeq()).toBe(7);
-    expect(b.engine.getStatus()).toBe("error");
+    await b.engine.syncOnce();
+    expect(b.engine.getCursorSeq()).toBe(8);
+    expect(b.engine.getStatus()).toBe("idle");
+    expect(b.store.quarantinedEnvelopes()).toHaveLength(1);
 
     // An unsent local edit at rebuild time must survive (park → requeue → push).
     b.engine.enqueue(
