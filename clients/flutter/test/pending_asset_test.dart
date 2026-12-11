@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/models/node.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
@@ -141,6 +142,10 @@ void main() {
     }
   }
 
+  /// The fixed harness workspace key (the TS test-suite constant): uploads
+  /// always seal, so the drain tests resolve it explicitly.
+  final testWorkspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42)));
+
   /// Records POST /api/uploads with fields + drained bytes; scripts failures.
   group('PendingAssetService', () {
     late AppDatabase database;
@@ -153,6 +158,7 @@ void main() {
       service = PendingAssetService(
         database: database,
         dio: api.buildDio(),
+        foregroundKeyResolver: () async => testWorkspaceKey,
         backoff: (retryCount) => Duration.zero, // rounds are manual here
       );
     });
@@ -204,8 +210,16 @@ void main() {
       expect(errors, isEmpty);
       expect(api.uploads, hasLength(2));
       expect(api.uploads.first['objectId'], node1);
-      // Creation order, oldest first.
-      expect(api.bodies[0][0], 0); // captureFile bytes start at 0
+      // Creation order, oldest first. Uploads seal: open the first body
+      // with the harness key and check the capture's first byte.
+      final opened = await decryptAssetBytes(
+        testWorkspaceKey,
+        Uint8List.fromList(
+          b64uDecode(api.uploads.first['iv'] as String),
+        ),
+        api.bodies[0],
+      );
+      expect(opened[0], 0); // captureFile bytes start at 0
       expect(File('${tempDir.path}/a.jpg').existsSync(), isTrue); // source
       expect(
         await PendingAssetRepository(database).counts(),
@@ -248,6 +262,7 @@ void main() {
       final backingOff = PendingAssetService(
         database: database,
         dio: api.buildDio(),
+        foregroundKeyResolver: () async => testWorkspaceKey,
         backoff: (retryCount) => const Duration(hours: 1),
       );
       await putNode(database, node1);
@@ -313,8 +328,8 @@ void main() {
       expect(opened[0], 0);
     });
 
-    test('a background custody failure degrades to plaintext, never throws',
-        () async {
+    test('a background custody failure defers the round (never plaintext, '
+        'never throws)', () async {
       await putNode(database, node1);
       await service.enqueue(await captureFile('a.jpg'), nodeUuid: node1);
       final brokenService = PendingAssetService(
@@ -325,11 +340,12 @@ void main() {
         backoff: (retryCount) => Duration.zero,
       );
 
-      // The round still completes, uploading plaintext (legal, iv NULL).
+      // The round postpones: no upload ships plaintext (E2EE is the only
+      // mode) and the row stays pending for the next round / Settings.
       final errors = await brokenService.drain(background: true);
       expect(errors, isEmpty);
-      expect(api.uploads.single.containsKey('encrypted'), isFalse);
-      expect(await PendingAssetRepository(database).listDue(), isEmpty);
+      expect(api.uploads, isEmpty);
+      expect(await PendingAssetRepository(database).listDue(), hasLength(1));
     });
   });
 
@@ -345,12 +361,16 @@ void main() {
     tearDown(() async {
       await database.close();
       AppDatabase.reset();
+      resetInMemoryCustodyForTests();
       cleanTempDir();
     });
 
     test('a failed inline upload queues the capture instead of dropping it',
         () async {
       api.failStatus = 500;
+      // Uploads seal: install the harness key so the inline upload reaches
+      // the (failing) server and the DioException queues the capture.
+      installWorkspaceKeyForTests(node1, testWorkspaceKey);
       final capture =
           File('${tempDir.path}/tile.m4a')..writeAsBytesSync([1, 2, 3]);
       final service = QuickCaptureService(
@@ -502,6 +522,8 @@ void main() {
         database: database,
         dio: dio,
         syncService: syncService,
+        // runPeriodicSync drains in the background isolate's mode.
+        backgroundKeyResolver: () async => testWorkspaceKey,
         backoff: (retryCount) => Duration.zero,
       );
       await pending.enqueue(await captureFile('worker.jpg'), nodeUuid: node1);

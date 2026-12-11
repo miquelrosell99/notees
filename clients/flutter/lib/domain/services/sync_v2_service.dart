@@ -133,22 +133,19 @@ class SyncV2Service {
   String? _actorId;
 
   /// The workspace's raw E2EE key (memory-only, same threat model as the web
-  /// client — never persisted). Null while the workspace is locked: remote
-  /// `$e` envelopes are then skipped with a counted warning (the locked
-  /// semantic) instead of failing the batch, and local writes stay plaintext.
+  /// client — never persisted). Non-null on every WIRE path: custody resolves
+  /// or refuses loud before a server-attached sync runs (E2EE is the only
+  /// mode — there is no locked/plaintext wire). Null only in the serverless
+  /// local mode, where the log can still carry `$e` envelopes from a keyed
+  /// session — replaying one without the key fails loud (never a silent
+  /// skip).
   SecretKey? _workspaceKey;
 
-  /// Session count of encrypted envelopes skipped because no workspace key
-  /// was installed (the locked semantic; `lockedSkipTotal` in the TS engine).
-  int lockedSkipCount = 0;
-
-  /// Installs (or clears, with null) the workspace's E2EE key at the sync
-  /// boundary: decrypt-before-apply at [_applyServerEnvelopes], encrypt-a-copy
-  /// at [flush], snapshot seal/decrypt. Clearing re-locks the workspace.
+  /// Installs (or clears, with null — the lock-refusal and teardown arms)
+  /// the workspace's E2EE key at the sync boundary: decrypt-before-apply at
+  /// [_applyServerEnvelopes], encrypt-a-copy at [flush], snapshot
+  /// seal/decrypt.
   set workspaceKey(SecretKey? key) => _workspaceKey = key;
-
-  /// Whether a workspace key is installed (the workspace is unlocked).
-  bool get hasWorkspaceKey => _workspaceKey != null;
 
   String get clientId => _clientId;
 
@@ -427,13 +424,15 @@ class SyncV2Service {
       await _outbox.markInFlight(ids);
       try {
         // E2EE: encrypt a COPY at the push boundary — the outbox row and the
-        // local echo below stay plaintext (encrypt-a-copy). With no
-        // key (locked) the wire carries plaintext, matching the TS engine.
-        final wireEnvelopes = _workspaceKey != null
-            ? await Future.wait(
-                envelopes.map((e) => encryptEnvelope(_workspaceKey!, e)),
-              )
-            : envelopes;
+        // local echo below stay plaintext (encrypt-a-copy). The wire path
+        // always holds a key (custody resolves or refuses loud before a
+        // server-attached sync runs); serverless mode never reaches here.
+        if (_workspaceKey == null) {
+          throw StateError('push without a workspace key (E2EE is the only mode)');
+        }
+        final wireEnvelopes = await Future.wait(
+          envelopes.map((e) => encryptEnvelope(_workspaceKey!, e)),
+        );
         await _relay.pushBatch(wireEnvelopes);
         await _applyLocalAndRecord(envelopes);
         await _outbox.removeAll(ids);
@@ -620,40 +619,28 @@ class SyncV2Service {
           // Nothing stored after all — behave as if the blob were absent
           // (catch-up below runs from the durable cursor).
         } else {
-          // The restore contract (WIRE.md `sealed`): a keyed client decrypts
-          // and restores ONLY a `sealed: true` blob (a decrypt failure with
-          // a key installed is real corruption — `decryptSnapshotOrThrow`
-          // parity). Keyed + PLAINTEXT image (a keyless upload or the
-          // server's own content-empty self-heal snapshot, whose derived
-          // store skips sealed envelopes): restoring it and jumping the
-          // cursor to upToSeq would blank the workspace (the empty-store
-          // trap) — skip with a counted warning and replay the log. Keyless
-          // clients restore a plaintext image as-is (legacy) and skip a
-          // sealed blob (opaque bytes; a garbage restore would throw).
+          // The restore contract (WIRE.md `sealed`): the client decrypts and
+          // restores ONLY a `sealed: true` blob (a decrypt failure is real
+          // corruption — `decryptSnapshotOrThrow` parity). A PLAINTEXT image
+          // (a pre-E2EE legacy upload or the server's own content-empty
+          // self-heal snapshot, whose derived store skips sealed envelopes):
+          // restoring it and jumping the cursor to upToSeq would blank the
+          // workspace (the empty-store trap) — skip with a counted warning
+          // and replay the log.
           String? restorePath;
-          if (_workspaceKey != null && snapshot.sealed != true) {
-            lockedSkipCount++;
+          if (snapshot.sealed != true) {
             debugPrint(
               'SyncV2Service: server snapshot is plaintext for an encrypted '
               'workspace ($length bytes) — replaying the log instead; the '
               'checkpoint images the server\'s derived store, which skips '
               'sealed envelopes.',
             );
-          } else if (_workspaceKey == null) {
-            final head = await _readFileHead(sealedPath, _sqliteMagic.length);
-            if (!_hasSqliteMagic(head)) {
-              lockedSkipCount++;
-              debugPrint(
-                'SyncV2Service: workspace key unavailable: skipped a sealed '
-                'snapshot ($length bytes, $lockedSkipCount this session) — '
-                'seq catch-up covers the content; restore it later by '
-                'unlocking the workspace. Local writes stay plaintext until '
-                'unlocked.',
-              );
-            } else {
-              restorePath = sealedPath;
-            }
           } else {
+            if (_workspaceKey == null) {
+              throw StateError(
+                'sealed snapshot without a workspace key (E2EE is the only mode)',
+              );
+            }
             try {
               await decryptBytesToFile(_workspaceKey!, sealedPath, plainPath);
             } on SecretBoxAuthenticationError catch (e) {
@@ -787,12 +774,12 @@ class SyncV2Service {
   /// cache on flush, and re-applying the echo is harmless — the appliers are
   /// row-LWW / first-create-wins idempotent.
   ///
-  /// E2EE boundary (the single remote-apply chokepoint): with a workspace key
-  /// installed, `$e` envelopes are decrypted before the appliers see them (a
-  /// decrypt failure is real corruption and throws). With NO key (locked) the
-  /// encrypted envelopes are filtered out with a counted warning — the
-  /// plaintext batch-mates apply and the caller still advances the seq cursor
-  /// over the skipped envelopes (`skipEncryptedWithoutKey` in the TS engine).
+  /// E2EE boundary (the single remote-apply chokepoint): `$e` envelopes are
+  /// decrypted before the appliers see them (a decrypt failure is real
+  /// corruption and throws). The wire path always holds a key — custody
+  /// resolves or refuses loud before a server-attached sync runs; only the
+  /// serverless local mode can see a null key, where a sealed envelope fails
+  /// loud instead of silently skipping (the data is present but unreadable).
   Future<_ApplyStats> _applyServerEnvelopes(
     RelayAppliers appliers,
     List<OperationEnvelope> envelopes,
@@ -829,12 +816,10 @@ class SyncV2Service {
   }
 
   /// The E2EE boundary (the single decrypt chokepoint), shared by live
-  /// apply and the local rebuild replay: with a workspace key installed,
-  /// `$e` envelopes are decrypted before the appliers see them (a decrypt
-  /// failure is real corruption and throws). With NO key (locked) the
-  /// encrypted envelopes are filtered out with a counted warning — the
-  /// plaintext batch-mates apply (`skipEncryptedWithoutKey` in the TS
-  /// engine).
+  /// apply and the local rebuild replay: `$e` envelopes are decrypted before
+  /// the appliers see them (a decrypt failure is real corruption and throws).
+  /// A null key is only the serverless local mode; a sealed envelope there
+  /// fails loud (StateError) — never a silent skip.
   Future<List<OperationEnvelope>> _decryptForApply(
     List<OperationEnvelope> envelopes,
   ) async {
@@ -843,20 +828,13 @@ class SyncV2Service {
         envelopes.map((e) => decryptEnvelope(_workspaceKey!, e)),
       );
     }
-    final plain = envelopes
-        .where((e) => !e.payload.containsKey(r'$e'))
-        .toList(growable: false);
-    final skipped = envelopes.length - plain.length;
-    if (skipped > 0) {
-      lockedSkipCount += skipped;
-      debugPrint(
-        'SyncV2Service: workspace key unavailable: skipped $skipped '
-        'encrypted envelope(s) ($lockedSkipCount this session); local '
-        'writes stay plaintext until unlocked. Plaintext envelopes in '
-        'the batch applied normally.',
+    if (envelopes.any((e) => e.payload.containsKey(r'$e'))) {
+      throw StateError(
+        'encrypted envelope in a keyless local session — open the workspace '
+        'with its key to replay the sealed log',
       );
     }
-    return plain;
+    return envelopes;
   }
 
   // --- local-first derived rebuild (mobile ahead of web) ---------------------
@@ -1240,18 +1218,20 @@ class SyncV2Service {
       try {
         // sync-engine.ts parity: SNAPSHOT_COMPACT_THRESHOLD — a raw image at
         // ≥32 MiB gets VACUUM-compacted before sealing (the replay's free
-        // pages ride along otherwise).
+        // pages ride along otherwise). The upload always seals — E2EE is the
+        // only mode; a null key here is the unreachable locked state (the
+        // wire paths throw) and fails loud.
         if (await File(buildPath).length() >= _snapshotCompactThreshold) {
           await _cache.compactSnapshotFile(buildPath);
         }
-        final sealed = _workspaceKey != null;
-        String wirePath;
-        if (sealed) {
-          await encryptBytesToFile(_workspaceKey!, buildPath, sealedPath);
-          wirePath = sealedPath;
-        } else {
-          wirePath = buildPath;
+        if (_workspaceKey == null) {
+          throw StateError(
+            'snapshot upload without a workspace key (E2EE is the only mode)',
+          );
         }
+        await encryptBytesToFile(_workspaceKey!, buildPath, sealedPath);
+        final wirePath = sealedPath;
+        const sealed = true;
         final wireSize = await File(wirePath).length();
         // sync-engine.ts parity: SNAPSHOT_UPLOAD_BODY_LIMIT — the pre-flight
         // guard mirroring the relay's route-local body cap: skip rather than
@@ -1366,34 +1346,6 @@ class SyncV2Service {
   /// composed with the unmetered heuristic, wired by the app layer. The
   /// explicit Settings trigger bypasses it.
   final bool Function() _autoUploadGate;
-
-  /// The SQLite database-file magic a PLAINTEXT snapshot blob starts with
-  /// ("SQLite format 3\0"). A sealed snapshot is AES-GCM output and never
-  /// carries it — the cheap locked-state probe (a keyed client never reads
-  /// it: the decrypt path is authoritative there).
-  static const List<int> _sqliteMagic = [
-    0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, //
-    0x66, 0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00,
-  ];
-
-  bool _hasSqliteMagic(Uint8List bytes) {
-    if (bytes.length < _sqliteMagic.length) return false;
-    for (var i = 0; i < _sqliteMagic.length; i++) {
-      if (bytes[i] != _sqliteMagic[i]) return false;
-    }
-    return true;
-  }
-
-  /// Reads the first [length] bytes of the file at [path] (the cheap
-  /// locked-state probe on a downloaded snapshot without loading it).
-  Future<Uint8List> _readFileHead(String path, int length) async {
-    final raf = await File(path).open();
-    try {
-      return await raf.read(length);
-    } finally {
-      await raf.close();
-    }
-  }
 
   /// Ids from [ids] already recorded as applied from the server.
   Future<Set<String>> _appliedOperationIds(List<String> ids) async {

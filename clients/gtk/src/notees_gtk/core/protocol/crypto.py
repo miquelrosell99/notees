@@ -12,9 +12,9 @@ Flutter ports — cross-client asset sharing depends on it):
   slot's ``ct `` field;
 - the IV is EXTERNAL server metadata (the ``asset.iv `` column, b64u on the
   wire) — never part of the blob, never op-log state;
-- keyless sessions are legal: no workspace key ⇒ plaintext upload (iv
-  absent), and a sealed download without a key surfaces the caller's
-  honest-fallback path (never a throw).
+- legacy plaintext assets stay readable: an ``iv ``-absent blob (uploaded
+  before E2EE) passes through unchanged, and a sealed blob opened without a
+  key surfaces the caller's honest-fallback path (never a throw).
 
 Wire formats (``tests/fixtures/wire/envelope-encrypted.json `` is the
 byte-pinned contract for the slot, and its comment is authoritative):
@@ -476,11 +476,13 @@ def seal_asset_if_keyed(workspace_key: bytes | None, data: bytes) -> tuple[bytes
 def open_asset_if_sealed(workspace_key: bytes | None, iv: str | None, blob: bytes) -> bytes | None:
     """Decrypt-at-download boundary (the ``openAssetIfSealed `` port).
 
-    Plaintext asset (``iv is None ``) ⇒ the blob passes through. Sealed asset
-    with a key ⇒ the opened bytes (a GCM failure raises :class:`ValueError` —
-    the caller's honest-error surface, never a corrupted render). Sealed asset
-    WITHOUT a key ⇒ ``None `` — the caller shows its existing asset
-    error/fallback UI; this function never throws in the keyless case.
+    Plaintext asset (``iv is None `` — a legacy pre-E2EE upload) ⇒ the blob
+    passes through. Sealed asset ⇒ the opened bytes (a GCM failure raises
+    :class:`ValueError` — the caller's honest-error surface, never a
+    corrupted render). A sealed asset with no key available (a session whose
+    key never resolved — the UI's locked state) ⇒ ``None `` — the caller shows
+    its existing asset error/fallback UI; this function never throws in that
+    case.
     """
     if iv is None:
         return blob

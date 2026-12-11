@@ -168,22 +168,18 @@ void main() {
   }
 
   group('uploadFile (POST /api/assets)', () {
-    test('keyless: plaintext part, no encrypted/mimeType/iv fields',
-        () async {
+    test('keyless: fails loud — E2EE is the only mode', () async {
       final captured = <RequestOptions>[];
       final plain = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47, 7, 8, 9]);
       final file = writeTempPng(plain);
 
-      await AssetRepository(dio: assetDio(captured)).uploadFile(file);
-
-      final form = captured.single.data! as FormData;
-      final fieldNames = form.fields.map((e) => e.key).toList();
-      expect(fieldNames, isNot(contains('encrypted')));
-      expect(fieldNames, isNot(contains('mimeType')));
-      expect(fieldNames, isNot(contains('iv')));
-      expect(fieldNames, isNot(contains('objectId')));
-      final part = form.files.single.value;
-      expect(await readPart(part), plain);
+      // Uploads always seal; a keyless caller is the unreachable
+      // locked/local state and throws instead of shipping a plaintext asset.
+      expect(
+        AssetRepository(dio: assetDio(captured)).uploadFile(file),
+        throwsA(isA<StateError>()),
+      );
+      expect(captured, isEmpty);
     });
 
     test('keyed: seals the bytes and declares encrypted/mimeType/iv',
@@ -214,6 +210,7 @@ void main() {
         () async {
       final captured = <RequestOptions>[];
       final file = writeTempPng(Uint8List.fromList([1, 2, 3]));
+      await installWorkspaceKey(); // uploads seal — E2EE is the only mode
 
       await AssetRepository(dio: assetDio(captured)).uploadFile(
         file,

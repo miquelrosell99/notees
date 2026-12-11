@@ -19,8 +19,8 @@ import './payload_crypto.dart' show randomBytes;
 ///    and the fixture corpus are untouched;
 ///  - the IV is a fresh random 12-byte GCM nonce per asset.
 ///
-/// Plaintext assets carry `iv NULL` and behave exactly as before; keyless
-/// sessions upload and download plaintext (the mixed log stays legal).
+/// Legacy plaintext assets carry `iv NULL` and every read path passes them
+/// through unchanged; uploads always seal — E2EE is the only mode.
 
 /// Seals [bytes] for the CAS store: fresh random 12-byte IV, blob = tag‖ct.
 Future<({Uint8List iv, Uint8List blob})> encryptAssetBytes(

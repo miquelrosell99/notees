@@ -449,22 +449,18 @@ void main() {
       expect(relay.putCount, 1);
     });
 
-    test('keyless session uploads plaintext, unsealed', () async {
+    test('keyless session never uploads a plaintext snapshot', () async {
+      // The plaintext auto-upload retired with the keyless arms (E2EE is the
+      // only mode): a keyless pull stays green — the plaintext envelope
+      // applies — but no snapshot PUT leaves the client unsealed. The
+      // best-effort boundary absorbs the loud refusal.
       final relay = FakeRelay()
         ..addEnvelope(createEnvelope(node1, 'plain checkpoint'));
       final service = await buildService(relay, keyed: false);
 
       await service.pull();
-      expect(relay.putCount, 1);
-      expect(relay.lastPutQuery!.containsKey('sealed'), isFalse);
-      // The blob is a plaintext SQLite image.
-      expect(relay.snapshotBlob![0], 0x53); // 'S' of the SQLite magic
-      expect(
-        latin1
-            .decode(relay.snapshotBlob!, allowInvalid: true)
-            .contains('plain checkpoint'),
-        isTrue,
-      );
+      expect(relay.putCount, 0);
+      expect(relay.snapshotBlob, isNull);
     });
 
     test('sealed size at/over the chunk threshold rides multipart parts read '

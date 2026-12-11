@@ -124,6 +124,15 @@ void resetInMemoryCustodyForTests() {
   _workspaceKeys.clear();
 }
 
+/// Installs [key] as [workspaceId]'s cached workspace key — a test hook for
+/// asset/capture surfaces that read [activeWorkspaceKey] without running the
+/// full fetch-or-ensure custody dance.
+@visibleForTesting
+void installWorkspaceKeyForTests(String workspaceId, SecretKey key) {
+  _activeWorkspaceId = workspaceId;
+  _workspaceKeys[workspaceId] = key;
+}
+
 /// Whether this session holds an account master key.
 bool get hasMasterKey => _masterKey != null;
 

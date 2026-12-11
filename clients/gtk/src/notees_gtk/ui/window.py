@@ -50,7 +50,7 @@ from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
-from notees_gtk.core.sync.engine import SyncEngine
+from notees_gtk.core.sync.engine import EnvelopeCrypto, SyncEngine
 from notees_gtk.core.tasks import (
     TaskFacts,
     hub_model,
@@ -116,8 +116,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         # The session's master key, derived from the login password against
         # the server's kdf record — memory-only, NEVER persisted (no keyring
         # on this client; same threat model as the web's memory-only key).
-        # ``None `` on key-only (API-key) configs: the server 403s operators
-        # on /key, so those workspaces stay keyless (locked sync).
+        # ``None`` on key-only (API-key) configs: the server 403s operators
+        # on /key, so those workspaces refuse content sync (the locked
+        # banner) — there is no plaintext fallback.
         self._master_key: bytes | None = None
         self._clock = Clock(config_store.ensure_device_id())
         self._workspace_id: str | None = None
@@ -803,21 +804,38 @@ class NoteesWindow(Adw.ApplicationWindow):
             old_engine.stop_realtime()
         self._cancel_readiness_watch()
         actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
-        engine = SyncEngine(client, store, actor_id=actor_id, workspace_id=workspace_id, clock=self._clock)
-        engine.start_realtime()
-        self._engine = engine
-        self._start_interval_sync()
         self._start_readiness_watch(client, workspace_id)
 
-        def work() -> tuple[bool, bool]:
-            proceed = self._install_workspace_crypto(client, engine, workspace_id)
-            if not proceed:
-                return False, False
-            restored = engine.maybe_restore_snapshot()
-            engine.sync()
-            return True, restored
+        # The crypto is a constructor requirement (E2EE is the only mode):
+        # resolve the workspace key on the worker FIRST, then construct the
+        # engine with its provider. None → the locked banner, no engine.
+        def resolve() -> EnvelopeCrypto | None:
+            return self._resolve_workspace_crypto(client, workspace_id)
 
-        run_in_worker(work, on_done=lambda result: self._on_workspace_opened(workspace_id, *result), on_error=self._on_sync_error)
+        def proceed(crypto: EnvelopeCrypto | None) -> None:
+            if crypto is None:
+                self._on_workspace_opened(workspace_id, False, False)
+                return
+            engine = SyncEngine(
+                client,
+                store,
+                actor_id=actor_id,
+                workspace_id=workspace_id,
+                clock=self._clock,
+                crypto=crypto,
+            )
+            engine.start_realtime()
+            self._engine = engine
+            self._start_interval_sync()
+
+            def work() -> tuple[bool, bool]:
+                restored = engine.maybe_restore_snapshot()
+                engine.sync()
+                return True, restored
+
+            run_in_worker(work, on_done=lambda result: self._on_workspace_opened(workspace_id, *result), on_error=self._on_sync_error)
+
+        run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
 
     def _start_readiness_watch(self, client: NoteesClient, workspace_id: str) -> None:
@@ -870,61 +888,64 @@ class NoteesWindow(Adw.ApplicationWindow):
             self._readiness_timer = None
         self._reindex_banner.set_revealed(False)
 
-    def _install_workspace_crypto(self, client: NoteesClient, engine: SyncEngine, workspace_id: str) -> bool:
-        """Fetch-or-ensure the workspace key and hand the engine its provider.
+    def _resolve_workspace_crypto(self, client: NoteesClient, workspace_id: str) -> EnvelopeCrypto | None:
+        """Fetch-or-ensure the workspace key and return the engine's provider.
 
-        Runs on the worker thread BEFORE the first sync round (a keyed
-        engine must decrypt snapshot/envelopes from the very first apply).
-        Fetch the server's wrapped key; on 404 (never keyed) generate a
-        workspace key, wrap it under the session master key, and PUT it —
-        first write wins, so a lost race adopts the winner's record.
+        Runs on the worker thread BEFORE the engine constructs — the crypto
+        is a constructor requirement (E2EE is the only mode). Returns
+        ``None `` when content sync must refuse (the window shows the locked
+        banner):
 
-        Returns ``True `` when content sync may proceed. The fail-loud ruling
-        (owner decision, — a keyed workspace must never silently
-        open keyless) makes the ``False `` arms loud by contract: the engine
-        gets ``encrypted_locked `` and the window shows the locked banner.
-        ``True `` with no provider is only ever the genuinely-keyless
-        workspace (no key row server-side) or the undetectable cases
-        (operator/API-key configs the server 403s on ``/key ``, or an
-        unreachable server) — both stay honest plaintext, logged.
+        - the key status is undetectable (an operator/API-key principal is
+          403'd off ``/key ``; an offline start cannot ask);
+        - the workspace is keyed and this session has no usable key (no
+          master key in memory, or the wrapped record does not open under
+          the account's current master key);
+        - the workspace has no key record and no master key to ensure one
+          (a pre-E2EE legacy row — the migrate-e2ee script is the
+          remediation);
+        - the ensure-PUT (mint + store a fresh key) failed.
+
+        There is no plaintext fallback: every arm refuses loud.
         """
         master_key = self._master_key
         try:
             wrapped = client.fetch_workspace_key(workspace_id)
         except ApiError as exc:
             # Undetectable: an operator/API-key principal is 403'd off /key
-            # and an offline start cannot ask — proceed keyless, loudly.
-            _log.warning("Workspace key status unknown for %s (%s); syncing keyless", workspace_id, exc.detail)
-            engine.set_crypto(None)
-            return True
+            # and an offline start cannot ask — refuse content sync (locked).
+            _log.warning("Workspace key status unknown for %s (%s); content sync refused", workspace_id, exc.detail)
+            return None
         if master_key is None:
             if wrapped is not None:
                 # Keyed workspace, no master key (a fresh key-only session,
                 # or a session whose login predates custody): FAIL LOUD.
                 _log.warning("Workspace %s is encrypted but no master key is in memory; refusing content sync", workspace_id)
-                engine.set_crypto(None)
-                engine.encrypted_locked = True
-                return False
-            return True  # genuinely keyless workspace — plaintext is its contract
+                return None
+            # No wrapped key and no master key to ensure one: a pre-E2EE
+            # legacy workspace — nothing here can key it; the migrate-e2ee
+            # script is the remediation.
+            _log.warning(
+                "Workspace %s has no key record and no master key to ensure one; refusing content sync "
+                "(run the migrate-e2ee script to key it)",
+                workspace_id,
+            )
+            return None
         if wrapped is None:
             try:
                 wrapped = client.store_workspace_key(workspace_id, wrap_workspace_key(master_key, generate_workspace_key()))
             except ApiError as exc:
-                _log.warning("Workspace key store failed for %s (%s); syncing keyless", workspace_id, exc.detail)
-                engine.set_crypto(None)
-                return True
+                _log.warning("Workspace key store failed for %s (%s); content sync refused", workspace_id, exc.detail)
+                return None
         try:
-            engine.set_crypto(WorkspaceKeyCrypto(unwrap_workspace_key(master_key, wrapped)))
+            return WorkspaceKeyCrypto(unwrap_workspace_key(master_key, wrapped))
         except ValueError as exc:
             # The wrapped record does not open under this account's current
             # master key (wrapped under a former password): we KNOW the
-            # workspace is keyed and have no usable key — fail loud like the
-            # no-master-key arm, never silent plaintext sync.
+            # workspace is keyed and have no usable key — fail loud, never
+            # silent plaintext sync.
             _log.warning("Workspace key unwrap failed for %s (%s); refusing content sync", workspace_id, exc)
-            engine.set_crypto(None)
-            engine.encrypted_locked = True
-            return False
-        return True
+            return None
 
     def _on_workspace_opened(self, workspace_id: str, proceed: bool, restored: bool) -> None:
         locked = not proceed

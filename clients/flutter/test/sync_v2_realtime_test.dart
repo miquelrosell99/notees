@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:cryptography/cryptography.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/relay_ws_client.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -170,6 +173,7 @@ void main() {
         dio: buildDio(),
         clientId: device,
       );
+      service.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       service.wsConnectorOverride = (_, _) async => ws;
       await service.setWorkspaceId(workspaceId);
     });
@@ -280,6 +284,7 @@ void main() {
         dio: downDio,
         clientId: device,
       );
+      service.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       service.wsConnectorOverride = (_, _) async => ws;
       await service.setWorkspaceId(workspaceId);
       final reported = <String>[];
@@ -393,8 +398,14 @@ void main() {
       expect(put['query']['workspaceId'], workspaceId);
       expect(put['query'].containsKey('physical'), isTrue);
       expect(put['query'].containsKey('logical'), isTrue);
-      final body = put['body']! as Uint8List;
-      expect(body, isNotEmpty);
+      final sealedBody = put['body']! as Uint8List;
+      expect(sealedBody, isNotEmpty);
+      // Uploads seal (E2EE is the only mode): open the blob with the
+      // harness key before inspecting the image.
+      final body = await decryptBytes(
+        SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
+        sealedBody,
+      );
 
       // The bytes are a SQLite database in the derived-state schema.
       final snapPath = p.join(tempDir.path, 'verify_snapshot.db');

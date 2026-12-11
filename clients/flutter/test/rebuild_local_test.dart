@@ -314,9 +314,13 @@ void main() {
         'is_local': 0,
       });
 
-      // Keyless: the $e row is skipped (the locked semantic), not applied.
-      final skipped = await service.rebuildLocalDerivedState();
-      expect(skipped, 0);
+      // Keyless: the $e row fails loud (the skip-with-count semantic retired
+      // with the TS skipEncryptedWithoutKey) — the data is present but
+      // unreadable, never silently dropped.
+      await expectLater(
+        service.rebuildLocalDerivedState(),
+        throwsA(isA<StateError>()),
+      );
       expect(await service.cache.getByUuid(node2), isNull);
 
       // Keyed: decrypts through custody and applies.

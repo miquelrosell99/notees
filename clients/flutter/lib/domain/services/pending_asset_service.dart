@@ -43,11 +43,12 @@ enum AssetUploadOutcome { uploaded, queued }
 /// Sealing happens at DRAIN time with the session's workspace key —
 /// foreground uses the custody cache's active key; the background isolate
 /// restores custody from secure storage (the persisted master key) with a
-/// defensive skip: any custody error logs and the round proceeds keyless
-/// (plaintext uploads stay legal — mixed logs carry `iv NULL` assets).
-/// NOTE: flutter_secure_storage inside a WorkManager isolate is UNVERIFIED
-/// on device; the defensive path guarantees a custody glitch can never lose
-/// a capture or crash the worker.
+/// defensive DEFER: any custody error logs and the round postpones — the
+/// rows stay pending (retried next round / Settings → Sync) and nothing
+/// uploads plaintext (E2EE is the only mode). NOTE:
+/// flutter_secure_storage inside a WorkManager isolate is UNVERIFIED on
+/// device; the defensive path guarantees a custody glitch can never lose a
+/// capture or crash the worker.
 class PendingAssetService {
   PendingAssetService({
     required this.database,
@@ -55,10 +56,13 @@ class PendingAssetService {
     this.syncService,
     PendingAssetRepository? repository,
     Future<SecretKey?> Function()? backgroundKeyResolver,
+    Future<SecretKey?> Function()? foregroundKeyResolver,
     Duration Function(int retryCount)? backoff,
   })  : _repository = repository ?? PendingAssetRepository(database),
         _backoff = backoff ?? _defaultBackoff {
     _backgroundKeyResolver = backgroundKeyResolver ?? _restoreBackgroundKey;
+    _foregroundKeyResolver =
+        foregroundKeyResolver ?? (() async => activeWorkspaceKey);
   }
 
   final AppDatabase database;
@@ -66,6 +70,7 @@ class PendingAssetService {
   final SyncV2Service? syncService;
   final PendingAssetRepository _repository;
   late final Future<SecretKey?> Function() _backgroundKeyResolver;
+  late final Future<SecretKey?> Function() _foregroundKeyResolver;
   final Duration Function(int retryCount) _backoff;
 
   /// Server caps (assets.ts), enforced at enqueue time so an over-cap
@@ -142,14 +147,26 @@ class PendingAssetService {
         key = await _backgroundKeyResolver();
       } catch (e) {
         // Defensive: a custody glitch (e.g. secure storage unavailable in
-        // the isolate) must never crash the worker or lose the round —
-        // plaintext uploads proceed (legal on the wire, iv NULL).
+        // the isolate) must never crash the worker or ship plaintext — defer
+        // the whole round; the rows stay pending for the next round.
         debugPrint('PendingAssetService: background custody restore failed, '
-            'draining keyless this round: $e');
-        key = null;
+            'deferring the drain (no plaintext uploads): $e');
+        return errors;
+      }
+      if (key == null) {
+        debugPrint('PendingAssetService: no background workspace key, '
+            'deferring the drain (no plaintext uploads)');
+        return errors;
       }
     } else {
-      key = activeWorkspaceKey;
+      key = await _foregroundKeyResolver();
+      if (key == null) {
+        // Locked/local sessions never reach here in practice; defer rather
+        // than upload plaintext.
+        debugPrint('PendingAssetService: no active workspace key, '
+            'deferring the drain (no plaintext uploads)');
+        return errors;
+      }
     }
 
     final cache = NodeCacheRepository(database);

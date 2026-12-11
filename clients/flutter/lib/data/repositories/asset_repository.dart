@@ -80,8 +80,8 @@ class AssetRepository {
   /// When the custody cache holds the active workspace's key, the bytes are
   /// sealed first (fresh IV, blob = tag‖ct) and the upload declares itself
   /// so the server stores the declared type instead of magic-byte sniffing.
-  /// Keyless sessions keep the plaintext path (`iv NULL`, sniffed
-  /// server-side).
+  /// The key is a hard requirement — E2EE is the only mode; a keyless caller
+  /// is the unreachable locked/local state and fails loud.
   Future<Asset> uploadFile(
     File file, {
     String? parentUuid,
@@ -95,10 +95,8 @@ class AssetRepository {
     );
   }
 
-  /// File-path variant of [uploadFile]: the plaintext arm streams the file
-  /// from disk (never a whole-file read — the background-asset queue drains
-  /// captures up to the server caps); the keyed arm seals single-shot (GCM
-  /// necessarily buffers) and uploads the sealed bytes. Explicit [mimeType]/
+  /// File-path variant of [uploadFile]: seals single-shot (GCM necessarily
+  /// buffers) and uploads the sealed bytes. Explicit [mimeType]/
   /// [originalName] override the path-derived values (queue rows carry the
   /// capture-time values).
   Future<Asset> uploadPath(
@@ -117,19 +115,23 @@ class AssetRepository {
     };
     late final MultipartFile part;
     if (sealKey == null) {
-      part = await MultipartFile.fromFile(path, filename: name);
-    } else {
-      final plain = await File(path).readAsBytes();
-      final sealed = await encryptAssetBytes(sealKey, plain);
-      fields['encrypted'] = '1';
-      fields['mimeType'] = mime;
-      fields['iv'] = b64uEncode(sealed.iv);
-      part = MultipartFile.fromBytes(
-        sealed.blob,
-        filename: name,
-        contentType: DioMediaType.parse(mime),
+      // E2EE is the only mode: uploads always seal. A null key is the
+      // unreachable locked/local state (custody refuses before any server
+      // flow) — fail loud rather than silently shipping a plaintext asset.
+      throw StateError(
+        'asset upload without a workspace key (E2EE is the only mode)',
       );
     }
+    final plain = await File(path).readAsBytes();
+    final sealed = await encryptAssetBytes(sealKey, plain);
+    fields['encrypted'] = '1';
+    fields['mimeType'] = mime;
+    fields['iv'] = b64uEncode(sealed.iv);
+    part = MultipartFile.fromBytes(
+      sealed.blob,
+      filename: name,
+      contentType: DioMediaType.parse(mime),
+    );
     final formData = FormData.fromMap(<String, dynamic>{'file': part, ...fields});
     final response = await dio.post<Map<String, dynamic>>(
       '/api/assets',

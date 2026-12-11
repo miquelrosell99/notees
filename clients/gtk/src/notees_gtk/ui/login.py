@@ -37,7 +37,8 @@ __all__ = ["LoginView"]
 #: Callback invoked after a successful login with the persisted config, the
 #: authenticated client, the server's public user record, and the session's
 #: in-memory master key (``None`` when the server carries no ``kdf`` record —
-#: a keyless/API-key-style session with no custody).
+#: an API-key-style session with no custody: content sync refuses, the locked
+#: banner shows; there is no plaintext fallback).
 LoggedInCallback = Callable[[ClientConfig, NoteesClient, dict[str, Any], bytes | None], None]
 
 #: Render width for the oversampled load — headroom for a clean crop + downscale.

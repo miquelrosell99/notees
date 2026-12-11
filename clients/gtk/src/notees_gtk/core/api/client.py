@@ -102,8 +102,9 @@ class SnapshotMeta(BaseModel):
     deliberately does not ride along — the client asked for exactly one
     workspace. ``sealed `` declares what the blob IS: ``True `` = a sealed
     image (a keyed client sealed it); ``False `` = a plaintext derived store
-    (a keyless client upload, or the server's own self-heal snapshot) — the
-    restore contract in :meth:`SyncEngine.maybe_restore_snapshot` keys off it.
+    (a pre-E2EE legacy client upload, or the server's own self-heal snapshot)
+    — the restore contract in :meth:`SyncEngine.maybe_restore_snapshot` keys
+    off it.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")

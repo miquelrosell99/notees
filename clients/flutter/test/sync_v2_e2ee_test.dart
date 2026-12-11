@@ -385,9 +385,8 @@ void main() {
       expect(await db.query('relay_outbox'), isEmpty);
     });
 
-    test('flush with no key pushes plaintext (locked stays green)', () async {
+    test('flush with no key fails loud (E2EE is the only mode)', () async {
       final service = await buildService(database, relay);
-      expect(service.hasWorkspaceKey, isFalse);
 
       await service.enqueue(
         type: 'create',
@@ -397,12 +396,13 @@ void main() {
         ],
         isPage: true,
       );
+      // The wire never carries plaintext: custody resolves or refuses loud
+      // before a server-attached sync runs, and the push boundary fails a
+      // keyless flush (the serverless local mode never reaches pushBatch).
+      // flush() surfaces the per-chunk failure in its error list.
       final errors = await service.flush();
-
-      expect(errors, isEmpty);
-      final wirePayload =
-          relay.pushedBatches.single.single['payload'] as Map<String, dynamic>;
-      expect(wirePayload.containsKey(r'$e'), isFalse);
+      expect(errors.single, contains('push without a workspace key'));
+      expect(relay.pushedBatches, isEmpty);
     });
 
     test('pull decrypts sealed envelopes before apply', () async {
@@ -422,11 +422,9 @@ void main() {
       expect((await service.cache.getByUuid(node2))!.displayName,
           'sealed page');
       expect(await cursorSeq(database), 1);
-      expect(service.lockedSkipCount, 0);
     });
 
-    test('locked mixed batch: plaintext applies, \$e skipped with a counted '
-        'warning, cursor advances, sync green', () async {
+    test('a sealed envelope without a key fails loud (no silent skip)', () async {
       relay.envelopes
         ..add({
           ...envelopeJson(
@@ -445,18 +443,11 @@ void main() {
       relay.nextSeq = 2;
 
       final service = await buildService(database, relay);
-      expect(service.hasWorkspaceKey, isFalse);
-      await service.pull();
-
-      // Plaintext applied; the encrypted envelope skipped (never recorded)…
-      expect((await service.cache.getByUuid(node1))!.displayName, 'plain page');
-      expect(await service.cache.getByUuid(node2), isNull);
-      expect(service.lockedSkipCount, 1);
-      final db = await database.database;
-      expect(await db.query('relay_operations'), hasLength(1));
-
-      // …and the cursor advanced over BOTH envelopes: no re-fetch loop.
-      expect(await cursorSeq(database), 2);
+      // The locked semantic (skip-with-count) retired with the TS
+      // skipEncryptedWithoutKey: a keyless session replaying a sealed log
+      // fails loud — the data is present but unreadable.
+      expect(service.pull(), throwsA(isA<StateError>()));
+      expect(await service.cache.getByUuid(node1), isNull);
     });
 
     test('two-device convergence: A pushes sealed, B pulls and decrypts',
@@ -558,148 +549,14 @@ void main() {
       expect(snapshotTempFiles(), isEmpty);
     });
 
-    test('locked: a sealed snapshot blob is skipped with a counted warning; '
-        'catch-up covers the content and sync stays green', () async {
-      // A keyed device produced the sealed snapshot (uploads are
-      // keyed-only); the log below it carries a plaintext and a sealed op.
+    test('a sealed snapshot without a key fails loud (E2EE is the only '
+        'mode)', () async {
       relay.snapshotBlob = await encryptBytes(
         workspaceKey,
         Uint8List.fromList(latin1.encode('sealed snapshot bytes')),
       );
       relay.snapshotSealed = true;
-      // The snapshot claims to cover seq 5 — a restore would shortcut the
-      // cursor there; the skip must NOT adopt that shortcut.
       relay.snapshotUpToSeq = 5;
-      relay.envelopes
-        ..add({
-          ...envelopeJson(
-            '0192a000-0000-7000-8000-000000000001',
-            createPayload(node1, 'plain page'),
-          ),
-          'seq': 1,
-        })
-        ..add({
-          ...await sealedEnvelopeJson(
-            '0192a000-0000-7000-8000-000000000002',
-            createPayload(node2, 'sealed page'),
-          ),
-          'seq': 2,
-        });
-      relay.nextSeq = 2;
-
-      final service = await buildService(database, relay);
-      expect(service.hasWorkspaceKey, isFalse);
-      await service.pull();
-
-      // The sealed snapshot did NOT restore; catch-up covered the log:
-      // plaintext applied, the sealed envelope skipped — both counted.
-      expect((await service.cache.getByUuid(node1))!.displayName, 'plain page');
-      expect(await service.cache.getByUuid(node2), isNull);
-      expect(service.lockedSkipCount, 2);
-      // The cursor advanced only over the replayed log, not the snapshot's
-      // upToSeq shortcut.
-      expect(await cursorSeq(database), 2);
-      expect(snapshotTempFiles(), isEmpty);
-    });
-
-    test('locked: a plaintext snapshot still restores (the magic probe '
-        'passes through)', () async {
-      // A locked device uploads a PLAINTEXT snapshot (legacy/keyless
-      // workspace); a locked restore must keep restoring it — only blobs
-      // lacking the SQLite magic are treated as sealed.
-      final serviceA = await buildService(database, relay);
-      await serviceA.enqueue(
-        type: 'create',
-        nodeUuid: node1,
-        contentAst: const [
-          {'type': 'text', 'text': 'legacy snapshot page'},
-        ],
-        isPage: true,
-      );
-      await serviceA.flush();
-      relay.snapshotUpToSeq = 1;
-      await serviceA.uploadSnapshot();
-      // The blob is a real plaintext SQLite image.
-      expect(relay.snapshotBlob, isNotNull);
-      expect(latin1.decode(relay.snapshotBlob!.toList(), allowInvalid: true)
-          .contains('legacy snapshot page'), isTrue);
-      await database.close();
-      AppDatabase.reset();
-
-      final databaseB = await freshDatabase();
-      addTearDown(() async {
-        await databaseB.close();
-        AppDatabase.reset();
-      });
-      final serviceB = await buildService(databaseB, relay);
-      expect(serviceB.hasWorkspaceKey, isFalse);
-      await serviceB.pull();
-
-      expect((await serviceB.cache.getByUuid(node1))!.displayName,
-          'legacy snapshot page');
-      expect(await cursorSeq(databaseB), 1);
-      expect(serviceB.lockedSkipCount, 0);
-      expect(snapshotTempFiles(), isEmpty);
-    });
-
-    test('keyed: a PLAINTEXT server snapshot is skipped (the empty-store '
-        'trap); the log replays instead and the blob is not re-downloaded',
-        () async {
-      // A keyless device uploaded a plaintext snapshot (legacy workspace);
-      // the server now serves it to a KEYED client (e.g. after the workspace
-      // was keyed on another device). Restoring the content-empty image and
-      // jumping the cursor to upToSeq would blank the workspace — the skip
-      // replays the log from the durable cursor instead.
-      final serviceA = await buildService(database, relay);
-      await serviceA.enqueue(
-        type: 'create',
-        nodeUuid: node1,
-        contentAst: const [
-          {'type': 'text', 'text': 'replayed page'},
-        ],
-        isPage: true,
-      );
-      await serviceA.flush();
-      relay.snapshotUpToSeq = 1;
-      await serviceA.uploadSnapshot();
-      // Keyless upload ⇒ plaintext row, sealed flag absent.
-      expect(relay.snapshotSealed, isFalse);
-      await database.close();
-      AppDatabase.reset();
-
-      final databaseB = await freshDatabase();
-      addTearDown(() async {
-        await databaseB.close();
-        AppDatabase.reset();
-      });
-      final serviceB = await buildService(databaseB, relay);
-      serviceB.workspaceKey = workspaceKey;
-      await serviceB.pull();
-
-      // The snapshot was skipped (counted), the log replay covered the
-      // content, and the cursor advanced over the REPLAY (seq 1), not the
-      // snapshot's upToSeq shortcut.
-      expect(serviceB.lockedSkipCount, 1);
-      expect((await serviceB.cache.getByUuid(node1))!.displayName,
-          'replayed page');
-      expect(await cursorSeq(databaseB), 1);
-
-      // The watermark marked the snapshot seen: a second pull does not
-      // re-download the blob.
-      final getsAfterFirst = relay.snapshotDataGets;
-      await serviceB.pull();
-      expect(relay.snapshotDataGets, getsAfterFirst);
-      expect(snapshotTempFiles(), isEmpty);
-    });
-
-    test('locked: a sealed snapshot is not re-downloaded after the skip '
-        '(the HLC watermark advances)', () async {
-      relay.snapshotBlob = await encryptBytes(
-        workspaceKey,
-        Uint8List.fromList(latin1.encode('sealed snapshot bytes')),
-      );
-      relay.snapshotSealed = true;
-      relay.snapshotUpToSeq = 3;
       relay.envelopes.add({
         ...envelopeJson(
           '0192a000-0000-7000-8000-000000000001',
@@ -710,19 +567,80 @@ void main() {
       relay.nextSeq = 1;
 
       final service = await buildService(database, relay);
+      expect(service.pull(), throwsA(isA<StateError>()));
+      expect(snapshotTempFiles(), isEmpty);
+    });
+
+    test('a plaintext snapshot is declined for a keyless session too (the '
+        'trap is key-agnostic); the log replays', () async {
+      // The empty-store trap no longer depends on the key: every client
+      // declines a `sealed != true` image and replays the log. Staged
+      // directly (plaintext uploads retired with the keyless arms).
+      relay.snapshotBlob = Uint8List.fromList([1, 2, 3, 4]);
+      relay.snapshotSealed = false;
+      relay.snapshotUpToSeq = 5;
+      relay.envelopes.add({
+        ...envelopeJson(
+          '0192a000-0000-7000-8000-000000000001',
+          createPayload(node1, 'legacy snapshot page'),
+        ),
+        'seq': 1,
+      });
+      relay.nextSeq = 1;
+
+      final service = await buildService(database, relay);
       await service.pull();
-      expect(service.lockedSkipCount, 1);
+
+      expect((await service.cache.getByUuid(node1))!.displayName,
+          'legacy snapshot page');
+      // The cursor advanced over the REPLAY (seq 1), not the snapshot's
+      // upToSeq shortcut.
+      expect(await cursorSeq(database), 1);
+      expect(snapshotTempFiles(), isEmpty);
+    });
+
+    test('keyed: a PLAINTEXT server snapshot is skipped (the empty-store '
+        'trap); the log replays instead and the blob is not re-downloaded',
+        () async {
+      // A pre-E2EE device uploaded a plaintext snapshot (legacy workspace);
+      // the server now serves it to a keyed client (e.g. after the workspace
+      // was keyed on another device). Restoring the content-empty image and
+      // jumping the cursor to upToSeq would blank the workspace — the skip
+      // replays the log from the durable cursor instead. Staged directly
+      // (plaintext uploads retired with the keyless arms).
+      relay.snapshotBlob = Uint8List.fromList([1, 2, 3, 4]);
+      relay.snapshotSealed = false;
+      relay.snapshotUpToSeq = 5;
+      relay.envelopes.add({
+        ...envelopeJson(
+          '0192a000-0000-7000-8000-000000000001',
+          createPayload(node1, 'replayed page'),
+        ),
+        'seq': 1,
+      });
+      relay.nextSeq = 1;
+
+      final serviceB = await buildService(database, relay);
+      serviceB.workspaceKey = workspaceKey;
+      await serviceB.pull();
+
+      // The snapshot was skipped, the log replay covered the content, and
+      // the cursor advanced over the REPLAY (seq 1), not the snapshot's
+      // upToSeq shortcut.
+      expect((await serviceB.cache.getByUuid(node1))!.displayName,
+          'replayed page');
       expect(await cursorSeq(database), 1);
 
+      // The watermark marked the snapshot seen: a second pull does not
+      // re-download the blob.
       final getsAfterFirst = relay.snapshotDataGets;
-      await service.pull();
+      await serviceB.pull();
       expect(relay.snapshotDataGets, getsAfterFirst);
       expect(snapshotTempFiles(), isEmpty);
     });
 
     test('upload below the chunk threshold rides a single PUT declaring '
-        'sealed=1 (keyed) or no flag (keyless)', () async {
-      // Keyed small upload: single PUT (no parts), sealed declared.
+        'sealed=1', () async {
       final serviceA = await buildService(database, relay);
       serviceA.workspaceKey = workspaceKey;
       await serviceA.enqueue(
@@ -739,29 +657,6 @@ void main() {
       expect(relay.lastCommit, isNull);
       expect(relay.snapshotSealed, isTrue);
       expect(relay.snapshotBlob, isNotNull);
-      await database.close();
-      AppDatabase.reset();
-
-      // Keyless small upload: single PUT, no sealed flag.
-      final databaseB = await freshDatabase();
-      addTearDown(() async {
-        await databaseB.close();
-        AppDatabase.reset();
-      });
-      final serviceB = await buildService(databaseB, relay);
-      await serviceB.enqueue(
-        type: 'create',
-        nodeUuid: node2,
-        contentAst: const [
-          {'type': 'text', 'text': 'plain small snapshot'},
-        ],
-        isPage: true,
-      );
-      await serviceB.flush();
-      await serviceB.uploadSnapshot();
-      expect(relay.parts, isEmpty);
-      expect(relay.lastCommit, isNull);
-      expect(relay.snapshotSealed, isFalse);
     });
 
     test('upload past the chunk threshold rides part+commit (sealed '

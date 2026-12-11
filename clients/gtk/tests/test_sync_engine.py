@@ -52,7 +52,6 @@ from notees_gtk.core.sync import (
     SNAPSHOT_PART_SIZE,
     SNAPSHOT_UPLOAD_BODY_LIMIT,
     EnvelopeCrypto,
-    PullResult,
     PushResult,
     SyncEngine,
 )
@@ -61,6 +60,11 @@ from notees_gtk.data.store import LocalStore
 WS = "ws-a"
 ACTOR_A = "actor-a"
 ACTOR_B = "actor-b"
+# The fixed harness workspace key (the TS test-suite constant): every
+# engine constructs WITH a provider — E2EE is the only mode — and tests
+# that need a distinct key opt in explicitly.
+TEST_WORKSPACE_KEY = bytes([0x42] * 32)
+TEST_CRYPTO = WorkspaceKeyCrypto(TEST_WORKSPACE_KEY)
 BASE_TS = datetime(2026, 1, 1, tzinfo=UTC)
 
 
@@ -257,7 +261,7 @@ def make_engine(
     sleeper: RecordingSleeper | None = None,
     clock: Clock | None = None,
     page_size: int = 1000,
-    crypto: EnvelopeCrypto | None = None,
+    crypto: EnvelopeCrypto = TEST_CRYPTO,
     snapshot_upload_limit: int = SNAPSHOT_UPLOAD_BODY_LIMIT,
     snapshot_compact_threshold: int = SNAPSHOT_COMPACT_THRESHOLD,
     snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
@@ -505,20 +509,25 @@ class TestSnapshotRestore:
 
     def test_newer_snapshot_restores_nodes_and_sets_cursor(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)
-        relay.snapshot_blob = make_server_snapshot(
-            [
-                {"id": uid("n1"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "content": "one", "updated_at": None},
-                {
-                    "id": uid("n2"),
-                    "workspace_id": WS,
-                    "is_class": 0,
-                    "is_embedded": 1,
-                    "parent_id": uid("n1"),
-                    "content": "two",
-                    "updated_at": None,
-                },
-            ]
+        # Every client is keyed: the snapshot restores sealed (the harness key).
+        relay.snapshot_blob = encrypt_bytes(
+            TEST_WORKSPACE_KEY,
+            make_server_snapshot(
+                [
+                    {"id": uid("n1"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "content": "one", "updated_at": None},
+                    {
+                        "id": uid("n2"),
+                        "workspace_id": WS,
+                        "is_class": 0,
+                        "is_embedded": 1,
+                        "parent_id": uid("n1"),
+                        "content": "two",
+                        "updated_at": None,
+                    },
+                ]
+            ),
         )
+        relay.snapshot_sealed = True
         relay.snapshot_up_to_seq = 42
         engine = make_engine(relay, store)
         assert engine.maybe_restore_snapshot() is True
@@ -533,9 +542,13 @@ class TestSnapshotRestore:
     def test_epoch_change_plus_snapshot_wipes_then_restores(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)
         relay.restore_epoch = 7
-        relay.snapshot_blob = make_server_snapshot(
-            [{"id": uid("fresh"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "content": "restored", "updated_at": None}]
+        relay.snapshot_blob = encrypt_bytes(
+            TEST_WORKSPACE_KEY,
+            make_server_snapshot(
+                [{"id": uid("fresh"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "content": "restored", "updated_at": None}]
+            ),
         )
+        relay.snapshot_sealed = True
         relay.snapshot_up_to_seq = 42
         store.apply_remote(create_env(uid("stale-local")))
         store.set_cursor(WS, 100)
@@ -549,7 +562,8 @@ class TestSnapshotRestore:
 
     def test_corrupt_snapshot_blob_returns_false_and_keeps_state(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)
-        relay.snapshot_blob = b"this is not a sqlite database"
+        relay.snapshot_blob = encrypt_bytes(TEST_WORKSPACE_KEY, b"this is not a sqlite database")
+        relay.snapshot_sealed = True
         relay.snapshot_up_to_seq = 9
         store.apply_remote(create_env(uid("local"), content="kept", hlc=(2, 0)))
         store.set_cursor(WS, 5)
@@ -558,34 +572,6 @@ class TestSnapshotRestore:
         row = store.node(WS, uid("local"))
         assert row is not None and row.content_plain == "kept"
         assert store.cursor(WS) == 5
-
-    def test_locked_engine_skips_sealed_snapshot_with_counted_warning(self, store: LocalStore, caplog: pytest.LogCaptureFixture) -> None:
-        """Locked (no provider) + sealed snapshot: skip with a counted warning,
-        leave the cursor put, and decline re-downloads on later rounds (TS parity)."""
-        relay = FakeRelayClient(WS)
-        relay.snapshot_blob = encrypt_bytes(generate_workspace_key(), b"opaque sealed bytes")
-        relay.snapshot_up_to_seq = 42
-        store.set_cursor(WS, 5)
-        engine = make_engine(relay, store)
-        with caplog.at_level(logging.WARNING):
-            assert engine.maybe_restore_snapshot() is False
-        assert store.cursor(WS) == 5  # catch-up covers the content from here
-        assert any("sealed snapshot" in record.message for record in caplog.records)
-
-        caplog.clear()
-        with caplog.at_level(logging.WARNING):
-            assert engine.maybe_restore_snapshot() is False
-        assert relay.snapshot_data_calls == 1  # declined before re-download
-        assert not any("sealed snapshot" in record.message for record in caplog.records)
-
-        # Installing a key clears the marker; a later lock cycle re-warns
-        # from a clean slate (re-download + fresh warning).
-        engine.set_crypto(WorkspaceKeyCrypto(b"\x00" * 32))
-        engine.set_crypto(None)
-        with caplog.at_level(logging.WARNING):
-            assert engine.maybe_restore_snapshot() is False
-        assert relay.snapshot_data_calls == 2
-        assert any("sealed snapshot" in record.message for record in caplog.records)
 
     def test_snapshot_older_than_cursor_is_skipped(self, store: LocalStore) -> None:
         relay = FakeRelayClient(WS)
@@ -813,14 +799,16 @@ class TestRealtime:
         assert result.cursor == 1
 
 
-# --- E2EE boundary: wire ciphertext, plaintext mirror, locked skip ----
+# --- E2EE boundary: wire ciphertext, plaintext mirror ------------------
 
 
 class TestE2eeBoundary:
     """The engine's custody boundary on the FakeRelayClient harness: push seals
     a copy (outbox + mirror stay plaintext), pull decrypts at the apply
-    chokepoint, locked workspaces skip `$e` with a counted warning, snapshot
-    blobs decrypt at download, and two devices converge on the same key."""
+    chokepoint, snapshot blobs decrypt at download, and two devices converge
+    on the same key. Every engine constructs WITH a provider — E2EE is the
+    only mode; a workspace whose key the client cannot resolve never gets an
+    engine (the UI's locked banner), and there is no plaintext fallback."""
 
     def _keyed_engine(self, relay: FakeRelayClient, store: LocalStore, key: bytes) -> SyncEngine:
         return make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
@@ -855,37 +843,6 @@ class TestE2eeBoundary:
         row = b_store.node(WS, uid("shared"))
         assert row is not None and row.content_plain == "shared secret"
 
-    def test_locked_workspace_skips_encrypted_envelopes_and_advances(self, store: LocalStore) -> None:
-        key = generate_workspace_key()
-        relay = FakeRelayClient(WS)
-        relay.receive_remote(create_env(uid("plain"), content="public note", hlc=(1, 0)))
-        # A `$e` envelope as another keyed device would have produced.
-        sealed = WorkspaceKeyCrypto(key).encrypt_envelope(create_env(uid("sealed"), content="hidden", hlc=(2, 0)))
-        relay.receive_remote(sealed)
-
-        engine = make_engine(relay, store)  # no crypto — locked
-        result = engine.pull()
-        assert result.applied == 1  # the plaintext applied
-        assert engine.skipped_encrypted == 1
-        assert store.node(WS, uid("plain")) is not None
-        assert store.node(WS, uid("sealed")) is None  # skipped BEFORE store validation
-        assert result.cursor == 2  # cursor advanced past the skipped envelope
-        # Sync stays green: a second round applies nothing and does not raise.
-        assert engine.pull().applied == 0
-
-    def test_locked_skip_does_not_trip_the_store_validation(self, store: LocalStore, caplog: pytest.LogCaptureFixture) -> None:
-        """The skip happens before store.apply_remote, so the store's `$e`
-        rejection (EnvelopeValidationError) never fires for skipped envelopes."""
-        key = generate_workspace_key()
-        relay = FakeRelayClient(WS)
-        relay.receive_remote(WorkspaceKeyCrypto(key).encrypt_envelope(create_env(uid("sealed"))))
-        engine = make_engine(relay, store)
-        with caplog.at_level(logging.WARNING):
-            engine.pull()
-        assert engine.skipped_encrypted == 1
-        assert not any("reserved for E2EE" in record.message for record in caplog.records)
-        assert any("locked workspace" in record.message for record in caplog.records)
-
     def test_tampered_ciphertext_with_a_key_fails_loud(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
@@ -902,21 +859,19 @@ class TestE2eeBoundary:
     def test_set_crypto_swaps_the_provider_between_rounds(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
-        store.enqueue(create_env(uid("n1"), content="late key", hlc=(2, 0)))
-        engine = make_engine(relay, store)
-        engine.push()  # plaintext wire — no provider yet
-        assert "$e" not in relay.batch_calls[0][0].payload
+        store.enqueue(create_env(uid("n1"), content="first key", hlc=(2, 0)))
+        engine = make_engine(relay, store)  # the harness key seals from the start
+        engine.push()
+        assert "$e" in relay.batch_calls[0][0].payload
 
         engine.set_crypto(WorkspaceKeyCrypto(key))
         store.enqueue(create_env(uid("n2"), content="sealed now", hlc=(3, 0)))
         engine.push()
-        assert "$e" in relay.batch_calls[1][0].payload  # only the new chunk sealed
+        wire = relay._ops[relay.batch_calls[1][0].id][1]
+        assert "$e" in wire.payload  # the new chunk seals under the swapped key
+        assert engine._crypto.decrypt_envelope(wire).id == wire.id  # …which opens it
 
-        engine.set_crypto(None)
-        store.enqueue(create_env(uid("n3"), content="open again", hlc=(4, 0)))
-        engine.push()
-        assert "$e" not in relay.batch_calls[2][0].payload
-        assert store.node(WS, uid("n3")) is not None  # mirror self-apply stayed plaintext throughout
+        assert store.node(WS, uid("n2")) is not None  # mirror self-apply stayed plaintext throughout
 
     def test_snapshot_download_decrypts_when_keyed(self, store: LocalStore, tmp_path: Path) -> None:
         key = generate_workspace_key()
@@ -931,25 +886,10 @@ class TestE2eeBoundary:
         assert store.node(WS, uid("snap-node")) is not None
         assert store.cursor(WS) == 7
 
-    def test_snapshot_download_stays_plaintext_when_keyless(self, store: LocalStore, tmp_path: Path) -> None:
-        blob = make_server_snapshot([{"id": uid("snap-node"), "is_class": 1, "workspace_id": WS}])
-        relay = FakeRelayClient(WS)
-        relay.snapshot_blob = blob
-        relay.snapshot_up_to_seq = 7
-        store.set_cursor(WS, 1)
-        engine = make_engine(relay, store)
-        assert engine.maybe_restore_snapshot() is True
-        assert store.node(WS, uid("snap-node")) is not None
-
-
-# --- sealed-snapshot restore contract + fail-loud ruling (lockstep debt slice) ----
-
-
 class TestSealedSnapshotContract:
     """The `sealed` meta declaration is the restore contract (WIRE.md):
-    keyed clients decrypt and restore ONLY sealed images; a plaintext server
-    image is skipped with a counted warning and the log is replayed; the
-    fail-loud ruling refuses content sync on a known-keyed locked workspace."""
+    clients decrypt and restore ONLY sealed images; a plaintext server image
+    is skipped with a counted warning and the log is replayed instead."""
 
     def test_keyed_client_skips_plaintext_server_image_and_replays_the_log(
         self, store: LocalStore, caplog: pytest.LogCaptureFixture
@@ -1009,33 +949,6 @@ class TestSealedSnapshotContract:
         assert engine.maybe_restore_snapshot() is True
         assert store.node(WS, uid("sealed-node")) is not None
 
-    def test_fail_loud_lock_refuses_push_pull_and_snapshot(self, store: LocalStore) -> None:
-        """The owner ruling: a known-keyed workspace opened without a key
-        refuses content sync — nothing plaintext may move."""
-        relay = FakeRelayClient(WS)
-        relay.receive_remote(create_env(uid("remote")))
-        store.enqueue(create_env(uid("local")))
-        engine = make_engine(relay, store)
-        engine.encrypted_locked = True
-
-        assert engine.push() == PushResult(sent=0, quarantined=0)
-        assert engine.pull() == PullResult(applied=0, cursor=0)
-        assert engine.maybe_restore_snapshot() is False
-        assert store.pending_outbox(WS) != []  # the outbox kept its envelopes
-        assert store.node(WS, uid("remote")) is None
-
-    def test_installing_a_key_clears_the_fail_loud_lock(self, store: LocalStore) -> None:
-        relay = FakeRelayClient(WS)
-        store.enqueue(create_env(uid("n1"), content="unlocked", hlc=(2, 0)))
-        engine = make_engine(relay, store)
-        engine.encrypted_locked = True
-        assert engine.push() == PushResult(sent=0, quarantined=0)
-
-        engine.set_crypto(WorkspaceKeyCrypto(generate_workspace_key()))
-        assert engine.encrypted_locked is False
-        assert engine.push().sent == 1  # the sealed wire flows again
-
-
 class TestEncryptedLockedModel:
     """WorkspaceRef carries the server's `encrypted` flag (selector chrome
     and locked detection parity with the web's lock badges)."""
@@ -1057,25 +970,6 @@ class TestSnapshotUpload:
     """The maybeUploadSnapshot port: publish the derived image when the server
     snapshot lags it — sealed+declared when keyed, chunked over the comfort
     threshold, skipped (never failing sync) under quarantine/oversize."""
-
-    def test_keyless_pull_uploads_a_plaintext_image_once(self, store: LocalStore, tmp_path: Path) -> None:
-        relay = FakeRelayClient(WS)
-        relay.receive_remote(create_env(uid("n1"), content="image me", hlc=(2, 0)))
-        engine = make_engine(relay, store)
-        assert engine.pull().applied == 1
-
-        assert len(relay.uploaded_snapshots) == 1
-        image, hlc, sealed = relay.uploaded_snapshots[0]
-        assert sealed is False  # a plaintext derived store, undeclared
-        assert hlc == Hlc(physical=2, logical=0)  # the received-HLC watermark
-        # The image is a canonical derived shape: a fresh store restores it.
-        other = LocalStore(tmp_path / "other.db")
-        assert other.restore_snapshot(image, workspace_id=WS) is True
-        row = other.node(WS, uid("n1"))
-        assert row is not None and row.content_plain == "image me"
-        # The upload watermark: the next pull does not re-publish.
-        assert engine.pull().applied == 0
-        assert len(relay.uploaded_snapshots) == 1
 
     def test_keyed_pull_seals_and_declares_the_upload(self, store: LocalStore, tmp_path: Path) -> None:
         key = generate_workspace_key()

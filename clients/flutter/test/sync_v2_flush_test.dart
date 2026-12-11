@@ -1,10 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
+import 'package:notees/domain/models/relay/operation_envelope.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -89,12 +94,22 @@ void main() {
       return dio;
     }
 
+    /// Opens a sealed wire envelope with the harness key — the wire always
+    /// seals now (E2EE is the only mode), so payload assertions decrypt first.
+    Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
+        (await decryptEnvelope(
+          SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
+          OperationEnvelope.fromJson(wire),
+        ))
+            .payload;
+
     Future<SyncV2Service> buildService(Dio dio) async {
       final service = SyncV2Service(
         database: database,
         dio: dio,
         clientId: '40000000-0000-4000-8000-000000000001',
       );
+      service.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       await service.setWorkspaceId(workspaceId);
       return service;
     }
@@ -147,9 +162,10 @@ void main() {
       expect(pushed, hasLength(1));
       expect(pushed.first['opType'], 'object.create');
       expect(pushed.first['protocolVersion'], 3);
-      expect(pushed.first['payload']['objectId'],
+      final createPayload = await openPayload(pushed.first);
+      expect(createPayload['objectId'],
           '20000000-0000-4000-8000-000000000001');
-      expect(pushed.first['payload']['isEmbedded'], isFalse);
+      expect(createPayload['isEmbedded'], isFalse);
       expect(pushed.first['deviceId'], '40000000-0000-4000-8000-000000000001');
       expect(pushed.first['client'], 'flutter');
 
@@ -183,7 +199,7 @@ void main() {
           await service.cache.getByUuid('20000000-0000-4000-8000-000000000001');
       expect(node!.displayName, 'Groceries');
       expect(pushed.last['opType'], 'object.update');
-      expect(pushed.last['payload']['contentAst'], isNotNull);
+      expect((await openPayload(pushed.last))['contentAst'], isNotNull);
     });
 
     test('update_color explicit null survives the offline queue as a wire '
@@ -217,7 +233,7 @@ void main() {
 
       await service.flush();
       expect(pushed.last['opType'], 'object.update');
-      final payload = pushed.last['payload'] as Map<String, dynamic>;
+      final payload = await openPayload(pushed.last);
       expect(payload.containsKey('color'), isTrue);
       expect(payload['color'], isNull);
     });
@@ -232,20 +248,17 @@ void main() {
       await repo.updateNode(nodeUuid, name: 'Shopping');
       expect(pushed, hasLength(1));
       expect(pushed.single['opType'], 'object.update');
-      expect(
-        (pushed.single['payload'] as Map<String, dynamic>).containsKey('color'),
-        isFalse,
-      );
+      expect((await openPayload(pushed.single)).containsKey('color'), isFalse);
 
       // Preset token: written verbatim.
       pushed.clear();
       await repo.updateNode(nodeUuid, color: 'sky');
-      expect(pushed.single['payload']['color'], 'sky');
+      expect((await openPayload(pushed.single))['color'], 'sky');
 
       // Explicit null: the wire carries "color": null (a clear), not absence.
       pushed.clear();
       await repo.updateNode(nodeUuid, color: null);
-      final payload = pushed.single['payload'] as Map<String, dynamic>;
+      final payload = await openPayload(pushed.single);
       expect(payload.containsKey('color'), isTrue);
       expect(payload['color'], isNull);
     });
@@ -335,7 +348,7 @@ void main() {
       await service.flush();
 
       expect(pushed.single['opType'], 'object.delete');
-      expect(pushed.single['payload'], {
+      expect(await openPayload(pushed.single), {
         'objectId': '20000000-0000-4000-8000-000000000001',
         'permanent': false,
       });
@@ -504,7 +517,7 @@ void main() {
       expect(errors, isEmpty);
       // The valid row flushed; the legacy row was quarantined for inspection.
       expect(pushed, hasLength(1));
-      expect(pushed.single['payload']['objectId'],
+      expect((await openPayload(pushed.single))['objectId'],
           '20000000-0000-4000-8000-000000000002');
       final rows = await db.query('relay_outbox');
       expect(rows, hasLength(1));

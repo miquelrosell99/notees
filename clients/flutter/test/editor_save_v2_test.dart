@@ -1,4 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:notees/domain/models/relay/operation_envelope.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,12 +104,22 @@ void main() {
       AppDatabase.reset();
     });
 
+    /// Opens a sealed wire envelope with the harness key — the wire always
+    /// seals now (E2EE is the only mode), so payload assertions decrypt first.
+    Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
+        (await decryptEnvelope(
+          SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
+          OperationEnvelope.fromJson(wire),
+        ))
+            .payload;
+
     Future<SyncV2Service> buildService() async {
       final syncService = SyncV2Service(
         database: database,
         dio: buildDio(),
         clientId: '40000000-0000-4000-8000-000000000001',
       );
+      syncService.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       await syncService.setWorkspaceId(workspaceId);
       // The page + blocks exist locally (created in an earlier sync round):
       // title updates are object.update on an existing row.
@@ -146,20 +161,20 @@ void main() {
         'object.update',
       ]);
 
-      final title = pushed.first;
-      expect(title['payload']['objectId'], pageUuid);
+      final titlePayload = await openPayload(pushed.first);
+      expect(titlePayload['objectId'], pageUuid);
       // Title-is-content: the rename is a contentAst replacement; the wire
       // has no scalar name field.
-      expect(title['payload']['contentAst'], [
+      expect(titlePayload['contentAst'], [
         {'type': 'text', 'text': 'Shopping List'},
       ]);
-      expect(title['payload'].containsKey('name'), isFalse);
+      expect(titlePayload.containsKey('name'), isFalse);
 
-      final milk = pushed.last;
-      expect(milk['payload']['contentAst'], [
+      final milkPayload = await openPayload(pushed.last);
+      expect(milkPayload['contentAst'], [
         {'type': 'text', 'text': 'Milk', 'marks': ['bold']},
       ]);
-      expect(milk['payload'].containsKey('name'), isFalse);
+      expect(milkPayload.containsKey('name'), isFalse);
     });
 
     test('block moves pass the previous sibling as afterId', () async {
@@ -183,12 +198,13 @@ void main() {
 
       final moves = pushed.where((e) => e['opType'] == 'object.move').toList();
       expect(moves, hasLength(1));
-      expect(moves.single['payload'], {
+      final movePayload = await openPayload(moves.single);
+      expect(movePayload, {
         'objectId': blockB,
         'parentId': pageUuid,
         'afterId': blockA,
       });
-      expect(jsonEncode(moves.single['payload']), contains(blockA));
+      expect(jsonEncode(movePayload), contains(blockA));
     });
   });
 }

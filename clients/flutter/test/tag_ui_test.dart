@@ -1,6 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:notees/domain/models/relay/operation_envelope.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/data/local/app_database.dart';
@@ -177,6 +182,15 @@ void main() {
     });
   });
 
+  /// Opens a sealed wire envelope with the harness key — the wire always
+  /// seals now (E2EE is the only mode), so payload assertions decrypt first.
+  Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
+      (await decryptEnvelope(
+        SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
+        OperationEnvelope.fromJson(wire),
+      ))
+          .payload;
+
   group('tag write path (offline outbox, class-write mirror)', () {
     const workspaceId = '10000000-0000-4000-8000-000000000001';
     const pageId = '20000000-0000-4000-8000-000000000001';
@@ -259,6 +273,7 @@ void main() {
         dio: buildDio(),
         clientId: '40000000-0000-4000-8000-000000000001',
       );
+      service.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       await service.setWorkspaceId(workspaceId);
 
       await service.enqueue(
@@ -278,8 +293,9 @@ void main() {
       await repo.updateNode(pageId, tags: const [tagId]);
 
       expect(pushed.last['opType'], 'object.create');
-      expect(pushed.last['payload']['objectId'], pageId);
-      expect(pushed.last['payload']['tagIds'], [tagId]);
+      final assignPayload = await openPayload(pushed.last);
+      expect(assignPayload['objectId'], pageId);
+      expect(assignPayload['tagIds'], [tagId]);
 
       final node = await service.cache.getByUuid(pageId);
       expect(node!.tagsUuid, contains(tagId));
@@ -292,6 +308,7 @@ void main() {
         dio: buildDio(),
         clientId: '40000000-0000-4000-8000-000000000001',
       );
+      service.workspaceKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42))); // uploads always seal — E2EE is the only mode
       await service.setWorkspaceId(workspaceId);
 
       await service.enqueue(
@@ -321,8 +338,9 @@ void main() {
       await service.flush();
 
       expect(pushed.last['opType'], 'tag.unassign');
-      expect(pushed.last['payload']['objectId'], pageId);
-      expect(pushed.last['payload']['tagId'], tagId);
+      final unassignPayload = await openPayload(pushed.last);
+      expect(unassignPayload['objectId'], pageId);
+      expect(unassignPayload['tagId'], tagId);
 
       final node = await service.cache.getByUuid(pageId);
       expect(node!.tagsUuid, isNot(contains(tagId)));
