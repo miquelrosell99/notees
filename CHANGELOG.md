@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-11
 
+- **feat(web): the Shares hub splits Shares and Activity into top-bar tabs.** The stranded activity footer is gone: Shares keeps the live count on its tab, Activity loads the audit only when selected, and both views use the hub's full height with consistent list, loading, empty, error, and retry states. The server-readiness notice also gets a compact mobile register: shorter plain-language copy, the icon beside the message instead of a centered stack, and the quick-create button above the strip rather than over its text.
+  - Verification: the full post-rebase gate is green — all workspace builds, `pnpm typecheck`, and `pnpm test` (web 338 files / 3923 tests; CLI 19 files / 349 tests; server and packages green). Shares + Banner focused suites green (17 tests). Visual QA at 1440 / 768 / 390 in dark mode plus 1440 light covers both tabs, empty and populated Activity, the compact readiness notice, and the quick-create clearance.
+  - Files: `apps/web/src/features/sharing/{SharesHub.tsx,SharesHub.css}`, `apps/web/src/components/ui/kit/{Banner.tsx,Banner.css}`, `apps/web/src/core/server-readiness.tsx`, `apps/web/src/ui/app/{AppOverlays.tsx,ResponsivePass.css}`, `apps/web/test/shares-hub.test.tsx`, `docs/features/{sharing.md,offline-and-sync.md}`, `CHANGELOG.md`.
+
 - **feat(cli): `notees update` reports step progress on stderr in human mode.** Each phase (`Resolving latest cli-v* release from GitHub…`, `Downloading cli.mjs (<tag>)…`, `Verifying sha256 checksum (<size> MB)…`, `Smoke-testing staged bundle…`, `Installing to <path>…`) prints to stderr so a slow network fetch or smoke run shows visible progress; `--json` mode suppresses progress output entirely. Shipped in `cli-v4.6.14`.
   - Verification: `pnpm --filter @notees/cli typecheck` clean and full CLI suite green (19 files / 349 tests, including stderr progress in human mode and empty stderr under `--json`); standalone bundle `--version` → `4.6.14`.
   - Files: `clients/cli/src/cli.ts`, `clients/cli/test/cli.test.ts`, `clients/cli/README.md`, `clients/cli/CHANGELOG.md`, `CHANGELOG.md`.

@@ -15,8 +15,8 @@
  * Chrome defaults to the sticky top strip (the shared banner placement);
  * callers override via className. The dismiss button keeps the historical
  * bordered-currentcolor register. On narrow viewports the one-line ellipsis
- * gives way to a wrapped message with the action beneath (the keyed-notice
- * precedent — Banner.css).
+ * gives way to a left-aligned message that wraps beside the icon, with the
+ * action beneath (Banner.css).
  *
  * role="status" + aria-live="polite" for every tone: these strips are
  * non-blocking notices, not errors — a tonal warning is not an alert. A

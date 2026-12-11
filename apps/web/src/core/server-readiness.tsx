@@ -130,9 +130,7 @@ export function readinessBannerSpec(readiness: ServerReadiness): {
       tone: "warning",
       icon: "mdi-alert-outline",
       progress: false,
-      body:
-        "The server's index diverged from the log — reads may be incomplete. " +
-        "Rebuild server index (Sync details) is the remedy; nothing is lost — the log is the authority.",
+      body: "Server index needs rebuilding — reads may be incomplete. Rebuild it in Sync details; your log is safe.",
     };
   }
   return {
@@ -140,7 +138,7 @@ export function readinessBannerSpec(readiness: ServerReadiness): {
     icon: "mdi-sync",
     progress: true,
     body:
-      "The server is rebuilding its search index — results may be incomplete until it finishes" +
+      "Server index is rebuilding — reads may be incomplete" +
       (readiness.pending > 0 ? ` (${readiness.pending} operations pending)` : "") +
       ".",
   };

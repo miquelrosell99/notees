@@ -72,10 +72,8 @@
   animation: slideAcross 1.4s var(--motion-easing-standard) infinite;
 }
 
-/* Narrow viewports: the one-line ellipsis register gives way to a wrapped
-   message — the notice must stay legible where width is scarce (it
-   ellipsizes into noise on a phone otherwise). The text takes its own
-   full-width line; the action wraps beneath it. */
+/* Narrow viewports: the message wraps beside the icon instead of creating a
+   second centered block; actions take their own line below. */
 @media (width <= 768px) {
   .banner {
     flex-wrap: wrap;
@@ -83,12 +81,18 @@
     row-gap: var(--spacing-1);
     padding-left: var(--spacing-3);
     padding-right: var(--spacing-3);
+    text-align: left;
   }
 
   .banner__text {
-    flex: 1 1 100%;
+    flex: 1 1 0;
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
+    text-align: left;
+  }
+
+  .banner__action {
+    flex-basis: 100%;
   }
 }

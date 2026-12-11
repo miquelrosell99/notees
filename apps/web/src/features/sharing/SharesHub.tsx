@@ -24,12 +24,14 @@ import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 import { Icon } from "../../ui/Icon.js";
 import { nodeIcon } from "../../ui/iconFor.js";
 import { relativeTime } from "../page-sections/ActivityLogSection.js";
+import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
 import { ListRow } from "../../components/ui/kit/index.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { SurfaceTopBar } from "../../components/ui/kit/SurfaceTopBar.js";
+import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import type { ExportClient } from "../export/exportSubtree.js";
 import {
@@ -47,6 +49,7 @@ import { ConfidentialViewModal } from "./ConfidentialViewModal.js";
 import "./SharesHub.css";
 
 type AnyClient = WorkspaceClient | WorkerClient;
+type SharesHubTab = "shares" | "activity";
 
 export function SharesHub({
   client,
@@ -70,9 +73,11 @@ export function SharesHub({
   const [resealedUrls, setResealedUrls] = useState<Record<string, string>>({});
   const [resealingId, setResealingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  /** The audit disclosure — lifecycle/access events, never secrets or content. */
+  const [activeTab, setActiveTab] = useState<SharesHubTab>("shares");
+  /** The audit view — lifecycle/access events, never secrets or content. */
   const [audit, setAudit] = useState<ShareAuditEvent[] | null>(null);
-  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
   /** Live node names/icons: re-render on any client notification. */
   const [, setVersion] = useState(0);
   useEffect(() => client.subscribe(() => setVersion((v) => v + 1)), [client]);
@@ -149,15 +154,20 @@ export function SharesHub({
     }
   }
 
-  function handleToggleAudit(): void {
-    if (auditOpen) {
-      setAuditOpen(false);
-      return;
-    }
-    setAuditOpen(true);
+  const loadAudit = useCallback(() => {
+    setAuditLoading(true);
+    setAuditError(null);
     fetchShareAudit(serverUrl, credential, { limit: 100 })
       .then((result) => setAudit(result.events))
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+      .catch((err: unknown) => setAuditError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setAuditLoading(false));
+  }, [serverUrl, credential]);
+
+  function handleTabChange(tab: SharesHubTab): void {
+    setActiveTab(tab);
+    if (tab === "activity" && audit === null && auditError === null && !auditLoading) {
+      loadAudit();
+    }
   }
 
   /** The lifecycle line: kind + capability + snapshot/plaintext state + stamps. */
@@ -182,13 +192,22 @@ export function SharesHub({
   }
 
   return (
-    <div className="nt-shares-hub">
-      {/* The hub chrome rides the shared SurfaceTopBar,
-          pinned above the body; the rows scroll at the card border inside
-          the capped content column below. */}
-      <SurfaceTopBar title="Shares" count={liveShares.length} />
+    <Tabs value={activeTab} onChange={handleTabChange} className="nt-shares-hub">
+      <SurfaceTopBar
+        lead={
+          <Tabs.List aria-label="Share management">
+            <Tabs.Tab value="shares">
+              Shares <Badge size="sm">{liveShares.length}</Badge>
+            </Tabs.Tab>
+            <Tabs.Tab value="activity" icon="mdi mdi-history">
+              Activity
+            </Tabs.Tab>
+          </Tabs.List>
+        }
+      />
 
-      <div className="nt-shares-hub__body">
+      <Tabs.Panel value="shares" className="nt-shares-hub__panel">
+        <div className="nt-shares-hub__body">
         <div className="nt-shares-hub__content">
           {shares === null && error === null ? (
             <div className="nt-shares-hub__loading">
@@ -196,6 +215,7 @@ export function SharesHub({
             </div>
           ) : error !== null && shares === null ? (
             <EmptyState
+              className="nt-shares-hub__state"
               icon={<Icon path="mdi-cloud-off-outline" size={2} />}
               title="Failed to load shares"
               description={error}
@@ -204,6 +224,7 @@ export function SharesHub({
             />
           ) : liveShares.length === 0 ? (
             <EmptyState
+              className="nt-shares-hub__state"
               icon={<Icon path="mdi-share-variant" size={2} />}
               title="No shares yet"
               description="Share a page from its Share dialog (the page menu → Share) to publish a read-only link or grant access; the share lands here."
@@ -395,37 +416,57 @@ export function SharesHub({
           )}
         </div>
       </div>
-      {/* The audit disclosure — the owner's window into share lifecycle and
-          artifact access. Events carry kind, event, outcome, and time only:
-          never tokens, keys, titles, or content (the audit privacy
-          contract). */}
-      <div className="nt-shares-hub__audit">
-        <Button variant="ghost" size="sm" icon="mdi mdi-history" onClick={handleToggleAudit}>
-          {auditOpen ? "Hide activity" : "Show activity"}
-        </Button>
-        {auditOpen && (
-          <ul className="nt-shares-hub__audit-rows" aria-label="Share activity">
-            {audit === null ? (
-              <li className="nt-shares-hub__audit-row">
+        {error !== null && shares !== null && <p className="nt-error">{error}</p>}
+      </Tabs.Panel>
+
+      <Tabs.Panel value="activity" className="nt-shares-hub__panel">
+        <div className="nt-shares-hub__body">
+          <div className="nt-shares-hub__content">
+            {auditLoading || (audit === null && auditError === null) ? (
+              <div className="nt-shares-hub__loading">
                 <Spinner />
-              </li>
-            ) : audit.length === 0 ? (
-              <li className="nt-shares-hub__audit-row">No share activity yet.</li>
+              </div>
+            ) : auditError !== null ? (
+              <EmptyState
+                className="nt-shares-hub__state"
+                icon={<Icon path="mdi-cloud-off-outline" size={2} />}
+                title="Failed to load activity"
+                description={auditError}
+                actionLabel="Try again"
+                onAction={loadAudit}
+              />
+            ) : audit === null || audit.length === 0 ? (
+              <EmptyState
+                className="nt-shares-hub__state"
+                icon={<Icon path="mdi-history" size={2} />}
+                title="No activity yet"
+                description="Share creation, access, and revocation events appear here."
+              />
             ) : (
-              audit.map((event) => (
-                <li key={event.id} className="nt-shares-hub__audit-row">
-                  <span className="nt-shares-hub__stamp">
-                    {auditKindLabel(event.kind)} · {auditEventLabel(event.event)}
-                    {event.outcome !== "ok" ? ` (${event.outcome})` : ""} ·{" "}
-                    {relativeTime(new Date(event.at).toISOString())}
-                  </span>
-                </li>
-              ))
+              <ul className="nt-shares-hub__rows" aria-label="Share activity">
+                {audit.map((event) => (
+                  <ListRow
+                    key={event.id}
+                    className="nt-shares-hub__row nt-shares-hub__activity-row"
+                    leading={
+                      <span aria-hidden="true">
+                        <Icon path={event.event === "access_denied" ? "mdi-cancel" : "mdi-history"} size={0.9} />
+                      </span>
+                    }
+                    primary={`${auditKindLabel(event.kind)} ${auditEventLabel(event.event)}`}
+                    secondary={event.outcome !== "ok" && event.event !== "access_denied" ? event.outcome : undefined}
+                    trailing={
+                      <span className="nt-shares-hub__stamp">
+                        {relativeTime(new Date(event.at).toISOString())}
+                      </span>
+                    }
+                  />
+                ))}
+              </ul>
             )}
-          </ul>
-        )}
-      </div>
-      {error !== null && shares !== null && <p className="nt-error">{error}</p>}
+          </div>
+        </div>
+      </Tabs.Panel>
       {openingConfidential !== null && (
         <ConfidentialViewModal
           serverUrl={serverUrl}
@@ -434,7 +475,7 @@ export function SharesHub({
           onClose={() => setOpeningConfidential(null)}
         />
       )}
-    </div>
+    </Tabs>
   );
 }
 

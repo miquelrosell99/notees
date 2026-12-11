@@ -9,7 +9,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -111,8 +111,8 @@ describe("SharesHub", () => {
 
     expect(await screen.findByText("Alpha")).not.toBeNull();
     expect(screen.queryByText("Beta")).toBeNull();
-    // The live share count rides the header.
-    expect(document.querySelector(".surface-topbar__count")?.textContent).toBe("1");
+    // The live share count rides the Shares tab.
+    expect(within(screen.getByRole("tab", { name: /Shares/ })).getByText("1")).not.toBeNull();
     // The snapshot export time is visible (the artifact's coverage label).
     expect(screen.getByText(/Snapshot exported/)).not.toBeNull();
   });
@@ -242,8 +242,8 @@ describe("SharesHub — the Shares Inbox (per-node grants)", () => {
   });
 });
 
-describe("SharesHub — the audit disclosure", () => {
-  it("loads and lists activity events — kind, event, outcome, time; never secrets or content", async () => {
+describe("SharesHub — the Activity tab", () => {
+  it("loads activity only when selected and lists events without secrets or content", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
     vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [share({ id: "s1", nodeId: alpha })] });
@@ -255,13 +255,44 @@ describe("SharesHub — the audit disclosure", () => {
     });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show activity" }));
+    expect(await screen.findByText("Alpha")).not.toBeNull();
+    expect(vi.mocked(fetchShareAudit)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
     expect(vi.mocked(fetchShareAudit)).toHaveBeenCalledWith("http://server", "tok", { limit: 100 });
-    expect(await screen.findByText(/Link · access denied \(denied\)/)).not.toBeNull();
-    expect(screen.getByText(/Link · created/)).not.toBeNull();
-    // The disclosure toggles closed again.
-    fireEvent.click(screen.getByRole("button", { name: "Hide activity" }));
-    expect(screen.queryByText(/Link · created/)).toBeNull();
+    expect(await screen.findByText("Link access denied")).not.toBeNull();
+    expect(screen.getByText("Link created")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Shares/ }));
+    expect(screen.queryByText("Link created")).toBeNull();
+  });
+
+  it("gives an empty audit its own tab state instead of a stranded footer", async () => {
+    const client = await seedClient();
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    expect(await screen.findByText("No shares yet")).not.toBeNull();
+    expect(screen.queryByText("No activity yet")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(await screen.findByText("No activity yet")).not.toBeNull();
+    expect(screen.getByText("Share creation, access, and revocation events appear here.")).not.toBeNull();
+    expect(screen.queryByText("No shares yet")).toBeNull();
+  });
+
+  it("keeps an audit failure inside Activity and retries the audit request", async () => {
+    const client = await seedClient();
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [] });
+    vi.mocked(fetchShareAudit).mockRejectedValueOnce(new Error("audit unavailable"));
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
+    expect(await screen.findByText("Failed to load activity")).not.toBeNull();
+    expect(screen.getByText("audit unavailable")).not.toBeNull();
+
+    vi.mocked(fetchShareAudit).mockResolvedValue({ events: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No activity yet")).not.toBeNull();
+    expect(vi.mocked(fetchShareAudit)).toHaveBeenCalledTimes(2);
   });
 });
 

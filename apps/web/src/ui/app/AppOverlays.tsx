@@ -79,7 +79,7 @@ export function AppOverlays(props: AppOverlaysProps) {
         (() => {
           const spec = readinessBannerSpec(readiness);
           return (
-            <Banner tone={spec.tone} icon={spec.icon} progress={spec.progress}>
+            <Banner className="nt-readiness-banner" tone={spec.tone} icon={spec.icon} progress={spec.progress}>
               {spec.body}
             </Banner>
           );

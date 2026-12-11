@@ -43,6 +43,10 @@
     z-index: var(--z-fixed);
   }
 
+  .nt-app:has(.nt-readiness-banner) .nt-quick-fab {
+    bottom: calc(var(--height-button-lg) + var(--spacing-4) + env(safe-area-inset-bottom, 0px));
+  }
+
   /* Touch targets: sidebar rows (28px desktop) and the shell icon buttons
      (32px) grow to the button height token (--height-button-lg — a size,
      not the 48dp touch floor; the sidebar is a documented exception
