@@ -585,6 +585,33 @@ describe("selection link chords (Ctrl/Cmd+L)", () => {
     });
   });
 
+  it("Ctrl+Shift+L keeps a selection past 512 characters intact as customLabel", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
+    const targetId = await client.createObject({ isEmbedded: false, name: "Quote source" });
+    const longQuote = "Verbatim quote passage ".repeat(30).trim();
+    expect(longQuote.length).toBeGreaterThan(512);
+    const blockId = await client.createObject({
+      parentId: pageId,
+      contentAst: [{ type: "text", text: longQuote }],
+    });
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+
+    const editor = clickIntoBlock(container);
+    selectRange(editor, 0, longQuote.length);
+    fireEvent.keyDown(editor, { key: "l", ctrlKey: true, shiftKey: true });
+    typeInPicker("Quote");
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await act(async () => {});
+
+    const ast = client.getNode(blockId)?.contentAst as ContentAst;
+    expect(ast[0]).toMatchObject({
+      type: "mention",
+      targetNodeId: targetId,
+      customLabel: longQuote,
+    });
+  });
+
   it("mid-word selections keep the @ boundary rule for Ctrl+L; Ctrl+Shift+L still opens", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });

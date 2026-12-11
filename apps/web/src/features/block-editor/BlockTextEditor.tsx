@@ -244,7 +244,6 @@ import { astFromProse, proseFromAst, proseSpans } from "@/editor/prose.js";
 import { caretLineAnchor, selectionAnchor } from "./anchors.js";
 import { codeTokenOf, CodeBlockEditor } from "./codeBlock.js";
 import {
-  MENTION_LABEL_MAX,
   QUOTE_CHILD_TYPES,
   STARTER_QUERY_AST,
   isTriggerBoundary,
@@ -1269,9 +1268,9 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       // current name, and the caret rides the resolved label length.
       const customLabel =
         state.fixedLabel !== undefined && state.fixedLabel !== ""
-          ? state.fixedLabel.slice(0, MENTION_LABEL_MAX)
+          ? state.fixedLabel
           : context !== undefined && context.withLabel
-            ? context.query.slice(0, MENTION_LABEL_MAX)
+            ? context.query
             : null;
       if (customLabel !== null && customLabel !== "") {
         const token = {

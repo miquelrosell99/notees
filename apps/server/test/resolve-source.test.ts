@@ -676,4 +676,26 @@ describe("GET /api/resolve — metadata branch", () => {
     expect(resolved.statusCode).toBe(200);
     expect(resolved.json()).toMatchObject({ name: "Dune", id: objectId });
   });
+
+  it("name→id resolve accepts queries past 512 characters (no 422)", async () => {
+    server = await makeTestServer();
+    const objectId = crypto.randomUUID();
+    const longTitle = "Quote ".repeat(120).trim();
+    expect(longTitle.length).toBeGreaterThan(512);
+    const created = await ingest(server, [
+      testEnvelope({
+        workspaceId: server.ctx.defaultWorkspace,
+        opType: "object.create",
+        payload: { objectId, isEmbedded: false, contentAst: [{ type: "text", text: longTitle }] },
+      }),
+    ]);
+    expect(created.statusCode).toBe(200);
+
+    const resolved = await api("GET", `/api/resolve?name=${encodeURIComponent(longTitle)}`);
+    expect(resolved.statusCode).toBe(200);
+    expect(resolved.json()).toMatchObject({ name: longTitle, id: objectId });
+
+    const missing = await api("GET", `/api/resolve?name=${encodeURIComponent(`${longTitle} missing`)}`);
+    expect(missing.statusCode).toBe(404);
+  });
 });

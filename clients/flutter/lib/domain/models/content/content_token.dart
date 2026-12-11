@@ -245,10 +245,9 @@ class MentionToken extends ContentToken {
       throw FormatException('mention.targetNodeId must be a uuid');
     }
     final label = json['customLabel'];
-    if (label != null &&
-        (label is! String || label.isEmpty || label.length > 512)) {
+    if (label != null && (label is! String || label.isEmpty)) {
       throw FormatException(
-        'mention.customLabel must be a string of 1..512 chars',
+        'mention.customLabel must be a non-empty string',
       );
     }
     final linkId = json['linkId'];

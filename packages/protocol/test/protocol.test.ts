@@ -51,7 +51,7 @@ function loadFixtures(): FixtureFile[] {
 describe("canonical fixtures (SCHEMA.md gate)", () => {
   const fixtures = loadFixtures();
 
-  it("has exactly the fifty-five required fixtures", () => {
+  it("has exactly the fifty-six required fixtures", () => {
     const names = fixtures.map((f) => f.name).sort();
     expect(names).toEqual([
       "card-review.json",
@@ -107,6 +107,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       "trash-empty.json",
       "typed-link-mark-deleted.json",
       "typed-link-mark.json",
+      "uncapped-user-text.json",
       "workspace-feature-readitlater.json",
       "workspace-feature-set.json",
     ]);
@@ -361,13 +362,13 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       ).toBe(false);
     }
     // The description is the page-subtitle wire field: object.update-only,
-    // plain text with a hard 512-char cap.
+    // uncapped plain text (bounded only by the relay's 1 MB op payload cap).
     expect(
       payloadSchemaFor("object.create")!.safeParse({ objectId: page, description: "x" }).success,
     ).toBe(false);
     expect(
-      objectUpdatePayload.safeParse({ objectId: page, description: "x".repeat(513) }).success,
-    ).toBe(false);
+      objectUpdatePayload.safeParse({ objectId: page, description: "x".repeat(2000) }).success,
+    ).toBe(true);
     expect(
       objectUpdatePayload.safeParse({ objectId: page, description: null }).success,
     ).toBe(true);
@@ -948,6 +949,17 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
     expect(
       contentAstSchema.safeParse([{ type: "mention", targetNodeId: target, displayText: "the Republic" }]).success,
     ).toBe(false);
+  });
+
+  it("uncapped-user-text fixture: mention customLabel, class_link displayText, and description accept >512 chars", () => {
+    const fixture = fixtures.find((f) => f.name === "uncapped-user-text.json")!;
+    const update = fixture.envelopes.find((env) => env.opType === "object.update")!;
+    expect(objectUpdatePayload.safeParse(update.payload).success).toBe(true);
+    const block = fixture.envelopes[3]!;
+    const ast = contentAstSchema.parse((block.payload as { contentAst: unknown }).contentAst);
+    expect((ast[0] as { customLabel: string }).customLabel).toHaveLength(1220);
+    expect((ast[2] as { displayText: string }).displayText).toHaveLength(1220);
+    expect(contentAstSchema.safeParse([ast[0], ast[2]]).success).toBe(true);
   });
 
   it("property-value-elements fixture: same-idx element adds coexist; remove + re-add ride the OR-Set", () => {

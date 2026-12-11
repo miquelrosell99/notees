@@ -57,9 +57,10 @@ export const mentionTokenSchema = z
      * it is computed at render time (customLabel ?? the target's current
      * display name), so renames re-resolve and no stored text can drift.
      * Absent = render the target's current name. Auto-rename does not apply
-     * to a custom label.
+     * to a custom label. Length is bounded by the op payload cap, not a
+     * per-label character limit.
      */
-    customLabel: z.string().min(1).max(512).optional(),
+    customLabel: z.string().min(1).optional(),
     /** Stable per-link instance id (node_link assertion key: origin, target,
      * created, click/access times — ed link analytics). */
     linkId: uuid.optional(),
@@ -86,8 +87,9 @@ export const classLinkTokenSchema = z
   .object({
     type: z.literal("class_link"),
     classId: uuid,
-    /** Optional one-off wording; default renders the class's current name. */
-    displayText: z.string().min(1).max(512).optional(),
+    /** Optional one-off wording; default renders the class's current name.
+     *  Length is bounded by the op payload cap, not a per-label limit. */
+    displayText: z.string().min(1).optional(),
   })
   .strict();
 

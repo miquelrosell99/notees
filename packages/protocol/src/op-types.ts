@@ -128,9 +128,10 @@ export const objectUpdatePayload = z
     /**
      * Page subtitle shown in the core page chrome (the Capacities header
      * precedent): platform-fixed, cardinality-1, plain text — never a
-     * class-bound property. Presence writes, null clears; max 512 chars.
+     * class-bound property. Presence writes, null clears; length is bounded
+     * by the op payload cap, not a per-field character limit.
      */
-    description: z.string().max(512).nullish(),
+    description: z.string().nullish(),
     /** List style; null CLEARS back to the bullet default (like `color`). */
     listStyle: listStyleSchema.nullish(),
     /** Canonical wire carrier: base64 incremental CRDT delta. */

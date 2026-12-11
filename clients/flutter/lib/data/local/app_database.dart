@@ -363,7 +363,7 @@ class AppDatabase {
   /// v28 — the page-subtitle wire node field (2026-10-09 lockstep with the
   /// TS store schema v17→v18): `node_cache` gains `description` — the
   /// direct projection of `object.update`'s description (the page subtitle
-  /// in the core page chrome, max 512 chars; presence writes,
+  /// in the core page chrome, uncapped plain text; presence writes,
   /// present-null clears; NULL = unset). The column guard keeps the
   /// migration idempotent for databases that already carry it (a fresh
   /// v28 create).

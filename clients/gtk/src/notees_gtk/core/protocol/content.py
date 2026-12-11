@@ -252,7 +252,7 @@ def validate_content_token(token: Any) -> None:
         # keys (text, displayText) are rejected outright by the strict keys
         # check above (content-mark.ts mentionTokenSchema).
         if token.get("customLabel") is not None:
-            _require_str(token, "customLabel", min_length=1, max_length=512)
+            _require_str(token, "customLabel", min_length=1)
         if token.get("linkId") is not None:
             _check_uuid(token.get("linkId"), "mention linkId")
         # Link embedding: the manual per-link
@@ -267,7 +267,7 @@ def validate_content_token(token: Any) -> None:
         _check_uuid(token.get("classId"), "class_link classId")
         _check_no_extra(token, {"classId", "displayText"})
         if token.get("displayText") is not None:
-            _require_str(token, "displayText", min_length=1, max_length=512)
+            _require_str(token, "displayText", min_length=1)
     elif ttype == "math":
         _require_str(token, "expression", min_length=1, max_length=4096)
         _check_no_extra(token, {"expression"})

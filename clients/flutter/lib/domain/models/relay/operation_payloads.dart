@@ -50,7 +50,7 @@
 ///    `coverAssetId` / `bannerAssetId` / `aliasedNodeId` (presence writes,
 ///    present-null clears; `object.create` carries none — the strict
 ///    validator rejects them there like any unknown key); `description`
-///    (the page subtitle, max 512 chars) joins them 2026-10-09;
+///    (the page subtitle, uncapped plain text) joins them 2026-10-09;
 ///  - the `propertySchema.create` type enum gains `"asset"` (an asset-node
 ///    reference whose class filter is implicit in the type).
 ///
@@ -257,8 +257,8 @@ class OperationPayloads {
   /// [coverAssetId] (an asset node for the page cover), [bannerAssetId]
   /// (an asset node for the page banner), [aliasedNodeId] (the main page
   /// a node alias points at) and [description] (the page subtitle in the
-  /// core page chrome, the Capacities header precedent, plain text max 512
-  /// chars) are `object.update`-only — `object.create` carries none.
+  /// core page chrome, the Capacities header precedent, uncapped plain
+  /// text) are `object.update`-only — `object.create` carries none.
   /// Presence writes, an explicit `null` CLEARS; the applier maps them
   /// without validating the references, except the alias target: an update
   /// that would close an alias cycle fails loud and is never applied.
@@ -1057,9 +1057,9 @@ class OperationPayloads {
         _uuid(payload, 'coverAssetId', required: false);
         _uuid(payload, 'bannerAssetId', required: false);
         _uuid(payload, 'aliasedNodeId', required: false);
-        // The page subtitle: plain text, max 512 (presence writes,
+        // The page subtitle: uncapped plain text (presence writes,
         // present-null clears like the other wire node fields).
-        _string(payload, 'description', max: 512, required: false);
+        _string(payload, 'description', required: false);
         // List style: presence writes, present-null clears back to the
         // bullet default (like `color`).
         _enum(payload, 'listStyle', _listStyles, required: false);

@@ -6,6 +6,10 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-11
+
+- **feat(protocol): retire the 512-char cap on user-authored link labels and page subtitles (lockstep).** `customLabel` and `class_link.displayText` in `core/protocol/content.py` drop `max_length=512` (keeping `min_length=1`), and `object.update.description` in `core/protocol/payloads.py` drops `max_length=512` — matching the TS reference (`content-mark.ts`, `op-types.ts`), bounded only by the relay's 1 MB per-op payload cap. Byte-identical fixture `uncapped-user-text.json` (a 1,220-char quote in all three fields) vendored into `tests/fixtures/wire/` (corpus 55→56) and replayed through the appliers + strict content validator. **Verification**: full gate green (`uv run pytest` 1909 passed / 5 skipped / 2 xfailed, `ruff check` clean, `mypy src` clean); fixture sha256 matches TS and Flutter.
+
 ## 2026-12-10
 
 - **feat: projection-readiness banner + the /stats model fix (the reindex-observability slice).** The server's `/stats` now carries `projectionReady`/`projectionPending`/`projectionDiverged`; the strict `RelayStats` model gains them as OPTIONAL fields — without this the `extra="forbid"` model rejected every stats response from an updated server (a live compatibility break the slice also fixes). The main window polls the signal on workspace open (then every 30 s ONLY while not-ready, on the worker thread with the banner flipped on the GLib context) and shows a slim `Adw.Banner` — "The server is rebuilding its search index — results may be incomplete until it finishes" — hidden in the steady state; the watch cancels on workspace switch. **Verification**: new `test_relay_stats_accepts_the_projection_readiness_fields` pins both the legacy and the new response shapes; the existing `test_stats_*` suite doubles as the legacy-shape pin; full suite 1907 green (5 skipped, 2 xfailed, pre-existing).

@@ -34,7 +34,7 @@ write path), the M27 wire node fields (``object.update`` maps
 present-null-clears onto the derived node columns — the icon/color
 convention; the alias target gets the M12 write-time cycle check and
 :meth:`resolve_alias` is the cycle-safe chain walker) plus the 2026-10-09
-page-subtitle field (``description`` — plain text, max 512 chars, the same
+page-subtitle field (``description`` — uncapped plain text, the same
 nullish convention, web schema v18 parity), the 2026-10-07
 title-flatten ruling (class rows stay text-only; every other node keeps the
 rich token stream on content writes — create-as-main and promotion remain
@@ -186,7 +186,7 @@ _log = logging.getLogger(__name__)
 #: ``resolve_alias`` chain walker.
 #: v14 (web schema v17→v18 parity): the page-subtitle
 #: wire node field — ``description``, the Capacities header precedent,
-#: plain text max 512 chars — lands as a nullable node column mapped by
+#: uncapped plain text — lands as a nullable node column mapped by
 #: object.update (presence writes, present-null clears — the color
 #: convention); object.create carries none.
 #: v15 (web schema v21 parity): the Revision-12
@@ -450,7 +450,7 @@ class NodeRow:
         aliased_node_id: The main page this node is an alias of (many-to-one
             FROM the alias), or ``None``.
         description: The page subtitle in the core page chrome (the wire node
-            field, web schema v18 parity) — plain text, max 512 chars, or
+            field, web schema v18 parity) — uncapped plain text, or
             ``None`` (never written / cleared); set/cleared by object.update
             only.
         is_active: False once the node (soft-)deleted; the trash table keeps
@@ -2113,8 +2113,8 @@ class LocalStore:
             values.append(str(aliased_node_id) if aliased_node_id is not None else None)
         # The page subtitle (web schema v18 parity): same nullish
         # convention — presence writes, present-null clears (SQL NULL),
-        # absence preserves; plain text, max 512 chars enforced by the
-        # payload schema above the applier.
+        # absence preserves; plain text with no per-field character cap
+        # (the relay's 1 MB op payload cap bounds the envelope).
         if "description" in payload:
             sets.append("description = ?")
             values.append(payload["description"])
@@ -6046,7 +6046,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     aliased_node_id TEXT,
     -- Page subtitle in the core page chrome (web schema
     -- v17→v18 parity — the Capacities header precedent): plain text,
-    -- max 512 chars, object.update-only. NULL = unset; present-null CLEARS.
+    -- uncapped plain text, object.update-only. NULL = unset; present-null CLEARS.
     description TEXT,
     -- Per-block list style (web schema v22→v23 parity —
     -- the listStyle wire node field): the bullet dot's replacement —

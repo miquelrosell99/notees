@@ -86,7 +86,7 @@ export interface NodeRow {
   banner_asset_id: string | null;
   aliased_node_id: string | null;
   /** The page subtitle in the core chrome (wire node field, store schema
-   * v18) — plain text, max 512 chars, NULL = unset. */
+   * v18) — uncapped plain text, NULL = unset. */
   description: string | null;
   /** Per-block list style (wire node field, store schema v23): "numbered" |
    * "alpha" | "roman", NULL = bullet (the default). Mapped by

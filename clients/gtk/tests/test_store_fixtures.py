@@ -1935,6 +1935,30 @@ class TestMentionCustomLabelFixture:
                 validate_content_ast(list(content_ast))
 
 
+class TestUncappedUserTextFixture:
+    """Replay of uncapped-user-text.json: mention customLabel, class_link
+    displayText, and object.update description accept >512 characters."""
+
+    PAGE = "0192a000-0000-7000-8000-00000000d001"
+    BLOCK = "0192a000-0000-7000-8000-00000000d003"
+
+    def test_replay_and_strict_grammar_accept_long_labels(self, store: LocalStore) -> None:
+        envelopes = [RelayEnvelope.model_validate(item) for item in load_fixture("uncapped-user-text.json")]
+        for envelope in envelopes:
+            content_ast = envelope.payload.get("contentAst")
+            if content_ast is not None:
+                validate_content_ast(list(content_ast))
+            assert store.apply_remote(envelope) is True
+        page = store.node(WS, self.PAGE)
+        assert page is not None and page.description is not None
+        assert len(page.description) == 1220
+        block = store.node(WS, self.BLOCK)
+        assert block is not None
+        ast = json.loads(block.content or "[]")
+        assert len(ast[0]["customLabel"]) == 1220
+        assert len(ast[2]["displayText"]) == 1220
+
+
 class TestClassPropertyPinnedFixture:
     """Replay of class-property-pinned.json (the binding row's pinned tier
     flag, additive 2026-10-27): `pinned` rides ``class.property.set`` with

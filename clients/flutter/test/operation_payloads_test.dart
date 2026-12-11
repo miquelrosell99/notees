@@ -236,6 +236,15 @@ void main() {
       }
     });
 
+    test('object.update accepts a description past 512 characters', () {
+      final payload = {
+        'objectId': objectId,
+        'description': 'x' * 2000,
+      };
+      OperationPayloads.validatePayload('object.update', payload);
+      expect(payload['description'], hasLength(2000));
+    });
+
     test('propertySchema.create accepts the asset type and rejects a bogus '
         'one', () {
       final payload = OperationPayloads.propertySchemaCreate(
