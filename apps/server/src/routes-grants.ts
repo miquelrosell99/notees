@@ -159,7 +159,6 @@ export function registerGrantRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid grant request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const row = store.getNode(parsed.data.nodeId);
     if (row === undefined || row.is_active !== 1) {

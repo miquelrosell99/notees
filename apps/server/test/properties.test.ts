@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
-import { closeTestServer, makeTestServer, testEnvelope, TEST_WORKSPACE, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, seedSystem, testEnvelope, TEST_WORKSPACE, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 beforeEach(async () => {
   server = await makeTestServer();
+  // The routes no longer self-seed (the keyless seed shim is deleted with
+  // the E2EE-only removal): suites seed through the relay, the keyed-client
+  // idiom — the log carries the manifest, the projection derives it.
+  await seedSystem(server, server.ctx.defaultWorkspace);
 });
 afterEach(async () => {
   if (server !== null) {

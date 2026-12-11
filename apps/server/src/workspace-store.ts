@@ -597,7 +597,7 @@ export class WorkspaceManager {
             `workspace ${workspaceId}: derived store failed the seed-parity audit — ` +
               `${seedParitySummary(parity)}. The log/restore baseline is seed-incomplete; ` +
               "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
-              "seed sweep (the ensureSeeded parity path / the migrate-seed-class-creates " +
+              "seed sweep (the client reconcile / the migrate-seed-class-creates " +
               "migration) to re-author the missing seed ops.",
           );
         }

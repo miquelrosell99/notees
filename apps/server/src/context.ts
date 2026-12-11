@@ -21,9 +21,7 @@ import { RelayStorage } from "./relay-storage.js";
 import { KosyncStorage } from "./routes-kosync.js";
 import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
-import { readSeedSweepStateSqlite } from "@notees/domain";
 
-import { seedWorkspace, sweepWorkspaceSeeds, type SeedResult } from "./seed.js";
 import { ShareEnvelopeStorage } from "./share-envelope.js";
 import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
@@ -109,9 +107,6 @@ export class ServerContext {
    * against it when the email is unknown so response time reveals nothing.
    */
   dummyPasswordHash = "";
-
-  private readonly seededWorkspaces = new Set<string>();
-  private readonly seedingInFlight = new Map<string, Promise<SeedResult>>();
 
   constructor(readonly config: ServerConfig, serverVersion = "dev") {
     this.actorId = actorIdForKey(config.apiKey);
@@ -233,66 +228,6 @@ export class ServerContext {
     const envelope = this.factory.make(input);
     const outcome = await this.ingestBatch([envelope]);
     return { envelope, outcome };
-  }
-
-  /** First-open seeding of a workspace (system classes/properties/pages). */
-  ensureSeeded(workspaceId: string): Promise<SeedResult> {
-    // E2EE seed shim: a workspace with a workspace_key row is CLIENT-seeded
-    // (the client stamps the system seeds from its own device and pushes
-    // them, encrypted, through the boundary). The server must never write
-    // plaintext seeds into a keyed workspace — the gate is the row itself,
-    // checked before isEmpty. Keyless workspaces keep the server shim that
-    // GTK/Flutter/CLI rely on.
-    if (this.auth.getWorkspaceKey(workspaceId) !== undefined) {
-      return Promise.resolve({ seededCount: 0 });
-    }
-    if (this.seededWorkspaces.has(workspaceId)) {
-      return Promise.resolve({ seededCount: 0 });
-    }
-    let pending = this.seedingInFlight.get(workspaceId);
-    if (pending === undefined) {
-      pending = (async (): Promise<SeedResult> => {
-        // Empty workspaces get the full seed; non-empty ones get the parity
-        // sweep (seedWorkspace no-ops on non-empty, then the sweep plans the
-        // missing-only sequence — converged workspaces write nothing).
-        const seeded = await seedWorkspace(
-          {
-            factory: this.factory,
-            apply: (ws, envelopes) => this.workspaces.apply(ws, envelopes),
-            isEmpty: (ws) => {
-              if (this.relay.envelopeCount(ws) > 0) return false;
-              const store = this.workspaces.storeFor(ws);
-              const row = store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
-                n: number;
-              };
-              return row.n === 0;
-            },
-          },
-          workspaceId,
-        );
-        const swept = await sweepWorkspaceSeeds(
-          {
-            factory: this.factory,
-            apply: (ws, envelopes) => this.workspaces.apply(ws, envelopes),
-            state: (ws) => readSeedSweepStateSqlite(this.workspaces.storeFor(ws).database),
-          },
-          workspaceId,
-        );
-        if (swept.seededCount > 0) {
-          // The heal is worth a log line: the log WAS seed-incomplete (the
-          // parity latch stays until the re-audit sees the new envelopes).
-          console.warn(
-            `[notees-sync] seed sweep authored ${swept.seededCount} envelope(s) for workspace ${workspaceId} — the log was seed-incomplete; the parity latch clears on the next re-audit`,
-          );
-        }
-        return { seededCount: seeded.seededCount + swept.seededCount };
-      })().finally(() => {
-        this.seededWorkspaces.add(workspaceId);
-        this.seedingInFlight.delete(workspaceId);
-      });
-      this.seedingInFlight.set(workspaceId, pending);
-    }
-    return pending;
   }
 
   async close(): Promise<void> {

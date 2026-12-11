@@ -26,7 +26,6 @@ import { workspaceFor } from "./routes-objects.js";
 export function registerFeatureRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/features", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     return {
       features: store.listFeatureRows(workspaceId).map((row) => ({

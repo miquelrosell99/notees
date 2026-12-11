@@ -16,9 +16,10 @@
  * PROVENANCE: every generated node records its template INSTANCE-SIDE
  * (single node-typed, same class filter, never class-bound).
  *
- * The seeded has-template spec rides the server seed (buildSeedEnvelopes
- * iterates SYSTEM_PROPERTY_SPECS — bindTo-less specs seed at global scope);
- * both schemas are self-healed client-side idempotently — the
+ * The seeded has-template spec rides the system seed manifest
+ * (buildSystemSeedEnvelopes iterates SYSTEM_PROPERTY_SPECS — bindTo-less
+ * specs seed at global scope); both schemas are self-healed client-side
+ * idempotently — the
  * ensureTaskFamily pattern — and the T3 surfaces call
  * ensureTemplateFamily before reading/instantiating.
  *

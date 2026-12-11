@@ -110,7 +110,6 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid share request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const row = store.getNode(parsed.data.nodeId);
     if (row === undefined || row.is_active !== 1) {
@@ -210,7 +209,6 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
         )
         .send(renderShareViewer(share.artifact));
     }
-    await ctx.ensureSeeded(share.workspaceId);
     const store = ctx.workspaces.storeFor(share.workspaceId);
     const row = store.getNode(share.nodeId);
     if (row === undefined || row.is_active !== 1) {
@@ -299,7 +297,6 @@ async function serveEnvelopeShare(
     if (row.tokenDigest !== null) ctx.shares.revokeByDigest(row.tokenDigest);
     throw new AppError(404, "not_found", "share link not found");
   }
-  await ctx.ensureSeeded(row.workspaceId);
   const store = ctx.workspaces.storeFor(row.workspaceId);
   const node = store.getNode(row.nodeId);
   if (node === undefined || node.is_active !== 1) {

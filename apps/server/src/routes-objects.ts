@@ -46,7 +46,8 @@ export /**
  * ruling (controller-carried): a workspace with a workspace_key row
  * is encrypted — the server serves it NO content reads (they are client-side
  * over the local derived store). Keyless workspaces keep the reads for
- * CLI/legacy compat. Same gate as the seed shim (context.ts ensureSeeded).
+ * CLI/legacy compat. The gate is the `workspace_key` row itself — the same
+ * row that marks a workspace client-seeded.
  */
 function assertContentReadsAllowed(ctx: ServerContext, workspaceId: string): void {
   if (ctx.auth.getWorkspaceKey(workspaceId) !== undefined) {
@@ -185,7 +186,7 @@ interface SchemaRow {
   datePrecision: string | null;
   dateQualified: number | null;
   /** Render contracts (PROPERTY-level; NULL = panel / unset). `readonly`
-   * retired — derived from the system list, not stored. */
+   *  retired — derived from the system list, not stored. */
   display: string | null;
   hideWhenEmpty: number | null;
   /** The GLOBAL default; null = none. */
@@ -336,7 +337,6 @@ export function fullObject(store: Store, row: NodeRow) {
 export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/property-schemas", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const rows = store.database
       .prepare(
@@ -354,7 +354,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.get("/property-schemas/:id", async (request) => {
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     return { propertySchema: schemaView(requireSchema(store, id)) };
   });
@@ -365,7 +364,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid propertySchema.create payload");
     }
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     await ctx.submit({
       workspaceId,
       opType: "propertySchema.create",
@@ -389,7 +387,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid propertySchema.update body");
     }
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     requireSchema(store, id);
     const checked = propertySchemaUpdatePayload.safeParse({ propertySchemaId: id, ...parsed.data });
@@ -414,7 +411,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.delete("/property-schemas/:id", async (request) => {
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     requireSchema(store, id);
     const checked = propertySchemaDeletePayload.safeParse({ propertySchemaId: id });
@@ -447,7 +443,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid class.property.set body");
     }
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     requireClass(store, id);
     const propertySchemaId = parsed.data.propertySchemaId;
@@ -490,7 +485,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.delete("/classes/:id/properties/:propertySchemaId", async (request) => {
     const { id, propertySchemaId } = request.params as { id: string; propertySchemaId: string };
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     requireClass(store, id);
     requireSchema(store, propertySchemaId);
@@ -521,7 +515,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const ads = metadataParam("ads");
     if (doi !== undefined || isbn !== undefined || arxiv !== undefined || pmid !== undefined || ads !== undefined) {
       const workspaceId = workspaceFor(ctx, request);
-      await ctx.ensureSeeded(workspaceId);
       // the prefs blob is opaque — the ADS credential comes from
       // the explicit header (wrapped prefs) or the unwrapped blob (keyless).
       const adsApiToken = ads !== undefined ? adsTokenFor(ctx, request) : undefined;
@@ -534,7 +527,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { name } = parsed.data;
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const wanted = name.toLowerCase();
     for (const hit of store.search(name, 100)) {
@@ -577,7 +569,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
    */
   app.post("/resolve/pdf", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     const query = request.query as Record<string, unknown>;
     const url =
       typeof query["url"] === "string" && (query["url"] as string).length > 0
@@ -614,7 +605,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.get("/classes", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const classes = store.database
       .prepare(
@@ -647,7 +637,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const classRow = store.database
       .prepare(
@@ -702,7 +691,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    await ctx.ensureSeeded(workspaceId);
     const store = ctx.workspaces.storeFor(workspaceId);
     const nameById = new Map(
       (

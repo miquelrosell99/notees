@@ -1,35 +1,45 @@
 /**
- * Server workspace seeding: the`project` property seed rides
- * the generic SYSTEM_PROPERTY_SPECS loop — one `propertySchema.create` at
- * the reserved id (global scope, multi, the project target filter,
- * hideWhenEmpty) plus one unpinned `class.property.set` on the task class.
+ * The system seed manifest (domain-level pins): the `project` property seed
+ * rides the generic SYSTEM_PROPERTY_SPECS loop — one
+ * `propertySchema.create` at the reserved id (global scope, multi, the
+ * project target filter, hideWhenEmpty) plus one unpinned `class.property.set`
+ * on the task class.
  *
- * Covers: the envelope shapes the seed authors, their replay through a
- * scratch derived store (the server seed is a plain envelope pipeline), and
- * the seed's emptiness gate — a second seedWorkspace call on a non-empty
- * workspace plans and writes nothing.
+ * Covers: the envelope payloads the manifest authors and their replay through
+ * a scratch derived store. The manifest is what every client stamps from its
+ * own device (the web reconcile, GTK, Flutter) — the old server-side
+ * stamping wrapper is deleted with the keyless seed shim, so these pins ride
+ * `buildSystemSeedEnvelopes` directly.
  */
 
 import { describe, expect, it } from "vitest";
 
-import { Clock, type Envelope } from "@notees/protocol";
-import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
+import { newEnvelope, type Envelope } from "@notees/protocol";
+import { buildSystemSeedEnvelopes, SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import { Store } from "../../../packages/store/src/index.ts";
 import { betterSqlite3Backend } from "../../../packages/store/src/adapters/better-sqlite3.ts";
-
-import { buildSeedEnvelopes, seedWorkspace } from "../src/seed.js";
-import { EnvelopeFactory } from "../src/envelope-factory.js";
 
 const WS = "0192a000-0000-7000-8000-0000000004d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000004d2";
 
-function factory(): EnvelopeFactory {
-  return new EnvelopeFactory(new Clock(ACTOR), ACTOR);
+function seedEnvelopes(): Envelope[] {
+  return buildSystemSeedEnvelopes((opType, payload) =>
+    newEnvelope({
+      workspaceId: WS,
+      actorId: ACTOR,
+      deviceId: "seed-test",
+      client: "test",
+      hlc: { physical: 1_720_000_000_000, logical: 0 },
+      affectedNodeIds: [],
+      opType,
+      payload,
+    }),
+  );
 }
 
-describe("buildSeedEnvelopes: the project property seed", () => {
+describe("the system seed manifest: the project property seed", () => {
   it("authors the project schema (global scope, multi, filter, hideWhenEmpty) + the unpinned task binding", () => {
-    const envelopes = buildSeedEnvelopes(factory(), WS);
+    const envelopes = seedEnvelopes();
 
     const create = envelopes.find(
       (envelope) =>
@@ -67,7 +77,7 @@ describe("buildSeedEnvelopes: the project property seed", () => {
   it("the seed envelopes replay clean through a scratch derived store (schema + binding rows present)", () => {
     const store = Store.open(betterSqlite3Backend(":memory:"));
     try {
-      for (const envelope of buildSeedEnvelopes(factory(), WS)) {
+      for (const envelope of seedEnvelopes()) {
         store.apply(envelope);
       }
       const schema = store.database
@@ -93,7 +103,7 @@ describe("buildSeedEnvelopes: the project property seed", () => {
   });
 });
 
-describe("buildSeedEnvelopes: the displayTemplate seed (citekey-centric)", () => {
+describe("the system seed manifest: the displayTemplate seed (citekey-centric)", () => {
   const OPT_OUTS = [
     "film",
     "tv_broadcast",
@@ -105,7 +115,7 @@ describe("buildSeedEnvelopes: the displayTemplate seed (citekey-centric)", () =>
   ] as const;
 
   it("emits displayTemplate on class.create for `source` and the 7 opt-outs ONLY", () => {
-    const envelopes = buildSeedEnvelopes(factory(), WS);
+    const envelopes = seedEnvelopes();
     const creates = envelopes.filter((envelope) => envelope.opType === "class.create");
     const payloadOf = (classId: string): Record<string, unknown> => {
       const envelope = creates.find(
@@ -139,7 +149,7 @@ describe("buildSeedEnvelopes: the displayTemplate seed (citekey-centric)", () =>
   it("replays clean: the class registry rows carry the template (`source`) and the explicit '' opt-out (`film`)", () => {
     const store = Store.open(betterSqlite3Backend(":memory:"));
     try {
-      for (const envelope of buildSeedEnvelopes(factory(), WS)) {
+      for (const envelope of seedEnvelopes()) {
         store.apply(envelope);
       }
       const templateOf = (classId: string): string | null | undefined =>
@@ -155,28 +165,5 @@ describe("buildSeedEnvelopes: the displayTemplate seed (citekey-centric)", () =>
     } finally {
       store.close();
     }
-  });
-});
-
-describe("seedWorkspace idempotency", () => {
-  it("a second run on a non-empty workspace plans and writes nothing (seededCount 0)", async () => {
-    let applied: Envelope[] = [];
-    let empty = true;
-    const deps = {
-      factory: factory(),
-      apply: async (_workspaceId: string, envelopes: Envelope[]) => {
-        applied = envelopes;
-        return { savedIds: envelopes.map((_, index) => `seed-${index}`) };
-      },
-      isEmpty: () => empty,
-    };
-
-    const first = await seedWorkspace(deps, WS);
-    expect(first.seededCount).toBe(applied.length);
-    expect(applied.length).toBeGreaterThan(0);
-
-    empty = false;
-    const second = await seedWorkspace(deps, WS);
-    expect(second.seededCount).toBe(0);
   });
 });

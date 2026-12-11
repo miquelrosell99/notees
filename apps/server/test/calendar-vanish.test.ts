@@ -25,7 +25,7 @@ import {
   type CalendarSubscriptionRow,
   type FetchOutcome,
 } from "../src/calendar-subscriptions.js";
-import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, seedSystem, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -110,7 +110,7 @@ async function makeServerWithSubscription(): Promise<{
 }> {
   server = await makeTestServer();
   const s = server;
-  await s.ctx.ensureSeeded(s.ctx.defaultWorkspace);
+  await seedSystem(s, s.ctx.defaultWorkspace);
   const subscription = s.ctx.calendars.create({
     id: crypto.randomUUID(),
     workspaceId: s.ctx.defaultWorkspace,

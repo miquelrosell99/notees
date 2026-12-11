@@ -20,7 +20,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, ingest, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, ingest, makeTestServer, pagePayload, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -33,7 +33,7 @@ afterEach(async () => {
 async function createNode(
   body: Record<string, unknown>,
 ): Promise<{ id: string; response: Awaited<ReturnType<TestServer["app"]["inject"]>> }> {
-  await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
+  await seedSystem(server!, server!.ctx.defaultWorkspace);
   const id = crypto.randomUUID();
   const isClass = body.isClass === true;
   // Callers pass pagePayload-shaped bodies that carry their OWN random

@@ -230,7 +230,6 @@ export function registerCaptureRoutes(app: FastifyInstance, ctx: ServerContext):
       );
     }
     const workspaceId = workspaceFor(ctx, request);
-    await ctx.ensureSeeded(workspaceId);
     // The readItLater feature row gates the whole endpoint (F2: an absent
     // row is enabled); a disabled row loses to validation but wins over E2EE.
     const featureRow = ctx.workspaces.storeFor(workspaceId).getFeatureRow(workspaceId, "readItLater");

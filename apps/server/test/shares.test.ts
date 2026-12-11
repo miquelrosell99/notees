@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, makeTestServer, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -26,7 +26,7 @@ async function createNode(
   body: Record<string, unknown>,
 ): Promise<{ id: string; response: Awaited<ReturnType<TestServer["app"]["inject"]>> }> {
   // seed through the relay (the object write API is retired).
-  await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
+  await seedSystem(server!, server!.ctx.defaultWorkspace);
   const id = crypto.randomUUID();
   const response = await server!.app.inject({
     method: "POST",

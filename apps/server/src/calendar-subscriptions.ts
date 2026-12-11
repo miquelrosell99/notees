@@ -771,7 +771,6 @@ export async function refreshSubscription(
   subscription: CalendarSubscriptionRow,
   fetcher: typeof fetchIcs = fetchIcs,
 ): Promise<string> {
-  await ctx.ensureSeeded(subscription.workspaceId);
   try {
     const outcome = await fetcher(subscription.url, {
       etag: subscription.etag,

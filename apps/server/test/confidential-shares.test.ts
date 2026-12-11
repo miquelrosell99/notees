@@ -18,7 +18,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, pagePayload, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 async function createNode(title: string): Promise<string> {
-  await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
+  await seedSystem(server!, server!.ctx.defaultWorkspace);
   const id = crypto.randomUUID();
   const { objectId: _dropped, ...rest } = pagePayload(title);
   await server!.app.inject({

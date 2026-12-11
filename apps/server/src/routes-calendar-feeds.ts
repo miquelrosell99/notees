@@ -182,7 +182,6 @@ export function registerPublicCalendarFeedRoute(app: FastifyInstance, ctx: Serve
     if (ctx.auth.getWorkspaceKey(feed.workspaceId) !== undefined) {
       throw new AppError(404, "not_found", "calendar feed not found");
     }
-    await ctx.ensureSeeded(feed.workspaceId);
     const { ics } = renderCalendarFeed(ctx, feed);
     return reply
       .header("content-type", "text/calendar; charset=utf-8")

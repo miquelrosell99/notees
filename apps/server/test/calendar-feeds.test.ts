@@ -35,7 +35,7 @@ import {
 } from "@notees/domain";
 
 import { escapeIcsText, feedTokenDigest } from "../src/calendar-feeds.js";
-import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, seedSystem, type TestServer } from "./helpers";
 import { parseICalendar, projectVevents, type SemanticEvent } from "./rfc5545.js";
 
 let server: TestServer | null = null;
@@ -50,7 +50,7 @@ const WS = () => server!.ctx.defaultWorkspace;
 
 async function makeServer(): Promise<TestServer> {
   server = await makeTestServer();
-  await server.ctx.ensureSeeded(server.ctx.defaultWorkspace);
+  await seedSystem(server, server.ctx.defaultWorkspace);
   return server;
 }
 

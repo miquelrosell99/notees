@@ -19,18 +19,12 @@ import { rmSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
+import { buildSystemSeedEnvelopes, SYSTEM_CLASS_UUIDS } from "@notees/domain";
 import type { Child, QueryAst } from "@notees/query";
 
 import { buildServer } from "../src/index.js";
 import { hashPassword } from "../src/auth.js";
-import {
-  closeTestServer,
-  makeConfig,
-  makeTestServer,
-  testEnvelope,
-  type TestServer,
-} from "./helpers";
+import { closeTestServer, makeConfig, makeTestServer, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -101,7 +95,7 @@ async function createNode(name: string, classIds: string[] = []): Promise<string
   // seed through the relay (the object write API is retired). The
   // retired API ensured the system seeds on every call — mirror that so the
   // class tables the rules engine reads exist (relay ingest does not seed).
-  await server!.ctx.ensureSeeded(server!.ctx.defaultWorkspace);
+  await seedSystem(server!, server!.ctx.defaultWorkspace);
   const objectId = crypto.randomUUID();
   const res = await api("POST", "/api/relay/v2/batch", {
     payload: {
@@ -352,7 +346,6 @@ describe("workflow routes (issue #13)", () => {
   it("rules are coordination state: CRUD stamps no envelope; rows survive a restart", async () => {
     server = await makeTestServer();
     const schemaId = await createSchema("wf-flag", "text");
-    const before = server.ctx.relay.envelopeCount(server.ctx.defaultWorkspace);
     const created = await api("POST", "/api/workflows", {
       payload: ruleBody({ actions: [{ type: "property.set", propertySchemaId: schemaId, value: "review" }] }),
     });
@@ -367,9 +360,29 @@ describe("workflow routes (issue #13)", () => {
     const runs = await api("GET", `/api/workflows/${ruleId}/runs`);
     expect(runs.json().runs).toEqual([]);
 
-    // Rule CRUD alone never touched the op log.
-    const total = server.ctx.relay.envelopeCount(server.ctx.defaultWorkspace);
-    expect(total - before).toBe(1); // just the object.create
+    // Rule CRUD alone never touched the op log: the log holds exactly the
+    // seed batch + the propertySchema.create the schema route authored +
+    // the single object.create — nothing the rules engine wrote (the rules
+    // rows are pure coordination state).
+    const seedCount = buildSystemSeedEnvelopes((opType, payload) =>
+      testEnvelope({ workspaceId: server!.ctx.defaultWorkspace, opType, payload }),
+    ).length;
+    const all = server.ctx.relay.catchUp(server.ctx.defaultWorkspace, 0, 100_000).envelopes;
+    expect(all).toHaveLength(seedCount + 2);
+    expect(
+      all.filter(
+        (envelope) =>
+          envelope.opType === "object.create" &&
+          (envelope.payload as { contentAst?: Array<{ text?: string }> }).contentAst?.[0]?.text === "wf-restart",
+      ),
+    ).toHaveLength(1);
+    expect(
+      all.filter(
+        (envelope) =>
+          envelope.opType === "propertySchema.create" &&
+          (envelope.payload as { name?: string }).name === "wf-flag",
+      ),
+    ).toHaveLength(1);
 
     const dataDir = server.dataDir;
     const apiKey = server.apiKey;
@@ -398,7 +411,7 @@ describe("workflow routes (issue #13)", () => {
 describe("post-ingest probes retired", () => {
   it("a matching trigger envelope ingests cleanly with NO evaluation: no rules-engine op, no run row, rule intact", async () => {
     server = await makeTestServer();
-    await server.ctx.ensureSeeded(server.ctx.defaultWorkspace);
+    await seedSystem(server, server.ctx.defaultWorkspace);
     const rule = await api("POST", "/api/workflows", {
       payload: ruleBody({
         trigger: { opType: "class.assign" },
