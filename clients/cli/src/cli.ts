@@ -2296,7 +2296,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.6.13";
+export const CLI_VERSION = "4.6.14";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -4729,6 +4729,12 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
     throw new CliError(EXIT.domain, `${dirname(target)} is not writable — reinstall into a user-writable dir (install.sh uses ~/.local/bin) or update as the owning user`);
   }
 
+  // Step progress rides stderr in human mode only — stdout (and the JSON
+  // machine surface) stays clean for the final result.
+  const progress = (step: string): void => {
+    if (ctx.opts.json !== true) ctx.io.stderr.write(`${step}\n`);
+  };
+
   let tag: string;
   if (options.to !== undefined) {
     if (!CLI_TAG_PATTERN.test(options.to)) {
@@ -4736,6 +4742,7 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
     }
     tag = options.to;
   } else {
+    progress("Resolving latest cli-v* release from GitHub…");
     tag = resolveLatestTag(await fetchReleaseList(ctx)) ?? "";
     if (tag === "") {
       throw new CliError(EXIT.domain, "no cli-v* release found on GitHub");
@@ -4766,8 +4773,10 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
   // Stage beside the target: the final rename must not cross filesystems.
   const staged = join(dirname(target), `.notees-update-${randomBytes(4).toString("hex")}.mjs`);
   try {
+    progress(`Downloading cli.mjs (${tag})…`);
     const bundle = await fetchBytes(`${updateBase()}/${tag}/cli.mjs`, `cli.mjs for ${tag}`);
     const checksum = await fetchBytes(`${updateBase()}/${tag}/cli.mjs.sha256`, `cli.mjs.sha256 for ${tag}`);
+    progress(`Verifying sha256 checksum (${(bundle.length / (1024 * 1024)).toFixed(1)} MB)…`);
     const expected = checksum.toString("utf8").trim().split(/\s+/)[0] ?? "";
     const actual = createHash("sha256").update(bundle).digest("hex");
     if (expected === "" || actual !== expected) {
@@ -4777,6 +4786,7 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
     writeFileSync(staged, bundle);
     chmodSync(staged, mode);
     // The staged bundle must run standalone before it replaces the live one.
+    progress("Smoke-testing staged bundle…");
     const smoke = spawnSync(process.execPath, [staged, "--version"], { timeout: 30_000, encoding: "utf8" });
     const answered = smoke.stdout?.trim() ?? "";
     if (smoke.status !== 0 || answered !== to) {
@@ -4785,6 +4795,7 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
         `the staged bundle failed its smoke run (--version answered ${JSON.stringify(answered)}, expected ${JSON.stringify(to)}, exit ${smoke.status ?? "timeout"}) — refusing to install`,
       );
     }
+    progress(`Installing to ${target}…`);
     renameSync(staged, target);
   } catch (error) {
     try {

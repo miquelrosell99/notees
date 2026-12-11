@@ -1802,6 +1802,24 @@ describe("notees update", () => {
     expect(existsSync(`${installPath}.bak`)).toBe(false);
   });
 
+  it("reports step progress on stderr in human mode and stays silent in --json mode", async () => {
+    const h = harness;
+    stubReleaseFetch();
+    expect(await h.runCli("update")).toBe(EXIT.ok);
+    expect(h.io.stderrText).toContain("Resolving latest cli-v* release from GitHub…");
+    expect(h.io.stderrText).toContain(`Downloading cli.mjs (${latestTag})…`);
+    expect(h.io.stderrText).toContain("Verifying sha256 checksum (");
+    expect(h.io.stderrText).toContain("Smoke-testing staged bundle…");
+    expect(h.io.stderrText).toContain(`Installing to ${installPath}…`);
+
+    writeFileSync(installPath, "// the installed bundle\n");
+    h.io.stdoutText = "";
+    h.io.stderrText = "";
+    expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
+    expect(h.io.stderrText).toBe("");
+    JSON.parse(h.io.stdoutText);
+  });
+
   it("--to pins an exact release (rollback shape) without listing anything", async () => {
     const h = harness;
     const fetchMock = stubReleaseFetch();

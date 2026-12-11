@@ -7,6 +7,10 @@ file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
 ## 2026-12-11
+- **chore(release): cli-v4.6.14 — `notees update` reports step progress during download, verification, smoke-run, and install.** Human-mode runs print each phase to stderr (`Resolving latest cli-v* release from GitHub…`, `Downloading cli.mjs (<tag>)…`, `Verifying sha256 checksum (<size> MB)…`, `Smoke-testing staged bundle…`, `Installing to <path>…`) so a slow download or smoke run never looks hung; `--json` mode stays completely silent on stderr. `CLI_VERSION` 4.6.13 → 4.6.14.
+  - Verification: `pnpm --filter @notees/cli typecheck` clean; 8 `update` pins green (incl. human stderr progress + silent `--json` stderr); full recursive build + standalone `--version` smoke → `4.6.14`.
+  - Files: `src/cli.ts`, `test/cli.test.ts`, `README.md`, `CHANGELOG.md`.
+
 - **chore(release): cli-v4.6.13 — `notees update` no-ops when current and gains `--force`/`-f`; the `.bak` rollback copy retires.** Ships the self-update refinement: a bare `notees update` on an already-current install reports up-to-date and writes nothing, `--force`/`-f` forces a same-version reinstall to repair a damaged bundle, and the atomic swap no longer writes `notees.mjs.bak` or prints the rollback hint. `CLI_VERSION` 4.6.12 → 4.6.13.
   - Verification: full recursive build (`pnpm -r --workspace-concurrency=1 build`); `pnpm --filter @notees/cli test` green; standalone bundle smoke `node dist/cli.js --version` → `4.6.13`.
   - Files: `src/cli.ts` (CLI_VERSION), `CHANGELOG.md`.
