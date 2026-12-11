@@ -207,13 +207,11 @@ describe("the persist gate", () => {
     // the empty surface steps in. The bag keeps its future version.
     await client.deleteObject(SEED_INBOX_ID, { permanent: true });
     const future = JSON.parse(futureBag) as { version: number; prefs: Record<string, unknown> };
-    window.localStorage.setItem(
-      KEY,
-      JSON.stringify({
-        version: future.version,
-        prefs: { ...future.prefs, showClasses: false, showSystemPages: false },
-      }),
-    );
+    const hiddenBag = JSON.stringify({
+      version: future.version,
+      prefs: { ...future.prefs, showClasses: false, showSystemPages: false },
+    });
+    window.localStorage.setItem(KEY, hiddenBag);
     render(<GraphView client={client} />);
     // The future version is fail-CLOSED: the view ignores the bag's prefs
     // (the full seeded graph renders) and must never overwrite it. The
@@ -222,7 +220,7 @@ describe("the persist gate", () => {
     // Well past the 400ms debounced save: the gate must have suppressed
     // every write — the stored bag is byte-identical.
     await new Promise((resolve) => setTimeout(resolve, 800));
-    expect(window.localStorage.getItem(KEY)).toBe(futureBag);
+    expect(window.localStorage.getItem(KEY)).toBe(hiddenBag);
   });
 
   it("a legacy bag is re-persisted as the versioned envelope by the mounted view", async () => {
