@@ -7,6 +7,10 @@ file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
 ## 2026-12-11
+- **chore(release): cli-v4.6.13 — `notees update` no-ops when current and gains `--force`/`-f`; the `.bak` rollback copy retires.** Ships the self-update refinement: a bare `notees update` on an already-current install reports up-to-date and writes nothing, `--force`/`-f` forces a same-version reinstall to repair a damaged bundle, and the atomic swap no longer writes `notees.mjs.bak` or prints the rollback hint. `CLI_VERSION` 4.6.12 → 4.6.13.
+  - Verification: full recursive build (`pnpm -r --workspace-concurrency=1 build`); `pnpm --filter @notees/cli test` green; standalone bundle smoke `node dist/cli.js --version` → `4.6.13`.
+  - Files: `src/cli.ts` (CLI_VERSION), `CHANGELOG.md`.
+
 - **feat(cli): `notees update --force`/`-f`, no-op when already current, and no `.bak` rollback copy.** A bare `notees update` whose resolved release already matches `CLI_VERSION` now reports "already up to date" and writes nothing (zero downloads, zero swaps); `--force` / `-f` forces a same-version reinstall to repair a damaged bundle. The atomic swap no longer writes `notees.mjs.bak` or prints the `rollback: cp …` hint (`backup: null` in JSON). `CLI_VERSION` is exported for the test suite. **Verification**: 7 `update` tests green (`vitest run test/cli.test.ts -t "notees update"`).
   - Files: `src/cli.ts`, `test/cli.test.ts`, `README.md`, `.agents/skills/notees-cli-operations/references/releases.md`, `CHANGELOG.md`.
 
