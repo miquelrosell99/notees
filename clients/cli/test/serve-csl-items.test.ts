@@ -43,7 +43,7 @@ beforeAll(async () => {
   await harness.seedProperty(bareSourceId, SYSTEM_PROPERTY_UUIDS.citekey, "herbert1969messiah");
   session = await openBridgeSession({
     server: harness.baseUrl,
-    apiKey: API_KEY,
+    apiKey: harness.cliKey,
     workspaceId: defaultWorkspaceId(),
     storeDir: join(dirname(harness.stateFile), "stores"),
     statePath: harness.stateFile,

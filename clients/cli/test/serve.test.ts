@@ -57,7 +57,7 @@ beforeAll(async () => {
 
   session = await openBridgeSession({
     server: harness.baseUrl,
-    apiKey: API_KEY,
+    apiKey: harness.cliKey,
     workspaceId: defaultWorkspaceId(),
     storeDir: join(dirname(harness.stateFile), "stores"),
     statePath: harness.stateFile,
@@ -137,7 +137,7 @@ describe("offline-first bootstrap", () => {
     // First session syncs against the live server, then releases the lock.
     const first = await openBridgeSession({
       server: harness.baseUrl,
-      apiKey: API_KEY,
+      apiKey: harness.cliKey,
       workspaceId: defaultWorkspaceId(),
       storeDir,
       statePath: harness.stateFile,
@@ -151,7 +151,7 @@ describe("offline-first bootstrap", () => {
     const offlineWarnings: string[] = [];
     const offline = await openBridgeSession({
       server: deadServer,
-      apiKey: API_KEY,
+      apiKey: harness.cliKey,
       workspaceId: defaultWorkspaceId(),
       storeDir,
       statePath: harness.stateFile,
@@ -177,7 +177,7 @@ describe("offline-first bootstrap", () => {
     await expect(
       openBridgeSession({
         server: deadServer,
-        apiKey: API_KEY,
+        apiKey: harness.cliKey,
         workspaceId: defaultWorkspaceId(),
         storeDir,
         statePath: harness.stateFile,
@@ -297,7 +297,7 @@ describe("store lock", () => {
     await expect(
       openBridgeSession({
         server: harness.baseUrl,
-        apiKey: API_KEY,
+        apiKey: harness.cliKey,
         workspaceId: defaultWorkspaceId(),
         storeDir: join(dirname(harness.stateFile), "stores"),
         statePath: harness.stateFile,
@@ -319,7 +319,7 @@ describe("store lock", () => {
     writeFileSync(join(storeDir, `${defaultWorkspaceId()}.serve.lock`), `${child.pid}\n`);
     const stolen = await openBridgeSession({
       server: harness.baseUrl,
-      apiKey: API_KEY,
+      apiKey: harness.cliKey,
       workspaceId: defaultWorkspaceId(),
       storeDir,
       statePath: harness.stateFile,
@@ -406,7 +406,7 @@ describe("hardening", () => {
     session.close();
     const offline = await openBridgeSession({
       server: "http://127.0.0.1:1", // nothing listens here
-      apiKey: API_KEY,
+      apiKey: harness.cliKey,
       workspaceId,
       storeDir: join(dirname(harness.stateFile), "stores"),
       statePath: harness.stateFile,
@@ -425,7 +425,7 @@ describe("hardening", () => {
     // beforeAll hook, so the lock and the store dir line up exactly).
     session = await openBridgeSession({
       server: harness.baseUrl,
-      apiKey: API_KEY,
+      apiKey: harness.cliKey,
       workspaceId: defaultWorkspaceId(),
       storeDir: join(dirname(harness.stateFile), "stores"),
       statePath: harness.stateFile,

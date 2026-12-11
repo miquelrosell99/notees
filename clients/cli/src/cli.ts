@@ -81,7 +81,19 @@ import {
   yearFromDate,
   type CslItem,
 } from "@notees/export";
-import { OP_CATALOG, WORKSPACE_FEATURES, contentAstSchema, describeOp, type ContentAst, type WorkspaceFeature } from "@notees/protocol";
+import {
+  OP_CATALOG,
+  WORKSPACE_FEATURES,
+  b64uEncode,
+  contentAstSchema,
+  describeOp,
+  deriveMachineKey,
+  importMasterKey,
+  unwrapMasterKeyWithBytes,
+  wrapWorkspaceKey,
+  type ContentAst,
+  type WorkspaceFeature,
+} from "@notees/protocol";
 import {
   looksLikeQueryLanguage,
   parseQueryLanguage,
@@ -1098,7 +1110,7 @@ async function compileQueryLanguage(ctx: CommandContext, text: string, local?: L
   const session = local ?? (await ctx.local());
   const [{ classes }, { propertySchemas }] = await Promise.all([
     session.listClasses() as unknown as Promise<{ classes: { id: string; name: string }[] }>,
-    ctx.client.getJson<{ propertySchemas: { id: string; name: string }[] }>("/api/property-schemas"),
+    Promise.resolve(session.listPropertySchemas() as { propertySchemas: { id: string; name: string }[] }),
   ]);
   const classIds = new Map(classes.map((klass) => [klass.name.toLowerCase(), klass.id]));
   const schemaIds = new Map(propertySchemas.map((schema) => [schema.name.toLowerCase(), schema.id]));
@@ -1636,10 +1648,13 @@ async function workflowProbeCached(ctx: CommandContext, caches: WorkflowReadCach
   return hit;
 }
 
-function workflowSchemaList(ctx: CommandContext, caches: WorkflowReadCaches): Promise<Array<{ id: string }>> {
-  caches.schemas ??= ctx.client
-    .getJson<{ propertySchemas: Array<{ id: string }> }>("/api/property-schemas")
-    .then((body) => body.propertySchemas);
+async function workflowSchemaList(ctx: CommandContext, caches: WorkflowReadCaches): Promise<Array<{ id: string }>> {
+  if (caches.schemas === undefined) {
+    const local = await ctx.local();
+    caches.schemas = Promise.resolve(
+      (local.listPropertySchemas() as { propertySchemas: Array<{ id: string }> }).propertySchemas,
+    );
+  }
   return caches.schemas;
 }
 
@@ -2525,7 +2540,7 @@ async function exportMarkdown(ctx: CommandContext, options: {
   // Seeds + closure + children + reference names live in markdown-export.ts,
   // shared with the shell's export(ids) helper.
   const local = await ctx.local();
-  const schemaIndex = await fetchSchemaIndex(ctx.client);
+  const schemaIndex = await fetchSchemaIndex(local);
   const bundle = await buildMarkdownBundle(local, schemaIndex, { ids: seeds, linkedTo: options.linkedTo, depth });
   const machine = { files: bundle.files.length, nodes: bundle.manifest.nodes };
   if (options.stdout === true) {
@@ -2560,7 +2575,7 @@ async function exportJson(ctx: CommandContext, options: {
   }
   const depth = parseDepth(options);
   const local = await ctx.local();
-  const schemaIndex = await fetchSchemaIndex(ctx.client);
+  const schemaIndex = await fetchSchemaIndex(local);
   const archive = await buildJsonArchiveDocument(local, schemaIndex, {
     ids: seeds,
     linkedTo: options.linkedTo,
@@ -2623,9 +2638,8 @@ async function resolvePropertySchemaRef(
   ref: string,
 ): Promise<{ id: string; name: string }> {
   if (PROPERTY_UUID_PATTERN.test(ref)) return { id: ref, name: ref };
-  const body = await ctx.client.getJson<{ propertySchemas: { id: string; name: string }[] }>(
-    "/api/property-schemas",
-  );
+  // Local-first (the server projection is content-empty for a sealed log).
+  const body = (await ctx.local()).listPropertySchemas() as { propertySchemas: { id: string; name: string }[] };
   const wanted = ref.trim().toLowerCase();
   const matches = body.propertySchemas.filter((schema) => schema.name.toLowerCase() === wanted);
   if (matches.length === 0) failUsage(`no property schema named "${ref}" (pass a schema id, or one of the listed names)`);
@@ -2637,10 +2651,9 @@ async function resolvePropertySchemaRef(
  *  path's select honesty and the audit sweep both read the stored option
  *  set (the listing route carries only id + name). */
 async function fetchSchemaDetail(ctx: CommandContext, schemaId: string): Promise<ApiPropertySchema> {
-  const body = await ctx.client.getJson<{ propertySchema: ApiPropertySchema }>(
-    `/api/property-schemas/${encodeURIComponent(schemaId)}`,
-  );
-  return body.propertySchema;
+  // Local-first (the server's projection is content-empty for a sealed log).
+  const local = await ctx.local();
+  return (local.getPropertySchema(schemaId) as unknown as { propertySchema: ApiPropertySchema }).propertySchema;
 }
 
 interface SelectResolution {
@@ -2780,10 +2793,11 @@ async function objectPropertySetBatch(ctx: CommandContext, options: {
   const jobs = Number.parseInt(options.jobs ?? "8", 10);
   if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) failUsage("--jobs must be an integer between 1 and 32");
 
-  // One schema listing resolves every name ref (uuid refs pass verbatim).
-  const { propertySchemas } = await ctx.client.getJson<{ propertySchemas: { id: string; name: string }[] }>(
-    "/api/property-schemas",
-  );
+  // One schema listing (local — the server projection is content-empty for a
+  // sealed log) resolves every name ref; uuid refs pass verbatim.
+  const { propertySchemas } = (await ctx.local()).listPropertySchemas() as {
+    propertySchemas: { id: string; name: string }[];
+  };
   const byName = new Map(propertySchemas.map((schema) => [schema.name.toLowerCase(), schema.id]));
   const resolveSchemaId = (ref: string): string =>
     PROPERTY_UUID_PATTERN.test(ref) ? ref : (byName.get(ref.trim().toLowerCase()) ?? ref);
@@ -3041,7 +3055,8 @@ interface ApiPropertySchema {
 }
 
 async function propertyList(ctx: CommandContext): Promise<void> {
-  const body = await ctx.client.getJson<{ propertySchemas: ApiPropertySchema[] }>("/api/property-schemas");
+  // Local-first (the server projection is content-empty for a sealed log).
+  const body = (await ctx.local()).listPropertySchemas() as { propertySchemas: ApiPropertySchema[] };
   // Resolve locality class ids to names for the human table (one listing
   // call; ids with no live class row fall back to the raw id).
   const scopedIds = [...new Set(body.propertySchemas.flatMap((schema) => schema.scopeClassIds ?? []))];
@@ -3066,9 +3081,9 @@ async function propertyList(ctx: CommandContext): Promise<void> {
 
 async function propertyGet(ctx: CommandContext, schemaRef: string): Promise<void> {
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  const body = await ctx.client.getJson<{ propertySchema: ApiPropertySchema }>(
-    `/api/property-schemas/${encodeURIComponent(schema.id)}`,
-  );
+  // Local-first (the server projection is content-empty for a sealed log).
+  const local = await ctx.local();
+  const body = local.getPropertySchema(schema.id) as unknown as { propertySchema: ApiPropertySchema };
   const eligibleClasses = await resolveEligibleClasses(ctx, body.propertySchema);
   emit(
     ctx,
@@ -3185,7 +3200,10 @@ async function propertyCreate(
   for (const ref of options.targetClass ?? []) {
     targetClassFilter.push((await resolveClassRef(ctx, ref)).id);
   }
-  const body = await ctx.client.postJson<{ propertySchema: ApiPropertySchema }>("/api/property-schemas", {
+  // Local-first write (E2EE-only: the server projection is content-empty
+  // for a sealed log — every content write rides the envelope seam, sealed
+  // at the boundary).
+  const payload: Record<string, unknown> = {
     propertySchemaId,
     name,
     type,
@@ -3203,7 +3221,11 @@ async function propertyCreate(
     ...(numberDecimals !== undefined ? { numberDecimals } : {}),
     ...(numberRounding !== undefined ? { numberRounding } : {}),
     ...(options.default !== undefined ? { defaultValue } : {}),
-  });
+  };
+  const local = await ctx.local();
+  await local.submitEnvelope(await local.makeEnvelope("propertySchema.create", payload, []), { push: false });
+  await local.push();
+  const body = { propertySchema: (local.getPropertySchema(propertySchemaId) as unknown as { propertySchema: ApiPropertySchema }).propertySchema };
   emit(ctx, `${body.propertySchema.id}\n`, body);
 }
 
@@ -3211,10 +3233,14 @@ async function propertyRename(ctx: CommandContext, schemaRef: string, name: stri
   const trimmed = name.trim();
   if (trimmed === "") failUsage("property rename: new name must not be empty");
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  const body = await ctx.client.patchJson<{ propertySchema: ApiPropertySchema }>(
-    `/api/property-schemas/${encodeURIComponent(schema.id)}`,
-    { name: trimmed },
+  // Local-first write — the rename rides the envelope seam (see propertyCreate).
+  const local = await ctx.local();
+  await local.submitEnvelope(
+    await local.makeEnvelope("propertySchema.update", { propertySchemaId: schema.id, name: trimmed }, []),
+    { push: false },
   );
+  await local.push();
+  const body = { propertySchema: (local.getPropertySchema(schema.id) as unknown as { propertySchema: ApiPropertySchema }).propertySchema };
   emit(ctx, `${JSON.stringify(body.propertySchema, null, 2)}\n`, body);
 }
 
@@ -3390,7 +3416,13 @@ async function propertyDelete(
     refusal: `Refusing to delete property schema "${schema.name}": authored values survive, but every binding and the schema row go inactive.\nRe-run with --yes to proceed.\n`,
     detail: { schemaId: schema.id },
   });
-  await ctx.client.deleteJson(`/api/property-schemas/${encodeURIComponent(schema.id)}`);
+  // Local-first write — the soft-delete rides the envelope seam.
+  const local = await ctx.local();
+  await local.submitEnvelope(
+    await local.makeEnvelope("propertySchema.delete", { propertySchemaId: schema.id }, []),
+    { push: false },
+  );
+  await local.push();
   emit(ctx, `deleted ${schema.id}\n`, { id: schema.id, deleted: true });
 }
 
@@ -3408,19 +3440,28 @@ async function propertyBind(
 ): Promise<void> {
   const klass = await resolveClassRef(ctx, classRef);
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  const res = await ctx.client.postJson<{ binding: unknown }>(
-    `/api/classes/${encodeURIComponent(klass.id)}/properties`,
-    { propertySchemaId: schema.id, active: true },
+  // Local-first write — the binding upsert rides the envelope seam.
+  const local = await ctx.local();
+  await local.submitEnvelope(
+    await local.makeEnvelope("class.property.set", { classId: klass.id, propertySchemaId: schema.id, active: true }, []),
+    { push: false },
   );
+  await local.push();
+  const res = { binding: local.classPropertyBinding(klass.id, schema.id) ?? { propertySchemaId: schema.id, active: true } };
   emit(ctx, `${JSON.stringify(res.binding, null, 2)}\n`, { classId: klass.id, ...res });
 }
 
 async function propertyUnbind(ctx: CommandContext, classRef: string, schemaRef: string): Promise<void> {
   const klass = await resolveClassRef(ctx, classRef);
   const schema = await resolvePropertySchemaRef(ctx, schemaRef);
-  const res = await ctx.client.deleteJson<{ unbound: boolean }>(
-    `/api/classes/${encodeURIComponent(klass.id)}/properties/${encodeURIComponent(schema.id)}`,
+  // Local-first write — the soft-unbind rides the envelope seam.
+  const local = await ctx.local();
+  await local.submitEnvelope(
+    await local.makeEnvelope("class.property.set", { classId: klass.id, propertySchemaId: schema.id, active: false }, []),
+    { push: false },
   );
+  await local.push();
+  const res = { unbound: (local.classPropertyBinding(klass.id, schema.id)?.active ?? false) === false };
   emit(ctx, `unbound ${schema.name} from ${klass.name}\n`, { classId: klass.id, schemaId: schema.id, ...res });
 }
 
@@ -3436,24 +3477,34 @@ async function propertyUnbind(ctx: CommandContext, classRef: string, schemaRef: 
  */
 async function ensurePropertySchema(ctx: CommandContext, name: SystemPropertyName): Promise<void> {
   const propertySchemaId = SYSTEM_PROPERTY_UUIDS[name];
+  const local = await ctx.local();
   try {
-    await ctx.client.getJson(`/api/property-schemas/${propertySchemaId}`);
+    local.getPropertySchema(propertySchemaId);
     return;
   } catch (error) {
     if (!(error instanceof CliError) || error.exitCode !== EXIT.domain) throw error;
   }
   const spec = SYSTEM_PROPERTY_SPECS[name];
   if (spec === undefined) throw new CliError(EXIT.domain, `no system spec for property schema "${name}"`);
-  await ctx.client.postJson("/api/property-schemas", {
-    propertySchemaId,
-    name,
-    type: spec.type,
-    multi: spec.multi ?? false,
-    ...(spec.options !== undefined ? { options: spec.options } : {}),
-    ...(spec.targetClassFilter !== undefined
-      ? { targetClassFilter: spec.targetClassFilter.map((className: SystemClassName) => SYSTEM_CLASS_UUIDS[className]) }
-      : {}),
-  });
+  // Local-first write — the ensure rides the envelope seam.
+  await local.submitEnvelope(
+    await local.makeEnvelope(
+      "propertySchema.create",
+      {
+        propertySchemaId,
+        name,
+        type: spec.type,
+        multi: spec.multi ?? false,
+        ...(spec.options !== undefined ? { options: spec.options } : {}),
+        ...(spec.targetClassFilter !== undefined
+          ? { targetClassFilter: spec.targetClassFilter.map((className: SystemClassName) => SYSTEM_CLASS_UUIDS[className]) }
+          : {}),
+      },
+      [],
+    ),
+    { push: false },
+  );
+  await local.push();
 }
 
 // --- source imports (bibtex / csl-json / zotero-rdf) -----------------------------
@@ -3763,9 +3814,10 @@ async function importKoreader(ctx: CommandContext, dir: string, options: { dryRu
   const estado = await resolvePropertySchemaRef(ctx, "Estado").catch(() => null);
   const estadoOptions = new Map<string, string>();
   if (estado !== null) {
-    const full = await ctx.client.getJson<{ propertySchema: { options?: Array<{ id: string; label: string }> } }>(
-      `/api/property-schemas/${estado.id}`,
-    );
+    // Local-first (the server projection is content-empty for a sealed log).
+    const full = local.getPropertySchema(estado.id) as unknown as {
+      propertySchema: { options?: Array<{ id: string; label: string }> };
+    };
     for (const option of full.propertySchema.options ?? []) estadoOptions.set(option.label, option.id);
   }
   const dateSchemas: Record<string, string | null> = {};
@@ -3985,9 +4037,10 @@ async function sourceReadingGesture(
   if (estado === null) {
     throw new CliError(EXIT.domain, "the reading tracker is not set up in this workspace — enable it in Sources settings (or create the 'Estado' property)");
   }
-  const estadoSchema = await ctx.client.getJson<{ propertySchema: { options?: Array<{ id: string; label: string }> } }>(
-    `/api/property-schemas/${estado.id}`,
-  );
+  // Local-first (the server projection is content-empty for a sealed log).
+  const estadoSchema = (await ctx.local()).getPropertySchema(estado.id) as unknown as {
+    propertySchema: { options?: Array<{ id: string; label: string }> };
+  };
   const optionOf = (label: string): string | undefined =>
     estadoSchema.propertySchema.options?.find((o) => o.label === label)?.id;
   const targetLabel = gesture === "mark-read" ? "Consumido" : gesture === "resume" ? "Leyendo" : "Abandonado";
@@ -4878,7 +4931,7 @@ async function runSourceImport(
       continue;
     }
     try {
-      await ctx.client.getJson(`/api/property-schemas/${SYSTEM_PROPERTY_UUIDS[name]}`);
+      (await ctx.local()).getPropertySchema(SYSTEM_PROPERTY_UUIDS[name]);
       schemaPlan.push({ name, status: "present" });
     } catch {
       schemaPlan.push({ name, status: "would-ensure" });
@@ -4888,9 +4941,10 @@ async function runSourceImport(
   // Adoption eligibility: the citekey schema's scope decides which class
   // closures may carry it (resolveEligibleClasses is the Slice-B helper,
   // lifted to module scope for exactly this reuse).
-  const citekeySchema = await ctx.client.getJson<{ propertySchema: ApiPropertySchema }>(
-    `/api/property-schemas/${SYSTEM_PROPERTY_UUIDS.citekey}`,
-  );
+  // Local-first (the server projection is content-empty for a sealed log).
+  const citekeySchema = (await ctx.local()).getPropertySchema(SYSTEM_PROPERTY_UUIDS.citekey) as unknown as {
+    propertySchema: ApiPropertySchema;
+  };
   const eligible = await resolveEligibleClasses(ctx, citekeySchema.propertySchema);
   const eligibleIds = eligible === null ? null : new Set(eligible.map((entry) => entry.id));
 
@@ -5443,7 +5497,7 @@ async function exportBibtex(ctx: CommandContext, options: {
   const ids = requireExportSelectors("export bibtex", options);
   const depth = parseDepth(options);
   const local = await ctx.local();
-  const schemaIndex = await fetchSchemaIndex(ctx.client);
+  const schemaIndex = await fetchSchemaIndex(local);
   const resolver = makeObjectResolver(local, schemaIndex);
   const included = await collectClosure(local, resolver, { ids, linkedTo: options.linkedTo, depth });
 
@@ -5624,6 +5678,27 @@ async function authLogin(
     createdAt: new Date().toISOString(),
   };
   updateServerState(ctx.statePath, ctx.stateKey, (current) => ({ ...current, credential }));
+  // E2EE is the only mode: the standing credential must open keyed
+  // workspaces. Install machine-key custody for the just-minted key (the
+  // two-phase flow's phase 2 — we hold the session) so later commands
+  // resolve workspace keys with no password and no cached master.
+  try {
+    const unlockBody = await keyClient.postJson<{ kdf: Parameters<typeof unwrapMasterKeyWithBytes>[1] }>(
+      "/api/auth/unlock",
+      { email, password },
+    );
+    const { bytes: masterBytes } = await unwrapMasterKeyWithBytes(password, unlockBody.kdf);
+    const masterKey = await importMasterKey(masterBytes, true);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const machineKey = await importMasterKey(deriveMachineKey(created.token, salt));
+    await keyClient.postJson(`/api/api-keys/${created.apiKey.id}/custody`, {
+      salt: b64uEncode(salt),
+      wrappedMaster: await wrapWorkspaceKey(machineKey, masterKey),
+    });
+  } catch {
+    // Custody is best-effort at login (a server without the custody surface,
+    // a kdf-less account): the first keyed command names the unlock path.
+  }
   const profile = ctx.opts.profile ?? "default";
   // --unlock: the same gesture finishes the keyed-workspace setup — the just-
   // minted user credential is the one that can unwrap the workspace key.

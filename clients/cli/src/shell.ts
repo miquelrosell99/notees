@@ -213,9 +213,9 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
   // `export` is a reserved word — not callable from plain script/REPL syntax,
   // so the ergonomic entry point is the exportMd alias (same function). The
   // content reads ride the local derived store (the server retired its
-  // content API in); the schema index is a surviving coordination read.
+  // content API in); the schema index is a local-store read.
   const exportMarkdown = async (ids: string[]): Promise<string> => {
-    const schemaIndex = await fetchSchemaIndex(client);
+    const schemaIndex = await fetchSchemaIndex(local);
     const bundle = await buildMarkdownBundle(local, schemaIndex, { ids, depth: 3 });
     return concatBundleMarkdown(bundle);
   };
@@ -300,55 +300,65 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
       ).object,
     unsetProperty: async (id, schemaId, idx = 0) =>
       (await local.unsetProperty(id, schemaId, idx)).object,
-    // Property-schema CRUD and class binding ride the surviving coordination
-    // routes (server-side writes); each helper refreshes the local store
-    // afterwards so a later helper in the same session observes the write.
-    propertySchemas: async () =>
-      (await client.getJson<{ propertySchemas: unknown[] }>("/api/property-schemas")).propertySchemas,
+    // Property-schema CRUD and class binding are local-first writes (the
+    // envelope seam, sealed at the boundary); the local apply is immediate,
+    // so a later helper in the same session observes the write.
+    propertySchemas: async () => (local.listPropertySchemas() as { propertySchemas: unknown[] }).propertySchemas,
     propertySchema: async (id) =>
-      (
-        await client.getJson<{ propertySchema: unknown }>(
-          `/api/property-schemas/${encodeURIComponent(id)}`,
-        )
-      ).propertySchema,
+      (local.getPropertySchema(id) as unknown as { propertySchema: unknown }).propertySchema,
     createPropertySchema: async (input) => {
-      const schema = (await client.postJson<{ propertySchema: unknown }>("/api/property-schemas", input)).propertySchema;
-      await local.refresh();
-      return schema;
+      await local.submitEnvelope(
+        await local.makeEnvelope("propertySchema.create", input as Record<string, unknown>, []),
+        { push: false },
+      );
+      await local.push();
+      return (local.getPropertySchema(
+        (input as { propertySchemaId: string }).propertySchemaId,
+      ) as unknown as { propertySchema: unknown }).propertySchema;
     },
     updatePropertySchema: async (id, fields) => {
-      const schema = (
-        await client.patchJson<{ propertySchema: unknown }>(
-          `/api/property-schemas/${encodeURIComponent(id)}`,
-          fields,
-        )
-      ).propertySchema;
-      await local.refresh();
-      return schema;
+      await local.submitEnvelope(
+        await local.makeEnvelope(
+          "propertySchema.update",
+          { propertySchemaId: id, ...(fields as Record<string, unknown>) },
+          [],
+        ),
+        { push: false },
+      );
+      await local.push();
+      return (local.getPropertySchema(id) as unknown as { propertySchema: unknown }).propertySchema;
     },
     deletePropertySchema: async (id) => {
-      const result = await client.deleteJson<{ id: string; deleted: boolean }>(
-        `/api/property-schemas/${encodeURIComponent(id)}`,
+      await local.submitEnvelope(
+        await local.makeEnvelope("propertySchema.delete", { propertySchemaId: id }, []),
+        { push: false },
       );
-      await local.refresh();
-      return result;
+      await local.push();
+      return { id, deleted: true };
     },
     setClassProperty: async (classId, propertySchemaId, fields) => {
-      const binding = (
-        await client.postJson<{ binding: unknown }>(
-          `/api/classes/${encodeURIComponent(classId)}/properties`,
-          { propertySchemaId, ...fields },
-        )
-      ).binding;
-      await local.refresh();
-      return binding;
+      await local.submitEnvelope(
+        await local.makeEnvelope(
+          "class.property.set",
+          { classId, propertySchemaId, ...(fields as Record<string, unknown>) },
+          [],
+        ),
+        { push: false },
+      );
+      await local.push();
+      return local.classPropertyBinding(classId, propertySchemaId) ?? null;
     },
     unsetClassProperty: async (classId, propertySchemaId) => {
-      const result = await client.deleteJson<{ classId: string; propertySchemaId: string; unbound: boolean }>(
-        `/api/classes/${encodeURIComponent(classId)}/properties/${encodeURIComponent(propertySchemaId)}`,
+      await local.submitEnvelope(
+        await local.makeEnvelope(
+          "class.property.set",
+          { classId, propertySchemaId, active: false },
+          [],
+        ),
+        { push: false },
       );
-      await local.refresh();
-      return result;
+      await local.push();
+      return { classId, propertySchemaId, unbound: true };
     },
     upload: async (filePath) => {
       const bytes = readFileSync(filePath);

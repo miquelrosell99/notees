@@ -19,6 +19,7 @@ import {
   Clock,
   b64uDecode,
   b64uEncode,
+  decryptEnvelope,
   deriveMachineKey,
   generateWorkspaceKey,
   importMasterKey,
@@ -40,6 +41,14 @@ import { bibToCsl, parseBibtex } from "@notees/export";
 import { Store } from "@notees/store";
 
 import { buildServer, defaultWorkspaceId } from "@notees/server";
+
+import {
+  createKeyedWorkspace,
+  harnessMasterKey,
+  keyWorkspaceForHarness,
+  mintMachineCustodyKey,
+  openHarnessWorkspaceKey,
+} from "./helpers/serve-harness.js";
 
 import { CLI_VERSION, run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
@@ -73,6 +82,8 @@ interface Harness {
   baseUrl: string;
   stateFile: string;
   io: Capture;
+  /** The machine-custody key (the keyed harness boot) — content commands ride it. */
+  cliKey: string;
   runCli(...args: string[]): Promise<number>;
   runCliWithStdin(stdin: string, ...args: string[]): Promise<number>;
   createPage(name: string, contentAst: unknown[]): Promise<string>;
@@ -96,9 +107,8 @@ async function bootServer(): Promise<Harness> {
       globalRequestsPerMinute: 10_000,
       maxMediaBytes: 50 * 1024 * 1024,
       maxDocumentBytes: 100 * 1024 * 1024,
-      loginPerMinute: 30,
+      loginPerMinute: 1000,
       signupEnabled: false,
-      requireKeyed: false,
       shareReads: "envelope",
       legacyShareCutoff: null,
       resolverTimeoutMs: 10_000,
@@ -109,6 +119,10 @@ async function bootServer(): Promise<Harness> {
   await app.listen({ port: 0, host: "127.0.0.1" });
   const { port } = app.server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
+  // The keyed harness boot (the E2EE-only removal): the default workspace
+  // carries a workspace_key row and the CLI rides a machine-custody key —
+  // its bootstrap seeds the store client-side (the server no longer seeds).
+  const cliKey = await keyWorkspaceForHarness(app);
 
   const io = new Capture();
   const harness: Harness = {
@@ -117,16 +131,17 @@ async function bootServer(): Promise<Harness> {
     baseUrl,
     stateFile,
     io,
+    cliKey,
     async runCli(...args: string[]) {
       io.stdoutText = "";
       io.stderrText = "";
-      return run(["--server", baseUrl, "--key", API_KEY, ...args], io);
+      return run(["--server", baseUrl, "--key", cliKey, ...args], io);
     },
     async runCliWithStdin(stdin: string, ...args: string[]) {
       io.stdoutText = "";
       io.stderrText = "";
       io.stdin = Readable.from([stdin]);
-      const code = await run(["--server", baseUrl, "--key", API_KEY, ...args], io);
+      const code = await run(["--server", baseUrl, "--key", cliKey, ...args], io);
       io.stdin = undefined;
       return code;
     },
@@ -736,23 +751,12 @@ describe("export markdown", () => {
       "--json", "object", "create", "--stdin",
     );
 
-    // Invert the position order through the relay write path (ids stay
-    // creation-ordered, so child order and id order genuinely differ). The
-    // crafted HLC runs ahead of the server-stamped creates.
-    const move = newEnvelope({
-      workspaceId: defaultWorkspaceId(),
-      actorId: "99999999-8888-4777-8666-555555555555",
-      deviceId: "test",
-      hlc: { physical: Date.now() + 1000, logical: 0 },
-      opType: "object.move",
-      payload: { objectId: c, parentId: pageId, beforeId: a },
-    });
-    const res = await fetch(`${h.baseUrl}/api/relay/v2/batch`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      body: JSON.stringify({ envelopes: [move] }),
-    });
-    expect(res.status).toBe(200);
+    // Invert the position order through the CLI's local-first write path
+    // (ids stay creation-ordered, so child order and id order genuinely
+    // differ). The move rides the object.move op through the envelope seam,
+    // sealed at the boundary — a raw plaintext ingest would poison the
+    // server's content-empty projection (fail-loud apply).
+    expect(await h.runCli("object", "move", c, "--parent", pageId, "--before", a)).toBe(EXIT.ok);
 
     expect(await h.runCli("export", "markdown", "--ids", pageId, "--stdout")).toBe(EXIT.ok);
     const first = h.io.stdoutText.indexOf("- order-first");
@@ -3142,13 +3146,20 @@ describe("property schema verbs", () => {
     expect((JSON.parse(h.io.stdoutText).propertySchema as { defaultValue: unknown }).defaultValue).toBe(7);
     expect(await h.runCli("object", "create", "--isClass", "--name", "pg7-shelf-2")).toBe(EXIT.ok);
     expect(await h.runCli("property", "bind", "pg7-shelf-2", "pg7-num")).toBe(EXIT.ok);
-    // The server's ingest persists before it applies, so a payload-semantic
-    // reject still leaves the envelope in THAT workspace's relay log — every
-    // later re-sync of the workspace would re-hit the unappliable envelope.
-    // The bad-default probe therefore rides a throwaway workspace.
-    const poisonWs = crypto.randomUUID();
+    // A payload-semantic reject fails BEFORE any push (local-first: the
+    // local apply throws), so the probe rides a throwaway KEYED workspace
+    // created under the harness account's master.
+    const login = await h.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json" },
+      payload: { email: "cli-ws@example.test", password: "correct horse battery staple" },
+    });
+    const authHeaders = { "x-api-key": login.json().token as string, "content-type": "application/json" };
+    const masterKey = await harnessMasterKey(h.app, authHeaders);
+    await createKeyedWorkspace(h.app, authHeaders, masterKey, "poison-ws");
     expect(
-      await h.runCli("--workspace", poisonWs, "property", "create", "pg7-num-bad", "--type", "number", "--default", '"not-a-number"'),
+      await h.runCli("--workspace", "poison-ws", "property", "create", "pg7-num-bad", "--type", "number", "--default", '"not-a-number"'),
     ).toBe(EXIT.domain);
   });
 });
@@ -3308,12 +3319,14 @@ describe("property audit", () => {
 });
 
 describe("doctor preflight (native module + key custody)", () => {
-  it("reports the native store module check and stays silent on custody for a keyless workspace", async () => {
+  it("reports the native store module check and the custody state for a keyed workspace", async () => {
     const h = harness;
     const io = new Capture();
-    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "doctor"], io)).toBe(EXIT.ok);
+    // The machine-custody key opens the keyed default workspace — doctor
+    // reports custody resolved, not just the native-module check.
+    expect(await run(["--server", h.baseUrl, "--key", h.cliKey, "doctor"], io)).toBe(EXIT.ok);
     expect(io.stdoutText).toContain("ok  native store module");
-    expect(io.stdoutText).not.toContain("keyed workspace");
+    expect(io.stdoutText).toContain("keyed workspace");
   });
 });
 
@@ -3573,26 +3586,32 @@ describe("shell (scripted mode)", () => {
 describe("workspace selection (--workspace)", () => {
   it("--workspace <name> resolves via the account listing and addresses that workspace", async () => {
     const h = harness;
-    // Name resolution is account-scoped: provision the first account, create
-    // a named workspace, and mint a user API key (the operator key cannot
-    // list workspaces).
-    const setup = await h.app.inject({
+    // Name resolution is account-scoped: provision the account (the keyed
+    // harness boot may have created it already), create a NAMED KEYED
+    // workspace under the account master, and mint a machine-custody key
+    // (a plain user key cannot open a keyed workspace — custody is what a
+    // standing CLI credential carries).
+    let setup = await h.app.inject({
       method: "POST",
-      url: "/api/setup",
+      url: "/api/auth/login",
       headers: { "content-type": "application/json" },
       payload: { email: "cli-ws@example.test", password: "correct horse battery staple" },
     });
-    expect(setup.statusCode).toBe(201);
+    if (setup.statusCode === 401) {
+      setup = await h.app.inject({
+        method: "POST",
+        url: "/api/setup",
+        headers: { "content-type": "application/json" },
+        payload: { email: "cli-ws@example.test", password: "correct horse battery staple" },
+      });
+    }
+    expect([200, 201]).toContain(setup.statusCode);
     const session = setup.json().token as string;
     const authHeaders = { "x-api-key": session, "content-type": "application/json" };
 
-    const workspace = (
-      await h.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders, payload: { name: "Notas-CLI-Test" } })
-    ).json();
-    const workspaceId = workspace.id as string;
-    const userKey = (
-      await h.app.inject({ method: "POST", url: "/api/api-keys", headers: authHeaders, payload: { name: "cli-test" } })
-    ).json().token as string;
+    const masterKey = await harnessMasterKey(h.app, authHeaders);
+    const workspaceId = await createKeyedWorkspace(h.app, authHeaders, masterKey, "Notas-CLI-Test");
+    const userKey = await mintMachineCustodyKey(h.app, authHeaders, masterKey);
 
     const io = new Capture();
     const code = await run(
@@ -3611,8 +3630,14 @@ describe("workspace selection (--workspace)", () => {
         headers: { "content-type": "application/json", "x-api-key": API_KEY },
         payload: { workspaceId: ws, afterSeq: 0, limit: 10000 },
       });
-      const envelopes = res.json().envelopes as Array<{ opType: string; payload: { objectId?: string } }>;
-      return envelopes.filter((e) => e.opType === "object.create").map((e) => e.payload.objectId ?? "");
+      // The wire is sealed — open the envelopes with the workspace key.
+      const wsKey = await openHarnessWorkspaceKey(h.app, ws);
+      const ids: string[] = [];
+      for (const e of res.json().envelopes as Envelope[]) {
+        if (e.opType !== "object.create") continue;
+        ids.push(((await decryptEnvelope(wsKey, e)).payload as { objectId?: string }).objectId ?? "");
+      }
+      return ids;
     };
     expect(await createsIn(workspaceId)).toContain(id);
     expect(await createsIn(defaultWorkspaceId())).not.toContain(id);
@@ -3802,7 +3827,7 @@ describe("config (per-profile defaults)", () => {
       // Bare `notees object list` — no flag, no env (beforeAll blanked them): the
       // stored default carries it.
       const io = new Capture();
-      expect(await run(["--key", API_KEY, "--json", "object", "list"], io)).toBe(EXIT.ok);
+      expect(await run(["--key", h.cliKey, "--json", "object", "list"], io)).toBe(EXIT.ok);
     });
   });
 
@@ -3837,16 +3862,16 @@ describe("config (per-profile defaults)", () => {
       // stored default was applied iff resolution fails on the bogus NAME
       // ("whatever" is not in the directory).
       const io = new Capture();
-      expect(await run(["--key", API_KEY, "object", "list"], io)).toBe(EXIT.usage);
+      expect(await run(["--key", h.cliKey, "object", "list"], io)).toBe(EXIT.usage);
       expect(io.stderrText).toContain('workspace "whatever" not found');
       // flag > stored: an explicit id works.
-      expect(await run(["--workspace", defaultWsId, "--key", API_KEY, "object", "list"], new Capture())).toBe(
+      expect(await run(["--workspace", defaultWsId, "--key", h.cliKey, "object", "list"], new Capture())).toBe(
         EXIT.ok,
       );
       // env > stored
       process.env.NOTEES_WORKSPACE = defaultWsId;
       try {
-        expect(await run(["--key", API_KEY, "object", "list"], new Capture())).toBe(EXIT.ok);
+        expect(await run(["--key", h.cliKey, "object", "list"], new Capture())).toBe(EXIT.ok);
       } finally {
         delete process.env.NOTEES_WORKSPACE;
       }
@@ -3974,14 +3999,11 @@ describe("auth store (existing API keys)", () => {
     });
     expect(login.statusCode).toBe(200);
     const session = login.json().token as string;
-    const minted = await h.app.inject({
-      method: "POST",
-      url: "/api/api-keys",
-      headers: { "x-api-key": session, "content-type": "application/json" },
-      payload: { name: "auth-store-test" },
-    });
-    expect(minted.statusCode).toBe(201);
-    return minted.json().token as string;
+    const authHeaders = { "x-api-key": session, "content-type": "application/json" };
+    // Machine custody: the stored key must OPEN the keyed default workspace
+    // (E2EE is the only mode — a plain user key cannot unwrap the key row).
+    const masterKey = await harnessMasterKey(h.app, authHeaders);
+    return mintMachineCustodyKey(h.app, authHeaders, masterKey);
   }
 
   it("rejects an invalid key (exit 3) and writes nothing to the state file", async () => {
@@ -4032,9 +4054,14 @@ describe("auth store (existing API keys)", () => {
       headers: { "content-type": "application/json", "x-api-key": API_KEY },
       payload: { workspaceId: defaultWorkspaceId(), afterSeq: 0, limit: 10000 },
     });
-    const creates = (cup.json().envelopes as Array<{ opType: string; payload: { objectId?: string } }>)
-      .filter((e) => e.opType === "object.create")
-      .map((e) => e.payload.objectId ?? "");
+    // The wire is sealed — open the envelopes with the workspace key to
+    // assert on the payload.
+    const wsKey = await openHarnessWorkspaceKey(h.app, defaultWorkspaceId());
+    const creates = [] as string[];
+    for (const e of cup.json().envelopes as Envelope[]) {
+      if (e.opType !== "object.create") continue;
+      creates.push(((await decryptEnvelope(wsKey, e)).payload as { objectId?: string }).objectId ?? "");
+    }
     expect(creates).toContain(created.id);
 
     const statusIo = new Capture();
@@ -4073,8 +4100,10 @@ describe("auth store (existing API keys)", () => {
     );
     const logoutIo = new Capture();
     expect(await run(["--server", h.baseUrl, "--profile", "revprobe", "auth", "logout"], logoutIo)).toBe(EXIT.ok);
-    // Not CLI-minted: no server-side revocation — the key still authenticates.
-    const probe = await h.app.inject({ method: "GET", url: "/api/classes", headers: { "x-api-key": token } });
+    // Not CLI-minted: no server-side revocation — the key still authenticates
+    // (the account listing; content reads are client-side for a keyed
+    // workspace).
+    const probe = await h.app.inject({ method: "GET", url: "/api/workspaces", headers: { "x-api-key": token } });
     expect(probe.statusCode).toBe(200);
     // …and locally it is gone.
     const afterIo = new Capture();
@@ -4177,7 +4206,7 @@ describe("interactive prompts (fake TTY)", () => {
     expect(await h.runCli("--json", "object", "create", "--name", "tty-confirm-yes")).toBe(EXIT.ok);
     const yesId = (JSON.parse(h.io.stdoutText) as { id: string }).id;
     const yesIo = fakeTtyIo("y\n");
-    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "object", "delete", yesId], yesIo)).toBe(EXIT.ok);
+    expect(await run(["--server", h.baseUrl, "--key", h.cliKey, "object", "delete", yesId], yesIo)).toBe(EXIT.ok);
     expect(yesIo.stderrText).toContain("About to move to trash");
     expect(yesIo.stderrText).toContain("Proceed? [y/N] ");
     expect(yesIo.stdoutText).toContain("deleted");
@@ -4185,12 +4214,12 @@ describe("interactive prompts (fake TTY)", () => {
     expect(await h.runCli("--json", "object", "create", "--name", "tty-confirm-no")).toBe(EXIT.ok);
     const noId = (JSON.parse(h.io.stdoutText) as { id: string }).id;
     const noIo = fakeTtyIo("n\n");
-    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "object", "delete", noId], noIo)).toBe(EXIT.usage);
+    expect(await run(["--server", h.baseUrl, "--key", h.cliKey, "object", "delete", noId], noIo)).toBe(EXIT.usage);
     expect(noIo.stderrText).toContain("aborted");
     expect(noIo.stderrText).toContain("not confirmed");
     // The declined delete never happened.
     const getIo = new Capture();
-    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "--json", "object", "get", noId], getIo)).toBe(EXIT.ok);
+    expect(await run(["--server", h.baseUrl, "--key", h.cliKey, "--json", "object", "get", noId], getIo)).toBe(EXIT.ok);
     expect((JSON.parse(getIo.stdoutText) as { object: { isActive: boolean } }).object.isActive).toBe(true);
   });
 
@@ -4199,7 +4228,7 @@ describe("interactive prompts (fake TTY)", () => {
     expect(await h.runCli("--json", "object", "create", "--name", "tty-json-noprompt")).toBe(EXIT.ok);
     const id = (JSON.parse(h.io.stdoutText) as { id: string }).id;
     const io = fakeTtyIo("y\n");
-    expect(await run(["--server", h.baseUrl, "--key", API_KEY, "--json", "object", "delete", id], io)).toBe(EXIT.usage);
+    expect(await run(["--server", h.baseUrl, "--key", h.cliKey, "--json", "object", "delete", id], io)).toBe(EXIT.usage);
     expect(io.stderrText).toContain("Refusing to move to trash");
     expect(io.stderrText).toContain("Re-run with --yes to proceed");
     expect(io.stderrText).not.toContain("Proceed? [y/N]");
@@ -4273,21 +4302,15 @@ describe("class remap", () => {
     for (const name of ["remap-m1", "remap-m2"]) {
       expect(await h.runCli("--json", "object", "create", "--name", name, "--class", fromId)).toBe(EXIT.ok);
     }
-    const setExtends = newEnvelope({
-      workspaceId: defaultWorkspaceId(),
-      actorId: "99999999-8888-4777-8666-555555555555",
-      deviceId: "test",
-      hlc: { physical: Date.now() + 1000, logical: 0 },
-      opType: "class.setExtends",
-      payload: { classId: extenderId, parentClassIds: [fromId] },
-    });
-    const ingestRes = await h.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      payload: { envelopes: [setExtends] },
-    });
-    expect(ingestRes.statusCode).toBe(200);
+    // The extends edge rides the local-first envelope seam (a raw plaintext
+    // ingest would hit the server's fail-loud apply against its
+    // content-empty projection).
+    expect(
+      await h.runCliWithStdin(
+        `await submitOp("class.setExtends", ${JSON.stringify({ classId: extenderId, parentClassIds: [fromId] })}, ["${extenderId}"]);`,
+        "shell",
+      ),
+    ).toBe(EXIT.ok);
 
     // Preview: no --yes → exit 2 with the blast radius, nothing written.
     const memberCount = async (title: string): Promise<number | undefined> => {
@@ -4348,17 +4371,18 @@ describe("class set-extends", () => {
     expect(machine.class.name).toBe("sx-child");
     expect(machine.parentClassIds.length).toBe(2);
 
-    // REPLACE semantics: re-setting with only sx-a detaches sx-b.
+    // REPLACE semantics: re-setting with only sx-a detaches sx-b. (Class
+    // listing is local-first — the server projection is content-empty for a
+    // keyed workspace.)
     expect(await h.runCli("class", "set-extends", "sx-child", "sx-a", "--yes")).toBe(EXIT.ok);
-    const listRes = await h.app.inject({
-      method: "GET",
-      url: "/api/classes",
-      headers: { "x-api-key": API_KEY },
-    });
-    const row = (listRes.json().classes as Array<{ name: string; parentClassIds: string[] }>).find(
-      (c) => c.name === "sx-child",
-    );
-    const aId = (listRes.json().classes as Array<{ name: string; id: string }>).find((c) => c.name === "sx-a")!.id;
+    expect(await h.runCli("--json", "class", "list")).toBe(EXIT.ok);
+    const listedClasses = JSON.parse(h.io.stdoutText).classes as Array<{
+      name: string;
+      id: string;
+      parentClassIds: string[];
+    }>;
+    const row = listedClasses.find((c) => c.name === "sx-child");
+    const aId = listedClasses.find((c) => c.name === "sx-a")!.id;
     expect(row?.parentClassIds).toEqual([aId]);
   });
 
@@ -5313,7 +5337,7 @@ describe("covers (one-gesture cover)", () => {
     };
     const session = await openLocalWorkspace({
       server: h.baseUrl,
-      apiKey: API_KEY,
+      apiKey: h.cliKey,
       workspaceId: defaultWorkspaceId(),
       storeDir: join(dirname(h.stateFile), "stores"),
     });
@@ -5883,13 +5907,6 @@ describe("auth unlock/lock (E2EE master-key cache)", () => {
     expect(h.io.stdoutText).toContain("nothing to clear");
   });
 
-  it("auth unlock on a keyless workspace reports a no-op", async () => {
-    const h = harness;
-    expect(await h.runCli("auth", "unlock")).toBe(EXIT.ok);
-    expect(h.io.stdoutText).toContain("not encrypted");
-    expect(h.io.stdoutText).toContain("nothing to unlock");
-  });
-
   it("keyed workspace: unlock caches the master key, later commands ride the cache, lock reverts", async () => {
     const h = harness;
     // The account provisioned in the workspace-selection describe; under a
@@ -5913,14 +5930,10 @@ describe("auth unlock/lock (E2EE master-key cache)", () => {
     const session = login.json().token as string;
     const authHeaders = { "x-api-key": session, "content-type": "application/json" };
 
-    const workspace = (
-      await h.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders, payload: { name: "E2EE-CLI" } })
-    ).json();
-    const workspaceId = workspace.id as string;
-
     // Client-side custody: re-derive the account master key (the same
-    // /auth/unlock round-trip the CLI rides), wrap a fresh workspace key
-    // with it, publish the wrapped key (first write wins server-side).
+    // /auth/unlock round-trip the CLI rides) and create the workspace with
+    // a wrappedKey bundle — keying is unconditional, the bundle is the
+    // creation payload (first write wins: the key row is born with it).
     const unlock = await h.app.inject({
       method: "POST",
       url: "/api/auth/unlock",
@@ -5934,13 +5947,10 @@ describe("auth unlock/lock (E2EE master-key cache)", () => {
     );
     const workspaceKey = await generateWorkspaceKey();
     const wrappedKey = await wrapWorkspaceKey(masterKey, workspaceKey);
-    const putKey = await h.app.inject({
-      method: "PUT",
-      url: `/api/workspaces/${workspaceId}/key`,
-      headers: authHeaders,
-      payload: { wrappedKey },
-    });
-    expect(putKey.statusCode).toBe(204);
+    const workspace = (
+      await h.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders, payload: { name: "E2EE-CLI", wrappedKey } })
+    ).json();
+    const workspaceId = workspace.id as string;
 
     const userKey = (
       await h.app.inject({ method: "POST", url: "/api/api-keys", headers: authHeaders, payload: { name: "e2ee-cli-test" } })
@@ -6025,11 +6035,6 @@ describe("auth unlock/lock (E2EE master-key cache)", () => {
     const session = login.json().token as string;
     const authHeaders = { authorization: `Bearer ${session}`, "content-type": "application/json" };
 
-    const workspace = (
-      await h.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders, payload: { name: "E2EE-Machine" } })
-    ).json();
-    const workspaceId = workspace.id as string;
-
     const unlock = await h.app.inject({
       method: "POST",
       url: "/api/auth/unlock",
@@ -6045,13 +6050,11 @@ describe("auth unlock/lock (E2EE master-key cache)", () => {
     // unwrap path's handle is non-extractable by construction).
     const masterKey = await importMasterKey(masterBytes, true);
     const wsKey = await generateWorkspaceKey();
-    const putKey = await h.app.inject({
-      method: "PUT",
-      url: `/api/workspaces/${workspaceId}/key`,
-      headers: authHeaders,
-      payload: { wrappedKey: await wrapWorkspaceKey(masterKey, wsKey) },
-    });
-    expect(putKey.statusCode).toBe(204);
+    // Keying is unconditional: the bundle rides the creation payload.
+    const workspace = (
+      await h.app.inject({ method: "POST", url: "/api/workspaces", headers: authHeaders, payload: { name: "E2EE-Machine", wrappedKey: await wrapWorkspaceKey(masterKey, wsKey) } })
+    ).json();
+    const workspaceId = workspace.id as string;
 
     // Phase 1: mint. Phase 2: install custody (wrap the master under a key
     // derived from the fresh token).

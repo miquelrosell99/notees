@@ -72,12 +72,14 @@ export function toExportNode(obj: ExportApiObject, schemaIndex?: SchemaIndex): E
   };
 }
 
-/** Fetch the workspace's property schemas once (the per-type export branches
- * need each schema's type + options). */
-export async function fetchSchemaIndex(client: ApiClient): Promise<SchemaIndex> {
-  const body = await client.getJson<{
+/** The workspace's property schemas from the LOCAL store (the per-type export
+ * branches need each schema's type + options; the server's projection is
+ * content-empty for a sealed log — schema metadata is local-first like every
+ * content read since the content API retired). */
+export async function fetchSchemaIndex(local: LocalWorkspace): Promise<SchemaIndex> {
+  const body = local.listPropertySchemas() as {
     propertySchemas: Array<{ id: string; type: string; options: Array<{ id: string; label: string }> | null }>;
-  }>("/api/property-schemas");
+  };
   return new Map(body.propertySchemas.map((schema) => [schema.id, { type: schema.type, options: schema.options }]));
 }
 

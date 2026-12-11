@@ -16,7 +16,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { chainNodeIds } from "@notees/domain";
+import { buildSystemSeedEnvelopes, chainNodeIds } from "@notees/domain";
+import { newEnvelope } from "@notees/protocol";
 import { buildServer } from "@notees/server";
 
 import { run, type CliIo } from "../src/cli.js";
@@ -59,6 +60,8 @@ interface Harness {
   fixtureFile: string;
   runCli(workspace: string, ...args: string[]): Promise<number>;
   runCliWithStdin(workspace: string, stdin: string, ...args: string[]): Promise<number>;
+  /** Seed the workspace's system manifest through the relay (idempotent). */
+  ensureSeeded(workspace: string): Promise<void>;
   /** Direct client against a workspace (seeding verbs the CLI lacks). */
   clientFor(workspace: string): ApiClient;
   /** Local-first read session against a workspace (the content reads the retired API used to serve). */
@@ -84,9 +87,8 @@ async function boot(): Promise<Harness> {
       globalRequestsPerMinute: 10_000,
       maxMediaBytes: 50 * 1024 * 1024,
       maxDocumentBytes: 100 * 1024 * 1024,
-      loginPerMinute: 10,
+      loginPerMinute: 1000,
       signupEnabled: false,
-      requireKeyed: false,
       shareReads: "envelope",
       legacyShareCutoff: null,
       resolverTimeoutMs: 10_000,
@@ -99,18 +101,50 @@ async function boot(): Promise<Harness> {
   const baseUrl = `http://127.0.0.1:${port}`;
   const io = new Capture();
   const fixtureFile = buildFixtureFile(dataDir);
+  // The server no longer seeds anything (the keyless seed shim died with the
+  // E2EE-only removal): the harness seeds each fresh workspace through the
+  // relay — the log carries the manifest (envelope ids are fixed, so the
+  // ingest dedups and reseeds are no-ops).
+  const seeded = new Set<string>();
+  const ensureSeeded = async (workspace: string): Promise<void> => {
+    if (seeded.has(workspace)) return;
+    seeded.add(workspace);
+    let clock = 1_700_000_000_000;
+    const envelopes = buildSystemSeedEnvelopes((opType, payload) =>
+      newEnvelope({
+        workspaceId: workspace,
+        actorId: "99999999-8888-4777-8666-555555555555",
+        deviceId: "logseq-test",
+        client: "test",
+        hlc: { physical: (clock += 1), logical: 0 },
+        affectedNodeIds: [],
+        opType,
+        payload,
+      }),
+    );
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", "x-api-key": API_KEY },
+      payload: { envelopes },
+    });
+    if (res.statusCode !== 200) throw new Error(`harness seed failed: HTTP ${res.statusCode}`);
+  };
   return {
     app,
     dataDir,
     baseUrl,
     io,
     fixtureFile,
+    ensureSeeded,
     async runCli(workspace, ...args) {
+      await ensureSeeded(workspace);
       io.stdoutText = "";
       io.stderrText = "";
       return run(["--server", baseUrl, "--key", API_KEY, "--workspace", workspace, ...args], io);
     },
     async runCliWithStdin(workspace, stdin, ...args) {
+      await ensureSeeded(workspace);
       io.stdoutText = "";
       io.stderrText = "";
       const { Readable } = await import("node:stream");

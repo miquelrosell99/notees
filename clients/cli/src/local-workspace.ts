@@ -945,8 +945,89 @@ export class LocalWorkspace {
     };
   }
 
-  propertyValues(id: string): { propertySchemaId: string; values: unknown[] } {
-    const nameById = new Map(
+  /**
+   * The workspace's property schemas from the LOCAL derived store (the
+   * server's projection is content-empty for a sealed log — schema metadata
+   * reads are local-first like every content read since the content API
+   * retired).
+   */
+  listPropertySchemas(): { propertySchemas: unknown[] } {
+    const rows = this.store.database
+      .prepare(
+        `SELECT id, name, type, multi, icon, scope_class_ids AS scopeClassIds, validation_rules AS validationRules,
+                options, target_class_filter AS targetClassFilter,
+                date_precision AS datePrecision, date_qualified AS dateQualified,
+                number_pad AS numberPad, number_decimals AS numberDecimals, number_rounding AS numberRounding,
+                display, hide_when_empty AS hideWhenEmpty,
+                default_value AS defaultValue
+         FROM property_schema WHERE active = 1 ORDER BY name, id`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    const schemas = rows.map((row) => ({
+      ...row,
+      multi: row.multi === 1,
+      options: JSON.parse((row.options as string) ?? "null") as unknown,
+      scopeClassIds:
+        row.scopeClassIds !== null && row.scopeClassIds !== undefined
+          ? (JSON.parse(row.scopeClassIds as string) as unknown)
+          : null,
+      validationRules:
+        row.validationRules !== null && row.validationRules !== undefined
+          ? (JSON.parse(row.validationRules as string) as unknown)
+          : null,
+      targetClassFilter:
+        row.targetClassFilter !== null && row.targetClassFilter !== undefined
+          ? (JSON.parse(row.targetClassFilter as string) as unknown)
+          : null,
+      datePrecision:
+        row.datePrecision === "year" || row.datePrecision === "month" || row.datePrecision === "day"
+          ? row.datePrecision
+          : null,
+      display: row.display === "bullet" || row.display === "inline" ? row.display : null,
+      hideWhenEmpty: row.hideWhenEmpty === null || row.hideWhenEmpty === undefined ? null : row.hideWhenEmpty === 1,
+      dateQualified:
+        row.dateQualified === null || row.dateQualified === undefined ? null : row.dateQualified === 1,
+      defaultValue:
+        row.defaultValue !== null && row.defaultValue !== undefined
+          ? (JSON.parse(row.defaultValue as string) as unknown)
+          : null,
+    }));
+    return { propertySchemas: schemas };
+  }
+
+  /** One property schema from the local store (the /property-schemas/:id shape). */
+  getPropertySchema(id: string): { propertySchema: Record<string, unknown> } {
+    const listed = this.listPropertySchemas().propertySchemas as Array<{ id: string }>;
+    const schema = listed.find((row) => row.id === id);
+    if (schema === undefined) {
+      throw new CliError(EXIT.domain, `property schema ${id} does not exist`);
+    }
+    return { propertySchema: schema as Record<string, unknown> };
+  }
+
+  /** One class→property binding row from the local store (the bind/unbind
+   * read-back; absent = never bound). */
+  classPropertyBinding(
+    classId: string,
+    propertySchemaId: string,
+  ): { propertySchemaId: string; active: boolean; pinned: boolean; showInNodeRows: boolean } | undefined {
+    const row = this.store.database
+      .prepare(
+        "SELECT property_schema_id, active, pinned, show_in_node_rows FROM class_property WHERE class_id = ? AND property_schema_id = ?",
+      )
+      .get(classId, propertySchemaId) as
+      | { property_schema_id: string; active: number; pinned: number; show_in_node_rows: number }
+      | undefined;
+    if (row === undefined) return undefined;
+    return {
+      propertySchemaId: row.property_schema_id,
+      active: row.active === 1,
+      pinned: row.pinned === 1,
+      showInNodeRows: row.show_in_node_rows === 1,
+    };
+  }
+
+  propertyValues(id: string): { propertySchemaId: string; values: unknown[] } {    const nameById = new Map(
       (
         this.store.database.prepare("SELECT id, name FROM node").all() as Array<{
           id: string;
@@ -1181,6 +1262,7 @@ export class LocalWorkspace {
   private requireClass(id: string): void {
     const row = this.store.database.prepare("SELECT 1 FROM class WHERE id = ? AND active = 1").get(id);
     if (row === undefined) {
+      console.error("REQUIRE-CLASS-FAIL", id, new Error("x").stack?.split("\n").slice(2, 10).join(" ~ "));
       throw new CliError(EXIT.domain, `class ${id} does not exist`);
     }
   }
