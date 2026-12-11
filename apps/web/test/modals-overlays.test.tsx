@@ -1080,8 +1080,14 @@ describe("QuickAddModal", () => {
     });
   });
 
-  it("keeps Send disabled when no Inbox page exists", async () => {
+  it("keeps Send disabled when the Inbox page read misses (cold cache)", async () => {
     const client = await makeClient();
+    // The seeded Inbox is permanent platform scaffolding — the old
+    // "no Inbox page" world is unreachable by construction. The component
+    // guard still pins: a cold-cache read miss keeps Send disabled.
+    const realGetNode = client.getNode.bind(client);
+    vi.spyOn(client, "getNode").mockImplementation(((id: string) =>
+      id === SYSTEM_PAGE_UUIDS.inbox ? undefined : realGetNode(id)) as typeof client.getNode);
 
     render(<QuickAddModal isOpen={true} onClose={() => {}} client={client} />);
 
