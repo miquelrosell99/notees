@@ -63,6 +63,13 @@ this skill enforces the laws.
   conversion.
 - Reference the core in-tree at `packages/*` (+ `apps/server` for the wire
   server behavior) in this monorepo — never hardcode host paths.
+- Sync status chrome lives in `lib/shared/widgets/sync_status.dart`
+  (`SyncStatusHost`, above `MaterialApp.router`): a non-blocking,
+  SafeArea-wrapped 400 ms delay-gated top bar that promotes to a labeled
+  pill past 5 s, paired with the Settings status dot and the read-only
+  `SyncStatusSheet`. Never reintroduce a blocking catch-up overlay or a
+  raw `top: 0` overlay under the status bar. Full fleet contract:
+  `flutter-app-lifecycle` → `references/sync-status-chrome.md`.
 
 Longer workflow detail (fixture sync procedure, adding an op type, the
 analyze pitfalls that break CI): `references/development-workflow.md`.
