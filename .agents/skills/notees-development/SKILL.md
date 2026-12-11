@@ -71,6 +71,14 @@ summary here.
    (E2EE shipped 2026-11 and keying is unconditional — no plaintext path).
    Never document, test, or build against designed-only items as if they
    existed.
+   **The E2EE tooling ruling** (2026-12-11): E2EE is the only mode — every
+   tool works through the sealed boundary or refuses NAMING the keyed route;
+   nothing keyless ships. Server-side tooling is metadata-level only by design
+   (the `auditDanglingRefs` walk, the keyless seed shim — the legacy shape);
+   content-level judgments ride a keyed client (the quarantine table the
+   synced projection carries, the keyed reconcile, and
+   `scripts/sweep-reference-ghosts-keyed.mts` — the V4 sweep's keyed arm).
+   Detail: `docs/developers/migrations.md` §1.A.
 7. **Code wins over design docs** where they disagree — fix the doc in the
    same pass (freshness cues: `packages/protocol/WIRE.md` for the wire,
    `packages/store/src/schema.ts` for the derived schema).
