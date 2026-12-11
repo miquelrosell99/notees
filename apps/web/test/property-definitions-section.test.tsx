@@ -183,10 +183,14 @@ describe("S6 PropertyDefinitionsSection", () => {
     // update {targetClassFilter}.
     fireEvent.click(screen.getByRole("button", { name: "Definition settings for link" }));
     const dialog = screen.getByRole("dialog");
-    // The ClassMultiPickField's SelectTrigger adds the class.
+    // The ClassMultiPickField's SelectTrigger adds the class. The seeded
+    // roster floods the empty-query browse — search for the fixture class
+    // before clicking its row.
     fireEvent.click(within(dialog).getByRole("button", { name: "Target classes" }));
     await flushWrites();
-    fireEvent.click(screen.getByText("Target"));
+    fireEvent.change(screen.getByLabelText("Search classes"), { target: { value: "Target" } });
+    await flushWrites();
+    fireEvent.click(await screen.findByText("Target"));
     await flushWrites();
 
     expect(client.listPropertySchemas().find((s) => s.id === schemaId)?.targetClassFilter).toEqual([
