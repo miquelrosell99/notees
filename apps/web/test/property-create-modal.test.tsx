@@ -120,7 +120,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
     render(<PropertyCreateModal isOpen client={client} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Author" } });
     fireEvent.click(screen.getByRole("radio", { name: /^Object/ }));
-    await pickClass("Target classes", "Person");
+    await pickClass("Target classes", "Pc Probe Person");
     fireEvent.click(screen.getByRole("button", { name: "Create Property" }));
     await flushWrites();
     const schema = client.listPropertySchemas().find((s) => s.name === "Author");
