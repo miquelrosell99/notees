@@ -1,96 +1,29 @@
 /**
- * Object API (single-user surface, /api): nodes, classes, properties,
- * search, backlinks. Every write IS an envelope through the same pipeline as
- * /batch (the server stamps id/HLC/timestamp/actor from the API key) — one
- * write path, per the hard invariant.
+ * Surviving object-adjacent HTTP surface (/api): property schemas, class
+ * property bindings, name/source resolution, and the class catalog. Every
+ * write IS an envelope through the same pipeline as /batch (the server
+ * stamps id/HLC/timestamp/actor from the API key) — one write path, per the
+ * hard invariant. Node CRUD, object search, query execution, and merge ride
+ * the clients' local derived stores over the relay log.
  */
 
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { uuidv7 } from "uuidv7";
 
 import {
-  classCreatePayload,
   classPropertySetPayload,
   classPropertyUnsetPayload,
-  classUnassignPayload,
-  colorValueSchema,
-  objectCreatePayload,
-  objectRestorePayload,
-  objectUpdatePayload,
   propertySchemaCreatePayload,
   propertySchemaDeletePayload,
   propertySchemaUpdatePayload,
-  propertySetPayload,
-  propertyUnsetPayload,
-  tagUnassignPayload,
 } from "@notees/protocol";
 import { deriveDisplayName, fullTitleOf, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
-import { parseQueryAst, runAggregate, runQuery } from "@notees/query";
-import { visiblePropertyValueRows, type NodeRow, type Store, planMerge, MergeGuardError } from "@notees/store";
+import { visiblePropertyValueRows, type NodeRow, type Store } from "@notees/store";
 
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { adsTokenFor } from "./routes-prefs.js";
 import { resolvePdfSource, resolveSourceMetadata } from "./resolve-source.js";
-import { requireUser } from "./routes-auth.js";
-
-/**
- * Query-string booleans: only the strings "true"/"false" coerce (a bare
- * z.coerce.boolean() would turn the string "false" into true).
- */
-const booleanQueryParam = z
-  .union([z.literal("true"), z.literal("false")])
-  .transform((value) => value === "true");
-
-const listQuerySchema = z
-  .object({
-    /** Class identity bit filter (Revision 12 embedding model). */
-    isClass: booleanQueryParam.optional(),
-    /**
-     * Embedding-flag filter: true selects the embedded body rows (parented
-     * non-class nodes with the flag set — the Block role), false the
-     * standalone rows (non-class roots plus standalone children — the Page
-     * role).
-     */
-    isEmbedded: booleanQueryParam.optional(),
-    class: z.string().uuid().optional(),
-    /** Direct-children filter: parent_id equality. */
-    parent: z.string().uuid().optional(),
-    /** Trash listing: true selects inactive rows (trashed), false/omitted the
-     * default active rows. Position-order reads use GET /objects/:id/children;
-     * this filter is for scans and bulk audits. */
-    trashed: booleanQueryParam.optional(),
-    q: z.string().max(512).optional(),
-    /**
-     * Property filter `?property=<schemaId>:<value>` — exact match on the
-     * JSON-encoded scalar stored in property_value (a string value matches
-     * its JSON form, e.g. kuhn1962 ↔ "kuhn1962"). The value part is
-     * everything after the FIRST colon (URLs contain colons).
-     */
-    property: z
-      .string()
-      .regex(/^[^:]+:.*$/s)
-      .optional(),
-    limit: z.coerce.number().int().min(1).max(500).default(50),
-    cursor: z.string().optional(),
-  })
-  .strict();
-
-const propertyWriteBodySchema = z
-  .object({
-    propertySchemaId: z.string().uuid(),
-    value: z.unknown(),
-    idx: z.number().int().nonnegative().default(0),
-    metadata: z.record(z.unknown()).optional(),
-  })
-  .strict();
-
-const propertyDeleteQuerySchema = z
-  .object({
-    idx: z.coerce.number().int().nonnegative().default(0),
-  })
-  .strict();
 
 /** propertySchema.update body: the patch fields only (the id is the route param). */
 const propertySchemaUpdateBodySchema = propertySchemaUpdatePayload
@@ -102,103 +35,10 @@ const classPropertySetBodySchema = classPropertySetPayload
   .omit({ classId: true })
   .refine((body) => Object.keys(body).length > 1, { message: "at least one binding field to set" });
 
-/** object merge body: the merge destination (SCHEMA.md "Node merge"). */
-const mergeBodySchema = z.object({ targetId: z.string().uuid() }).strict();
-
-const createBodySchema = z
-  .object({
-    /**
-     * Revision 12 embedding model. `isClass: true` declares a class node — the
-     * write becomes a class.create envelope (classes are always roots, so
-     * parentId / classIds / isEmbedded must not accompany it). Otherwise
-     * the write is object.create and `isEmbedded` sets the embedding flag
-     * (applier default: false/standalone when parentless, true/embedded
-     * when parented).
-     */
-    isClass: z.boolean().optional(),
-    isEmbedded: z.boolean().optional(),
-    /** Title-is-content: becomes the node's initial text content. */
-    name: z.string().max(1024).optional(),
-    contentAst: z.array(z.unknown()).optional(),
-    classIds: z.array(z.string().uuid()).default([]),
-    parentId: z.string().uuid().nullable().optional(),
-    /** Caller-chosen id (deterministic content-addressed ids — the date
-     * chain roots; the op payload has always accepted one). Defaults to a
-     * fresh UUIDv7. A taken id fails loud with 409. */
-    id: z.string().uuid().optional(),
-  })
-  .strict();
-
-const updateBodySchema = z
-  .object({
-    /** Embedding-flag toggle: promotion/demotion between the standalone
-     * Page role (isEmbedded: false) and the embedded Block role
-     * (isEmbedded: true) under the parent. */
-    isEmbedded: z.boolean().optional(),
-    icon: z.string().max(64).optional(),
-    /** Preset token or #RRGGBB hex; null clears (SCHEMA.md color grammar). */
-    color: colorValueSchema.nullish(),
-    contentAst: z.array(z.unknown()).optional(),
-    /**
-     * The wire node fields (SCHEMA.md "Node structure" — the icon/color
-     * precedent): presence writes, null clears, exactly like the
-     * `object.update` payload they forward into.
-     */
-    coverAssetId: z.string().uuid().nullable().optional(),
-    bannerAssetId: z.string().uuid().nullable().optional(),
-    aliasedNodeId: z.string().uuid().nullable().optional(),
-    /**
-     * optimistic-concurrency guard, HTTP-layer only (never
-     * enters the op payload): the node's `hlc` as last seen by the caller.
-     * The node row's (hlc_physical, hlc_logical) is the one natural
-     * per-node revision (bumped by object.update/object.move); a stale
-     * value fails 409 conflict. Other mutations have no natural revision
-     * and deliberately offer no base check — see the OpenAPI
-     * x-revision-checks extension.
-     */
-    baseRevision: z
-      .object({
-        physical: z.number().int().nonnegative(),
-        logical: z.number().int().nonnegative(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
-  .refine((body) => Object.keys(body).length > 0, { message: "at least one field to update" });
-
-const searchQuerySchema = z
-  .object({
-    q: z.string().min(1).max(512),
-    isClass: booleanQueryParam.optional(),
-    isEmbedded: booleanQueryParam.optional(),
-    limit: z.coerce.number().int().min(1).max(500).default(50),
-    /**
-     * Offset cursor from a previous response's `nextCursor` —
-     * opaque to callers; anything not a decimal offset fails 422.
-     */
-    cursor: z.string().regex(/^\d+$/).optional(),
-  })
-  .strict();
-
 const resolveQuerySchema = z
   .object({
     /** The node's display name (title-is-content: the derived content title). */
     name: z.string().min(1),
-  })
-  .strict();
-
-const deleteQuerySchema = z
-  .object({
-    permanent: z.coerce.boolean().default(false),
-    confirm: z.string().optional(),
-  })
-  .strict();
-
-const queryBodySchema = z
-  .object({
-    /** The versioned QueryAST (validated fail-loud by parseQueryAst). */
-    ast: z.unknown(),
   })
   .strict();
 
@@ -322,14 +162,6 @@ function mentionNameResolverOf(store: Store): (targetNodeId: string) => string |
   return (id) => resolve(id, new Set());
 }
 
-function requireNode(store: Store, id: string): NodeRow {
-  const row = store.getNode(id);
-  if (row === undefined) {
-    throw new AppError(404, "not_found", `object ${id} does not exist`);
-  }
-  return row;
-}
-
 function requireClass(store: Store, id: string): void {
   const row = store.database.prepare("SELECT 1 FROM class WHERE id = ? AND active = 1").get(id);
   if (row === undefined) {
@@ -421,10 +253,9 @@ function classNameFromNode(nodeContent: string | null, nodeClassIds: string | nu
 }
 
 /**
- * The full object projection behind GET /objects/:id (and the children
- * read): base row + resolved classes + resolved tags + authored property
- * rows. The workspace-zip export (routes-auth) builds its ExportNodes from
- * this so exported frontmatter carries properties.
+ * The full object projection behind the public page-share renderer
+ * (share-render.ts): base row + resolved classes + resolved tags + authored
+ * property rows.
  */
 export function fullObject(store: Store, row: NodeRow) {
   const resolveMentionName = mentionNameResolverOf(store);
@@ -780,14 +611,6 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     return resolvePdfSource(ctx, workspaceId, { bytes, url });
   });
 
-  /**
-   * QueryAST execution endpoint: the caller compiles its text DSL (or builds
-   * an AST directly) client-side and posts it; the server runs it against the
-   * workspace's derived store with @notees/query. Plain ASTs return the
-   * deterministic ids plus node summaries; ASTs carrying an `aggregation`
-   * return the grouped grid (columns + rows). Unparseable ASTs and
-   * unsupported compilations are 422s (fail loud, never half-executed).
-   */
   app.get("/classes", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);

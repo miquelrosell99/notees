@@ -14,8 +14,6 @@
  *  - `x-error-codes` — the pinned taxonomy (src/errors.ts).
  *  - `x-rate-limits`  — the real fixed-window limiters.
  *  - `x-api-key-scopes` — the scope vocabulary and enforcement rules.
- *  - `x-revision-checks` — which mutations honor `baseRevision`, and
- *    the honest note that other mutating routes have no natural revision.
  */
 
 import { ERROR_TAXONOMY } from "./errors.js";
@@ -1714,11 +1712,6 @@ export function buildOpenApiDocument(serverVersion: string): JsonSchema {
       },
       relaySurface: "scoped keys are rejected on all /api/relay/v2 routes (403 scope_denied)",
       accountRoutes: "account routes keep requiring an account session (or key self-revocation); scopes never widen that",
-    },
-    "x-revision-checks": {
-      note: "Only PATCH /api/objects/:id honors the optional `baseRevision` guard: the node row's (hlc_physical, hlc_logical) — bumped by object.update and object.move — is the one natural per-node revision. Property slots carry per-slot LWW rows, deletes/restore trash-state semantics have no meaningful base, and creates address a not-yet-existing node; a base check on those would be misleading, so it is deliberately not offered (op-log LWW governs).",
-      honoredBy: ["PATCH /api/objects/:id"],
-      staleBaseAnswer: "409 conflict",
     },
     "x-idempotency-key": {
       note: "Operations flagged x-idempotency-key replay the first successful (2xx) response within 24h for an identical replay (method + URL + body); a key reused with a different request fails 409 idempotency_replay. Multipart uploads are excluded (CAS hash dedupe). In-memory, single-process.",

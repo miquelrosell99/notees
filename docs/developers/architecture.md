@@ -586,9 +586,7 @@ client hook surface; no WS *client* ships.
 - **Agent-safety middleware** (`src/idempotency.ts`): the
   object/assets group replays the first 2xx response for a replayed
   `Idempotency-Key` (24h window, 409 `idempotency_replay` on key collision;
-  multipart excluded — CAS dedupes bytes), and `PATCH /objects/:id` honors an
-  optional `baseRevision` (the node row's HLC — the one natural per-node
-  revision; 409 `conflict` when stale). Scoped API keys (`src/scopes.ts`)
+  multipart excluded — CAS dedupes bytes). Scoped API keys (`src/scopes.ts`)
   are enforced per route from the OpenAPI table's
   `requiredScope` and rejected on the relay surface with 403 `scope_denied`;
   the error-code taxonomy is pinned in `src/errors.ts` (`ERROR_TAXONOMY`,
