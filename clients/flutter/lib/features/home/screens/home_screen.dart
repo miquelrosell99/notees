@@ -67,6 +67,8 @@ class HomeScreenState extends State<HomeScreen> {
   List<Node> _todayDated = [];
   Set<String> _favoriteUuids = {};
   bool _initialized = false;
+  bool _loadingHome = false;
+  bool _homeReloadQueued = false;
   StreamSubscription<void>? _storeSub;
   Timer? _storeDebounce;
 
@@ -116,86 +118,100 @@ class HomeScreenState extends State<HomeScreen> {
       future.catchError((_) => <Node>[]);
 
   Future<void> _loadHome() async {
-    final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
-    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    if (_loadingHome) {
+      _homeReloadQueued = true;
+      return;
+    }
+    _loadingHome = true;
+    try {
+      final auth = context.read<AuthProvider>();
+      if (auth.dio == null) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
 
-    // Today resolves quietly: the row only appears once the daily note is
-    // known, with no spinner chrome of its own.
-    final Future<Node?> today = repo
-        .getOrCreateDailyJournal(DateTime.now())
-        .then<Node?>((journal) => journal)
-        .catchError((_) => null);
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final results = await Future.wait([
-      today,
-      _guard(repo.fetchFavorites(limit: 5)),
-      _guard(repo.fetchRecentPages(limit: 8)),
-      _guard(repo.fetchInboxContent().then((content) => content.node.children)),
-      repo
-          .fetchFavoriteUuids()
-          .then((uuids) => uuids.toSet())
-          .catchError((_) => <String>{}),
-      // The Tasks hub's Today segment, verbatim — Home's agenda and the hub
-      // can never disagree about what "today" means.
-      _guard(repo.searchWithFilters(SearchFilters(
-        nodeType: SearchKind.task,
-        taskState: TaskState.open,
-        dateFrom: todayStart,
-        dateTo: todayStart,
-        limit: 50,
-      ))),
-      // Today's dated items (the event family's eventDate) — the agenda's
-      // schedule row beside the task list.
-      _guard(repo.fetchNodesWithPropertyDateOn(
-        SystemPropertyUuids.eventDate,
-        todayStart,
-      )),
-    ]);
-    if (!mounted) return;
+      // Today resolves quietly: the row only appears once the daily note is
+      // known, with no spinner chrome of its own.
+      final Future<Node?> today = repo
+          .getOrCreateDailyJournal(DateTime.now())
+          .then<Node?>((journal) => journal)
+          .catchError((_) => null);
+      final now = DateTime.now();
+      final todayStart = DateTime(now.year, now.month, now.day);
+      final results = await Future.wait([
+        today,
+        _guard(repo.fetchFavorites(limit: 5)),
+        _guard(repo.fetchRecentPages(limit: 8)),
+        _guard(repo.fetchInboxContent().then((content) => content.node.children)),
+        repo
+            .fetchFavoriteUuids()
+            .then((uuids) => uuids.toSet())
+            .catchError((_) => <String>{}),
+        // The Tasks hub's Today segment, verbatim — Home's agenda and the hub
+        // can never disagree about what "today" means.
+        _guard(repo.searchWithFilters(SearchFilters(
+          nodeType: SearchKind.task,
+          taskState: TaskState.open,
+          dateFrom: todayStart,
+          dateTo: todayStart,
+          limit: 50,
+        ))),
+        // Today's dated items (the event family's eventDate) — the agenda's
+        // schedule row beside the task list.
+        _guard(repo.fetchNodesWithPropertyDateOn(
+          SystemPropertyUuids.eventDate,
+          todayStart,
+        )),
+      ]);
+      if (!mounted) return;
 
-    // Local recents (device-side opens) merge ahead of the server list: the
-    // server's recents order by write_date, which an open does not change.
-    var recents = results[2] as List<Node>;
-    final localUuids = _localRecents.uuids;
-    if (localUuids.isNotEmpty) {
-      try {
-        final localNodes = await repo.fetchNodesByUuids(localUuids);
-        final byUuid = {for (final n in localNodes) n.uuid: n};
-        final local = <Node>[
-          for (final uuid in localUuids)
-            if (byUuid[uuid] != null &&
-                !byUuid[uuid]!.isArchived &&
-                !byUuid[uuid]!.isDeleted)
-              byUuid[uuid]!,
-        ];
-        if (local.isNotEmpty) {
-          final seen = local.map((n) => n.uuid).toSet();
-          recents = [
-            ...local,
-            ...recents.where((n) => !seen.contains(n.uuid)),
+      // Local recents (device-side opens) merge ahead of the server list: the
+      // server's recents order by write_date, which an open does not change.
+      var recents = results[2] as List<Node>;
+      final localUuids = _localRecents.uuids;
+      if (localUuids.isNotEmpty) {
+        try {
+          final localNodes = await repo.fetchNodesByUuids(localUuids);
+          final byUuid = {for (final n in localNodes) n.uuid: n};
+          final local = <Node>[
+            for (final uuid in localUuids)
+              if (byUuid[uuid] != null &&
+                  !byUuid[uuid]!.isArchived &&
+                  !byUuid[uuid]!.isDeleted)
+                byUuid[uuid]!,
           ];
+          if (local.isNotEmpty) {
+            final seen = local.map((n) => n.uuid).toSet();
+            recents = [
+              ...local,
+              ...recents.where((n) => !seen.contains(n.uuid)),
+            ];
+          }
+        } catch (_) {
+          // Local recents are a convenience; the server list still renders.
         }
-      } catch (_) {
-        // Local recents are a convenience; the server list still renders.
+      }
+      if (!mounted) return;
+
+      final journal = results[0] as Node?;
+      setState(() {
+        _todayJournal = journal;
+        _todayPeek = null;
+        _favorites = results[1] as List<Node>;
+        _recents = recents;
+        _inbox = results[3] as List<Node>;
+        _favoriteUuids = results[4] as Set<String>;
+        _todayTasks = results[5] as List<Node>;
+        _todayDated = [...(results[6] as List<Node>)]
+          ..sort((a, b) => a.displayName.compareTo(b.displayName));
+        _initialized = true;
+      });
+      if (journal != null) unawaited(_loadTodayPeek(journal.uuid));
+    } finally {
+      _loadingHome = false;
+      if (_homeReloadQueued) {
+        _homeReloadQueued = false;
+        if (mounted) unawaited(_loadHome());
       }
     }
-
-    final journal = results[0] as Node?;
-    setState(() {
-      _todayJournal = journal;
-      _todayPeek = null;
-      _favorites = results[1] as List<Node>;
-      _recents = recents;
-      _inbox = results[3] as List<Node>;
-      _favoriteUuids = results[4] as Set<String>;
-      _todayTasks = results[5] as List<Node>;
-      _todayDated = [...(results[6] as List<Node>)]
-        ..sort((a, b) => a.displayName.compareTo(b.displayName));
-      _initialized = true;
-    });
-    if (journal != null) _loadTodayPeek(journal.uuid);
   }
 
   /// Loads the daily note's body preview (its child blocks' text). Quiet and

@@ -171,7 +171,8 @@ class SyncStatusProvider extends ChangeNotifier {
     String? statusLine,
   }) {
     if (!_syncInFlight) return;
-    _fraction = fraction;
+    _fraction =
+        fraction == null || fraction.isNaN ? null : fraction.clamp(0.0, 1.0);
     _applied = applied;
     _total = total;
     _statusLine = statusLine;

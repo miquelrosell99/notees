@@ -226,8 +226,11 @@ class AuthProvider extends ChangeNotifier {
   /// The server's session check — extracted so tests can script the session
   /// without HTTP fakes.
   @visibleForTesting
-  Future<User?> fetchSession() =>
-      AuthRepository(dio: _dio!, secureStorage: secureStorage).checkSession();
+  Future<User?> fetchSession() => AuthRepository(
+        dio: _dio!,
+        secureStorage: secureStorage,
+        serverId: _activeServer?.id,
+      ).checkSession();
 
   /// The account's workspace list — extracted so tests can script server
   /// replies without HTTP fakes.
@@ -284,6 +287,7 @@ class AuthProvider extends ChangeNotifier {
       // best-effort way on boot).
       _activeWorkspaceId = remembered;
       if (remembered != null) {
+        await prefs.setString(key, remembered);
         await _syncService?.setWorkspaceId(remembered);
       }
     }
@@ -353,7 +357,11 @@ class AuthProvider extends ChangeNotifier {
       throw const AuthException('No session to unlock with');
     }
     if (workspaceId == null) return;
-    final repo = AuthRepository(dio: dio, secureStorage: secureStorage);
+    final repo = AuthRepository(
+      dio: dio,
+      secureStorage: secureStorage,
+      serverId: _activeServer?.id,
+    );
     final kdf = await repo.unlock(email: user.email, password: password);
     try {
       await deriveMasterKey(password, kdf);
@@ -603,18 +611,28 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// (Re)evaluates the realtime subscription for the current session: a
-  /// server session with an API key subscribes; anything else (logged out,
-  /// local mode, no key) stops the stream. Idempotent at each lifecycle
-  /// point — login, initialize, workspace switch, logout.
+  /// server session with an API key (or a session token) subscribes;
+  /// anything else (logged out, local mode, no credential) stops the
+  /// stream. Idempotent at each lifecycle point — login, initialize,
+  /// workspace switch, logout.
   Future<void> _applyRealtimeSession() async {
     final sync = _syncService;
     if (sync == null) return;
     await sync.stopRealtime();
     final server = _activeServer;
     if (server == null || _user == null || isLocalMode) return;
-    final key = await secureStorage.readApiKey(server.id);
-    if (key != null && key.isNotEmpty) {
-      sync.startRealtime(apiKey: key);
+    try {
+      final key = await secureStorage.readApiKey(server.id);
+      if (key != null && key.isNotEmpty) {
+        sync.startRealtime(apiKey: key);
+        return;
+      }
+      final token = await secureStorage.readAccessToken();
+      if (token != null && token.isNotEmpty) {
+        sync.startRealtime(apiKey: token);
+      }
+    } on MissingPluginException {
+      // Platforms without secure storage stay on HTTP sync only.
     }
   }
 
@@ -650,7 +668,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       if (_dio == null) throw const AuthException('No server configured');
-      final repo = AuthRepository(dio: _dio!, secureStorage: secureStorage);
+      final repo = AuthRepository(
+        dio: _dio!,
+        secureStorage: secureStorage,
+        serverId: _activeServer?.id,
+      );
       // The server login body is strict {email, password}; session lifetime is
       // server-owned (30-day sliding sessions) — no remember-me field exists.
       final result = await repo.login(email: email, password: password);
@@ -681,7 +703,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       if (_dio == null) throw const AuthException('No server configured');
-      final repo = AuthRepository(dio: _dio!, secureStorage: secureStorage);
+      final repo = AuthRepository(
+        dio: _dio!,
+        secureStorage: secureStorage,
+        serverId: _activeServer?.id,
+      );
       _user = await repo.verifyTwoFactor(
         preauthToken: challenge.preauthToken,
         code: code,
@@ -712,7 +738,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       if (_dio == null) throw const AuthException('No server configured');
-      final repo = AuthRepository(dio: _dio!, secureStorage: secureStorage);
+      final repo = AuthRepository(
+        dio: _dio!,
+        secureStorage: secureStorage,
+        serverId: _activeServer?.id,
+      );
       _user = await repo.register(email: email, password: password, name: name, surnames: surnames);
       _applyActorId();
       await _resolveActiveWorkspace();
@@ -731,7 +761,11 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       if (_dio != null) {
-        await AuthRepository(dio: _dio!, secureStorage: secureStorage).logout();
+        await AuthRepository(
+          dio: _dio!,
+          secureStorage: secureStorage,
+          serverId: _activeServer?.id,
+        ).logout();
       }
     } finally {
       _busy = false;
@@ -758,7 +792,11 @@ class AuthProvider extends ChangeNotifier {
   /// Updates the current user's profile and refreshes the cached user.
   Future<void> updateUserProfile({String? name, String? surnames}) async {
     if (_dio == null) throw const AuthException('No server configured');
-    final repo = AuthRepository(dio: _dio!, secureStorage: secureStorage);
+    final repo = AuthRepository(
+      dio: _dio!,
+      secureStorage: secureStorage,
+      serverId: _activeServer?.id,
+    );
     _user = await repo.updateProfile(name: name, surnames: surnames);
     _applyActorId();
     notifyListeners();

@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/api/error_reporter.dart';
 import 'package:notees/core/secure/secure_storage.dart';
 import 'package:notees/core/theme/theme_builder.dart';
 import 'package:notees/data/repositories/server_repository.dart';
@@ -316,5 +318,76 @@ void main() {
     status.syncCompleted();
     await tester.pump();
     expect(find.text('42 of 180 changes'), findsNothing);
+  });
+
+  testWidgets('the top bar and promoted pill sit below the status-bar inset',
+      (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: Duration.zero,
+      promoteDelay: const Duration(seconds: 5),
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+
+    await tester.pumpWidget(_wrap(
+      status,
+      MediaQuery(
+        data: const MediaQueryData(padding: EdgeInsets.only(top: 48)),
+        child: const SyncStatusHost(child: SizedBox.expand()),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final quietTop = tester.getTopLeft(find.byType(LinearProgressIndicator)).dy;
+    expect(quietTop, greaterThanOrEqualTo(48));
+
+    await tester.pump(const Duration(seconds: 5));
+    final pillTop = tester.getTopLeft(find.text('Syncing…')).dy;
+    expect(pillTop, greaterThanOrEqualTo(48));
+  });
+
+  testWidgets('tapping the bar above MaterialApp.router opens the sheet via '
+      'the router navigator context', (WidgetTester tester) async {
+    final status = SyncStatusProvider(
+      activityDelay: const Duration(milliseconds: 400),
+    );
+    addTearDown(status.dispose);
+    status.syncStarted();
+    final auth = await _buildFakeAuth();
+    addTearDown(auth.dispose);
+    final router = GoRouter(
+      navigatorKey: apiErrorNavigatorKey,
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const SizedBox.expand()),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<SyncStatusProvider>.value(value: status),
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+        ],
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: SyncStatusHost(
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.descendant(
+      of: find.byType(SyncProgressBar),
+      matching: find.byType(GestureDetector),
+    ));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SyncStatusSheet), findsOneWidget);
+    expect(find.text('Talking to the server…'), findsOneWidget);
   });
 }

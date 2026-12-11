@@ -60,6 +60,18 @@ class _FakeSecureStorage implements SecureStorage {
   Future<void> deleteApiKey(String serverId) async {}
 
   @override
+  Future<void> deleteCachedUser(String serverId) async =>
+      _values.remove('cached_user_$serverId');
+
+  @override
+  Future<String?> readCachedUser(String serverId) async =>
+      _values['cached_user_$serverId'];
+
+  @override
+  Future<void> writeCachedUser(String serverId, String json) async =>
+      _values['cached_user_$serverId'] = json;
+
+  @override
   Future<void> deleteEncryptionPassword() async => _values.remove('encryption_password');
 
   @override

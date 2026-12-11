@@ -58,6 +58,19 @@ void main() {
       expect(status.supportingLine, 'Downloading snapshot… 45/163 MB');
     });
 
+    test('syncProgress clamps out-of-range and NaN fractions', () {
+      final status = SyncStatusProvider();
+      addTearDown(status.dispose);
+      status.syncStarted();
+
+      status.syncProgress(fraction: 1.4);
+      expect(status.fraction, 1.0);
+      status.syncProgress(fraction: -0.2);
+      expect(status.fraction, 0.0);
+      status.syncProgress(fraction: double.nan);
+      expect(status.fraction, isNull);
+    });
+
     test('syncCompleted derives upToDate vs waiting from the pending count',
         () {
       final status = SyncStatusProvider();

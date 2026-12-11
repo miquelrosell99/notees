@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../core/crypto/crypto_custody.dart';
@@ -8,10 +10,15 @@ class AuthRepository {
   AuthRepository({
     required this.dio,
     required this.secureStorage,
+    this.serverId,
   });
 
   final Dio dio;
   final SecureStorage secureStorage;
+
+  /// Active server profile id, used to scope the device-cached profile that
+  /// keeps a signed-in session usable across an offline boot.
+  final String? serverId;
 
   Future<LoginResult> login({
     required String email,
@@ -129,6 +136,10 @@ class AuthRepository {
     return _handleTokenResponse(response.data!, password: password);
   }
 
+  /// Validates the stored token against `/auth/me`. Only a rejected
+  /// credential (401/403) clears the session; an unreachable server falls
+  /// back to the cached profile so the local workspace opens offline
+  /// (the web client's `useBootFlow` contract).
   Future<User?> checkSession() async {
     final token = await secureStorage.readAccessToken();
     if (token == null || token.isEmpty) return null;
@@ -136,10 +147,16 @@ class AuthRepository {
       final response = await dio.get<Map<String, dynamic>>('/auth/me');
       final data = response.data;
       if (data == null) return null;
-      return User.fromJson(data);
+      final user = User.fromJson(data);
+      await _cacheUser(user);
+      return user;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401) return null;
-      rethrow;
+      final status = e.response?.statusCode;
+      if (status == 401 || status == 403) {
+        await _clearCachedUser();
+        return null;
+      }
+      return _readCachedUser();
     }
   }
 
@@ -148,6 +165,7 @@ class AuthRepository {
       await dio.post('/auth/logout');
     } finally {
       await secureStorage.deleteAccessToken();
+      await _clearCachedUser();
     }
   }
 
@@ -161,7 +179,44 @@ class AuthRepository {
         if (surnames != null) 'surnames': surnames,
       },
     );
-    return User.fromJson(response.data!);
+    final user = User.fromJson(response.data!);
+    await _cacheUser(user);
+    return user;
+  }
+
+  Future<void> _cacheUser(User user) async {
+    final serverId = this.serverId;
+    if (serverId == null || serverId.isEmpty || user.isLocal) return;
+    try {
+      await secureStorage.writeCachedUser(serverId, jsonEncode(user.toJson()));
+    } catch (_) {
+      // A keystore write failure must never fail an authenticated request.
+    }
+  }
+
+  Future<User?> _readCachedUser() async {
+    final serverId = this.serverId;
+    if (serverId == null || serverId.isEmpty) return null;
+    try {
+      final raw = await secureStorage.readCachedUser(serverId);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final user = User.fromJson(decoded);
+      return user.isLocal ? null : user;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _clearCachedUser() async {
+    final serverId = this.serverId;
+    if (serverId == null || serverId.isEmpty) return;
+    try {
+      await secureStorage.deleteCachedUser(serverId);
+    } catch (_) {
+      // Best-effort cleanup alongside the token deletion.
+    }
   }
 
   Future<void> changePassword({
@@ -233,9 +288,11 @@ class AuthRepository {
       await restoreMasterKeyFromStorage();
     }
 
-    secureStorage.writeAccessToken(accessToken);
+    await secureStorage.writeAccessToken(accessToken);
 
-    return User.fromJson(userJson);
+    final user = User.fromJson(userJson);
+    await _cacheUser(user);
+    return user;
   }
 }
 

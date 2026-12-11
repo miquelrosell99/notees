@@ -1039,10 +1039,21 @@ class SyncV2Service {
   }
 
   /// Runs [work] kicked off by a WS frame, tracking it for
-  /// [stopRealtime]'s drain.
+  /// [stopRealtime]'s drain. A rejection (e.g. the relay drops mid-catch-up
+  /// on reconnect) routes to the realtime error surface instead of escaping
+  /// as an unhandled future error.
   void _runWsWork(Future<void> work) {
     _pendingWsWork.add(work);
-    work.whenComplete(() => _pendingWsWork.remove(work));
+    unawaited(
+      work.then<void>(
+        (_) {},
+        onError: (Object error) {
+          lastRealtimeError = error.toString();
+          onRealtimeError?.call(lastRealtimeError!);
+          debugPrint('SyncV2Service: realtime work failed: $error');
+        },
+      ).whenComplete(() => _pendingWsWork.remove(work)),
+    );
   }
 
   Future<void> _onWsHello(WsHelloInfo hello, String workspaceId) async {

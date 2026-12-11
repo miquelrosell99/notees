@@ -2,17 +2,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api/error_reporter.dart';
 import '../../core/utils/sync_error_message.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/home/providers/sync_status_provider.dart';
 
-/// The non-interrupting sync chrome: a thin progress bar at the top of the
-/// app while sync runs, a slim retry banner when the last sync failed, and —
-/// via a tap on the bar — the sync detail sheet, the mobile counterpart of
-/// the web client's sync panel (the SyncStatusHero family). The app shell
-/// stays fully interactive underneath at all times; there is deliberately
-/// NO blocking catch-up surface (the web client answers "is my work on the
-/// server?" without ever locking the UI — mobile matches it).
+/// The non-interrupting sync chrome: a thin progress bar below the status
+/// bar / display cutout while sync runs, a slim retry banner when the last
+/// sync failed, and — via a tap on the bar — the sync detail sheet, the
+/// mobile counterpart of the web client's sync panel (the SyncStatusHero
+/// family). The app shell stays fully interactive underneath at all times;
+/// there is deliberately NO blocking catch-up surface (the web client
+/// answers "is my work on the server?" without ever locking the UI —
+/// mobile matches it).
 ///
 /// Sits above [MaterialApp] in the wrapper chain (like the retired
 /// CatchUpOverlay did), so it also needs the ambient Theme/MediaQuery the
@@ -31,11 +33,14 @@ class SyncStatusHost extends StatelessWidget {
           top: 0,
           left: 0,
           right: 0,
-          child: Column(
-            children: [
-              SyncProgressBar(),
-              SyncErrorBanner(),
-            ],
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                SyncProgressBar(),
+                SyncErrorBanner(),
+              ],
+            ),
           ),
         ),
       ],
@@ -69,7 +74,14 @@ class SyncProgressBar extends StatelessWidget {
               label: label ?? 'Syncing',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => SyncStatusSheet.show(context),
+                onTap: () {
+                  // SyncStatusHost sits above MaterialApp.router: use the
+                  // router's navigator context to present the modal sheet.
+                  final navContext = apiErrorNavigatorKey.currentContext;
+                  if (navContext != null && navContext.mounted) {
+                    SyncStatusSheet.show(navContext);
+                  }
+                },
                 child: promoted
                     ? Center(
                         child: Container(

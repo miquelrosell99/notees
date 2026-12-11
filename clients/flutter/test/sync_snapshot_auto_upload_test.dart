@@ -322,6 +322,59 @@ void main() {
       await File(path).delete();
     });
 
+    test('the chunked image build carries every row across chunk boundaries',
+        () async {
+      final previousBatch = NodeCacheRepository.snapshotBuildBatchSize;
+      NodeCacheRepository.snapshotBuildBatchSize = 2;
+      addTearDown(() =>
+          NodeCacheRepository.snapshotBuildBatchSize = previousBatch);
+
+      final relay = FakeRelay();
+      final service = await buildService(relay);
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: node1,
+        contentAst: const [
+          {'type': 'text', 'text': 'root'},
+        ],
+        isPage: true,
+      );
+      await service.flush();
+      for (var i = 0; i < 5; i++) {
+        final id = '20000000-0000-4000-8000-00000000010$i';
+        await service.enqueue(
+          type: 'create',
+          nodeUuid: id,
+          parentUuid: node1,
+          contentAst: [
+            {'type': 'text', 'text': 'chunk-$i'},
+          ],
+        );
+      }
+      await service.flush();
+
+      final cache = NodeCacheRepository(database);
+      final path = await cache.buildV2SnapshotFile(workspaceId);
+      expect(path, isNotNull);
+      try {
+        final image = await databaseFactoryFfi.openDatabase(
+          path!,
+          options: OpenDatabaseOptions(
+            readOnly: true,
+            singleInstance: false,
+          ),
+        );
+        final nodeRows = await image.query('node',
+            where: 'parent_id = ?', whereArgs: [node1]);
+        final orderRows = await image.query('node_child_order');
+        expect(nodeRows, hasLength(5));
+        expect(orderRows, hasLength(5));
+        await image.close();
+      } finally {
+        await File(path!).delete();
+      }
+    });
+
     test('auto-uploads after a pull when the server has no snapshot; the '
         'watermark gates a second pull', () async {
       final relay = FakeRelay()

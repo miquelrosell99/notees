@@ -47,6 +47,7 @@ class AppDatabase {
 
   final String _dbName;
   Database? _db;
+  Future<Database>? _opening;
 
   /// Whether the local SQLite database has a platform implementation.
   /// Android/iOS ride sqflite_sqlcipher (SQLCipher at rest); desktop
@@ -73,7 +74,14 @@ class AppDatabase {
   /// `databaseFactory`).
   static DatabaseFactory? debugDatabaseFactory;
 
-  Future<Database> get database async => _db ??= await _open();
+  Future<Database> get database {
+    final open = _db;
+    if (open != null) return Future.value(open);
+    return _opening ??= _open().then((db) {
+      _db = db;
+      return db;
+    }).whenComplete(() => _opening = null);
+  }
 
   Future<String> get _path async {
     if (_dbName == ':memory:') return ':memory:';

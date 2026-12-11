@@ -77,6 +77,12 @@ class ServerRepository {
     final servers = await getServers();
     servers.removeWhere((s) => s.id == id);
     await _saveServers(servers);
+    try {
+      await _secureStorage.delete(key: 'cached_user_$id');
+      await _secureStorage.delete(key: 'api_key_$id');
+    } on Exception catch (_) {
+      // Keystore cleanup is best-effort alongside profile removal.
+    }
     final activeId = await getActiveServerId();
     if (activeId == id) {
       await setActiveServerId(servers.firstOrNull?.id);

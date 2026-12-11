@@ -25,6 +25,17 @@ class SecureStorage {
   Future<void> deleteApiKey(String serverId) =>
       _storage.delete(key: '$_apiKeyPrefix$serverId');
 
+  static const _cachedUserPrefix = 'cached_user_';
+
+  Future<void> writeCachedUser(String serverId, String json) =>
+      _storage.write(key: '$_cachedUserPrefix$serverId', value: json);
+
+  Future<String?> readCachedUser(String serverId) =>
+      _storage.read(key: '$_cachedUserPrefix$serverId');
+
+  Future<void> deleteCachedUser(String serverId) =>
+      _storage.delete(key: '$_cachedUserPrefix$serverId');
+
   Future<void> clear() => _storage.deleteAll();
 
   static const _encryptionPasswordKey = 'encryption_password';

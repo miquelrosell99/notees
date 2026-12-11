@@ -261,6 +261,44 @@ void main() {
       expect(catchUpCalls.single['afterSeq'], 0);
     });
 
+    test('a failed hello-triggered pull surfaces onRealtimeError without an '
+        'unhandled async error', () async {
+      // A reconnect while the relay is down: the snapshot probe rejects.
+      final downDio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'))
+        ..interceptors.add(InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.reject(DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+              error: 'relay unreachable',
+            ));
+          },
+        ));
+      await service.stopRealtime();
+      service = SyncV2Service(
+        database: database,
+        dio: downDio,
+        clientId: device,
+      );
+      service.wsConnectorOverride = (_, _) async => ws;
+      await service.setWorkspaceId(workspaceId);
+      final reported = <String>[];
+      service.onRealtimeError = reported.add;
+
+      service.startRealtime(apiKey: 'k');
+      await pumpEventQueue();
+      ws.serverSends(jsonEncode({
+        'type': 'hello',
+        'wsProtocolVersion': 2,
+        'restoreEpoch': 0,
+        'latestSeq': 17,
+      }));
+      // flutter_test fails the suite on any uncaught zone error, so reaching
+      // the assertion proves the background WS work was caught.
+      await waitFor(() => reported.isNotEmpty, reason: 'realtime error');
+      expect(service.lastRealtimeError, isNotNull);
+    });
+
     test('hello with a newer restoreEpoch wipes and resyncs from 0', () async {
       // Seed local state + a pending outbox op as a pre-wipe client.
       await service.enqueue(

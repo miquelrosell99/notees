@@ -4043,162 +4043,188 @@ class NodeCacheRepository {
     ''');
   }
 
+  /// Rows per chunk when copying the local projection into a snapshot
+  /// image. Test-tweakable so the chunk boundary itself is pinned.
+  static var snapshotBuildBatchSize = 500;
+
   Future<void> _populateV2Snapshot(Database db, String workspaceId) async {
     final local = await _database.database;
 
-    // icon/color live in the node payload JSON (node_cache has no columns
-    // for them); title/position/is_class/present_as_main/hlc ride in the
-    // v16/v20 columns.
-    final nodeRows = await local.rawQuery(
-      'SELECT uuid, name, title, position, is_class, is_embedded, '
-      'parent_uuid, classes_uuid, is_deleted, is_archived, write_date, '
-      'hlc_physical, hlc_logical, actor_id, payload FROM node_cache',
-    );
-    final batch = db.batch();
-    for (final row in nodeRows) {
-      final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
-      final isDeleted = (row['is_deleted'] as int? ?? 0) == 1;
-      final isArchived = (row['is_archived'] as int? ?? 0) == 1;
-      final content = row['name'] as String? ?? '[]';
-      final position = row['position'] as String?;
-      batch.insert('node', {
-        'id': row['uuid'],
-        'workspace_id': workspaceId,
-        'is_class': row['is_class'] ?? 0,
-        'is_embedded': row['is_embedded'] ?? 1,
-        'parent_id': row['parent_uuid'],
-        'class_ids': row['classes_uuid'] ?? '[]',
-        'name': row['title'],
-        'content': content,
-        'icon': payload['icon'],
-        'color': payload['color'],
-        'is_active': (isDeleted || isArchived) ? 0 : 1,
-        'created_at': payload['create_date'],
-        'updated_at': row['write_date'],
-        'hlc_physical': row['hlc_physical'] ?? 0,
-        'hlc_logical': row['hlc_logical'] ?? 0,
-        'actor_id': row['actor_id'],
-      });
-      if (row['parent_uuid'] != null && position != null) {
-        batch.insert('node_child_order', {
-          'parent_id': row['parent_uuid'],
-          'child_id': row['uuid'],
-          'position': position,
-        });
+    // Page each table by rowid and commit the sqflite batch per chunk inside
+    // one transaction on the temp image: a large workspace never holds every
+    // table plus one giant batch in Dart memory right after a pull.
+    await db.transaction((txn) async {
+      Future<void> copyChunked(
+        String table, {
+        required String columns,
+        required void Function(Map<String, Object?> row, Batch batch) insert,
+      }) async {
+        var lastRowId = 0;
+        while (true) {
+          final rows = await local.rawQuery(
+            'SELECT rowid AS _chunk_rowid, $columns FROM $table '
+            'WHERE rowid > ? ORDER BY rowid LIMIT ?',
+            [lastRowId, snapshotBuildBatchSize],
+          );
+          if (rows.isEmpty) break;
+          final batch = txn.batch();
+          for (final row in rows) {
+            insert(row, batch);
+          }
+          await batch.commit(noResult: true);
+          lastRowId = rows.last['_chunk_rowid'] as int;
+          if (rows.length < snapshotBuildBatchSize) break;
+        }
       }
-    }
 
-    final classRows = await local.rawQuery(
-      'SELECT uuid, name, icon, color, description, active, created_at, updated_at '
-      'FROM class_cache',
-    );
-    for (final row in classRows) {
-      batch.insert('class', {
-        'id': row['uuid'],
-        'workspace_id': workspaceId,
-        'name': row['name'],
-        'icon': row['icon'],
-        'color': row['color'],
-        'description': row['description'],
-        'active': row['active'] ?? 1,
-        'created_at': row['created_at'],
-        'updated_at': row['updated_at'],
-      });
-    }
+      // icon/color live in the node payload JSON (node_cache has no columns
+      // for them); title/position/is_class/hlc ride in the v16/v20 columns.
+      await copyChunked(
+        'node_cache',
+        columns: 'uuid, name, title, position, is_class, is_embedded, '
+            'parent_uuid, classes_uuid, is_deleted, is_archived, write_date, '
+            'hlc_physical, hlc_logical, actor_id, payload',
+        insert: (row, batch) {
+          final payload = jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+          final isDeleted = (row['is_deleted'] as int? ?? 0) == 1;
+          final isArchived = (row['is_archived'] as int? ?? 0) == 1;
+          final content = row['name'] as String? ?? '[]';
+          final position = row['position'] as String?;
+          batch.insert('node', {
+            'id': row['uuid'],
+            'workspace_id': workspaceId,
+            'is_class': row['is_class'] ?? 0,
+            'is_embedded': row['is_embedded'] ?? 1,
+            'parent_id': row['parent_uuid'],
+            'class_ids': row['classes_uuid'] ?? '[]',
+            'name': row['title'],
+            'content': content,
+            'icon': payload['icon'],
+            'color': payload['color'],
+            'is_active': (isDeleted || isArchived) ? 0 : 1,
+            'created_at': payload['create_date'],
+            'updated_at': row['write_date'],
+            'hlc_physical': row['hlc_physical'] ?? 0,
+            'hlc_logical': row['hlc_logical'] ?? 0,
+            'actor_id': row['actor_id'],
+          });
+          if (row['parent_uuid'] != null && position != null) {
+            batch.insert('node_child_order', {
+              'parent_id': row['parent_uuid'],
+              'child_id': row['uuid'],
+              'position': position,
+            });
+          }
+        },
+      );
 
-    // class_member_set: the local projection keys rows by `node_uuid`, the
-    // snapshot image by `node_id` (the TS store schema) — a verbatim copy
-    // inserted the wrong column name and the whole build failed on any
-    // workspace with class members (2026-12-07 audit: the client checkpoint
-    // upload silently never happened).
-    final classMemberRows = await local.rawQuery(
-      'SELECT node_uuid, class_id, present, hlc_physical, hlc_logical, actor_id '
-      'FROM class_member_set',
-    );
-    for (final row in classMemberRows) {
-      batch.insert('class_member_set', {
-        'node_id': row['node_uuid'],
-        'class_id': row['class_id'],
-        'present': row['present'],
-        'hlc_physical': row['hlc_physical'],
-        'hlc_logical': row['hlc_logical'],
-        'actor_id': row['actor_id'],
-      });
-    }
-    // These three have identical column names on both sides.
-    for (final table in [
-      'class_extends',
-      'class_hierarchy',
-      'collection_member',
-    ]) {
-      final rows = await local.rawQuery('SELECT * FROM $table');
-      for (final row in rows) {
-        batch.insert(table, Map<String, dynamic>.from(row));
+      await copyChunked(
+        'class_cache',
+        columns: 'uuid, name, icon, color, description, active, created_at, updated_at',
+        insert: (row, batch) => batch.insert('class', {
+          'id': row['uuid'],
+          'workspace_id': workspaceId,
+          'name': row['name'],
+          'icon': row['icon'],
+          'color': row['color'],
+          'description': row['description'],
+          'active': row['active'] ?? 1,
+          'created_at': row['created_at'],
+          'updated_at': row['updated_at'],
+        }),
+      );
+
+      // class_member_set: the local projection keys rows by `node_uuid`, the
+      // snapshot image by `node_id` (the TS store schema).
+      await copyChunked(
+        'class_member_set',
+        columns: 'node_uuid, class_id, present, hlc_physical, hlc_logical, actor_id',
+        insert: (row, batch) => batch.insert('class_member_set', {
+          'node_id': row['node_uuid'],
+          'class_id': row['class_id'],
+          'present': row['present'],
+          'hlc_physical': row['hlc_physical'],
+          'hlc_logical': row['hlc_logical'],
+          'actor_id': row['actor_id'],
+        }),
+      );
+
+      for (final table in [
+        'class_extends',
+        'class_hierarchy',
+        'collection_member',
+        'edge',
+      ]) {
+        await copyChunked(
+          table,
+          columns: '*',
+          insert: (row, batch) {
+            final copy = Map<String, dynamic>.from(row)..remove('_chunk_rowid');
+            batch.insert(table, copy);
+          },
+        );
       }
-    }
 
-    final schemaRows = await local.rawQuery('SELECT * FROM property_schema');
-    for (final row in schemaRows) {
-      batch.insert('property_schema', {
-        'id': row['uuid'],
-        'workspace_id': workspaceId,
-        'name': row['name'],
-        'type': row['type'],
-        'multi': row['multi'] ?? 0,
-        'scope': row['scope'] ?? 'global',
-        'options': row['options'] ?? '[]',
-        'target_class_filter': row['class_filter_uuids'],
-        'active': row['active'] ?? 1,
-        'created_at': row['created_at'],
-        'updated_at': row['updated_at'],
-      });
-    }
+      await copyChunked(
+        'property_schema',
+        columns: '*',
+        insert: (row, batch) => batch.insert('property_schema', {
+          'id': row['uuid'],
+          'workspace_id': workspaceId,
+          'name': row['name'],
+          'type': row['type'],
+          'multi': row['multi'] ?? 0,
+          'scope': row['scope'] ?? 'global',
+          'options': row['options'] ?? '[]',
+          'target_class_filter': row['class_filter_uuids'],
+          'active': row['active'] ?? 1,
+          'created_at': row['created_at'],
+          'updated_at': row['updated_at'],
+        }),
+      );
 
-    final valueRows = await local.rawQuery('SELECT * FROM property_value');
-    for (final row in valueRows) {
-      batch.insert('property_value', {
-        'id': row['id'],
-        'node_id': row['node_uuid'],
-        'property_schema_id': row['property_schema_id'],
-        'value': row['value'],
-        'idx': row['idx'] ?? 0,
-        'metadata': row['metadata'],
-        'hlc_physical': row['hlc_physical'] ?? 0,
-        'hlc_logical': row['hlc_logical'] ?? 0,
-        'actor_id': row['actor_id'],
-      });
-    }
-    final tombRows =
-        await local.rawQuery('SELECT * FROM property_value_tombstone');
-    for (final row in tombRows) {
-      batch.insert('property_value_tombstone', {
-        'node_id': row['node_uuid'],
-        'property_schema_id': row['property_schema_id'],
-        'idx': row['idx'] ?? 0,
-        'hlc_physical': row['hlc_physical'] ?? 0,
-        'hlc_logical': row['hlc_logical'] ?? 0,
-        'actor_id': row['actor_id'],
-      });
-    }
-    final elementTombRows = await local.rawQuery(
-      'SELECT * FROM property_value_element_tombstone',
-    );
-    for (final row in elementTombRows) {
-      batch.insert('property_value_element_tombstone', {
-        'element_id': row['element_id'],
-        'node_id': row['node_uuid'],
-        'property_schema_id': row['property_schema_id'],
-        'hlc_physical': row['hlc_physical'] ?? 0,
-        'hlc_logical': row['hlc_logical'] ?? 0,
-        'actor_id': row['actor_id'],
-      });
-    }
+      await copyChunked(
+        'property_value',
+        columns: '*',
+        insert: (row, batch) => batch.insert('property_value', {
+          'id': row['id'],
+          'node_id': row['node_uuid'],
+          'property_schema_id': row['property_schema_id'],
+          'value': row['value'],
+          'idx': row['idx'] ?? 0,
+          'metadata': row['metadata'],
+          'hlc_physical': row['hlc_physical'] ?? 0,
+          'hlc_logical': row['hlc_logical'] ?? 0,
+          'actor_id': row['actor_id'],
+        }),
+      );
 
-    final edgeRows = await local.rawQuery('SELECT * FROM edge');
-    for (final row in edgeRows) {
-      batch.insert('edge', Map<String, dynamic>.from(row));
-    }
-    await batch.commit(noResult: true);
+      await copyChunked(
+        'property_value_tombstone',
+        columns: '*',
+        insert: (row, batch) => batch.insert('property_value_tombstone', {
+          'node_id': row['node_uuid'],
+          'property_schema_id': row['property_schema_id'],
+          'idx': row['idx'] ?? 0,
+          'hlc_physical': row['hlc_physical'] ?? 0,
+          'hlc_logical': row['hlc_logical'] ?? 0,
+          'actor_id': row['actor_id'],
+        }),
+      );
+
+      await copyChunked(
+        'property_value_element_tombstone',
+        columns: '*',
+        insert: (row, batch) => batch.insert('property_value_element_tombstone', {
+          'element_id': row['element_id'],
+          'node_id': row['node_uuid'],
+          'property_schema_id': row['property_schema_id'],
+          'hlc_physical': row['hlc_physical'] ?? 0,
+          'hlc_logical': row['hlc_logical'] ?? 0,
+          'actor_id': row['actor_id'],
+        }),
+      );
+    });
   }
 
   // === Class → property bindings + effective read model ====================
