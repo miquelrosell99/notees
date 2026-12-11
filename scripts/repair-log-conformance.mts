@@ -31,6 +31,23 @@
  *      - object.create that fails a write-time guard (MoveGuardError) with
  *        zero later ops referencing the node (a negative-test "bad claim"
  *        the server API accepted into the log without applying).
+ *  V4  Reference-ghost envelopes — the 2026-11-02 prune class: creates
+ *      deleted below an unchecked watermark left later ops that REFERENCE
+ *      the never-created nodes (object.update/class.unassign naming missing
+ *      nodes, property.set {nodeId} values to ghosts, missing date-chain
+ *      targets). Repair by DELETING the envelope from the log — the op
+ *      mutates or references a node that never existed in this workspace's
+ *      log, so it carries no recoverable intent here. Detection is
+ *      STRUCTURAL, mirroring the sync server's auditDanglingRefs arm (one
+ *      full-log pass, scripts/lib/log-refs.ts — the parity-pinned key set):
+ *      an envelope is a ghost when any node id it addresses names an id NO
+ *      create op anywhere in the log authors. The judgment is the COMPLETE
+ *      created set — refs to nodes created LATER (the repair-append case)
+ *      and refs to trashed/permanently-deleted targets (the create exists;
+ *      trash is a state, not an absence) are legitimate. Applies that throw
+ *      on a ghost are absorbed into the same drop; ghosts that apply
+ *      WITHOUT throwing (collection.member.add/remove and external_ref.set
+ *      carry no existence check) are planned from the structural scan alone.
  *
  * Any OTHER violation aborts the run with a report — no guessing.
  *
@@ -69,6 +86,7 @@ import {
   refuseIfContentOnKeyed,
   type MigrationContentClass,
 } from "./lib/scratch-store.ts";
+import { LOG_CREATE_ID_FIELDS, referencedNodeIds } from "./lib/log-refs.ts";
 
 /**
  * This migration's content class (the dev-ops contract, scripts/lib/scratch-store.ts):
@@ -112,6 +130,8 @@ interface Violation {
   seededParents: string[] | null;
   /** V3: the envelope is dead — repair deletes it from the log. */
   dropEnvelope: boolean;
+  /** V4: the dangling node ids the envelope addresses (reference-ghost). */
+  ghostRefs: string[];
 }
 
 // --- scratch replay -----------------------------------------------------------
@@ -148,6 +168,8 @@ interface ResolveContext {
   hasCreate: (nodeId: string) => boolean;
   /** Ops (any seq) referencing this node beyond the given envelope. */
   laterRefs: (nodeId: string, excludeEnvelopeId: string) => number;
+  /** V4: the dangling ids this envelope addresses, null when it is not a reference-ghost. */
+  ghostRefs: (envelopeId: string) => string[] | null;
 }
 
 function classify(
@@ -166,7 +188,19 @@ function classify(
     missingParents: [],
     seededParents: null,
     dropEnvelope: false,
+    ghostRefs: [],
   };
+  // V4 (reference-ghost): the envelope addresses a node no create anywhere
+  // in the log authors — the structural scan's sentence precedes every other
+  // arm, because a payload rewrite cannot heal an op whose very target is a
+  // ghost. The apply error reaching this arm is the symptom, not the
+  // diagnosis.
+  const ghost = ctx.ghostRefs(envelope.id);
+  if (ghost !== null) {
+    base.dropEnvelope = true;
+    base.ghostRefs = ghost;
+    return base;
+  }
   if (envelope.opType === "class.setExtends") {
     const missing = /node ([0-9a-f-]{36}) does not exist/.exec(message);
     if (missing !== null) {
@@ -314,23 +348,41 @@ function main(): void {
     refuseIfContentOnKeyed(options.dataDir, workspaceId, CONTENT_CLASS, "repair-log-conformance.mts");
   }
 
-  // Reference lookups for the V3 strategies, built in ONE pass over the
+  // Reference lookups for the repair strategies, built in ONE pass over the
   // workspace's envelopes (per-violation SQL LIKE scans are O(n²) — 50k
   // violations × a full table scan each does not finish).
   const createdNodes = new Set<string>();
   const refCounts = new Map<string, number>();
+  // V4: the complete created set (the audit's three create ops — node ids
+  // AND property-schema ids in one flat set, exactly like auditDanglingRefs)
+  // and the structural ghost judgment: every envelope's referenced ids
+  // (scripts/lib/log-refs.ts) minus that set. Order-independent by
+  // construction — a ref to a node created LATER in the log (the
+  // repair-append case) is legitimate, never a ghost.
+  const createdAll = new Set<string>();
+  const ghostByEnvelopeId = new Map<string, { opType: string; refs: string[] }>();
   const buildRefIndex = (ws: string): void => {
     createdNodes.clear();
     refCounts.clear();
+    createdAll.clear();
+    ghostByEnvelopeId.clear();
+    const envelopeRefs = new Map<string, { opType: string; refs: string[] }>();
     const rows = db
-      .prepare("SELECT op_type, payload, affected_node_ids FROM envelope WHERE workspace_id = ?")
-      .all(ws) as Array<{ op_type: string; payload: string; affected_node_ids: string }>;
+      .prepare("SELECT id, op_type, payload, affected_node_ids FROM envelope WHERE workspace_id = ?")
+      .all(ws) as Array<{ id: string; op_type: string; payload: string; affected_node_ids: string }>;
     for (const row of rows) {
       const payload = JSON.parse(row.payload);
       if (row.op_type === "object.create" || row.op_type === "class.create") {
         const id = payload.objectId ?? payload.classId;
         if (typeof id === "string") createdNodes.add(id);
       }
+      const createField = LOG_CREATE_ID_FIELDS[row.op_type];
+      if (createField !== undefined) {
+        const id = payload[createField];
+        if (typeof id === "string") createdAll.add(id);
+      }
+      const refs = referencedNodeIds(row.op_type, payload);
+      if (refs.length > 0) envelopeRefs.set(row.id, { opType: row.op_type, refs });
       for (const key of ["objectId", "classId", "parentId"] as const) {
         const id = payload[key];
         if (typeof id === "string") refCounts.set(id, (refCounts.get(id) ?? 0) + 1);
@@ -346,10 +398,15 @@ function main(): void {
       // test. Payload fields are where genuine cross-envelope references
       // live; the post-repair verify replay catches a wrong drop anyway.
     }
+    for (const [envelopeId, entry] of envelopeRefs) {
+      const dangling = entry.refs.filter((ref) => !createdAll.has(ref));
+      if (dangling.length > 0) ghostByEnvelopeId.set(envelopeId, { opType: entry.opType, refs: dangling });
+    }
   };
   const ctxFor = (ws: string): ResolveContext => ({
     hasCreate: (nodeId) => createdNodes.has(nodeId),
     laterRefs: (nodeId) => (refCounts.get(nodeId) ?? 0) - 1,
+    ghostRefs: (envelopeId) => ghostByEnvelopeId.get(envelopeId)?.refs ?? null,
   });
 
   pending.length = 0;
@@ -358,6 +415,25 @@ function main(): void {
     const before = pending.length;
     buildRefIndex(ws);
     buildScratchStore(relay, ws, ctxFor(ws));
+    // V4b: ghost envelopes whose apply did NOT throw still carry a dangling
+    // reference (collection.member.*/external_ref.set have no existence
+    // check — the insert lands against nothing) — planned from the
+    // structural scan alone. Envelopes already classified through the
+    // apply-error hook keep their entry.
+    for (const [envelopeId, ghost] of ghostByEnvelopeId) {
+      if (pending.slice(before).some((v) => v.envelopeId === envelopeId)) continue;
+      pending.push({
+        workspaceId: ws,
+        seq: seqById.get(envelopeId) ?? -1,
+        envelopeId,
+        opType: ghost.opType,
+        error: `addresses node(s) no create anywhere authors: ${ghost.refs.join(", ")}`,
+        missingParents: [],
+        seededParents: null,
+        dropEnvelope: true,
+        ghostRefs: ghost.refs,
+      });
+    }
     const found = pending.slice(before);
     const count = relay.envelopeCount(ws);
     console.log(`workspace ${ws}: ${count} envelopes, ${found.length} violation(s)`);
@@ -366,7 +442,11 @@ function main(): void {
         `  seq=${v.seq} ${v.opType} ${v.envelopeId}\n    ${v.error}` +
           (v.missingParents.length > 0 ? `\n    V1 drop parents: ${v.missingParents.join(", ")}` : "") +
           (v.seededParents !== null ? `\n    V2 seeded set: [${v.seededParents.join(", ")}]` : "") +
-          (v.dropEnvelope ? `\n    V3 drop envelope` : ""),
+          (v.dropEnvelope
+            ? v.ghostRefs.length > 0
+              ? `\n    V4 drop envelope (reference-ghost) -> ${v.ghostRefs.join(", ")}`
+              : "\n    V3 drop envelope"
+            : ""),
       );
     }
     if (found.length > 12) console.log(`  … and ${found.length - 12} more`);
