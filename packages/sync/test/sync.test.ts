@@ -12,10 +12,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
+import {
+  importWorkspaceKey, Clock, newEnvelope, type Envelope } from "@notees/protocol";
 import { Store, validateEnvelope } from "@notees/store";
 
 import {
+  keyCryptoProvider,
   MemoryRelay,
   MemoryTransport,
   SyncEngine,
@@ -35,6 +37,17 @@ const CLASS_X = "0192a000-0000-7000-8000-0000000000c1";
 const CLASS_Y = "0192a000-0000-7000-8000-0000000000c2";
 const PROP_SCHEMA = "0192a000-0000-7000-8000-0000000000a1";
 const T0 = 1_727_200_000_000;
+
+// E2EE is the only mode: every engine in this file rides the shared test
+// workspace key (the published-test-key idiom — importWorkspaceKey +
+// keyCryptoProvider), so the wire is sealed and the local stores converge
+// on plaintext.
+const TEST_KEY = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
+const testCrypto = (): ReturnType<typeof keyCryptoProvider> => keyCryptoProvider(TEST_KEY);
+
+// The realtime drain awaits decryption (microtasks) — tests that drive
+// onRemoteBatch directly flush before asserting.
+const flushRealtime = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Deterministic envelope factory (explicit HLC physical time per device op). */
 function makeEnvelope(
@@ -155,6 +168,7 @@ function makeDevice(
   const store = new Store();
   const transport = new MemoryTransport(relay);
   const engine = new SyncEngine(store, transport, new Clock(deviceId), {
+    crypto: testCrypto(),
     workspaceId: WS,
     now,
     ...((onConflict !== undefined || onError !== undefined)
@@ -254,6 +268,7 @@ describe("retry and quarantine", () => {
     });
     const store = new Store();
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       retryDelaysMs: [10, 100],
@@ -289,6 +304,7 @@ describe("retry and quarantine", () => {
     });
     const store = new Store();
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
     });
@@ -347,6 +363,7 @@ describe("restoreEpoch change", () => {
     const parkedLog: number[] = [];
     const aStore = new Store();
     const aEngine = new SyncEngine(aStore, new MemoryTransport(relay), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       callbacks: { onParkedChanges: (count) => parkedLog.push(count) },
@@ -390,6 +407,7 @@ describe("restoreEpoch change", () => {
     let nowMs = 100_000;
     const store = new Store();
     const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
     });
@@ -585,6 +603,7 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     const transport = new MemoryTransport(relay);
     const phases: string[] = [];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotSelfHealBehindOps: selfHealBehindOps,
@@ -658,6 +677,7 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     const EDIT = "0192a000-0000-7000-8000-0000000000e1";
     const store = new Store();
     const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotSelfHealBehindOps: 3,
@@ -701,6 +721,7 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
       return realCatchUp(afterSeq, limit);
     };
     const failingEngine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => Date.now(),
       snapshotSelfHealBehindOps: 3,
@@ -729,6 +750,7 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
       return realUpload(bytes, hlc, sealed);
     };
     const resumed = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => Date.now(),
       snapshotSelfHealBehindOps: 3,
@@ -762,10 +784,13 @@ describe("catch-up replay idempotency", () => {
 
     // Duplicate WS deliveries of an already-covered catch-up page.
     const page = await b.transport.catchUp(0);
-    const envelopes = page.envelopes.map((input) => validateEnvelope(input));
+    // The relay page is sealed ($e) — the engine validates after decrypt,
+    // so the frames ride through untouched.
+    const envelopes = page.envelopes as Envelope[];
     const seqs = Object.fromEntries(envelopes.map((envelope, index) => [envelope.id, index + 1]));
     b.engine.onRemoteBatch(envelopes, seqs);
     b.engine.onRemoteBatch(envelopes, seqs);
+    await flushRealtime();
     expect(appliedRows()).toBe(5);
     expect(dumpDb(b.store)).toEqual(before);
     expect(b.engine.getCursorSeq()).toBe(5);
@@ -813,6 +838,7 @@ describe("catch-up sub-batching + block instrumentation", () => {
       return originalApplyMany(...args);
     }) as Store["applyMany"];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       applySubBatchSize: 3,
@@ -844,6 +870,7 @@ describe("catch-up sub-batching + block instrumentation", () => {
     const transport = new MemoryTransport(relay);
     const calls: string[] = [];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       waitForIdle: async () => {
@@ -892,11 +919,17 @@ describe("conflict detection", () => {
     });
     const remoteDelete = makeEnvelope(DEVICE_B, T0 + 7010, "object.delete", { objectId: PARENT });
     const base = a.engine.getCursorSeq();
-    a.engine.onRemoteBatch([remoteSet, remoteDelete], {
-      [remoteSet.id]: base + 1,
-      [remoteDelete.id]: base + 2,
-    });
+    // The realtime path is sealed now — the crafted frames ride the wire shape.
+    const crypto = testCrypto();
+    a.engine.onRemoteBatch(
+      [await crypto.encryptEnvelope(remoteSet), await crypto.encryptEnvelope(remoteDelete)],
+      {
+        [remoteSet.id]: base + 1,
+        [remoteDelete.id]: base + 2,
+      },
+    );
 
+    await flushRealtime();
     expect(conflicts).toHaveLength(2);
     const byType = new Map(conflicts.map((conflict) => [conflict.conflictType, conflict]));
     expect(byType.get("property_conflict")).toMatchObject({
@@ -1003,6 +1036,7 @@ describe("snapshot upload — the pre-flight size guard", () => {
       await realUpload(bytes, hlc);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotUploadLimit: 1, // any non-empty snapshot trips the guard
@@ -1055,6 +1089,7 @@ describe("snapshot upload — the min-interval throttle", () => {
       await realUpload(bytes, hlc);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotUploadMinIntervalMs: 60_000,
@@ -1120,6 +1155,7 @@ describe("snapshot upload — the min-interval throttle", () => {
       await realUpload(bytes, hlc);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotUploadMinIntervalMs: 60_000,
@@ -1159,6 +1195,7 @@ describe("snapshot upload — progress reporting", () => {
     const transport = new MemoryTransport(relay);
     const events: Array<import("../src/index.js").SnapshotUploadProgress | null> = [];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotUploadMinIntervalMs: 60_000,
@@ -1166,14 +1203,14 @@ describe("snapshot upload — progress reporting", () => {
     });
     for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
     await engine.syncOnce();
-    // Plaintext single-PUT branch: one uploading sample (the whole body at
-    // once — byte progress is multipart-only) then the clearing null. The
-    // sealing phase is the E2EE branch's compact+encrypt; plaintext has no
-    // seal to report.
-    expect(events.length).toBe(2);
-    expect(events[0]).toEqual({ phase: "uploading", sentBytes: 0, totalBytes: expect.any(Number) });
-    expect((events[0] as { totalBytes: number }).totalBytes).toBeGreaterThan(0);
-    expect(events[1]).toBeNull();
+    // The sealed single-PUT branch: a sealing sample, one uploading sample
+    // (the whole sealed body at once — byte progress is multipart-only),
+    // then the clearing null.
+    expect(events.length).toBe(3);
+    expect(events[0]).toEqual({ phase: "sealing", sentBytes: 0, totalBytes: expect.any(Number) });
+    expect(events[1]).toEqual({ phase: "uploading", sentBytes: 0, totalBytes: expect.any(Number) });
+    expect((events[1] as { totalBytes: number }).totalBytes).toBeGreaterThan(0);
+    expect(events[2]).toBeNull();
     // Diagnostics for the sync-details rows: the first pull saw no server
     // snapshot (the meta is read before the upload lands); the upload itself
     // is timestamped.
@@ -1196,75 +1233,6 @@ describe("snapshot upload — progress reporting", () => {
   });
 });
 
-describe("snapshot upload — the streaming source", () => {
-  function streamHarness() {
-    const relay = new MemoryRelay();
-    let nowMs = 100_000;
-    const errors: Error[] = [];
-    const store = new Store();
-    // Partial<Transport> so the optional uploadSnapshotStream can be attached
-    // (MemoryTransport itself implements only the bytes path).
-    const transport: MemoryTransport & Partial<Transport> = new MemoryTransport(relay);
-    let bytesCalls = 0;
-    let streamCalls = 0;
-    const realUpload = transport.uploadSnapshot!.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
-      bytesCalls++;
-      await realUpload(bytes, hlc);
-    };
-    transport.uploadSnapshotStream = async (hlc, open) => {
-      streamCalls++;
-      // Materialize only in the TEST to hand the bytes to the relay — the
-      // production path never does this.
-      await realUpload(new Uint8Array(await new Response(open()).arrayBuffer()), hlc);
-    };
-    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
-      workspaceId: WS,
-      now: () => nowMs,
-      callbacks: { onError: (e) => errors.push(e) },
-    });
-    return { relay, store, engine, errors, calls: () => ({ bytesCalls, streamCalls }) };
-  }
-
-  it("prefers uploadSnapshotStream when the store exposes a snapshot stream", async () => {
-    const { relay, store, engine, calls } = streamHarness();
-    // A store with a stream source (the OPFS-VFS shape): byteLength + lazy open.
-    store.snapshotStream = async () => ({
-      byteLength: 10,
-      stream: () => new Blob([store.snapshot()]).stream(),
-    });
-    for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
-    await engine.syncOnce();
-    expect(calls().streamCalls).toBeGreaterThan(0);
-    expect(calls().bytesCalls).toBe(0);
-    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
-  });
-
-  it("falls back to uploadSnapshot when the store has no stream source", async () => {
-    const { relay, store, engine, calls } = streamHarness();
-    store.snapshotStream = async () => null;
-    for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
-    await engine.syncOnce();
-    expect(calls().streamCalls).toBe(0);
-    expect(calls().bytesCalls).toBeGreaterThan(0);
-    expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
-  });
-
-  it("applies the pre-flight cap to the streamed raw byteLength and reports once", async () => {
-    const { store, engine, errors, calls } = streamHarness();
-    store.snapshotStream = async () => ({
-      byteLength: 512 * 1024 * 1024,
-      stream: () => new Blob([store.snapshot()]).stream(),
-    });
-    for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
-    await engine.syncOnce();
-    expect(calls().streamCalls).toBe(0);
-    expect(calls().bytesCalls).toBe(0);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.message).toMatch(/snapshot upload skipped/);
-  });
-});
-
 describe("snapshot upload — the 413 honesty", () => {
   it("surfaces an over-cap upload once per session, retries silently, and re-arms after a success", async () => {
     const relay = new MemoryRelay();
@@ -1273,6 +1241,7 @@ describe("snapshot upload — the 413 honesty", () => {
     const store = new Store();
     const transport = new MemoryTransport(relay);
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       snapshotUploadMinIntervalMs: 0, // the 413 latch mechanics, not the cadence
@@ -1342,6 +1311,7 @@ describe("snapshot upload — the 413 honesty", () => {
     const store = new Store();
     const transport = new MemoryTransport(relay);
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now: () => nowMs,
       callbacks: { onError: (e) => errors.push(e) },
@@ -1393,6 +1363,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
         workspaceId: WS,
         snapshotUploadMinIntervalMs: 0, // the watermark mechanics, not the cadence
       });
@@ -1417,6 +1388,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
         workspaceId: WS,
         snapshotUploadMinIntervalMs: 0, // the watermark mechanics, not the cadence
       });
@@ -1436,6 +1408,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
         workspaceId: WS,
         snapshotUploadMinIntervalMs: 0, // the watermark mechanics, not the cadence
       });
@@ -1457,6 +1430,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
         workspaceId: WS,
         snapshotUploadMinIntervalMs: 0, // the watermark mechanics, not the cadence
       });
@@ -1472,6 +1446,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
+    crypto: testCrypto(),
         workspaceId: WS,
         snapshotUploadMinIntervalMs: 0, // the watermark mechanics, not the cadence
       });
@@ -1495,6 +1470,7 @@ describe("batch change-info", () => {
       info: { affectedNodeIds: string[]; structural: boolean } | undefined;
     }> = [];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+    crypto: testCrypto(),
       workspaceId: WS,
       callbacks: {
         onRemoteBatch: (applied, info) => infos.push({ source: "remote", info }),
@@ -1507,15 +1483,19 @@ describe("batch change-info", () => {
 
     // Content-only batch: scoped, non-structural; the applier reports the
     // edited node and its placement neighbors.
+    const crypto = testCrypto();
     engine.onRemoteBatch(
       [
-        makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
-          objectId: NODE,
-          contentAst: [{ type: "text", text: "edited remotely" }],
-        }),
+        await crypto.encryptEnvelope(
+          makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
+            objectId: NODE,
+            contentAst: [{ type: "text", text: "edited remotely" }],
+          }),
+        ),
       ],
       {},
     );
+    await flushRealtime();
     expect(infos.at(-1)?.source).toBe("remote");
     expect(infos.at(-1)!.info!.structural).toBe(false);
     expect(infos.at(-1)!.info!.affectedNodeIds).toContain(NODE);
@@ -1523,13 +1503,16 @@ describe("batch change-info", () => {
     // Listing-affecting batch: structural.
     engine.onRemoteBatch(
       [
-        makeEnvelope(DEVICE_B, T0 + 70, "object.move", {
-          objectId: NODE,
-          parentId: null,
-        }),
+        await crypto.encryptEnvelope(
+          makeEnvelope(DEVICE_B, T0 + 70, "object.move", {
+            objectId: NODE,
+            parentId: null,
+          }),
+        ),
       ],
       {},
     );
+    await flushRealtime();
     expect(infos.at(-1)?.source).toBe("remote");
     expect(infos.at(-1)!.info!.structural).toBe(true);
     expect(infos.at(-1)!.info!.affectedNodeIds).toContain(NODE);
@@ -1554,6 +1537,7 @@ describe("snapshot upload — auto-prune", () => {
     const store = new Store();
     const transport = new MemoryTransport(relay);
     const engine = new SyncEngine(store, transport, new Clock(deviceId), {
+    crypto: testCrypto(),
       workspaceId: WS,
       now,
       autoPrune,

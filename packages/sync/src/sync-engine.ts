@@ -18,7 +18,6 @@
 
 import {
   compareHlc,
-  isEncryptedPayload,
   maxHlc,
   type Clock,
   type Envelope,
@@ -268,10 +267,11 @@ export interface SyncEngineOptions {
   retryDelaysMs?: readonly number[];
   callbacks?: SyncEngineCallbacks;
   /**
-   * Optional E2EE boundary: encrypt at the push boundary, decrypt
-   * before apply, seal snapshot blobs. Absent → plaintext wire (the default).
+   * The E2EE boundary: encrypt at the push boundary, decrypt before apply,
+   * seal snapshot blobs. REQUIRED — E2EE is the only mode; there is no
+   * plaintext wire.
    */
-  crypto?: EnvelopeCrypto;
+  crypto: EnvelopeCrypto;
 }
 
 function asError(err: unknown): Error {
@@ -318,8 +318,8 @@ export class SyncEngine {
   /** Outbox retry backoff schedule; mirrors the SyncEngineOptions field. */
   private readonly retryDelaysMs: readonly number[];
   private callbacks: SyncEngineCallbacks;
-  /** E2EE boundary; null → plaintext wire. Mutable: setCrypto swaps the key. */
-  private crypto: EnvelopeCrypto | null;
+  /** The E2EE boundary (required — E2EE is the only mode). */
+  private readonly crypto: EnvelopeCrypto;
 
   private cursorSeq: number;
   /**
@@ -411,24 +411,9 @@ export class SyncEngine {
   private wsBuffer: Array<{ envelopes: Envelope[]; seqs: Record<string, number> }> = [];
   /** Reentrancy latch: only one drain (sync or async) may own the buffer. */
   private wsDraining = false;
-  /**
-   * Locked-skip counter: encrypted envelopes dropped from remote batches
-   * because NO crypto provider is installed (the workspace is encrypted but
-   * this session has no key). Counted once per batch, logged, never thrown —
-   * the cursor still advances, so sync stays green instead of error-looping
-   * on the store's $e rejection.
-   */
-  private lockedSkipTotal = 0;
-  /**
-   * The lowest seq skipped while locked over the realtime path (see
-   * skipEncryptedWithoutKey). Installing a provider rewinds the durable
-   * cursor before it so the next pull re-fetches the sealed frames.
-   * Persisted (app_meta) so the rewind survives reloads.
-   */
-  private firstSkippedSeq: number | null = null;
   private unsubscribeRealtime: (() => void) | null = null;
 
-  constructor(store: Store, transport: Transport, clock: Clock, options: SyncEngineOptions = {}) {
+  constructor(store: Store, transport: Transport, clock: Clock, options: SyncEngineOptions) {
     this.store = store;
     this.transport = transport;
     this.clock = clock;
@@ -450,36 +435,16 @@ export class SyncEngine {
     this.snapshotChunkThreshold = options.snapshotChunkThreshold ?? SNAPSHOT_CHUNK_THRESHOLD;
     this.snapshotPartSize = options.snapshotPartSize ?? SNAPSHOT_PART_SIZE;
     this.callbacks = options.callbacks ?? {};
-    this.crypto = options.crypto ?? null;
+    this.crypto = options.crypto;
     this.meta = new SyncMeta(store, `sync:${this.workspaceId}:state`);
     const persisted = this.meta.load();
     this.cursorSeq = persisted?.cursorSeq ?? 0;
     this.verifiedSeq = persisted?.verifiedSeq ?? 0;
     this.receivedHlc = persisted?.receivedHlc ?? ZERO_HLC;
     this.restoreEpoch = persisted?.restoreEpoch ?? 0;
-    this.firstSkippedSeq = persisted?.firstSkippedSeq ?? null;
     this.uploadedSnapshotHlc = persisted?.uploadedSnapshotHlc ?? null;
     this.lastSnapshotUploadAt = persisted?.lastSnapshotUploadAt ?? null;
     this.rebuildPending = persisted?.rebuildPending ?? false;
-    // The W2 unlock re-open constructs a FRESH engine with crypto in the
-    // constructor options — the persisted locked-skip marker must rewind
-    // here too (the setCrypto path alone never runs for this flow), else
-    // the re-opened engine sits at the advanced cursor with the skipped
-    // history unreachable.
-    if (this.crypto !== null) this.applyRewindIfNeeded();
-  }
-
-  /**
-   * The locked-skip rewind (shared by the constructor and setCrypto): a key
-   * arrived after locked realtime skips — move the durable cursor before the
-   * first skipped seq so the next pull re-fetches the sealed frames.
-   * Never rewinds for a null provider (locked stays locked).
-   */
-  private applyRewindIfNeeded(): void {
-    if (this.firstSkippedSeq === null) return;
-    this.cursorSeq = Math.min(this.cursorSeq, this.firstSkippedSeq - 1);
-    this.firstSkippedSeq = null;
-    this.persistState();
   }
 
   // --- status & subscriptions ---------------------------------------------------
@@ -550,18 +515,6 @@ export class SyncEngine {
     this.callbacks = callbacks;
   }
 
-  /**
-   * Install or rotate the E2EE boundary (null disables: plaintext wire).
-   * Installing a key after locked realtime skips rewinds the durable cursor
-   * to just before the first skipped seq — the next pull re-fetches and
-   * applies the sealed frames (self-heal on unlock; while locked the cursor
-   * stays advanced so nothing re-fetches uselessly).
-   */
-  setCrypto(provider: EnvelopeCrypto | null): void {
-    this.crypto = provider;
-    if (provider !== null) this.applyRewindIfNeeded();
-  }
-
   subscribeStatus(callback: (status: SyncStatus, error: Error | null) => void): () => void {
     callback(this.status, this.lastError);
     this.statusListeners.add(callback);
@@ -607,7 +560,6 @@ export class SyncEngine {
       verifiedSeq: this.verifiedSeq,
       receivedHlc: this.receivedHlc,
       restoreEpoch: this.restoreEpoch,
-      firstSkippedSeq: this.firstSkippedSeq,
       uploadedSnapshotHlc: this.uploadedSnapshotHlc,
       lastSnapshotUploadAt: this.lastSnapshotUploadAt,
       rebuildPending: this.rebuildPending,
@@ -737,45 +689,28 @@ export class SyncEngine {
       compareHlc(meta.hlc, this.receivedHlc) > 0;
     if (snapshotIsNewer) {
       const data = await this.transport.getSnapshotData();
-      if (this.crypto && meta.sealed !== true) {
-        // Keyed workspace, PLAINTEXT snapshot (a keyless client's upload or
-        // the server's own self-heal image — built from its derived store,
-        // which SKIPS sealed envelopes, so the image is content-empty while
-        // claiming upToSeq = latest). Restoring it and jumping the cursor to
-        // upToSeq would blank the workspace (the live incident) — the
-        // empty-store trap. Skip the restore with a counted warning; the
-        // cursor stays put so the seq catch-up below replays the log from
-        // the durable cursor (post-epoch-wipe that is 0 — a full honest
-        // replay, minutes at log scale but never wrong).
-        this.lockedSkipTotal += 1;
+      if (meta.sealed !== true) {
+        // PLAINTEXT snapshot row (a legacy pre-E2EE upload — the server's
+        // own images were content-empty while claiming upToSeq = latest).
+        // Restoring it and jumping the cursor to upToSeq would blank the
+        // workspace (the live incident) — the empty-store trap. Skip the
+        // restore with a counted warning; the cursor stays put so the seq
+        // catch-up below replays the log from the durable cursor
+        // (post-epoch-wipe that is 0 — a full honest replay, minutes at log
+        // scale but never wrong).
         console.warn(
           `[notees-sync] server snapshot is plaintext for an encrypted workspace ` +
             `(${data.byteLength} bytes) — replaying the log instead; the checkpoint ` +
-            "images the server's derived store, which skips sealed envelopes.",
-        );
-        // The HLC watermark marks this snapshot as seen (no re-download next
-        // cycle); the cursor stays put so catch-up replays the log.
-        this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
-        this.persistState();
-      } else if (!this.crypto && !hasSqliteMagic(data)) {
-        // Locked + sealed snapshot: without a provider the blob is opaque
-        // bytes (and a garbage restore would throw). Skip the restore with a
-        // counted warning and leave the watermarks untouched — the seq
-        // catch-up below covers the content from the durable cursor.
-        this.lockedSkipTotal += 1;
-        console.warn(
-          `[notees-sync] workspace key unavailable: skipped a sealed snapshot ` +
-            `(${data.byteLength} bytes) — seq catch-up covers the content; ` +
-            "restore it later by unlocking the workspace.",
+            "images a plaintext producer the sealed log cannot vouch for.",
         );
         // The HLC watermark marks this snapshot as seen (no re-download next
         // cycle); the cursor stays put so catch-up replays the log.
         this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
         this.persistState();
       } else {
-        // Keyed + declared-sealed (decrypt; a blob the key can't open throws
-        // the clear error) or keyless + plaintext (restore as-is, legacy).
-        const bytes = this.crypto ? await this.decryptSnapshotOrThrow(data) : data;
+        // Declared-sealed: decrypt (a blob the key can't open throws the
+        // clear error).
+        const bytes = await this.decryptSnapshotOrThrow(data);
         // Awaits staged (OPFS-VFS) restores; synchronous backends fall back
         // inside restoreAsync.
         await this.store.restoreAsync(bytes);
@@ -827,7 +762,7 @@ export class SyncEngine {
         for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
           if (offset > 0) await yieldMacrotask();
           const slice = page.envelopes.slice(offset, offset + subBatch) as Envelope[];
-          const pageResult = await this.applyRemote(slice, null, afterSeq + 1 + offset);
+          const pageResult = await this.applyRemote(slice, null);
           appliedOps += pageResult.applied;
           changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
         }
@@ -995,13 +930,14 @@ export class SyncEngine {
     // it runs inline, exactly as before.
     if (this.waitForIdle !== undefined) await this.waitForIdle();
     try {
-      if (this.crypto) {
-        // E2EE: the streaming source would upload the RAW image (the OPFS
-        // stream is unsealed) — buffer, seal, and upload the sealed snapshot
-        // instead. Large images get two shrink passes before any size
-        // decision: compact first (VACUUM drops the replay's free pages),
-        // then seal; when the sealed bytes still exceed the single-body
-        // threshold the upload rides the part+commit multipart flow.
+      {
+        // E2EE-only: seal before upload — the streaming source would upload
+        // the RAW image (the OPFS stream is unsealed), so buffer, seal, and
+        // upload the sealed snapshot instead. Large images get two shrink
+        // passes before any size decision: compact first (VACUUM drops the
+        // replay's free pages), then seal; when the sealed bytes still
+        // exceed the single-body threshold the upload rides the part+commit
+        // multipart flow.
         const sealStart = this.now();
         let bytes = this.store.snapshot();
         if (bytes.byteLength >= this.snapshotCompactThreshold) {
@@ -1047,56 +983,6 @@ export class SyncEngine {
         } else {
           await upload(sealed, this.receivedHlc, true);
         }
-      } else {
-      // Prefer the streaming source when BOTH sides have it (the OPFS-VFS
-      // backend): the image is checkpointed and read lazily from the OPFS
-      // file — the upload never materializes it. byteLength is the raw size,
-      // a conservative bound for the pre-flight cap check (compressed is
-      // smaller).
-      const sealStart = this.now();
-      const streamed =
-        this.transport.uploadSnapshotStream !== undefined ? await this.store.snapshotStream() : null;
-      if (streamed !== null) this.noteBlock("snapshot-seal", this.now() - sealStart, `${streamed.byteLength} bytes checkpointed`);
-      const projectedSize = streamed !== null ? streamed.byteLength : 0;
-      if (streamed !== null && projectedSize >= this.snapshotUploadLimit) {
-        if (!this.snapshotOversizeReported) {
-          this.snapshotOversizeReported = true;
-          const message =
-            `snapshot upload skipped: the local projection (${Math.round(projectedSize / 1048576)} MiB) ` +
-            "meets the relay's body cap — uploading would be rejected. A server-side snapshot covers " +
-            "restore; the client upload stays skipped this session.";
-          console.error(`[sync] ${message}`);
-          this.callbacks.onError?.(new Error(message));
-        }
-        return;
-      }
-      if (streamed !== null) {
-        this.reportSnapshotUpload({ phase: "uploading", sentBytes: 0, totalBytes: projectedSize });
-        await this.transport.uploadSnapshotStream!(this.receivedHlc, streamed.stream);
-      } else {
-        const snapshotStart = this.now();
-        const bytes = this.store.snapshot();
-        this.noteBlock("snapshot-seal", this.now() - snapshotStart, `${bytes.byteLength} bytes exported`);
-        // Pre-flight guard mirroring the relay's route-local body cap: skip
-        // the upload rather than transfer a body the relay would reject with
-        // 413. The server-side snapshot keeps covering restore either way.
-        // Oversized projections also break tooling that observes browser
-        // traffic — a single request body can exceed a driver's frame limit.
-        if (bytes.byteLength >= this.snapshotUploadLimit) {
-          if (!this.snapshotOversizeReported) {
-            this.snapshotOversizeReported = true;
-            const message =
-              `snapshot upload skipped: the local projection (${Math.round(bytes.byteLength / 1048576)} MiB) ` +
-              "meets the relay's body cap — uploading would be rejected. A server-side snapshot covers " +
-              "restore; the client upload stays skipped this session.";
-            console.error(`[sync] ${message}`);
-            this.callbacks.onError?.(new Error(message));
-          }
-          return;
-        }
-        this.reportSnapshotUpload({ phase: "uploading", sentBytes: 0, totalBytes: bytes.byteLength });
-        await upload(bytes, this.receivedHlc);
-      }
       }
       this.uploadedSnapshotHlc = this.receivedHlc;
       this.lastSnapshotUploadAt = this.now();
@@ -1154,17 +1040,14 @@ export class SyncEngine {
    * schedules a verified rebuild: without it the gate is permanent on a
    * sealed workspace (every fresh client restores the checkpoint, so no
    * device ever uploads and the staleness grows without bound). Eligibility
-   * excludes locked sessions (a keyless replay would rebuild an EMPTY store
-   * out of skipped sealed envelopes) and devices that already spent the
-   * session's attempt budget. Below the threshold the gate keeps its
-   * once-per-session report.
+   * excludes devices that already spent the session's attempt budget. Below
+   * the threshold the gate keeps its once-per-session report.
    */
   private maybeScheduleVerifiedRebuild(meta: SnapshotMeta): void {
     const behind = this.cursorSeq - (meta.upToSeq ?? 0);
     const eligible =
       this.snapshotSelfHealBehindOps > 0 &&
       behind > this.snapshotSelfHealBehindOps &&
-      this.lockedSkipTotal === 0 &&
       this.transport.uploadSnapshot !== undefined &&
       this.rebuildAttempts < 2;
     if (eligible) {
@@ -1258,73 +1141,17 @@ export class SyncEngine {
   private async applyRemote(
     envelopes: Envelope[],
     seqs: Record<string, number> | null,
-    pageStartSeq?: number,
   ): Promise<{ applied: number; info: BatchChangeInfo }> {
-    if (this.crypto) {
-      const opened = await Promise.all(
-        envelopes.map((envelope) => this.crypto!.decryptEnvelope(envelope)),
-      );
-      return this.applyRemotePlain(opened, seqs);
-    }
-    // Locked (no provider): skip encrypted envelopes with a counted warning
-    // instead of letting the store's $e rejection kill the batch — plaintext
-    // applies, the cursor still advances over the skipped seqs.
-    const plain = this.skipEncryptedWithoutKey(envelopes, seqs, pageStartSeq);
-    return this.applyRemotePlain(plain, seqs, envelopes);
-  }
-
-  /**
-   * The locked semantic (shared by the pull and realtime paths): with no
-   * crypto provider, encrypted envelopes are filtered out of a remote batch
-   * with a counted log warning — never applied, never thrown. Plaintext
-   * envelopes in the same batch apply normally. The lowest skipped seq is
-   * remembered so a later provider install (setCrypto / a fresh engine with
-   * constructor crypto, unlock re-open) rewinds the cursor and
-   * re-fetches: realtime frames carry per-envelope seqs; catch-up pages don't
-   * (the cursor advances by page), so the pull path passes the page's first
-   * seq — rewinding there replays already-applied plaintext idempotently.
-   */
-  private skipEncryptedWithoutKey(
-    envelopes: Envelope[],
-    seqs: Record<string, number> | null = null,
-    pageStartSeq?: number,
-  ): Envelope[] {
-    const plain: Envelope[] = [];
-    let skipped = 0;
-    for (const envelope of envelopes) {
-      if (isEncryptedPayload(envelope.payload)) {
-        skipped += 1;
-        if (seqs !== null) {
-          const seq = seqs[envelope.id];
-          if (seq !== undefined && (this.firstSkippedSeq === null || seq < this.firstSkippedSeq)) {
-            this.firstSkippedSeq = seq;
-          }
-        }
-      } else {
-        plain.push(envelope);
-      }
-    }
-    if (skipped > 0) {
-      if (seqs === null && pageStartSeq !== undefined &&
-          (this.firstSkippedSeq === null || pageStartSeq < this.firstSkippedSeq)) {
-        this.firstSkippedSeq = pageStartSeq;
-      }
-      this.lockedSkipTotal += skipped;
-      console.warn(
-        `[notees-sync] workspace key unavailable: skipped ${skipped} encrypted envelope(s) ` +
-          `(${this.lockedSkipTotal} this session); local writes stay plaintext until unlocked. ` +
-          "Plaintext envelopes in the batch applied normally.",
-      );
-      this.persistState();
-    }
-    return plain;
+    const opened = await Promise.all(
+      envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)),
+    );
+    return this.applyRemotePlain(opened, seqs);
   }
 
   /**
    * The synchronous core of applyRemote, run on PLAINTEXT envelopes
-   * (decryption, when needed, happens in the async wrapper before this is
-   * called — and realtime drain calls it directly to preserve its historical
-   * synchronous callback surface when crypto is off).
+   * (decryption happens in the async wrapper before this is called; realtime
+   * drain calls it directly to preserve its synchronous callback surface).
    */
   private applyRemotePlain(
     opened: Envelope[],
@@ -1491,19 +1318,10 @@ const summaries = this.store.applyMany(ordered, {
         const frame = this.wsBuffer.shift()!;
         framesSinceYield += 1;
         try {
-          // Deliberate branch split: with crypto OFF the whole drain runs
-          // synchronously (applyRemotePlain is sync) and the realtime
-          // callback surface keeps its historical synchronous semantics;
-          // under E2EE the decrypt step is awaited and the loop continues on
-          // microtasks. Validation happens inside, after decryption.
-          if (this.crypto) {
-            const { applied, info } = await this.applyRemote(frame.envelopes, frame.seqs);
-            if (applied > 0) this.callbacks.onRemoteBatch?.(applied, info);
-          } else {
-            const opened = this.skipEncryptedWithoutKey(frame.envelopes, frame.seqs);
-            const { applied, info } = this.applyRemotePlain(opened, frame.seqs, frame.envelopes);
-            if (applied > 0) this.callbacks.onRemoteBatch?.(applied, info);
-          }
+          // The decrypt step is awaited and the loop continues on
+          // microtasks; validation happens inside, after decryption.
+          const { applied, info } = await this.applyRemote(frame.envelopes, frame.seqs);
+          if (applied > 0) this.callbacks.onRemoteBatch?.(applied, info);
         } catch (err) {
           // Drop the remaining buffer — unapplied frames never advanced the
           // cursor, so the next pull re-fetches them through catch-up.

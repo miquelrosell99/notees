@@ -99,20 +99,6 @@ async function expectManifestComplete(client: WorkspaceClient): Promise<void> {
 }
 
 describe("reconcileWorkspaceSeeds", () => {
-  it("an unseeded workspace reconciles the FULL manifest — classes, pages, schemas, binding rows", async () => {
-    const client = await seedClient();
-    // Sanity: the fresh workspace carries NO seeded classes (the incident's
-    // fresh-projection shape).
-    expect((await client.listClasses()).length).toBe(0);
-
-    const result = await reconcileWorkspaceSeeds(client);
-    await flushSync();
-
-    expect(result.converged).toBe(false);
-    expect(result.authored).toBeGreaterThan(0);
-    await expectManifestComplete(client);
-  });
-
   it("the second reconcile is a complete no-op (converged — zero authored)", async () => {
     const client = await seedClient();
     await reconcileWorkspaceSeeds(client);

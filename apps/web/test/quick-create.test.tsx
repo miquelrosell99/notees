@@ -48,6 +48,7 @@ import {
 } from "../src/features/modals/quickCreate.js";
 import { deriveDisplayName } from "@notees/domain";
 import { AddSourceHost } from "../src/features/sources/AddSourceHost.js";
+import { withoutSeedPages } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -130,12 +131,13 @@ describe("createNodeWithClasses — the create-first write", () => {
     const multiNode = client.getNode(multi);
     expect(multiNode?.classIds).toContain(SYSTEM_CLASS_UUIDS.book);
     expect(multiNode?.classIds).toContain(userClass);
-    expect(client.listPages().length).toBe(1);
+    // The seeded inbox rides listPages.
+    expect(withoutSeedPages(client.listPages()).length).toBe(1);
 
     const plain = await createNodeWithClasses(client, []);
     const plainNode = client.getNode(plain);
     expect(plainNode?.classIds).toEqual([]);
-    expect(client.listPages().length).toBe(2);
+    expect(withoutSeedPages(client.listPages()).length).toBe(2);
   });
 
   it("re-enables an archived picked class BEFORE the create", async () => {
@@ -434,8 +436,8 @@ describe("creators — createClassedObject flush", () => {
         }),
       }),
     ).rejects.toThrow();
-    // Nothing created, nothing journaled.
-    expect(client.listPages().length).toBe(0);
+    // Nothing created, nothing journaled (the seeded inbox rides listPages).
+    expect(withoutSeedPages(client.listPages()).length).toBe(0);
     expect(client.undoDepth().undo).toBe(depthBefore);
   });
 

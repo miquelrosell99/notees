@@ -197,7 +197,7 @@ function addNodeViaPicker(scope: HTMLElement, addLabel: string, query: string): 
 
 describe("the block query builder", () => {
   async function seedMembers(client: WorkspaceClient): Promise<string> {
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fb-project-probe");
     for (const name of ["Alpha", "Beta", "Gamma"]) {
       const member = await client.createObject({ isEmbedded: false, name });
       await client.assignClass(member, classId);
@@ -353,7 +353,7 @@ describe("the block query builder", () => {
   it("a class condition and the group logic toggle compose (Match ANY at the root)", async () => {
     const client = await seedClient();
     const classId = await seedMembers(client);
-    const otherId = await seedClass(client, "client");
+    const otherId = await seedClass(client, "fb-client-probe");
     // Gamma is classed in both — the AND/OR difference has a witness.
     const gammaId = client.getClassMembers(classId)[2]!.id;
     await client.assignClass(gammaId, otherId);
@@ -368,7 +368,7 @@ describe("the block query builder", () => {
     // — also the row's default since) is the AND-of-one
     // intent here; exact {client} would miss it. The default Class row
     // binds the LIST — the picked class rides a pill.
-    addNodeViaPicker(panel, "Add class", "client");
+    addNodeViaPicker(panel, "Add class", "fb-client-probe");
     expect(tableRowCount()).toBe(1); // AND of one: only the double-classed Gamma.
 
     addCondition(panel, /^Content/);
@@ -388,7 +388,7 @@ describe("the block query builder", () => {
 
   it("a Child-path condition keeps only rows anywhere inside the chosen node's tree (v1's CHILD PATH)", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fb-project-probe");
     const hub = await client.createObject({ isEmbedded: false, name: "Hub" });
     const inTree = await client.createObject({
       isEmbedded: false,
@@ -428,7 +428,7 @@ describe("the block query builder", () => {
 
   it("dynamic Links: the target set is a nested query — links to a node matching class + property", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fb-project-probe");
     // The TARGET family: a person class with an age property.
     const personId = await seedClass(client, "person");
     const ageId = await client.createPropertySchema({ name: "age", type: "number" });
@@ -492,7 +492,7 @@ describe("the block query builder", () => {
   it("Class flips to Query mode — the nested query rides in a card and the probe carries classAnyQuery", async () => {
     const client = await seedClient();
     const classId = await seedMembers(client);
-    await seedClass(client, "client");
+    await seedClass(client, "fb-client-probe");
     const probe = vi.spyOn(client, "runQueryAst").mockResolvedValue({ ids: [], rows: [] });
 
     render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
@@ -509,7 +509,7 @@ describe("the block query builder", () => {
     // A surviving nested condition makes the dynamic class ride the probe —
     // the wire carries the classAnyQuery condition verbatim.
     addCondition(nested, /^Class /);
-    addNodeViaPicker(nested, "Add class", "client");
+    addNodeViaPicker(nested, "Add class", "fb-client-probe");
     await act(async () => {});
     expect(probe).toHaveBeenCalled();
     const ast = probe.mock.calls.at(-1)![0] as {
@@ -575,7 +575,7 @@ describe("the block query builder", () => {
     const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
     expect(nested).not.toBeNull();
     addCondition(nested, /^Class /);
-    addNodeViaPicker(nested, "Add class", "project");
+    addNodeViaPicker(nested, "Add class", "fb-project-probe");
     await act(async () => {});
     expect(probe).toHaveBeenCalled();
     const ast = probe.mock.calls.at(-1)![0] as {
@@ -636,7 +636,7 @@ describe("the block query builder", () => {
 
   it("a Links-to condition rides the runQueryAst probe and intersects with the base rows", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fb-project-probe");
     const target = await client.createObject({ isEmbedded: false, name: "Target" });
     const linker = await client.createObject({ isEmbedded: false, name: "Linker", classIds: [classId] });
     await client.createObject({
@@ -674,9 +674,9 @@ describe("the block query builder", () => {
      * and client under Plain (the exact-vs-membership witness).
      */
     async function seedContainerWorld(client: WorkspaceClient) {
-      const projectId = await seedClass(client, "project");
-      const journalId = await seedClass(client, "journal");
-      const clientId = await seedClass(client, "client");
+      const projectId = await seedClass(client, "fb-project-probe");
+      const journalId = await seedClass(client, "fb-journal-probe");
+      const clientId = await seedClass(client, "fb-client-probe");
       const dayish = await client.createObject({ isEmbedded: false, name: "Dayish", classIds: [journalId] });
       const plain = await client.createObject({ isEmbedded: false, name: "Plain" });
       await client.createObject({ name: "InDay", classIds: [projectId], parentId: dayish });
@@ -702,7 +702,7 @@ describe("the block query builder", () => {
       // Default operator "contains" = the LIST form: closure-aware ANY-of
       // over the picked classes — the class among others, so Dual riding
       // [project, client] stays.
-      addNodeViaPicker(panel, "Add class", "project");
+      addNodeViaPicker(panel, "Add class", "fb-project-probe");
       expect(tableRowCount()).toBe(3);
 
       // "is" = the SINGLE-PILL form of the SAME closure membership ("is fuente" matches a node classed book when
@@ -727,8 +727,8 @@ describe("the block query builder", () => {
       addCondition(panel, /^Class/);
       // The default Class row binds the LIST — the pills accumulate through
       // the class picker, one ANY-of member at a time.
-      addNodeViaPicker(panel, "Add class", "project");
-      addNodeViaPicker(panel, "Add class", "client");
+      addNodeViaPicker(panel, "Add class", "fb-project-probe");
+      addNodeViaPicker(panel, "Add class", "fb-client-probe");
       expect(tableRowCount()).toBe(3);
 
       pickOption(panel, "Operator", "does not contain");
@@ -786,7 +786,7 @@ describe("the block query builder", () => {
       addCondition(nested, /^Class /);
       // Membership ("contains") is the intent — the Class row's default
       // operator since.
-      addNodeViaPicker(nested, "Add class", "journal");
+      addNodeViaPicker(nested, "Add class", "fb-journal-probe");
       // The dynamic container rides the probe path — the membership set
       // lands one beat after the pick.
       await waitFor(() => expect(tableRowCount()).toBe(1));
@@ -845,7 +845,7 @@ describe("the block query builder", () => {
 
     it("Parent (v1's direct parent): is a single picked node + the set bit", async () => {
       const client = await seedClient();
-      const projectId = await seedClass(client, "project");
+      const projectId = await seedClass(client, "fb-project-probe");
       const p = await client.createObject({ isEmbedded: false, name: "P" });
       const q = await client.createObject({ isEmbedded: false, name: "Q" });
       await client.createObject({ name: "ChildOfP", classIds: [projectId], parentId: p });
@@ -873,7 +873,7 @@ describe("the block query builder", () => {
 
     it("Child (v1's direct child): contains the picked nodes + the set bit", async () => {
       const client = await seedClient();
-      const projectId = await seedClass(client, "project");
+      const projectId = await seedClass(client, "fb-project-probe");
       const withKid = await client.createObject({ isEmbedded: false, name: "WithKid", classIds: [projectId] });
       await client.createObject({ isEmbedded: false, name: "Kid", parentId: withKid });
       await client.createObject({ isEmbedded: false, name: "NoKid", classIds: [projectId] });
@@ -895,7 +895,7 @@ describe("the block query builder", () => {
 
     it("Link path (v1's rollup): the node or its ancestors reference the targets — or sit inside them", async () => {
       const client = await seedClient();
-      const projectId = await seedClass(client, "project");
+      const projectId = await seedClass(client, "fb-project-probe");
       const target = await client.createObject({ isEmbedded: false, name: "Target" });
       // Edge arm: Linker (a BLOCK — create-as-page stringifies rich content,
       // so the mention must ride a block's own content) mentions Target.
@@ -1123,7 +1123,7 @@ describe("the block query builder", () => {
 
       const panel = openPanel(section);
       addCondition(panel, /^Class/);
-      addNodeViaPicker(panel, "Add class", "project");
+      addNodeViaPicker(panel, "Add class", "fb-project-probe");
 
       // Switch to the raw register: the COMPOSED draft serializes into the
       // textarea (the pruned group — half-typed rows drop by design).
@@ -1197,7 +1197,7 @@ describe("the block query builder", () => {
 
       const panel = openPanel(section);
       addCondition(panel, /^Class/);
-      addNodeViaPicker(panel, "Add class", "project");
+      addNodeViaPicker(panel, "Add class", "fb-project-probe");
       addCondition(panel, /^Content/);
       fireEvent.change(within(panel).getByLabelText("Content"), { target: { value: "Alpha" } });
       expect(tableRowCount()).toBe(1);

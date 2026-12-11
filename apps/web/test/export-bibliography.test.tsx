@@ -92,12 +92,10 @@ async function seedJournalSource(client: WorkspaceClient, parentId?: string): Pr
     classIds: [SYSTEM_CLASS_UUIDS.journal_article],
   });
   await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.citekey, "curie2024", 0);
-  await client.setProperty(
-    sourceId,
-    SYSTEM_PROPERTY_UUIDS.authors,
-    ["Curie, Marie", "Sklodowska, Pierre"],
-    0,
-  );
+  // One value per property.set op (the wire contract) — a multi property
+  // rides per-element idx.
+  await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.authors, "Curie, Marie", 0);
+  await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.authors, "Sklodowska, Pierre", 1);
   await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.publicationTitle, "Journal of Examples", 0);
   await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.volume, "7", 0);
   await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.issue, "2", 0);
@@ -191,7 +189,7 @@ describe("ExportPageModal bibliography cards", () => {
       classIds: [SYSTEM_CLASS_UUIDS.book],
     });
     await client.setProperty(sourceB, SYSTEM_PROPERTY_UUIDS.citekey, "doe2020", 0);
-    await client.setProperty(sourceB, SYSTEM_PROPERTY_UUIDS.authors, ["Doe, Jane"], 0);
+    await client.setProperty(sourceB, SYSTEM_PROPERTY_UUIDS.authors, "Doe, Jane", 0);
     await client.setProperty(sourceB, SYSTEM_PROPERTY_UUIDS.publisher, "Example Press", 0);
 
     const download = stubDownload();
@@ -297,7 +295,7 @@ describe("ExportPageModal bibliography cards", () => {
     });
     await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.citekey, "lovelace1843", 0);
     // No authors rows — the read contract falls back to the people graph.
-    await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.linkedAuthors, [{ nodeId: personId }], 0);
+    await client.setProperty(sourceId, SYSTEM_PROPERTY_UUIDS.linkedAuthors, { nodeId: personId }, 0);
 
     const download = stubDownload();
     render(

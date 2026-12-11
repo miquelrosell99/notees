@@ -6,7 +6,13 @@
  * down: it implements the few relay/coordination endpoints the sync engine
  * and the surviving reads touch, over an in-memory envelope log.
  *
- * - GET  /api/workspaces/:id/key            → 404 (a keyless workspace)
+ * - GET  /api/workspaces/:id/key            → the wrapped workspace key
+ *                                             (E2EE-only: the relay is keyed;
+ *                                             the CLI resolves custody via
+ *                                             the machine-key route below)
+ * - GET  /api/api-keys/self/custody         → {salt, wrappedMaster} wrapped
+ *                                             under the PRESENTED token's
+ *                                             machine key (deterministic)
  * - GET  /api/relay/v2/snapshot             → hasSnapshot:false (catch-up path)
  * - GET  /api/relay/v2/snapshot/data        → 404
  * - POST /api/relay/v2/catch-up             → pages over the envelope log
@@ -20,7 +26,14 @@
  * archive, …); every CLI run syncs first, so the next command sees it.
  */
 
-import type { Envelope } from "@notees/protocol";
+import {
+  decryptEnvelope,
+  deriveMachineKey,
+  importMasterKey,
+  importWorkspaceKey,
+  wrapWorkspaceKey,
+  type Envelope,
+} from "@notees/protocol";
 
 export interface RecordedCall {
   method: string;
@@ -33,6 +46,24 @@ const JSON_HEADERS = { "content-type": "application/json" };
 
 function errorBody(code: string, message: string): unknown {
   return { error: { code, message } };
+}
+
+// The fixed test custody chain (the published-test-key idiom): one master
+// key, one workspace key, a fixed salt. The workspace wrap is precomputable
+// (both fixed); the custody wrap derives from the PRESENTED token, so any
+// --key the specs pass authenticates as a machine-custody credential.
+const TEST_MASTER_BYTES = new Uint8Array(32).fill(0x11);
+const TEST_WORKSPACE_BYTES = new Uint8Array(32).fill(0x42);
+const TEST_SALT = new Uint8Array(16).fill(0x33);
+
+interface FakeCustody {
+  wrappedWorkspaceKey: string;
+}
+
+async function buildFakeCustody(): Promise<FakeCustody> {
+  const master = await importMasterKey(TEST_MASTER_BYTES, true);
+  const workspaceKey = await importWorkspaceKey(TEST_WORKSPACE_BYTES);
+  return { wrappedWorkspaceKey: await wrapWorkspaceKey(master, workspaceKey) };
 }
 
 export class FakeRelay {
@@ -108,7 +139,16 @@ export class FakeRelay {
     }
 
     if (method === "GET" && /^\/api\/workspaces\/[^/]+\/key$/.test(url.pathname)) {
-      return this.json(errorBody("not_found", "no workspace key stored"), 404);
+      const custody = await buildFakeCustody();
+      return this.json({ wrappedKey: custody.wrappedWorkspaceKey });
+    }
+    if (method === "GET" && url.pathname === "/api/api-keys/self/custody") {
+      // Wrap the fixed master under the machine key derived from the
+      // PRESENTED token — any token the specs pass opens the workspace.
+      const token = String(init?.headers?.["x-api-key"] ?? "");
+      const machineKey = await importMasterKey(deriveMachineKey(token, TEST_SALT));
+      const master = await importMasterKey(TEST_MASTER_BYTES, true);
+      return this.json({ salt: Buffer.from(TEST_SALT).toString("base64url"), wrappedMaster: await wrapWorkspaceKey(machineKey, master) });
     }
     if (method === "GET" && url.pathname === "/api/relay/v2/snapshot") {
       return this.json({
@@ -172,4 +212,10 @@ export class FakeRelay {
       500,
     );
   };
+}
+
+/** Open a sealed wire envelope the specs captured: the pushed payloads are
+ * $e now (E2EE-only), and the pins assert on the plaintext shape. */
+export async function openTestEnvelope(envelope: Envelope): Promise<Envelope> {
+  return decryptEnvelope(await importWorkspaceKey(TEST_WORKSPACE_BYTES), envelope);
 }

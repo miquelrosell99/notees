@@ -32,6 +32,7 @@ import {
 } from "../src/features/collection/graph/filter.js";
 import { LINK_TYPE_IDS } from "../src/features/collection/graph/filter.js";
 import { getViewDefinition } from "../src/features/collection/index.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 let sqlModule: SqlJsStatic;
 
@@ -200,7 +201,16 @@ describe("GraphView component", () => {
   });
 
   it("renders 'Nothing to graph yet' on an empty workspace — no canvas mounts", async () => {
+    window.localStorage.clear();
+    // Manufacture the empty workspace: the settings hide classes and system
+    // pages (the seeded roster would otherwise always graph), and the inbox
+    // is trashed through the client — the filtered topology is empty.
+    window.localStorage.setItem(
+      "notees.settings.graphPrefs.full",
+      JSON.stringify({ showClasses: false, showSystemPages: false }),
+    );
     const client = await seedClient();
+    await client.deleteObject(SEED_INBOX_ID);
     render(<GraphView client={client} />);
 
     // The reference empty surface, and the settings toolbar stays.
@@ -633,8 +643,9 @@ describe("GraphView component", () => {
     expect(
       document.querySelector(".nt-graph--loading .loading-screen--inline"),
     ).toBeTruthy();
-    // The topology lands and the honest empty surface steps in.
-    expect(await screen.findByText("Nothing to graph yet")).toBeTruthy();
+    // The topology lands (the seeded roster graphs — the empty surface is
+    // pinned separately, through the settings-manufactured empty world).
+    expect(await screen.findByText(/nodes · .* edges/)).toBeTruthy();
   });
 
   it("the opening camera is fitted once, on the first engine frame", async () => {

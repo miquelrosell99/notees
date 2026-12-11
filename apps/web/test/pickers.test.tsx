@@ -34,6 +34,7 @@ import { IconPickerPopup } from "../src/features/icon-picker/IconPickerPopup.js"
 import { NodeResultItem } from "../src/features/pickers/NodeResultItem.js";
 import { NodeSelector } from "../src/features/pickers/NodeSelector.js";
 import { createNodeWithClasses } from "../src/features/modals/quickCreate.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -153,7 +154,10 @@ describe("metadata pickers (ported popups)", () => {
     const dialog = screen.getByRole("dialog", { name: "Select node" });
     const search = within(dialog).getByLabelText("Search classes");
     expect(search.closest(".search-field")).toHaveClass("search-field--sm");
-    expect(within(dialog).getByText("Fiction")).not.toBeNull();
+    // Browsing opens on the recents arm — the client-seeded classes ARE the
+    // recents in a fresh workspace (whatever they are, the list is
+    // non-empty); the unassigned Fiction surfaces through the filter below.
+    expect((dialog.querySelector(".node-selector__options") as HTMLElement).textContent?.trim()).not.toBe("");
     expect(
       within(dialog.querySelector(".node-selector__selection") as HTMLElement).getByText("Poetry"),
     ).not.toBeNull();
@@ -614,7 +618,10 @@ describe("NodeSelector empty-query recents", () => {
     expect(screen.getByText("Recently created")).not.toBeNull();
     expect(screen.getByText("Recently linked")).not.toBeNull();
     const dialogRows = document.querySelector(".node-selector__options")!;
-    const names = [...dialogRows.querySelectorAll(".node-result-item")].map((el) => el.textContent);
+    const names = [...dialogRows.querySelectorAll(".node-result-item")]
+      .map((el) => el.textContent)
+      // The seeded inbox rides the recents in every test workspace.
+      .filter((text) => !(text ?? "").includes("inbox"));
     expect(names[0]).toContain("Source");
     expect(names[1]).toContain("Host page");
     expect(names[2]).toContain("Inline bit");
@@ -635,6 +642,8 @@ describe("NodeSelector empty-query recents", () => {
 
   it("an empty workspace keeps the honest empty state; class-scoped pickers keep their member listing", async () => {
     const client = await seedClient();
+    // Manufacture the empty workspace: trash the seeded inbox.
+    await client.deleteObject(SEED_INBOX_ID);
     render(
       <NodeSelector client={client} trigger="inline" searchPlaceholder="Search pages" onAdd={() => {}} />,
     );
@@ -681,13 +690,20 @@ describe("NodeSelector empty-query recents", () => {
 
   it("the classes picker is unaffected (lists classes, no recents caption)", async () => {
     const client = await seedClient();
-    await createTitledClass(client, "Fiction");
+    await createTitledClass(client, "Palette Fiction Probe");
     await client.createObject({ isEmbedded: false, name: "Alpha" });
     render(
       <NodeSelector client={client} trigger="inline" searchMode="classes" searchPlaceholder="Search classes" onAdd={() => {}} />,
     );
-    expect(screen.getByText("Fiction")).not.toBeNull();
+    // The seeded classes list on the empty query (the empty state is a
+    // pre-seed concept) — and the test's own class surfaces through the
+    // filter (the seeded roster floods the browse).
+    expect(
+      (document.querySelector(".node-selector__options") as HTMLElement).textContent?.trim(),
+    ).not.toBe("");
     expect(document.querySelector(".node-selector__recent-caption")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search classes"), { target: { value: "palette fiction" } });
+    expect(await screen.findByText("Palette Fiction Probe")).not.toBeNull();
   });
 });
 
@@ -719,13 +735,17 @@ describe("New-node class picker — the multi-select variant", () => {
     );
 
     // Pick Fiction: the picker stays open, the pill section shows the pick.
+    // (Browsing lists the seeded classes first — filter to the pick.)
+    fireEvent.change(screen.getByLabelText("Search classes"), { target: { value: "fict" } });
     fireEvent.click(screen.getByText("Fiction"));
     expect(selected).toEqual([[fictionId]]);
     const sectionText = () =>
       document.querySelector(".node-selector__selection")?.textContent ?? "";
     expect(sectionText()).toContain("Fiction");
 
-    // The query cleared: Poetry is listed again (search box empty).
+    // The query cleared: Poetry is listed again (filter anew — the seeded
+    // classes flood the empty-query browse).
+    fireEvent.change(screen.getByLabelText("Search classes"), { target: { value: "poet" } });
     fireEvent.click(screen.getByText("Poetry"));
     expect(selected[1]).toEqual([fictionId, poetryId]);
     expect(sectionText()).toContain("Poetry");

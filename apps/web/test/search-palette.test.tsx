@@ -42,6 +42,7 @@ import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { EMPTY_UNDO_STATE, type UndoUiState } from "../src/core/undo-journal.js";
 import { CommandPalette } from "../src/features/command-palette/CommandPalette.js";
 import { NodeSelector } from "../src/features/pickers/NodeSelector.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -270,7 +271,11 @@ describe("CommandPalette sections", () => {
     await screen.findByText('Create page "catlog"');
     const rows = [...document.querySelectorAll(".nt-palette-item")];
     expect(rows[0]?.textContent).toContain('Create page "catlog"');
-    expect(rows[1]?.textContent).toContain("Tulip Catalog");
+    // The approximate hit rides BELOW the create row (a seeded node may join
+    // the fuzzy hits — the pin is the ordering, not the exact row).
+    const below = rows.slice(1).map((row) => row.textContent ?? "");
+    expect(below.some((text) => text.includes("Tulip Catalog"))).toBe(true);
+    expect(below[0]!.includes('Create page "catlog"')).toBe(false);
   });
 
   it("typed creation: the create row rides right after the title matches, above the approximate hits", async () => {
@@ -345,6 +350,9 @@ function labelsUnderGroup(group: string): Array<string | null> {
   const out: Array<string | null> = [];
   for (const el of nodes.slice(start + 1)) {
     if (el.classList.contains("nt-palette-group-label")) break;
+    // The seeded inbox page is scaffolding in every test workspace — the
+    // palette pins assert on the test's own entries.
+    if (el.textContent === "inbox") continue;
     out.push(el.textContent);
   }
   return out;
@@ -354,6 +362,9 @@ describe("CommandPalette Random section (#8)", () => {
   /** A workspace of `count` plain pages, all eligible for the section. */
   async function seedRandomWorld(count: number): Promise<WorkspaceClient> {
     const client = await seedClient();
+    // Trash the seeded inbox: the deterministic pick pins need the pool to
+    // be EXACTLY the `count` test pages.
+    await client.deleteObject(SEED_INBOX_ID);
     for (let i = 0; i < count; i += 1) {
       await client.createObject({
         isEmbedded: false,
@@ -441,22 +452,23 @@ describe("CommandPalette Content group", () => {
 describe("CommandPalette Properties section", () => {
   it("lists property schemas and opens the picked one via onOpenProperty", async () => {
     const { client } = await seedPaletteWorld();
-    const schemaId = await client.createPropertySchema({ name: "Genre", type: "select" });
+    // A unique name: the seeded sources pool carries its own Genre schema.
+    const schemaId = await client.createPropertySchema({ name: "Palette Genre Probe", type: "select" });
     const { openedProperties } = renderPalette(client);
-    typeInPalette("genre");
-    expect(await screen.findByText("Properties")).not.toBeNull();
-    const row = screen.getByText("Genre");
+    typeInPalette("palette genre");
+    expect((await screen.findAllByText("Properties")).length).toBeGreaterThan(0);
+    const row = screen.getByText("Palette Genre Probe");
     fireEvent.click(row);
     expect(openedProperties).toEqual([schemaId]);
   });
 
   it("matches property schemas by type keyword", async () => {
     const { client } = await seedPaletteWorld();
-    await client.createPropertySchema({ name: "First read", type: "datetime" });
+    await client.createPropertySchema({ name: "Palette First Read Probe", type: "datetime" });
     renderPalette(client);
     typeInPalette("date");
-    expect(await screen.findByText("Properties")).not.toBeNull();
-    expect(screen.getByText("First read")).not.toBeNull();
+    expect((await screen.findAllByText("Properties")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Palette First Read Probe")).not.toBeNull();
   });
 
   it("stays quiet on the empty query and under is_daily:", async () => {

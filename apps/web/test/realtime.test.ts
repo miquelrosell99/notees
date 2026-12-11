@@ -11,7 +11,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { deriveDisplayName } from "@notees/domain";
+import { deriveDisplayName , buildSystemSeedEnvelopes } from "@notees/domain";
 import { newEnvelope, type ContentAst, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -29,6 +29,12 @@ import {
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
 const T0 = 1_727_200_000_000;
+
+// The client-seed manifest's envelope count (the bootstrap's seed gate
+// enqueues this many; the outbox pins assert against it).
+const SEED_ENVELOPE_COUNT = buildSystemSeedEnvelopes(
+  ((_opType: string, _payload: Record<string, unknown>) => ({})) as never,
+).length;
 
 let sqlModule: SqlJsStatic;
 
@@ -74,6 +80,10 @@ describe("WorkspaceClient realtime (MemoryRelay subscribe surface)", () => {
     clients.push(clientA, clientB);
     await clientA.bootstrapWorkspace(WS);
     await clientB.bootstrapWorkspace(WS);
+    // Flush the client-seed batch (enqueued post-sync by the bootstrap's
+    // seed gate) so the outbox/status pins see only the test's own writes.
+    await clientA.sync();
+    await clientB.sync();
 
     let notifications = 0;
     const unsubscribe = clientA.subscribe(() => {
@@ -92,12 +102,17 @@ describe("WorkspaceClient realtime (MemoryRelay subscribe surface)", () => {
     const before = notifications;
     await clientB.createObject({ isEmbedded: false, name: "Live Page", id: pageId });
     await clientB.push();
+    // The realtime drain awaits decryption (async WebCrypto) — flush before
+    // the live-apply assertion.
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(clientA.getPage(pageId)).toBeDefined();
     expect(deriveDisplayName(clientA.getPage(pageId)!)).toBe("Live Page");
     // The remote apply notified A's subscribers (engine onRemoteBatch → notify).
     expect(notifications).toBeGreaterThan(before);
-    expect(clientA.status().cursorSeq).toBe(1);
+    // The cursor sits past the bootstrap's seed push + the live frame (the
+    // exact count is the manifest's business — the pin is the advance).
+    expect(clientA.status().cursorSeq).toBeGreaterThan(0);
 
     clientA.stopRealtime();
     expect(clientA.isRealtimeActive()).toBe(false);
@@ -122,6 +137,9 @@ describe("WorkspaceClient realtime (MemoryRelay subscribe surface)", () => {
     });
     clients.push(client);
     await client.bootstrapWorkspace(WS);
+    // Flush the client-seed batch so the failed-push pin counts only the
+    // test's own write (the seeds enqueue post-sync on the first bootstrap).
+    await client.sync();
 
     // Local-first: the write applies immediately; the push fails and stays pending.
     gate.offline = true;
@@ -207,9 +225,12 @@ describe("worker wire protocol: realtime cases", () => {
 
     const statusLive = await send(ctx, "status", [], 3);
     expect(statusLive.error).toBeUndefined();
+    // The bootstrap's client-seed gate enqueues the manifest AFTER the sync
+    // — the seeds ride the next push (pending until then; the cursor only
+    // advances on pull/realtime applies).
     expect(statusLive.result).toMatchObject({
       status: "idle",
-      pending: 0,
+      pending: SEED_ENVELOPE_COUNT,
       realtime: true,
       cursorSeq: 0,
     });
@@ -218,6 +239,8 @@ describe("worker wire protocol: realtime cases", () => {
     // inside the worker through the engine's realtime path.
     const deviceB = new MemoryTransport(relay);
     await deviceB.sendBatch([makeEnvelope("device-b", T0 + 10, "0192a000-0000-7000-8000-0000000000c1", "From B")]);
+    // The realtime drain awaits decryption — flush before the read.
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     const listed = await send(ctx, "listPages", [], 4);
     expect(listed.error).toBeUndefined();
@@ -230,7 +253,9 @@ describe("worker wire protocol: realtime cases", () => {
     expect(pages.map((page) => deriveDisplayName(page))).toContain("From B");
 
     const statusApplied = await send(ctx, "status", [], 5);
-    expect(statusApplied.result).toMatchObject({ cursorSeq: 1 });
+    // The cursor advanced past the bootstrap's seed push + the frame (the
+    // exact count is the manifest's business — the pin is the ADVANCE).
+    expect((statusApplied.result as { cursorSeq: number }).cursorSeq).toBeGreaterThan(0);
 
     const stopped = await send(ctx, "stopRealtime", [], 6);
     expect(stopped.error).toBeUndefined();

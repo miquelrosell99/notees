@@ -193,10 +193,26 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
   mkdirSync(options.storeDir, { recursive: true });
   const storePath = join(options.storeDir, `${options.workspaceId}.db`);
 
-  const custody = await probeCustody(base, options.apiKey, options.workspaceId, fetchImpl);
+  // The custody probe needs the server (E2EE-only: no offline keyless
+  // guess). A NETWORK failure with an existing store + the best-effort
+  // contract serves the last synced projection (offline-first); auth and
+  // custody failures stay loud through the normal path.
+  let custody: Awaited<ReturnType<typeof probeCustody>>;
+  try {
+    custody = await probeCustody(base, options.apiKey, options.workspaceId, fetchImpl);
+  } catch (error) {
+    if (options.bestEffortSync === true && existsSync(join(options.storeDir, `${options.workspaceId}.db`)) && error instanceof CliError && error.exitCode === EXIT.network) {
+      // Serve offline below: custody stays unresolved and the bootstrap
+      // sync failure takes the best-effort branch (the engine is never
+      // constructed without the key).
+      custody = null as unknown as Awaited<ReturnType<typeof probeCustody>>;
+    } else {
+      throw error;
+    }
+  }
   let crypto: ReturnType<typeof keyCryptoProvider> | undefined;
   let keySource: KeySource = null;
-  if (custody.keyed) {
+  if (custody !== null && custody.keyed) {
     if (custody.wrappedKey === undefined) {
       throw new CliError(
         EXIT.auth,
@@ -423,6 +439,11 @@ async function probeCustody(
     const body = (await keyResponse.json()) as { wrappedKey: string };
     return { keyed: true, wrappedKey: body.wrappedKey };
   }
+  if (keyResponse !== null && keyResponse.status === 401) {
+    // The credential itself is rejected — fail loud as auth (there is no
+    // keyless mode to fall back to).
+    throw new CliError(EXIT.auth, "authentication failed — the server rejected this credential");
+  }
   if (keyResponse !== null && keyResponse.status === 403) {
     // Operator (or anonymous) principal: keys are user custody. A sealed
     // snapshot is the honest keyed signal available to this credential.
@@ -436,9 +457,15 @@ async function probeCustody(
         : false;
     return { keyed: sealed };
   }
-  // 404 ("no workspace key stored") or an unreachable server treated as
-  // keyless here — the engine's own sync reports the network truth loudly.
-  return { keyed: false };
+  if (keyResponse === null) {
+    // The probe itself could not reach the server — network truth loud,
+    // not a silent keyless guess (there is no keyless mode).
+    throw new CliError(EXIT.network, `cannot reach server at ${base}`);
+  }
+  // Any other non-OK (404 "no workspace key stored" or unexpected): the
+  // workspace is keyed by definition (E2EE is the only mode); without a
+  // readable wrap the custody error below names the unlock path.
+  return { keyed: true };
 }
 
 /** /auth/unlock re-derives the kdf record for the account password. */
@@ -546,9 +573,15 @@ export class LocalWorkspace {
   private engine_: SyncEngine | null = null;
   private get engine(): SyncEngine {
     if (this.engine_ === null) {
+      // E2EE-only: the engine requires the envelope crypto — a session
+      // without custody never reaches here (openLocalWorkspace resolves or
+      // refuses loud).
+      if (this.crypto === undefined) {
+        throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
+      }
       this.engine_ = new SyncEngine(this.store, this.transport, this.clock, {
         workspaceId: this.options.workspaceId,
-        ...(this.crypto !== undefined ? { crypto: this.crypto } : {}),
+        crypto: this.crypto,
         callbacks: {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log: locally-authored envelopes survive the

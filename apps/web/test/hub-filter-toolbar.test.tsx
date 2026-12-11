@@ -27,6 +27,7 @@ import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { HubView } from "../src/ui/app/HubView.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -79,12 +80,15 @@ function hubBar(): HTMLElement {
 
 /** Top-level outline row titles (each row's OWN content read). */
 function outlineTitles(): string[] {
-  return [...document.querySelectorAll(".nt-hub .outline-flat > li")].map(
-    (li) =>
-      li.querySelector(
-        ":scope > .outline-row > .nt-block > .nt-block-row > .nt-block-content",
-      )?.textContent ?? "",
-  );
+  return [...document.querySelectorAll(".nt-hub .outline-flat > li")]
+    .map(
+      (li) =>
+        li.querySelector(
+          ":scope > .outline-row > .nt-block > .nt-block-row > .nt-block-content",
+        )?.textContent ?? "",
+    )
+    // The seeded inbox rides every test workspace's pages hub.
+    .filter((title) => title !== "inbox");
 }
 
 /**

@@ -1,11 +1,10 @@
 // @vitest-environment node
 /**
- * Client-side seeding of empty KEYED workspaces: the server
- * shim skips keyed workspaces (they are client-seeded), so the first keyed
- * device stamps the system seeds itself — applied local-first via enqueue
- * and pushed as $e envelopes. A non-empty store is never reseeded; a keyless
- * store is the server shim's job, not the client's. Two devices seeding
- * concurrently converge (fixed seed node ids; create-on-existing is a no-op).
+ * Client-side seeding of empty workspaces: E2EE is the only mode and the
+ * server never seeds, so the first client stamps the system seeds itself —
+ * applied local-first via enqueue and pushed as $e envelopes. A non-empty
+ * store is never reseeded. Two devices seeding concurrently converge (fixed
+ * seed node ids; create-on-existing is a no-op).
  */
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -62,34 +61,30 @@ describe("client-side seeding of empty keyed workspaces", () => {
     }
   });
 
-  it("a non-empty keyed workspace is NOT reseeded", async () => {
+  it("a non-empty workspace is NOT reseeded", async () => {
     const relay = new MemoryRelay();
-    // A keyless primer puts plaintext content on the relay (the server shim's
-    // world): the keyed bootstrap pulls it, the store is non-empty, and the
-    // client-seed gate must stay off.
-    const primer = await createClient(relay);
+    // The primer's bootstrap seeds the fresh workspace itself (E2EE-only —
+    // every client is keyed); its own page write lands on the non-empty
+    // store, and the second bootstrap's seed gate must stay OFF (no second
+    // seed set is stamped).
+    const primer = await createClient(relay, KEY);
     await primer.bootstrapWorkspace(WS);
     const pageId = await primer.createObject({ name: "Pre-existing page" });
     await primer.push();
+    const wireBefore = relay.envelopes().length;
 
-    const keyed = await createClient(relay, KEY);
-    await keyed.bootstrapWorkspace(WS);
-    expect(keyed.getNode(pageId)).toBeDefined(); // the pull landed (non-empty)
-    expect(keyed.getNode(INBOX)).toBeUndefined(); // …and no reseed
+    const second = await createClient(relay, KEY);
+    await second.bootstrapWorkspace(WS);
+    expect(second.getNode(pageId)).toBeDefined(); // the pull landed (non-empty)
+    expect(second.getNode(INBOX)).toBeDefined(); // …seeded by the primer
+    // The seed gate wrote NOTHING on the second bootstrap.
+    expect(relay.envelopes().length).toBe(wireBefore);
 
-    // The keyed client is still sealing its own writes (proves crypto is on).
-    await keyed.createObject({ name: "Keyed page" });
-    await keyed.push();
+    // The second client is still sealing its own writes (proves crypto is on).
+    await second.createObject({ name: "Keyed page" });
+    await second.push();
     const sealed = relay.envelopes().filter((envelope) => isEncryptedPayload(envelope.payload));
     expect(sealed.length).toBeGreaterThan(0);
-  });
-
-  it("an empty KEYLESS workspace is NOT client-seeded (the server shim's job)", async () => {
-    const relay = new MemoryRelay();
-    const client = await createClient(relay);
-    await client.bootstrapWorkspace(WS);
-
-    expect(client.getNode(INBOX)).toBeUndefined();
   });
 
   it("an empty keyed OFFLINE workspace IS seeded despite the offline sync refusal (Task 9)", async () => {

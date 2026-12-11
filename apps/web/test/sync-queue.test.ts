@@ -87,10 +87,15 @@ describe("sync queue", () => {
 
   it("a failed push surfaces attempts and the error on the row", async () => {
     const relay = new MemoryRelay();
-    const gate: Gate = { offline: true };
+    const gate: Gate = { offline: false };
     const client = await createClient(relay, gate);
     await client.bootstrapWorkspace(WS);
+    // Flush the client-seed batch with the transport OPEN: the failing
+    // push below must contain ONLY the test's page (the seeds would fill
+    // the first 100-op chunk and the page would never be attempted).
+    await client.sync();
 
+    gate.offline = true;
     const pageId = await client.createObject({ isEmbedded: false, name: "Failing Page" });
     await client.push().catch(() => {});
     const row = client.syncQueue().find((item) => item.nodeId === pageId);
@@ -171,6 +176,8 @@ describe("sync queue", () => {
       });
     });
     client.applyRemoteBatch(envelopes);
+    // The realtime drain awaits decryption — flush before reading the queue.
+    await new Promise((resolve) => setTimeout(resolve, 20));
 
     const done = client.syncQueue().filter((item) => item.state === "done");
     expect(done.length).toBe(100);

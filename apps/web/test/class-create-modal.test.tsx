@@ -93,12 +93,17 @@ describe("ClassCreateModal blank mode (#14)", () => {
 describe("ClassCreateModal gallery mode (#14, the classes gallery)", () => {
   it("deploys a system class at its fixed uuid, family + ancestors included", async () => {
     const client = await seedClient();
+    // The client-seeded workspace already carries person (active) — the
+    // gallery only offers ABSENT classes. Raw-delete the seeded node to
+    // manufacture the undeployed shape.
+    client.store.database.prepare("DELETE FROM node WHERE id = ?").run(SYSTEM_CLASS_UUIDS.person);
     const created = vi.fn();
     render(
       <ClassCreateModal isOpen client={client} onClose={() => {}} onCreated={created} />,
     );
     fireEvent.click(screen.getByRole("tab", { name: /gallery/i }));
 
+    fireEvent.change(screen.getByLabelText("Filter types"), { target: { value: "person" } });
     const personCard = await screen.findByRole("menuitem", { name: /^person/i });
     fireEvent.click(personCard);
 
@@ -146,18 +151,25 @@ describe("ClassCreateModal gallery mode (#14, the classes gallery)", () => {
 
   it("the gallery excludes classes that already exist in the workspace, and offers the blank card", async () => {
     const client = await seedClient();
-    // A workspace that already has the person class (server-seeded shape).
-    await client.createClass("Person", { id: SYSTEM_CLASS_UUIDS.person });
-    await flushSync();
+    // The seeded workspace carries every system class: the ACTIVE ones are
+    // excluded from the gallery; the archived-by-default roster rides as
+    // disabled cards (quote is the roster's pinned example).
     render(
       <ClassCreateModal isOpen client={client} onClose={() => {}} />,
     );
     fireEvent.click(screen.getByRole("tab", { name: /gallery/i }));
-    await screen.findByRole("menuitem", { name: /^source/i });
+    // The gallery renders a capped card grid — filter to the archived
+    // roster's example to prove the disabled card, and to an active class
+    // to prove the exclusion.
+    // The curated gallery classes are ALL seeded active (excluded) — the
+    // gallery's remaining cards are the NON-seeded callout family (missing)
+    // plus the blank card.
+    await screen.findByRole("menuitem", { name: /^tip/i });
     expect(screen.queryByRole("menuitem", { name: /^person/i })).toBeNull();
-    // The Capacities "Create your own" card switches to the blank mode,
-    // carrying the typed filter as the name.
+    expect(screen.queryByRole("menuitem", { name: /^source/i })).toBeNull();
     fireEvent.change(screen.getByLabelText("Filter types"), { target: { value: "Char" } });
+    // The Capacities "Create your own" card switches to the blank mode,
+    // carrying the typed filter ("Char", set above) as the name.
     fireEvent.click(screen.getByRole("menuitem", { name: /create your own/i }));
     expect(screen.getByLabelText("Name")).toHaveValue("Char");
   });
@@ -195,7 +207,11 @@ describe("web_page→source extension heal (existing workspaces)", () => {
       "../src/features/classview/systemClassDeploy.js"
     );
     // The pre-ruling shape: the weblink class + its url family exist,
-    // the source edge predates the ruling.
+    // the source edge predates the ruling. The client-seeded workspace
+    // carries the ruling's edge — strip it to manufacture the old shape.
+    client.store.database
+      .prepare("DELETE FROM class_extends WHERE class_id = ?")
+      .run(SYSTEM_CLASS_UUIDS.web_page);
     await client.createClass("Web link", { id: SYSTEM_CLASS_UUIDS.web_page });
     await client.createPropertySchema({
       id: SYSTEM_PROPERTY_UUIDS.url,
