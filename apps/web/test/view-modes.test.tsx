@@ -32,7 +32,6 @@ import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
 import { getViewDefinition, getViewModeOptions, NodeCollection } from "../src/features/collection/index.js";
 import { applyCardGroupDrop } from "../src/features/collection/CardsBoard.js";
 import { writeViewModePref } from "../src/ui/viewPrefs.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -59,10 +58,9 @@ async function seedClient(): Promise<WorkspaceClient> {
   });
   clients.push(client);
   await client.bootstrapWorkspace(WS);
-  // The page-count pins assume the test's own pages — the seeded inbox
-  // would ride every count (the seeded CLASSES stay: the tasks-hub pins
-  // ride them).
-  await client.deleteObject(SEED_INBOX_ID, { permanent: true });
+  // The seeded inbox stays (the delete lock makes it permanent platform
+  // scaffolding): listing pins filter it via withoutSeedPages, count pins
+  // ride the seeded CLASSES where relevant.
   return client;
 }
 
@@ -833,7 +831,9 @@ describe("pages hub (all pages)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Table" }));
     expect(screen.getByRole("table")).not.toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Cards" }));
-    expect(screen.getAllByRole("article").length).toBe(1);
+    // Two cards: the fixture page + the seeded Inbox page (permanent
+    // scaffolding — it rides the Pages hub like every page).
+    expect(screen.getAllByRole("article").length).toBe(2);
     // …while the immersive modes stay secondary-tier and availability-gated:
     // plain pages with no links and no date properties offer only the pivot
     // (a dead map/calendar/gantt is never a menu entry).
@@ -902,8 +902,10 @@ describe("pages hub (all pages)", () => {
     expect(rowIds).toContain(subpageId);
 
     fireEvent.click(screen.getByRole("radio", { name: "Cards" }));
+    // Three cards: Parent + Subpage + the seeded Inbox page (permanent
+    // scaffolding).
     const articles = screen.getAllByRole("article");
-    expect(articles.length).toBe(2);
+    expect(articles.length).toBe(3);
     const cardTexts = articles.map((article) => article.textContent ?? "");
     expect(cardTexts.some((t) => t.includes("Parent"))).toBe(true);
     expect(cardTexts.some((t) => t.includes("Subpage"))).toBe(true);
