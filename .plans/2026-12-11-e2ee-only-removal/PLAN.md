@@ -66,12 +66,13 @@ Current state (already shipped, per `CHANGELOG.md`): server creation/clone gatin
 
 ## 2. The phased removal plan
 
-Each phase lands as one or more slices in a worktree: scoped gate red-green, then full gate, `CHANGELOG.md` entry, commit + push. Owner go per phase.
+### Phase 0 — outcomes (2026-12-11, closed)
+- **Evidence (probes at /tmp/sealed-audit-probe.mts, /tmp/sealed-unlatch-probe.mts):** a fully-sealed workspace latches `diverged` PERMANENTLY today — the seed-parity arm judges the server's content-empty derived store against the full manifest (the exact atlas `projection ready` FAIL). `auditDanglingRefs` never fires (sealed payloads are skipped). The self-heal snapshot mints `sealed:0` content-empty images of sealed workspaces (the poisoned-snapshot class). **Decision: (a) — delete both audit arms + the self-heal snapshot outright.** `/stats`: `seedsConverged` dies, `projectionReady` collapses to `hydrated`. `seedParityMissing` survives ONLY for the snapshot upload/compact/clone gates (plaintext images). Note for the transition: every fully-sealed workspace latches `diverged` on first server touch until Phase 2 lands — expected noise, not an incident.
+- **Owner decision: `mode=import`** (plaintext-by-construction) → **refuse and delegate to the client-side sealed import flows** (the branch dies in Phase 2).
+- **Owner decision: the two seeded demo fixtures** → **key them with the published test key** (the `KEYING_EXEMPT_WORKSPACE_IDS` allowlist then dies in Phase 2).
+- Consumer inventory: `planSeedSweep`/`buildSeedSweepEnvelopes`/`seedParityManifest` — the web client reconcile, the domain suite, and `scripts/migrate-seed-class-creates.mts` KEEP them; only `apps/server/src/seed.ts` dies (Phase 2). No GTK/Flutter/CLI imports.
 
-### Phase 0 — decision inputs (no code)
-1. Evidence: run a fully-sealed workspace through server hydrate and observe the seed-parity arm (empty derived store vs `envelopeCount > 0`) — decides delete-vs-gate for the audit arms.
-2. Owner decision on the two seeded demo fixtures (`KEYING_EXEMPT_WORKSPACE_IDS`): convert to keyed-with-published-test-key (recommended) or retire.
-3. Inventory `planSeedSweep`/`buildSeedSweepEnvelopes` consumers — the web client seed sweep may keep them; the server copy dies.
+Each phase below lands as one or more slices in a worktree: scoped gate red-green, then full gate, `CHANGELOG.md` entry, commit + push. Owner go per phase.
 
 ### Phase 1 — the option disappears for new workspaces + harness conversion
 - `apps/server/test/helpers.ts` default `requireKeyed: true`, then the 45 suites in dependency order.
