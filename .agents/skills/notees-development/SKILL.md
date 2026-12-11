@@ -116,6 +116,22 @@ summary here.
     (canonical: `docs/developers/development.md` §3).
     `docs/developers/development.md` §3).
    Detail: `references/development-workflow.md`.
+11. **E2EE is the only mode; content- and log-touching operations run
+    through the CLI keyed client.** (a) Keying is unconditional — there is
+    no supported non-E2EE workspace. Server-side tooling works through the
+    sealed boundary by design, metadata-level only (seq/cursor/readiness —
+    the envelope ids/HLCs the `auditDanglingRefs` walk judges), or refuses
+    NAMING the keyed-client route; a keyless content path never ships.
+    (b) ANY operation that reads or rewrites content (Path A appends, Path B
+    log rewrites, sweeps, repairs, seed reconciles, quarantine work) runs
+    through the CLI keyed client — custody via `resolveKeyedCrypto`
+    (cached master key → machine-key → password unlock), riding the
+    local-first session whose derived store carries plaintext. Reference
+    patterns: `scripts/repair-quarantined-node-refs.mts` (Path A),
+    `scripts/sweep-reference-ghosts-keyed.mts` (Path B). (c) The server's
+    own applyNow stays fail-loud — a live client write with a dangling ref
+    rejects to the author (quarantine + drain is the poison contract, not a
+    silent fix). Detail: `docs/developers/migrations.md` §1.A.
 
 ## Gate before declaring done
 

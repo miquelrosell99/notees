@@ -163,6 +163,25 @@ opening client runs, the quarantine table every synced projection carries —
 the engine decrypts before applying, so `quarantined_envelope.payload` is
 plaintext) and the keyed sweep arm below.
 
+The operational half — which route an operation class takes:
+
+| Operation class | Route |
+|---|---|
+| Metadata only (seq/cursor/epoch, readiness, envelope ids/HLCs — the `auditDanglingRefs` judgment) | server-side, keyless by construction |
+| Reads or rewrites content (Path A appends, Path B log rewrites, sweeps, repairs, seed reconciles, quarantine work) | the CLI keyed client — never a keyless server path |
+
+The keyed-client pattern: custody via `resolveKeyedCrypto`
+(`clients/cli/src/local-workspace.ts` — cached master key → machine-key
+custody → password unlock, the CLI's own order), riding the CLI's
+local-first session whose derived store carries plaintext. The reference
+implementations: `scripts/repair-quarantined-node-refs.mts` (Path A — the
+repair append, reading the synced quarantine table) and
+`scripts/sweep-reference-ghosts-keyed.mts` (Path B — the keyed ghost sweep,
+the live relay.db never touched, the swap a stopped-container file copy).
+The server's own applyNow stays fail-loud by design: a live client write
+with a dangling ref rejects to the author — quarantine + drain is the
+poison contract, not a silent fix.
+
 **The node-free planning core (2026-11-06, the client-side executor
 pattern).** A `"content"`-class migration's remedy is a keyed client running
 the migration itself, so the planning logic must load in a browser: each

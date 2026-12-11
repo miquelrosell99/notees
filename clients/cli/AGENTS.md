@@ -17,6 +17,16 @@ directly from `packages/*` — there is no `vendor/notees` submodule and no
 vendor bump; the lockstep boundary is the monorepo workspace itself plus the
 fixture gate.
 
+The CLI is the fleet's **keyed-operator tool**: since keying is
+unconditional, any operation that reads or rewrites workspace content or
+the log (repairs, sweeps, reconciles, quarantine work) rides the CLI's
+local-first session — the key-custody chain (`resolveKeyedCrypto`: cached
+master key → machine-key → password unlock) whose derived store carries
+plaintext — never a keyless server path. The reference patterns are
+`scripts/repair-quarantined-node-refs.mts` (Path A) and
+`scripts/sweep-reference-ghosts-keyed.mts` (Path B); detail:
+`docs/developers/migrations.md` §1.A.
+
 ## Skills (mandatory)
 
 ```
