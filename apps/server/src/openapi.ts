@@ -1069,18 +1069,17 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found"],
   }],
   ["put", "/api/relay/v2/snapshot/data", {
-    summary: "Publish snapshot bytes (raw body); mode=import installs them as the workspace's derived store",
+    summary: "Publish a sealed snapshot checkpoint (raw body)",
     description:
-      "Default mode publishes a client-produced checkpoint (sanity-gated above the envelope threshold). mode=import instead INSTALLS the body as the target workspace's derived store — a snapshot image, usually from POST /api/workspaces/:id/clone's source side — rewriting every workspace_id row; the target must be envelope-empty (409 otherwise) and the body must carry node rows at ANY log size (422 otherwise). An imported workspace's log starts empty: the snapshot is load-bearing for rebuilds. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before every sanity gate and the store — the 512 MiB route cap and every downstream check bound the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
+      "Publishes a client-produced checkpoint. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. The retired mode=import (a plaintext derived-image install) refuses with 404 and delegates to the client-side sealed import flows — the server never installs a plaintext image. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before the store — the 512 MiB route cap bounds the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
-      mode: { description: '"import" installs the body as the workspace derived store (workspace_id rewritten) instead of publishing a checkpoint', type: "string" },
     },
-    success: { status: 201, description: "the new snapshot id (plus nodeCount in import mode)" },
-    errors: ["validation_failed", "conflict"],
+    success: { status: 201, description: "the new snapshot id" },
+    errors: ["validation_failed", "not_found"],
   }],
   ["put", "/api/relay/v2/snapshot/data/part", {
     summary: "Stage one chunk of a multipart snapshot upload",
@@ -1098,7 +1097,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/relay/v2/snapshot/data/commit", {
     summary: "Concatenate a multipart snapshot upload and store the checkpoint",
     description:
-      "Concatenates the upload's parts 0..parts-1 in order, runs the SAME sanity gate as the single PUT (node-row check above the envelope threshold), stores the checkpoint with the sealed flag, and deletes the staged parts. Unknown upload 404; a parts count that does not match the staged indexes 422.",
+      "Concatenates the upload's parts 0..parts-1 in order and stores the checkpoint — SEALED by construction like the single PUT (the server never inspects the bytes) — then deletes the staged parts. Unknown upload 404; a parts count that does not match the staged indexes 422.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
@@ -1106,7 +1105,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       parts: { description: "number of parts (must match the staged indexes exactly)", type: "integer", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
-      sealed: { description: '"1" declares a sealed image (stored on the snapshot row, served in GET /snapshot meta)', type: "string" },
     },
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
     errors: ["validation_failed", "not_found"],

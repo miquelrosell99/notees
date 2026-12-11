@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildSystemSeedEnvelopes, chainNodeIds } from "@notees/domain";
-import { newEnvelope } from "@notees/protocol";
+import { generateWorkspaceKey, newEnvelope, wrapWorkspaceKey } from "@notees/protocol";
 import { buildServer } from "@notees/server";
 
 import { run, type CliIo } from "../src/cli.js";
@@ -27,6 +27,12 @@ import { LocalWorkspace, openLocalWorkspace } from "../src/local-workspace.js";
 import { defaultStatePath } from "../src/state.js";
 import { dirname, join as joinPath } from "node:path";
 import { buildFixtureFile, FIXTURE_DAY_ISO, U } from "./logseq-fixture.js";
+import {
+  harnessMasterKey,
+  HARNESS_EMAIL,
+  HARNESS_PASSWORD,
+  keyWorkspaceForHarness,
+} from "./helpers/serve-harness.js";
 
 vi.setConfig({ hookTimeout: 30_000, testTimeout: 30_000 });
 
@@ -101,14 +107,35 @@ async function boot(): Promise<Harness> {
   const baseUrl = `http://127.0.0.1:${port}`;
   const io = new Capture();
   const fixtureFile = buildFixtureFile(dataDir);
-  // The server no longer seeds anything (the keyless seed shim died with the
-  // E2EE-only removal): the harness seeds each fresh workspace through the
-  // relay — the log carries the manifest (envelope ids are fixed, so the
-  // ingest dedups and reseeds are no-ops).
-  const seeded = new Set<string>();
-  const ensureSeeded = async (workspace: string): Promise<void> => {
-    if (seeded.has(workspace)) return;
-    seeded.add(workspace);
+  // The keyed harness boot (the E2EE-only removal): the cli-ws account keys
+  // the default workspace and the CLI rides a machine-custody key. Every ad-hoc
+  // per-test workspace is created KEYED under the same master (creation
+  // requires a wrappedKey bundle — keying is unconditional) and seeded
+  // through the relay (the log carries the manifest; envelope ids are fixed,
+  // so reseeds dedup).
+  const cliKey = await keyWorkspaceForHarness(app);
+  const login = await app.inject({
+    method: "POST",
+    url: "/api/auth/login",
+    headers: { "content-type": "application/json" },
+    payload: { email: HARNESS_EMAIL, password: HARNESS_PASSWORD },
+  });
+  const authHeaders = { authorization: `Bearer ${login.json().token as string}` };
+  const masterKey = await harnessMasterKey(app, authHeaders);
+  const ready = new Set<string>();
+  const ensureReady = async (workspace: string): Promise<void> => {
+    if (ready.has(workspace)) return;
+    ready.add(workspace);
+    const workspaceKey = await generateWorkspaceKey();
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      payload: { id: workspace, name: workspace, wrappedKey: await wrapWorkspaceKey(masterKey, workspaceKey) },
+    });
+    if (created.statusCode !== 201) {
+      throw new Error(`harness workspace creation failed: HTTP ${created.statusCode}`);
+    }
     let clock = 1_700_000_000_000;
     const envelopes = buildSystemSeedEnvelopes((opType, payload) =>
       newEnvelope({
@@ -136,32 +163,32 @@ async function boot(): Promise<Harness> {
     baseUrl,
     io,
     fixtureFile,
-    ensureSeeded,
+    ensureSeeded: ensureReady,
     async runCli(workspace, ...args) {
-      await ensureSeeded(workspace);
+      await ensureReady(workspace);
       io.stdoutText = "";
       io.stderrText = "";
-      return run(["--server", baseUrl, "--key", API_KEY, "--workspace", workspace, ...args], io);
+      return run(["--server", baseUrl, "--key", cliKey, "--workspace", workspace, ...args], io);
     },
     async runCliWithStdin(workspace, stdin, ...args) {
-      await ensureSeeded(workspace);
+      await ensureReady(workspace);
       io.stdoutText = "";
       io.stderrText = "";
       const { Readable } = await import("node:stream");
       io.stdin = Readable.from([stdin]);
-      const code = await run(["--server", baseUrl, "--key", API_KEY, "--workspace", workspace, ...args], io);
+      const code = await run(["--server", baseUrl, "--key", cliKey, "--workspace", workspace, ...args], io);
       io.stdin = undefined;
       return code;
     },
     clientFor(workspace) {
-      return new ApiClient({ server: baseUrl, apiKey: API_KEY, workspace });
+      return new ApiClient({ server: baseUrl, apiKey: cliKey, workspace });
     },
     localFor(workspace) {
       // NOTEES_STATE_FILE is the file-level harness state; the read session's
       // store lives beside it and syncs against the live server.
       return openLocalWorkspace({
         server: baseUrl,
-        apiKey: API_KEY,
+        apiKey: cliKey,
         workspaceId: workspace,
         storeDir: joinPath(dirname(stateFilePath()), "stores"),
       });
@@ -213,13 +240,21 @@ async function seedTarget(h: Harness, ws: string): Promise<{
   const sexo = await createSchema("Sexo", ["--type", "select", "--option", "Mujer", "--option", "Hombre"]);
   await createSchema("NIF", ["--type", "text"]);
 
-  // Scope verbs the CLI does not expose ride the same REST surface the web
-  // app's bindings editor uses (propertySchema.update).
-  const client = h.clientFor(ws);
-  await client.patchJson(`/api/property-schemas/${linked.id}`, { scopeClassIds: [libroId] });
-  await client.patchJson(`/api/property-schemas/${fecha.id}`, { scopeClassIds: [libroId] });
-  const sexoDetail = await client.getJson<{ propertySchema: { options: Array<{ id: string; label: string }> } }>(
-    `/api/property-schemas/${sexo.id}`,
+  // Scope verbs the CLI does not expose ride the local-first envelope seam
+  // (the server's projection is content-empty for a keyed workspace — the
+  // propertySchema.update op is the only honest write).
+  const scopeVia = async (schemaId: string): Promise<void> => {
+    const code = await h.runCliWithStdin(
+      ws,
+      `await submitOp("propertySchema.update", ${JSON.stringify({ propertySchemaId: schemaId, scopeClassIds: [libroId] })}, []);`,
+      "shell",
+    );
+    if (code !== EXIT.ok) throw new Error(`scope update failed (${code}): ${h.io.stderrText}`);
+  };
+  await scopeVia(linked.id);
+  await scopeVia(fecha.id);
+  const sexoDetail = await json<{ propertySchema: { options: Array<{ id: string; label: string }> } }>(
+    "property", "get", "Sexo",
   );
   const sexoMujerOptionId = sexoDetail.propertySchema.options.find((o) => o.label === "Mujer")?.id as string;
 
@@ -516,19 +551,23 @@ describe("import logseq-db", () => {
   });
 });
 
+// Schema metadata reads are local-first (the server's projection is
+// content-empty for a keyed workspace) — the CLI's `property list/get` rides
+// the synced derived store.
 async function schemaId(ws: string, name: string): Promise<string> {
-  const body = await h.clientFor(ws).getJson<{ propertySchemas: Array<{ id: string; name: string }> }>(
-    "/api/property-schemas",
-  );
+  const code = await h.runCli(ws, "--json", "property", "list");
+  if (code !== EXIT.ok) throw new Error(`property list failed (${code}): ${h.io.stderrText}`);
+  const body = JSON.parse(h.io.stdoutText) as { propertySchemas: Array<{ id: string; name: string }> };
   const hit = body.propertySchemas.find((s) => s.name === name);
   if (hit === undefined) throw new Error(`schema ${name} not seeded in ${ws}`);
   return hit.id;
 }
 
 async function sexoOptionId(ws: string): Promise<string> {
-  const id = await schemaId(ws, "Sexo");
-  const body = await h.clientFor(ws).getJson<{
+  const code = await h.runCli(ws, "--json", "property", "get", "Sexo");
+  if (code !== EXIT.ok) throw new Error(`property get failed (${code}): ${h.io.stderrText}`);
+  const body = JSON.parse(h.io.stdoutText) as {
     propertySchema: { options: Array<{ id: string; label: string }> };
-  }>(`/api/property-schemas/${id}`);
+  };
   return body.propertySchema.options.find((o) => o.label === "Mujer")?.id as string;
 }

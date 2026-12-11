@@ -1005,6 +1005,22 @@ export class LocalWorkspace {
     return { propertySchema: schema as Record<string, unknown> };
   }
 
+  /** The workspace's feature toggle rows (the local projection of
+   * workspace.feature.set — the server's copy skips sealed envelopes, so
+   * feature state is local-first like every content read). */
+  listFeatures(): { features: Array<{ feature: string; enabled: boolean; settings: unknown }> } {
+    const rows = this.store.database
+      .prepare("SELECT feature, enabled, settings FROM workspace_feature")
+      .all() as Array<{ feature: string; enabled: number; settings: string | null }>;
+    return {
+      features: rows.map((row) => ({
+        feature: row.feature,
+        enabled: row.enabled === 1,
+        settings: row.settings !== null ? (JSON.parse(row.settings) as unknown) : null,
+      })),
+    };
+  }
+
   /** One class→property binding row from the local store (the bind/unbind
    * read-back; absent = never bound). */
   classPropertyBinding(

@@ -25,8 +25,7 @@ import type { Principal } from "./identity.js";
 import { resolvePrincipal, rethrowImageError } from "./routes-auth.js";
 import { guardRestrictedWrite } from "./routes-grants.js";
 import { RelayValidationError, validateRelayBatch } from "./validate.js";
-import { countSnapshotNodes, probeSnapshotSeedParity, seedParityMissing, seedParityOk, seedParitySummary } from "./relay-storage.js";
-import { SNAPSHOT_REBUILD_MIN_ENVELOPES } from "./workspace-store.js";
+import { probeSnapshotSeedParity, seedParityOk, seedParitySummary } from "./relay-storage.js";
 
 const WS_PROTOCOL_VERSION = 2;
 
@@ -62,10 +61,6 @@ const snapshotPutQuerySchema = z.object({
   workspaceId: z.string().uuid(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
-  /** `import` installs the body as the workspace's derived store instead of publishing it as a client checkpoint. */
-  mode: z.enum(["import"]).optional(),
-  /** `1` declares the body a SEALED image (a keyed client's upload). Absent = a plaintext derived store — the default every other producer (keyless uploads, the server's self-heal snapshot, imports, clones, compactions) stores. */
-  sealed: z.enum(["1"]).optional(),
 });
 
 const snapshotPartPutQuerySchema = z.object({
@@ -83,7 +78,6 @@ const snapshotCommitQuerySchema = z.object({
   parts: z.coerce.number().int().positive(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
-  sealed: z.enum(["1"]).optional(),
 });
 
 /** Whether an encoding header (Accept-Encoding / Content-Encoding) carries a gzip token. */
@@ -292,8 +286,21 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId, physical and logical query parameters required");
     }
-    const { workspaceId, physical, logical, mode, sealed } = parsed.data;
+    const { workspaceId, physical, logical } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
+    if ("mode" in (request.query as Record<string, unknown>)) {
+      // mode=import is RETIRED with the E2EE-only removal: the branch
+      // installed a PLAINTEXT derived image by construction — exactly what a
+      // sealed log's server cannot honestly accept. The refusal delegates to
+      // the client-side sealed import flows (a keyed client's import/clone
+      // surfaces write sealed envelopes through the boundary).
+      throw new AppError(
+        404,
+        "not_found",
+        "snapshot mode=import is retired — the server never installs a plaintext image (E2EE is the only mode). " +
+          "Import through a keyed client (the web client's import flows, the CLI's sealed import).",
+      );
+    }
     const rawBody = request.body;
     if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
       throw new AppError(422, "validation_failed", "snapshot data must be a non-empty binary body");
@@ -317,81 +324,16 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         );
       }
     }
-    // mode=import: install the body as the workspace's DERIVED STORE (a
-    // snapshot image — usually produced by POST /api/workspaces/:id/clone's
-    // source side or a store export), not as a client checkpoint. The
-    // workspace must be envelope-empty (hydration's snapshot fast path only
-    // fires while the log is empty) and the sanity gate applies REGARDLESS
-    // of the envelope threshold — an imported image below the threshold must
-    // still be a derived store with node rows.
-    if (mode === "import") {
-      const nodes = countSnapshotNodes(body);
-      if (nodes === null || nodes === 0) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          "import failed the sanity gate: the body must be a derived store with node rows — refusing to install an empty or foreign image",
-        );
-      }
-      // The seed-parity gate rides INSIDE installImage (after the open-handle
-      // and non-empty-log refusals) so a state clash still answers its 409.
-      let nodeCount: number;
-      try {
-        ({ nodeCount } = ctx.workspaces.installImage(workspaceId, body));
-      } catch (error) {
-        rethrowImageError(error);
-      }
-      const snapshotId = uuidv7();
-      const upToSeq = ctx.relay.latestSeq(workspaceId);
-      // The import image is installed as the workspace's DERIVED store —
-      // plaintext by construction (a sealed body would fail the node gate
-      // above), so the stored checkpoint stays sealed:false.
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body);
-      reply.code(201);
-      return {
-        snapshotId,
-        workspaceId,
-        upToHlc: { physical, logical },
-        upToSeq,
-        nodeCount,
-      };
-    }
-    // The sanity gate: for a workspace with a
-    // real log, the uploaded checkpoint must be a parseable derived store
-    // WITH node rows — an empty-store upload (a wiped/broken/old-device
-    // client) would otherwise replace the good snapshot and blank every
-    // fresh client's restore. Small logs stay exempt (a fresh workspace's
-    // empty checkpoint is legitimate; the threshold mirrors the server's
-    // own post-replay self-heal). Sealed uploads skip the gate: the body
-    // is ciphertext the server cannot inspect (a corrupt sealed blob fails
-    // loudly at client restore; only a keyed client can produce one).
-    if (sealed !== "1" && ctx.relay.envelopeCount(workspaceId) > SNAPSHOT_REBUILD_MIN_ENVELOPES) {
-      const nodes = countSnapshotNodes(body);
-      if (nodes === null || nodes === 0) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          "snapshot failed the sanity gate: not a derived store with node rows, " +
-            `but the workspace log carries ${ctx.relay.envelopeCount(workspaceId)} envelopes — refusing to replace the checkpoint`,
-        );
-      }
-      // Seed-parity gate: this checkpoint becomes the restore baseline for
-      // every fresh client — it must carry the platform-fixed seed manifest.
-      // A seed-incomplete projection is exactly the upload that must NOT
-      // replace the last good checkpoint (and delete it via retention).
-      const parity = probeSnapshotSeedParity(body);
-      if (parity !== null && !seedParityOk(parity)) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          `snapshot failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
-            "refusing to replace the checkpoint with a seed-incomplete image (rehydrate the uploading client from a clean baseline; the workspace's seed sweep heals the source)",
-        );
-      }
-    }
+    // The checkpoint is SEALED by construction — E2EE is the only mode, so
+    // every upload is a keyed client's opaque blob (a corrupt sealed image
+    // fails loudly at client restore; the server cannot and does not
+    // inspect it). The sanity/seed-parity gates that judged PLAINTEXT
+    // checkpoints died with the plaintext upload; the parity probe survives
+    // for the server-side PLAINTEXT images (the compact prune baseline, the
+    // clone/install path).
     const snapshotId = uuidv7();
     const upToSeq = ctx.relay.latestSeq(workspaceId);
-    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, sealed === "1");
+    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
     reply.code(201);
     return {
       snapshotId,
@@ -444,7 +386,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId, upload, parts, physical and logical query parameters required");
     }
-    const { workspaceId, upload, parts, physical, logical, sealed } = parsed.data;
+    const { workspaceId, upload, parts, physical, logical } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
     const stored = ctx.relay.listSnapshotPartIndexes(upload);
     if (stored.length === 0) {
@@ -458,35 +400,12 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       );
     }
     const body = Buffer.concat(ctx.relay.readSnapshotParts(upload, parts));
-    // The sanity gate, same arms as the single PUT: on a real log the
-    // checkpoint must be a parseable derived store with node rows. Sealed
-    // uploads skip it — the body is ciphertext the server cannot inspect;
-    // a corrupt sealed blob fails loudly at client restore instead, and
-    // only a keyed client can produce one for a keyed workspace.
-    if (sealed !== "1" && ctx.relay.envelopeCount(workspaceId) > SNAPSHOT_REBUILD_MIN_ENVELOPES) {
-      const nodes = countSnapshotNodes(body);
-      if (nodes === null || nodes === 0) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          "snapshot failed the sanity gate: not a derived store with node rows, " +
-            `but the workspace log carries ${ctx.relay.envelopeCount(workspaceId)} envelopes — refusing to replace the checkpoint`,
-        );
-      }
-      // Seed-parity gate, the single-PUT arm (see there).
-      const parity = probeSnapshotSeedParity(body);
-      if (parity !== null && !seedParityOk(parity)) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          `snapshot failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
-            "refusing to replace the checkpoint with a seed-incomplete image",
-        );
-      }
-    }
+    // The committed checkpoint is SEALED by construction (E2EE is the only
+    // mode) — the plaintext sanity/parity gates are retired with the
+    // plaintext upload (see the single PUT).
     const snapshotId = uuidv7();
     const upToSeq = ctx.relay.latestSeq(workspaceId);
-    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, sealed === "1");
+    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
     return {

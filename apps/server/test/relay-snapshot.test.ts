@@ -95,7 +95,8 @@ describe("snapshots", () => {
       hasSnapshot: true,
       upToSeq: 1,
       restoreEpoch: 0,
-      sealed: false,
+      // The checkpoint is sealed by construction (E2EE is the only mode).
+      sealed: true,
       hlc: { physical: 100, logical: 2 },
     });
     expect(meta.json().snapshotId).toBe(putBody.snapshotId);
@@ -110,12 +111,12 @@ describe("snapshots", () => {
     expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
   });
 
-  it("sealed=1 declares a sealed blob — the flag round-trips through PUT and GET meta; the default stays 0", async () => {
+  it("every checkpoint is SEALED by construction — the flag round-trips sealed:true (E2EE is the only mode; the sealed query param is retired)", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&sealed=1`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: SNAPSHOT_BYTES,
     });
@@ -135,16 +136,16 @@ describe("snapshots", () => {
     });
     expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
 
-    // A replacement upload WITHOUT the param reverts the flag to false
-    // (retention swaps the checkpoint wholesale).
-    const plain = await putSnapshot(200, 3);
-    expect(plain.statusCode).toBe(201);
+    // A replacement upload stays sealed (retention swaps the checkpoint
+    // wholesale — there is no plaintext shape to revert to).
+    const second = await putSnapshot(200, 3);
+    expect(second.statusCode).toBe(201);
     const meta2 = await server.app.inject({
       method: "GET",
       url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
       headers: server.authHeaders,
     });
-    expect(meta2.json().sealed).toBe(false);
+    expect(meta2.json().sealed).toBe(true);
   });
 
   it("a new snapshot prunes the previous one — retention keeps only the newest per workspace", async () => {
@@ -241,7 +242,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     });
   }
 
-  async function commit(parts: number, upload: string = UPLOAD, extra = "&physical=100&logical=2&sealed=1") {
+  async function commit(parts: number, upload: string = UPLOAD, extra = "&physical=100&logical=2") {
     return server!.app.inject({
       method: "POST",
       url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server!.workspaceId}&upload=${upload}&parts=${parts}${extra}`,
@@ -334,29 +335,11 @@ describe("multipart snapshot uploads (part + commit)", () => {
     expect(res.json().error.code).toBe("not_found");
   });
 
-  it("the sanity gate arms on commit: a PLAINTEXT empty image over a big log is rejected 422", async () => {
+  it("a commit is SEALED by construction — opaque bytes are stored without inspection (a corrupt sealed blob fails at client restore, and only a keyed client can mint one)", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const empty = Store.open(betterSqlite3Backend(":memory:"));
-    const bytes = Buffer.from(empty.snapshot());
-    empty.close();
-    expect((await putPart(0, bytes)).statusCode).toBe(201);
-    const res = await commit(1, UPLOAD, "&physical=100&logical=2"); // no sealed — the gate applies
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-    // No checkpoint was installed.
-    const meta = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(meta.json().hasSnapshot).toBe(false);
-  });
-
-  it("a SEALED commit skips the sanity gate — the server cannot inspect ciphertext (a corrupt sealed blob fails at client restore, and only a keyed client can mint one)", async () => {
-    server = await makeTestServer();
-    await seedBigLog();
-    // Not a derived store in any sense — pure garbage, as an opaque sealed blob would be.
+    // Not a derived store in any sense — pure garbage, as a corrupt opaque
+    // checkpoint would be.
     expect((await putPart(0, Buffer.from("not-a-store-at-all"), "0192a000-0000-7000-8000-0000000000bb")).statusCode).toBe(201);
     const res = await commit(1, "0192a000-0000-7000-8000-0000000000bb");
     expect(res.statusCode).toBe(201);
@@ -370,52 +353,24 @@ describe("multipart snapshot uploads (part + commit)", () => {
   });
 });
 
-describe("PUT /snapshot/data — the sanity gate", () => {
-  /** Seed a log above the gate threshold (1000-envelope WIRE batch cap). */
-  async function seedBigLog(): Promise<void> {
-    for (let batch = 0; batch < 11; batch += 1) {
-      const envelopes = Array.from({ length: 100 }, (_, i) =>
-        testEnvelope({ opType: "object.create", payload: pagePayload(`gate-${batch}-${i}`) }),
-      );
-      await ingest(server!, envelopes);
-    }
-  }
-
-  it("rejects an EMPTY derived store on a big log; the previous checkpoint survives", async () => {
-    server = await makeTestServer();
-    await seedSystem(server, server.workspaceId);
-    await seedBigLog();
-    // A healthy checkpoint first.
-    const good = await putSnapshot(
-      100,
-      1,
-      Buffer.from(server!.ctx.workspaces.storeFor(server!.workspaceId).snapshot()),
+/** Seed a log above the old gate threshold (1000-envelope WIRE batch cap). */
+async function seedBigLog(): Promise<void> {
+  for (let batch = 0; batch < 11; batch += 1) {
+    const envelopes = Array.from({ length: 100 }, (_, i) =>
+      testEnvelope({ opType: "object.create", payload: pagePayload(`gate-${batch}-${i}`) }),
     );
-    expect(good.statusCode).toBe(201);
-    // The incident shape: a wiped/broken client's empty store.
-    const empty = Store.open(betterSqlite3Backend(":memory:"));
-    const bad = await putSnapshot(200, 2, Buffer.from(empty.snapshot()));
-    empty.close();
-    expect(bad.statusCode).toBe(422);
-    expect(bad.json().error.code).toBe("validation_failed");
-    // The good checkpoint is untouched (retention did not swap it out).
-    const meta = await server!.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot?workspaceId=${server!.workspaceId}`,
-      headers: server!.authHeaders,
-    });
-    expect(meta.json().snapshotId).toBe(good.json().snapshotId);
-  });
+    await ingest(server!, envelopes);
+  }
+}
 
-  it("a SEALED upload skips the sanity gate (ciphertext is opaque to the server; only a keyed client can mint one, and a corrupt blob fails at client restore)", async () => {
+describe("PUT /snapshot/data — the checkpoint is opaque (E2EE-only)", () => {
+  it("arbitrary bytes upload and round-trip untouched — the plaintext sanity/seed-parity gates retired with the plaintext upload", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const res = await server!.app.inject({
-      method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}&physical=100&logical=2&sealed=1`,
-      headers: { "content-type": "application/octet-stream", ...server!.authHeaders },
-      payload: Buffer.from("opaque-sealed-garbage"),
-    });
+    // Not a derived store in any sense: the server stores the opaque
+    // checkpoint without inspection (a corrupt sealed blob fails loudly at
+    // client restore; only a keyed client can mint an honest one).
+    const res = await putSnapshot(100, 1, Buffer.from("opaque-checkpoint-garbage"));
     expect(res.statusCode).toBe(201);
     const meta = await server!.app.inject({
       method: "GET",
@@ -423,30 +378,12 @@ describe("PUT /snapshot/data — the sanity gate", () => {
       headers: server!.authHeaders,
     });
     expect(meta.json().sealed).toBe(true);
-  });
-
-  it("rejects non-store bytes on a big log (the magic-header fast path)", async () => {
-    server = await makeTestServer();
-    await seedBigLog();
-    const res = await putSnapshot(100, 1, Buffer.from("notees-snapshot-bytes"));
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-  });
-
-  it("accepts a healthy derived store on a big log", async () => {
-    server = await makeTestServer();
-    await seedSystem(server, server.workspaceId);
-    await seedBigLog();
-    const bytes = Buffer.from(server!.ctx.workspaces.storeFor(server!.workspaceId).snapshot());
-    const res = await putSnapshot(100, 1, bytes);
-    expect(res.statusCode).toBe(201);
-  });
-
-  it("small logs stay exempt (a fresh workspace's empty checkpoint is legitimate)", async () => {
-    server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const res = await putSnapshot(100, 1, Buffer.from("notees-snapshot-bytes"));
-    expect(res.statusCode).toBe(201);
+    const data = await server!.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}`,
+      headers: server!.authHeaders,
+    });
+    expect(Buffer.from(data.rawPayload).equals(Buffer.from("opaque-checkpoint-garbage"))).toBe(true);
   });
 });
 
@@ -668,7 +605,7 @@ describe("sealed snapshots vs the plaintext hydrate", () => {
     expect(seeded.statusCode).toBe(200);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=1&logical=0&sealed=1`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=1&logical=0`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: Buffer.from("sealed-garbage-not-a-database"),
     });

@@ -421,9 +421,9 @@ export async function runLogseqDbImport(options: LogseqDbImportOptions): Promise
   const existingIds = new Set([...targetById.keys(), ...inactiveIds]);
   const { classes } = (await local.listClasses()) as { classes: TargetClassRow[] };
   const classByName = new Map(classes.map((c) => [c.name.trim().toLowerCase(), c.id]));
-  const { propertySchemas } = await client.getJson<{ propertySchemas: TargetSchemaRow[] }>(
-    "/api/property-schemas",
-  );
+  // Local-first (the server projection is content-empty for a keyed
+  // workspace — schema metadata rides the synced derived store).
+  const { propertySchemas } = local.listPropertySchemas() as { propertySchemas: TargetSchemaRow[] };
   const schemaByName = new Map(propertySchemas.map((s) => [s.name, s]));
   const schemaNames = new Set(propertySchemas.map((s) => s.name));
   const workspace = await client.workspaceId().catch(() => undefined);
@@ -859,12 +859,17 @@ export async function runLogseqDbImport(options: LogseqDbImportOptions): Promise
   for (const s of schemaPlan) {
     if (schemaNames.has(s.name)) continue;
     try {
-      await client.postJson("/api/property-schemas", {
-        propertySchemaId: uuidv7(),
-        name: s.name,
-        type: s.type,
-        multi: false,
-      });
+      // Local-first write (the envelope seam, sealed at the boundary).
+      const propertySchemaId = uuidv7();
+      await local.submitEnvelope(
+        await local.makeEnvelope(
+          "propertySchema.create",
+          { propertySchemaId, name: s.name, type: s.type, multi: false },
+          [],
+        ),
+        { push: false },
+      );
+      await local.push();
       schemaNames.add(s.name);
       applied.schemas += 1;
       progress({ op: "schema.create", name: s.name });
@@ -948,7 +953,7 @@ export async function runLogseqDbImport(options: LogseqDbImportOptions): Promise
   // exist with real ids).
   const schemaIdByName = new Map<string, string>();
   {
-    const fresh = await client.getJson<{ propertySchemas: TargetSchemaRow[] }>("/api/property-schemas");
+    const fresh = local.listPropertySchemas() as { propertySchemas: TargetSchemaRow[] };
     for (const s of fresh.propertySchemas) schemaIdByName.set(s.name, s.id);
   }
   const resolveSchemaId = (op: PropOp): string | undefined =>

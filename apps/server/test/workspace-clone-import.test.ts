@@ -5,13 +5,14 @@
  *    a FRESH envelope-empty workspace. The clone's relay log starts EMPTY;
  *    the installed snapshot row is load-bearing (a derived wipe rehydrates
  *    from the snapshot, not a log carrying only the import-time checkpoint).
- *  - PUT /api/relay/v2/snapshot/data?mode=import: install a snapshot image as
- *    a workspace's derived store (workspace_id rewritten), refusing
- *    non-empty targets (409) and node-less images (422 at ANY log size).
+ *  - PUT /api/relay/v2/snapshot/data?mode=import: RETIRED with the E2EE-only
+ *    removal — the branch installed a PLAINTEXT image by construction,
+ *    exactly what a sealed log's server cannot honestly accept. The refusal
+ *    (404) delegates to the client-side sealed import flows; the route never
+ *    touches the target.
  *
- * Both flows end at the same invariant: an envelope-empty workspace whose
- * only state is the derived file + the snapshot row, converging through
- * hydration's snapshot fast path (up_to_seq 0 >= maxSeq 0).
+ * The clone flow ends at the invariant: an envelope-empty workspace whose
+ * only state is the derived file + the snapshot row.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -218,9 +219,8 @@ describe("POST /api/workspaces/:id/clone", () => {
   });
 });
 
-describe("PUT /snapshot/data?mode=import", () => {
-  /** A seeded store image built with @notees/store in memory (the seed-parity
-   * gate requires the manifest in every installable image). */
+describe("PUT /snapshot/data?mode=import — retired (E2EE-only)", () => {
+  /** A seeded store image built with @notees/store in memory. */
   function buildImage(workspaceId: string, name: string): { bytes: Buffer; nodeCount: number } {
     const store = Store.open(betterSqlite3Backend(":memory:"));
     try {
@@ -257,56 +257,26 @@ describe("PUT /snapshot/data?mode=import", () => {
     });
   }
 
-  it("installs an image into a fresh workspace: restore-on-hydration + rewritten workspace ids", async () => {
+  it("refuses the install and delegates to the keyed clients — nothing is written", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const targetId = await createWorkspace(server, token, "imported");
+    const targetId = await createWorkspace(server, token, "would-be-imported");
     const image = buildImage("11111111-2222-4333-8444-555555555555", "imported-page");
 
     const put = await putImport(server, targetId, image.bytes, sessionHeaders(token));
-    expect(put.statusCode).toBe(201);
-    expect(put.json()).toMatchObject({ workspaceId: targetId, upToSeq: 0, nodeCount: image.nodeCount });
+    expect(put.statusCode).toBe(404);
+    expect(put.json().error.message).toContain("mode=import is retired");
+    expect(put.json().error.message).toContain("keyed client");
 
-    // The next open of the store restores the snapshot: the imported page is
-    // there, carrying the TARGET workspace id (the image's source id was rewritten).
-    const store = server.ctx.workspaces.storeFor(targetId);
-    const row = store.database
-      .prepare("SELECT id, workspace_id AS ws FROM node WHERE content LIKE '%imported-page%'")
-      .get() as { id: string; ws: string } | undefined;
-    expect(row).toBeDefined();
-    expect(row!.ws).toBe(targetId);
-
-    // The snapshot row exists (the load-bearing checkpoint for rebuilds).
+    // Nothing was installed: no snapshot row, no derived content.
     const meta = await server.app.inject({
       method: "GET",
       url: `/api/relay/v2/snapshot?workspaceId=${targetId}`,
       headers: server.authHeaders,
     });
-    expect(meta.json()).toMatchObject({ hasSnapshot: true, upToSeq: 0 });
+    expect(meta.json().hasSnapshot).toBe(false);
+    const store = server.ctx.workspaces.storeFor(targetId);
+    const row = store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number };
+    expect(row.n).toBe(0);
   });
-
-  it("refuses a non-empty target with 409", async () => {
-    server = await makeTestServer();
-    const token = await setupAdmin(server);
-    const targetId = await createWorkspace(server, token, "occupied");
-    await seedPages(server, targetId, 1); // log envelopes + open handle
-
-    const put = await putImport(server, targetId, buildImage(crypto.randomUUID(), "x").bytes, sessionHeaders(token));
-    expect(put.statusCode).toBe(409);
-    expect(put.json().error.code).toBe("conflict");
-  });
-
-  it("refuses a node-less image with 422 regardless of the envelope threshold", async () => {
-    server = await makeTestServer();
-    const token = await setupAdmin(server);
-    const targetId = await createWorkspace(server, token, "fresh");
-
-    const empty = Store.open(betterSqlite3Backend(":memory:"));
-    const image = Buffer.from(empty.snapshot());
-    empty.close();
-
-    const put = await putImport(server, targetId, image, sessionHeaders(token));
-    expect(put.statusCode).toBe(422);
-    expect(put.json().error.code).toBe("validation_failed");
-  });
-});
+});;

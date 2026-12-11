@@ -1808,15 +1808,17 @@ function featureSpec(feature: string): { label: string; powers: string } {
 }
 
 /**
- * `notees feature list` — read GET /api/features (the workspace_feature
- * projection) and default every untoggled feature to ON: an absent row
- * means enabled (F2 — the empty table is the pre-toggle state), so the
- * listing always shows the full vocabulary, not just the toggled rows.
+ * `notees feature list` — read the workspace_feature rows from the LOCAL
+ * store (the server's projection skips sealed envelopes — feature state is
+ * local-first like every content read) and default every untoggled feature
+ * to ON: an absent row means enabled (F2 — the empty table is the
+ * pre-toggle state), so the listing always shows the full vocabulary, not
+ * just the toggled rows.
  */
 async function featureList(ctx: CommandContext): Promise<void> {
-  const body = await ctx.client.getJson<{ features: Array<{ feature: string; enabled: boolean; settings: Record<string, unknown> | null }> }>(
-    "/api/features",
-  );
+  const body = (await ctx.local()).listFeatures() as {
+    features: Array<{ feature: string; enabled: boolean; settings: Record<string, unknown> | null }>;
+  };
   const toggled = new Map(body.features.map((row) => [row.feature, row]));
   const rows: FeatureRow[] = ([...Object.keys(WORKSPACE_FEATURE_MAP), "journal"] as WorkspaceFeature[]).map((feature) => {
     const row = toggled.get(feature);
@@ -1839,9 +1841,10 @@ async function featureToggle(ctx: CommandContext, featureRaw: string, enabled: b
     failUsage(`unknown feature "${featureRaw}" — known features: ${WORKSPACE_FEATURES.join(", ")}`);
   }
   const feature = featureRaw as WorkspaceFeature;
-  const body = await ctx.client.getJson<{ features: Array<{ feature: string; enabled: boolean; settings: Record<string, unknown> | null }> }>(
-    "/api/features",
-  );
+  // Local-first (see featureList).
+  const body = (await ctx.local()).listFeatures() as {
+    features: Array<{ feature: string; enabled: boolean; settings: Record<string, unknown> | null }>;
+  };
   const settings = body.features.find((row) => row.feature === feature)?.settings ?? null;
   await submitEnvelope(
     ctx,
@@ -4227,9 +4230,10 @@ function normalizeDoiArg(raw: string): string {
 /** The workspace's citekey pattern (the sources feature-row settings; absent
  *  row/key = the domain default inside generateCitekey). */
 async function citekeyPatternOf(ctx: CommandContext): Promise<string | undefined> {
-  const body = await ctx.client.getJson<{ features: Array<{ feature: string; settings: Record<string, unknown> | null }> }>(
-    "/api/features",
-  );
+  // Local-first (the server's projection skips sealed envelopes).
+  const body = (await ctx.local()).listFeatures() as {
+    features: Array<{ feature: string; settings: Record<string, unknown> | null }>;
+  };
   const settings = body.features.find((row) => row.feature === "sources")?.settings;
   const pattern = settings?.citekeyPattern;
   return typeof pattern === "string" && pattern.trim() !== "" ? pattern : undefined;

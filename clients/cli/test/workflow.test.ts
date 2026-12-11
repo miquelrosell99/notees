@@ -296,17 +296,19 @@ describe("workflow disable (archive shape)", () => {
   });
 });
 
-describe("feature list (GET /api/features)", () => {
+describe("feature list (local-first — the synced workspace_feature rows)", () => {
   it("defaults untoggled features to enabled and parses the toggled rows", async () => {
     const io = new Capture();
-    relay.features = [
-      { feature: "sources", enabled: false, settings: { citekeyPattern: "{{author}}{{year}}" } },
-      { feature: "journal", enabled: false, settings: null },
-    ];
+    // Feature state rides the log: the toggled rows seed as
+    // workspace.feature.set envelopes the local store replays.
+    relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: false, settings: { citekeyPattern: "{{author}}{{year}}" } }));
+    relay.append(stamp("workspace.feature.set", { feature: "journal", enabled: false }));
 
     const code = await runCli(io, "--json", "feature", "list");
     expect(code).toBe(EXIT.ok);
-    expect(relay.calls.filter((call) => call.path === "/api/features")).toHaveLength(1);
+    // The read is local-first — the /api/features coordination route is not
+    // consulted.
+    expect(relay.calls.filter((call) => call.path === "/api/features")).toHaveLength(0);
     const { features } = JSON.parse(io.stdoutText) as { features: Array<{ feature: string; label: string; enabled: boolean; settings: unknown }> };
     expect(features).toHaveLength(6);
     const byFeature = new Map(features.map((row) => [row.feature, row]));
@@ -328,7 +330,8 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
   it("a plain toggle carries an existing settings record forward (never wiped)", async () => {
     const io = new Capture();
     const settings = { citekeyPattern: "{{author}}{{year}}", importBehavior: "merge" };
-    relay.features = [{ feature: "sources", enabled: true, settings }];
+    // The seeded row rides the log (local-first feature state).
+    relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: true, settings }));
 
     const code = await runCli(io, "--json", "feature", "disable", "sources");
     expect(code).toBe(EXIT.ok);
@@ -397,6 +400,7 @@ describe("workflow/feature help surface", () => {
 import { buildServer, defaultWorkspaceId } from "@notees/server";
 
 import { ApiClient } from "../src/client.js";
+import { keyWorkspaceForHarness } from "./helpers/serve-harness.js";
 
 const E2E_API_KEY = `nk_${"w".repeat(32)}`;
 
@@ -406,6 +410,8 @@ describe("e2e: workflow + feature against the vendored server", () => {
   let io: Capture;
   let client: ApiClient;
   let e2eStateDir = "";
+  /** The machine-custody credential (the keyed harness boot). */
+  let cliKey = "";
 
   beforeAll(async () => {
     vi.unstubAllGlobals(); // restore real fetch for the live server
@@ -438,6 +444,10 @@ describe("e2e: workflow + feature against the vendored server", () => {
     const address = built.app.server.address();
     if (address === null || typeof address === "string") throw new Error("no server address");
     baseUrl = `http://127.0.0.1:${address.port}`;
+    // The keyed harness boot: the default workspace carries a workspace_key
+    // row and the CLI rides a machine-custody key — its bootstrap seeds the
+    // store client-side (the server no longer seeds anything).
+    cliKey = await keyWorkspaceForHarness(built.app);
     io = new Capture();
     client = new ApiClient({ server: baseUrl, apiKey: E2E_API_KEY });
   }, 30_000);
@@ -452,7 +462,7 @@ describe("e2e: workflow + feature against the vendored server", () => {
   async function runLive(...args: string[]): Promise<number> {
     io.stdoutText = "";
     io.stderrText = "";
-    return run(["--server", baseUrl, "--key", E2E_API_KEY, ...args], io);
+    return run(["--server", baseUrl, "--key", cliKey, ...args], io);
   }
 
   it("the full toggle lifecycle: available → enable (48 ops) → installed → re-enable converges → disable (6 ops) → disabled", async () => {
@@ -518,11 +528,15 @@ describe("e2e: workflow + feature against the vendored server", () => {
     expect(seedRes.status).toBe(200);
 
     // A plain CLI toggle must carry the settings forward, never wipe them.
+    // Feature state is local-first (the server's projection skips sealed
+    // envelopes) — the listing rides the CLI's own synced store.
     expect(await runLive("--json", "feature", "disable", "sources")).toBe(EXIT.ok);
-    const after = await client.getJson<{ features: Array<{ feature: string; enabled: boolean; settings: unknown }> }>("/api/features");
-    const sources = after.features.find((row) => row.feature === "sources");
+    expect(JSON.parse(io.stdoutText).settings).toEqual({ citekeyPattern: "{{author}}{{year}}" });
+    expect(await runLive("--json", "feature", "list")).toBe(EXIT.ok);
+    const sources = (JSON.parse(io.stdoutText).features as Array<{ feature: string; enabled: boolean; settings: unknown }>).find(
+      (row) => row.feature === "sources",
+    );
     expect(sources?.enabled).toBe(false);
     expect(sources?.settings).toEqual({ citekeyPattern: "{{author}}{{year}}" });
-    expect(JSON.parse(io.stdoutText).settings).toEqual({ citekeyPattern: "{{author}}{{year}}" });
   }, 30_000);
 });
