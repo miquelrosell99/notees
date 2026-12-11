@@ -4,11 +4,16 @@
  * system seeds with its own device and pushes them encrypted); the server
  * must never write plaintext seeds into it. Keyless workspaces keep the
  * server shim that GTK/Flutter/CLI rely on today.
+ *
+ * API workspace creation is keyed-only (a wrappedKey bundle is mandatory),
+ * so the keyless fixtures here are bare workspace ids — no row, no key, no
+ * envelopes: exactly the shape the shim is invoked on (the gate is the
+ * workspace_key row itself, checked before anything else).
  */
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, type TestServer, TEST_WORKSPACE } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -18,27 +23,6 @@ afterEach(async () => {
   }
 });
 
-async function setupUser(): Promise<{ token: string }> {
-  const response = await server!.app.inject({
-    method: "POST",
-    url: "/api/setup",
-    payload: { email: "admin@example.com", password: "admin-password-1" },
-  });
-  expect(response.statusCode).toBe(201);
-  return { token: response.json().token as string };
-}
-
-async function createWorkspace(token: string): Promise<string> {
-  const response = await server!.app.inject({
-    method: "POST",
-    url: "/api/workspaces",
-    headers: { authorization: `Bearer ${token}` },
-    payload: { name: "seed-target" },
-  });
-  expect(response.statusCode).toBe(201);
-  return response.json().id as string;
-}
-
 function envelopeCount(workspaceId: string): number {
   return server!.ctx.relay.stats(workspaceId).envelopeCount;
 }
@@ -46,18 +30,15 @@ function envelopeCount(workspaceId: string): number {
 describe("seed shim gate", () => {
   it("a keyless workspace seeds as today (server shim)", async () => {
     server = await makeTestServer();
-    const { token } = await setupUser();
-    const workspaceId = await createWorkspace(token);
 
-    const result = await server.ctx.ensureSeeded(workspaceId);
+    const result = await server.ctx.ensureSeeded(TEST_WORKSPACE);
     expect(result.seededCount).toBeGreaterThan(0);
-    expect(envelopeCount(workspaceId)).toBeGreaterThan(0);
+    expect(envelopeCount(TEST_WORKSPACE)).toBeGreaterThan(0);
   });
 
   it("a workspace WITH a workspace_key row stays empty (client-seeded only)", async () => {
     server = await makeTestServer();
-    const { token } = await setupUser();
-    const workspaceId = await createWorkspace(token);
+    const workspaceId = crypto.randomUUID();
     server.ctx.auth.putWorkspaceKey(workspaceId, "b64u-opaque-wrapped-key");
 
     const result = await server.ctx.ensureSeeded(workspaceId);

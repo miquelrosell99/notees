@@ -51,7 +51,7 @@ async function createWorkspace(target: TestServer, token: string, name: string):
     method: "POST",
     url: "/api/workspaces",
     headers: sessionHeaders(token),
-    payload: { name },
+    payload: { name, wrappedKey: "Y3JlYXRlZA" },
   });
   expect(res.statusCode).toBe(201);
   return res.json().id as string;
@@ -67,7 +67,7 @@ async function cloneWorkspace(
     method: "POST",
     url: `/api/workspaces/${sourceId}/clone`,
     headers: sessionHeaders(token),
-    payload: { name },
+    payload: { name, wrappedKey: "Y2xvbmVk" },
   });
 }
 

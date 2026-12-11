@@ -221,7 +221,7 @@ async function seedSealed(workspaceKey: Parameters<typeof encryptEnvelope>[0]): 
 }
 
 beforeAll(async () => {
-  server = await makeTestServer({ requireKeyed: false });
+  server = await makeTestServer();
   await server.app.listen({ port: 0, host: "127.0.0.1" });
   const port = (server.app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;

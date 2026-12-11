@@ -8,10 +8,10 @@
  * creating member). The NOTEES_REQUIRE_KEYED env is GONE — loadConfig no
  * longer parses it and always requires keying (pinned exactly here). The
  * `requireKeyed` config field survives only as an internal test seam (never
- * env-reachable) so the pre-gate suites can boot keyless fixtures; the seam's
- * legacy-creation behavior is pinned here too. The seeded demo fixtures carry
- * an explicit exemption allowlist (KEYING_EXEMPT_WORKSPACE_IDS) — pinned
- * exactly here.
+ * env-reachable) pinned exactly here; the rest of the harness boots keyed
+ * (workspaces carry a wrappedKey bundle at creation, or mint through the
+ * relay first-ingest adoption). The seeded demo fixtures carry an explicit
+ * exemption allowlist (KEYING_EXEMPT_WORKSPACE_IDS) — pinned exactly here.
  */
 
 import { mkdtempSync, rmSync } from "node:fs";

@@ -72,7 +72,7 @@ describe("projection readiness + rebuild", () => {
       method: "POST",
       url: "/api/workspaces",
       headers: sessionHeaders(token),
-      payload: { name: "source" },
+      payload: { name: "source", wrappedKey: "c291cmNl" },
     });
     const sourceId = created.json().id as string;
     await seedSystem(server, sourceId);
@@ -109,7 +109,7 @@ describe("projection readiness + rebuild", () => {
       method: "POST",
       url: "/api/workspaces",
       headers: sessionHeaders(ownerToken),
-      payload: { name: "mine" },
+      payload: { name: "mine", wrappedKey: "bWluZQ" },
     });
     const sourceId = created.json().id as string;
     const signup = await server.app.inject({

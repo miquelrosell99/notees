@@ -2,13 +2,15 @@
  * verify-e2ee-wire — the trustless E2EE wire verification script, end to end.
  *
  * Stages a REAL server with a sealed workspace (a genuine wrap minted under
- * the account's master key, envelopes sealed with encryptEnvelope) and an
- * unsealed one (plaintext payloads), then spawns the script over HTTP:
+ * the account's master key, envelopes sealed with encryptEnvelope) and a
+ * LEAKY one (keyed at creation, but one plaintext envelope sits in its log —
+ * the pre-migration-history violation class), then spawns the script over
+ * HTTP:
  *
  *  - the sealed workspace alone → VERIFY-E2EE-PASS, every envelope decrypted
  *    and schema-validated, ZERO plaintext
- *  - both workspaces → VERIFY-E2EE-FAIL naming the plaintext payloads and the
- *    UNSEALED workspace (the honest negative arm)
+ *  - both workspaces → VERIFY-E2EE-FAIL naming the plaintext payload in the
+ *    keyed-but-leaky workspace (the honest negative arm)
  *  - a wrong password → the verifier fail-fast, before any claim
  *  - --max-envelopes truncates honestly and still passes the scoped run
  */
@@ -42,7 +44,7 @@ const PASSWORD = "wire-verify-password-1";
 let server: TestServer | null = null;
 let base = "";
 let sealedWorkspaceId = "";
-let plainWorkspaceId = "";
+let leakyWorkspaceId = "";
 
 // ASYNC spawn is load-bearing: the server under test listens IN THIS PROCESS,
 // and a synchronous execFileSync would block the event loop and deadlock the
@@ -76,9 +78,7 @@ async function runScript(
 }
 
 beforeAll(async () => {
-  // The seam off: the unsealed workspace must be creatable without a bundle;
-  // the sealed one carries a real bundle either way.
-  server = await makeTestServer({ requireKeyed: false });
+  server = await makeTestServer();
   await server.app.listen({ port: 0, host: "127.0.0.1" });
   const port = (server.app.server.address() as AddressInfo).port;
   base = `http://127.0.0.1:${port}`;
@@ -147,27 +147,34 @@ beforeAll(async () => {
   const sealedIngest = await ingest(server, sealedEnvelopes);
   expect(sealedIngest.statusCode).toBe(200);
 
-  const plain = await server.app.inject({
+  // The leaky workspace: keyed at creation like any workspace, but ONE
+  // plaintext envelope sits in its log — the violation class the verifier
+  // exists to catch (pre-migration history that migrate-e2ee.mts has not
+  // sealed yet). The server is a dumb log; it stores what clients send, so
+  // staging this needs no seam.
+  const leakyKey = await generateWorkspaceKey();
+  const leakyWrapped = await wrapWorkspaceKey(master, leakyKey);
+  const leaky = await server.app.inject({
     method: "POST",
     url: "/api/workspaces",
     headers,
-    payload: { name: "plain" },
+    payload: { name: "leaky", wrappedKey: leakyWrapped },
   });
-  expect(plain.statusCode).toBe(201);
-  plainWorkspaceId = (plain.json() as { id: string }).id;
-  const plainIngest = await ingest(server, [
+  expect(leaky.statusCode).toBe(201);
+  leakyWorkspaceId = (leaky.json() as { id: string }).id;
+  const leakyIngest = await ingest(server, [
     newEnvelope({
-      workspaceId: plainWorkspaceId,
+      workspaceId: leakyWorkspaceId,
       actorId: "99999999-8888-4777-8666-555555555555",
       deviceId: "verify-device",
       client: "test",
-      hlc: { physical: 1_700_000_000_100, logical: 0 },
+      hlc: { physical: 1_700_000_000_200, logical: 0 },
       affectedNodeIds: [],
       opType: "object.create",
       payload: pagePayload("exposed"),
     }),
   ]);
-  expect(plainIngest.statusCode).toBe(200);
+  expect(leakyIngest.statusCode).toBe(200);
 }, 120_000);
 
 afterAll(async () => {
@@ -189,10 +196,10 @@ describe("verify-e2ee-wire (script)", () => {  it("the sealed workspace alone �
     expect(result.stdout).toContain("ZERO plaintext");
   });
 
-  it("a plaintext workspace in scope → VERIFY-E2EE-FAIL naming the exposure", async () => {
+  it("a plaintext envelope in a keyed workspace's log → VERIFY-E2EE-FAIL naming the exposure", async () => {
     const result = await runScript(["--password-env", "NOTEES_VERIFY_TEST_PASSWORD"], PASSWORD);
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain("UNSEALED");
+    // The leaky workspace is keyed, but its plaintext envelope fails the run.
     expect(result.stdout).toContain("1 plaintext");
     expect(result.stdout).toContain("VERIFY-E2EE-FAIL");
     // The sealed workspace still reports its honest counts.

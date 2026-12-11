@@ -6,11 +6,17 @@
  * gets 404 on GET (key existence is not revealed) and 403 on PUT; the
  * operator API key gets 403 on both (keys are user custody, not operator);
  * unauthenticated callers get 401.
+ *
+ * The suites mint their workspaces through the relay first-ingest adoption
+ * (the demo-fixture path): the custody routes serve workspaces WITHOUT a key
+ * row, and API creation is keyed-only (a bundle is mandatory, so a created
+ * workspace is born with its wrap — the PUT-first-write arms below would
+ * 409 immediately).
  */
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeTestServer, makeTestServer, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -39,14 +45,22 @@ function createSecondUser(): { token: string; userId: string } {
 }
 
 async function createWorkspace(token: string): Promise<string> {
+  // Relay first-ingest adoption: mints the workspace row keyless (no key row)
+  // AND claims membership for the user — the only creation shape the keying
+  // gate leaves open for a no-key-row workspace (the seeded-demo path).
+  const workspaceId = crypto.randomUUID();
   const response = await server!.app.inject({
     method: "POST",
-    url: "/api/workspaces",
-    headers: { authorization: `Bearer ${token}` },
-    payload: { name: "keyed" },
+    url: "/api/relay/v2/batch",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    payload: {
+      envelopes: [
+        testEnvelope({ workspaceId, opType: "object.create", payload: pagePayload("custody") }),
+      ],
+    },
   });
-  expect(response.statusCode).toBe(201);
-  return response.json().id as string;
+  expect(response.statusCode).toBe(200);
+  return workspaceId;
 }
 
 describe("workspace-key routes", () => {

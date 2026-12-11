@@ -424,7 +424,7 @@ describe("workspace delete", () => {
       method: "POST",
       url: "/api/workspaces",
       headers: { authorization: `Bearer ${owner}` },
-      payload: { name: "Doomed" },
+      payload: { name: "Doomed", wrappedKey: "ZG9vbWVk" },
     });
     const workspaceId = created.json().id as string;
 
@@ -492,7 +492,7 @@ describe("workspace rename", () => {
       method: "POST",
       url: "/api/workspaces",
       headers: { authorization: `Bearer ${owner}` },
-      payload: { name: "Old name" },
+      payload: { name: "Old name", wrappedKey: "b2xk" },
     });
     expect(created.statusCode).toBe(201);
     const workspaceId = created.json().id as string;
