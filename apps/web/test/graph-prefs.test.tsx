@@ -24,7 +24,6 @@ import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { writeDeviceSetting } from "../src/features/settings/deviceSettings.js";
 import { GraphView } from "../src/features/collection/graph/GraphView.js";
 import { DEFAULT_GRAPH_SETTINGS } from "../src/features/collection/graph/filter.js";
-import { SEED_INBOX_ID } from "./seeded";
 import {
   PREFS_VERSION,
   defaultPrefs,
@@ -202,10 +201,10 @@ describe("the persist gate", () => {
     });
     window.localStorage.setItem(KEY, futureBag);
     const client = await seedClient();
-    // The seeded roster would graph despite orphans-off — trash the inbox
-    // and hide classes/system pages (the bag's prefs own the visibility) so
-    // the empty surface steps in. The bag keeps its future version.
-    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
+    // The bag's prefs own the visibility: classes + system pages hidden (the
+    // Inbox page rides SYSTEM_PAGE_IDS — no trash manufacture needed, the
+    // delete lock makes it impossible anyway). The bag keeps its future
+    // version.
     const future = JSON.parse(futureBag) as { version: number; prefs: Record<string, unknown> };
     const hiddenBag = JSON.stringify({
       version: future.version,
@@ -229,9 +228,9 @@ describe("the persist gate", () => {
       JSON.stringify({ centralGravityOn: true, showOrphans: false, showClasses: false, showSystemPages: false }),
     );
     const client = await seedClient();
-    // Trash the seeded inbox: the hidden roster + orphans-off leave an
-    // empty graph.
-    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
+    // The hidden roster (classes + system pages off, orphans off) leaves an
+    // empty graph — no trash manufacture (the inbox delete lock forbids it,
+    // and the filters already hide the page).
     render(<GraphView client={client} />);
     // The raw topology stays seeded (the locked classes cannot
     // be deleted) — the filters-hidden surface is the honest empty state.

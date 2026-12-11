@@ -45,7 +45,6 @@ import {
 } from "../src/features/collection/graph/cameraMath.js";
 import { LINK_TYPE_IDS } from "../src/features/collection/graph/filter.js";
 import { GraphView } from "../src/features/collection/graph/GraphView.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 // ─── Adapter stubs (the port boundary) ───────────────────────────────────────
 
@@ -583,14 +582,14 @@ describe("time-lapse", () => {
   it("the cutoff hides late nodes from every pointer gesture; scrubbing to max reveals them; Edges swaps the stamp-free array; close restores", async () => {
     window.localStorage.clear();
     // The seeded roster holds EARLIER creation stamps than the test pages —
-    // hide it (classes + system pages, inbox trashed) so the time-lapse
-    // range spans exactly the two test pages (Alpha's stamp is the min).
+    // hide it (classes + system pages; the Inbox page rides SYSTEM_PAGE_IDS,
+    // so the delete-lock changes nothing here) so the time-lapse range spans
+    // exactly the two test pages (Alpha's stamp is the min).
     window.localStorage.setItem(
       "notees.settings.graphPrefs.full",
       JSON.stringify({ showClasses: false, showSystemPages: false }),
     );
     const client = await seedClient();
-    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
     const { pageA, pageB } = await seedLinkedPages(client);
     const onNodeClick = vi.fn();
     const { canvas } = await renderStage(client, { onNodeClick });

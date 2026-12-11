@@ -32,7 +32,6 @@ import {
 } from "../src/features/collection/graph/filter.js";
 import { LINK_TYPE_IDS } from "../src/features/collection/graph/filter.js";
 import { getViewDefinition } from "../src/features/collection/index.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 let sqlModule: SqlJsStatic;
 
@@ -202,15 +201,15 @@ describe("GraphView component", () => {
 
   it("renders 'Nothing to graph yet' on an empty workspace — no canvas mounts", async () => {
     window.localStorage.clear();
-    // Manufacture the empty workspace: the settings hide classes and system
-    // pages (the seeded roster would otherwise always graph), and the inbox
-    // is trashed through the client — the filtered topology is empty.
+    // Manufacture the empty workspace through the settings alone: classes
+    // and system pages hide the entire seeded roster (the Inbox page rides
+    // SYSTEM_PAGE_IDS — the delete lock makes the old trash-the-inbox
+    // manufacture impossible, and unnecessary).
     window.localStorage.setItem(
       "notees.settings.graphPrefs.full",
       JSON.stringify({ showClasses: false, showSystemPages: false }),
     );
     const client = await seedClient();
-    await client.deleteObject(SEED_INBOX_ID, { permanent: true });
     render(<GraphView client={client} />);
 
     // The raw topology stays seeded (the locked classes cannot be deleted)
