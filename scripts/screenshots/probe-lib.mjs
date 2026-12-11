@@ -11,6 +11,13 @@
 //     schedule — that reaper is the backstop, this helper is the first line.
 import { chromium } from "playwright";
 
+// The idempotent test-workspace ensure, re-exported at the probe seam: any
+// probe that connects to the disposable test workspace SHOULD call
+// `await ensureTestWorkspace()` first — the Odoo setUp shape: the workspace
+// is created when absent, a no-op when present (never a missing-workspace
+// failure). See scripts/lib/test-workspace.mjs for the contract.
+export { ensureTestWorkspace, DEFAULT_TEST_WORKSPACE } from "../lib/test-workspace.mjs";
+
 /** Launch a probe browser with guaranteed teardown. Returns the browser. */
 export async function launchProbeBrowser() {
   const browser = await chromium.launch({

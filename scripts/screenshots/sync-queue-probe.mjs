@@ -125,6 +125,18 @@ if (auth.password === null) {
     "no admin password (NOTEES_ADMIN_PASSWORD or <stack>/.admin_password) — a minted session cannot unlock the keyed test workspace",
   );
 }
+// Idempotent environment (the Odoo setUp shape): the probe CREATES the
+// disposable test workspace when absent instead of failing on a missing one.
+{
+  const { ensureTestWorkspace } = await import("../lib/test-workspace.mjs");
+  const ensured = await ensureTestWorkspace({
+    api: API,
+    workspaceId: TARGET_WS,
+    email: auth.email ?? undefined,
+    password: auth.password,
+  });
+  if (ensured.created) console.log("test workspace was absent — created it (idempotent ensure)");
+}
 const browser = await chromium.launch({ headless: true, args: ["--disable-dev-shm-usage"] });
 try {
   const context = await browser.newContext({ viewport: { width: VW, height: VH } });

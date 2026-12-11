@@ -74,6 +74,23 @@ const api = async (path) => {
 // follow-up: /api/classes answers 200 for keyless workspaces and 404
 // "workspace is encrypted" for keyed ones — both are PASS shapes (plan-07
 // retired /api/search + /api/query; UI search runs client-side).
+// IDEMPOTENT ENVIRONMENT (the Odoo setUp shape): the harness CREATES the
+// disposable test workspace when absent instead of failing on a missing one —
+// every run starts from an ensured environment. Non-fatal by contract: the
+// listing check below is still the decider (e.g. operator-key-only runs on a
+// stack whose workspace can't be minted from here).
+try {
+  const { ensureTestWorkspace } = await import("../lib/test-workspace.mjs");
+  const ensured = await ensureTestWorkspace({
+    api: API,
+    workspaceId: WS,
+    email: ADMIN_EMAIL ?? undefined,
+    password: PASSWORD,
+  });
+  if (ensured.created) console.log("test workspace was absent — created it (idempotent ensure)");
+} catch (ensureError) {
+  console.log("ensure failed (non-fatal, the listing check below decides):", String(ensureError).slice(0, 160));
+}
 const workspacesApi = await api("/api/workspaces");
 const listed = Array.isArray(workspacesApi) ? workspacesApi : (workspacesApi.workspaces ?? []);
 if (!listed.some((w) => w.id === WS)) throw new Error(`workspace ${WS} not listed by /api/workspaces`);
