@@ -4,6 +4,36 @@ The owner-parked calls, newest context first. Each entry records what is
 parked, the date, and what would un-park it. Referenced from AGENTS.md;
 the record of shipped work lives in `CHANGELOG.md`.
 
+## Seed-convergence strategy — per-case call for mutations of existing seeded state (owner, 2026-12-11)
+
+The owner settled the "why do I run CLI scripts to seed new stuff" question
+with a per-case ruling:
+
+- **Missing seeds NEVER need a script.** The seed reconcile loop
+  (`planSeedSweep`, run on workspace open by every client) re-creates absent
+  manifest state — classes, pages, schemas, binding rows — on the next open
+  after any deploy. Manifest additions must ride that loop (the lockstep
+  law); reaching for a script to "apply a new seed" is a mistake.
+- **Mutations of EXISTING seeded state are a per-case call, made at design
+  time.** The reconcile loop is conflict-preserving by law — it never
+  re-titles or re-values existing rows — so converging a changed seed on old
+  data means choosing, per case, between:
+  - **A one-time migration script** (the default for judgment renames and
+    anything needing an auditable gate): Path A appends, dry-run default,
+    exact-match predicates, refused server-side on keyed workspaces with a
+    keyed CLI arm (the `migrate-inbox-title` / `migrate-inbox-title-keyed`
+    pair is the reference shape). Path B log rewrites can NEVER be a client
+    boot heal — they need an offline replica and byte-level verification.
+  - **A client self-heal ensure** (only when the shape matches the
+    `styleTaskStatusOptions` precedent: fixed seed id, exact label match,
+    ids preserved, conflict-preserving — no judgment about user intent).
+- **User-authored state is never rewritten** by either arm: a title or value
+  the user changed is reported as drift, never touched.
+
+**Un-park condition**: a future case that wants boot-time healing despite
+the judgment involved must make that argument in its own proposal; this
+ruling only fixes the default, not the exception path.
+
 ## Payload-shape follow-ups — UN-PARKED AND SHIPPED (2026-10-30)
 
 The owner un-parked both items the same day; both shipped:
