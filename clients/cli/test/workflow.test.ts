@@ -11,7 +11,7 @@ import { run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
-import { FakeRelay, openTestEnvelope } from "./fake-relay.js";
+import { FakeRelay, openTestEnvelope, type RecordedCall } from "./fake-relay.js";
 
 // Unit specs for the workflow + feature surface over the local-first
 // architecture: the CLI syncs through the relay wire protocol into a local
@@ -110,11 +110,11 @@ async function runCli(io: Capture, ...args: string[]): Promise<number> {
 }
 
 /** Every relay-batch POST recorded so far. */
-function cliBatchBodies(): Array<{ envelopes: unknown[] }> {
-  return batchPosts().map((call) => call.body as { envelopes: unknown[] });
+function cliBatchBodies(): Array<{ envelopes: Envelope[] }> {
+  return batchPosts().map((call) => call.body as { envelopes: Envelope[] });
 }
 
-function batchPosts(): Array<{ method: string; path: string }> {
+function batchPosts(): RecordedCall[] {
   // The keyed bootstrap seeds an empty workspace client-side (client
   // "seed", ~9xx envelopes in 100-op batches) — the pins count the COMMAND's
   // batches (client "cli") only.

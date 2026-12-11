@@ -96,26 +96,10 @@ export class FakeRelay {
   /** The relay-batch request bodies captured so far ({envelopes: [...]} each),
    * paired with their calls — the flat `bodies` list also carries catch-up
    * POSTs, so batch assertions must filter by path. */
-  batchBodies(): Array<{
-    envelopes: Array<{
-      opType: string;
-      payload: Record<string, unknown>;
-      client?: string;
-      deviceId?: string;
-      affectedNodeIds?: string[];
-    }>;
-  }> {
+  batchBodies(): Array<{ envelopes: Envelope[] }> {
     return this.calls
       .filter((call) => call.method === "POST" && call.path === "/api/relay/v2/batch")
-      .map((call) => call.body as {
-        envelopes: Array<{
-          opType: string;
-          payload: Record<string, unknown>;
-          client?: string;
-          deviceId?: string;
-          affectedNodeIds?: string[];
-        }>;
-      });
+      .map((call) => call.body as { envelopes: Envelope[] });
   }
 
   private json(body: unknown, status = 200): Response {
@@ -145,7 +129,14 @@ export class FakeRelay {
     if (method === "GET" && url.pathname === "/api/api-keys/self/custody") {
       // Wrap the fixed master under the machine key derived from the
       // PRESENTED token — any token the specs pass opens the workspace.
-      const token = String(init?.headers?.["x-api-key"] ?? "");
+      const headersInit = init?.headers;
+      const token =
+        typeof headersInit === "object" &&
+        headersInit !== null &&
+        !Array.isArray(headersInit) &&
+        !(headersInit instanceof Headers)
+          ? String((headersInit as Record<string, string>)["x-api-key"] ?? "")
+          : "";
       const machineKey = await importMasterKey(deriveMachineKey(token, TEST_SALT));
       const master = await importMasterKey(TEST_MASTER_BYTES, true);
       return this.json({ salt: Buffer.from(TEST_SALT).toString("base64url"), wrappedMaster: await wrapWorkspaceKey(machineKey, master) });
@@ -216,6 +207,13 @@ export class FakeRelay {
 
 /** Open a sealed wire envelope the specs captured: the pushed payloads are
  * $e now (E2EE-only), and the pins assert on the plaintext shape. */
-export async function openTestEnvelope(envelope: Envelope): Promise<Envelope> {
-  return decryptEnvelope(await importWorkspaceKey(TEST_WORKSPACE_BYTES), envelope);
+export async function openTestEnvelope(
+  envelope: Envelope,
+): Promise<Omit<Envelope, "payload"> & { payload: Record<string, unknown> }> {
+  // The opened envelope's payload is plaintext by contract (the helper
+  // decrypts) — the callers assert on payload fields directly.
+  return (await decryptEnvelope(
+    await importWorkspaceKey(TEST_WORKSPACE_BYTES),
+    envelope,
+  )) as Omit<Envelope, "payload"> & { payload: Record<string, unknown> };
 }
