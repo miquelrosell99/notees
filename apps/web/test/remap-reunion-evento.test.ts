@@ -174,9 +174,11 @@ describe("remap plan + dry run", () => {
     expect(lines.join("\n")).toContain("Weekly sync");
     expect(lines.join("\n")).not.toContain("Not a match");
 
-    // Nothing was written: no system classes, no membership, decoys untouched.
-    expect(fx.client.getNodeRaw(MEETING_CLASS_ID)).toBeUndefined();
-    expect(fx.client.getNodeRaw(EVENT_CLASS_ID)).toBeUndefined();
+    // Nothing was written: the seeded world ships the meeting/event classes
+    // at the reserved ids, so the dry-run claim is "no memberships were
+    // assigned to them", not "the classes don't exist".
+    expect(fx.client.getClassMembers(MEETING_CLASS_ID)).toHaveLength(0);
+    expect(fx.client.getClassMembers(EVENT_CLASS_ID)).toHaveLength(0);
     for (const id of [...fx.reunionMembers, ...fx.eventoMembers, fx.eventosMember]) {
       expect(fx.client.getNodeRaw(id)?.classIds).not.toContain(MEETING_CLASS_ID);
       expect(fx.client.getNodeRaw(id)?.classIds).not.toContain(EVENT_CLASS_ID);
