@@ -51,11 +51,12 @@ AGENTS.md
   `notees-operations` skill first.** Deployment and rollback discipline
   additionally follows the **`deployment-runbook`** skill — if it is not
   installed in the current environment, fetch and follow it from GitHub: <https://github.com/majiayu000/claude-skill-registry/blob/main/skills/data/deployment-runbook/SKILL.md>
-- **Fleet workflow** (greenfield, features, anything visual): greenfield
-  requests and feature work defer to the **`autonomous-app-builder`** skill;
+- **Fleet workflow** (greenfield, features, anything visual): multi-stack or
+  open-architecture app work defers to the **`app-development`** orchestrator;
   **all visual decisions defer to `rosellramos-design-system`**; cross-stack
-  conventions defer to `rosellramos-coding-standards`. This repo's overrides
-  are seeded in `.agents/design-overrides.md`.
+  conventions defer to `rosellramos-coding-standards` (React →
+  `react-app-development`, Flutter → `flutter-app-development`). This repo's
+  overrides are seeded in `.agents/design-overrides.md`.
 - The skills summarize and enforce; their references point at the canonical
   `docs/developers/` runbooks (person-facing, written for people **and**
   agent sessions). Content is referenced, not duplicated — update skill +
