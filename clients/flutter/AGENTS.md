@@ -210,18 +210,19 @@ sha256 identity (one commit updates every copy).
 ```
 AGENTS.md
     │
-    ├── notees-flutter-development   (project skill — .agents/skills/notees-flutter-development/)
-    │      └── development workflow  → references/development-workflow.md
+    ├── notees-development   (root project skill — ../../.agents/skills/notees-development/)
+    │      └── Flutter client workflow → references/flutter-client.md
     └── notees-flutter-operations    (project skill — .agents/skills/notees-flutter-operations/)
            └── releases & packaging → references/releases.md
 ```
 
-Kimi Code auto-discovers these from `.agents/skills/` (Project scope); invoke
-the matching skill first for any code change (`notees-flutter-development`)
-or release/CI question (`notees-flutter-operations`).
+Kimi Code auto-discovers root and project skills; invoke `notees-development`
+first for any code, wire, applier, or fixture change (pair it with
+`flutter-app-development` for Flutter UI/UX design and app lifecycle) and
+`notees-flutter-operations` for release/CI questions.
 
 ## Skill References
 
-- `flutter-app-development` — scaffold and fleet design system, UI patterns (cards, lists, empty states, bottom sheets), audit checklists, signing, AAB, Play Console
+- `flutter-app-development` — fleet design system, UI patterns (cards, lists, empty states, bottom sheets), sync chrome, full-stack Flutter + FastAPI pipeline, audit checklists, signing, AAB, Play Console
 - `security-hardening` — token storage, HTTPS, input validation
 - `accessibility-primer` — touch targets, focus, labels

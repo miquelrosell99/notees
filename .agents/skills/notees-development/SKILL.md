@@ -1,6 +1,6 @@
 ---
 name: notees-development
-description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v3, derived SQLite projections, TS reference with GTK/Flutter client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, or the web UI in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record).
+description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v3, derived SQLite projections, TS reference with GTK/Flutter client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, the web UI, or the Flutter client in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record, Flutter client lockstep).
 ---
 
 # Notees development
@@ -209,3 +209,6 @@ reliably only for real routes).
   (canonical: `docs/developers/development.md` + `docs/developers/ui-primitives.md`)
 - **Development workflow** → `references/development-workflow.md`
   (canonical: `docs/developers/development.md`)
+- **Flutter client (`clients/flutter`)** → `references/flutter-client.md`
+  (Dart lockstep, fixture sync, analyze gate; general Flutter design +
+  lifecycle → `flutter-app-development`)
