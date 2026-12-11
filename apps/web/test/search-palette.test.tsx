@@ -42,7 +42,6 @@ import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { EMPTY_UNDO_STATE, type UndoUiState } from "../src/core/undo-journal.js";
 import { CommandPalette } from "../src/features/command-palette/CommandPalette.js";
 import { NodeSelector } from "../src/features/pickers/NodeSelector.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -187,7 +186,9 @@ describe("CommandPalette home sections", () => {
     renderPalette(client);
 
     expect(await screen.findByText("Recently created")).not.toBeNull();
-    expect(labelsUnderGroup("Recently created")).toEqual(["Gamma", "Beta", "Alpha"]);
+    // The seeded Inbox page is the oldest chrome page — it rides the
+    // section's tail (permanent scaffolding, never deletable).
+    expect(labelsUnderGroup("Recently created")).toEqual(["Gamma", "Beta", "Alpha", "Inbox"]);
   });
 
   it("the Recently linked section hides when nothing was ever linked (honest emptiness)", async () => {
@@ -350,9 +351,6 @@ function labelsUnderGroup(group: string): Array<string | null> {
   const out: Array<string | null> = [];
   for (const el of nodes.slice(start + 1)) {
     if (el.classList.contains("nt-palette-group-label")) break;
-    // The seeded inbox page is scaffolding in every test workspace — the
-    // palette pins assert on the test's own entries.
-    if (el.textContent === "inbox") continue;
     out.push(el.textContent);
   }
   return out;
@@ -362,9 +360,9 @@ describe("CommandPalette Random section (#8)", () => {
   /** A workspace of `count` plain pages, all eligible for the section. */
   async function seedRandomWorld(count: number): Promise<WorkspaceClient> {
     const client = await seedClient();
-    // Trash the seeded inbox: the deterministic pick pins need the pool to
-    // be EXACTLY the `count` test pages.
-    await client.deleteObject(SEED_INBOX_ID);
+    // The Random pool excludes the seeded system pages by product ruling
+    // (the Inbox tray is chrome, not a discoverable page), so the pool is
+    // EXACTLY the `count` test pages — no world manufacture needed.
     for (let i = 0; i < count; i += 1) {
       await client.createObject({
         isEmbedded: false,

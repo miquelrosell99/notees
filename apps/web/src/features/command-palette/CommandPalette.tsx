@@ -78,7 +78,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { SYSTEM_CLASS_UUIDS, chainNodeIds, rendersWithDocumentChrome } from "@notees/domain";
+import { LEGACY_SCRATCHPAD_PAGE_ID, SYSTEM_CLASS_UUIDS, SYSTEM_PAGE_UUIDS, chainNodeIds, rendersWithDocumentChrome } from "@notees/domain";
 
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, PageSummary, SearchSnippetData, WorkspaceClient } from "@/core/workspace-client/index.js";
@@ -999,11 +999,18 @@ export function CommandPalette({
     setActiveFilters([]);
     setFilterBrowse("options");
     // The random walk is a PAGES surface: block-role
-    // standalone nodes stay out of the page pool. Only the shuffled IDS are
+    // standalone nodes stay out of the page pool. The seeded system pages
+    // (the Inbox capture tray, the withdrawn scratchpad in old workspaces)
+    // stay out too — platform chrome is not a discoverable page (the graph
+    // filter's SYSTEM_PAGE_IDS precedent). Only the shuffled IDS are
     // state — the rows resolve per render (the randomRows memo).
     const pool = client
       .listPageSummaries()
-      .filter((page) => rendersWithDocumentChrome(page, undefined, parentlessBlockResolverOf(client)));
+      .filter((page) => rendersWithDocumentChrome(page, undefined, parentlessBlockResolverOf(client)))
+      .filter(
+        (page) =>
+          page.id !== SYSTEM_PAGE_UUIDS.inbox && page.id !== LEGACY_SCRATCHPAD_PAGE_ID,
+      );;
     randomPoolRef.current = pool.map((page) => page.id);
     setRandomIds(shuffledIds(randomPoolRef.current).slice(0, HOME_SECTION_COUNT));
   }, [open, client]);
