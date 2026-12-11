@@ -19,6 +19,7 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import { buildLogseqDbModel, decodeKvs, type KvsRow, type LogseqDbModel } from "@notees/export";
+import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import {
@@ -64,8 +65,9 @@ function pageRow(addr: number, datoms: Datom[]): KvsRow {
 }
 
 function fixtureRows(): KvsRow[] {
-  const CLASS_PERSON = 10;
+  const CLASS_BOOK = 10;
   const CLASS_UNMAPPED = 11;
+  const CLASS_PERSON = 12;
   const PROP_AUTOR = 20;
   const PROP_SEXO = 21;
   const PROP_RATING = 22;
@@ -84,14 +86,23 @@ function fixtureRows(): KvsRow[] {
     { addr: 0, content: JSON.stringify(["^ ", KW("schema"), 1]) },
     { addr: 1, content: "[]" },
     pageRow(1000, [
-      [CLASS_PERSON, KW("db/ident"), KW("user.class/person-aaaa"), 1],
-      [CLASS_PERSON, KW("block/title"), "Person", 1],
-      [CLASS_PERSON, KW("block/uuid"), UU("aaaaaaaa-0000-4000-8000-000000000010"), 1],
+      [CLASS_BOOK, KW("db/ident"), KW("user.class/book-aaaa"), 1],
+      [CLASS_BOOK, KW("block/title"), "Book", 1],
+      [CLASS_BOOK, KW("block/uuid"), UU("aaaaaaaa-0000-4000-8000-000000000010"), 1],
     ]),
     pageRow(1001, [
       [CLASS_UNMAPPED, KW("db/ident"), KW("user.class/unmapped-bbbb"), 1],
       [CLASS_UNMAPPED, KW("block/title"), "LogseqOnlyClass", 1],
       [CLASS_UNMAPPED, KW("block/uuid"), UU("bbbbbbbb-0000-4000-8000-000000000011"), 1],
+    ]),
+    // The Logseq DB also carries a Person class — the Autor target classifies
+    // as it: the seeded workspace resolves "Person" to the seeded person
+    // (an agent descendant), which the seeded "Linked authors" schema's
+    // targetClassFilter accepts.
+    pageRow(1017, [
+      [CLASS_PERSON, KW("db/ident"), KW("user.class/person-cccc"), 1],
+      [CLASS_PERSON, KW("block/title"), "Person", 1],
+      [CLASS_PERSON, KW("block/uuid"), UU("cccccccc-0000-4000-8000-000000000012"), 1],
     ]),
     pageRow(1002, [
       [PROP_AUTOR, KW("db/ident"), KW("user.property/autor-cccc"), 1],
@@ -145,11 +156,12 @@ function fixtureRows(): KvsRow[] {
     pageRow(1011, [
       [AUTHOR, KW("block/uuid"), UU("40404040-0000-4000-8000-000000000040"), 1],
       [AUTHOR, KW("block/title"), "Ada Lovelace", 1],
+      [AUTHOR, KW("block/tags"), CLASS_PERSON, 1],
     ]),
     pageRow(1012, [
       [EXISTING, KW("block/uuid"), UU("50505050-0000-4000-8000-000000000050"), 1],
       [EXISTING, KW("block/title"), "Existing Book", 1],
-      [EXISTING, KW("block/tags"), CLASS_PERSON, 1],
+      [EXISTING, KW("block/tags"), CLASS_BOOK, 1],
       [EXISTING, KW("user.property/valoracion-eeee"), 1.5, 1],
       [EXISTING, KW("user.property/consumido-ffff"), true, 1],
       [EXISTING, KW("user.property/paginas-2222"), 300, 1],
@@ -157,7 +169,7 @@ function fixtureRows(): KvsRow[] {
     pageRow(1013, [
       [NEW_NODE, KW("block/uuid"), UU("51515151-0000-4000-8000-000000000051"), 1],
       [NEW_NODE, KW("block/title"), "New Book", 1],
-      [NEW_NODE, KW("block/tags"), CLASS_PERSON, 1],
+      [NEW_NODE, KW("block/tags"), CLASS_BOOK, 1],
       [NEW_NODE, KW("block/tags"), CLASS_UNMAPPED, 1],
       [NEW_NODE, KW("user.property/autor-cccc"), AUTHOR, 1],
       [NEW_NODE, KW("user.property/sexo-dddd"), CLOSED_MUJER, 1],
@@ -198,7 +210,7 @@ function buildModel(): LogseqDbModel {
 // --- the workspace ------------------------------------------------------------
 
 interface WorkspaceFixture {
-  personClass: string;
+  bookClass: string;
   linkedAuthors: string;
   sexo: string;
   valoracion: string;
@@ -209,8 +221,15 @@ interface WorkspaceFixture {
 }
 
 async function seedWorkspace(client: WorkspaceClient): Promise<WorkspaceFixture> {
-  const personClass = await client.createClass("Person");
-  const linkedAuthors = await client.createPropertySchema({ name: "Linked authors", type: "object", multi: true });
+  // The Logseq fixture classes collide with the seeded system classes: the
+  // import's title lookup resolves "Book" to the seeded book (a source
+  // descendant — what makes the mapped nodes eligible for the seeded
+  // "Linked authors" schema, source-family scope), and "Person" to the
+  // seeded person (an agent descendant — accepted by that schema's
+  // targetClassFilter on the Autor target). createClass would mint a
+  // duplicate: the seeded ids ARE the fixture ids.
+  const bookClass = SYSTEM_CLASS_UUIDS.book;
+  const linkedAuthors = SYSTEM_PROPERTY_UUIDS.linkedAuthors;
   const sexo = await client.createPropertySchema({
     name: "Sexo",
     type: "select",
@@ -228,10 +247,10 @@ async function seedWorkspace(client: WorkspaceClient): Promise<WorkspaceFixture>
   // The matched node pre-exists with its Logseq uuid, a Person, and an
   // EXISTING Valoración value the import must not overwrite.
   const existingId = "50505050-0000-4000-8000-000000000050";
-  await client.createObject({ id: existingId, name: "Existing Book", classIds: [personClass] });
+  await client.createObject({ id: existingId, name: "Existing Book", classIds: [bookClass] });
   await client.setProperty(existingId, valoracion, 1.5, 0);
   return {
-    personClass,
+    bookClass,
     linkedAuthors,
     sexo,
     valoracion,
@@ -251,13 +270,13 @@ const authoredValue = (client: WorkspaceClient, nodeId: string, schemaId: string
 describe("logseq-db reconcile", () => {
   it("the fixture decodes into the expected model", () => {
     const model = buildModel();
-    expect(model.classes.map((c) => c.title).sort()).toEqual(["LogseqOnlyClass", "Person"]);
+    expect(model.classes.map((c) => c.title).sort()).toEqual(["Book", "LogseqOnlyClass", "Person"]);
     // Closed values are vocabulary, not content (the "Mujer" backing entity
     // classifies as skipped, never as an importable node).
     expect(model.skipped).toEqual({ views: 2, system: 1, assets: 1, closedValues: 1 });
     expect(model.dateByUuid.get("60606060-0000-4000-8000-000000000060")).toBe("20240203");
     const newBook = model.nodes.find((n) => n.uuid.endsWith("00051"))!;
-    expect(newBook.classTitles).toEqual(["Person", "LogseqOnlyClass"]);
+    expect(newBook.classTitles).toEqual(["Book", "LogseqOnlyClass"]);
     expect(model.nodes.some((n) => n.uuid.endsWith("00030"))).toBe(false);
   });
 
@@ -286,9 +305,9 @@ describe("logseq-db reconcile", () => {
     const newBookId = "51515151-0000-4000-8000-000000000051";
     const node = client.getNodeRaw(newBookId);
     expect(node).not.toBeUndefined();
-    expect(node!.classIds).toContain(fixture.personClass);
+    expect(node!.classIds).toContain(fixture.bookClass);
     // Unmapped class → imported unclassed (never guessed).
-    expect(node!.classIds.some((id) => id !== fixture.personClass)).toBe(false);
+    expect(node!.classIds.some((id) => id !== fixture.bookClass)).toBe(false);
 
     // Properties typed per the mapping table.
     expect(authoredValue(client, newBookId, fixture.valoracion)).toEqual([4.5]);
