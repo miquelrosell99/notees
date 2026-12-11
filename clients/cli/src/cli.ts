@@ -2278,7 +2278,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-const CLI_VERSION = "4.6.12";
+export const CLI_VERSION = "4.6.12";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -4578,24 +4578,26 @@ async function sourceCreate(ctx: CommandContext, options: {
 }
 
 /**
- * `notees update [--check] [--to <tag>]` — self-update for the install.sh
- * layout, the single supported install path since the pacman/PKGBUILD
- * channel retired with cli-v4.6.10 (the `kimi upgrade` shape: the tool
+ * `notees update [--check] [--to <tag>] [--force]` — self-update for the
+ * install.sh layout, the single supported install path since the
+ * pacman/PKGBUILD channel retired (the `kimi upgrade` shape: the tool
  * updates the files it owns). Resolves the newest `cli-v*` release — the
  * same GitHub-releases query install.sh runs (`/releases/latest` does not
- * resolve in a component monorepo) — downloads the bundle + its sha256,
- * verifies the checksum, smoke-runs the staged bundle (`--version` must
- * answer with the tag's version), then swaps it into place with a
- * same-directory atomic rename, keeping `<file>.bak` as the rollback. The
- * staged download lands in the target's own directory, so the rename never
+ * resolve in a component monorepo) — and, when the resolved version already
+ * matches the running one, does nothing unless `--force`/`-f` asks for a
+ * reinstall (repairing a tampered or damaged local bundle). Downloads the
+ * bundle + its sha256, verifies the checksum, smoke-runs the staged bundle
+ * (`--version` must answer with the tag's version), then swaps it into
+ * place with a same-directory atomic rename (no backup copy). The staged
+ * download lands in the target's own directory, so the rename never
  * crosses filesystems (EXDEV). Guards refuse, never corrupt: a pacman-
  * owned path (`pacman -Qo` answers) or a non-writable directory stops with
  * an honest message. `--check` reports current → latest and writes nothing.
- * `--to cli-vX.Y.Z` pins an exact release (rollback = an update to an older
- * tag). Integrity rides the release's published cli.mjs.sha256, the same
- * bytes install.sh verifies; the network surface is GitHub only (no
- * credential, no workspace). Exit codes: transport → 5, no-release /
- * checksum / smoke-mismatch / guard refusal → 1, a malformed `--to` → 2.
+ * `--to cli-vX.Y.Z` pins an exact release. Integrity rides the release's
+ * published cli.mjs.sha256, the same bytes install.sh verifies; the network
+ * surface is GitHub only (no credential, no workspace). Exit codes:
+ * transport → 5, no-release / checksum / smoke-mismatch / guard refusal → 1,
+ * a malformed `--to` → 2.
  */
 
 /** The release-asset download base (install.sh's NOTEES_RELEASE_BASE). */
@@ -4650,7 +4652,7 @@ async function fetchBytes(url: string, what: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: string }): Promise<void> {
+async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: string; force?: boolean }): Promise<void> {
   let target: string;
   try {
     target = realpathSync(ownBundlePath());
@@ -4684,14 +4686,22 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
   }
   const to = tag.slice("cli-v".length);
 
+  const upToDate = to === CLI_VERSION;
   if (options.check === true) {
-    const upToDate = to === CLI_VERSION;
     emit(
       ctx,
       upToDate
         ? `notees ${CLI_VERSION} is the latest release (${tag})\n`
         : `notees ${CLI_VERSION} → ${tag} available — \`notees update\` installs it\n`,
       { action: "check", current: CLI_VERSION, latest: to, tag, upToDate },
+    );
+    return;
+  }
+  if (upToDate && options.force !== true) {
+    emit(
+      ctx,
+      `notees ${CLI_VERSION} is already up to date (${tag})\n`,
+      { action: "up_to_date", current: CLI_VERSION, latest: to, tag, upToDate: true },
     );
     return;
   }
@@ -4718,7 +4728,6 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
         `the staged bundle failed its smoke run (--version answered ${JSON.stringify(answered)}, expected ${JSON.stringify(to)}, exit ${smoke.status ?? "timeout"}) — refusing to install`,
       );
     }
-    copyFileSync(target, `${target}.bak`);
     renameSync(staged, target);
   } catch (error) {
     try {
@@ -4731,8 +4740,8 @@ async function cliUpdate(ctx: CommandContext, options: { check?: boolean; to?: s
 
   emit(
     ctx,
-    `updated notees ${CLI_VERSION} → ${to} (${tag})\n  ${target}\n  rollback: cp ${target}.bak ${target}\n`,
-    { action: "updated", from: CLI_VERSION, to, tag, path: target, backup: `${target}.bak` },
+    `updated notees ${CLI_VERSION} → ${to} (${tag})\n  ${target}\n`,
+    { action: "updated", from: CLI_VERSION, to, tag, path: target, backup: null, forced: options.force === true },
   );
 }
 
@@ -6647,11 +6656,12 @@ function buildProgram(): Command {
   program
     .command("update")
     .description(
-      "self-update this install to the newest cli-v* release (the install.sh layout — download, checksum-verify, smoke-run, atomic swap with a .bak rollback; pacman-managed installs update through their manager)",
+      "self-update this install to the newest cli-v* release (the install.sh layout — no-op when already current unless --force; download, checksum-verify, smoke-run, atomic swap; pacman-managed installs update through their manager)",
     )
     .option("--check", "report the current vs latest release and write nothing", false)
-    .option("--to <tag>", "update to an exact release tag (cli-vX.Y.Z) instead of the newest — rollback is an update to an older tag")
-    .action(async (options: { check?: boolean; to?: string }, command: Command) => {
+    .option("--to <tag>", "update to an exact release tag (cli-vX.Y.Z) instead of the newest")
+    .option("-f, --force", "reinstall even when the running version already matches the target release (repairs a tampered install)", false)
+    .action(async (options: { check?: boolean; to?: string; force?: boolean }, command: Command) => {
       await cliUpdate(ctxOf(command), options);
     });
   config

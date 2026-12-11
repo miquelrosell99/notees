@@ -41,7 +41,7 @@ import { Store } from "@notees/store";
 
 import { buildServer, defaultWorkspaceId } from "@notees/server";
 
-import { run, type CliIo } from "../src/cli.js";
+import { CLI_VERSION, run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { LocalWorkspace, openLocalWorkspace } from "../src/local-workspace.js";
 import { buildMarkdownBundle } from "../src/markdown-export.js";
@@ -1758,7 +1758,7 @@ describe("notees update", () => {
     expect(existsSync(`${installPath}.bak`)).toBe(false);
   });
 
-  it("resolves the newest cli-v* release (monorepo: v*/flutter-v* tags ignored), verifies, swaps atomically, keeps the .bak rollback", async () => {
+  it("resolves the newest cli-v* release (monorepo: v*/flutter-v* tags ignored), verifies, swaps atomically, and writes no backup copy", async () => {
     const h = harness;
     const fetchMock = stubReleaseFetch();
     expect(await h.runCli("--json", "update")).toBe(EXIT.ok);
@@ -1768,17 +1768,34 @@ describe("notees update", () => {
       to: string;
       tag: string;
       path: string;
-      backup: string;
+      backup: string | null;
     };
-    expect(machine).toMatchObject({ action: "updated", to: latestVersion, tag: latestTag });
+    expect(machine).toMatchObject({ action: "updated", to: latestVersion, tag: latestTag, backup: null });
     expect(machine.path).toBe(installPath);
-    // The install now IS the staged bundle; the .bak holds the old bytes.
     expect(readFileSync(installPath, "utf8")).toContain(`console.log("${latestVersion}")`);
-    expect(readFileSync(`${installPath}.bak`, "utf8")).toBe("// the installed bundle\n");
+    expect(existsSync(`${installPath}.bak`)).toBe(false);
     // The downloads hit the resolved tag's assets.
     const urls = fetchMock.mock.calls.map((call) => String(call[0]));
     expect(urls.some((url) => url.includes(`/download/${latestTag}/cli.mjs`))).toBe(true);
     expect(urls.some((url) => url.includes(`/download/${latestTag}/cli.mjs.sha256`))).toBe(true);
+  });
+
+  it("already-current version is a no-op without downloads unless --force/-f is passed", async () => {
+    const h = harness;
+    const currentTag = `cli-v${CLI_VERSION}`;
+    const fetchMock = stubReleaseFetch();
+
+    expect(await h.runCli("--json", "update", "--to", currentTag)).toBe(EXIT.ok);
+    const skipped = JSON.parse(h.io.stdoutText) as { action: string; upToDate: boolean };
+    expect(skipped).toMatchObject({ action: "up_to_date", upToDate: true });
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("/download/"))).toBe(false);
+    expect(readFileSync(installPath, "utf8")).toBe("// the installed bundle\n");
+    expect(existsSync(`${installPath}.bak`)).toBe(false);
+
+    expect(await h.runCli("update", "--to", currentTag, "-f")).toBe(EXIT.ok);
+    expect(readFileSync(installPath, "utf8")).toContain(`console.log("${CLI_VERSION}")`);
+    expect(h.io.stdoutText).not.toContain("rollback:");
+    expect(existsSync(`${installPath}.bak`)).toBe(false);
   });
 
   it("--to pins an exact release (rollback shape) without listing anything", async () => {

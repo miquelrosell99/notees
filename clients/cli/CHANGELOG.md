@@ -7,6 +7,9 @@ file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
 ## 2026-12-11
+- **feat(cli): `notees update --force`/`-f`, no-op when already current, and no `.bak` rollback copy.** A bare `notees update` whose resolved release already matches `CLI_VERSION` now reports "already up to date" and writes nothing (zero downloads, zero swaps); `--force` / `-f` forces a same-version reinstall to repair a damaged bundle. The atomic swap no longer writes `notees.mjs.bak` or prints the `rollback: cp …` hint (`backup: null` in JSON). `CLI_VERSION` is exported for the test suite. **Verification**: 7 `update` tests green (`vitest run test/cli.test.ts -t "notees update"`).
+  - Files: `src/cli.ts`, `test/cli.test.ts`, `README.md`, `.agents/skills/notees-cli-operations/references/releases.md`, `CHANGELOG.md`.
+
 - **chore(release): cli-v4.6.12 — dangling date-chain property references quarantine instead of aborting sync.** cli-v4.6.11 shipped before the store/sync fix that classifies a `property.set` referencing a missing node (e.g. a pruned date-chain year node) as `NotFoundError` poison rather than a `PropertyValueShapeError` — so `notees auth unlock` / pull failed loud on logs carrying those references. Current `main` defers in-batch gaps and quarantines unhealable references while the pull cursor advances; `scripts/repair-quarantined-node-refs.mts` re-authors derivable date-chain targets. Also carries the uncapped user-text grammar (mention `customLabel`, class chip `displayText`, page `description`, `/api/resolve?name=`) and the tier-5 partial-search length ordering fix. `CLI_VERSION` 4.6.11 → 4.6.12.
   - Verification: full recursive build (`pnpm -r --workspace-concurrency=1 build`); `pnpm --filter @notees/cli typecheck && pnpm --filter @notees/cli test` green; standalone bundle smoke `node dist/cli.js --version` → `4.6.12`.
   - Files: `src/cli.ts` (CLI_VERSION), `CHANGELOG.md`.

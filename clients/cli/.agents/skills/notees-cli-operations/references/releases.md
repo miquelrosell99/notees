@@ -25,15 +25,14 @@ operate that stack with the root `notees-operations` skill, not this one.
   no-toolchain install path (see below).
 - The same release feeds **self-update**: `notees update` (the `kimi
   upgrade` shape — the tool updates the files it owns) resolves the newest
-  `cli-v*` release, downloads the bundle + its published `cli.mjs.sha256`,
-  verifies the checksum, smoke-runs the staged bundle (`--version` must
-  answer the tag's version), and swaps it into place atomically with a
-  `.bak` rollback. Pacman-managed installs are refused (update through the
-  manager). The pacman/PKGBUILD channel retired with cli-v4.6.10 — the
-  checksum bookkeeping it forced burned one release too many (4.6.9), and
-  install.sh was the only install path actually used; every release's
-  `cli.mjs.sha256` remains the integrity anchor both install.sh and
-  `notees update` verify.
+  `cli-v*` release, no-ops when the running version already matches unless
+  `--force`/`-f` requests a reinstall, downloads the bundle + its published
+  `cli.mjs.sha256`, verifies the checksum, smoke-runs the staged bundle
+  (`--version` must answer the tag's version), and swaps it into place
+  atomically (no backup copy). Pacman-managed installs are refused (update
+  through the manager). install.sh + `notees update` is the single
+  distribution; every release's `cli.mjs.sha256` remains the integrity
+  anchor both install.sh and `notees update` verify.
 
 ## Cutting a release
 
