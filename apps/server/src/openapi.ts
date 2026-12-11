@@ -589,7 +589,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/workspaces", {
     summary: "Create a workspace (the creator becomes owner; session required)",
     description:
-      "The body MAY carry a client-chosen `id` (uuid): an offline-created workspace publishes under its EXISTING id (its local store is keyed by it). A taken id answers 409 and nothing is minted; the keying gate reads the explicit id (KEYING_EXEMPT_WORKSPACE_IDS semantics unchanged), and the seeded fixture ids themselves stay mint-only-via-ingest (422).",
+      "The body MAY carry a client-chosen `id` (uuid): an offline-created workspace publishes under its EXISTING id (its local store is keyed by it). A taken id answers 409 and nothing is minted. A wrappedKey bundle is mandatory — the keying gate is unconditional.",
     tags: ["Workspaces"],
     requestBody: {
       type: "object",

@@ -34,14 +34,6 @@ export function makeConfig(dataDir: string, overrides: Partial<ServerConfig> = {
     maxDocumentBytes: 100 * 1024 * 1024,
     loginPerMinute: 10,
     signupEnabled: false,
-    // Keying is mandatory (no env switch) and the harness boots keyed by
-    // default: suites create their workspaces with a wrappedKey bundle (any
-    // opaque string — the server never opens it). Suites that pin the
-    // keyless-only machinery (the seed shim, the custody no-key-row arms)
-    // mint their workspaces through the relay first-ingest path instead;
-    // `requireKeyed: false` survives only as the internal seam pinned in
-    // keying-gate.test.ts until the seam's Phase-2 deletion.
-    requireKeyed: true,
     shareReads: "envelope",
     legacyShareCutoff: null,
     corsOrigins: [],

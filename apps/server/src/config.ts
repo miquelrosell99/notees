@@ -20,11 +20,9 @@
  *  - NOTEES_WORD_ADDIN_DIR: the Word add-in statics directory served at
  *    /word/ (GET only, no auth); empty/absent (default) disables hosting.
  *
- * Workspace keying has no env switch: creation (POST /workspaces and the
- * clone route) always requires a wrappedKey bundle — creation without one
- * answers 422 keying_required. The only carve-out is the seeded demo
- * fixtures' exemption allowlist (KEYING_EXEMPT_WORKSPACE_IDS, auth.ts), and
- * the test suites' internal config seam (`requireKeyed`, NOT env-reachable).
+ * Workspace keying has no env switch and no config field: creation (POST
+ * /workspaces and the clone route) always requires a wrappedKey bundle —
+ * creation without one answers 422 keying_required.
  */
 
 import { randomBytes } from "node:crypto";
@@ -54,14 +52,6 @@ export interface ServerConfig {
    * creates non-admin accounts. Default false — the route 404s when off.
    */
   signupEnabled: boolean;
-  /**
-   * Workspace keying requirement: ALWAYS true in production — the field is an
-   * internal test seam only (the wsTicketTtlMs pattern), never parsed from an
-   * env var: the creation routes reject a workspace without a wrappedKey
-   * bundle (422 keying_required). The seeded demo fixtures are exempt via
-   * KEYING_EXEMPT_WORKSPACE_IDS (auth.ts).
-   */
-  requireKeyed: boolean;
   /**
    * Browser origins allowed to call the API cross-origin: the desktop
    * shell's fixed webview origins (DESKTOP_CORS_ORIGINS, always present)
@@ -199,9 +189,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig &
     maxDocumentBytes: intFromEnv(env, "NOTEES_MAX_DOCUMENT_BYTES", 100 * 1024 * 1024),
     loginPerMinute: intFromEnv(env, "NOTEES_LOGIN_PER_MINUTE", 10),
     signupEnabled: boolFromEnv(env, "NOTEES_SIGNUP_ENABLED", false),
-    // Keying is unconditional — no env switch (the test suites inject
-    // requireKeyed: false through the config object directly, see test/helpers.ts).
-    requireKeyed: true,
     corsOrigins: [
       ...envCorsOrigins,
       ...DESKTOP_CORS_ORIGINS.filter((origin) => !envCorsOrigins.includes(origin)),

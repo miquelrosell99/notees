@@ -41,7 +41,7 @@ import { uuidv7 } from "uuidv7";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { actorIdForUser, type Principal } from "./identity.js";
-import { hashPassword, keyingRequiredFor, verifyPassword, KEYING_EXEMPT_WORKSPACE_IDS } from "./auth.js";
+import { hashPassword, verifyPassword } from "./auth.js";
 import { parseApiScopes } from "./scopes.js";
 import { WorkspaceImageError } from "./workspace-store.js";
 
@@ -748,10 +748,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
   // POST /workspaces — the account's own creation. An optional client-chosen
   // `id` lets an offline-created workspace publish under its EXISTING id
   // (its local store is keyed by it): a taken id (workspace row or relay
-  // log) answers 409 conflict and nothing is minted. The keying gate reads
-  // the explicit id, so KEYING_EXEMPT_WORKSPACE_IDS semantics apply
-  // unchanged; the seeded fixture ids themselves stay mint-only-via-ingest
-  // (the store layer refuses them loud — mapped to 422 here, not a 500).
+  // log) answers 409 conflict and nothing is minted.
   app.post("/workspaces", async (request, reply) => {
     const { principal } = requireAccount(ctx, request);
     const parsed = createWorkspaceSchema.safeParse(request.body ?? {});
@@ -760,21 +757,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     }
     const chosenId = parsed.data.id ?? null;
     // The keying gate precedes the mint: nothing is created to clean up.
-    if (keyingRequiredFor(ctx.config, chosenId) && parsed.data.wrappedKey === undefined) {
+    // Unconditional — keying is the only mode, there is no exemption.
+    if (parsed.data.wrappedKey === undefined) {
       throw new AppError(
         422,
         "keying_required",
         "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)",
-      );
-    }
-    if (
-      chosenId !== null &&
-      KEYING_EXEMPT_WORKSPACE_IDS.includes(chosenId)
-    ) {
-      throw new AppError(
-        422,
-        "validation_failed",
-        "this workspace id is a seeded demo fixture — it is minted only via direct log ingest",
       );
     }
     if (chosenId !== null && ctx.auth.listAllWorkspaceIds().includes(chosenId)) {
@@ -786,9 +774,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       createdBy: principal.userId,
     });
     ctx.auth.addMember(id, principal.userId, "owner");
-    if (parsed.data.wrappedKey !== undefined) {
-      ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
-    }
+    ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
     reply.code(201);
     return { id, name: parsed.data.name ?? null, role: "owner" };
   });
@@ -905,7 +891,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     }
     // The keying gate precedes the mint (and the snapshot read): the clone
     // may reuse NOTHING of the source's key — a fresh bundle or the 422.
-    if (keyingRequiredFor(ctx.config, null) && parsed.data.wrappedKey === undefined) {
+    // Unconditional — keying is the only mode, there is no exemption.
+    if (parsed.data.wrappedKey === undefined) {
       throw new AppError(
         422,
         "keying_required",
