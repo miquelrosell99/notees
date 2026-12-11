@@ -84,9 +84,13 @@ export function CoverPicker({
 
   return (
     <div className="nt-cover-picker">
+      {/* Assets render in the Block role (the seeded parentlessRole "block"
+          roster), so the "pages" search mode filters the entire candidate
+          set out — the picker must reach nodes of either role (the
+          AssetPropertyRow precedent). */}
       <NodeSelector
         client={client}
-        searchMode="pages"
+        searchMode="all"
         classFilters={[SYSTEM_CLASS_UUIDS.asset]}
         anchorEl={anchor}
         onClose={onClose}
