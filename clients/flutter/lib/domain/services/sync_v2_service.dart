@@ -100,7 +100,8 @@ class SyncV2Service {
   WsConnector? wsConnectorOverride;
 
   RelayWsClient? _ws;
-  bool _pullInFlight = false;
+  Future<void>? _pullFlight;
+  bool get _pullInFlight => _pullFlight != null;
   final _wsBuffer = <_WsOpsFrame>[];
 
   /// Bumped on every start/stop so a start whose workspace lookup finishes
@@ -526,22 +527,26 @@ class SyncV2Service {
   /// Per-page progress is reported through [onPullProgress]. After a
   /// successful pull the service best-effort auto-uploads a client snapshot
   /// when the web-parity gates pass ([_maybeAutoUploadSnapshot]).
-  Future<void> pull() async {
-    if (serverless) return;
-    // Re-entrancy guard: the workspace-entry pull, the connectivity/lifecycle
-    // pull and the WS-hello pull can otherwise stack at cold start — double
-    // catch-up traffic and watermark races. The flag goes up synchronously,
-    // before the first await, so an interleaved pull() call during the
-    // workspace lookup no-ops.
-    if (_pullInFlight) return;
-    _pullInFlight = true;
+  Future<void> pull() {
+    if (serverless) return Future.value();
+    // Coalesce concurrent callers (workspace-entry, connectivity/lifecycle,
+    // pull-to-refresh, WS-hello) onto ONE flight: every caller awaits the
+    // same pull instead of returning early while a background pull runs.
+    final inFlight = _pullFlight;
+    if (inFlight != null) return inFlight;
+    final flight = _runPull();
+    _pullFlight = flight;
+    return flight;
+  }
+
+  Future<void> _runPull() async {
     try {
       final workspaceId = await getWorkspaceId();
       if (workspaceId == null) return;
       final pulled = await _pullGeneration(workspaceId, requeuePending: true);
       await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
     } finally {
-      _pullInFlight = false;
+      _pullFlight = null;
       // Frames buffered while catch-up ran apply now; id-dedupe makes the
       // overlap harmless.
       await _drainWsBuffer();

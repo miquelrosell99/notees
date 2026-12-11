@@ -65,10 +65,32 @@ void main() {
 
       status.syncProgress(fraction: 1.4);
       expect(status.fraction, 1.0);
+      status.syncStarted();
       status.syncProgress(fraction: -0.2);
       expect(status.fraction, 0.0);
       status.syncProgress(fraction: double.nan);
       expect(status.fraction, isNull);
+    });
+
+    test('fraction never regresses within a run and resets on the next run',
+        () {
+      final status = SyncStatusProvider();
+      addTearDown(status.dispose);
+      status.syncStarted();
+
+      status.syncProgress(fraction: 0.6);
+      expect(status.fraction, 0.6);
+      // A phase transition or resync reporting a lower fraction must not
+      // drag the bar backward.
+      status.syncProgress(fraction: 0.05);
+      expect(status.fraction, 0.6);
+      status.syncProgress(fraction: 0.8);
+      expect(status.fraction, 0.8);
+
+      status.syncStarted();
+      expect(status.fraction, isNull);
+      status.syncProgress(fraction: 0.1);
+      expect(status.fraction, 0.1);
     });
 
     test('syncCompleted derives upToDate vs waiting from the pending count',

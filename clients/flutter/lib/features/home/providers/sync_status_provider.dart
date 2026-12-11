@@ -171,8 +171,16 @@ class SyncStatusProvider extends ChangeNotifier {
     String? statusLine,
   }) {
     if (!_syncInFlight) return;
-    _fraction =
+    final next =
         fraction == null || fraction.isNaN ? null : fraction.clamp(0.0, 1.0);
+    // High-water mark per run: a multi-phase sync (snapshot download →
+    // catch-up) never jumps backward or restarts from 0 after hitting 100%.
+    // An explicit null still switches the bar back to indeterminate.
+    if (next == null) {
+      _fraction = null;
+    } else if (_fraction == null || next >= _fraction!) {
+      _fraction = next;
+    }
     _applied = applied;
     _total = total;
     _statusLine = statusLine;

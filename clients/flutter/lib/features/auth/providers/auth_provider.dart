@@ -408,20 +408,31 @@ class AuthProvider extends ChangeNotifier {
     if (sync == null) return;
     final status = _syncStatus;
     _attachOutboxWatch();
+    // Multi-phase overall progress: when a snapshot downloads first it
+    // fills the first 60% of the bar and catch-up fills the remaining 40%
+    // — never 100% on download and then a restart at 0% on catch-up.
+    var sawSnapshotDownload = false;
     sync.onPullProgress = (progress) {
       if (status.isDisposed) return;
+      final raw = progress.total > 0
+          ? (progress.applied / progress.total).clamp(0.0, 1.0)
+          : null;
+      final base = sawSnapshotDownload ? 0.6 : 0.0;
+      final span = sawSnapshotDownload ? 0.4 : 1.0;
       status.syncProgress(
-        fraction: progress.total > 0
-            ? progress.applied / progress.total
-            : null,
+        fraction: raw == null ? null : base + raw * span,
         applied: progress.applied,
         total: progress.total,
       );
     };
     sync.onSnapshotProgress = (received, total) {
       if (status.isDisposed) return;
+      sawSnapshotDownload = true;
+      final raw = total != null && total > 0
+          ? (received / total).clamp(0.0, 1.0)
+          : null;
       status.syncProgress(
-        fraction: total != null && total > 0 ? received / total : null,
+        fraction: raw == null ? null : raw * 0.6,
         statusLine: total != null
             ? 'Downloading snapshot… '
                 '${(received / 1048576).round()}/'

@@ -124,11 +124,18 @@ void main() {
       const SyncStatusHost(child: SizedBox.expand()),
     ));
     await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 250));
 
-    final bar = tester.widget<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    );
+    final barFinder = find.byType(LinearProgressIndicator);
+    final bar = tester.widget<LinearProgressIndicator>(barFinder);
     expect(bar.value, 0.42);
+    // M3 flat linear register: 4dp rounded track in primaryContainer.
+    expect(tester.getSize(barFinder).height, 4);
+    expect(
+      bar.backgroundColor,
+      Theme.of(tester.element(barFinder)).colorScheme.primaryContainer,
+    );
+    expect(bar.borderRadius, BorderRadius.circular(2));
   });
 
   testWidgets('a fast sync never flashes the bar',

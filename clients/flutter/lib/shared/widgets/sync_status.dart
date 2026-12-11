@@ -49,9 +49,8 @@ class SyncStatusHost extends StatelessWidget {
 }
 
 /// The two-tier, delay-gated, tappable sync status. Short syncs render as a
-/// 3dp progress bar (determinate from the catch-up fraction or the snapshot
-/// download; otherwise indeterminate) — routine sync is felt, not
-/// announced. A sync still running past the provider's promote gate earns
+/// 4dp M3 linear progress bar (determinate from the overall sync fraction;
+/// otherwise indeterminate) — routine sync is felt, not announced. A sync still running past the provider's promote gate earns
 /// the labeled pill (the same humanized line the detail sheet shows), and
 /// both tiers carry a live-region semantics label so screen readers get
 /// the text even in the quiet tier. Tapping opens [SyncStatusSheet].
@@ -121,14 +120,16 @@ class SyncProgressBar extends StatelessWidget {
                     : Align(
                         alignment: Alignment.topCenter,
                         child: SizedBox(
-                          height: 3,
+                          height: 4,
                           width: double.infinity,
                           child: LinearProgressIndicator(
                             value: status.fraction,
-                            // Keep the chrome monochrome; the accent bar
-                            // reads as an activity signal without painting
-                            // the surface.
+                            // M3 flat linear register: 4dp rounded track in
+                            // primaryContainer with the accent indicator.
                             color: theme.colorScheme.primary,
+                            backgroundColor:
+                                theme.colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
                       ),

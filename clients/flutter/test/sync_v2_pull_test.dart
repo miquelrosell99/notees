@@ -469,14 +469,20 @@ void main() {
       await syncService.setWorkspaceId(workspaceId);
 
       final first = syncService.pull();
-      // Let the first pull claim the in-flight flag and reach the held page.
+      // Let the first pull claim the in-flight flight and reach the held page.
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      // An interleaved pull (cold-start double kick) must no-op.
-      await syncService.pull();
+      // An interleaved pull (cold-start double kick, or manual pull-to-refresh)
+      // shares the SAME flight: it must not complete early while the first
+      // pull is still waiting on the server.
+      var secondCompleted = false;
+      final second = syncService.pull().then((_) => secondCompleted = true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(secondCompleted, isFalse);
       expect(catchUpCalls, 1);
 
       gate.complete();
-      await first;
+      await Future.wait([first, second]);
+      expect(secondCompleted, isTrue);
       expect(catchUpCalls, 1);
     });
 
