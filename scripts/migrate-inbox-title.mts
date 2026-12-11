@@ -23,8 +23,9 @@
  *
  * This migration's content class is "content" (it rewrites a node's
  * content): scripts/lib/scratch-store.ts refuses it server-side on KEYED
- * workspaces — run it through a keyed client (the CLI custody session) or
- * against a keyless dev stack.
+ * workspaces — run it through a keyed client: scripts/migrate-inbox-title-keyed.mts
+ * rides the CLI's keyed session (the repair-quarantined-node-refs pattern),
+ * or use this script directly against a keyless dev stack.
  *
  * Usage (from the repo root; the tsx binary lives in apps/server):
  *   pnpm --filter @notees/server exec tsx ../../scripts/migrate-inbox-title.mts \
