@@ -257,6 +257,7 @@ export class WorkspaceManager {
       if (!page.hasMore || page.nextAfterSeq === null) break;
       cursor = page.nextAfterSeq;
     }
+
     const throughSeq = this.relay.latestSeq(workspaceId);
     const violations: Envelope[] = [];
     for (const candidate of candidates) {
@@ -277,6 +278,74 @@ export class WorkspaceManager {
       if (!legit) violations.push(candidate.envelope);
     }
     return { violations, throughSeq };
+  }
+
+  /**
+   * The dangling-reference audit (the seed-parity arm's sibling): the log
+   * must never REFERENCE a node it never creates. One full-window pass
+   * collects every created entity id (object/class/propertySchema creates)
+   * AND every property.set / external_ref.set node reference, then checks
+   * the references against the complete set — a target created LATER in the
+   * log is fine (the derived store defers + drains); a target NEVER created
+   * (the pruned date-chain class: the log carries a property.set whose value
+   * names a node no create anywhere authored) wedges every fresh replay, so
+   * the honest response is the same as the other arms: latch diverged loud
+   * and name the repair (the repair-quarantined-node-refs sweep authors the
+   * derivable targets; the Path-B dead-envelope sweep retires the rest).
+   *
+   * KEYLESS-ONLY, by construction: sealed ($e) envelopes are opaque to the
+   * server, so a keyed workspace's references are invisible here — keyed
+   * detection rides the client quarantine (fail-loud applies quarantine +
+   * the drain heals) and the repair script reads the quarantine table. Runs
+   * at the FULL-window boot audit only: the incremental sweep's O(delta)
+   * window lacks the create history a never-created judgment needs.
+   */
+  private auditDanglingRefs(workspaceId: string): number {
+    const createdIds = new Set<string>();
+    const refs: Array<{ ref: string; opType: string }> = [];
+    const collectRefs = (value: unknown, opType: string): void => {
+      if (Array.isArray(value)) {
+        for (const entry of value) collectRefs(entry, opType);
+        return;
+      }
+      if (value !== null && typeof value === "object") {
+        for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+          if (key === "nodeId" && typeof entry === "string") {
+            refs.push({ ref: entry, opType });
+          } else {
+            collectRefs(entry, opType);
+          }
+        }
+      }
+    };
+    let cursor = 0;
+    for (;;) {
+      const page = this.relay.catchUp(workspaceId, cursor, 10_000);
+      for (const envelope of page.envelopes) {
+        // The walk judges the LOG, not the projection: quarantined poison
+        // ops (the skipped set) are precisely the carriers of dangling
+        // references — excluding them would blind the arm entirely.
+        if (isEncryptedPayload(envelope.payload)) continue;
+        const payload = envelope.payload as Record<string, unknown>;
+        const spec = AUDITED_CREATE_OPS[envelope.opType];
+        if (spec !== undefined) {
+          const id = payload[spec.idField];
+          if (typeof id === "string") createdIds.add(id);
+        }
+        if (envelope.opType === "property.set") {
+          collectRefs(payload.value, envelope.opType);
+        } else if (envelope.opType === "external_ref.set") {
+          collectRefs(payload, envelope.opType);
+        }
+      }
+      if (!page.hasMore || page.nextAfterSeq === null) break;
+      cursor = page.nextAfterSeq;
+    }
+    const missing = new Map<string, string>();
+    for (const { ref, opType } of refs) {
+      if (!createdIds.has(ref) && !missing.has(ref)) missing.set(ref, opType);
+    }
+    return missing.size;
   }
 
   /**
@@ -348,7 +417,12 @@ export class WorkspaceManager {
             handle.auditedSeq = outcome.throughSeq;
             if (handle.diverged) {
               const parity = seedParityMissing(handle.store.database);
-              if (seedParityOk(parity)) {
+              // The repair-landed unlatch re-checks EVERY arm that can hold
+              // it: seed parity AND the dangling references (a latched
+              // handle re-audits the full window, so the ref audit has its
+              // complete create history here).
+              const dangling = this.auditDanglingRefs(workspaceId);
+              if (seedParityOk(parity) && dangling === 0) {
                 handle.diverged = false;
                 this.log(
                   "warn",
@@ -525,6 +599,19 @@ export class WorkspaceManager {
               "a rebuild cannot heal it (the authority itself lacks the envelopes). Run the " +
               "seed sweep (the ensureSeeded parity path / the migrate-seed-class-creates " +
               "migration) to re-author the missing seed ops.",
+          );
+        }
+        // The dangling-reference arm (keyless only — sealed envelopes are
+        // opaque to the server; keyed workspaces ride the client quarantine).
+        const danglingRefs = this.auditDanglingRefs(workspaceId);
+        if (danglingRefs > 0) {
+          handle.diverged = true;
+          this.log(
+            "error",
+            `workspace ${workspaceId}: the log carries ${danglingRefs} reference(s) to node(s) ` +
+              "it never creates (the pruned-ghost class). Every fresh replay wedges on them; " +
+              "run scripts/repair-quarantined-node-refs.mts (dry-run first) to re-author the " +
+              "derivable targets, then the Path-B sweep for the rest.",
           );
         }
       }

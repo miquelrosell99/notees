@@ -97,6 +97,76 @@ describe("the derived-store drift audit", () => {
     expect(nodeExists(rebooted, objectId)).toBe(true);
   });
 
+  it("the dangling-reference arm latches on a log that references a node it never creates — and the repair append unlatches on the next sweep", async () => {
+    freshDir();
+    // One relay, shared: the poison rides a REMOTE append on the manager's
+    // own log (a second RelayStorage file would be an unrelated log).
+    const relay = new RelayStorage(join(dataDir, "relay.db"), join(dataDir, "snapshots"));
+    const manager = new WorkspaceManager(relay, join(dataDir, "derived"), 0);
+    managers.push(manager);
+    await manager.apply(TEST_WORKSPACE, seedEnvelopes());
+    const carrier = createPage("ref-carrier");
+    const carrierId = (carrier.payload as { objectId: string }).objectId;
+    const classId = "11111111-2222-4333-8444-5555555500a1";
+    const schemaId = "11111111-2222-4333-8444-5555555500b1";
+    const ghostId = "11111111-2222-4333-8444-5555555500e1";
+    await manager.apply(TEST_WORKSPACE, [
+      testEnvelope({
+        opType: "class.create",
+        payload: { classId, contentAst: [{ type: "text", text: "target" }] },
+      }),
+      testEnvelope({
+        opType: "propertySchema.create",
+        payload: {
+          propertySchemaId: schemaId,
+          name: "ref",
+          type: "datetime",
+          datePrecision: "year",
+          targetClassFilter: [classId],
+        },
+      }),
+      carrier,
+    ]);
+
+    // The pruned-ghost shape arrives the way it did in production: a REMOTE
+    // append (a client device wrote it; the prune later ate the target's
+    // create) — never the server's own applyNow, which stays fail-loud.
+    relay.ingest([
+      testEnvelope({
+        opType: "property.set",
+        payload: { objectId: carrierId, propertySchemaId: schemaId, value: { nodeId: ghostId } },
+      }),
+    ]);
+    // A fresh boot replays the tail (the poison quarantines — remote batch)
+    // and the post-hydration audit walks the full log: a reference with no
+    // create anywhere — the arm latches.
+    await manager.close();
+    const rebooted = bootManager();
+    await rebooted.sweepNow(TEST_WORKSPACE);
+    expect(rebooted.convergence(TEST_WORKSPACE).diverged).toBe(true);
+
+    // The repair append: the missing target's create lands — the latched
+    // sweep re-audits the full window, the ref resolves, the latch clears.
+    relay.ingest([
+      testEnvelope({
+        opType: "object.create",
+        payload: {
+          objectId: ghostId,
+          isEmbedded: false,
+          classIds: [classId],
+          contentAst: [{ type: "text", text: "healed" }],
+        },
+      }),
+    ]);
+    // The repair heals the LOG: a fresh boot's full-window audit finds the
+    // reference resolved — the latch never re-sets (the sweep's in-process
+    // unlatch rides the same arms without needing the restart).
+    await rebooted.close();
+    const healed = bootManager();
+    await healed.sweepNow(TEST_WORKSPACE);
+    expect(healed.convergence(TEST_WORKSPACE).diverged).toBe(false);
+  });
+
   it("a poisoned snapshot (coverage claims without content) triggers the rebuild on first touch", async () => {
     freshDir();
     // A healthy log: the manager applies normally, then we snapshot the
