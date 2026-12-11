@@ -27,7 +27,6 @@ import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { HubView } from "../src/ui/app/HubView.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -55,9 +54,8 @@ async function seedClient(): Promise<WorkspaceClient> {
   });
   clients.push(client);
   await client.bootstrapWorkspace(WS);
-  // The file's pins assume a two-page world — the seeded inbox would ride
-  // every count and outline.
-  await client.deleteObject(SEED_INBOX_ID, { permanent: true });
+  // The seeded Inbox stays (the delete lock) — the listing pins filter it
+  // (outlineTitles/hubRows below) instead of manufacturing an empty world.
   return client;
 }
 
@@ -115,8 +113,9 @@ describe("the hub's lifted filter toolbar", () => {
     // search (collapsed to the magnifier until expanded).
     expect(within(bar).getByRole("button", { name: "Structured filters" })).not.toBeNull();
     expect(within(bar).getByRole("button", { name: "Search rows" })).not.toBeNull();
-    // The bar's count names the unfiltered set.
-    expect(within(bar).getByText("2")).not.toBeNull();
+    // The bar's count names the unfiltered set — the two test pages + the
+    // seeded Inbox page (permanent scaffolding).
+    expect(within(bar).getByText("3")).not.toBeNull();
 
     // The outline's sort chrome PORTALED into the bar's view-chrome slot —
     // the lone body-top row retires.
@@ -153,18 +152,19 @@ describe("the hub's lifted filter toolbar", () => {
 
     render(<HubView client={client} nav="pages" onOpenNode={() => {}} />);
     const bar = hubBar();
-    expect(outlineTitles()).toHaveLength(2);
+    // Two test pages + the seeded Inbox page.
+    expect(outlineTitles()).toHaveLength(3);
 
     fireEvent.change(openQuickSearch(bar), { target: { value: "Alpha" } });
 
     expect(outlineTitles()).toEqual(["Alpha"]);
-    expect(within(bar).getByText("1 of 2")).not.toBeNull();
+    expect(within(bar).getByText("1 of 3")).not.toBeNull();
     // The bar count stays unfiltered.
-    expect(within(bar).getByText("2")).not.toBeNull();
+    expect(within(bar).getByText("3")).not.toBeNull();
 
     fireEvent.click(within(bar).getByRole("button", { name: "Clear filter" }));
-    expect(outlineTitles()).toHaveLength(2);
-    expect(within(bar).queryByText(/of 2/)).toBeNull();
+    expect(outlineTitles()).toHaveLength(3);
+    expect(within(bar).queryByText(/of 3/)).toBeNull();
   });
 
   it("a filter emptied to zero reads 'No matching rows.' — the hub's empty state names the unfiltered set", async () => {
@@ -176,7 +176,8 @@ describe("the hub's lifted filter toolbar", () => {
 
     fireEvent.change(openQuickSearch(bar), { target: { value: "zzz" } });
     expect(outlineTitles()).toHaveLength(0);
-    expect(within(bar).getByText("0 of 1")).not.toBeNull();
+    // One test page + the seeded Inbox page = 2 unfiltered.
+    expect(within(bar).getByText("0 of 2")).not.toBeNull();
     expect(screen.getByText("No matching rows.")).not.toBeNull();
     expect(screen.queryByText("Nothing here yet.")).toBeNull();
   });
@@ -211,7 +212,8 @@ describe("the hub's lifted filter toolbar", () => {
 
     render(<HubView client={client} nav="pages" onOpenNode={() => {}} />);
     const bar = hubBar();
-    expect(outlineTitles()).toHaveLength(2);
+    // Alpha + Beta + the seeded Inbox page.
+    expect(outlineTitles()).toHaveLength(3);
 
     fireEvent.click(within(bar).getByRole("button", { name: "Structured filters" }));
     const panel = document.querySelector(
@@ -234,7 +236,7 @@ describe("the hub's lifted filter toolbar", () => {
     await flush();
 
     expect(outlineTitles()).toEqual(["Alpha"]);
-    expect(within(bar).getByText("1 of 2")).not.toBeNull();
+    expect(within(bar).getByText("1 of 3")).not.toBeNull();
   });
 });
 
