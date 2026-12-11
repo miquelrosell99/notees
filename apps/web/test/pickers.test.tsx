@@ -34,7 +34,6 @@ import { IconPickerPopup } from "../src/features/icon-picker/IconPickerPopup.js"
 import { NodeResultItem } from "../src/features/pickers/NodeResultItem.js";
 import { NodeSelector } from "../src/features/pickers/NodeSelector.js";
 import { createNodeWithClasses } from "../src/features/modals/quickCreate.js";
-import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -620,8 +619,8 @@ describe("NodeSelector empty-query recents", () => {
     const dialogRows = document.querySelector(".node-selector__options")!;
     const names = [...dialogRows.querySelectorAll(".node-result-item")]
       .map((el) => el.textContent)
-      // The seeded inbox rides the recents in every test workspace.
-      .filter((text) => !(text ?? "").includes("inbox"));
+      // The seeded Inbox rides the recents in every test workspace.
+      .filter((text) => !(text ?? "").includes("Inbox"));
     expect(names[0]).toContain("Source");
     expect(names[1]).toContain("Host page");
     expect(names[2]).toContain("Inline bit");
@@ -640,16 +639,19 @@ describe("NodeSelector empty-query recents", () => {
     expect(within(blocksPicker).getByText("Inline bit")).not.toBeNull();
   });
 
-  it("an empty workspace keeps the honest empty state; class-scoped pickers keep their member listing", async () => {
+  it("the unscoped picker lists the seeded Inbox under Recently created; class-scoped pickers keep their member listing", async () => {
     const client = await seedClient();
-    // Manufacture the empty workspace: trash the seeded inbox.
-    await client.deleteObject(SEED_INBOX_ID);
     render(
       <NodeSelector client={client} trigger="inline" searchPlaceholder="Search pages" onAdd={() => {}} />,
     );
-    expect(screen.getByText("Start typing to search")).not.toBeNull();
-    expect(screen.queryByText("Recently created")).toBeNull();
-    expect(screen.queryByText("Recently linked")).toBeNull();
+    // The seeded world is never page-empty — the Inbox is permanent
+    // scaffolding (the delete lock) — so the honest empty-query state lists
+    // it under Recently created rather than the old "Start typing" void.
+    const unscopedRoots = document.querySelectorAll(".node-selector--inline");
+    const unscoped = unscopedRoots[unscopedRoots.length - 1] as HTMLElement;
+    expect(within(unscoped).getByText("Recently created")).not.toBeNull();
+    expect(within(unscoped).getByText("Inbox")).not.toBeNull();
+    expect(within(unscoped).queryByText("Recently linked")).toBeNull();
 
     // A class-scoped picker lists members on the empty query (unchanged).
     const cls = await createTitledClass(client, "Fiction");
