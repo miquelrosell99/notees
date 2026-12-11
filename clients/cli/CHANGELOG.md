@@ -6,6 +6,11 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-11
+- **chore(release): cli-v4.6.12 — dangling date-chain property references quarantine instead of aborting sync.** cli-v4.6.11 shipped before the store/sync fix that classifies a `property.set` referencing a missing node (e.g. a pruned date-chain year node) as `NotFoundError` poison rather than a `PropertyValueShapeError` — so `notees auth unlock` / pull failed loud on logs carrying those references. Current `main` defers in-batch gaps and quarantines unhealable references while the pull cursor advances; `scripts/repair-quarantined-node-refs.mts` re-authors derivable date-chain targets. Also carries the uncapped user-text grammar (mention `customLabel`, class chip `displayText`, page `description`, `/api/resolve?name=`) and the tier-5 partial-search length ordering fix. `CLI_VERSION` 4.6.11 → 4.6.12.
+  - Verification: full recursive build (`pnpm -r --workspace-concurrency=1 build`); `pnpm --filter @notees/cli typecheck && pnpm --filter @notees/cli test` green; standalone bundle smoke `node dist/cli.js --version` → `4.6.12`.
+  - Files: `src/cli.ts` (CLI_VERSION), `CHANGELOG.md`.
+
 ## 2026-12-10
 - **chore(release): cli-v4.6.11 — the self-update release.** Ships \`notees update\` (the first release carrying it): self-update for the install.sh layout — newest \`cli-v*\` release resolved from GitHub, checksum-verified against the published \`cli.mjs.sha256\`, smoke-run before the atomic swap, \`.bak\` rollback, \`--check\`/\`--to\` pins, pacman-owned or non-writable installs refused. The release workflow this tag exercises is the trimmed one: the PKGBUILD checksum gate is an artifact smoke (\`node cli.mjs --version\` pinned to the tag) and pacman-smoke is gone — install.sh + \`notees update\` is the single distribution. \`CLI_VERSION\` 4.6.10 → 4.6.11.
   - Files: \`src/cli.ts\` (CLI_VERSION), \`CHANGELOG.md\`.
