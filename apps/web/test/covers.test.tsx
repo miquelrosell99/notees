@@ -16,7 +16,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within , waitFor } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
@@ -363,6 +363,16 @@ describe("the global cover (any page)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change cover" }));
     fireEvent.change(screen.getByLabelText("Search assets…"), { target: { value: "other" } });
     await flushWrites();
+    await act(async () => {});
+    // The result rows land a beat after the query (the async read) — wait
+    // for the row before the click.
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          ".node-result-item:not(.node-result-item--create):not(.node-result-item--date)",
+        ),
+      ).not.toBeNull();
+    });
     fireEvent.click(
       document.querySelector(
         ".node-result-item:not(.node-result-item--create):not(.node-result-item--date)",

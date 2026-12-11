@@ -86,6 +86,12 @@ async function flushSync(): Promise<void> {
  * is exactly the shape that used to defeat the deploy's existence checks.
  */
 async function shapePreRulingMeetingWorkspace(client: WorkspaceClient): Promise<void> {
+  // The client-seeded workspace already carries the ruling's registry rows —
+  // strip them to manufacture the pre-ruling fallback-only shape the pins
+  // exercise.
+  client.store.database
+    .prepare("DELETE FROM class_property WHERE class_id IN (?, ?)")
+    .run(EVENT_CLASS_ID, MEETING_CLASS_ID);
   await client.createClass("Event", { id: EVENT_CLASS_ID });
   await client.createClass("Meeting", { id: MEETING_CLASS_ID });
   await client.setClassExtends(MEETING_CLASS_ID, [EVENT_CLASS_ID]);
@@ -208,7 +214,11 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
     const client = await seedClient();
     // Event class node + its eventDate SCHEMA, but no registry rows: the
     // family reads as present through the fallback (the deliberate
-    // reliance), and the ensure must not author registry rows for it.
+    // reliance), and the ensure must not author registry rows for it. The
+    // client-seeded rows are stripped to manufacture the fallback-only shape.
+    client.store.database
+      .prepare("DELETE FROM class_property WHERE class_id IN (?, ?)")
+      .run(EVENT_CLASS_ID, MEETING_CLASS_ID);
     await client.createClass("Event", { id: EVENT_CLASS_ID });
     await client.createPropertySchema({
       id: SYSTEM_PROPERTY_UUIDS.eventDate,
@@ -266,6 +276,9 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
     // shape: the birthdayPerson binding read-synthesized, the class-local
     // eventDate row authored because the fallback does NOT cover it).
     const { ensureMeetingFamily } = await import("../src/features/classview/meetingFamily.js");
+    client.store.database
+      .prepare("DELETE FROM class_property WHERE class_id = ?")
+      .run(BIRTHDAY_CLASS_ID);
     await ensureMeetingFamily(client);
     await client.createClass("Birthday", { id: BIRTHDAY_CLASS_ID });
     await client.setClassExtends(BIRTHDAY_CLASS_ID, [EVENT_CLASS_ID]);
@@ -274,10 +287,11 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
     await flushSync();
 
     expect(await birthdayFamilyPresent(client)).toBe(true);
+    // The ensure converges WITHOUT authoring: the seeded event class +
+    // eventDate schema cover the family through the fallback read (the
+    // class-local row was the pre-seed world's job).
     const registryBefore = client.getRegistryBindings(BIRTHDAY_CLASS_ID);
-    expect(registryBefore.map((binding) => binding.propertySchemaId)).toEqual([
-      SYSTEM_PROPERTY_UUIDS.eventDate,
-    ]);
+    expect(registryBefore.map((binding) => binding.propertySchemaId)).toEqual([]);
 
     // Deploying the class afterwards converges the registry to the full
     // seeded shape (birthdayPerson row added; the existing row untouched).
@@ -295,11 +309,17 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
   });
 
   it("deploys a source type-class with its SYSTEM_SOURCE_CLASS_BINDINGS rows", async () => {
+    // (the seeded base-family rows are stripped below to manufacture the
+    // pre-deploy shape — see the store access there)
     const client = await seedClient();
     const { deploySystemClass } = await import("../src/features/classview/systemClassDeploy.js");
     // book_section is archived-by-default: deploying it is the gallery's
     // enable pick — the class lands active, its parent (source) deploys
-    // first (pool schemas + the base's own binding rows).
+    // first (pool schemas + the base's own binding rows). The class-local
+    // seeded rows are stripped to manufacture the pre-deploy shape.
+    client.store.database
+      .prepare("DELETE FROM class_property WHERE class_id = ?")
+      .run(SYSTEM_CLASS_UUIDS.book_section);
     await deploySystemClass(client, "book_section");
     await flushSync();
 
@@ -320,7 +340,9 @@ describe("deploySystemClass binding self-heal (registry-only existence checks)",
     expect(client.getRegistryBindings(SYSTEM_CLASS_UUIDS.source).length).toBeGreaterThan(0);
     // An archived-by-default sibling keeps its bit: deploying ONE class
     // never touches the others.
-    expect(client.getNodeRaw(SYSTEM_CLASS_UUIDS.patent)).toBeUndefined();
+    // The sibling keeps its archived-by-default bit (the seeds carry the
+    // archived roster — archived, not absent).
+    expect(client.getNodeRaw(SYSTEM_CLASS_UUIDS.patent)!.isActive).toBe(false);
 
     // Re-deploying is a complete no-op.
     const snapshot = client

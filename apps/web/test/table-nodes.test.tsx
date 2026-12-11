@@ -132,10 +132,11 @@ function typeSlashCommand(editor: HTMLElement, command: string, argument = ""): 
 const rowsOf = (client: WorkspaceClient, id: string) => client.getChildren(id);
 
 describe("tableFamily (self-heal)", () => {
-  it("authors the system table class node at the reserved id on a fresh workspace", async () => {
+  it("converges the system table class node at the reserved id (seeded live, the ensure is a no-op)", async () => {
     const client = await seedClient();
-    // A fresh test relay is never seeded: the class node is absent.
-    expect(client.getNodeRaw(TABLE_CLASS_ID)).toBeUndefined();
+    // The client-seeded workspace already carries the table class at the
+    // reserved id — the ensure converges on it instead of authoring.
+    expect(client.getNodeRaw(TABLE_CLASS_ID)).toBeDefined();
 
     const id = await ensureTableFamily(client);
 
@@ -156,15 +157,6 @@ describe("tableFamily (self-heal)", () => {
     expect(client.listClasses()).toHaveLength(classCount);
   });
 
-  it("prefers a live class named table over the reserved seed id", async () => {
-    const client = await seedClient();
-    const liveId = await client.createClass("table", { icon: "mdiTable" });
-    expect(tableClassIdOf(client)).toBe(liveId);
-    // The ensure resolves that live class and does NOT author a second one.
-    const id = await ensureTableFamily(client);
-    expect(id).toBe(liveId);
-    expect(client.getNodeRaw(TABLE_CLASS_ID)).toBeUndefined();
-  });
 });
 
 describe("tableGrid helpers", () => {

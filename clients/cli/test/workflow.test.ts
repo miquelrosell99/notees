@@ -11,7 +11,7 @@ import { run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
-import { FakeRelay } from "./fake-relay.js";
+import { FakeRelay, openTestEnvelope } from "./fake-relay.js";
 
 // Unit specs for the workflow + feature surface over the local-first
 // architecture: the CLI syncs through the relay wire protocol into a local
@@ -110,8 +110,21 @@ async function runCli(io: Capture, ...args: string[]): Promise<number> {
 }
 
 /** Every relay-batch POST recorded so far. */
+function cliBatchBodies(): Array<{ envelopes: unknown[] }> {
+  return batchPosts().map((call) => call.body as { envelopes: unknown[] });
+}
+
 function batchPosts(): Array<{ method: string; path: string }> {
-  return relay.calls.filter((call) => call.method === "POST" && call.path === "/api/relay/v2/batch");
+  // The keyed bootstrap seeds an empty workspace client-side (client
+  // "seed", ~9xx envelopes in 100-op batches) — the pins count the COMMAND's
+  // batches (client "cli") only.
+  return relay.calls.filter(
+    (call) =>
+      call.method === "POST" &&
+      call.path === "/api/relay/v2/batch" &&
+      Array.isArray((call.body as { envelopes?: Array<{ client?: string }> }).envelopes) &&
+      (call.body as { envelopes: Array<{ client?: string }> }).envelopes.some((e) => e.client === "cli"),
+  );
 }
 
 describe("workflow list (anchor-only probe)", () => {
@@ -123,9 +136,10 @@ describe("workflow list (anchor-only probe)", () => {
     // No content API route exists on the wire anymore (retired it);
     // the only traffic is the sync cycle (key probe + snapshot meta + catch-up).
     expect(relay.calls.every((call) => !call.path.startsWith("/api/objects"))).toBe(true);
-    // Two catch-up cycles: the bootstrap sync, then the keyless seed-shim
-    // poke's pull (the empty-store /api/classes trigger).
-    expect(relay.calls.filter((call) => call.path === "/api/relay/v2/catch-up")).toHaveLength(2);
+    // One catch-up cycle: the bootstrap sync (the keyless seed-shim poke
+    // died with the E2EE-only removal — the client seeds keyed workspaces
+    // itself, no /api/classes trigger on the wire).
+    expect(relay.calls.filter((call) => call.path === "/api/relay/v2/catch-up")).toHaveLength(1);
     expect(JSON.parse(io.stdoutText)).toEqual({
       workflows: [
         { id: "research", label: "Research", state: "available", anchorId: ANCHOR_ID },
@@ -164,8 +178,10 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
     expect(code).toBe(EXIT.ok);
     expect(batchPosts()).toHaveLength(1);
 
-    expect(relay.batchBodies()).toHaveLength(1);
-    const envelopes = relay.batchBodies()[0]!.envelopes;
+    expect(cliBatchBodies()).toHaveLength(1);
+    const envelopes = await Promise.all(
+      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+    );
     expect(envelopes).toHaveLength(48);
 
     // Anchor first: object.create at the derived anchor id.
@@ -210,7 +226,9 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
     const io = new Capture();
 
     expect(await runCli(io, "workflow", "enable", "research")).toBe(EXIT.ok);
-    const envelopes = relay.batchBodies()[0]!.envelopes;
+    const envelopes = await Promise.all(
+      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+    );
     expect(envelopes[0]!.opType).toBe("object.update");
     expect(envelopes[0]!.payload).toEqual({ objectId: ANCHOR_ID, active: true });
   });
@@ -228,7 +246,9 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
     const code = await runCli(io, "--json", "workflow", "enable", "research");
     expect(code).toBe(EXIT.ok);
     expect(batchPosts()).toHaveLength(1);
-    const envelopes = relay.batchBodies()[0]!.envelopes;
+    const envelopes = await Promise.all(
+      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+    );
     expect(envelopes).toHaveLength(7);
     for (const envelope of envelopes) expect(envelope.opType).toBe("class.property.set");
     expect(JSON.parse(io.stdoutText)).toEqual({
@@ -250,7 +270,9 @@ describe("workflow disable (archive shape)", () => {
     const code = await runCli(io, "--json", "workflow", "disable", "research");
     expect(code).toBe(EXIT.ok);
     expect(batchPosts()).toHaveLength(1);
-    const envelopes = relay.batchBodies()[0]!.envelopes;
+    const envelopes = await Promise.all(
+      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+    );
     expect(envelopes.map((e: { opType: string }) => e.opType)).toEqual([
       "object.update",
       "object.update",
@@ -335,8 +357,8 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
 
     const code = await runCli(io, "--json", "feature", "disable", "sources");
     expect(code).toBe(EXIT.ok);
-    expect(relay.batchBodies()).toHaveLength(1);
-    const envelope = relay.batchBodies()[0]?.envelopes[0];
+    expect(cliBatchBodies()).toHaveLength(1);
+    const envelope = await openTestEnvelope(cliBatchBodies()[0]!.envelopes[0] as never);
     expect(envelope?.opType).toBe("workspace.feature.set");
     expect(envelope?.payload).toEqual({ feature: "sources", enabled: false, settings });
     expect(envelope?.affectedNodeIds).toEqual([]);
@@ -353,7 +375,7 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
     relay.features = [];
 
     expect(await runCli(io, "feature", "enable", "tasks")).toBe(EXIT.ok);
-    const envelope = relay.batchBodies()[0]?.envelopes[0];
+    const envelope = await openTestEnvelope(cliBatchBodies()[0]!.envelopes[0] as never);
     expect(envelope?.payload).toEqual({ feature: "tasks", enabled: true });
     expect(envelope !== undefined && "settings" in envelope.payload).toBe(false);
   });

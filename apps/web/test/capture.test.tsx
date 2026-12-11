@@ -460,7 +460,7 @@ describe("capture: # tag (auto-create + assign) and + class picker", () => {
   it("# on an existing page assigns the tag without duplicating", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
-    const tagId = await client.createObject({ isEmbedded: false, name: "Project" });
+    const tagId = await client.createObject({ isEmbedded: false, name: "Capture Project Probe" });
     const blockId = await client.createObject({
       parentId: pageId,
       contentAst: [],
@@ -470,10 +470,10 @@ describe("capture: # tag (auto-create + assign) and + class picker", () => {
 
     const editor = clickIntoBlock(container);
     typeWithCaret(editor, "#");
-    typeInPicker("Pro");
+    typeInPicker("Capture");
     // Scope to the picker: the tagged block's own metadata section also
     // renders a "Project" pill below the block.
-    expect(within(picker()!).getByText("Project")).toBeInTheDocument();
+    expect(within(picker()!).getByText("Capture Project Probe")).toBeInTheDocument();
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     await act(async () => {});
 
@@ -490,7 +490,7 @@ describe("capture: # tag (auto-create + assign) and + class picker", () => {
   it("+ assigns an existing class; no-match Enter creates the class and assigns it", async () => {
     const client = await seedClient();
     const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
-    const classId = await client.createClass("Project");
+    const classId = await client.createClass("Capture Project Probe");
     const blockId = await client.createObject({
       parentId: pageId,
       contentAst: [],
@@ -501,11 +501,11 @@ describe("capture: # tag (auto-create + assign) and + class picker", () => {
     typeWithCaret(editor, "+");
     // The class picker lists the class vocabulary on an empty query (the
     // seeded system family included since the covers rework).
-    expect(within(picker()!).getByText("Project")).toBeInTheDocument();
+    expect(within(picker()!).getByText("Capture Project Probe")).toBeInTheDocument();
     // Narrow to the user class — the seeded family rows lead the empty-query
     // list, so Enter on the unfiltered list would assign a system class.
     typeInPicker("Pro");
-    expect(within(picker()!).getByText("Project")).toBeInTheDocument();
+    expect(within(picker()!).getByText("Capture Project Probe")).toBeInTheDocument();
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     await act(async () => {});
 

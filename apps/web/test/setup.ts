@@ -39,3 +39,21 @@ afterEach(() => {
   cleanup();
   if (typeof localStorage !== "undefined") localStorage.clear();
 });
+
+// --- the E2EE-only test seam -------------------------------------------------
+// Every WorkspaceClient in this suite rides the sealed wire now (the sync
+// engine requires the workspace key — there is no keyless mode). The 209
+// spec files construct clients through WorkspaceClient.create/wrap; rather
+// than threading a key through each, the setup injects the published test
+// key (the fixed-32-bytes idiom the sync/crypto suites use) wherever the
+// spec did not pass one. Production never sees this — it is the vitest
+// setup file, not app code.
+import { WorkspaceClient } from "../src/core/workspace-client/client.js";
+
+const TEST_WORKSPACE_KEY = new Uint8Array(32).fill(0x42);
+const originalCreate = WorkspaceClient.create.bind(WorkspaceClient);
+WorkspaceClient.create = ((options: Parameters<typeof originalCreate>[0]) =>
+  originalCreate({ ...options, workspaceKey: options.workspaceKey ?? TEST_WORKSPACE_KEY })) as typeof WorkspaceClient.create;
+const originalWrap = WorkspaceClient.wrap.bind(WorkspaceClient);
+WorkspaceClient.wrap = ((store: Parameters<typeof originalWrap>[0], options: Parameters<typeof originalWrap>[1]) =>
+  originalWrap(store, { ...options, workspaceKey: options.workspaceKey ?? TEST_WORKSPACE_KEY })) as typeof WorkspaceClient.wrap;

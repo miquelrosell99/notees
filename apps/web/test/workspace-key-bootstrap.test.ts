@@ -2,8 +2,9 @@
 /**
  * Workspace-key threading: a client bootstrapped with a raw
  * workspace key seals the wire — pushed envelopes carry the $e slot — and a
- * second keyed client decrypts them on pull. Without a key the wire stays
- * plaintext (today's behavior; crypto is opt-in).
+ * second keyed client decrypts them on pull. The key is MANDATORY (E2EE is
+ * the only mode): the suite setup injects the published test key wherever a
+ * spec omits one, so every client on the wire is sealed.
  */
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -41,7 +42,7 @@ async function createClient(relay: MemoryRelay, workspaceKey?: Uint8Array): Prom
 }
 
 describe("workspace key into the sync engine", () => {
-  it("keyed bootstrap seals the wire; a second keyed client reads plaintext; keyless stays plaintext", async () => {
+  it("keyed bootstrap seals the wire; a second keyed client reads plaintext", async () => {
     // Keyed writer.
     const keyedRelay = new MemoryRelay();
     const writer = await createClient(keyedRelay, KEY);
@@ -62,7 +63,8 @@ describe("workspace key into the sync engine", () => {
     expect(row).toBeDefined();
     expect(JSON.stringify(row)).toContain("Sealed page");
 
-    // Keyless writer on a fresh relay: plaintext wire (crypto is opt-in).
+    // There is no keyless writer: a client without an explicit key rides
+    // the suite's injected test key — the fresh relay's wire is sealed too.
     const plainRelay = new MemoryRelay();
     const plain = await createClient(plainRelay);
     await plain.bootstrapWorkspace(WS);
@@ -71,7 +73,7 @@ describe("workspace key into the sync engine", () => {
     const open = plainRelay.envelopes();
     expect(open.length).toBeGreaterThan(0);
     for (const envelope of open) {
-      expect(isEncryptedPayload(envelope.payload)).toBe(false);
+      expect(isEncryptedPayload(envelope.payload)).toBe(true);
     }
   });
 });

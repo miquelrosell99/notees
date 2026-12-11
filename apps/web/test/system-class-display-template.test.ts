@@ -31,6 +31,7 @@ import {
   DisplayTemplateError,
   SYSTEM_CLASS_UUIDS,
   SYSTEM_PROPERTY_UUIDS,
+  isSystemClassId,
 } from "@notees/domain";
 
 import { WorkerClient } from "../src/core/worker-client.js";
@@ -134,11 +135,18 @@ describe("deploySystemClass displayTemplate convergence", () => {
     const client = await seedClient();
     const { deploySystemClass } = await import("../src/features/classview/systemClassDeploy.js");
 
-    // A pre-existing class node with NO display_template (a workspace seeded
-    // before the manifest existed).
-    await client.createClass("Source", { id: SYSTEM_CLASS_UUIDS.source });
-    await flushSync();
-    expect(client.getClassDisplayTemplate(SYSTEM_CLASS_UUIDS.source)).toBeNull();
+    // The legacy shape under test: a class row with NO display_template (a
+    // workspace seeded before the manifest existed). The client-seeded
+    // Source already carries the manifest value — reset the column directly
+    // to manufacture the pre-manifest row.
+    client.store.database
+      .prepare("UPDATE class SET display_template = NULL WHERE id = ?")
+      .run(SYSTEM_CLASS_UUIDS.source);
+    expect(
+      (client.store.database
+        .prepare("SELECT display_template AS t FROM class WHERE id = ?")
+        .get(SYSTEM_CLASS_UUIDS.source) as { t: string | null }).t,
+    ).toBeNull();
 
     await deploySystemClass(client, "source");
     await flushSync();
@@ -169,8 +177,9 @@ describe("displayTemplate write-time placeholder validation (SCHEMA.md MUST)", (
       client.createClass("Library", { displayTemplate: "@{{citeke}}" }),
     ).rejects.toThrow(DisplayTemplateError);
     await flushSync();
-    // No envelope reached the log: the class does not exist.
-    expect(client.listClasses()).toEqual([]);
+    // No envelope reached the log: the user class does not exist (the seeded
+    // system classes ride along).
+    expect(client.listClasses().filter((klass) => !isSystemClassId(klass.id))).toEqual([]);
   });
 
   it("createClass fails loud on an empty placeholder", async () => {
@@ -179,7 +188,7 @@ describe("displayTemplate write-time placeholder validation (SCHEMA.md MUST)", (
       client.createClass("Library", { displayTemplate: "{{}}" }),
     ).rejects.toThrow(DisplayTemplateError);
     await flushSync();
-    expect(client.listClasses()).toEqual([]);
+    expect(client.listClasses().filter((klass) => !isSystemClassId(klass.id))).toEqual([]);
   });
 
   it("createClass passes a template naming an available schema — case-insensitively", async () => {
@@ -202,7 +211,7 @@ describe("displayTemplate write-time placeholder validation (SCHEMA.md MUST)", (
       client.createClass("Library", { displayTemplate: "@{{citekey}}" }),
     ).rejects.toThrow(DisplayTemplateError);
     await flushSync();
-    expect(client.listClasses().map((klass) => klass.id)).toEqual([otherId]);
+    expect(client.listClasses().filter((klass) => !isSystemClassId(klass.id)).map((klass) => klass.id)).toEqual([otherId]);
   });
 
   it("updateClassDisplayTemplate fails loud on an unknown placeholder, leaving the column unchanged", async () => {

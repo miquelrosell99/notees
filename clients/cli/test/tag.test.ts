@@ -10,7 +10,7 @@ import { run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
-import { FakeRelay } from "./fake-relay.js";
+import { FakeRelay, openTestEnvelope } from "./fake-relay.js";
 
 // Unit specs for the tag surface over the local-first architecture:
 // the CLI syncs the workspace through the relay wire protocol into a local
@@ -138,7 +138,7 @@ describe("tag assign/unassign", () => {
     expect(batches).toHaveLength(1);
     expect(batches[0]!.envelopes).toHaveLength(1);
     expect(batches[0]!.envelopes[0]!.opType).toBe("object.create");
-    expect(batches[0]!.envelopes[0]!.payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
+    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
   });
 
   it("--json prints the objectId/tagId/tagName/tagIds machine shape", async () => {
@@ -169,7 +169,7 @@ describe("tag assign/unassign", () => {
     const batches = relay.batchBodies();
     expect(batches).toHaveLength(1);
     expect(batches[0]!.envelopes[0]!.opType).toBe("tag.unassign");
-    expect(batches[0]!.envelopes[0]!.payload).toEqual({ objectId: OBJECT_ID, tagId: TAG_ID });
+    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagId: TAG_ID });
   });
 
   it("a tag uuid passes through verbatim — no title resolution", async () => {
@@ -181,7 +181,7 @@ describe("tag assign/unassign", () => {
     expect(code).toBe(EXIT.ok);
     const batches = relay.batchBodies();
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.envelopes[0]!.payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
+    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
   });
 
   it("title match is case-insensitive, like class assign", async () => {
@@ -229,7 +229,7 @@ describe("tag assign/unassign", () => {
     const code = await runCli(io2, "tag", "assign", OBJECT_ID, "shared");
     expect(code).toBe(EXIT.ok);
     const batches = relay.batchBodies();
-    expect(batches[0]!.envelopes[0]!.payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG2_ID] });
+    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG2_ID] });
   });
 });
 

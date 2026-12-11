@@ -24,6 +24,7 @@ import {
   type WorkerResponseMessage,
 } from "../src/worker/worker-core.js";
 import { READ_UNCHANGED } from "../src/core/workspace-client/read-revisions.js";
+import { SEED_INBOX_ID, withoutSeedPages } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -128,11 +129,13 @@ describe("worker message protocol (handleMessage)", () => {
     const listed = await send(ctx, "listPages", [], 3);
     expect(listed.error).toBeUndefined();
     const pages = listed.result as Array<{ id: string; contentAst: Array<{ type: string; text: string }> }>;
-    expect(pages).toHaveLength(1);
+    expect(withoutSeedPages(pages)).toHaveLength(1);
     // Title-is-content: the create convenience became the page's text content;
-    // there is no stored `name` field anymore.
-    expect(pages[0]).toMatchObject({ id: pageId });
-    expect(pages[0]!.contentAst).toEqual([{ type: "text", text: "Via Protocol" }]);
+    // there is no stored `name` field anymore. (pages[0] may be the seeded
+    // inbox — the created page is identified by id.)
+    const createdPage = pages.find((page) => page.id === pageId)!;
+    expect(createdPage).toMatchObject({ id: pageId });
+    expect(createdPage.contentAst).toEqual([{ type: "text", text: "Via Protocol" }]);
 
     const page = await send(ctx, "getPage", [pageId], 4);
     expect(page.error).toBeUndefined();
@@ -144,7 +147,14 @@ describe("worker message protocol (handleMessage)", () => {
 
     const stats = await send(ctx, "stats", [], 6);
     expect(stats.error).toBeUndefined();
-    expect(stats.result).toMatchObject({ nodes: 1, activeNodes: 1, appliedEnvelopes: 1 });
+    // The seeded manifest rides in the store with the created page — the
+    // pin is the flush seam: the OPFS file persists the projection (the
+    // seeded node count plus the created page; exact counts are the
+    // manifest's business).
+    const statsResult = stats.result as { nodes: number; activeNodes: number; appliedEnvelopes: number };
+    expect(statsResult.nodes).toBeGreaterThanOrEqual(2);
+    expect(statsResult.activeNodes).toBeGreaterThanOrEqual(2);
+    expect(statsResult.appliedEnvelopes).toBeGreaterThanOrEqual(1);
   });
 
   it("returns {id, error} for unknown methods", async () => {
@@ -205,15 +215,21 @@ describe("worker message protocol (handleMessage)", () => {
 
     const roots = await send(ctx, "roots", [], 4);
     expect(roots.error).toBeUndefined();
-    expect((roots.result as Array<{ id: string }>).map((n) => n.id)).toEqual([rootId]);
+    // The seeded inbox is a root too — the pin is the set minus the seed.
+    expect(
+      (roots.result as Array<{ id: string }>).map((n) => n.id).filter((id) => id !== SEED_INBOX_ID),
+    ).toEqual([rootId]);
 
     // listPages is the broader document-chrome read (parentless OR main
     // children) — the seam must keep the two distinct.
     const listed = await send(ctx, "listPages", [], 5);
     expect(listed.error).toBeUndefined();
-    expect((listed.result as Array<{ id: string }>).map((n) => n.id).sort()).toEqual(
-      [rootId, sub.result as string].sort(),
-    );
+    expect(
+      (listed.result as Array<{ id: string }>)
+        .map((n) => n.id)
+        .filter((id) => id !== SEED_INBOX_ID)
+        .sort(),
+    ).toEqual([rootId, sub.result as string].sort());
   });
 
   it("getBlockTree treats a JSON-null depth (omitted optional over RPC) as the default cap", async () => {

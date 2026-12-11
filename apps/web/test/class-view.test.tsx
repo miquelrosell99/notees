@@ -92,12 +92,12 @@ describe("Class View", () => {
 
   it("commits the edited class name through the header title row", async () => {
     const client = await seedClient();
-    const classId = await createTitledClass(client, "agent");
+    const classId = await createTitledClass(client, "cv-agent-probe");
     const { container } = render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
 
     const content = container.querySelector<HTMLElement>(".nt-title-content");
     if (content === null) throw new Error("title content missing");
-    expect(content.textContent).toBe("agent");
+    expect(content.textContent).toBe("cv-agent-probe");
 
     fireEvent.click(content);
     const editor = content.querySelector<HTMLElement>(".nt-block-text")!;
@@ -111,39 +111,41 @@ describe("Class View", () => {
 
   it("adds an extends parent via the class-only picker: store update + pill", async () => {
     const client = await seedClient();
-    const childId = await createTitledClass(client, "person");
-    const parentId = await createTitledClass(client, "agent");
+    const childId = await createTitledClass(client, "cv-person-probe");
+    const parentId = await createTitledClass(client, "cv-agent-probe");
     render(<NodeView client={client} nodeId={childId} onOpenNode={() => {}} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Add class extension" }));
     const dialog = screen.getByRole("dialog", { name: "Select node" });
-    fireEvent.click(within(dialog).getByText("agent"));
+    // The seeded classes flood the browse — filter to the pick.
+    fireEvent.change(within(dialog).getByLabelText("Search classes"), { target: { value: "cv-agent" } });
+    fireEvent.click(within(dialog).getByText("cv-agent-probe"));
     await flushWrites();
 
     expect(client.getClassParents(childId)).toEqual([parentId]);
     // The parent renders as a corner pill linking to its Class View.
-    expect(screen.getByRole("button", { name: "agent" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "cv-agent-probe" })).not.toBeNull();
   });
 
   it("removes an extends parent via the pill's remove button", async () => {
     const client = await seedClient();
-    const childId = await createTitledClass(client, "person");
-    const parentId = await createTitledClass(client, "agent");
+    const childId = await createTitledClass(client, "cv-person-probe");
+    const parentId = await createTitledClass(client, "cv-agent-probe");
     await client.setClassExtends(childId, [parentId]);
     render(<NodeView client={client} nodeId={childId} onOpenNode={() => {}} />);
 
-    expect(screen.getByRole("button", { name: "agent" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "cv-agent-probe" })).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove extension agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove extension cv-agent-probe" }));
     await flushWrites();
 
     expect(client.getClassParents(childId)).toEqual([]);
-    expect(screen.queryByRole("button", { name: "agent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "cv-agent-probe" })).toBeNull();
   });
 
   it("refuses a cycle-creating extends write loud in the store (render assumes a DAG — no cycle banner)", async () => {
     const client = await seedClient();
-    const aId = await createTitledClass(client, "alpha");
+    const aId = await createTitledClass(client, "cv-alpha-probe");
     const bId = await createTitledClass(client, "beta");
     await client.setClassExtends(aId, [bId]);
     render(<NodeView client={client} nodeId={bId} onOpenNode={() => {}} />);
@@ -154,7 +156,8 @@ describe("Class View", () => {
     // the rejection lands in the console).
     fireEvent.click(screen.getByRole("button", { name: "Add class extension" }));
     const dialog = screen.getByRole("dialog", { name: "Select node" });
-    fireEvent.click(within(dialog).getByText("alpha"));
+    fireEvent.change(within(dialog).getByLabelText("Search classes"), { target: { value: "cv-alpha" } });
+    fireEvent.click(within(dialog).getByText("cv-alpha-probe"));
     await flushWrites();
 
     expect(client.getClassParents(bId)).toEqual([]);
@@ -175,7 +178,7 @@ describe("Class View", () => {
 
   it("lists classed nodes without expansion (the section defaults to expanded)", async () => {
     const client = await seedClient();
-    const classId = await client.createClass("agent");
+    const classId = await client.createClass("cv-agent-probe");
     const pageId = await client.createObject({ isEmbedded: false, name: "Ada Lovelace" });
     await client.assignClass(pageId, classId);
     const membersSpy = vi.spyOn(client, "getClassMembers");
@@ -190,7 +193,7 @@ describe("Class View", () => {
 
   it("lists a classed node and navigates to its page", async () => {
     const client = await seedClient();
-    const classId = await client.createClass("agent");
+    const classId = await client.createClass("cv-agent-probe");
     const pageId = await client.createObject({ isEmbedded: false, name: "Ada Lovelace" });
     await client.assignClass(pageId, classId);
     const onOpenNode = vi.fn();
@@ -205,7 +208,7 @@ describe("Class View", () => {
 
   it("removes a member via the row's × (class.unassign) in outline mode", async () => {
     const client = await seedClient();
-    const classId = await createTitledClass(client, "agent");
+    const classId = await createTitledClass(client, "cv-agent-probe");
     const pageId = await client.createObject({ isEmbedded: false, name: "Ada Lovelace" });
     await client.assignClass(pageId, classId);
     render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
@@ -237,7 +240,7 @@ describe("Class View", () => {
 
   it("the section header carries the create affordance: a node classed with this class", async () => {
     const client = await seedClient();
-    const classId = await createTitledClass(client, "agent");
+    const classId = await createTitledClass(client, "cv-agent-probe");
     render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
 
     // An empty database still renders the section chrome: the ONE "Add

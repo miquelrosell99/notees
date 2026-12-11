@@ -14,6 +14,7 @@ import { MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { classIconMap, nodeIcon } from "../src/ui/iconFor.js";
+import { withoutSeedPages } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -90,7 +91,8 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
 
     await clientA.bootstrapWorkspace(WS);
     await clientB.bootstrapWorkspace(WS);
-    expect(clientB.listPages()).toEqual([]);
+    // The first bootstrap seeds the workspace (the inbox page rides along).
+    expect(withoutSeedPages(clientB.listPages())).toEqual([]);
 
     // A creates a page, a plain block, and a block mentioning the page.
     const pageId = await clientA.createObject({ isEmbedded: false, name: "Hello Page" });
@@ -153,6 +155,9 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     // trashes it; B converges.
     await clientA.updateObject(pageId, { contentAst: [{ type: "text", text: "Renamed" }] });
     await clientA.deleteObject(pageId);
+    // The sealed push encrypts at the boundary (async WebCrypto) — drive A's
+    // sync to flush the outbox before B pulls.
+    await clientA.sync();
     await clientB.sync();
     expect(clientB.getPage(pageId)).toBeUndefined();
     expect(clientB.listPages().map((p) => p.id)).not.toContain(pageId);
@@ -541,6 +546,9 @@ describe("change notifications", () => {
       payload: { objectId: nodeId, propertySchemaId: schemaId, value: "remote", idx: 0 },
     });
     client.applyRemoteBatch([remoteSet], null);
+    // The realtime drain awaits decryption (microtasks) — flush before the
+    // synchronous conflict assertion.
+    await tick();
 
     expect(seen.length).toBeGreaterThan(0);
     const history = client.conflictHistory();

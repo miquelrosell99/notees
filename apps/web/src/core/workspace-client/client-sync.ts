@@ -52,16 +52,14 @@ export class WorkspaceClientSync {
     // envelopes already had their session — re-journaling replays would mint
     // phantom undo entries).
     this.ctx.undoJournal.clear();
-    // E2EE: with a workspace key the engine seals the wire (encrypt at push,
-    // decrypt before apply) and seals/opens snapshots; keyless → plaintext
-    // passthrough (keyless workspaces only — online keyed workspaces hold
-    // their server-wrapped key since the fail-loud ruling, and offline
-    // workspaces hold their device-local key since Task 9, so the keyed-
-    // but-locked shape survives only as this runtime safety net).
-    const crypto =
-      this.ctx.workspaceKey !== null
-        ? keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey))
-        : undefined;
+    // E2EE-only: the engine requires the workspace key — it seals the wire
+    // (encrypt at push, decrypt before apply) and seals/opens snapshots.
+    // There is no keyless engine (the keyless workspace flow is retired);
+    // reaching this without a key is a bug, not a mode.
+    if (this.ctx.workspaceKey === null) {
+      throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
+    }
+    const crypto = keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey));
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
       // The web client auto-prunes the server log after each successful
@@ -69,7 +67,7 @@ export class WorkspaceClientSync {
       // client-driven twin; syncOptions may override.
       autoPrune: true,
       ...(this.ctx.syncOptions ?? {}),
-      ...(crypto !== undefined ? { crypto } : {}),
+      crypto,
       callbacks: {
         onConflict: (conflicts) => {
           // Record before forwarding: the modal reads the log over RPC, and

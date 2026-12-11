@@ -16,6 +16,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { WorkerCore, type WorkerCoreOptions } from "../src/worker/worker-core.js";
+import { withoutSeedPages } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -64,7 +65,8 @@ describe("WorkerCore OPFS persistence", () => {
     const relay = new MemoryRelay();
 
     const core = await createCore({ opfs, fileName: FILE, workspaceId: WS, transport: new MemoryTransport(relay) });
-    expect(core.listPages()).toEqual([]);
+    // The bootstrap seeds the workspace (the inbox rides along).
+    expect(withoutSeedPages(core.listPages())).toEqual([]);
 
     const pageId = await core.createObject({ isEmbedded: false, name: "Persisted" });
     const blockId = await core.createObject({

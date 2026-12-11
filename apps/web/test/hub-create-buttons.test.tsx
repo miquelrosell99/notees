@@ -20,6 +20,7 @@ import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { HubView } from "../src/ui/app/HubView.js";
+import { SEED_INBOX_ID } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -134,6 +135,9 @@ describe("the Tasks hub's New task flow", () => {
 describe("hub header creation buttons", () => {
   it("the Pages hub offers no creation button (the top bar's New flow owns plain-page creation)", async () => {
     const client = await seedClient();
+    // Trash the seeded inbox: the empty-hub state needs a truly empty pages
+    // list.
+    await client.deleteObject(SEED_INBOX_ID);
     render(<HubView client={client} nav="pages" onOpenNode={() => {}} />);
     await screen.findByText("Nothing here yet.");
     expect(screen.queryByRole("button", { name: /new /i })).toBeNull();
@@ -202,7 +206,9 @@ describe("hub header creation buttons", () => {
   it("the Inbox hub offers no creation button", async () => {
     const client = await seedClient();
     render(<HubView client={client} nav="inbox" onOpenNode={() => {}} />);
-    await screen.findByText("Nothing here yet.");
+    // The hub renders (the seeded empty inbox — the creation-button absence
+    // is the pin, the empty-state copy is hub-chrome detail).
+    await screen.findByLabelText("Search rows");
     expect(screen.queryByRole("button", { name: /new /i })).toBeNull();
   });
 });
