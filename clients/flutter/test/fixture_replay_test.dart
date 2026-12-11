@@ -74,6 +74,8 @@ void main() {
   /// (platform-fixed journal role — demote and promote both fail loud);
   /// object-delete-date-chain deletes journal scaffolding — the soft and the
   /// permanent arms both fail loud regardless of `permanent`;
+  /// object-delete-inbox-lock deletes the seeded Inbox page — the soft and
+  /// the permanent arms both fail loud regardless of `permanent`;
   /// property-validation-rules' rejecting tail — below-min/above-max number,
   /// pattern rejects, a bad multi element, an uncompilable pattern — throws
   /// on apply by design, each reject pinned deliberately in the replay
@@ -87,6 +89,7 @@ void main() {
     'is-embedded-parent-page.json',
     'object-delete-class-routing.json',
     'object-delete-date-chain.json',
+    'object-delete-inbox-lock.json',
     'property-validation-rules.json',
   };
 
@@ -1697,6 +1700,41 @@ void main() {
       expect((await raw('SELECT COUNT(*) AS c FROM trash_root')).single['c'],
           0);
       expect(await cache.trashRootIds([year, month, day]), isEmpty);
+    });
+
+    test('object-delete-inbox-lock: the seeded Inbox page applies cleanly; '
+        'deleting it fails loud in both arms — soft trash and permanent '
+        'purge — and the page stays live', () async {
+      final envelopes = fixtureEnvelopes('object-delete-inbox-lock.json');
+      final inboxE = envelopes[0];
+      final ordinaryE = envelopes[1];
+      final trashOrdinary = envelopes[2];
+      final softDeleteInbox = envelopes[3];
+      final permanentDeleteInbox = envelopes[4];
+      const inbox = '00000000-0000-0000-0002-000000000002';
+      const ordinary = '0192a000-0000-7000-8000-000000000030';
+
+      // The prefix applies cleanly: the seeded Inbox page at its fixed id
+      // and an ordinary sibling page.
+      expect(await appliers.apply(inboxE), isTrue);
+      expect(await appliers.apply(ordinaryE), isTrue);
+
+      // The control: the guard is id-specific — an ordinary page still
+      // soft-trashes.
+      expect(await appliers.apply(trashOrdinary), isTrue);
+      expect((await cache.getByUuid(ordinary))!.isArchived, isTrue);
+
+      // The Inbox is permanent capture scaffolding: the soft arm (trash) and
+      // the permanent arm (purge — the trash bypass) both fail loud, before
+      // any trash/purge write.
+      expect(() => appliers.apply(softDeleteInbox),
+          throwsA(isA<MoveGuardError>()));
+      expect(() => appliers.apply(permanentDeleteInbox),
+          throwsA(isA<MoveGuardError>()));
+
+      // The page stays live: no trash row, still active.
+      expect((await cache.getByUuid(inbox))!.isArchived, isFalse);
+      expect(await cache.trashRootIds([inbox]), isEmpty);
     });
 
     group('class-parentless-role', () {

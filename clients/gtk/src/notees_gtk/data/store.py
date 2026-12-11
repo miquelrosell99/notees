@@ -115,6 +115,7 @@ from notees_gtk.core.protocol.dates import (
 from notees_gtk.core.protocol.features import (
     SYSTEM_CLASS_EXTENDS_IDS,
     SYSTEM_CLASS_ICONS_TASK,
+    SYSTEM_PAGE_INBOX,
     TASK_FAMILY_SEED,
     FamilyFeature,
     WorkspaceFeature,
@@ -2294,6 +2295,23 @@ class LocalStore:
                 f"{op_type}: {object_id} is a date-chain node — the journal chain is"
                 " permanent platform scaffolding and can never be deleted"
                 " (clear the day's content instead)",
+                op_type,
+            )
+        # System-page delete lock (SCHEMA.md "System seed manifest" — the
+        # Inbox lock, the date-chain lock's mold; appliers.ts
+        # applyObjectDelete parity): the seeded Inbox page is the platform's
+        # canonical capture destination — quick capture and the mobile
+        # widgets write INTO it, so it is permanent scaffolding and can never
+        # leave the graph. Deleting it fails loud REGARDLESS of `permanent`
+        # (the trash-bypass arm must throw before any purge); clearing the
+        # Inbox means deleting its CONTENT, never the page. The guard matches
+        # the one fixed seed id, so every replica takes the same branch; the
+        # class routing below is untouched (a system page is not a class).
+        if object_id == SYSTEM_PAGE_INBOX:
+            raise MoveGuardError(
+                f"{op_type}: {object_id} is the seeded Inbox page — it is permanent"
+                " platform scaffolding and can never be deleted (clear its"
+                " content instead)",
                 op_type,
             )
         permanent = bool(env.payload.get("permanent"))

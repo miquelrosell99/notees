@@ -34,7 +34,7 @@
 
 import { useState } from "react";
 
-import { parseDateNodeId, rendersAsInlineBlock, rendersWithDocumentChrome, SYSTEM_CLASS_UUIDS } from "@notees/domain";
+import { parseDateNodeId, rendersAsInlineBlock, rendersWithDocumentChrome, SYSTEM_CLASS_UUIDS, SYSTEM_PAGE_UUIDS } from "@notees/domain";
 import type { ContentAst, ListStyle } from "@notees/protocol";
 
 import { cloneSubtree, type CloneReadSurface, type CloneWriteSurface } from "@/core/clone.js";
@@ -695,14 +695,19 @@ export function NodeContextMenu({
   // The permanent-address model (SCHEMA.md "Datetime" — the date-chain
   // delete lock): a date node is permanent journal scaffolding, so the
   // menu offers NEITHER archive nor delete on it — clearing a day means
-  // deleting its content. The applier fails loud on `object.delete` as
-  // the wire-level backstop; the UI never advertises the impossible.
+  // deleting its content. The seeded Inbox page rides the same treatment
+  // (SCHEMA.md "System seed manifest" — the system-page delete lock): it
+  // is the platform's capture destination and can never leave the graph,
+  // so clearing the Inbox means deleting its content. The applier fails
+  // loud on `object.delete` as the wire-level backstop; the UI never
+  // advertises the impossible.
   const isDateChainNode = parseDateNodeId(node.id) !== null;
+  const isInboxPage = node.id === SYSTEM_PAGE_UUIDS.inbox;
   // Archive: a reversible state, not deletion —
   // no confirmation. Class nodes are excluded: class disable rides the
   // gallery (the routing refuses direct archival for locked classes and
   // family bases anyway).
-  if (!node.isClass && !isDateChainNode) {
+  if (!node.isClass && !isDateChainNode && !isInboxPage) {
     items.push({
       id: "archive",
       label: "Archive",
@@ -717,9 +722,10 @@ export function NodeContextMenu({
   }
   // Inline blocks delete instantly; pages and classes ask in the reusable
   // ConfirmationModal (danger) — the menu closes, the modal decides. Date
-  // nodes carry no delete at all (the permanent-address model above).
+  // nodes and the seeded Inbox page carry no delete at all (the
+  // permanent-scaffolding locks above).
   const confirmDelete = !rendersAsInlineBlock(node, parentFacts, parentlessBlock);
-  if (!isDateChainNode) {
+  if (!isDateChainNode && !isInboxPage) {
     items.push(
       confirmDelete
         ? {

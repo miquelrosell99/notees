@@ -855,14 +855,20 @@ describe("pages hub (all pages)", () => {
     expect(screen.getByRole("menuitem", { name: "Graph" })).not.toBeNull();
   });
 
-  it("the Inbox and Classes hubs keep the lean mode set — no table/cards there", async () => {
+  it("the Inbox hub scopes its modes to the capture tray — outline/table/cards, no structured modes", async () => {
     const client = await seedClient();
     await client.createObject({ isEmbedded: false, name: "Loose" });
 
-    const inbox = render(<HubView client={client} nav="inbox" onOpenNode={() => {}} />);
-    expect(screen.queryByRole("radio", { name: "Table" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "Cards" })).toBeNull();
-    inbox.unmount();
+    render(<HubView client={client} nav="inbox" onOpenNode={() => {}} />);
+    // The capture-tray vocabulary: Table and Cards ride the strip…
+    expect(screen.getByRole("radio", { name: "Table" })).not.toBeNull();
+    expect(screen.getByRole("radio", { name: "Cards" })).not.toBeNull();
+    // …and the structured modes (pivot/graph/gantt/calendar) stay off it.
+    expect(screen.queryByRole("button", { name: "More views" })).toBeNull();
+  });
+
+  it("the Classes hub keeps the lean mode set — no table/cards there", async () => {
+    const client = await seedClient();
 
     render(<HubView client={client} nav="classes" onOpenNode={() => {}} />);
     expect(screen.queryByRole("radio", { name: "Table" })).toBeNull();

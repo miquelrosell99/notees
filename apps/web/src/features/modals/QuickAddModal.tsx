@@ -12,7 +12,7 @@ import { useQuickAdd } from "./useQuickAdd.js";
 import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 import type { WorkerClient } from "@/core/worker-client.js";
 import "./QuickAddModal.css";
-import { titleOf } from "../../ui/dateDisplay.js";
+import { SYSTEM_PAGE_UUIDS } from "@notees/domain";
 
 export type QuickAddDestination = "today" | "inbox";
 
@@ -111,20 +111,19 @@ export function QuickAddModal({ isOpen, onClose, client }: QuickAddModalProps) {
   }, [draftBlocks]);
 
   // Resolve the destination page id. Today's journal page is ensured on the
-  // date chain (content-addressed ids make re-resolution free); the Inbox is
-  // the page literally named "Inbox".
+  // date chain (content-addressed ids make re-resolution free); the Inbox
+  // is the seeded system page at its fixed id — the same node the Inbox hub
+  // and the mobile quick-capture widgets read, never a title match (a
+  // rename must not reroute capture).
   const [destinationPageUuid, setDestinationPageUuid] = useState<string | null>(null);
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     if (quickAddDestination === "inbox") {
-      // The name resolves through the fresh per-node read (scope-classed),
-      // not the pooled row: the summaries listing is structure-classed and
-      // can lag a rename.
-      const inbox = client
-        .listPageSummaries()
-        .find((p) => titleOf(client, p.id) === "Inbox");
-      if (!cancelled) setDestinationPageUuid(inbox?.id ?? null);
+      // Existence guard for legacy workspaces that predate the seed: the
+      // send button stays disabled when the page is absent.
+      const present = client.getNode(SYSTEM_PAGE_UUIDS.inbox) !== undefined;
+      if (!cancelled) setDestinationPageUuid(present ? SYSTEM_PAGE_UUIDS.inbox : null);
     } else {
       void client
         .ensureDateChain(todayIsoDate())

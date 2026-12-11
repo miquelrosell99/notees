@@ -13,7 +13,7 @@ import { unzipSync } from "fflate";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
-import { deriveDisplayName } from "@notees/domain";
+import { deriveDisplayName, SYSTEM_PAGE_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { ExportPageModal } from "../src/features/export/ExportPageModal.js";
@@ -1055,9 +1055,15 @@ describe("CreatePageWithUuidModal", () => {
 });
 
 describe("QuickAddModal", () => {
-  it("captures blocks into the Inbox page", async () => {
+  it("captures blocks into the seeded Inbox page — the fixed id, never a title match", async () => {
     const client = await makeClient();
-    const inboxId = await client.createObject({ isEmbedded: false, name: "Inbox" });
+    await client.createObject({ id: SYSTEM_PAGE_UUIDS.inbox, isEmbedded: false, name: "Inbox" });
+    // A rename must not reroute capture: the destination is the fixed seed
+    // id, not a page that happens to carry the title (the regression this
+    // pins — the old resolver title-matched and broke on a rename).
+    await client.updateObject(SYSTEM_PAGE_UUIDS.inbox, {
+      contentAst: [{ type: "text", text: "Renamed tray" }],
+    });
 
     render(<QuickAddModal isOpen={true} onClose={() => {}} client={client} />);
 
@@ -1068,7 +1074,7 @@ describe("QuickAddModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /send/i }));
 
     await vi.waitFor(() => {
-      const children = client.getChildren(inboxId);
+      const children = client.getChildren(SYSTEM_PAGE_UUIDS.inbox);
       expect(children).toHaveLength(1);
       expect(children[0]!.contentAst).toEqual([{ type: "text", text: "Remember the milk" }]);
     });

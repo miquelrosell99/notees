@@ -8,6 +8,8 @@ history.
 
 ## 2026-12-11
 
+- **feat(protocol): the seeded Inbox page turns delete-locked (lockstep).** `object.delete` on the seeded Inbox page (`SYSTEM_PAGE_INBOX`, new in `core/protocol/features.py` — the seeds.ts `SYSTEM_PAGE_UUIDS` parity) fails loud with `MoveGuardError` in BOTH arms — soft trash and permanent purge — above the class routing, the date-chain delete lock's mold (SCHEMA.md "System seed manifest"): the Inbox is the platform's canonical capture destination and can never leave the graph. Byte-identical fixture `object-delete-inbox-lock.json` vendored into `tests/fixtures/wire/` (corpus 56→57) — the create prefix applies, the ordinary-page control still trashes, both Inbox arms throw, the page stays live. **Verification**: new `TestObjectDeleteInboxLockFixture` pin; full gate green (`uv run pytest`, `ruff check` clean, `mypy src` clean); fixture sha256 matches TS and Flutter.
+
 - **feat(protocol): retire the 512-char cap on user-authored link labels and page subtitles (lockstep).** `customLabel` and `class_link.displayText` in `core/protocol/content.py` drop `max_length=512` (keeping `min_length=1`), and `object.update.description` in `core/protocol/payloads.py` drops `max_length=512` — matching the TS reference (`content-mark.ts`, `op-types.ts`), bounded only by the relay's 1 MB per-op payload cap. Byte-identical fixture `uncapped-user-text.json` (a 1,220-char quote in all three fields) vendored into `tests/fixtures/wire/` (corpus 55→56) and replayed through the appliers + strict content validator. **Verification**: full gate green (`uv run pytest` 1909 passed / 5 skipped / 2 xfailed, `ruff check` clean, `mypy src` clean); fixture sha256 matches TS and Flutter.
 
 ## 2026-12-10

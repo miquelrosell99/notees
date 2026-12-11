@@ -58,6 +58,9 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "wire"
 #: store.test.ts REPLAY_EXCLUDED_FIXTURES parity;
 #: object-delete-date-chain.json deletes date-chain nodes (the soft and the
 #: permanent arms — the fourth lock, delete-locked) and fails loud by design —
+#: applied deliberately in its own test below;
+#: object-delete-inbox-lock.json deletes the seeded Inbox page (the soft and
+#: the permanent arms — the system-page delete lock) and fails loud by design —
 #: applied deliberately in its own test below.
 #: GTK-main lockstep-pending additions (the TS reference parses and replays
 #: both; this client's wire models do not yet — remove from this set when the
@@ -75,6 +78,7 @@ REPLAY_EXCLUDED = {
     "is-embedded-parent-page.json",
     "object-delete-class-routing.json",
     "object-delete-date-chain.json",
+    "object-delete-inbox-lock.json",
     "property-assign.json",
     "property-validation-rules.json",
 }
@@ -1393,6 +1397,43 @@ class TestObjectDeleteDateChainFixture:
         assert store.node(WS, month).is_active is True
         assert store.node(WS, year).is_active is True
         assert raw(store, "SELECT COUNT(*) FROM trash") == [(0,)]
+
+
+class TestObjectDeleteInboxLockFixture:
+    def test_deleting_the_seeded_inbox_page_throws_on_both_delete_arms(
+        self, store: LocalStore
+    ) -> None:
+        """object-delete-inbox-lock.json (the system-page delete lock —
+        monorepo store.test.ts parity): the seeded Inbox page at its fixed
+        id and an ordinary sibling page apply cleanly, the ordinary page
+        soft-trashes (the guard is id-specific), then the soft delete (the
+        trash arm) and the permanent delete (the purge arm) on the Inbox
+        both fail loud with MoveGuardError — the page stays live."""
+        inbox_e, ordinary_e, trash_ordinary, delete_inbox, purge_inbox = (
+            RelayEnvelope.model_validate(item) for item in load_fixture("object-delete-inbox-lock.json")
+        )
+        inbox = "00000000-0000-0000-0002-000000000002"
+        ordinary = "0192a000-0000-7000-8000-000000000030"
+        # The prefix applies cleanly: the seeded Inbox page at its fixed id
+        # and an ordinary sibling page.
+        assert store.apply_remote(inbox_e) is True
+        assert store.apply_remote(ordinary_e) is True
+        assert store.node(WS, inbox).parent_id is None
+
+        # The control: the guard is id-specific — an ordinary page still
+        # soft-trashes.
+        assert store.apply_remote(trash_ordinary) is True
+        assert store.node(WS, ordinary).is_active is False
+
+        # The Inbox is permanent capture scaffolding: the soft delete (the
+        # trash arm) and the permanent delete (the purge arm) both fail loud,
+        # state unchanged — the page stays live, no trash row lands.
+        with pytest.raises(MoveGuardError, match="seeded Inbox page"):
+            store.apply_remote(delete_inbox)
+        with pytest.raises(MoveGuardError, match="can never be deleted"):
+            store.apply_remote(purge_inbox)
+        assert store.node(WS, inbox).is_active is True
+        assert raw(store, "SELECT COUNT(*) FROM trash") == [(1,)]
 
 
 class TestClassParentlessRoleFixture:

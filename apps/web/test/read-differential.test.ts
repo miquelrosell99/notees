@@ -57,6 +57,7 @@ const REPLAY_EXCLUDED_FIXTURES = new Set([
   "is-embedded-parent-page.json",
   "object-delete-class-routing.json",
   "object-delete-date-chain.json",
+  "object-delete-inbox-lock.json",
   "property-validation-rules.json",
 ]);
 

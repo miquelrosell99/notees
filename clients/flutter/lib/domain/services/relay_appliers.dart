@@ -100,6 +100,13 @@ import '../models/relay/workspace_features.dart';
 ///    chain is permanent scaffolding (clear the day's content instead), and
 ///    the guard matches node ids only (parseDateNodeId is prefix-strict), so
 ///    the locked-system-class delete arm is untouched;
+/// system-page delete lock (lockstep, SCHEMA.md"System seed
+///    manifest"): an object.delete on the seeded Inbox page
+///    (SystemPageUuids.inbox, the platform's canonical capture
+///    destination) fails loud with the same MoveGuardError in BOTH arms,
+///    before the class routing and any row mutation — the date-chain
+///    lock's mold; clearing the Inbox means deleting its content, never
+///    the page;
 /// class-level parentlessRole (lockstep, SCHEMA.md"Node
 ///    structure"): `class.create`/`class.update` carry the
 ///    OPTIONAL NULLABLE `parentlessRole` ('page' | 'block'; absent/null =
@@ -849,6 +856,24 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         '$opType: $objectId is a date-chain node — the journal chain is '
         'permanent platform scaffolding and can never be deleted (clear '
         "the day's content instead)",
+        opType,
+      );
+    }
+    // System-page delete lock (SCHEMA.md "System seed manifest" — the Inbox
+    // lock, the date-chain lock's mold): the seeded Inbox page is the
+    // platform's canonical capture destination — quick capture and the
+    // home-screen widgets write INTO it, so it is permanent scaffolding and
+    // can never leave the graph. Deleting it fails loud REGARDLESS of
+    // `permanent` (the trash-bypass arm must throw before any purge);
+    // clearing the Inbox means deleting its CONTENT, never the page. The
+    // guard matches the one fixed seed id, so every replica takes the same
+    // branch; the class routing below is untouched (a system page is not a
+    // class).
+    if (objectId == SystemPageUuids.inbox) {
+      throw MoveGuardError(
+        '$opType: $objectId is the seeded Inbox page — it is permanent '
+        'platform scaffolding and can never be deleted (clear its '
+        'content instead)',
         opType,
       );
     }

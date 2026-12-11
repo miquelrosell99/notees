@@ -1,0 +1,87 @@
+{
+  "comment": "System-page delete lock: the seeded Inbox page (SYSTEM_PAGE_UUIDS.inbox) is the platform's canonical capture destination — permanent scaffolding in the date-chain lock's mold, it can never leave the graph. Envelopes 1-2 create the Inbox page (at the fixed seed id, the seed envelope's shape) and an ordinary sibling page and apply cleanly; envelope 3 soft-deletes the ordinary page (the control — the guard is id-specific, plain pages still trash); envelope 4 soft-deletes the Inbox (permanent absent) and envelope 5 permanently deletes it (permanent: true — the trash-bypass arm must throw BEFORE any purge); both must throw MoveGuardError on apply — the fixture is in REPLAY_EXCLUDED_FIXTURES and is applied deliberately in its own store test. LOCKSTEP: the GTK/Flutter ports converge on the same expectation in the same slice (byte-identical copies, sha256-checked).",
+  "envelopes": [
+    {
+      "id": "0192a000-0000-7000-8000-000000000f01",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "hlc": { "physical": 1727200006100, "logical": 0 },
+      "affectedNodeIds": ["00000000-0000-0000-0002-000000000002"],
+      "opType": "object.create",
+      "timestamp": "2026-09-24T12:00:06.100Z",
+      "payload": {
+        "objectId": "00000000-0000-0000-0002-000000000002",
+        "isEmbedded": false,
+        "contentAst": [{ "type": "text", "text": "Inbox" }],
+        "parentId": null
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f02",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "hlc": { "physical": 1727200006101, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000030"],
+      "opType": "object.create",
+      "timestamp": "2026-09-24T12:00:06.101Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000030",
+        "isEmbedded": false,
+        "contentAst": [{ "type": "text", "text": "Ordinary page" }],
+        "parentId": null
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f03",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "hlc": { "physical": 1727200006102, "logical": 0 },
+      "affectedNodeIds": ["0192a000-0000-7000-8000-000000000030"],
+      "opType": "object.delete",
+      "timestamp": "2026-09-24T12:00:06.102Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000030"
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f04",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "hlc": { "physical": 1727200006103, "logical": 0 },
+      "affectedNodeIds": ["00000000-0000-0000-0002-000000000002"],
+      "opType": "object.delete",
+      "timestamp": "2026-09-24T12:00:06.103Z",
+      "payload": {
+        "objectId": "00000000-0000-0000-0002-000000000002"
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000f05",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "hlc": { "physical": 1727200006104, "logical": 0 },
+      "affectedNodeIds": ["00000000-0000-0000-0002-000000000002"],
+      "opType": "object.delete",
+      "timestamp": "2026-09-24T12:00:06.104Z",
+      "payload": {
+        "objectId": "00000000-0000-0000-0002-000000000002",
+        "permanent": true
+      }
+    }
+  ]
+}

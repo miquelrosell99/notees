@@ -48,6 +48,7 @@ import {
   SYSTEM_CLASS_EXTENDS_IDS,
   SYSTEM_CLASS_ICONS,
   SYSTEM_CLASS_UUIDS,
+  SYSTEM_PAGE_UUIDS,
   SYSTEM_PROPERTY_UUIDS,
   TASK_FAMILY_SEED,
   type FamilyFeature,
@@ -1044,6 +1045,22 @@ function applyObjectDelete(db: StoreDatabase, env: Envelope): ChangeSummary {
   if (parseDateNodeId(p.objectId) !== null) {
     throw new MoveGuardError(
       `${opType}: ${p.objectId} is a date-chain node — the journal chain is permanent platform scaffolding and can never be deleted (clear the day's content instead)`,
+      opType,
+    );
+  }
+  // System-page delete lock (SCHEMA.md "System seed manifest" — the Inbox
+  // lock, the date-chain lock's mold): the seeded Inbox page is the
+  // platform's canonical capture destination — quick capture, the mobile
+  // widgets, and the Quick Add surface all write INTO it, so it is permanent
+  // scaffolding and can never leave the graph. Deleting it fails loud in
+  // BOTH arms (the trash arm and the permanent-purge arm, exactly like the
+  // date-chain guard above); clearing the Inbox means deleting its CONTENT,
+  // never the page. The guard matches the one fixed seed id, so every
+  // replica takes the same branch; the class routing below is untouched
+  // (a system page is not a class).
+  if (p.objectId === SYSTEM_PAGE_UUIDS.inbox) {
+    throw new MoveGuardError(
+      `${opType}: ${p.objectId} is the seeded Inbox page — it is permanent platform scaffolding and can never be deleted (clear its content instead)`,
       opType,
     );
   }

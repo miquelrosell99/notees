@@ -92,6 +92,9 @@ async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
  * object-delete-date-chain.json deletes date-chain nodes (the soft and the
  * permanent arms — the fourth lock, delete-locked) and fails loud by
  * design;
+ * object-delete-inbox-lock.json deletes the seeded Inbox page (the soft and
+ * the permanent arms — the system-page delete lock) and fails loud by
+ * design;
  * property-validation-rules.json pins its reject tail (below-min/above-max,
  * pattern rejects, one bad multi element, one un compilable pattern) after
  * an accepting prefix — all applied deliberately in their own tests;
@@ -105,6 +108,7 @@ const REPLAY_EXCLUDED_FIXTURES = new Set([
   "is-embedded-parent-page.json",
   "object-delete-class-routing.json",
   "object-delete-date-chain.json",
+  "object-delete-inbox-lock.json",
   "property-validation-rules.json",
 ]);
 
@@ -1220,6 +1224,31 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       expect(() => store.apply(deleteYear!)).toThrow(MoveGuardError);
       expect(store.getNode(day)).toMatchObject({ is_active: 1 });
       expect(store.getNode(year)).toMatchObject({ is_active: 1 });
+    });
+
+    it("object-delete-inbox-lock fixture throws the Inbox delete lock on apply", async () => {
+      const [inboxE, ordinaryE, trashOrdinary, deleteInbox, purgeInbox] = await loadFixture(
+        "object-delete-inbox-lock.json",
+      );
+      const inbox = "00000000-0000-0000-0002-000000000002";
+      const ordinary = "0192a000-0000-7000-8000-000000000030";
+      const store = makeStore();
+      // The prefix applies cleanly: the seeded Inbox page at its fixed id
+      // and an ordinary sibling page.
+      store.applyMany([inboxE!, ordinaryE!]);
+      expect(store.getNode(inbox)).toMatchObject({ parent_id: null, is_active: 1 });
+
+      // The control: the guard is id-specific — an ordinary page still
+      // soft-trashes.
+      store.apply(trashOrdinary!);
+      expect(store.getNode(ordinary)).toMatchObject({ is_active: 0 });
+
+      // The Inbox is permanent scaffolding: the soft delete (the trash arm)
+      // and the permanent delete (the purge arm) both fail loud, state
+      // unchanged — the page stays live.
+      expect(() => store.apply(deleteInbox!)).toThrow(MoveGuardError);
+      expect(() => store.apply(purgeInbox!)).toThrow(MoveGuardError);
+      expect(store.getNode(inbox)).toMatchObject({ is_active: 1 });
     });
 
     it("object-is-embedded fixture: defaults, explicit claims, and the promotion/demotion toggle", async () => {

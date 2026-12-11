@@ -610,6 +610,15 @@ def is_locked_system_class_id(class_id: str) -> bool:
     return class_id in _LOCKED_CLASS_ID_SET
 
 
+#: The seeded system pages (seeds.ts ``SYSTEM_PAGE_UUIDS `` parity). The
+#: Inbox is the platform's canonical capture destination — quick capture and
+#: the mobile widgets write INTO it — so it is permanent scaffolding in the
+#: date-chain lock's mold: ``object.delete `` on it fails loud
+#: (``MoveGuardError ``) in BOTH arms (the system-page delete lock,
+#: SCHEMA.md "System seed manifest").
+SYSTEM_PAGE_INBOX = "00000000-0000-0000-0002-000000000002"
+
+
 def family_class_names(feature: FamilyFeature) -> tuple[str, ...]:
     """The family's full class set: the base class + its transitive
     extends-children (deterministic, sorted after the base). Disabling the

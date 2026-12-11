@@ -11,10 +11,12 @@ import { useEffect, useState } from "react";
 import {
   CARD_PROPERTY_UUIDS,
   SYSTEM_CLASS_UUIDS,
+  SYSTEM_PAGE_UUIDS,
   rendersWithDocumentChrome,
 } from "@notees/domain";
 import { parentlessBlockResolverOf } from "../renderStateLabel.js";
 import { CollectionHub } from "../../features/collection/CollectionHub.js";
+import { childQuery } from "../../features/collection/childQuery.js";
 import { ensureCardFamily } from "../../features/classview/cardFamily.js";
 // The tasks hub's dedicated master–detail surface (the section panel + the
 // section-scoped collection) — HubView's tasks branch renders it directly.
@@ -351,20 +353,28 @@ export function HubView({
     );
   }
 
-  const items =
-    nav === "classes"
-      ? classes
-      : nav === "whiteboards"
-        ? whiteboardPages
-        : nav === "inbox"
-          ? pages.filter((page) => !sectionIds.has(page.id) && page.classIds.length === 0)
-          : nav === "pages"
-            ? // The Pages hub's query is ALL page nodes — root or not. Child
-              // pages are first-class items in every mode; only the outline
-              // renders the parent/child structure (nestUnderParents —
-              // display-time nesting derived from the item set).
-              client.listPages().filter((page) => !sectionIds.has(page.id))
-            : pages.filter((page) => !sectionIds.has(page.id));
+  // The Inbox hub IS the seeded Inbox page's content — one Inbox concept
+  // fleet-wide: the Flutter home's Inbox grid and the quick-capture widgets
+  // read the same node (SYSTEM_PAGE_UUIDS.inbox). A classless page is not
+  // "the Inbox"; it lives in the Pages hub like every other page. The
+  // childQuery factory serves the page body — top-level content items with
+  // their nested blocks and the comment-classed rows cut.
+  const items: NodeCollectionItem[] =
+    nav === "inbox"
+      ? childQuery(client, SYSTEM_PAGE_UUIDS.inbox)
+      : (
+          nav === "classes"
+            ? classes
+            : nav === "whiteboards"
+              ? whiteboardPages
+              : nav === "pages"
+                ? // The Pages hub's query is ALL page nodes — root or not. Child
+                  // pages are first-class items in every mode; only the outline
+                  // renders the parent/child structure (nestUnderParents —
+                  // display-time nesting derived from the item set).
+                  client.listPages().filter((page) => !sectionIds.has(page.id))
+                : pages.filter((page) => !sectionIds.has(page.id))
+        ).map((node) => ({ node }));
   // The shared hub's header creation button: each mode's idiom — Classes
   // opens the class-creation modal; Whiteboards rides the create-first write
   // with the whiteboard system class picked (the new node opens with its
@@ -396,24 +406,33 @@ export function HubView({
         New whiteboard
       </Button>
     ) : undefined;
-  // The page listings (Pages, Whiteboards, Inbox) scope their recursive
-  // outline children to the main-children zone — a shown page expands its
-  // subpage tree, never its inline body blocks — and strip the per-row
+  // The page listings (Pages, Whiteboards) scope their recursive outline
+  // children to the main-children zone — a shown page expands its subpage
+  // tree, never its inline body blocks — and strip the per-row
   // properties/tags chrome so the list answers "which pages", not "what
-  // metadata" (the class pills stay: identity, not metadata). The Classes
-  // hub keeps the default (it lists class nodes, not pages).
-  const pagesOnly = nav !== "classes";
+  // metadata" (the class pills stay: identity, not metadata). The Inbox hub
+  // rides the page-body vocabulary instead: childQuery pre-resolves the
+  // full embedded content tree, so the main-children scoping stays OFF for
+  // it (it would strip the nested body blocks). The Classes hub keeps the
+  // default (it lists class nodes, not pages).
+  const pagesOnly = nav !== "classes" && nav !== "inbox";
   const cleanRows = nav !== "classes";
   return (
     <>
       <CollectionHub
         client={client}
         title={entry?.label ?? "Pages"}
-        items={items.map((node) => ({ node }))}
+        items={items}
         modes={
           nav === "pages"
             ? ["outline", "table", "cards", "pivot", "graph", "gantt", "calendar"]
-            : ["outline", "pivot", "graph", "gantt", "calendar"]
+            : nav === "inbox"
+              ? // The Inbox lists content blocks — the outline/table/cards
+                // modes answer "what did I capture"; the structured modes
+                // (pivot/graph/gantt/calendar) are the pages-and-classes
+                // vocabulary, not the capture tray's.
+                ["outline", "table", "cards"]
+              : ["outline", "pivot", "graph", "gantt", "calendar"]
         }
         defaultMode="outline"
         defaultSortMode="dates-first"
@@ -423,7 +442,7 @@ export function HubView({
           nav === "whiteboards"
             ? "Press New whiteboard above to start one — a free canvas classed whiteboard."
             : nav === "inbox"
-              ? "Pages without a class land here. Create one with New in the top bar or Ctrl/Cmd+N."
+              ? "Captured notes land here. Quick Add (Ctrl/Cmd+Shift+N) can send straight to the Inbox."
               : nav === "classes"
                 ? "Press New class above, or the command palette's New class command (Ctrl/Cmd+K)."
                 : "Press New in the top bar or Ctrl/Cmd+N to create a page."
