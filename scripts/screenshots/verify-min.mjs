@@ -70,9 +70,12 @@ const api = async (path) => {
 };
 
 // Server canary: /api/workspaces proves auth + liveness (a coordination read,
-// never key-gated). The content-read layer is key-gated since the 
-// follow-up: /api/classes answers 200 for keyless workspaces and 404
-//"workspace is encrypted" for keyed ones — both are PASS shapes (// retired /api/search + /api/query; UI search runs client-side).
+// never key-gated). The content-read layer refuses unconditionally since the
+// E2EE-only removal: /api/classes answers 404 "workspace is encrypted" for
+// EVERY workspace — keying is the only mode — so the canary asserts that
+// sealed shape; a 200 here would mean the refusal broke (the plaintext-era
+// "keyless read ok" acceptance retires with the keyless world).
+// retired /api/search + /api/query; UI search runs client-side.
 // IDEMPOTENT ENVIRONMENT (the Odoo setUp shape): the harness CREATES the
 // disposable test workspace when absent instead of failing on a missing one —
 // every run starts from an ensured environment. Non-fatal by contract: the
@@ -95,10 +98,13 @@ const listed = Array.isArray(workspacesApi) ? workspacesApi : (workspacesApi.wor
 if (!listed.some((w) => w.id === WS)) throw new Error(`workspace ${WS} not listed by /api/workspaces`);
 const classesRes = await fetch(API + "/api/classes", { headers: { "x-api-key": KEY, "x-workspace-id": WS } });
 const classesBody = await classesRes.text().catch(() => "");
-const classesOk = classesRes.ok || (classesRes.status === 404 && /encrypted/i.test(classesBody));
-if (!classesOk) throw new Error(`api /api/classes: ${classesRes.status}`);
+// E2EE-only: the content read refuses for EVERY workspace — 404 + encrypted
+// is the only PASS shape; a 200 would mean plaintext content reads leaked.
+if (!(classesRes.status === 404 && /encrypted/i.test(classesBody))) {
+  throw new Error(`api /api/classes: ${classesRes.status} (expected 404 "workspace is encrypted" — content reads refuse unconditionally)`);
+}
 const term = "20180900";
-console.log(`api canary: workspaces listed; /api/classes ${classesRes.status} (${classesRes.ok ? "keyless read ok" : "keyed — 404 gated, expected"})`);
+console.log(`api canary: workspaces listed; /api/classes ${classesRes.status} (keyed — 404 gated, expected)`);
 
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch({ headless: true, args: ["--disable-dev-shm-usage"] });

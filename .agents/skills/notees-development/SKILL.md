@@ -74,7 +74,8 @@ summary here.
    **The E2EE tooling ruling** (2026-12-11): E2EE is the only mode — every
    tool works through the sealed boundary or refuses NAMING the keyed route;
    nothing keyless ships. Server-side tooling is metadata-level only by design
-   (the `auditDanglingRefs` walk, the keyless seed shim — the legacy shape);
+   (the `auditDanglingRefs` walk and the keyless seed shim WERE the legacy
+   shape — both retired with the E2EE-only removal);
    content-level judgments ride a keyed client (the quarantine table the
    synced projection carries, the keyed reconcile, and
    `scripts/sweep-reference-ghosts-keyed.mts` — the V4 sweep's keyed arm).

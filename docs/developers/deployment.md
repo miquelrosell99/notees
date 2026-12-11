@@ -11,13 +11,13 @@ and per-user coordination state. Workspace content is end-to-end encrypted, and
 **workspace keying is unconditional**: `POST /workspaces` and the clone route always
 answer 422 `keying_required` without a `wrappedKey` bundle — the `NOTEES_REQUIRE_KEYED`
 env is retired (setting it is a no-op) and there is no plaintext-creation path; only
-the seeded demo fixtures carry an explicit exemption (`KEYING_EXEMPT_WORKSPACE_IDS`,
-`auth.ts`). Clients seal envelopes and snapshots
+Clients seal envelopes and snapshots
 under the workspace key before upload (the `{"$e": …}` envelope slot), and the server
-stores only the opaque wrapped key: server-side content reads of keyed workspaces
-answer 404, so the operator can never read keyed content. History written before
-keying stays plaintext — the operation log is immutable, and keying applies from a
-workspace's creation, never retroactively. Everything below was verified against
+stores only the opaque wrapped key: server-side content reads answer 404 for every
+workspace, so the operator can never read content. History written before keying
+stays plaintext until the one-time `scripts/migrate-e2ee.mts` seals it in place —
+the operation log is immutable, and keying applies from a workspace's creation,
+never retroactively. Everything below was verified against
 `apps/server/src/config.ts`, `auth.ts`, `relay-storage.ts`, `assets.ts`, and
 `workspace-store.ts`.
 
@@ -90,9 +90,8 @@ Workspace keying has **no** env row: `POST /workspaces` and the clone route alwa
 require a `wrappedKey` bundle (422 `keying_required` before anything is minted — the
 retired `NOTEES_REQUIRE_KEYED` env is ignored in every spelling). Bundles are minted
 client-side in the browser's Web Crypto — a secure context: plain-http clients cannot
-mint one (§10). The seeded demo fixtures are exempt (`KEYING_EXEMPT_WORKSPACE_IDS`,
-`auth.ts`); the test suites inject the internal `requireKeyed` config seam directly
-(never env-reachable).
+mint one (§10). The exemption allowlist and the internal test seam retired with the
+E2EE-only removal — `keying-gate.test.ts` pins their absence in every spelling.
 
 CLI environment (for clients, `clients/cli`'s `src/cli.ts`): `NOTEES_SERVER` (server URL),
 `NOTEES_API_KEY` (the same `nk_` key; flags `--server`/`--key` override),
@@ -266,10 +265,11 @@ whenever `relay.db` hygiene matters.
   creation (§3 — no env switch; the `NOTEES_REQUIRE_KEYED` hatch retired): clients seal
   envelopes and
   snapshots under the workspace key before upload, the server stores only the opaque
-  wrapped key, and server-side content reads of keyed workspaces answer 404 — the
-  operator can never read keyed content. History written before keying stays
-  plaintext (the log is immutable). Still designed, not present: JWT sessions and
-  multi-user authorization.
+  wrapped key, and server-side content reads answer 404 for every workspace — the
+  operator can never read content. History written before keying stays plaintext
+  (the log is immutable) until the one-time `scripts/migrate-e2ee.mts` seals it —
+  the mandatory remediation for pre-E2EE deployments. Still designed, not present:
+  JWT sessions and multi-user authorization.
 
 ### Verifying the seal
 
@@ -280,15 +280,17 @@ manual decryption that runs no Notees code — lives in
 version.
 
 1. **The operator can't read.** With the operator key, `GET /api/workspaces/<id>/key`
-   answers 403 (the key route is user custody), the legacy content reads
-   (`/api/objects…`, `/api/properties…/values`) answer 404 on a keyed workspace,
-   and no route returns envelope payloads except the relay catch-up — where every
-   payload of a keyed workspace is the `{"$e": {iv, ct}}` slot, never plaintext.
+   answers 403 (the key route is user custody), the surviving content reads
+   (`/resolve?name=`, `/classes`, `/properties/:id/values`) answer 404 for EVERY
+   workspace (unconditional since the E2EE-only removal), and no route returns
+   envelope payloads except the relay catch-up — where every payload is the
+   `{"$e": {iv, ct}}` slot, never plaintext.
 2. **The wire is sealed.** Page `GET /api/relay/v2/catch-up` with a workspace
-   credential and inspect `envelopes[].payload`: post-keying workspaces show ONLY
-   the `$e` slot (a workspace born keyed after the mandatory-keying slice shows
-   nothing else, from seq 1). History written before keying shows plaintext
-   payloads — the honest immutable-log boundary, visible rather than hidden.
+   credential and inspect `envelopes[].payload`: every workspace shows ONLY
+   the `$e` slot, from seq 1 (keying is unconditional at creation). History
+   written before keying shows plaintext payloads — the honest immutable-log
+   boundary, visible rather than hidden — until the one-time
+   `scripts/migrate-e2ee.mts` run seals it.
 3. **The deep pass.** `scripts/migrate-e2ee.mts --verify --data-dir <dir> --email
    <you>` (account password; see `docs/developers/migrations.md`) decrypts and
    strictly validates every sealed envelope and reopens every sealed asset in a

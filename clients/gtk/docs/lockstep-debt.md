@@ -22,11 +22,13 @@ The fail-loud ruling and its UI are GTK-ported (2026-11-05):
   sidebar dropdown while no master key is available (web parity via the
   `encrypted` flag on `GET /api/workspaces`) — `Gtk.SignalListItemFactory`
   rows with the `system-lock-screen-symbolic` emblem.
-- **Silent-keyless survivors (by design, logged)**: genuinely keyless
-  workspaces (no key row) and the undetectable cases — operator/API-key
-  configs the server 403s off `/key` (no account email exists for the
-  unlock body, so the banner keeps the sign-out path), and offline starts —
-  still sync plaintext, each with a loud log line.
+- **Keyless refusals (by design, logged)** — RETIRED the silent-keyless
+  survivors with the E2EE-only removal: the undetectable cases (operator/
+  API-key configs the server 403s off `/key`, offline starts), genuinely
+  unkeyed workspaces (a pre-E2EE legacy row — the migrate-e2ee script is the
+  named remediation), and every no-usable-key arm now REFUSE content sync
+  (the locked banner) instead of proceeding plaintext; each refusal logs
+  loudly.
 
 Residual (not reference debt, GTK-accepted divergence): editing a locked
 workspace stays possible locally — the sync round is refused and the writes
@@ -36,9 +38,9 @@ wait in the outbox until unlock.
 
 The engine publishes the local derived image at the end of every pull (the
 TS `maybeUploadSnapshot` port): buffered, VACUUMed past the compact
-threshold, sealed and declared `sealed=1` when keyed (multipart part+commit
+threshold, sealed and declared `sealed=1` (multipart part+commit
 above the 48 MiB comfort threshold, single PUT below — the e7c9c69
-transport), raw and undeclared when keyless. Watermarks gate re-uploads
+transport — every upload seals; E2EE is the only mode). Watermarks gate re-uploads
 (server coverage + per-session upload seq); a quarantined projection never
 uploads (reported once); the never-heals 413/over-limit is reported once
 per session; no upload failure ever fails the round. `LocalStore` gained
@@ -67,25 +69,15 @@ the stale image being served, re-restored right after every client wipe, so
 the documented repair (bump + restart) could never fix a poisoned
 checkpoint. Port both to this engine; Flutter needs the same pair.
 
-### Verified-rebuild self-heal (TS 2026-12-01 — NOT yet ported)
+### Verified-rebuild self-heal — RETIRED before it ever ported
 
-The upload gate above is permanent on a sealed workspace without a heal:
-every fresh client restores the checkpoint (verifiedSeq pins at 0 — the
-contiguity rule can never re-verify sub-watermark bytes), so no device ever
-uploads again and the relay snapshot stales without bound. The TS engine
-now self-heals: when the gate blocks an upload AND the relay snapshot
-trails the log head by more than `snapshotSelfHealBehindOps` (default
-10_000; 0 disables) AND the session is not locked (`lockedSkipTotal === 0`
-— a keyless replay would rebuild an empty store), the engine schedules a
-**verified rebuild** inside the same sync cycle: park unsent ops, wipe the
-derived store, replay the log from seq 0 with the snapshot shortcut
-disabled (the contiguous replay re-verifies the content), requeue, and let
-the replay pull's own upload refresh the checkpoint. A persisted
-`rebuildPending` flag (app_meta sync state) keeps crashed-mid-heal sessions
-off the stale snapshot so the resume completes instead of re-restoring; it
-clears when verifiedSeq catches cursorSeq or on an epoch change. Realtime
-frames buffer for the whole replay (the pullInFlight latch) so they drain
-as a contiguous extension of the verified head. Port to this engine —
-Flutter needs the same; the eligibility guards (locked, attempt budget,
-threshold) are part of the contract, not tuning.
+The TS reference's `ensureSnapshotAfterReplay` self-heal (2026-12-01) was
+DELETED with the E2EE-only removal: its premise was minting a plaintext
+snapshot image of a sealed log — exactly the poisoned-snapshot class the
+removal eradicates (snapshots are client-destined checkpoints; the server
+never installs or mints one, and the derived projections that fed the heal
+skip sealed envelopes, so the heal rebuilt content-empty stores). No port
+is wanted; the upload gate above stands on its own (a keyed client with a
+verified cursor uploads; the relay snapshot's coverage watermark rides the
+log).
 

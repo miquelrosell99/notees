@@ -18,21 +18,20 @@ them into GTK's asset upload/download surfaces yet — that boundary slice is
 the GTK repo's own follow-up; this app tracks it here so the cross-client
 contract stays visible.
 
-## 2026-11-05 — locked-skip cursor rewind (TS `firstSkippedSeq`) unported
+## 2026-11-05 — locked-skip cursor rewind (TS `firstSkippedSeq`) — RETIRED, never ported
 
 The fail-loud ruling and the in-session unlock re-prompt both ship (see the
 2026-11-05 changelog entries): a keyed workspace refuses to open keyless,
-and the workspace manager's refusal banner now offers the W2 unlock dialog
-— `POST /auth/unlock` (no session minted; the login rate limits/lockout)
+and the workspace manager's refusal banner offers the W2 unlock dialog —
+`POST /auth/unlock` (no session minted; the login rate limits/lockout)
 re-derives the master key into custody and re-opens the refused workspace
-in place. What remains on this register: the TS engine's locked-skip
-cursor rewind (`firstSkippedSeq`, persisted in `app_meta`, self-heal on
-unlock) is still unported — with the unlock flow live the rewind is the
-belt-and-braces path for frames skipped while a locked session still had
-sync running; no Flutter surface reaches that state today (locked opens
-refuse before the sync service is pointed at the workspace), so it stays
-registered here rather than blocking.
-
+in place. The register item this entry once tracked — the TS engine's
+locked-skip cursor rewind (`firstSkippedSeq`, persisted in `app_meta`,
+self-heal on unlock) — retired UNPORTED with the E2EE-only removal: the
+entire locked-skip machinery (`skipEncryptedWithoutKey`, `lockedSkipTotal`/
+`firstSkippedSeq`, `applyRewindIfNeeded`) was deleted from the reference,
+and this client's copy died in the same sweep. There is nothing left to
+port; a locked workspace never syncs, so no frame is ever skipped.
 ## 2026-11-03 — Mention token model drifts from the TS reference
 
 The monorepo's content grammar retired the mention token's captured-text

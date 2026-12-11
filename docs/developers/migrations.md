@@ -84,13 +84,11 @@ to completion. The architecture that closes it:
 - **Reconcile on every open, never "seed once"** — after bootstrap, the actor
   that opened the workspace authors the missing-only diff through the normal
   write path, chosen by **capability, not platform**:
-  - *keyless* → the server's `ensureSeeded → sweepWorkspaceSeeds` arm
-    (`apps/server/src/seed.ts` — the server store is the fleet authority for
-    keyless workspaces);
-  - *keyed (E2EE)* → **the client that opened it** — `ensureSeeded` refuses
-    keyed workspaces by design (the server must never write plaintext seeds
-    into a sealed log: `context.ts`, the gate is the `workspace_key` row), and
-    the opening client always holds the key, so the client is the sealer. The
+  - *every workspace* → **the client that opened it** — the server's seed
+    shim retired with the E2EE-only removal (`seed.ts` deleted: the server
+    must never write plaintext seeds into a sealed log), and the opening
+    client always holds the key, so the client is the sealer (the
+    `workspace_key` row is the historical gate). The
     client-side sweep must cover the FULL manifest (classes + pages + schemas
     + bindings + extends) — a classes/pages-only sweep leaves schema/binding
     gaps (the live incident: 6 schemas + 6 bindings missing on a keyed
@@ -113,9 +111,9 @@ rebuilding" = a rebuild/replay still converging (big logs take minutes; watch
 `projectionPending`) OR a latched `diverged` after an audit failure. A
 seed-parity audit failure naming missing schemas/bindings on a **keyed**
 workspace = open the workspace in any client holding the key (the reconcile
-loop heals it on open) or run the keyed `migrate-seed-*` script; on a
-**keyless** workspace the server's own sweep heals on next touch — if it
-doesn't, the running server predates the sweep (redeploy).
+loop heals it on open) or run the keyed `migrate-seed-*` script. An UNKEYED
+workspace predates E2EE — run `scripts/migrate-e2ee.mts` first (the
+mandatory remediation), after which every heal is the client reconcile.
 
 ## 1. The two migration kinds
 
@@ -139,7 +137,7 @@ The immutable log gains envelopes; every replica applies them in order.
 **The shared scratch build + the keyed-workspace guard (2026-11-06, the
 mandatory-keying slice).** Every migration script rides ONE copy of the
 scratch builder — `scripts/lib/scratch-store.ts`'s `buildScratchStore` (the
-sealed-snapshot gate: a `sealed=1` latest snapshot never restores, encrypted
+sealed-snapshot gate: a sealed latest snapshot never restores, encrypted
 payloads skip the apply, StoreError skips count as pending and are reported
 through the caller's `onSkip` house line — a keyed workspace's sealed content
 is invisible to a server-side plan BY DESIGN). Each script also declares its
@@ -149,14 +147,21 @@ and calls `refuseIfContentOnKeyed(dataDir, workspaceId, CONTENT_CLASS,
 name)` in its per-workspace loop BEFORE planning: a `"content"`-class run
 refuses server-side against a keyed workspace (the sealed prefix would be
 missing from the plan) with the run-it-through-a-keyed-client remedy, while
-`"scaffolding"` runs and unkeyed workspaces pass silent.
+`"scaffolding"` runs and unkeyed workspaces pass silent. (PARKED: the plan's
+"unkeyed pass silent arm dies" line is blocked by the planner-harness
+reality — the seven migrate-*/repair-log e2e suites pin their planners over
+plaintext scratch fixtures, and a keyed fixture fires the keyed refusal, so
+no fixture shape can satisfy both arms; retiring the arm needs those
+harnesses refactored onto direct planner imports — a follow-up slice.)
 
 **The E2EE ruling (2026-12-11 — the durable shape).** E2EE is the ONLY
 supported mode: every tool works through the sealed boundary or refuses
 NAMING the keyed route — nothing keyless ships. Server-side tooling is
 metadata-level only by design (envelope ids, HLCs, cursor/epoch state — the
-`auditDanglingRefs` walk and the keyless seed shim are the legacy shape,
-keyless-only by construction since sealed payloads are opaque to the relay);
+`auditDanglingRefs` walk and the keyless seed shim WERE the legacy shape,
+keyless-only by construction since sealed payloads are opaque to the relay;
+both retired with the E2EE-only removal, the surviving convergence judgment
+is the create-presence audit);
 content-level judgments ride a keyed client holding the workspace key. The
 reference pattern is the keyed reconcile (the client-side seed sweep the
 opening client runs, the quarantine table every synced projection carries —
@@ -167,7 +172,7 @@ The operational half — which route an operation class takes:
 
 | Operation class | Route |
 |---|---|
-| Metadata only (seq/cursor/epoch, readiness, envelope ids/HLCs — the `auditDanglingRefs` judgment) | server-side, keyless by construction |
+| Metadata only (seq/cursor/epoch, readiness, create-presence) | server-side |
 | Reads or rewrites content (Path A appends, Path B log rewrites, sweeps, repairs, seed reconciles, quarantine work) | the CLI keyed client — never a keyless server path |
 
 The keyed-client pattern: custody via `resolveKeyedCrypto`

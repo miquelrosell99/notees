@@ -429,8 +429,8 @@ non-interactive) while a fresh query's read is in flight.
 contract: the interactive read surface no longer shares the writer's thread at all. A
 second worker (`reader-worker.ts` / `reader-core.ts`) runs its OWN in-memory sql.js
 store — a replica bootstrapped from the RELAY's snapshot (pinned by snapshotId, honoring
-the same restore contract as the engine: a keyed workspace restores only a sealed image,
-a keyless client skips sealed blobs) plus a catch-up from the snapshot's watermark to
+the same restore contract as the engine: a client restores only a sealed image,
+a plaintext server image is declined and the log replays) plus a catch-up from the snapshot's watermark to
 the live edge, with the writer's read-idle-gated export as the offline/fallback path
 (brokered by the main thread; the bytes ride the replication channel, never the main
 thread). The writer is never asked to serialize its store on the primary path. The
@@ -508,11 +508,10 @@ client hook surface; no WS *client* ships.
 - **Coordination/assets API** — prefix `/api` with an API-key preHandler
   (`src/routes-objects.ts`, `src/assets.ts`): **plan 07 retired the content
   API** (node CRUD, `/search`, `/query`, backlinks, effective-properties,
-  merge, `export.zip`, node location — the server serves no content reads for
-  encrypted workspaces (key-gated: a `workspace_key` row turns the remaining
-  resolve/classes/property-values reads into 404s; keyless workspaces keep
-  them for CLI/legacy compat); clients read their local derived stores,
-  content changes ride the relay log). What stays: property-schema CRUD + class binding
+  merge, `export.zip`, node location — and the E2EE-only removal made the
+  remaining content reads UNCONDITIONAL refusals: the resolve/classes/
+  property-values reads answer 404 for every workspace; clients read their
+  local derived stores, content changes ride the relay log). What stays: property-schema CRUD + class binding
   (`GET/POST/PATCH/DELETE /property-schemas`, `POST/DELETE
   /classes/:id/properties[...]`), the class catalog (`GET /classes[/:id]`),
   `GET /properties/:id/values`, and the metadata resolver (`GET /resolve`,
@@ -528,9 +527,10 @@ client hook surface; no WS *client* ships.
   clone's derived file + snapshot — checkpoint-based, the clone's log starts empty
   and the snapshot is load-bearing), API-key management
   (`GET/POST/DELETE /api-keys`, optional per-key scope sets),
-  `GET /server-info`. Per-user prefs ride ONE opaque blob (plan 07 — wrapped
-  under the account master key when one exists, unwrapped for keyless
-  self-host); workflow rules + run audit stay coordination data — probes
+  `GET /server-info`. Per-user prefs ride ONE opaque blob, always wrapped
+  under the account master key (the unwrapped keyless read retired with the
+  E2EE-only removal; the web client passes the ADS credential via the
+  `x-ads-api-token` header); workflow rules + run audit stay coordination data — probes
   retired with plan 07, and the WEB client now evaluates the rules itself
   (the plan-07 recorded debt shipped 2026-11-05: `apps/web/src/core/
   workflow-evaluator.ts`, a verbatim port of the retired probe semantics,
@@ -807,10 +807,9 @@ workspace through the `@notees/sync` engine into a per-workspace derived
 SQLite store (better-sqlite3 backend), serves every content read from that
 store, and pushes writes as protocol-v3 envelopes through the engine's
 outbox — the retired content-API debt this paragraph once tracked is gone,
-and CLI releases no longer pin a server generation. The server's keyless
-reads (`/resolve?name=`, `/classes`, …) remain for legacy agents only; the
-CLI authenticates as a user (`notees auth login`) and does not depend on
-them. Commander-based (`src/cli.ts`,
+and CLI releases no longer pin a server generation. The server's content
+reads refuse unconditionally (404 for every workspace); the CLI reads its
+local derived store exclusively. Commander-based (`src/cli.ts`,
 exported `run()` for tests). Commands:
 `object get|create|update|delete|restore|list|children|upsert|search` (`create --batch`
 takes a JSON array of bodies on stdin and creates them with per-parent ordering

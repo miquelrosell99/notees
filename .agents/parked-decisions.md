@@ -154,12 +154,12 @@ decisions.*
   links open the remembered workspace (the server node-location route was a
   content read, retired) — cross-workspace resolution degrades to the
   honest not-found after sync. Both recorded in the plan-07 changelog.
-- **Plan-07 third ruled trade (key-gated content reads)** — the three kept
-  content reads (`GET /api/resolve?name=`, `GET /api/classes(/:id)`,
-  `GET /api/properties/:id/values`) are KEY-GATED: a workspace with a
-  `workspace_key` row gets 404s (content reads are client-side over the
-  local derived store); keyless workspaces keep them for CLI/legacy
-  compat. Same row gate as the seed shim — the gate IS the key row.
+- **Plan-07 third ruled trade (key-gated content reads)** — SUPERSEDED by
+  the E2EE-only removal: the three kept content reads (`GET /api/resolve?name=`,
+  `GET /api/classes(/:id)`, `GET /api/properties/:id/values`) refuse
+  UNCONDITIONALLY (404 for every workspace — content reads are client-side
+  over the local derived store). The key-gate and the keyless-workspace
+  compat arms retired with it.
 
 ## Greenfield-portfolio owner decisions (2026-12-02)
 
