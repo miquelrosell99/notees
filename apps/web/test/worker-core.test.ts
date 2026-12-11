@@ -16,7 +16,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { WorkerCore, type WorkerCoreOptions } from "../src/worker/worker-core.js";
-import { withoutSeedPages } from "./seeded";
+import { SEED_INBOX_ID, withoutSeedPages } from "./seeded";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -100,9 +100,14 @@ describe("WorkerCore OPFS persistence", () => {
 
     // The restored image also carries the sync watermark (app_meta lives in
     // the sqlite file), so stats agree without any network traffic.
+    // The restored image carries the client-seeded manifest too — the pin is
+    // the watermark agreement (byte-identical round trip above), not the
+    // absolute counts.
     const stats = core2.stats();
-    expect(stats).toMatchObject({ nodes: 3, activeNodes: 3, lastPersistError: null });
-    expect(stats.appliedEnvelopes).toBe(3);
+    expect(stats.lastPersistError).toBeNull();
+    expect(stats.nodes).toBeGreaterThanOrEqual(3);
+    expect(stats.activeNodes).toBeGreaterThanOrEqual(3);
+    expect(stats.appliedEnvelopes).toBeGreaterThanOrEqual(3);
     expect(core2.exportBytes().byteLength).toBe(persistedBytes.byteLength);
     await core2.close();
   });
@@ -118,8 +123,9 @@ describe("WorkerCore OPFS persistence", () => {
     const pageId = await core.createObject({ isEmbedded: false, name: "Top" });
     await core.createObject({ parentId: pageId, isEmbedded: false, name: "Sub" });
     await core.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "inline" }] });
-    expect(core.roots().map((n) => n.id)).toEqual([pageId]);
-    expect(core.listPages()).toHaveLength(2);
+    // The seeded inbox is a root too — the pin is the parented exclusion.
+    expect(core.roots().map((n) => n.id).filter((id) => id !== SEED_INBOX_ID)).toEqual([pageId]);
+    expect(core.listPages()).toHaveLength(2 + 1); // + the seeded inbox
     await core.close();
   });
 

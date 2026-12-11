@@ -201,7 +201,7 @@ describe("S2 PropertySettingsModal — the base-definition writes", () => {
 
   it("scope: local reveals the picker and writes the class list; flipping back writes null (global)", async () => {
     const client = await seedClient();
-    const fiction = await createTitledClass(client, "Fiction");
+    const fiction = await createTitledClass(client, "Pe Probe Fiction");
     const schemaId = await client.createPropertySchema({ name: "ISBN", type: "text" });
     const { sync } = renderModal(client, schemaId);
     // The toggle is optimistic: local reveals the picker BEFORE any write
@@ -210,9 +210,9 @@ describe("S2 PropertySettingsModal — the base-definition writes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Scope classes" }));
     const dialog = screen.getByRole("dialog", { name: "Select node" });
     fireEvent.change(within(dialog).getByLabelText("Search classes"), {
-      target: { value: "Fiction" },
+      target: { value: "Pe Probe" },
     });
-    fireEvent.click(within(dialog).getByText("Fiction"));
+    fireEvent.click(within(dialog).getByText("Pe Probe Fiction"));
     await sync();
     expect(schemaOf(client, schemaId)?.scopeClassIds).toEqual([fiction]);
     fireEvent.click(screen.getByRole("switch", { name: "Property scope" }));
@@ -222,18 +222,18 @@ describe("S2 PropertySettingsModal — the base-definition writes", () => {
 
   it("targetClassFilter is writable: add a target class, remove it back to none", async () => {
     const client = await seedClient();
-    const person = await createTitledClass(client, "Person");
+    const person = await createTitledClass(client, "Pe Probe Person");
     const schemaId = await client.createPropertySchema({ name: "Author", type: "object" });
     const { sync } = renderModal(client, schemaId);
     fireEvent.click(screen.getByRole("button", { name: "Target classes" }));
     const dialog = screen.getByRole("dialog", { name: "Select node" });
     fireEvent.change(within(dialog).getByLabelText("Search classes"), {
-      target: { value: "Person" },
+      target: { value: "Pe Probe" },
     });
-    fireEvent.click(within(dialog).getByText("Person"));
+    fireEvent.click(within(dialog).getByText("Pe Probe Person"));
     await sync();
     expect(schemaOf(client, schemaId)?.targetClassFilter).toEqual([person]);
-    fireEvent.click(screen.getByRole("button", { name: "Remove Person" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Pe Probe Person" }));
     await sync();
     expect(schemaOf(client, schemaId)?.targetClassFilter).toEqual([]);
   });

@@ -123,7 +123,7 @@ function openQuickSearch(scope: HTMLElement): HTMLElement {
 
 describe("the classed-nodes filter bar", () => {
   async function seedBigClass(client: WorkspaceClient): Promise<string> {
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     for (let i = 0; i < BIG; i += 1) {
       const member = await client.createObject({
         isEmbedded: false,
@@ -171,7 +171,7 @@ describe("the classed-nodes filter bar", () => {
 
   it("a multi-word quick search ranks the exact title first, ordered terms next, one-word partials last", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     await client.createObject({ isEmbedded: false, name: "Alpha Beta", classIds: [classId] });
     await client.createObject({ isEmbedded: false, name: "Alphabet soup beta edition", classIds: [classId] });
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [classId] });
@@ -199,7 +199,7 @@ describe("the classed-nodes filter bar", () => {
 
   it("the real-world regression shape: 'gmi dental' lists GMI Dental Implantology FIRST", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     await client.createObject({ isEmbedded: false, name: "GMI Ecuador", classIds: [classId] });
     await client.createObject({ isEmbedded: false, name: "GMI Dental Implantology", classIds: [classId] });
 
@@ -246,8 +246,8 @@ describe("the classed-nodes filter bar", () => {
 
   it("the structured panel's class condition filters through the extends closure", async () => {
     const client = await seedClient();
-    const projectId = await seedClass(client, "project");
-    const clientId = await seedClass(client, "client");
+    const projectId = await seedClass(client, "fl-project-probe");
+    const clientId = await seedClass(client, "fl-client-probe");
     await client.setClassExtends(clientId, [projectId]);
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [projectId] });
     await client.createObject({ isEmbedded: false, name: "Beta", classIds: [projectId] });
@@ -268,7 +268,7 @@ describe("the classed-nodes filter bar", () => {
     // The default Class row binds the LIST — the picked class rides a pill
     // through the "+ Add class" picker.
     fireEvent.click(within(panel).getByRole("button", { name: "Add class" }));
-    fireEvent.change(screen.getByLabelText("Search..."), { target: { value: "project" } });
+    fireEvent.change(screen.getByLabelText("Search..."), { target: { value: "fl-project" } });
     fireEvent.click(
       document.querySelector(
         ".node-result-item:not(.node-result-item--create):not(.node-result-item--date)",
@@ -344,7 +344,7 @@ describe("the classed-nodes filter bar", () => {
 
   it("the + rides the tablist's end and the view chrome stays put when the panel opens", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [classId] });
 
     render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
@@ -379,7 +379,7 @@ describe("the classed-nodes filter bar", () => {
 
   it("the structured panel rides a full-width topbar slot, not the capped cluster", async () => {
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [classId] });
 
     render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
@@ -422,7 +422,7 @@ describe("the narrow-viewport search fold", () => {
   it("at ≤768px the quick search is a magnifier toggle whose popup carries the field; typing filters live", async () => {
     stubNarrowViewport();
     const client = await seedClient();
-    const classId = await seedClass(client, "project");
+    const classId = await seedClass(client, "fl-project-probe");
     await client.createObject({ isEmbedded: false, name: "Alpha", classIds: [classId] });
     await client.createObject({ isEmbedded: false, name: "Beta", classIds: [classId] });
 

@@ -76,14 +76,14 @@ async function pickClass(triggerName: string, className: string): Promise<void> 
 describe("S1 PropertyCreateModal — the payload composition", () => {
   it("composes the full field set into one createPropertySchema on confirm", async () => {
     const client = await seedClient();
-    const fiction = await createTitledClass(client, "Fiction");
-    const person = await createTitledClass(client, "Person");
+    const fiction = await createTitledClass(client, "Pc Probe Fiction");
+    const person = await createTitledClass(client, "Pc Probe Person");
     const onCreated = vi.fn();
     render(
       <PropertyCreateModal isOpen client={client} onClose={() => {}} onCreated={onCreated} />,
     );
     // Name + type (the radiogroup).
-    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Genre" } });
+    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Pc Genre Probe" } });
     fireEvent.click(screen.getByRole("radio", { name: /^Select/ }));
     // Multiple values + two options (one renamed).
     fireEvent.click(screen.getByRole("radio", { name: "Multiple values" }));
@@ -96,7 +96,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
     fireEvent.blur(optionInputs[1]!);
     // Scope: local to Fiction.
     fireEvent.click(screen.getByRole("switch", { name: "Property scope" }));
-    await pickClass("Scope classes", "Fiction");
+    await pickClass("Scope classes", "Pc Probe Fiction");
     // Confirm.
     fireEvent.click(screen.getByRole("button", { name: "Create Property" }));
     await flushWrites();
@@ -105,7 +105,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
     const schemaId = onCreated.mock.calls[0]![0] as string;
     const schema = client.listPropertySchemas().find((s) => s.id === schemaId);
     expect(schema).toMatchObject({
-      name: "Genre",
+      name: "Pc Genre Probe",
       type: "select",
       multi: true,
       scopeClassIds: [fiction],
@@ -116,7 +116,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
 
   it("target classes ride for node-typed schemas; global is the default scope", async () => {
     const client = await seedClient();
-    const person = await createTitledClass(client, "Person");
+    const person = await createTitledClass(client, "Pc Probe Person");
     render(<PropertyCreateModal isOpen client={client} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Author" } });
     fireEvent.click(screen.getByRole("radio", { name: /^Object/ }));
@@ -165,7 +165,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
   it("a local scope needs at least one class (the empty list is rejected)", async () => {
     const client = await seedClient();
     render(<PropertyCreateModal isOpen client={client} onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "ISBN" } });
+    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Pc Probe ISBN" } });
     fireEvent.click(screen.getByRole("switch", { name: "Property scope" }));
     const create = screen.getByRole("button", { name: "Create Property" }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
@@ -175,7 +175,7 @@ describe("S1 PropertyCreateModal — the payload composition", () => {
 describe("S1 in class context — the create binds (+ the optional schema default)", () => {
   it("setClassProperty follows the create; the default field writes the SCHEMA defaultValue", async () => {
     const client = await seedClient();
-    const fiction = await createTitledClass(client, "Fiction");
+    const fiction = await createTitledClass(client, "Pc Probe Fiction");
     render(
       <PropertyCreateModal
         isOpen
@@ -184,25 +184,25 @@ describe("S1 in class context — the create binds (+ the optional schema defaul
         onClose={() => {}}
       />,
     );
-    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "ISBN" } });
+    fireEvent.change(screen.getByLabelText("Property name"), { target: { value: "Pc Probe ISBN" } });
     // The default field rides the create payload itself.
     const defaultInput = screen.getByLabelText("Default value");
     fireEvent.change(defaultInput, { target: { value: "978-" } });
     fireEvent.click(screen.getByRole("button", { name: "Create Property" }));
     await flushWrites();
-    const schema = client.listPropertySchemas().find((s) => s.name === "ISBN");
+    const schema = client.listPropertySchemas().find((s) => s.name === "Pc Probe ISBN");
     expect(schema).toBeDefined();
     expect(schema?.defaultValue).toBe("978-");
     const binding = client.getClassBindings(fiction).find((b) => b.propertySchemaId === schema!.id);
     expect(binding).toBeDefined();
     // The binding carries no default/required/sequence fields anymore — a
     // presence row + the soft-unbind flag only.
-    expect(binding).toMatchObject({ name: "ISBN", active: true });
+    expect(binding).toMatchObject({ name: "Pc Probe ISBN", active: true });
   });
 
   it("the default field is type-gated: text/number/boolean/select only", async () => {
     const client = await seedClient();
-    const fiction = await createTitledClass(client, "Fiction");
+    const fiction = await createTitledClass(client, "Pc Probe Fiction");
     render(
       <PropertyCreateModal
         isOpen

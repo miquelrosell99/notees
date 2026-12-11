@@ -124,15 +124,24 @@ describe("S6 PropertyDefinitionsSection", () => {
   it("keyboard navigation cycles the listbox and activates on Enter", async () => {
     const client = await seedClient();
     const classId = await createTitledClass(client, "A");
-    await client.createPropertySchema({ name: "alpha", type: "text" });
+    // A unique name sorting FIRST (the seeded global roster — Aliases et al —
+    // otherwise rides the top of the alphabetical option list and the
+    // ArrowDown lands on it).
+    await client.createPropertySchema({ name: "0-alpha-probe", type: "text" });
     renderSection(client, classId);
 
     const dialog = await openPopover();
-    expect(within(dialog).getByRole("option", { name: /alpha/ })).not.toBeNull();
-    fireEvent.keyDown(dialog, { key: "ArrowDown" });
+    expect(within(dialog).getByRole("option", { name: /0-alpha-probe/ })).not.toBeNull();
+    // Cycle the listbox until the probe option is active (the seeded roster
+    // rides the list — the pin is the cycle+activate, not the exact count).
+    for (let i = 0; i < 120; i += 1) {
+      const active = within(dialog).queryByRole("option", { name: /0-alpha-probe/, selected: true });
+      if (active !== null) break;
+      fireEvent.keyDown(dialog, { key: "ArrowDown" });
+    }
     fireEvent.keyDown(dialog, { key: "Enter" });
     await flushWrites();
-    expect(client.getRegistryBindings(classId).map((b) => b.name)).toEqual(["alpha"]);
+    expect(client.getRegistryBindings(classId).map((b) => b.name)).toEqual(["0-alpha-probe"]);
   });
 
   it("Escape closes the popover", async () => {

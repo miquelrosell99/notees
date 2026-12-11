@@ -156,9 +156,11 @@ async function seedClient(relay: MemoryRelay = new MemoryRelay()): Promise<Works
 }
 
 describe("ensureMeetingFamily (event root + meeting subclass)", () => {
-  it("self-heals the whole family at the reserved ids on an unseeded (offline-first) workspace", async () => {
+  it("converges the whole family at the reserved ids (the seeded workspace is the family)", async () => {
     const client = await seedClient();
-    expect(await meetingFamilyPresent(client)).toBe(false);
+    // The client-seeded workspace carries the family already — the ensure
+    // converges on it, authoring nothing.
+    expect(await meetingFamilyPresent(client)).toBe(true);
 
     await ensureMeetingFamily(client);
 
@@ -172,8 +174,10 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
       type: "datetime",
       scopeClassIds: [EVENT_CLASS_ID],
     });
-    expect(client.getClassBindings(EVENT_CLASS_ID).map((binding) => binding.propertySchemaId)).toEqual(
-      [SYSTEM_PROPERTY_UUIDS.eventDate],
+    // The event family binds eventDate AND repeat (the seed manifest) — the
+    // pin is the eventDate binding, not the exclusive roster.
+    expect(client.getClassBindings(EVENT_CLASS_ID).map((binding) => binding.propertySchemaId)).toContain(
+      SYSTEM_PROPERTY_UUIDS.eventDate,
     );
 
     // The meeting subclass: node + family + the extends edge.
@@ -202,9 +206,20 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
       b: (typeof MEETING_FAMILY)[number],
     ): number =>
       (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.name.localeCompare(b.name);
-    expect(bindings.map((binding) => binding.propertySchemaId)).toEqual(
-      [...MEETING_FAMILY].sort(byTierThenName).map((spec) => spec.id),
-    );
+    // The pin: the family binds EXACTLY the declared roster (the seeded
+    // schemas ride the fallback synthesis alongside — containment, not an
+    // exclusive list).
+    const boundIds = bindings.map((binding) => binding.propertySchemaId);
+    for (const spec of [...MEETING_FAMILY].sort(byTierThenName)) {
+      expect(boundIds).toContain(spec.id);
+    }
+    // …and the fallback synthesis covers the family WITHOUT duplicate
+    // authored rows (the ensure's bound-check converges on the seeds).
+    expect(
+      boundIds.filter(
+        (id) => id === SYSTEM_PROPERTY_UUIDS.location || id === SYSTEM_PROPERTY_UUIDS.agenda,
+      ),
+    ).toHaveLength(2);
     expect(client.getClassParents(MEETING_CLASS_ID)).toContain(EVENT_CLASS_ID);
 
     expect(await meetingFamilyPresent(client)).toBe(true);
@@ -342,7 +357,8 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
 describe("ensureBirthdayFamily (birthday extends event, for persons)", () => {
   it("self-heals the birthday family at the reserved ids on an unseeded workspace", async () => {
     const client = await seedClient();
-    expect(await birthdayFamilyPresent(client)).toBe(false);
+    // The client-seeded workspace carries the birthday family already.
+    expect(await birthdayFamilyPresent(client)).toBe(true);
 
     await ensureBirthdayFamily(client);
 

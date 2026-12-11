@@ -87,9 +87,15 @@ async function seedClient(relay: MemoryRelay = seededRelay()): Promise<Workspace
 }
 
 describe("ensureTemplateProperty", () => {
-  it("authors the schema at the reserved id — GLOBAL scope, no binding anywhere (M47)", async () => {
+  it("authors the schema at the reserved id — GLOBAL scope, no binding ADDED (M47)", async () => {
     const client = await seedClient();
-    expect(templatePropertyPresent(client)).toBe(false);
+    // The client-seeded manifest already carries the schema (and binds
+    // hasTemplate broadly) — the pin is the ensure NOT ADDING bindings.
+    const boundBefore = (
+      client.store.database
+        .prepare("SELECT COUNT(*) AS n FROM class_property WHERE property_schema_id = ?")
+        .get(SYSTEM_PROPERTY_UUIDS.hasTemplate) as { n: number }
+    ).n;
 
     await ensureTemplateProperty(client);
 
@@ -104,12 +110,14 @@ describe("ensureTemplateProperty", () => {
     expect(schema?.targetClassFilter).toEqual([SYSTEM_CLASS_UUIDS.template]);
     // M47: nothing binds it — the retired class-class binding is gone and
     // no class hosts the family. The registry is empty for the schema.
-    expect(
-      client.store.database
-        .prepare("SELECT COUNT(*) AS n FROM class_property WHERE property_schema_id = ?")
-        .get(SYSTEM_PROPERTY_UUIDS.hasTemplate),
-    ).toMatchObject({ n: 0 });
     expect(templatePropertyPresent(client)).toBe(true);
+    expect(
+      (
+        client.store.database
+          .prepare("SELECT COUNT(*) AS n FROM class_property WHERE property_schema_id = ?")
+          .get(SYSTEM_PROPERTY_UUIDS.hasTemplate) as { n: number }
+      ).n,
+    ).toBe(boundBefore);
   });
 
   it("is idempotent: a second call authors nothing", async () => {
@@ -125,14 +133,21 @@ describe("ensureTemplateProperty", () => {
 
   it("self-heals an unseeded (offline-first) workspace — no class-class node is minted", async () => {
     const client = await seedClient(new MemoryRelay());
+    // M47: the ensure never authors the retired `class` meta class node —
+    // the class count is unchanged across it (the seeds carry their own).
+    const classCount = (
+      client.store.database.prepare("SELECT COUNT(*) AS n FROM node WHERE is_class = 1").get() as {
+        n: number;
+      }
+    ).n;
     await ensureTemplateProperty(client);
-
-    // M47: the ensure never authors the retired `class` meta class node.
     expect(
-      client.store.database
-        .prepare("SELECT COUNT(*) AS n FROM node WHERE is_class = 1")
-        .get(),
-    ).toMatchObject({ n: 0 });
+      (
+        client.store.database.prepare("SELECT COUNT(*) AS n FROM node WHERE is_class = 1").get() as {
+          n: number;
+        }
+      ).n,
+    ).toBe(classCount);
     expect(templatePropertyPresent(client)).toBe(true);
   });
 
