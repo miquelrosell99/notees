@@ -272,7 +272,7 @@ void main() {
       );
     });
 
-    test('targetNodeId is required (uuid shape); customLabel is 1..512', () {
+    test('targetNodeId is required (uuid shape); customLabel is uncapped non-empty text', () {
       expect(
         () => ContentToken.fromJson(const {'type': 'mention'}),
         throwsFormatException,
@@ -292,20 +292,12 @@ void main() {
             {'type': 'mention', 'targetNodeId': target, 'customLabel': ''}),
         throwsFormatException,
       );
-      expect(
-        () => ContentToken.fromJson({
-          'type': 'mention',
-          'targetNodeId': target,
-          'customLabel': 'x' * 513,
-        }),
-        throwsFormatException,
-      );
-      final max = ContentToken.fromJson({
+      final long = ContentToken.fromJson({
         'type': 'mention',
         'targetNodeId': target,
-        'customLabel': 'x' * 512,
+        'customLabel': 'x' * 2000,
       }) as MentionToken;
-      expect(max.customLabel, hasLength(512));
+      expect(long.customLabel, hasLength(2000));
     });
 
     test('linkId/isEmbedded are validated when present', () {

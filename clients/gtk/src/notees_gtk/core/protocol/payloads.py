@@ -59,7 +59,7 @@ the type).
 
 Page-subtitle batch (web schema v17→v18 parity): the
 wire node fields gain ``description`` — the page subtitle in the core page
-chrome (the Capacities header precedent), plain text max 512 chars,
+chrome (the Capacities header precedent), uncapped plain text,
 ``object.update``-only with the same presence-writes / present-null-clears
 semantics.
 
@@ -259,9 +259,9 @@ class ObjectUpdatePayload(_Strict):
     aliased_node_id: UUID | None = Field(default=None, alias="aliasedNodeId")
     # Page subtitle in the core page chrome (the Capacities header precedent —
     # the same wire-node-field convention): platform-fixed,
-    # cardinality-1, plain text, max 512 chars; never a class-bound property.
+    # cardinality-1, uncapped plain text; never a class-bound property.
     # Presence writes, present-null clears, absence preserves.
-    description: str | None = Field(default=None, max_length=512)
+    description: str | None = Field(default=None)
     # List style; null CLEARS back to the bullet default (like `color`).
     list_style: _LIST_STYLE | None = Field(default=None, alias="listStyle")
     content_delta_b64: str | None = Field(default=None, alias="contentDeltaB64")

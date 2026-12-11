@@ -604,7 +604,11 @@ function scoreCandidate(
   ).length;
   const fuzzy =
     fuzzySubsequenceScore(normalized, titleLower) ?? fuzzySubsequenceScore(normalized, textLower);
-  return { tier: 5, subA: -(matched * 100_000 + Math.round((fuzzy ?? 0) * 100)), subB: 0 };
+  // subB carries the text length like every other tier (the TierScore
+  // contract): shorter partials rank first, and ties never fall through to
+  // ftsRank — whose bm25 (FTS5) vs matchinfo (FTS4) scales disagree on
+  // long multi-hit documents.
+  return { tier: 5, subA: -(matched * 100_000 + Math.round((fuzzy ?? 0) * 100)), subB: textLower.length };
 }
 
 /** Sum of per-phrase hit counts in this row from a matchinfo('x') blob. */

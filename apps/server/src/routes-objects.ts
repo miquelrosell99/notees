@@ -184,7 +184,7 @@ const searchQuerySchema = z
 const resolveQuerySchema = z
   .object({
     /** The node's display name (title-is-content: the derived content title). */
-    name: z.string().min(1).max(512),
+    name: z.string().min(1),
   })
   .strict();
 

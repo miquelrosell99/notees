@@ -343,8 +343,8 @@ class TestWireNodeFields:
     """M27: ``object.update`` carries the optional nullable ``coverAssetId``
     / ``bannerAssetId`` / ``aliasedNodeId`` node fields — presence writes,
     present-null clears (the zod ``uuid.nullish()`` parity). The 2026-10-09
-    batch adds ``description`` — the page subtitle, a plain string max 512
-    chars with the same nullish semantics (zod ``z.string().max(512).nullish()``
+    batch adds ``description`` — the page subtitle, an uncapped plain string
+    with the same nullish semantics (zod ``z.string().nullish()``
     parity). ``object.create`` carries none of them (the strict schema
     rejects the keys outright, no wire compat)."""
 
@@ -377,10 +377,8 @@ class TestWireNodeFields:
         # (key presence, the zod ``Object.keys(p).length > 1`` parity).
         validate_payload("object.update", {"objectId": UUID_1, "description": None})
 
-    def test_description_is_max_512_chars(self) -> None:
-        validate_payload("object.update", {"objectId": UUID_1, "description": "x" * 512})
-        with pytest.raises(ValidationError):
-            validate_payload("object.update", {"objectId": UUID_1, "description": "x" * 513})
+    def test_description_accepts_text_past_512_chars(self) -> None:
+        validate_payload("object.update", {"objectId": UUID_1, "description": "x" * 2000})
 
     def test_object_create_rejects_description(self) -> None:
         with pytest.raises(ValidationError):

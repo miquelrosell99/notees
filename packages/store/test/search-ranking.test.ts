@@ -203,6 +203,27 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       ]);
     });
 
+    it("partial matches order shorter text first even when the longer text repeats the matched term", () => {
+      const store = makeStore();
+      // Both match only the "no" prefix term (tier 5, same matched count);
+      // the long document's 16 hits must not outrank the short note via the
+      // module-specific FTS score (bm25 vs matchinfo).
+      store.apply(
+        env(
+          "object.create",
+          { objectId: "0192a000-0000-7000-8000-0000000000e4", contentAst: text("now ".repeat(300).trim()) },
+          1727200001000,
+        ),
+      );
+      store.apply(
+        env("object.create", { objectId: "0192a000-0000-7000-8000-0000000000e5", contentAst: text("Event note") }, 1727200002000),
+      );
+      expect(store.search("zzz-no-such-term-anywhere", 10).map((h) => h.nodeId)).toEqual([
+        "0192a000-0000-7000-8000-0000000000e5",
+        "0192a000-0000-7000-8000-0000000000e4",
+      ]);
+    });
+
     it("a fully quoted query is exact mode: exact substring, no partials", () => {
       const store = gmiStore();
       // Ordered-but-not-literal: both terms, in order, never adjacent.

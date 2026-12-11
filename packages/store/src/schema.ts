@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS node (
     -- fundamentals set via object.update (never object.create) — the asset
     -- node behind the page cover/banner chrome, the main page a node
     -- alias points at (many-to-one FROM the alias), and the page subtitle
-    -- in the core chrome (the Capacities header precedent, max 512 chars).
+    -- in the core chrome (the Capacities header precedent, uncapped plain text).
     -- NULL = unset; present-null on the wire CLEARS. Reference integrity is
     -- a read-layer concern (the applier maps, it does not validate).
     cover_asset_id TEXT,

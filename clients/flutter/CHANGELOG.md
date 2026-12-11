@@ -6,6 +6,10 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-11
+
+- **feat(protocol): retire the 512-char cap on mention customLabel and page description (lockstep).** `MentionToken.fromJson` (`content_token.dart`) drops the `label.length > 512` check (keeping non-empty string validation), and `OperationPayloads` drops `max: 512` on `object.update.description` — matching the TS reference, bounded only by the relay's 1 MB per-op payload cap. Byte-identical fixture `uncapped-user-text.json` (a 1,220-char quote in `customLabel`, `displayText`, and `description`) vendored into `test/fixtures/wire/` (corpus 55→56) and replayed through the appliers. **Verification**: full gate green (`flutter analyze` clean, `flutter test` 1502 passed); fixture sha256 matches TS and GTK.
+
 ## 2026-12-10
 ## 2026-12-10
 

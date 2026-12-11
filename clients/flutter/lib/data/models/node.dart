@@ -134,7 +134,7 @@ class Node {
   /// an asset node for the page cover, an asset node for the page banner,
   /// and the main page this node aliases at (many-to-one FROM the alias).
   /// [description] (2026-10-09 lockstep) is the page subtitle in the core
-  /// page chrome (the Capacities header precedent, plain text max 512).
+  /// page chrome (the Capacities header precedent, uncapped plain text).
   /// `object.update` only — `object.create` carries none. Derived columns
   /// (`cover_asset_id` / `banner_asset_id` / `aliased_node_id` /
   /// `description`) project them for SQL reads; the payload JSON is the

@@ -1,0 +1,119 @@
+{
+  "comment": "Uncapped user text: mention.customLabel, class_link.displayText, and object.update.description carry NO per-field character cap (the former 512-char limit is retired). Each field here holds a 1,220-character verbatim quote and must validate and replay identically across clients; the only size bound is the relay per-op payload cap (1 MB).",
+  "envelopes": [
+    {
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "id": "0192a000-0000-7000-8000-00000000d010",
+      "hlc": {
+        "physical": 1727200030000,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-00000000d001"
+      ],
+      "opType": "object.create",
+      "timestamp": "2026-12-11T12:00:00.000Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-00000000d001",
+        "isEmbedded": false,
+        "classIds": [],
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "Uncapped user text"
+          }
+        ],
+        "parentId": null
+      }
+    },
+    {
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "id": "0192a000-0000-7000-8000-00000000d011",
+      "hlc": {
+        "physical": 1727200030100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-00000000d002"
+      ],
+      "opType": "class.create",
+      "timestamp": "2026-12-11T12:00:00.100Z",
+      "payload": {
+        "classId": "0192a000-0000-7000-8000-00000000d002",
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "Quoted passage"
+          }
+        ]
+      }
+    },
+    {
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "id": "0192a000-0000-7000-8000-00000000d012",
+      "hlc": {
+        "physical": 1727200030200,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-00000000d001"
+      ],
+      "opType": "object.update",
+      "timestamp": "2026-12-11T12:00:00.200Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-00000000d001",
+        "description": "The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. "
+      }
+    },
+    {
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "client": "web",
+      "id": "0192a000-0000-7000-8000-00000000d013",
+      "hlc": {
+        "physical": 1727200030300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-00000000d003"
+      ],
+      "opType": "object.create",
+      "timestamp": "2026-12-11T12:00:00.300Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-00000000d003",
+        "classIds": [],
+        "contentAst": [
+          {
+            "type": "mention",
+            "targetNodeId": "0192a000-0000-7000-8000-00000000d001",
+            "customLabel": "The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. "
+          },
+          {
+            "type": "text",
+            "text": " — "
+          },
+          {
+            "type": "class_link",
+            "classId": "0192a000-0000-7000-8000-00000000d002",
+            "displayText": "The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. The history of all hitherto existing society is the history of class struggles. Freeman and slave, patrician and plebeian, lord and serf, guild-master and journeyman, in a word, oppressor and oppressed, stood in constant opposition to one another, carried on an uninterrupted, now hidden, now open fight. "
+          }
+        ],
+        "parentId": "0192a000-0000-7000-8000-00000000d001"
+      }
+    }
+  ]
+}

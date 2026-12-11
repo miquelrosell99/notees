@@ -34,9 +34,6 @@ export function isTriggerBoundary(prevChar: string | undefined): boolean {
   return !/[\p{L}\p{N}_]/u.test(prevChar);
 }
 
-/** customLabel schema bound (content-mark.ts mentionTokenSchema). */
-export const MENTION_LABEL_MAX = 512;
-
 /** One-line picker banner text: long labels truncate so the banner stays a line. */
 export function truncatePickerHint(text: string): string {
   return text.length > 42 ? `${text.slice(0, 42)}…` : text;

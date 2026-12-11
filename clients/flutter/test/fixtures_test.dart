@@ -83,6 +83,7 @@ void main() {
     'tag-membership.json',
     'typed-link-mark.json',
     'typed-link-mark-deleted.json',
+    'uncapped-user-text.json',
     'workspace-feature-set.json',
     'workspace-feature-readitlater.json',
   ];
