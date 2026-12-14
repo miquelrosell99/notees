@@ -30,12 +30,14 @@ __all__ = [
     "load_config",
     "load_graph_color_groups",
     "load_tasks_section",
+    "is_workspace_fingerprint_verified",
     "save_actor_id",
     "save_api_key",
     "save_cards_algorithm",
     "save_config",
     "save_graph_color_groups",
     "save_tasks_section",
+    "set_workspace_fingerprint_verified",
 ]
 
 #: Directory name used under ``$XDG_CONFIG_HOME`` / ``$XDG_DATA_HOME``.
@@ -190,6 +192,30 @@ def save_graph_color_groups(workspace_id: str, groups: list[dict[str, Any]]) -> 
         value = {}
     value[workspace_id] = groups
     raw["graph_color_groups"] = value
+    _write_raw(raw)
+
+
+def is_workspace_fingerprint_verified(server_url: str, user_id: str, fingerprint: str) -> bool:
+    """Return whether this exact public fingerprint was explicitly verified."""
+    verified = _read_raw().get("verified_fingerprints")
+    if not isinstance(verified, dict):
+        return False
+    account = verified.get(server_url.rstrip("/"))
+    return isinstance(account, dict) and account.get(user_id) == fingerprint
+
+
+def set_workspace_fingerprint_verified(server_url: str, user_id: str, fingerprint: str) -> None:
+    """Pin an explicitly compared public fingerprint for this account."""
+    raw = _read_raw()
+    verified = raw.get("verified_fingerprints")
+    if not isinstance(verified, dict):
+        verified = {}
+    account = verified.get(server_url.rstrip("/"))
+    if not isinstance(account, dict):
+        account = {}
+    account[user_id] = fingerprint
+    verified[server_url.rstrip("/")] = account
+    raw["verified_fingerprints"] = verified
     _write_raw(raw)
 
 

@@ -252,6 +252,15 @@ class WsHelloMessage(BaseModel):
     ws_protocol_version: int = WS_PROTOCOL_VERSION
     restore_epoch: int = 0
     latest_seq: int = 0
+    key_epoch: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_key_epoch(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        serialized: dict[str, Any] = handler(self)
+        if self.key_epoch is None:
+            serialized.pop("keyEpoch", None)
+            serialized.pop("key_epoch", None)
+        return serialized
 
     @field_validator("ws_protocol_version")
     @classmethod

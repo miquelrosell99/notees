@@ -57,6 +57,7 @@ from notees_gtk.core.api import (
     ServerError,
 )
 from notees_gtk.core.protocol.clock import Clock, Hlc
+from notees_gtk.core.protocol.crypto import snapshot_key_epoch
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.data.errors import StoreError
@@ -254,9 +255,15 @@ class SyncEngine:
         self._crypto = crypto
         self._declined_snapshot_seq = None
 
+    def _refresh_crypto(self) -> None:
+        refresh = getattr(self._crypto, "refresh", None)
+        if callable(refresh):
+            refresh()
+
     def _seal_for_wire(self, chunk: list[RelayEnvelope]) -> list[RelayEnvelope]:
         """Encrypt a COPY of the chunk for the wire; the outbox rows and the
         local mirror stay plaintext (the plan's encrypt-a-copy law)."""
+        self._refresh_crypto()
         return [self._crypto.encrypt_envelope(env) for env in chunk]
 
     # ------------------------------------------------------------------- push
@@ -348,6 +355,7 @@ class SyncEngine:
         overlap harmless).
         """
         applied = 0
+        self._refresh_crypto()
         with self._rt_lock:
             self._pull_in_flight = True
             try:
@@ -535,6 +543,7 @@ class SyncEngine:
         HLC watermark to compare, and catch-up from 0 converges via op-id
         dedupe.
         """
+        self._refresh_crypto()
         meta = self._client.snapshot_probe(self._workspace_id)
         stored_epoch = self._store.stored_restore_epoch(self._workspace_id)
         if meta.restore_epoch != stored_epoch:
@@ -614,6 +623,7 @@ class SyncEngine:
             if len(image) >= self._snapshot_compact_threshold:
                 self._store.compact()
                 image = self._store.snapshot_image(self._workspace_id)
+            self._refresh_crypto()
             sealed = self._crypto.encrypt_bytes(image)
             if len(sealed) >= self._snapshot_upload_limit:
                 self._report_oversize_upload(len(sealed))
@@ -627,10 +637,17 @@ class SyncEngine:
                         self._workspace_id, upload_id, index, sealed[start : start + self._snapshot_part_size]
                     )
                 self._client.commit_snapshot(
-                    self._workspace_id, upload_id, parts=part_count, hlc=hlc, sealed=True
+                    self._workspace_id,
+                    upload_id,
+                    parts=part_count,
+                    hlc=hlc,
+                    sealed=True,
+                    key_epoch=snapshot_key_epoch(sealed),
                 )
             else:
-                self._client.upload_snapshot(self._workspace_id, sealed, hlc=hlc, sealed=True)
+                self._client.upload_snapshot(
+                    self._workspace_id, sealed, hlc=hlc, sealed=True, key_epoch=snapshot_key_epoch(sealed)
+                )
         except ApiError as exc:
             # Best-effort: a failed upload must not fail sync. The one error
             # that never heals — the relay's body cap (413) — is surfaced

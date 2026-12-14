@@ -57,8 +57,20 @@ from conftest import wait_until
 from notees_gtk.core.api import NoteesClient
 from notees_gtk.core.api.errors import ApiError
 from notees_gtk.core.protocol.clock import Clock
-from notees_gtk.core.protocol.crypto import WorkspaceKeyCrypto
+from notees_gtk.core.protocol.crypto import (
+    KdfRecord,
+    WorkspaceKeyCrypto,
+    b64u_decode,
+    b64u_encode,
+    unwrap_master_key,
+)
+from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
+from notees_gtk.core.recipient_custody import (
+    FingerprintVerificationRequiredError,
+    RecipientCustody,
+    WorkspaceHandoffRequiredError,
+)
 from notees_gtk.core.sync import SyncEngine
 from notees_gtk.data.store import LocalStore
 
@@ -158,6 +170,7 @@ def server_url(tmp_path: Path) -> Iterator[str]:
         "NOTEES_PORT": str(port),
         "NOTEES_HOST": "127.0.0.1",
         "NOTEES_API_KEY": API_KEY,
+        "NOTEES_SIGNUP_ENABLED": "true",
         "NOTEES_LOG": "false",
     }
     proc = subprocess.Popen(
@@ -562,3 +575,202 @@ def test_live_login_and_workspace_listing(server_url: str) -> None:
     workspaces = client.list_workspaces()
     assert len(workspaces) == 1
     assert workspaces[0].id
+
+
+
+def test_live_two_account_invitation_rotation_and_removal(server_url: str, tmp_path: Path) -> None:
+    """Two real accounts share mixed-epoch content, then removal closes writes."""
+    owner_password = "owner-live-password-9"
+    recipient_password = "recipient-live-password-7"
+    owner_setup = httpx.post(
+        f"{server_url}/api/setup",
+        json={"email": "owner-live@example.com", "password": owner_password},
+    )
+    assert owner_setup.status_code == 201, owner_setup.text
+    recipient_signup = httpx.post(
+        f"{server_url}/api/auth/signup",
+        json={"email": "recipient-live@example.com", "password": recipient_password},
+    )
+    assert recipient_signup.status_code == 201, recipient_signup.text
+
+    owner_client = NoteesClient(server_url)
+    owner_auth = owner_client.login("owner-live@example.com", owner_password)
+    recipient_client = NoteesClient(server_url)
+    recipient_auth = recipient_client.login("recipient-live@example.com", recipient_password)
+    assert owner_auth.kdf is not None and recipient_auth.kdf is not None
+    owner_master = unwrap_master_key(owner_password, KdfRecord.from_dict(owner_auth.kdf))
+    recipient_master = unwrap_master_key(recipient_password, KdfRecord.from_dict(recipient_auth.kdf))
+    assert owner_master != recipient_master
+    owner_id = str(owner_auth.user["id"])
+    recipient_id = str(recipient_auth.user["id"])
+    owner_custody = RecipientCustody(owner_client, owner_master, user_id=owner_id)
+    recipient_custody = RecipientCustody(recipient_client, recipient_master, user_id=recipient_id)
+    owner_identity = owner_custody.ensure_account_identity()
+    recipient_identity = recipient_custody.ensure_account_identity()
+    assert owner_identity.fingerprint != recipient_identity.fingerprint
+    assert owner_identity.public_jwk != recipient_identity.public_jwk
+
+    workspace_id = new_uuid7()
+    owner_initial = owner_custody.create_workspace(workspace_id, name="Live recipient custody")
+    workspace_key = owner_initial.keys[0]
+    assert workspace_key not in (owner_master, recipient_master)
+    pending_invitation = owner_custody.invite(
+        workspace_id,
+        email="recipient-live@example.com",
+        role="editor",
+    )
+    assert pending_invitation.status == "awaiting-key"
+    incoming = recipient_custody.incoming_invitations()
+    assert len(incoming) == 1 and incoming[0].status == "awaiting-key"
+    with pytest.raises(WorkspaceHandoffRequiredError):
+        recipient_custody.accept_invitation(
+            incoming[0], verified_inviter_fingerprint=owner_identity.fingerprint
+        )
+    handed_off = owner_custody.handoff_invitation(workspace_id, pending_invitation)
+    assert handed_off.status == "pending" and handed_off.wrap is not None
+    incoming = recipient_custody.incoming_invitations()
+    with pytest.raises(FingerprintVerificationRequiredError):
+        recipient_custody.accept_invitation(
+            incoming[0], verified_inviter_fingerprint="not-the-owner-fingerprint"
+        )
+    recipient_initial = recipient_custody.accept_invitation(
+        incoming[0], verified_inviter_fingerprint=owner_identity.fingerprint
+    )
+    assert recipient_initial.keys[0] == workspace_key
+
+    owner_store = LocalStore(tmp_path / "owner.db")
+    recipient_store = LocalStore(tmp_path / "recipient.db")
+    restored_store = LocalStore(tmp_path / "restored.db")
+    owner_clock = Clock("owner-live-device")
+    recipient_clock = Clock("recipient-live-device")
+    owner_provider = owner_custody.refreshing_crypto(workspace_id)
+    recipient_provider = recipient_custody.refreshing_crypto(workspace_id)
+    owner_engine = SyncEngine(
+        owner_client,
+        owner_store,
+        actor_id=owner_id,
+        workspace_id=workspace_id,
+        clock=owner_clock,
+        crypto=owner_provider,
+    )
+    recipient_engine = SyncEngine(
+        recipient_client,
+        recipient_store,
+        actor_id=recipient_id,
+        workspace_id=workspace_id,
+        clock=recipient_clock,
+        crypto=recipient_provider,
+    )
+    page_id = new_uuid7()
+    try:
+        created = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=owner_id,
+            device_id="owner-live-device",
+            op_type="object.create",
+            payload={
+                "objectId": page_id,
+                "classIds": [],
+                "contentAst": [{"type": "text", "text": "epoch zero"}],
+                "isEmbedded": False,
+            },
+            clock=owner_clock,
+            affected_node_ids=(page_id,),
+        )
+        owner_store.enqueue(created)
+        assert owner_engine.push().sent == 1
+        assert recipient_engine.pull().applied == 1
+        recipient_row = recipient_store.node(workspace_id, page_id)
+        assert recipient_row is not None and recipient_row.content_plain == "epoch zero"
+
+        old_asset = owner_provider.seal_asset(b"epoch-zero asset")
+        old_asset_result = owner_client.post_asset(
+            old_asset.sealed.blob,
+            filename="epoch-zero.txt",
+            mime_type="text/plain",
+            iv=b64u_encode(old_asset.sealed.iv),
+            key_epoch=old_asset.key_epoch,
+            workspace_id=workspace_id,
+        )
+        assert old_asset_result.key_epoch == 0
+
+        rotated = owner_custody.rotate_workspace(workspace_id)
+        assert rotated.current_epoch == 1 and set(rotated.keys) == {0, 1}
+        updated = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=recipient_id,
+            device_id="recipient-live-device",
+            op_type="object.update",
+            payload={
+                "objectId": page_id,
+                "contentAst": [{"type": "text", "text": "epoch one"}],
+            },
+            clock=recipient_clock,
+            affected_node_ids=(page_id,),
+        )
+        recipient_store.enqueue(updated)
+        assert recipient_engine.push().sent == 1
+        assert recipient_provider.current_epoch == 1
+        assert owner_engine.pull().applied == 1
+        owner_row = owner_store.node(workspace_id, page_id)
+        assert owner_row is not None and owner_row.content_plain == "epoch one"
+        assert owner_provider.current_epoch == 1
+
+        owner_engine.pull()
+        snapshot = owner_client.snapshot_probe(workspace_id)
+        assert snapshot.key_epoch == 1
+        restored_provider = recipient_custody.refreshing_crypto(workspace_id)
+        restored_engine = SyncEngine(
+            recipient_client,
+            restored_store,
+            actor_id=recipient_id,
+            workspace_id=workspace_id,
+            crypto=restored_provider,
+        )
+        assert restored_engine.maybe_restore_snapshot() is True
+        restored_row = restored_store.node(workspace_id, page_id)
+        assert restored_row is not None and restored_row.content_plain == "epoch one"
+
+        old_download = recipient_client.download_asset(old_asset_result.asset_id, workspace_id=workspace_id)
+        assert old_download.key_epoch == 0
+        assert recipient_provider.open_asset(
+            b64u_decode(old_download.iv or ""), old_download.data, old_download.key_epoch
+        ) == b"epoch-zero asset"
+        new_asset = recipient_provider.seal_asset(b"epoch-one asset")
+        new_asset_result = recipient_client.post_asset(
+            new_asset.sealed.blob,
+            filename="epoch-one.txt",
+            mime_type="text/plain",
+            iv=b64u_encode(new_asset.sealed.iv),
+            key_epoch=new_asset.key_epoch,
+            workspace_id=workspace_id,
+        )
+        assert new_asset_result.key_epoch == 1
+        new_download = owner_client.download_asset(new_asset_result.asset_id, workspace_id=workspace_id)
+        assert new_download.key_epoch == 1
+        assert owner_provider.open_asset(
+            b64u_decode(new_download.iv or ""), new_download.data, new_download.key_epoch
+        ) == b"epoch-one asset"
+
+        owner_custody.rotate_workspace(workspace_id, remove_user_ids=[recipient_id])
+        refused = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=recipient_id,
+            device_id="recipient-live-device",
+            op_type="object.update",
+            payload={
+                "objectId": page_id,
+                "contentAst": [{"type": "text", "text": "must not leave the outbox"}],
+            },
+            clock=recipient_clock,
+            affected_node_ids=(page_id,),
+        )
+        recipient_store.enqueue(refused)
+        with pytest.raises(WorkspaceHandoffRequiredError):
+            recipient_engine.push()
+        pending = recipient_store.pending_outbox(workspace_id)
+        assert [item.id for item in pending] == [refused.id]
+    finally:
+        owner_store.close()
+        recipient_store.close()
+        restored_store.close()

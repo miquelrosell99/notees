@@ -37,18 +37,13 @@ from notees_gtk.core.cards import (
     partition_cards_into_buckets,
 )
 from notees_gtk.core.protocol.clock import Clock
-from notees_gtk.core.protocol.crypto import (
-    WorkspaceKeyCrypto,
-    generate_workspace_key,
-    unwrap_workspace_key,
-    wrap_workspace_key,
-)
 from notees_gtk.core.protocol.features import card_property_uuid, task_property_uuid
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
+from notees_gtk.core.recipient_custody import CustodyError, RecipientCustody
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
 from notees_gtk.core.sync.engine import EnvelopeCrypto, SyncEngine
 from notees_gtk.core.tasks import (
@@ -73,6 +68,7 @@ from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
 from notees_gtk.ui.review_session import LoadedCard, ReviewSessionDialog
+from notees_gtk.ui.sharing_dialog import SharingDialog
 from notees_gtk.ui.tag_ops import (
     renders_with_document_chrome,
     tag_assign_candidates,
@@ -120,6 +116,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         # on /key, so those workspaces refuse content sync (the locked
         # banner) — there is no plaintext fallback.
         self._master_key: bytes | None = None
+        self._custody: RecipientCustody | None = None
         self._clock = Clock(config_store.ensure_device_id())
         self._workspace_id: str | None = None
         self._workspace_names: dict[str, str] = {}
@@ -147,6 +144,16 @@ class NoteesWindow(Adw.ApplicationWindow):
         )
         self._locked_banner.connect("button-clicked", self._on_locked_sign_in)
         self._workspace_locked = False
+        # The server-reindex banner (the reindex-observability slice): a slim
+        # strip while the server's derived projection rebuilds — mid-rebuild
+        # reads answer incomplete results. Advisory: never blocks anything,
+        # hidden in the steady state.
+        self._reindex_banner = Adw.Banner(
+            title="The server is rebuilding its search index — results may be incomplete until it finishes",
+            revealed=False,
+        )
+        self._readiness_timer: int | None = None
+        self._readiness_unknown = True
         # Sync reachability for the hubs' offline banner: set on a failed
         # sync round, cleared on the next success. Reads never gate on it
         # (the local mirror answers offline — the offline-first contract).
@@ -175,6 +182,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._config = config
         self._client = client
         self._master_key = master_key
+        self._custody = None
         # The account email feeds the in-session unlock re-prompt (the
         # session-less /auth/unlock body) — key-only configs carry none, so
         # their locked workspaces keep the sign-out path.
@@ -192,6 +200,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._engine = None
         self._client = None
         self._master_key = None
+        self._custody = None
         self._user_email = None
         self._workspace_locked = False
         self._locked_banner.set_revealed(False)
@@ -222,6 +231,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         refresh the selector badges, and re-open the workspace — the
         fetch-or-ensure path now unwraps with the fresh key."""
         self._master_key = master_key
+        self._custody = None
         self._load_workspaces()
         workspace_id = self._workspace_id
         if workspace_id is not None:
@@ -311,7 +321,10 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         self._edit_toggle = Gtk.ToggleButton(label="Edit")
         self._edit_toggle.connect("toggled", self._on_edit_toggled)
+        sharing_button = Gtk.Button(icon_name="system-users-symbolic", tooltip_text="Sharing and encryption")
+        sharing_button.connect("clicked", self._on_sharing_clicked)
         content_bar = Adw.HeaderBar(show_title=False)
+        content_bar.pack_end(sharing_button)
         content_bar.pack_end(self._edit_toggle)
         content_view = Adw.ToolbarView()
         content_view.add_top_bar(content_bar)
@@ -321,6 +334,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         split = Adw.NavigationSplitView(sidebar=sidebar_page, content=content_page, hexpand=True, vexpand=True)
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
         main_box.append(self._locked_banner)
+        main_box.append(self._reindex_banner)
         main_box.append(split)
         self._stack.add_named(main_box, "main")
 
@@ -791,7 +805,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         old_engine = self._engine
         if old_engine is not None:
             old_engine.stop_realtime()
+        self._cancel_readiness_watch()
         actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        self._start_readiness_watch(client, workspace_id)
 
         # The crypto is a constructor requirement (E2EE is the only mode):
         # resolve the workspace key on the worker FIRST, then construct the
@@ -825,63 +841,85 @@ class NoteesWindow(Adw.ApplicationWindow):
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
 
+    def _start_readiness_watch(self, client: NoteesClient, workspace_id: str) -> None:
+        """Poll the server's projection readiness while it reports not-ready
+        (the reindex-observability slice): mid-rebuild reads answer incomplete
+        results, so the banner says so. One probe per tick on the worker
+        thread; the done callback owns the NEXT timer — reschedule only while
+        the answer is False, go quiet on ready/unknown (or a workspace
+        switch)."""
+        self._cancel_readiness_watch()
+
+        def tick() -> bool:
+            if self._workspace_id != workspace_id or self._readiness_timer is None:
+                self._readiness_timer = None
+                return False
+            self._readiness_timer = None  # a probe is in flight; done() owns the next timer
+
+            def work() -> bool | None:
+                try:
+                    return client.stats(workspace_id).projection_ready
+                except Exception:
+                    return None
+
+            def done(ready: bool | None) -> None:
+                if self._workspace_id != workspace_id:
+                    return
+                self._readiness_banner_set(ready is False)
+                if ready is False:
+                    self._readiness_timer = GLib.timeout_add_seconds(30, tick)
+                else:
+                    self._readiness_timer = None
+
+            def failed(_error: object) -> None:
+                if self._workspace_id == workspace_id:
+                    self._readiness_timer = GLib.timeout_add_seconds(30, tick)
+
+            run_in_worker(work, on_done=done, on_error=failed)
+            return False
+
+        # First probe runs immediately — the rebuild window matters most at
+        # open / right after a server update.
+        self._readiness_timer = GLib.timeout_add_seconds(0, tick)
+
+    def _readiness_banner_set(self, revealed: bool) -> None:
+        self._reindex_banner.set_revealed(revealed)
+
+    def _cancel_readiness_watch(self) -> None:
+        if self._readiness_timer is not None:
+            GLib.source_remove(self._readiness_timer)
+            self._readiness_timer = None
+        self._reindex_banner.set_revealed(False)
+
+    def _on_sharing_clicked(self, *_args: object) -> None:
+        client = self._require_client()
+        master_key = self._master_key
+        if client is None or master_key is None:
+            self.show_toast("Sign in with your password to manage encryption identities")
+            return
+        if self._custody is None:
+            self._custody = RecipientCustody(client, master_key)
+        SharingDialog(custody=self._custody, on_accepted=self._load_workspaces).present(self)
+
     def _resolve_workspace_crypto(self, client: NoteesClient, workspace_id: str) -> EnvelopeCrypto | None:
-        """Fetch-or-ensure the workspace key and return the engine's provider.
+        """Resolve recipient custody and return its refreshing engine provider.
 
-        Runs on the worker thread BEFORE the engine constructs — the crypto
-        is a constructor requirement (E2EE is the only mode). Returns
-        ``None `` when content sync must refuse (the window shows the locked
-        banner):
-
-        - the key status is undetectable (an operator/API-key principal is
-          403'd off ``/key ``; an offline start cannot ask);
-        - the workspace is keyed and this session has no usable key (no
-          master key in memory, or the wrapped record does not open under
-          the account's current master key);
-        - the workspace has no key record and no master key to ensure one
-          (a pre-E2EE legacy row — the migrate-e2ee script is the
-          remediation);
-        - the ensure-PUT (mint + store a fresh key) failed.
-
-        There is no plaintext fallback: every arm refuses loud.
+        The resolver lazily publishes/reads the account identity, opens every
+        caller wrap by epoch, and dual-reads the creator singleton as epoch 0.
+        Later read/write boundaries refresh the keyring: rotation advances the
+        current key, and removed members fail closed instead of using an old
+        one. ``None`` means the window must show the locked banner.
         """
         master_key = self._master_key
-        try:
-            wrapped = client.fetch_workspace_key(workspace_id)
-        except ApiError as exc:
-            # Undetectable: an operator/API-key principal is 403'd off /key
-            # and an offline start cannot ask — refuse content sync (locked).
-            _log.warning("Workspace key status unknown for %s (%s); content sync refused", workspace_id, exc.detail)
-            return None
         if master_key is None:
-            if wrapped is not None:
-                # Keyed workspace, no master key (a fresh key-only session,
-                # or a session whose login predates custody): FAIL LOUD.
-                _log.warning("Workspace %s is encrypted but no master key is in memory; refusing content sync", workspace_id)
-                return None
-            # No wrapped key and no master key to ensure one: a pre-E2EE
-            # legacy workspace — nothing here can key it; the migrate-e2ee
-            # script is the remediation.
-            _log.warning(
-                "Workspace %s has no key record and no master key to ensure one; refusing content sync "
-                "(run the migrate-e2ee script to key it)",
-                workspace_id,
-            )
+            _log.warning("Workspace %s is encrypted but no master key is in memory; refusing content sync", workspace_id)
             return None
-        if wrapped is None:
-            try:
-                wrapped = client.store_workspace_key(workspace_id, wrap_workspace_key(master_key, generate_workspace_key()))
-            except ApiError as exc:
-                _log.warning("Workspace key store failed for %s (%s); content sync refused", workspace_id, exc.detail)
-                return None
         try:
-            return WorkspaceKeyCrypto(unwrap_workspace_key(master_key, wrapped))
-        except ValueError as exc:
-            # The wrapped record does not open under this account's current
-            # master key (wrapped under a former password): we KNOW the
-            # workspace is keyed and have no usable key — fail loud, never
-            # silent plaintext sync.
-            _log.warning("Workspace key unwrap failed for %s (%s); refusing content sync", workspace_id, exc)
+            if self._custody is None:
+                self._custody = RecipientCustody(client, master_key)
+            return self._custody.refreshing_crypto(workspace_id)
+        except (CustodyError, ApiError, ValueError) as exc:
+            _log.warning("Workspace recipient custody failed for %s (%s); refusing content sync", workspace_id, exc)
             return None
 
     def _on_workspace_opened(self, workspace_id: str, proceed: bool, restored: bool) -> None:
