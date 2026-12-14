@@ -306,11 +306,15 @@ export class WorkspaceClientWrites {
 
   /** Trash (default) or permanently delete an object and its subtree. */
   async deleteObject(id: string, opts: DeleteObjectOptions = {}): Promise<void> {
+    const affectedNodeIds = this.ctx.revisions.descendantsOf([id]);
+    if (affectedNodeIds.length > 10_000) {
+      throw new Error("Cannot delete a subtree with more than 10,000 nodes in one operation.");
+    }
     this.ctx.enqueueLocal(
       this.ctx.buildEnvelope(
         "object.delete",
         { objectId: id, permanent: opts.permanent ?? false },
-        [id],
+        affectedNodeIds,
       ),
     );
   }

@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(web): declare the complete pre-delete subtree for sharing revocation.** `deleteObject` now authors every descendant id (fail-loud above the envelope's 10,000-id cap) instead of only the root, allowing the relay to revoke nested public/confidential artifacts on parent trash or purge. Restoration does not reactivate them.
+  - Verification: `workspace-client` 22 tests + `@notees/web` typecheck green, including the new three-level affected-id pin.
+  - Files: `apps/web/src/core/workspace-client/{client-writes.ts,read-revisions.ts}`, `apps/web/test/workspace-client.test.ts`, `CHANGELOG.md`.
+
 - **feat(flutter): port recipient wrapping and mixed-epoch crypto lockstep.** Flutter now matches the TypeScript P-256 identity/fingerprint, private-JWK custody, ephemeral-ECDH/HKDF/AES-GCM recipient wraps, strict envelope `keyEpoch`, epoch-prefixed snapshots, and epoch-aware SyncV2 provider, including file-backed snapshots. Existing single-key callers remain compatible; the mixed-epoch fixture is byte-identical across TS, GTK, and Flutter.
   - Verification: focused crypto/sync/fixture suites 203 tests green; `flutter analyze` clean; canonical fixture SHA-256 matches.
   - Files: `clients/flutter/lib/domain/{models/relay/{operation_envelope.dart,payload_crypto.dart,recipient_crypto.dart},services/{crypto_provider.dart,sync_v2_service.dart}}`, `clients/flutter/test/{fixtures/wire/envelope-encrypted-mixed-epochs.json,recipient_crypto_test.dart,epoch_crypto_test.dart}` plus fixture/sync gates, `clients/flutter/CHANGELOG.md`, `CHANGELOG.md`.
