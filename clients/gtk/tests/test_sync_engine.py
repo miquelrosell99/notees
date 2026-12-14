@@ -35,8 +35,10 @@ from notees_gtk.core.api import (
 from notees_gtk.core.protocol.clock import Clock, Hlc
 from notees_gtk.core.protocol.crypto import (
     WorkspaceKeyCrypto,
+    WorkspaceKeyringCrypto,
     decrypt_bytes,
     encrypt_bytes,
+    encrypt_envelope,
     generate_workspace_key,
 )
 from notees_gtk.core.protocol.ids import new_uuid7
@@ -842,6 +844,31 @@ class TestE2eeBoundary:
         assert result.applied == 1
         row = b_store.node(WS, uid("shared"))
         assert row is not None and row.content_plain == "shared secret"
+
+    def test_keyring_replays_mixed_epochs_and_seals_new_writes_with_the_current_key(
+        self, store: LocalStore
+    ) -> None:
+        legacy_key = bytes([0x20] * 32)
+        current_key = bytes([0x30] * 32)
+        relay = FakeRelayClient(WS)
+        relay.receive_remote(encrypt_envelope(legacy_key, create_env(uid("legacy"), content="epoch zero", hlc=(2, 0))))
+        relay.receive_remote(
+            encrypt_envelope(current_key, create_env(uid("current"), content="epoch one", hlc=(3, 0)), 1)
+        )
+        engine = make_engine(
+            relay,
+            store,
+            crypto=WorkspaceKeyringCrypto(keys={0: legacy_key, 1: current_key}, current_epoch=1),
+        )
+        assert engine.pull().applied == 2
+        assert store.node(WS, uid("legacy")) is not None
+        assert store.node(WS, uid("current")) is not None
+
+        store.enqueue(create_env(uid("next"), content="new write", hlc=(4, 0)))
+        assert engine.push().sent == 1
+        wire = relay.batch_calls[0][0]
+        assert wire.key_epoch == 1
+        assert WorkspaceKeyCrypto(current_key).decrypt_envelope(wire).payload["objectId"] == uid("next")
 
     def test_tampered_ciphertext_with_a_key_fails_loud(self, store: LocalStore) -> None:
         key = generate_workspace_key()

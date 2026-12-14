@@ -25,7 +25,7 @@ import pytest
 from conftest import normalize_json
 from pydantic import BaseModel, ValidationError
 
-from notees_gtk.core.protocol.crypto import b64u_decode, decrypt_envelope
+from notees_gtk.core.protocol.crypto import b64u_decode, decrypt_envelope, envelope_key_epoch
 from notees_gtk.core.protocol.models import (
     PROTOCOL_VERSION,
     WS_PROTOCOL_VERSION,
@@ -80,6 +80,7 @@ WIRE_ENVELOPE_LIST_FIXTURES = [
     "wire/class-unassign.json",
     "wire/code-block.json",
     "wire/embed-ref-view.json",
+    "wire/envelope-encrypted-mixed-epochs.json",
     "wire/envelope-encrypted.json",
     "wire/hr.json",
     "wire/heading-content.json",
@@ -166,14 +167,21 @@ def test_wire_encrypted_fixture_decrypts_and_validates_against_strict_schemas() 
     """The lockstep contract: the fixture key opens every $e envelope and the
     OPENED payload validates against the strict per-opType schema (not just
     "decrypts to something")."""
-    raw = json.loads((FIXTURES_DIR / "wire/envelope-encrypted.json").read_text())
-    key = b64u_decode(raw["crypto"]["workspaceKey"])
-    assert len(key) == 32
-    for item in raw["envelopes"]:
-        envelope = RelayEnvelope.model_validate(item)
-        opened = decrypt_envelope(key, envelope)
-        assert "$e" not in opened.payload
-        validate_payload(envelope.op_type, opened.payload)
+    for fixture_name in ("envelope-encrypted.json", "envelope-encrypted-mixed-epochs.json"):
+        raw = json.loads((FIXTURES_DIR / f"wire/{fixture_name}").read_text())
+        crypto = raw["crypto"]
+        for item in raw["envelopes"]:
+            envelope = RelayEnvelope.model_validate(item)
+            key_epoch = envelope_key_epoch(envelope)
+            encoded_key = crypto.get("workspaceKeys", {}).get(str(key_epoch))
+            if encoded_key is None and key_epoch == 0:
+                encoded_key = crypto.get("workspaceKey")
+            assert isinstance(encoded_key, str)
+            key = b64u_decode(encoded_key)
+            assert len(key) == 32
+            opened = decrypt_envelope(key, envelope)
+            assert "$e" not in opened.payload
+            validate_payload(envelope.op_type, opened.payload)
 
 
 def test_every_fixture_file_is_covered() -> None:

@@ -45,8 +45,9 @@ AGENTS.md
   strict op payload schemas (zod `.strict()` parity), the strict query-AST v2
   model (`query_ast.py` — the `query` content token's grammar), content grammar,
   deterministic date-node ids, the RR5 recurrence grammar (`recurrence.py` —
-  the `packages/domain/src/recurrence.ts` port), HLC clock, feature map. No
-  GTK imports.
+  the `packages/domain/src/recurrence.ts` port), HLC clock, feature map, E2EE
+  payload/snapshot crypto with key epochs, and P-256 account identities +
+  per-recipient workspace-key wraps (`recipient_crypto.py`). No GTK imports.
 - `src/notees_gtk/core/api/` — synchronous REST client (`/api/relay/v2` +
   login/2FA), typed error taxonomy, threaded WebSocket client (WS framing v2).
 - `src/notees_gtk/core/sync/` — the two-way sync engine (outbox drain,

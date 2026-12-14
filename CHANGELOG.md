@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(gtk): port recipient wrapping and mixed-epoch crypto lockstep.** GTK now matches the TypeScript P-256 identity/fingerprint, private-JWK custody, ephemeral-ECDH/HKDF/AES-GCM recipient wraps, strict envelope `keyEpoch`, epoch-prefixed snapshots, and epoch-aware sync provider. Legacy payloads stay epoch 0; the mixed-epoch fixture is byte-identical across TS and GTK.
+  - Verification: focused 372 passed / 2 xfailed; full GTK 1948 passed / 2 skipped / 2 xfailed; ruff + mypy clean; fixture SHA-256 matches the canonical corpus.
+  - Files: `clients/gtk/src/notees_gtk/core/protocol/{crypto.py,models.py,recipient_crypto.py}`, `clients/gtk/tests/{fixtures/wire/envelope-encrypted-mixed-epochs.json,test_epoch_crypto.py,test_recipient_crypto.py,test_fixtures.py,test_store_fixtures.py,test_sync_engine.py}`, `clients/gtk/{README.md,AGENTS.md,CHANGELOG.md}`, `CHANGELOG.md`.
+
 - **feat(web): persist device workspace keys by epoch.** Custody records now address `(workspaceId, keyEpoch)` while legacy epoch-0 records keep their original ids, restore every retained epoch for offline history, report the newest current epoch, and delete all epochs together on workspace removal. Existing single-key callers retain their defaults.
   - Verification: custody/offline suites 24 tests + `@notees/web` typecheck green, including mixed-epoch restore and whole-workspace cleanup.
   - Files: `apps/web/src/core/master-key-storage.ts`, `apps/web/test/workspace-key-custody-cleanup.test.tsx`, `CHANGELOG.md`.
