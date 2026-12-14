@@ -37,6 +37,7 @@ class OperationEnvelope {
     required this.payload,
     required this.timestamp,
     this.client,
+    this.keyEpoch,
     this.protocolVersion = kRelayProtocolVersion,
   });
 
@@ -54,6 +55,7 @@ class OperationEnvelope {
   final List<String> affectedNodeIds;
   final String opType;
   final Map<String, dynamic> payload;
+  final int? keyEpoch;
   final int protocolVersion;
 
   /// ISO-8601 UTC timestamp; required in v2 (`z.string().datetime()`).
@@ -141,6 +143,14 @@ class OperationEnvelope {
     if (payload is! Map<String, dynamic>) {
       throw FormatException('Relay envelope has a missing payload', id);
     }
+    final keyEpoch = json['keyEpoch'];
+    if (keyEpoch != null &&
+        (keyEpoch is! int || keyEpoch < 0 || keyEpoch > 9007199254740991)) {
+      throw FormatException(
+        'keyEpoch must be a nonnegative safe integer: $keyEpoch',
+        id,
+      );
+    }
     _validateEncryptedSlot(payload, id);
     return OperationEnvelope(
       id: id,
@@ -152,6 +162,7 @@ class OperationEnvelope {
       affectedNodeIds: affectedNodeIds.cast<String>(),
       opType: opType,
       payload: payload,
+      keyEpoch: keyEpoch,
       timestamp: timestamp,
     );
   }
@@ -190,6 +201,7 @@ class OperationEnvelope {
         'affectedNodeIds': affectedNodeIds,
         'opType': opType,
         'timestamp': timestamp,
+        if (keyEpoch != null) 'keyEpoch': keyEpoch,
         'payload': payload,
       };
 
@@ -203,6 +215,7 @@ class OperationEnvelope {
     List<String>? affectedNodeIds,
     String? opType,
     Map<String, dynamic>? payload,
+    int? keyEpoch,
     int? protocolVersion,
     String? timestamp,
   }) =>
@@ -216,6 +229,7 @@ class OperationEnvelope {
         affectedNodeIds: affectedNodeIds ?? this.affectedNodeIds,
         opType: opType ?? this.opType,
         payload: payload ?? this.payload,
+        keyEpoch: keyEpoch ?? this.keyEpoch,
         protocolVersion: protocolVersion ?? this.protocolVersion,
         timestamp: timestamp ?? this.timestamp,
       );

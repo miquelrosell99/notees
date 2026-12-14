@@ -48,6 +48,7 @@ void main() {
     'class-unassign.json',
     'code-block.json',
     'embed-ref-view.json',
+    'envelope-encrypted-mixed-epochs.json',
     'envelope-encrypted.json',
     'external-ref.json',
     'hr.json',
@@ -93,13 +94,24 @@ void main() {
   List<Map<String, dynamic>> envelopesOf(Map<String, dynamic> fixture) =>
       (fixture['envelopes'] as List<dynamic>).cast<Map<String, dynamic>>();
 
-  /// The public test key behind `envelope-encrypted.json`'s `crypto` block
-  /// (b64u 32 bytes). Raw `$e` payloads are SHAPE-validated only
+  /// The public test keys behind encrypted fixtures' `crypto` blocks
+  /// (b64u 32 bytes, selected by envelope epoch when keyed by epoch).
+  /// Raw `$e` payloads are SHAPE-validated only
   /// (`OperationEnvelope.fromJson`); the strict op registry runs on the
   /// OPENED plaintext.
-  late final SecretKey fixtureWorkspaceKey = importWorkspaceKey(
-    loadFixture('envelope-encrypted.json')['crypto']['workspaceKey'] as String,
-  );
+  SecretKey fixtureWorkspaceKey(
+    String fixtureName,
+    OperationEnvelope envelope,
+  ) {
+    final crypto = loadFixture(fixtureName)['crypto'] as Map<String, dynamic>;
+    final epochKeys = crypto['workspaceKeys'];
+    if (epochKeys is Map<String, dynamic>) {
+      return importWorkspaceKey(
+        epochKeys['${envelopeKeyEpoch(envelope)}'] as String,
+      );
+    }
+    return importWorkspaceKey(crypto['workspaceKey'] as String);
+  }
 
   Future<void> expectEnvelopeRoundTrips(
     Map<String, dynamic> raw,
@@ -122,7 +134,10 @@ void main() {
         throwsFormatException,
         reason: '$fixtureName raw \$e payload must not be schema-validated',
       );
-      final opened = await decryptEnvelope(fixtureWorkspaceKey, envelope);
+      final opened = await decryptEnvelope(
+        fixtureWorkspaceKey(fixtureName, envelope),
+        envelope,
+      );
       expect(
         () =>
             OperationPayloads.validatePayload(opened.opType, opened.payload),

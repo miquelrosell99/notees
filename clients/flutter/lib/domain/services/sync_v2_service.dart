@@ -22,11 +22,11 @@ import '../../data/repositories/sync_watermark_repository.dart';
 import '../models/relay/hlc.dart';
 import '../models/relay/operation_envelope.dart';
 import '../models/relay/operation_payloads.dart';
-import '../models/relay/payload_crypto.dart';
 import '../models/relay/property_value_shapes.dart';
 import '../models/relay/relay_requests.dart';
 import '../models/relay/store_errors.dart';
 import '../models/sync_v2.dart';
+import './crypto_provider.dart';
 import './hlc_clock.dart';
 import './relay_appliers.dart';
 import './store_change_bus.dart';
@@ -139,13 +139,18 @@ class SyncV2Service {
   /// local mode, where the log can still carry `$e` envelopes from a keyed
   /// session — replaying one without the key fails loud (never a silent
   /// skip).
-  SecretKey? _workspaceKey;
+  EnvelopeCrypto? _crypto;
 
   /// Installs (or clears, with null — the lock-refusal and teardown arms)
   /// the workspace's E2EE key at the sync boundary: decrypt-before-apply at
   /// [_applyServerEnvelopes], encrypt-a-copy at [flush], snapshot
   /// seal/decrypt.
-  set workspaceKey(SecretKey? key) => _workspaceKey = key;
+  set workspaceKey(SecretKey? key) {
+    _crypto = key == null ? null : KeyCryptoProvider(key);
+  }
+
+  /// Installs a keyring or another provider with the same sync boundary.
+  set cryptoProvider(EnvelopeCrypto? provider) => _crypto = provider;
 
   String get clientId => _clientId;
 
@@ -427,11 +432,11 @@ class SyncV2Service {
         // local echo below stay plaintext (encrypt-a-copy). The wire path
         // always holds a key (custody resolves or refuses loud before a
         // server-attached sync runs); serverless mode never reaches here.
-        if (_workspaceKey == null) {
+        if (_crypto == null) {
           throw StateError('push without a workspace key (E2EE is the only mode)');
         }
         final wireEnvelopes = await Future.wait(
-          envelopes.map((e) => encryptEnvelope(_workspaceKey!, e)),
+          envelopes.map((e) => _crypto!.encryptEnvelope(e)),
         );
         await _relay.pushBatch(wireEnvelopes);
         await _applyLocalAndRecord(envelopes);
@@ -636,13 +641,13 @@ class SyncV2Service {
               'sealed envelopes.',
             );
           } else {
-            if (_workspaceKey == null) {
+            if (_crypto == null) {
               throw StateError(
                 'sealed snapshot without a workspace key (E2EE is the only mode)',
               );
             }
             try {
-              await decryptBytesToFile(_workspaceKey!, sealedPath, plainPath);
+              await _crypto!.decryptSnapshot(sealedPath, plainPath);
             } on SecretBoxAuthenticationError catch (e) {
               throw SyncV2Exception(
                 'snapshot decryption failed: wrong workspace key or '
@@ -823,9 +828,9 @@ class SyncV2Service {
   Future<List<OperationEnvelope>> _decryptForApply(
     List<OperationEnvelope> envelopes,
   ) async {
-    if (_workspaceKey != null) {
+    if (_crypto != null) {
       return Future.wait(
-        envelopes.map((e) => decryptEnvelope(_workspaceKey!, e)),
+        envelopes.map((e) => _crypto!.decryptEnvelope(e)),
       );
     }
     if (envelopes.any((e) => e.payload.containsKey(r'$e'))) {
@@ -1224,12 +1229,12 @@ class SyncV2Service {
         if (await File(buildPath).length() >= _snapshotCompactThreshold) {
           await _cache.compactSnapshotFile(buildPath);
         }
-        if (_workspaceKey == null) {
+        if (_crypto == null) {
           throw StateError(
             'snapshot upload without a workspace key (E2EE is the only mode)',
           );
         }
-        await encryptBytesToFile(_workspaceKey!, buildPath, sealedPath);
+        await _crypto!.encryptSnapshot(buildPath, sealedPath);
         final wirePath = sealedPath;
         const sealed = true;
         final wireSize = await File(wirePath).length();
