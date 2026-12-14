@@ -470,6 +470,59 @@ describe("SyncDetailsModal", () => {
     expect(screen.queryByText("Untitled")).toBeNull();
   });
 
+  it("renders a property change as before → after and expands the full change panel", async () => {
+    const queue: SyncQueueItem[] = [
+      makeQueueItem({
+        id: "e1",
+        nodeId: "n1",
+        state: "done",
+        result: "pushed",
+        verb: "set property",
+        detail: 'Status → "Done"',
+        change: { label: "Status", before: "Pending", after: "Done", unchanged: false },
+      }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Status: “Pending” → “Done”")).toBeTruthy();
+    expect(screen.queryByText("Previous")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show change details" }));
+    expect(screen.getByText("Previous")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.getByText("New")).toBeTruthy();
+    expect(screen.getByText("Done")).toBeTruthy();
+  });
+
+  it("marks an identical property rewrite as unchanged", async () => {
+    const queue: SyncQueueItem[] = [
+      makeQueueItem({
+        id: "e1",
+        nodeId: "n1",
+        state: "done",
+        result: "applied",
+        direction: "in",
+        verb: "set property",
+        detail: 'Citekey → "blasi2014biofilmremovalfrom"',
+        change: { label: "Citekey", before: "blasi2014biofilmremovalfrom", after: "blasi2014biofilmremovalfrom", unchanged: true },
+      }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Citekey → “blasi2014biofilmremovalfrom” (unchanged)")).toBeTruthy();
+  });
+
   it("a failed row shows the error, the attempt count, and the retry countdown", async () => {
     const queue: SyncQueueItem[] = [
       makeQueueItem({

@@ -204,6 +204,33 @@
   transform: rotate(180deg);
 }
 
+.sync-details-queue-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--shape-small);
+  background: var(--md-sys-color-surface-container-high);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
+}
+
+.sync-details-queue-change__row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.sync-details-queue-change__label {
+  flex-shrink: 0;
+  min-width: 6ch;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sync-details-queue-change__meta {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
 /* The hover-reveal open arrow (the workspace-manager card idiom): at rest
    the row reads as pure diagnostics; reaching for the row surfaces the
    affordance. Keyboard focus reveals always. */

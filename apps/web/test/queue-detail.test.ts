@@ -10,11 +10,22 @@
 import { describe, expect, it } from "vitest";
 import { newEnvelope, type Envelope } from "@notees/protocol";
 
-import { queueDetailFor, queueRowTitleFor } from "../src/core/queue-detail.js";
+import {
+  queueDetailFor,
+  queuePropertyChangeFor,
+  queueRowTitleFor,
+} from "../src/core/queue-detail.js";
 import type { UndoCaptureSource } from "../src/core/undo-journal.js";
 
 const SCHEMAS: Record<string, { name: string; type: string; options?: unknown }> = {
-  "00000000-0000-0000-0000-0000000000a1": { name: "Status", type: "select", options: [{ id: "opt-done", label: "Done" }] },
+  "00000000-0000-0000-0000-0000000000a1": {
+    name: "Status",
+    type: "select",
+    options: [
+      { id: "opt-pending", label: "Pending" },
+      { id: "opt-done", label: "Done" },
+    ],
+  },
   "00000000-0000-0000-0000-0000000000a2": { name: "Authors", type: "object" },
   "00000000-0000-0000-0000-0000000000a3": { name: "Location", type: "text" },
   "00000000-0000-0000-0000-0000000000a4": { name: "URL", type: "text" },
@@ -249,6 +260,44 @@ describe("queueDetailFor — fallback discipline", () => {
     expect(
       detail(envelope("property.set", { objectId: NODE.object1, propertySchemaId: SCHEMA.note, value: long })),
     ).toBe(`Note → “${"a".repeat(48)}…”`);
+  });
+});
+
+describe("queuePropertyChangeFor", () => {
+  const titles: Record<string, string> = { [NODE.inbox]: "Inbox" };
+  const nodeTitle = (id: string) => titles[id] ?? null;
+
+  it("flattens the prior row and the new value with select option labels", () => {
+    const env = envelope("property.set", {
+      objectId: NODE.object1,
+      propertySchemaId: SCHEMA.status,
+      value: "opt-done",
+      idx: 0,
+    });
+    const prior = { elementId: "e1", idx: 0, value: "opt-pending", metadata: null };
+    expect(queuePropertyChangeFor(env, prior, capture(), nodeTitle)).toEqual({
+      label: "Status",
+      before: "Pending",
+      after: "Done",
+      unchanged: false,
+    });
+  });
+
+  it("flags an identical rewrite as unchanged and a fresh set as before=null", () => {
+    const env = envelope("property.set", {
+      objectId: NODE.object1,
+      propertySchemaId: SCHEMA.note,
+      value: "same",
+      idx: 0,
+    });
+    const prior = { elementId: "e1", idx: 0, value: "same", metadata: null };
+    expect(queuePropertyChangeFor(env, prior, capture(), nodeTitle)?.unchanged).toBe(true);
+    expect(queuePropertyChangeFor(env, null, capture(), nodeTitle)).toEqual({
+      label: "Note",
+      before: null,
+      after: "same",
+      unchanged: false,
+    });
   });
 });
 

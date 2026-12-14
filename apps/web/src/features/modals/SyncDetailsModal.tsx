@@ -228,10 +228,20 @@ function QueueRow({
   onOpenNode,
   onClose,
 }: QueueRowProps) {
+  const [detailExpanded, setDetailExpanded] = useState(false);
+  const change = item.change ?? null;
+  const detailSegment =
+    change !== null
+      ? change.unchanged
+        ? `${change.label} → “${change.after}” (unchanged)`
+        : change.before !== null && change.after !== null
+          ? `${change.label}: “${change.before}” → “${change.after}”`
+          : item.detail
+      : item.detail;
   const segments: ReactNode[] = [];
   if (!child) {
     if (title !== null && !titleStatesAction) segments.push(item.verb);
-    if (item.detail !== null) segments.push(item.detail);
+    if (detailSegment !== null) segments.push(detailSegment);
   }
   segments.push(formatAge(Date.now() - item.at));
   if (item.attempts > 1) segments.push(<AttemptsSegment key="attempts" attempts={item.attempts} />);
@@ -282,8 +292,34 @@ function QueueRow({
         {!errorShared && item.lastError !== null && (
           <span className="sync-details-queue-error">{item.lastError}</span>
         )}
+        {detailExpanded && change !== null && (
+          <span className="sync-details-queue-change">
+            <span className="sync-details-queue-change__row">
+              <span className="sync-details-queue-change__label">Previous</span>
+              <span>{change.before ?? "(unset)"}</span>
+            </span>
+            <span className="sync-details-queue-change__row">
+              <span className="sync-details-queue-change__label">New</span>
+              <span>{change.after ?? "(cleared)"}</span>
+            </span>
+            <span className="sync-details-queue-change__meta">
+              {new Date(item.at).toLocaleString()} · {item.opType}
+            </span>
+          </span>
+        )}
       </span>
       <span className="sync-details-queue-trailing">
+        {!child && change !== null && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="mdi mdi-chevron-down"
+            aria-expanded={detailExpanded}
+            aria-label={detailExpanded ? "Hide change details" : "Show change details"}
+            className={`sync-details-queue-chevron${detailExpanded ? " is-expanded" : ""}`}
+            onClick={() => setDetailExpanded((open) => !open)}
+          />
+        )}
         {groupCount !== undefined && groupCount > 1 && (
           <Button
             size="xs"

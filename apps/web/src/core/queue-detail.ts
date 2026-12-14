@@ -11,7 +11,51 @@
 
 import type { Envelope } from "@notees/protocol";
 
-import type { UndoCaptureSource } from "./undo-journal.js";
+import type { UndoCaptureSource, UndoPropertyValueSnapshot } from "./undo-journal.js";
+
+/** A single-slot property edit's before/after read for the sync queue row. */
+export interface QueueValueChange {
+  /** Property display name. */
+  label: string;
+  /** Flattened prior value (null = the slot was unset). */
+  before: string | null;
+  /** Flattened new value (null = cleared). */
+  after: string | null;
+  /** True when both flatten to the same text (a no-op rewrite). */
+  unchanged: boolean;
+}
+
+/**
+ * Derive the before/after change of a single-slot `property.set` /
+ * `property.unset` from the pre-apply row snapshot, using the same value
+ * flattening as the detail line. Null for multi-element edits and other ops.
+ */
+export function queuePropertyChangeFor(
+  envelope: Envelope,
+  priorRow: UndoPropertyValueSnapshot | null,
+  capture: UndoCaptureSource,
+  nodeTitle: (id: string) => string | null,
+): QueueValueChange | null {
+  if (envelope.opType !== "property.set" && envelope.opType !== "property.unset") return null;
+  const p = envelope.payload as Record<string, unknown>;
+  if (p.elementId !== undefined) return null;
+  if (typeof p.propertySchemaId !== "string") return null;
+  const snapshot = capture.schemaSnapshot(p.propertySchemaId);
+  if (snapshot === null) return null;
+  const schema = { type: snapshot.type, options: snapshot.options };
+  const before =
+    priorRow === null ? null : propertyValueText(priorRow.value, schema, nodeTitle);
+  const after =
+    envelope.opType === "property.set"
+      ? propertyValueText(p.value, schema, nodeTitle)
+      : null;
+  return {
+    label: snapshot.name,
+    before,
+    after,
+    unchanged: before !== null && after !== null && before === after,
+  };
+}
 
 const DETAIL_VALUE_MAX = 48;
 

@@ -1176,6 +1176,7 @@ export class SyncEngine {
         ? [...plain].sort((a, b) => (seqs[a.id] ?? 0) - (seqs[b.id] ?? 0))
         : plain;
 
+    if (!replay) this.callbacks.onBeforeRemoteApply?.(ordered);
     const applyStart = this.now();
     // Deferred-apply rides remote replay (the reindex-observability follow-up):
 // an op whose target does not exist yet is parked within the batch and

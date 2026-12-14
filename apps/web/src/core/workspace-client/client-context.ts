@@ -28,7 +28,13 @@ import {
   type NodeRow,
 } from "@notees/store";
 
-import { UndoJournal, type UndoCaptureSource, type UndoRecordMode } from "../undo-journal.js";
+import {
+  UndoJournal,
+  type UndoCaptureSource,
+  type UndoPropertyValueSnapshot,
+  type UndoRecordMode,
+} from "../undo-journal.js";
+import type { QueueValueChange } from "../queue-detail.js";
 import { mapNode, nodeRowStamp } from "./mappers.js";
 import { ReadRevisions } from "./read-revisions.js";
 import type { WorkflowEvaluator } from "../workflow-evaluator.js";
@@ -145,8 +151,18 @@ export class ClientContext {
    */
   readonly pendingPushSummaries = new Map<
     string,
-    { opType: string; verb: string; detail: string | null; nodeId: string | null }
+    {
+      opType: string;
+      verb: string;
+      detail: string | null;
+      nodeId: string | null;
+      change?: QueueValueChange | null;
+    }
   >();
+  /** The pre-apply read seam (shared with the undo journal). */
+  readonly captureSource: UndoCaptureSource;
+  /** Pre-apply property snapshots of outgoing single-slot edits, keyed by envelope id. */
+  readonly pendingPriorValues = new Map<string, UndoPropertyValueSnapshot | null>();
   /**
    * In-flight client snapshot-upload progress (engine onSnapshotUpload);
    * mirrored here so status() reads it between callback firings. Drives the
@@ -170,7 +186,8 @@ export class ClientContext {
     this.restServerUrl =
       options.serverUrl !== undefined && options.serverUrl !== "" ? options.serverUrl : null;
     this.restApiKey = options.apiKey !== undefined && options.apiKey !== "" ? options.apiKey : null;
-    this.undoJournal = new UndoJournal({ capture: createCaptureSource(this) });
+    this.captureSource = createCaptureSource(this);
+    this.undoJournal = new UndoJournal({ capture: this.captureSource });
     // The walk closures MUST NOT cache prepared statements across calls: a
     // snapshot restore (pull path) swaps the store's underlying database,
     // and a statement bound to the discarded image throws "Database closed".
@@ -270,6 +287,24 @@ export class ClientContext {
     // invisible to post-apply walks, and the read-revision stamps must see
     // it (getChildren(oldParent) re-serves after a child leaves).
     const oldAncestors = this.collectOldAncestors(envelope);
+    if (envelope.opType === "property.set" || envelope.opType === "property.unset") {
+      const p = envelope.payload as Record<string, unknown>;
+      if (
+        typeof p.objectId === "string" &&
+        typeof p.propertySchemaId === "string" &&
+        p.elementId === undefined
+      ) {
+        this.pendingPriorValues.set(
+          envelope.id,
+          this.captureSource.propertyValue(
+            p.objectId,
+            p.propertySchemaId,
+            undefined,
+            typeof p.idx === "number" ? p.idx : 0,
+          ),
+        );
+      }
+    }
     const prepared = this.undoJournal.prepare(envelope);
     const summary = this.requireEngine().enqueue(envelope);
     this.undoJournal.commit(prepared, mode, verbOverride);

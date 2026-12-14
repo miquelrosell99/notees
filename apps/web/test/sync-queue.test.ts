@@ -142,6 +142,29 @@ describe("sync queue", () => {
     expect(incomingAfter.some((item) => item.verb === "create")).toBe(incomingBefore > 0);
   });
 
+  it("captures before → after values on local property edits and live incoming property edits", async () => {
+    const relay = new MemoryRelay();
+    const clientA = await createClient(relay);
+    const clientB = await createClient(relay);
+    await clientA.bootstrapWorkspace(WS);
+    const schemaId = crypto.randomUUID();
+    const pageId = await clientA.createObject({ name: "Diff page", isEmbedded: false });
+    await clientA.createPropertySchema({ id: schemaId, name: "Stage", type: "text" });
+    await clientA.setProperty(pageId, schemaId, "Draft", 0);
+    await clientA.sync();
+    await clientB.bootstrapWorkspace(WS);
+    await clientB.sync();
+
+    await clientA.setProperty(pageId, schemaId, "Review", 0);
+    await clientA.sync();
+    const localRow = clientA.syncQueue().find((item) => item.verb === "set property");
+    expect(localRow?.change).toEqual({ label: "Stage", before: "Draft", after: "Review", unchanged: false });
+
+    await clientB.pull();
+    const remoteRow = clientB.syncQueue().find((item) => item.direction === "in" && item.verb === "set property");
+    expect(remoteRow?.change).toEqual({ label: "Stage", before: "Draft", after: "Review", unchanged: false });
+  });
+
   it("keeps system seed envelopes off the queue's done feed", async () => {
     const relay = new MemoryRelay();
     const client = await createClient(relay);

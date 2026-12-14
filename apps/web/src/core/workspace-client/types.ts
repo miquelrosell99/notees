@@ -15,6 +15,8 @@ import {
 import type { ContentAst, ListStyle, WorkspaceFeature } from "@notees/protocol";
 import type { SnapshotUploadProgress, SyncConflict, SyncStatus, Transport } from "@notees/sync";
 
+import type { QueueValueChange } from "../queue-detail.js";
+
 /** Sensible default depth cap for getBlockTree (cycle protection). */
 export const DEFAULT_TREE_DEPTH = 64;
 
@@ -103,6 +105,8 @@ export interface RecentChangeEntry {
   /** Per-op detail line (`Status → "Done"`) — queue-detail's read, captured at
    *  record time; null when the op names nothing extra. */
   detail: string | null;
+  /** Single-slot property before/after read (null/absent when not captured). */
+  change?: QueueValueChange | null;
   /** Primary affected node, for the row's display name; null when the op names none. */
   nodeId: string | null;
 }
@@ -132,6 +136,8 @@ export interface SyncQueueItem {
    * the op names nothing extra (the row then renders verb-only as before).
    */
   detail: string | null;
+  /** Single-slot property before/after read (null/absent when not captured). */
+  change?: QueueValueChange | null;
   /** Primary affected node, for the row's display name; null when the op names none. */
   nodeId: string | null;
   /** Wall clock: authoring time for outgoing rows, completion time for done rows. */

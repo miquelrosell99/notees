@@ -27,8 +27,16 @@ import {
   type SyncQueueItem,
   type SyncStatusSnapshot,
 } from "./types.js";
-import { undoVerbFor, type UndoCaptureSource } from "../undo-journal.js";
-import { queueDetailFor } from "../queue-detail.js";
+import {
+  undoVerbFor,
+  type UndoCaptureSource,
+  type UndoPropertyValueSnapshot,
+} from "../undo-journal.js";
+import {
+  queueDetailFor,
+  queuePropertyChangeFor,
+  type QueueValueChange,
+} from "../queue-detail.js";
 import { buildUndoCaptureSource } from "./client-undo.js";
 import { mapNode } from "./mappers.js";
 import type { ClientContext } from "./client-context.js";
@@ -92,6 +100,9 @@ export class WorkspaceClientSync {
         },
         // The workflow evaluator's hook (issue #13): evaluate every freshly
         // applied remote batch against the local store. Never blocks sync.
+        onBeforeRemoteApply: (envelopes) => {
+          for (const envelope of envelopes) this.capturePriorProperty(envelope, this.priorValues);
+        },
         onBatchApplied: (envelopes, meta) => {
           // Latest-changes feed: a catch-up page can carry thousands of
           // envelopes — only the newest CAP can survive the ring anyway.
@@ -127,11 +138,16 @@ export class WorkspaceClientSync {
           // via the same client check).
           if (envelope.client !== "seed") {
             this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+            const prior = this.ctx.pendingPriorValues.get(envelope.id) ?? null;
+            this.ctx.pendingPriorValues.delete(envelope.id);
+            const change = this.propertyChangeOf(envelope, prior);
+            if (change !== null) this.activeChanges.set(envelope.id, change);
             this.ctx.pendingPushSummaries.set(envelope.id, {
               opType: envelope.opType,
               verb: undoVerbFor(envelope, this.changeCaptureSource),
               detail: this.queueDetailOf(envelope),
               nodeId: envelope.affectedNodeIds[0] ?? null,
+              ...(change !== null ? { change } : {}),
             });
           }
         },
@@ -142,6 +158,7 @@ export class WorkspaceClientSync {
           // (seeds, cross-session replays whose enqueue predates the map)
           // simply produce no row.
           for (const id of ids) {
+            this.activeChanges.delete(id);
             const summary = this.ctx.pendingPushSummaries.get(id);
             if (summary === undefined) continue;
             this.ctx.pendingPushSummaries.delete(id);
@@ -152,6 +169,7 @@ export class WorkspaceClientSync {
               opType: summary.opType,
               verb: summary.verb,
               detail: summary.detail,
+              ...(summary.change !== undefined ? { change: summary.change } : {}),
               nodeId: summary.nodeId,
             });
           }
@@ -400,6 +418,15 @@ export class WorkspaceClientSync {
    */
   syncQueue(): SyncQueueItem[] {
     this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    const outboxIds = new Set(
+      (this.ctx.engine?.getOutboxEntries() ?? []).map((entry) => entry.envelope.id),
+    );
+    for (const id of this.activeChanges.keys()) {
+      if (!outboxIds.has(id)) this.activeChanges.delete(id);
+    }
+    for (const id of this.ctx.pendingPriorValues.keys()) {
+      if (!outboxIds.has(id)) this.ctx.pendingPriorValues.delete(id);
+    }
     const stateRank: Record<string, number> = { in_flight: 0, pending: 1, failed: 2, quarantined: 3 };
     const active: SyncQueueItem[] = (this.ctx.engine?.getOutboxEntries() ?? [])
       .filter((entry) => entry.state !== "acknowledged")
@@ -410,6 +437,7 @@ export class WorkspaceClientSync {
         opType: entry.envelope.opType,
         verb: undoVerbFor(entry.envelope, this.changeCaptureSource!),
         detail: this.queueDetailOf(entry.envelope),
+        change: this.activeChanges.get(entry.envelope.id) ?? null,
         nodeId: entry.envelope.affectedNodeIds[0] ?? null,
         at: entry.envelope.hlc.physical,
         attempts: entry.attemptCount,
@@ -428,6 +456,7 @@ export class WorkspaceClientSync {
         opType: entry.opType,
         verb: entry.verb,
         detail: entry.detail,
+        change: entry.change ?? null,
         nodeId: entry.nodeId,
         at: entry.at,
         attempts: 0,
@@ -439,6 +468,45 @@ export class WorkspaceClientSync {
   }
 
   private changeCaptureSource: UndoCaptureSource | null = null;
+  /** Pre-apply property snapshots of incoming live remote envelopes, keyed by id. */
+  private readonly priorValues = new Map<string, UndoPropertyValueSnapshot | null>();
+  /** Captured before/after reads of live outgoing envelopes, keyed by id. */
+  private readonly activeChanges = new Map<string, QueueValueChange>();
+
+  private capturePriorProperty(
+    envelope: Envelope,
+    into: Map<string, UndoPropertyValueSnapshot | null>,
+  ): void {
+    if (envelope.opType !== "property.set" && envelope.opType !== "property.unset") return;
+    const p = envelope.payload as Record<string, unknown>;
+    if (
+      typeof p.objectId !== "string" ||
+      typeof p.propertySchemaId !== "string" ||
+      p.elementId !== undefined
+    ) {
+      return;
+    }
+    this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    into.set(
+      envelope.id,
+      this.changeCaptureSource.propertyValue(
+        p.objectId,
+        p.propertySchemaId,
+        undefined,
+        typeof p.idx === "number" ? p.idx : 0,
+      ),
+    );
+  }
+
+  private propertyChangeOf(
+    envelope: Envelope,
+    prior: UndoPropertyValueSnapshot | null,
+  ): QueueValueChange | null {
+    this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    return queuePropertyChangeFor(envelope, prior, this.changeCaptureSource, (id) =>
+      this.nodeTitleOf(id),
+    );
+  }
 
   /**
    * The queue row's per-op detail line (queue-detail's read over the journal's
@@ -482,6 +550,9 @@ export class WorkspaceClientSync {
   private recordChange(envelope: Envelope, direction: RecentChangeEntry["direction"]): void {
     if (envelope.client === "seed") return;
     this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+    const prior = this.priorValues.get(envelope.id) ?? null;
+    this.priorValues.delete(envelope.id);
+    const change = this.propertyChangeOf(envelope, prior);
     this.pushDoneEntry({
       id: envelope.id,
       at: Date.now(),
@@ -489,6 +560,7 @@ export class WorkspaceClientSync {
       opType: envelope.opType,
       verb: undoVerbFor(envelope, this.changeCaptureSource),
       detail: this.queueDetailOf(envelope),
+      ...(change !== null ? { change } : {}),
       nodeId: envelope.affectedNodeIds[0] ?? null,
     });
   }

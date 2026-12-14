@@ -174,6 +174,12 @@ export interface SyncEngineCallbacks {
    * heal / epoch reset) replays historical log pages into an empty store.
    */
   onBatchApplied?: (envelopes: Envelope[], meta?: { replay: boolean }) => void;
+  /**
+   * Pre-apply snapshot hook for LIVE remote batches (`replay: false` only —
+   * never fired during a wipe-rebuild replay), letting the host read prior
+   * values before the batch's transaction overwrites them.
+   */
+  onBeforeRemoteApply?: (envelopes: Envelope[]) => void;
   onError?: (error: Error) => void;
   onStatusChange?: (status: SyncStatus, error: Error | null) => void;
   /** Honest backlog after pushes/pulls so the UI can show quarantined ops. */
