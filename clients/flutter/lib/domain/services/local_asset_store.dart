@@ -229,43 +229,53 @@ class LocalAssetService {
     return info;
   }
 
-  /// Uploads the sealed bytes of every locally stored asset to a freshly
-  /// attached server. The replayed `asset.attach` ops already pushed in
-  /// `sync.flush()` bind the asset nodes; this step only uploads the sealed
-  /// CAS bytes (`encrypted`/`mimeType`/`iv` — E2EE is the only mode).
-  /// Returns per-asset errors; failures do not abort the remaining uploads.
+  /// Uploads the bytes of every locally stored asset to a freshly attached
+  /// server, against the asset nodes the replayed ops created. Mirrors the
+  /// web client's adoption step (`defaultUploadAssetBytes` in
+  /// `frontend/src/core/adoption.ts`): one upload per distinct content hash,
+  /// posted as multipart to `POST /api/assets` with the `objectId` attach
+  /// field. Returns per-asset errors; failures do not abort the remaining
+  /// uploads.
   Future<List<String>> uploadPendingAssets(Dio dio) async {
     final errors = <String>[];
+    final keyring = await refreshActiveWorkspaceKeyring(dio);
     final seenHashes = <String>{};
     for (final asset in await store.listMetadata()) {
       // Content-addressed: one upload per distinct hash is enough.
       if (!seenHashes.add(asset.assetHash)) continue;
       try {
-        final key = activeWorkspaceKey;
-        if (key == null) {
-          throw StateError(
-            'asset upload without a workspace key (E2EE is the only mode)',
-          );
-        }
         final bytes = await store.readBytes(asset.assetHash);
         if (bytes == null) {
           throw StateError(
             'asset bytes missing locally (hash ${asset.assetHash})',
           );
         }
-        final sealed = await encryptAssetBytes(key, bytes);
+        // Same seal rule as AssetRepository.uploadFile: keyed sessions seal
+        // and declare (`encrypted`/`mimeType`/`iv`); keyless sessions post
+        // the plaintext bytes and the server sniffs as today. The replayed
+        // asset node already exists — attach via the `objectId` multipart
+        // field the shipped POST /api/assets accepts.
+        final key = activeWorkspaceKey;
+        final fields = <String, dynamic>{'objectId': asset.nodeId};
+        var payload = bytes;
+        if (key != null) {
+          final sealed = await encryptAssetBytes(key, bytes);
+          payload = sealed.blob;
+          fields['encrypted'] = '1';
+          fields['mimeType'] = asset.mimeType;
+          fields['iv'] = b64uEncode(sealed.iv);
+          fields['keyEpoch'] = '${keyring?.currentEpoch ?? 0}';
+        }
         final formData = FormData.fromMap(<String, dynamic>{
-          'encrypted': '1',
-          'mimeType': asset.mimeType,
-          'iv': b64uEncode(sealed.iv),
           'file': MultipartFile.fromBytes(
-            sealed.blob,
+            payload,
             filename: asset.originalName,
             contentType: DioMediaType.parse(asset.mimeType),
           ),
+          ...fields,
         });
         await dio.post<Map<String, dynamic>>(
-          '/api/assets',
+          '/assets',
           data: formData,
         );
       } catch (e) {

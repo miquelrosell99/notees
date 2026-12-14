@@ -36,7 +36,7 @@ class FakeAssetsApi {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          if (options.path == '/api/assets') {
+          if (options.path == '/assets') {
             final form = options.data as FormData;
             final fields = <String, dynamic>{
               for (final e in form.fields) e.key: e.value,
@@ -450,7 +450,7 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) async {
-            if (options.path == '/api/assets') {
+            if (options.path == '/assets') {
               order.add('assets');
               final form = options.data as FormData;
               await for (final _ in form.files.single.value

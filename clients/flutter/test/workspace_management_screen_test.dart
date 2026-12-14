@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/core/routing/router.dart';
+import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/core/secure/secure_storage.dart';
 import 'package:notees/data/models/server_profile.dart';
 import 'package:notees/data/repositories/auth_repository.dart';
@@ -27,6 +29,11 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
+    clearCryptoCustody();
+  });
+
+  tearDown(() {
+    clearCryptoCustody();
   });
 
   /// A scripted Dio for the create/rename endpoints the screen drives through
@@ -37,6 +44,32 @@ void main() {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
+          if (options.path == '/auth/me') {
+            handler.resolve(Response(
+              requestOptions: options,
+              data: const {'id': '30000000-0000-4000-8000-000000000001'},
+            ));
+            return;
+          }
+          if (options.path == '/auth/keys') {
+            if (options.method == 'GET') {
+              handler.reject(DioException(
+                requestOptions: options,
+                response: Response(
+                  requestOptions: options,
+                  statusCode: 404,
+                ),
+                type: DioExceptionType.badResponse,
+              ));
+            } else {
+              handler.resolve(Response(
+                requestOptions: options,
+                statusCode: 201,
+                data: options.data,
+              ));
+            }
+            return;
+          }
           if (options.method == 'POST' && options.path == '/workspaces') {
             final body = options.data as Map<String, dynamic>?;
             handler.resolve(Response(
@@ -214,6 +247,11 @@ void main() {
   });
 
   testWidgets('creating a workspace enters it (web parity)', (tester) async {
+    final master = generateMasterKey();
+    await deriveMasterKey(
+      'workspace-test-password',
+      (await createKdfRecord(master, 'workspace-test-password')).toJson(),
+    );
     final auth = await pumpScreen(tester, workspaces: []);
 
     await tester.tap(find.text('New workspace'));

@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/crypto/crypto_custody.dart';
+import '../../core/crypto/recipient_custody.dart' as recipient;
 import '../../domain/models/relay/asset_crypto.dart';
 import '../../domain/models/relay/payload_crypto.dart'
     show b64uDecode, b64uEncode;
@@ -27,6 +28,7 @@ class Asset {
     required this.sizeBytes,
     this.hash,
     this.iv,
+    this.keyEpoch = 0,
   });
 
   final String assetId;
@@ -41,6 +43,7 @@ class Asset {
   /// sealed bytes (blob layout `tag‖ct`, see asset_crypto.dart). Null means
   /// the asset is plaintext and every path behaves as before.
   final String? iv;
+  final int keyEpoch;
 
   /// image / audio / file — derived from [mimeType].
   String get category {
@@ -58,6 +61,7 @@ class Asset {
         mimeType: json['mimeType'] as String? ?? 'application/octet-stream',
         sizeBytes: (json['size'] as num?)?.toInt() ?? 0,
         iv: json['iv'] as String?,
+        keyEpoch: (json['keyEpoch'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -72,15 +76,29 @@ class AssetRepository {
 
   final Dio dio;
 
-  /// Uploads [file]'s sealed bytes to CAS (`POST /api/assets`). Attaching to
-  /// a node is a separate sealed `asset.attach` op authored through
-  /// `SyncV2Service.attachUploadedAsset` — the zero-knowledge server never
-  /// writes workspace envelopes.
+  /// Uploads [file] to CAS. When [existingNodeUuid] or [parentUuid] is
+  /// given, the upload is attached to that object server-side (the
+  /// `objectId` multipart field); both spell "attach to this node" — the
+  /// block itself is created by the node-creation path, not the upload.
   ///
+  /// When the custody cache holds the active workspace's key, the bytes are
+  /// sealed first (fresh IV, blob = tag‖ct) and the upload declares itself
+  /// so the server stores the declared type instead of magic-byte sniffing.
   /// The key is a hard requirement — E2EE is the only mode; a keyless caller
   /// is the unreachable locked/local state and fails loud.
-  Future<Asset> uploadFile(File file) {
-    return uploadPath(file.path, sealKey: activeWorkspaceKey);
+  Future<Asset> uploadFile(
+    File file, {
+    String? parentUuid,
+    String? existingNodeUuid,
+  }) async {
+    final keyring = await refreshActiveWorkspaceKeyring(dio);
+    return uploadPath(
+      file.path,
+      parentUuid: parentUuid,
+      existingNodeUuid: existingNodeUuid,
+      sealKey: activeWorkspaceKey,
+      keyEpoch: keyring?.currentEpoch ?? 0,
+    );
   }
 
   /// File-path variant of [uploadFile]: seals single-shot (GCM necessarily
@@ -89,12 +107,20 @@ class AssetRepository {
   /// capture-time values).
   Future<Asset> uploadPath(
     String path, {
+    String? parentUuid,
+    String? existingNodeUuid,
     String? mimeType,
     String? originalName,
     SecretKey? sealKey,
+    int keyEpoch = 0,
   }) async {
+    final objectId = existingNodeUuid ?? parentUuid;
     final mime = mimeType ?? LocalAssetService.mimeTypeForPath(path);
     final name = originalName ?? p.basename(path);
+    final fields = <String, dynamic>{
+      if (objectId != null) 'objectId': objectId,
+    };
+    late final MultipartFile part;
     if (sealKey == null) {
       // E2EE is the only mode: uploads always seal. A null key is the
       // unreachable locked/local state (custody refuses before any server
@@ -105,19 +131,18 @@ class AssetRepository {
     }
     final plain = await File(path).readAsBytes();
     final sealed = await encryptAssetBytes(sealKey, plain);
-    final fields = <String, dynamic>{
-      'encrypted': '1',
-      'mimeType': mime,
-      'iv': b64uEncode(sealed.iv),
-    };
-    final part = MultipartFile.fromBytes(
+    fields['encrypted'] = '1';
+    fields['mimeType'] = mime;
+    fields['iv'] = b64uEncode(sealed.iv);
+    fields['keyEpoch'] = '$keyEpoch';
+    part = MultipartFile.fromBytes(
       sealed.blob,
       filename: name,
       contentType: DioMediaType.parse(mime),
     );
     final formData = FormData.fromMap(<String, dynamic>{'file': part, ...fields});
     final response = await dio.post<Map<String, dynamic>>(
-      '/api/assets',
+      '/assets',
       data: formData,
     );
     return Asset.fromJson(response.data!);
@@ -138,12 +163,24 @@ class AssetRepository {
     );
     final bytes = Uint8List.fromList(response.data!);
     var resolvedIv = iv ?? response.headers.value('x-notees-asset-iv');
-    resolvedIv ??= await fetchAssetIv(assetId);
+    final epochHeader = response.headers.value('x-notees-asset-key-epoch');
+    final keyring = recipient.activeWorkspaceKeyring;
+    var keyEpoch = int.tryParse(epochHeader ?? '') ?? 0;
+    if (resolvedIv == null || (epochHeader == null && keyring != null)) {
+      try {
+        final info = await fetchAssetInfo(assetId);
+        resolvedIv ??= info.iv;
+        if (epochHeader == null) keyEpoch = info.keyEpoch;
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 404 || resolvedIv == null) rethrow;
+      }
+    }
     if (resolvedIv == null) return bytes;
-    final key = activeWorkspaceKey;
+    final key = keyring?.keys[keyEpoch] ??
+        (keyEpoch == 0 ? activeWorkspaceKey : null);
     if (key == null) {
       throw StateError(
-        'asset is encrypted; unlock the workspace (password sign-in) to view it',
+        'asset is encrypted for epoch $keyEpoch; unlock the workspace with its historical key to view it',
       );
     }
     return decryptAssetBytes(
@@ -169,7 +206,7 @@ class AssetRepository {
   /// The workspace asset index, newest first (server default limit 100).
   Future<List<Asset>> fetchAssets({int limit = 100}) async {
     final response = await dio.get<Map<String, dynamic>>(
-      '/api/assets',
+      '/assets',
       queryParameters: {'limit': limit},
     );
     final data = response.data;
@@ -185,5 +222,5 @@ class AssetRepository {
     return Asset.fromJson(response.data!);
   }
 
-  String assetUrl(String assetId) => '/api/assets/$assetId';
+  String assetUrl(String assetId) => '/assets/$assetId';
 }

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/crypto/crypto_custody.dart';
+import '../../core/crypto/recipient_custody.dart' as recipient;
 import '../../data/local/app_database.dart';
 import '../../data/repositories/asset_repository.dart';
 import '../../data/repositories/node_cache_repository.dart';
@@ -169,6 +170,16 @@ class PendingAssetService {
       }
     }
 
+    final recipient.WorkspaceKeyring keyring;
+    try {
+      keyring = (await refreshActiveWorkspaceKeyring(dio)) ??
+          recipient.WorkspaceKeyring(keys: {0: key}, currentEpoch: 0);
+    } catch (e) {
+      debugPrint('PendingAssetService: workspace key refresh failed, '
+          'deferring the drain: $e');
+      return errors;
+    }
+
     final cache = NodeCacheRepository(database);
     for (final row in rows) {
       try {
@@ -191,6 +202,7 @@ class PendingAssetService {
           mimeType: row.mime,
           originalName: row.originalName,
           sealKey: key,
+          keyEpoch: keyring.currentEpoch,
         );
         final sync = syncService;
         if (sync != null && nodeUuid != null) {
@@ -272,6 +284,14 @@ class PendingAssetService {
     if (!hasMasterKey) return null;
     final workspaceId = await sync.getWorkspaceId();
     if (workspaceId == null) return null;
-    return ensureWorkspaceKey(dio, workspaceId);
+    noteActiveWorkspace(workspaceId);
+    final master = currentMasterKey()!;
+    final keyring = await recipient.ensureWorkspaceKeyring(
+      master,
+      dio,
+      workspaceId,
+      refresh: true,
+    );
+    return keyring.keys[keyring.currentEpoch];
   }
 }

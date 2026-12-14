@@ -435,6 +435,7 @@ class SyncV2Service {
         if (_crypto == null) {
           throw StateError('push without a workspace key (E2EE is the only mode)');
         }
+        await _crypto!.refresh();
         final wireEnvelopes = await Future.wait(
           envelopes.map((e) => _crypto!.encryptEnvelope(e)),
         );
@@ -1234,6 +1235,7 @@ class SyncV2Service {
             'snapshot upload without a workspace key (E2EE is the only mode)',
           );
         }
+        await _crypto!.refresh();
         await _crypto!.encryptSnapshot(buildPath, sealedPath);
         final wirePath = sealedPath;
         const sealed = true;
@@ -1404,6 +1406,35 @@ class SyncV2Service {
     return rows.map((r) => r['id'] as String).toSet();
   }
 
+  Future<List<String>> _authorAffectedNodeIds(
+    String opType,
+    Map<String, dynamic> payload,
+    List<String> affectedNodeIds,
+  ) async {
+    if (opType == 'object.delete') {
+      final ids = await _cache.subtreeUuidsFor([
+        payload['objectId'] as String,
+      ]);
+      if (ids.length > 10000) {
+        throw const SyncV2Exception(
+          'Cannot delete a subtree with more than 10,000 nodes in one operation.',
+        );
+      }
+      return ids;
+    }
+    if (opType == 'trash.empty') {
+      final roots = await _cache.nonPermanentTrashRootIds();
+      final ids = await _cache.subtreeUuidsFor(roots);
+      if (ids.length > 10000) {
+        throw const SyncV2Exception(
+          'Cannot empty a trash with more than 10,000 nodes in one operation.',
+        );
+      }
+      return ids;
+    }
+    return affectedNodeIds;
+  }
+
   /// Builds a relay envelope for a raw [opType]/[payload]: fresh id, the
   /// advanced local HLC, the current workspace. Shared by [emitLocal] and
   /// the default-mirror sweep.
@@ -1423,7 +1454,11 @@ class SyncV2Service {
       deviceId: _clientId,
       client: 'flutter',
       hlc: _clock.advance(),
-      affectedNodeIds: affectedNodeIds,
+      affectedNodeIds: await _authorAffectedNodeIds(
+        opType,
+        payload,
+        affectedNodeIds,
+      ),
       opType: opType,
       payload: payload,
       timestamp: DateTime.now().toUtc().toIso8601String(),
@@ -1768,7 +1803,11 @@ class SyncV2Service {
       deviceId: _clientId,
       client: 'flutter',
       hlc: hlc,
-      affectedNodeIds: affectedNodeIds,
+      affectedNodeIds: await _authorAffectedNodeIds(
+        opType,
+        payload,
+        affectedNodeIds,
+      ),
       opType: opType,
       payload: payload,
       timestamp: timestamp,

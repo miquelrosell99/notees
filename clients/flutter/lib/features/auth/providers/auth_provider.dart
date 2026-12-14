@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
@@ -8,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/crypto/crypto_custody.dart';
+import '../../../core/crypto/recipient_custody.dart' as recipient;
 import '../../../core/secure/secure_storage.dart';
 import '../../../core/utils/client_id.dart';
 import '../../../core/utils/uuid7.dart';
@@ -321,7 +321,20 @@ class AuthProvider extends ChangeNotifier {
     await prefs.setString(
         _activeWorkspaceKey(server.id, user.uuid), workspaceId);
     await _syncService?.setWorkspaceId(workspaceId);
-    _syncService?.workspaceKey = crypto;
+    if (crypto == null) {
+      _syncService?.workspaceKey = null;
+    } else {
+      _syncService?.cryptoProvider = recipient.RefreshingKeyringCryptoProvider(
+        crypto,
+        () => recipient.ensureWorkspaceKeyring(
+          currentMasterKey()!,
+          _dio!,
+          workspaceId,
+          refresh: true,
+          userId: user.uuid,
+        ),
+      );
+    }
   }
 
   /// The unlock re-prompt (the web client's W2 flow): verifies the account
@@ -363,19 +376,31 @@ class AuthProvider extends ChangeNotifier {
   /// fail-loud). Local sessions and keyless workspaces resolve null; a
   /// keyed workspace this session cannot unlock throws
   /// [EncryptedWorkspaceLockedError] before any state is written.
-  Future<SecretKey?> _resolveWorkspaceCrypto(String workspaceId) async {
+  Future<recipient.WorkspaceKeyring?> _resolveWorkspaceCrypto(
+    String workspaceId,
+  ) async {
     final sync = _syncService;
     final dio = _dio;
     // Asset I/O resolves the active workspace's key through custody; note
     // the id even when the resolution below cannot run (local, keyless).
     noteActiveWorkspace(workspaceId);
     if (sync == null || dio == null || isLocalMode) return null;
+    final master = currentMasterKey();
+    if (master != null) {
+      return recipient.ensureWorkspaceKeyring(
+        master,
+        dio,
+        workspaceId,
+        refresh: true,
+        userId: _user?.uuid,
+      );
+    }
     final resolution = await resolveWorkspaceKey(dio, workspaceId);
     if (resolution.locked) {
       sync.workspaceKey = null;
       throw EncryptedWorkspaceLockedError(workspaceId);
     }
-    return resolution.key;
+    return null;
   }
 
   /// Fire-and-forget convergence pull after entering a workspace (the web
@@ -769,7 +794,7 @@ class AuthProvider extends ChangeNotifier {
       // (the sync service re-locks) and deletes the persisted master-key
       // record — session end reverts to the password.
       clearCryptoCustody();
-      _syncService?.workspaceKey = null;
+      _syncService?.cryptoProvider = null;
       await _applyRealtimeSession();
       notifyListeners();
     }
