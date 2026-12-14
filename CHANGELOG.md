@@ -9,8 +9,8 @@ predating this file.
 
 ## 2026-12-14
 
-- **fix(web): declare the complete pre-delete subtree for sharing revocation.** `deleteObject` now authors every descendant id (fail-loud above the envelope's 10,000-id cap) instead of only the root, allowing the relay to revoke nested public/confidential artifacts on parent trash or purge. Restoration does not reactivate them.
-  - Verification: `workspace-client` 22 tests + `@notees/web` typecheck green, including the new three-level affected-id pin.
+- **fix(web): declare the complete pre-delete subtree for sharing revocation.** `deleteObject` now authors every descendant id (fail-loud above the envelope's 10,000-id cap) instead of only the root, and `emptyTrash` declares the pre-empty trashed subtrees, allowing the relay to revoke nested public/confidential artifacts on parent trash or purge. Restoration does not reactivate them.
+  - Verification: `workspace-client` 23 tests + `@notees/web` typecheck green, including the new three-level delete and pre-empty affected-id pins.
   - Files: `apps/web/src/core/workspace-client/{client-writes.ts,read-revisions.ts}`, `apps/web/test/workspace-client.test.ts`, `CHANGELOG.md`.
 
 - **feat(flutter): port recipient wrapping and mixed-epoch crypto lockstep.** Flutter now matches the TypeScript P-256 identity/fingerprint, private-JWK custody, ephemeral-ECDH/HKDF/AES-GCM recipient wraps, strict envelope `keyEpoch`, epoch-prefixed snapshots, and epoch-aware SyncV2 provider, including file-backed snapshots. Existing single-key callers remain compatible; the mixed-epoch fixture is byte-identical across TS, GTK, and Flutter.

@@ -182,6 +182,23 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     expect(deletion?.affectedNodeIds).toEqual(expect.arrayContaining([pageId, blockId, grandchildId]));
   });
 
+  it("declares the pre-empty trashed subtree for sealed-share revocation", async () => {
+    const ctx = makeContext();
+    const client = await createClient(ctx);
+    await client.bootstrapWorkspace(WS);
+    const pageId = await client.createObject({ isEmbedded: false, name: "Parent" });
+    const blockId = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "Child" }] });
+    await client.deleteObject(pageId);
+    await client.sync();
+
+    await client.emptyTrash();
+    await client.sync();
+    const emptied = ctx.relay.catchUp(0, 1_000).envelopes.findLast(
+      (envelope): envelope is Envelope => (envelope as Envelope).opType === "trash.empty",
+    );
+    expect(emptied?.affectedNodeIds).toEqual(expect.arrayContaining([pageId, blockId]));
+  });
+
   it("surfaces semantic conflicts to the caller's onConflict callback", async () => {
     const ctx = makeContext();
     const conflicts: SyncConflict[] = [];
