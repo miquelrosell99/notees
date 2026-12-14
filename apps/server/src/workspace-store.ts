@@ -9,14 +9,12 @@
  * the ingest+apply pair must not interleave across concurrent requests).
  *
  * Hydration converges after crashes at any point: envelopes already in the
- * log but not in applied_envelope are simply applied on open, in seq order,
- * one at a time (a schema-valid but not-yet-applicable envelope — e.g. a
- * create whose parent has not arrived — is skipped and retried on the next
- * boot, instead of poisoning the whole replay). Fast path: an empty store
- * with a snapshot covering the log tail restores the snapshot bytes first.
- * Post-replay, a workspace whose log has no snapshot at all gets one from
- * the freshly converged store so the next fresh client restores
- * instead of replaying the whole log.
+ * log but not in applied_envelope are simply applied on first touch, in seq
+ * order, one at a time (a schema-valid but not-yet-applicable envelope — e.g.
+ * a create whose parent has not arrived — is skipped and retried on the next
+ * boot, instead of poisoning the whole replay). The log is the only rebuild
+ * source; hydration replays it in pages and yields the event loop between
+ * them so /stats reports live phase/seq progress on multi-minute rebuilds.
  *
  * Workspace images (clone/import): snapshotImage takes a consistent online
  * backup of a live store; installImage rewrites a cloned image's
@@ -46,10 +44,24 @@ import { seedParityMissing, seedParityOk, seedParitySummary } from "./relay-stor
  */
 export const SNAPSHOT_REBUILD_MIN_ENVELOPES = 1_000;
 
+export type HydrationPhase = "replaying" | "indexing" | "verifying";
+
+export interface HydrationProgress {
+  phase: HydrationPhase;
+  /** Log seq reached in the current phase. */
+  seq: number;
+  /** Log watermark captured when this hydration pass began. */
+  targetSeq: number;
+  /** Epoch ms when this hydration pass began. */
+  startedAt: number;
+}
+
 interface WorkspaceHandle {
   store: Store;
   queue: Promise<unknown>;
   hydrated: boolean;
+  /** Live hydration/rebuild progress; null once the projection is ready. */
+  hydration: HydrationProgress | null;
   /** Envelopes skipped during replay (not yet applicable). */
   pending: number;
   /**
@@ -91,6 +103,9 @@ export interface ApplyOutcome {
  * log is irrelevant next to restart-free convergence.
  */
 export const SWEEP_INTERVAL_MS = 20_000;
+
+/** Yield between replay/audit pages so /stats and live reads stay responsive mid-rebuild. */
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * Snapshot-image refusal (clone/import). `status` is the HTTP status the
@@ -182,13 +197,29 @@ export class WorkspaceManager {
       store: Store.openFile(this.pathFor(workspaceId)),
       queue: Promise.resolve(),
       hydrated: false,
+      hydration: {
+        phase: "replaying",
+        seq: 0,
+        targetSeq: this.relay.latestSeq(workspaceId),
+        startedAt: Date.now(),
+      },
       pending: 0,
       lastSeq: 0,
       auditedSeq: 0,
       diverged: false,
     };
     this.handles.set(workspaceId, handle);
-    this.hydrate(handle, workspaceId);
+    const hydrationTask = handle.queue.then(() => this.hydrate(handle, workspaceId));
+    handle.queue = hydrationTask.catch((error: unknown) => {
+      handle.hydration = null;
+      this.log(
+        "error",
+        `workspace ${workspaceId}: projection hydration failed — ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    });
+    void hydrationTask.catch(() => undefined);
     this.startSweep(workspaceId, handle);
     return handle;
   }
@@ -218,12 +249,12 @@ export class WorkspaceManager {
    * Delete ops in the window legitimize missing nodes (permanent purge, or
    * trash followed by a trash.empty).
    */
-  private auditCreates(
+  private async auditCreates(
     handle: WorkspaceHandle,
     workspaceId: string,
     fromSeq: number,
     skipped: ReadonlySet<string>,
-  ): AuditOutcome {
+  ): Promise<AuditOutcome> {
     const permanentDeletes = new Set<string>();
     const trashed = new Map<string, number>(); // nodeId → seq
     const trashEmptySeqs: number[] = [];
@@ -254,8 +285,12 @@ export class WorkspaceManager {
         const id = payload[spec.idField];
         if (typeof id === "string") candidates.push({ envelope, id, table: spec.table });
       }
+      if (handle.hydration?.phase === "verifying") {
+        handle.hydration = { ...handle.hydration, seq: cursor };
+      }
       if (!page.hasMore || page.nextAfterSeq === null) break;
       cursor = page.nextAfterSeq;
+      await yieldToEventLoop();
     }
 
     const throughSeq = this.relay.latestSeq(workspaceId);
@@ -286,7 +321,7 @@ export class WorkspaceManager {
    * live scale — called only when the audit PROVED the current projection
    * untrustworthy.
    */
-  private rebuildFromLog(handle: WorkspaceHandle, workspaceId: string): { skipped: Set<string> } {
+  private async rebuildFromLog(handle: WorkspaceHandle, workspaceId: string): Promise<{ skipped: Set<string> }> {
     try {
       handle.store.close();
     } catch {
@@ -298,10 +333,20 @@ export class WorkspaceManager {
       // File already gone — nothing to unlink.
     }
     handle.store = Store.openFile(this.pathFor(workspaceId));
+    handle.hydration = {
+      phase: "replaying",
+      seq: 0,
+      targetSeq: this.relay.latestSeq(workspaceId),
+      startedAt: handle.hydration?.startedAt ?? Date.now(),
+    };
     handle.store.beginBulk();
     try {
-      return this.replaySince(handle, workspaceId, 0);
+      return await this.replaySince(handle, workspaceId, 0);
     } finally {
+      if (handle.hydration !== null) {
+        handle.hydration = { ...handle.hydration, phase: "indexing" };
+      }
+      if (handle.hydration !== null && handle.hydration.targetSeq > 0) await yieldToEventLoop();
       handle.store.endBulk();
     }
   }
@@ -318,9 +363,9 @@ export class WorkspaceManager {
   private startSweep(workspaceId: string, handle: WorkspaceHandle): void {
     if (this.sweepIntervalMs <= 0) return;
     const timer = setInterval(() => {
-      const task = handle.queue.then(() => {
+      const task = handle.queue.then(async () => {
         if (!handle.hydrated) return;
-        const { skipped } = this.replaySince(handle, workspaceId, handle.lastSeq);
+        const { skipped } = await this.replaySince(handle, workspaceId, handle.lastSeq);
         // Incremental drift audit over the delta since the last clean
         // audit (O(delta) per sweep — the boot audit covered the full log
         // window). Runtime violations latch `diverged` loud: mid-session
@@ -333,7 +378,7 @@ export class WorkspaceManager {
           // seed sweep or migration re-authored the missing envelopes): the
           // new envelopes replay through replaySince above, and a clean full
           // re-audit clears the latch. Still-violating → stays latched loud.
-          const outcome = this.auditCreates(
+          const outcome = await this.auditCreates(
             handle,
             workspaceId,
             handle.diverged ? 0 : handle.auditedSeq,
@@ -372,7 +417,11 @@ export class WorkspaceManager {
    * Returns the skipped envelope ids (not-yet-applicable) so the drift
    * audit never mistakes a pending skip for divergence.
    */
-  private replaySince(handle: WorkspaceHandle, workspaceId: string, afterSeq: number): { skipped: Set<string> } {
+  private async replaySince(
+    handle: WorkspaceHandle,
+    workspaceId: string,
+    afterSeq: number,
+  ): Promise<{ skipped: Set<string> }> {
     let cursor = afterSeq;
     let pending = 0;
     const skipped = new Set<string>();
@@ -392,15 +441,22 @@ export class WorkspaceManager {
           throw error;
         }
       }
+      if (page.nextAfterSeq !== null) {
+        cursor = page.nextAfterSeq;
+        handle.lastSeq = Math.max(handle.lastSeq, cursor);
+        if (handle.hydration?.phase === "replaying") {
+          handle.hydration = { ...handle.hydration, seq: cursor };
+        }
+      }
       if (!page.hasMore || page.nextAfterSeq === null) break;
-      cursor = page.nextAfterSeq;
+      await yieldToEventLoop();
     }
     handle.lastSeq = Math.max(handle.lastSeq, this.relay.latestSeq(workspaceId));
     handle.pending = pending;
     return { skipped };
   }
 
-  private hydrate(handle: WorkspaceHandle, workspaceId: string): void {
+  private async hydrate(handle: WorkspaceHandle, workspaceId: string): Promise<void> {
     // No snapshot restore: hydration always replays the log from seq 0.
     // A sealed snapshot cannot open into the server's plaintext projection
     // (restoring it threw SQLITE_NOTADB and poisoned every ingest for the
@@ -414,56 +470,75 @@ export class WorkspaceManager {
     //
     // The full replay runs inside the store's bulk window: per-op
     // node_stats/search maintenance defers to one end-of-rebuild pass —
-    // the difference between minutes and seconds at log scale. The sweep's
-    // incremental replaySince stays online (never wraps a window).
-    handle.store.beginBulk();
-    let replaySkipped: Set<string>;
+    // the difference between minutes and seconds at log scale. Pages yield
+    // the event loop so /stats can report live progress mid-rebuild. The
+    // sweep's incremental replaySince stays online (never wraps a window).
     try {
-      replaySkipped = this.replaySince(handle, workspaceId, 0).skipped;
-    } finally {
-      handle.store.endBulk();
-    }
-    handle.hydrated = true;
+      handle.store.beginBulk();
+      let replaySkipped: Set<string>;
+      try {
+        replaySkipped = (await this.replaySince(handle, workspaceId, 0)).skipped;
+      } finally {
+        if (handle.hydration !== null) {
+          handle.hydration = { ...handle.hydration, phase: "indexing" };
+        }
+        if (handle.hydration !== null && handle.hydration.targetSeq > 0) await yieldToEventLoop();
+        handle.store.endBulk();
+      }
+      handle.hydrated = true;
 
-    // Post-hydration drift audit: every creation-typed envelope in the log
-    // must have its entity present (replay skips and encrypted payloads
-    // excluded — never applicable). Any violation means this projection
-    // cannot be trusted — an earlier process's miss, an external append the
-    // replay could not apply — so the honest response is always the same:
-    // rebuild once from the log (the authority) and re-audit everything.
-    // A residual failure latches `diverged` — loud in the logs and in
-    // /api/admin/convergence — because reads through a diverged projection
-    // are stale reads. (fromSeq is always 0: the full replay above is the
-    // only rebuild source — every byte of the store is replay output and
-    // the audit judges all of it.)
-    let outcome = this.auditCreates(handle, workspaceId, 0, replaySkipped);
-    if (outcome.violations.length > 0) {
-      this.log(
-        "error",
-        `workspace ${workspaceId}: derived store failed the post-hydration drift audit ` +
-          `(${outcome.violations.length} created entities missing) — rebuilding from the log`,
-      );
-      const rebuilt = this.rebuildFromLog(handle, workspaceId);
-      outcome = this.auditCreates(handle, workspaceId, 0, rebuilt.skipped);
-    }
-    if (outcome.violations.length > 0) {
-      handle.diverged = true;
-      const first = outcome.violations[0]!;
-      this.log(
-        "error",
-        `workspace ${workspaceId}: derived store DIVERGED from the log — ` +
-          `${outcome.violations.length} created entities missing ` +
-          `(e.g. ${first.opType} ${(first.payload as Record<string, unknown>).objectId ?? (first.payload as Record<string, unknown>).propertySchemaId ?? "?"}). ` +
-          "Reads through this projection are stale; rebuild the derived store " +
-          "(stop notees-sync, move derived/<workspaceId>.db aside, start — it rehydrates from the log).",
-      );
-    } else {
-      handle.diverged = false;
-      handle.auditedSeq = outcome.throughSeq;
-      this.note(
-        `workspace ${workspaceId}: derived store hydrated and drift-audited clean ` +
-          `(${this.relay.envelopeCount(workspaceId)} envelope(s) in the log, ${replaySkipped.size} pending)`,
-      );
+      // Post-hydration drift audit: every creation-typed envelope in the log
+      // must have its entity present (replay skips and encrypted payloads
+      // excluded — never applicable). Any violation means this projection
+      // cannot be trusted — an earlier process's miss, an external append the
+      // replay could not apply — so the honest response is always the same:
+      // rebuild once from the log (the authority) and re-audit everything.
+      // A residual failure latches `diverged` — loud in the logs and in
+      // /api/admin/convergence — because reads through a diverged projection
+      // are stale reads. (fromSeq is always 0: the full replay above is the
+      // only rebuild source — every byte of the store is replay output and
+      // the audit judges all of it.)
+      handle.hydration = {
+        phase: "verifying",
+        seq: 0,
+        targetSeq: this.relay.latestSeq(workspaceId),
+        startedAt: handle.hydration?.startedAt ?? Date.now(),
+      };
+      if (handle.hydration.targetSeq > 0) await yieldToEventLoop();
+      let outcome = await this.auditCreates(handle, workspaceId, 0, replaySkipped);
+      if (outcome.violations.length > 0) {
+        this.log(
+          "error",
+          `workspace ${workspaceId}: derived store failed the post-hydration drift audit ` +
+            `(${outcome.violations.length} created entities missing) — rebuilding from the log`,
+        );
+        const rebuilt = await this.rebuildFromLog(handle, workspaceId);
+        if (handle.hydration !== null) {
+          handle.hydration = { ...handle.hydration, phase: "verifying", seq: 0 };
+        }
+        outcome = await this.auditCreates(handle, workspaceId, 0, rebuilt.skipped);
+      }
+      if (outcome.violations.length > 0) {
+        handle.diverged = true;
+        const first = outcome.violations[0]!;
+        this.log(
+          "error",
+          `workspace ${workspaceId}: derived store DIVERGED from the log — ` +
+            `${outcome.violations.length} created entities missing ` +
+            `(e.g. ${first.opType} ${(first.payload as Record<string, unknown>).objectId ?? (first.payload as Record<string, unknown>).propertySchemaId ?? "?"}). ` +
+            "Reads through this projection are stale; rebuild the derived store " +
+            "(stop notees-sync, move derived/<workspaceId>.db aside, start — it rehydrates from the log).",
+        );
+      } else {
+        handle.diverged = false;
+        handle.auditedSeq = outcome.throughSeq;
+        this.note(
+          `workspace ${workspaceId}: derived store hydrated and drift-audited clean ` +
+            `(${this.relay.envelopeCount(workspaceId)} envelope(s) in the log, ${replaySkipped.size} pending)`,
+        );
+      }
+    } finally {
+      handle.hydration = null;
     }
   }
 
@@ -509,8 +584,8 @@ export class WorkspaceManager {
    */
   sweepNow(workspaceId: string): Promise<{ lastSeq: number; pending: number }> {
     const handle = this.handle(workspaceId);
-    const task = handle.queue.then(() => {
-      this.replaySince(handle, workspaceId, handle.lastSeq);
+    const task = handle.queue.then(async () => {
+      await this.replaySince(handle, workspaceId, handle.lastSeq);
       return { lastSeq: handle.lastSeq, pending: handle.pending };
     });
     handle.queue = task.catch(() => ({ lastSeq: 0, pending: 0 }));
@@ -527,6 +602,7 @@ export class WorkspaceManager {
    */
   convergence(workspaceId: string): {
     hydrated: boolean;
+    hydration: HydrationProgress | null;
     lastSeq: number;
     latestSeq: number;
     pending: number;
@@ -537,6 +613,7 @@ export class WorkspaceManager {
     const handle = this.handle(workspaceId);
     return {
       hydrated: handle.hydrated,
+      hydration: handle.hydration,
       lastSeq: handle.lastSeq,
       latestSeq: this.relay.latestSeq(workspaceId),
       pending: handle.pending,
@@ -550,9 +627,15 @@ export class WorkspaceManager {
     };
   }
 
-  /** Read access: the (hydrated) store for a workspace. */
-  storeFor(workspaceId: string): Store {
-    return this.handle(workspaceId).store;
+  /**
+   * Read access: awaits the workspace's hydration before handing out the
+   * store, so a cold boot or a rebuild never serves a half-replayed graph.
+   * Readiness polling uses `convergence()` instead (never awaits).
+   */
+  async storeFor(workspaceId: string): Promise<Store> {
+    const handle = this.handle(workspaceId);
+    await handle.queue;
+    return handle.store;
   }
 
   isHydrated(workspaceId: string): boolean {

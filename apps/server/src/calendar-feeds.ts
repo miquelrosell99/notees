@@ -446,11 +446,11 @@ interface RawEventNodeRow {
  * Per-event failures come back as diagnostics, never as throws — one bad
  * event must not kill the feed.
  */
-export function readFeedEvents(
+export async function readFeedEvents(
   ctx: ServerContext,
   feed: CalendarFeedRow,
-): { events: FeedEvent[]; diagnostics: FeedDiagnostic[] } {
-  const store = ctx.workspaces.storeFor(feed.workspaceId);
+): Promise<{ events: FeedEvent[]; diagnostics: FeedDiagnostic[] }> {
+  const store = await ctx.workspaces.storeFor(feed.workspaceId);
   const db = store.database;
   const familyRows = db
     .prepare("SELECT class_id FROM class_hierarchy WHERE ancestor_id = ?")
@@ -863,13 +863,13 @@ function vtimezoneYears(events: FeedEvent[], now: Date): { fromYear: number; toY
  * UID + reason — never its title). Deterministic ordering (events by start
  * day then UID) so conditional-GET-style diffing stays sane.
  */
-export function renderCalendarFeed(ctx: ServerContext, feed: CalendarFeedRow): RenderedFeed {
+export async function renderCalendarFeed(ctx: ServerContext, feed: CalendarFeedRow): Promise<RenderedFeed> {
   if (!isValidTimeZone(feed.timezone)) {
     // The zone was validated at mint; a tzdata change since then fails loud
     // rather than emitting wrong times.
     throw new Error(`the feed's timezone ${JSON.stringify(feed.timezone)} is not a known IANA zone`);
   }
-  const { events, diagnostics } = readFeedEvents(ctx, feed);
+  const { events, diagnostics } = await readFeedEvents(ctx, feed);
   const zone = feed.timezone;
   const lines: string[] = [
     "BEGIN:VCALENDAR",

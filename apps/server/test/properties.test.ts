@@ -69,9 +69,9 @@ async function setProperty(objectId: string, propertySchemaId: string, value: un
   expect(res.statusCode).toBe(200);
 }
 
-function authoredValueRow(objectId: string, propertySchemaId: string): { value: unknown } | undefined {
+async function authoredValueRow(objectId: string, propertySchemaId: string): Promise<{ value: unknown } | undefined> {
   // Read the derived store directly — the server serves no content reads.
-  const store = server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+  const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
   const row = store.database
     .prepare("SELECT value FROM property_value WHERE node_id = ? AND property_schema_id = ?")
     .get(objectId, propertySchemaId) as { value: string } | undefined;
@@ -240,7 +240,7 @@ describe("property schema update/delete routes", () => {
 
     // The authored value row is untouched (SCHEMA.md: the soft-delete hides
     // the schema; values stay stored).
-    expect(authoredValueRow(id, schemaId)?.value).toBe("authored-survives");
+    expect((await authoredValueRow(id, schemaId))?.value).toBe("authored-survives");
 
     const again = await api("DELETE", `/api/property-schemas/${schemaId}`);
     expect(again.statusCode).toBe(404);
@@ -334,7 +334,8 @@ describe("class property binding routes", () => {
     expect(schemaPatched.json().propertySchema).not.toHaveProperty("readonly");
 
     const member = await createObject("pg7-book", [classId]);
-    const effective = server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace).getEffectiveProperties(member);
+    const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+    const effective = store.getEffectiveProperties(member);
     const row = effective.find((p) => p.propertySchemaId === schemaId);
     expect(row).toMatchObject({
       value: "n/a",
@@ -441,8 +442,8 @@ describe("class property binding routes", () => {
     expect(unbound.statusCode).toBe(200);
     expect(unbound.json()).toMatchObject({ classId, propertySchemaId: schemaId, unbound: true });
 
-    const rows = server!.ctx.workspaces
-      .storeFor(server!.ctx.defaultWorkspace)
+    const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+    const rows = store
       .getEffectiveProperties(member)
       .filter((p) => p.propertySchemaId === schemaId);
     // The authored value survives; no default derives anymore.

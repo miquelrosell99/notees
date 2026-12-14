@@ -69,7 +69,23 @@
   width: 30%;
   background: currentColor;
   opacity: var(--opacity-80);
-  animation: slideAcross 1.4s var(--motion-easing-standard) infinite;
+  animation: slideAcross calc(var(--motion-duration-extra-long) * 3) var(--motion-easing-standard) infinite;
+}
+
+.banner__progress-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: currentColor;
+  opacity: var(--opacity-80);
+  transition: width var(--motion-duration-short) var(--motion-easing-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner__progress-fill {
+    transition: none;
+  }
 }
 
 /* Narrow viewports: the message wraps beside the icon instead of creating a

@@ -176,7 +176,7 @@ describe("the vanished-UID two-strike policy", () => {
     );
 
     // Keep-forever: the node is neither trashed nor edited.
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const node = store.database
       .prepare("SELECT is_active, content FROM node WHERE id = ?")
       .get(listed.missing[0]!.nodeId) as { is_active: number; content: string };
@@ -275,7 +275,7 @@ describe("the vanished-UID two-strike policy", () => {
     expect((await listMissingViaRoute(s)).missingCount).toBe(1);
 
     s.ctx.calendars.delete(subscription.id);
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const nodeId = eventNodeId(s.ctx.defaultWorkspace, FEED_URL, "uid-b@example.com");
     expect(store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(nodeId)).toBeDefined();
     expect(s.ctx.externalRefs.provenanceOf(nodeId)).toMatchObject({

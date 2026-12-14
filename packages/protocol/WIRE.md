@@ -39,7 +39,8 @@ Concatenate the upload's parts 0..N-1 in order and store the result as the check
 Owner/admin: `{"workspaceId", "upToHlc": {physical, logical}, "prune": true, "dataBase64": "..."}` — snapshot the derived state up to an HLC and optionally prune covered envelopes. `prune: true` requires non-empty `dataBase64`. Single checkpoint flow (replacing the three divergent snapshot endpoints of the first system).
 
 ### `GET /stats?workspaceId=…`
-`{"envelopeCount", "snapshotCount", "compactedOperationCount", "maxHlc", "restoreEpoch", "latestSnapshotHlc"}`.
+`{"envelopeCount", "snapshotCount", "compactedOperationCount", "maxHlc", "restoreEpoch", "latestSnapshotHlc", "projectionReady", "projectionPending", "projectionDiverged", "projectionPhase", "projectionAppliedSeq", "projectionTargetSeq", "projectionStartedAt"}`.
+`projectionReady` is `false` while the derived projection hydrates/rebuilds from the log (content reads through the server projection may be incomplete). While not ready, `projectionPhase` names the stage (`"replaying"` the log pages, `"indexing"` the end-of-bulk stats + search-index tail, `"verifying"` the drift audit, or `null` once ready); `projectionAppliedSeq` / `projectionTargetSeq` measure the current phase against the log watermark captured when the pass began, and `projectionStartedAt` is the pass's epoch-ms start time.
 
 ### `POST /tickets`
 Mint a WebSocket admission ticket (below). Request `{"workspaceId": "..."}`; response 200 `{"ticket": "ntk_...", "expiresAt": epoch-ms}`. Authenticated with the normal credential headers; scoped API keys are refused (403 `scope_denied`) as on the rest of the relay surface.

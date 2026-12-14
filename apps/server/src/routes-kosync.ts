@@ -160,13 +160,13 @@ function requireKosyncUser(ctx: ServerContext, request: FastifyRequest): KosyncU
 }
 
 /** The reading-tracker schemas present in this workspace (by name; absent = skip). */
-function trackerSchemas(ctx: ServerContext, workspaceId: string): {
+async function trackerSchemas(ctx: ServerContext, workspaceId: string): Promise<{
   estado: { id: string; options: Map<string, string> } | null;
   primera: string | null;
   ultima: string | null;
-} {
-  const rows = ctx.workspaces
-    .storeFor(workspaceId)
+}> {
+  const store = await ctx.workspaces.storeFor(workspaceId);
+  const rows = store
     .database.prepare("SELECT id, name, options FROM property_schema WHERE active = 1 AND name IN ('Estado', 'Primera lectura', 'Última lectura')")
     .all() as Array<{ id: string; name: string; options: string | null }>;
   let estado: { id: string; options: Map<string, string> } | null = null;
@@ -190,11 +190,11 @@ function trackerSchemas(ctx: ServerContext, workspaceId: string): {
 }
 
 /** Title match against the workspace's source-ish nodes (normalized containment). */
-function matchBookNode(ctx: ServerContext, workspaceId: string, title: string): string | null {
+async function matchBookNode(ctx: ServerContext, workspaceId: string, title: string): Promise<string | null> {
   const target = norm(title);
   if (target === "") return null;
-  const rows = ctx.workspaces
-    .storeFor(workspaceId)
+  const store = await ctx.workspaces.storeFor(workspaceId);
+  const rows = store
     .database.prepare(
       "SELECT id, content FROM node WHERE is_active = 1 AND is_class = 0 AND parent_id IS NULL LIMIT 50000",
     )
@@ -227,7 +227,7 @@ function matchBookNode(ctx: ServerContext, workspaceId: string, title: string): 
 /** Ensure the year/month/day chain exists; return the day node id. */
 async function ensureDayChain(ctx: ServerContext, workspaceId: string, dayIso: string): Promise<string> {
   const chain = chainNodeIds(dayIso);
-  const store = ctx.workspaces.storeFor(workspaceId);
+  const store = await ctx.workspaces.storeFor(workspaceId);
   const exists = (id: string): boolean =>
     store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(id) !== undefined;
   const parts = parseIsoDate(dayIso);
@@ -264,9 +264,9 @@ async function mirrorToTracker(
 ): Promise<void> {
   const title = body.metadata?.title;
   if (title === undefined || title.trim() === "") return;
-  const tracker = trackerSchemas(ctx, workspaceId);
+  const tracker = await trackerSchemas(ctx, workspaceId);
   if (tracker.estado === null || tracker.estado.options.size === 0 || tracker.ultima === null) return;
-  const nodeId = matchBookNode(ctx, workspaceId, title);
+  const nodeId = await matchBookNode(ctx, workspaceId, title);
   if (nodeId === null) return;
   const done = body.percentage >= 0.99;
   const optionLabel = done ? "Consumido" : "Leyendo";
@@ -289,8 +289,8 @@ async function mirrorToTracker(
     client: "kosync",
   });
   if (done && tracker.primera !== null) {
-    const held = ctx.workspaces
-      .storeFor(workspaceId)
+    const store = await ctx.workspaces.storeFor(workspaceId);
+    const held = store
       .database.prepare("SELECT 1 FROM property_value WHERE node_id = ? AND property_schema_id = ?")
       .get(nodeId, tracker.primera);
     if (held === undefined) {

@@ -77,6 +77,17 @@
   gap: var(--space-2);
 }
 
+.sync-details-rebuild {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sync-details-rebuild__elapsed {
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--font-body-small);
+}
+
 /* The deep diagnostics (server seq, restore point) sit below a hairline,
    muted and smaller — present for support, never competing with the
    state. */

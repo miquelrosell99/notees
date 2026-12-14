@@ -101,10 +101,13 @@ to completion. The architecture that closes it:
 - **Checked and observable** — the seed-parity audit (hydration + incremental
   sweep audit, latches `diverged` loud) is the alarm; the sweep/rebuild also
   log what they did (authored counts, seq progress) and the readiness payload
-  (`GET /stats` → `projectionReady`/`projectionPending`/`projectionDiverged`)
-  is the operator signal. A boolean flag with no progress line is not enough —
-  the audit failing with "run the seed sweep" while nothing shows the sweep
-  running is exactly the confusion to avoid.
+  (`GET /stats` → `projectionReady`/`projectionPending`/`projectionDiverged`
+  plus the live rebuild progress `projectionPhase`/`projectionAppliedSeq`/
+  `projectionTargetSeq`/`projectionStartedAt`, polled at a 2 s cadence by the
+  web client while a rebuild runs) is the operator signal. A boolean flag
+  with no progress line is not enough — the audit failing with "run the seed
+  sweep" while nothing shows the sweep running is exactly the confusion to
+  avoid.
 
 Symptom → remedy cheat sheet: `projectionReady=false` + "search index is
 rebuilding" = a rebuild/replay still converging (big logs take minutes; watch

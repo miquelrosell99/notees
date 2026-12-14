@@ -93,9 +93,9 @@ function present(row: CalendarSubscriptionRow) {
  *  omissions, with the event's title resolved for the owner (never
  *  trashed, never edited — the keep-forever policy; a reappearing UID
  *  heals). */
-function presentWithMissing(ctx: ServerContext, row: CalendarSubscriptionRow) {
+async function presentWithMissing(ctx: ServerContext, row: CalendarSubscriptionRow) {
   const missing = ctx.externalRefs.listMissing(row.workspaceId, calendarIntegrationKey(row.url));
-  const store = ctx.workspaces.storeFor(row.workspaceId);
+  const store = await ctx.workspaces.storeFor(row.workspaceId);
   return {
     ...present(row),
     missingCount: missing.length,
@@ -134,14 +134,16 @@ export function registerCalendarRoutes(app: FastifyInstance, ctx: ServerContext)
       refreshMinutes: body.refreshMinutes ?? 60,
     });
     const status = await refreshSubscription(ctx, row);
-    return { subscription: presentWithMissing(ctx, ctx.calendars.get(row.id)!), status };
+    return { subscription: await presentWithMissing(ctx, ctx.calendars.get(row.id)!), status };
   });
 
   app.get("/calendars", async (request) => {
     requireShareAdmin(ctx, request as FastifyRequest);
     const query = z.object({ workspaceId: z.string().uuid() }).parse(request.query);
     return {
-      subscriptions: ctx.calendars.list(query.workspaceId).map((row) => presentWithMissing(ctx, row)),
+      subscriptions: await Promise.all(
+        ctx.calendars.list(query.workspaceId).map((row) => presentWithMissing(ctx, row)),
+      ),
     };
   });
 
@@ -151,7 +153,7 @@ export function registerCalendarRoutes(app: FastifyInstance, ctx: ServerContext)
     const row = subscriptionFor(ctx, id);
     refuseKeyed(ctx, row.workspaceId);
     const status = await refreshSubscription(ctx, row);
-    return { subscription: presentWithMissing(ctx, ctx.calendars.get(id)!), status };
+    return { subscription: await presentWithMissing(ctx, ctx.calendars.get(id)!), status };
   });
 
   app.delete("/calendars/:id", async (request) => {

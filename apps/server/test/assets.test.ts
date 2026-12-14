@@ -225,7 +225,7 @@ describe("assets API", () => {
     expect(up.statusCode).toBe(201);
     expect(up.json().objectId).toBe(object.id);
 
-    const store = server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
+    const store = await server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
     const row = store.database
       .prepare("SELECT * FROM node_asset WHERE node_id = ?")
       .get(object.id) as { asset_id: string; hash: string; mime_type: string } | undefined;
@@ -238,7 +238,7 @@ describe("assets API", () => {
     server = await makeTestServer();
     const app = server.app;
     const headers = server.authHeaders;
-    const store = server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
+    const store = await server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
     const targets = await Promise.all(
       Array.from({ length: 20 }, async (_, i) => {
         // seed through the relay (object API retired).

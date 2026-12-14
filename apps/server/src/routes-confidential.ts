@@ -66,7 +66,7 @@ export function registerConfidentialShareRoutes(app: FastifyInstance, ctx: Serve
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid confidential share request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const row = store.getNode(parsed.data.nodeId);
     if (row === undefined || row.is_active !== 1) {
       throw new AppError(404, "not_found", `object ${parsed.data.nodeId} does not exist`);

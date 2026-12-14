@@ -90,7 +90,7 @@ describe("projection readiness + rebuild", () => {
 
     // The derived file is gone; the next read rehydrates from the log and
     // the projection answers again (the node is readable, readiness green).
-    const store = server.ctx.workspaces.storeFor(sourceId);
+    const store = await server.ctx.workspaces.storeFor(sourceId);
     expect(store.getNode(nodeId)).toBeDefined();
     const stats = await server.app.inject({
       method: "GET",
@@ -98,6 +98,77 @@ describe("projection readiness + rebuild", () => {
       headers: server.authHeaders,
     });
     expect(stats.json().projectionReady).toBe(true);
+  });
+
+  it("reports live rebuild progress across replay pages while /stats stays responsive", async () => {
+    server = await makeTestServer();
+    const token = await setupAdmin(server);
+    const created = await server.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: sessionHeaders(token),
+      payload: { name: "rebuild-progress", wrappedKey: "cmVidWlsZA" },
+    });
+    const workspaceId = created.json().id as string;
+    const count = 20_005; // three replay pages (10_000-envelope page size)
+    const batch = Array.from({ length: count }, (_, index) =>
+      testEnvelope({ workspaceId, opType: "object.create", payload: pagePayload(`bulk-${index}`) }),
+    );
+    // Seed the log directly (HTTP /batch caps at 1_000 envelopes); the rebuild
+    // under test replays from the log regardless of how the envelopes landed.
+    server.ctx.relay.ingest(batch);
+    const targetSeq = server.ctx.relay.latestSeq(workspaceId);
+
+    const rebuilt = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/projection/rebuild`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(rebuilt.statusCode).toBe(200);
+
+    const statsUrl = `/api/relay/v2/stats?workspaceId=${workspaceId}`;
+    const started = await server.app.inject({
+      method: "GET",
+      url: statsUrl,
+      headers: server.authHeaders,
+    });
+    expect(started.statusCode).toBe(200);
+    expect(started.json()).toMatchObject({
+      projectionReady: false,
+      projectionPhase: "replaying",
+      projectionAppliedSeq: 0,
+      projectionTargetSeq: targetSeq,
+    });
+    expect(typeof started.json().projectionStartedAt).toBe("number");
+
+    // One turn of the event loop runs 1–2 pages (each 10_000 envelopes) and
+    // yields before the last page — the exact window a rebuild used to block.
+    await new Promise((resolve) => setImmediate(resolve));
+    const midReplay = await server.app.inject({
+      method: "GET",
+      url: statsUrl,
+      headers: server.authHeaders,
+    });
+    expect(midReplay.statusCode).toBe(200);
+    expect(midReplay.json()).toMatchObject({
+      projectionReady: false,
+      projectionPhase: "replaying",
+    });
+    expect(midReplay.json().projectionAppliedSeq).toBeGreaterThanOrEqual(10_000);
+    expect(midReplay.json().projectionAppliedSeq).toBeLessThan(targetSeq);
+
+    await server.ctx.workspaces.sweepNow(workspaceId);
+    const finished = await server.app.inject({
+      method: "GET",
+      url: statsUrl,
+      headers: server.authHeaders,
+    });
+    expect(finished.json()).toMatchObject({
+      projectionReady: true,
+      projectionPhase: null,
+      projectionAppliedSeq: targetSeq,
+      projectionStartedAt: null,
+    });
   });
 
   it("a non-owner member is refused 403", async () => {

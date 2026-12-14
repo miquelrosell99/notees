@@ -65,4 +65,20 @@ describe("kit Banner", () => {
     expect(container.querySelector(".banner__progress")).not.toBeNull();
     expect(container.querySelector(".banner__progress-segment")).not.toBeNull();
   });
+
+  it("progressValue renders a clamped determinate fill instead of the sliding segment", () => {
+    const { container, rerender } = render(
+      <Banner progress progressValue={{ value: 250, max: 1000 }}>
+        Rebuilding
+      </Banner>,
+    );
+    expect(container.querySelector(".banner__progress-segment")).toBeNull();
+    expect((container.querySelector(".banner__progress-fill") as HTMLElement).style.width).toBe("25%");
+    rerender(
+      <Banner progress progressValue={{ value: 1500, max: 1000 }}>
+        Rebuilding
+      </Banner>,
+    );
+    expect((container.querySelector(".banner__progress-fill") as HTMLElement).style.width).toBe("100%");
+  });
 });

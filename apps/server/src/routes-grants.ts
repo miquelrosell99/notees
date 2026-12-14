@@ -104,12 +104,12 @@ export function withinGrantClosure(
  * of her EDIT-grant closures. True when nothing is restricted (callers
  * short-circuit before this).
  */
-export function restrictedWriteAllowed(
+export async function restrictedWriteAllowed(
   ctx: ServerContext,
   userId: string,
   workspaceId: string,
   affectedNodeIds: readonly string[],
-): boolean {
+): Promise<boolean> {
   const roots = new Set(
     ctx.auth
       .liveGrantsForUser(workspaceId, userId)
@@ -117,7 +117,7 @@ export function restrictedWriteAllowed(
       .map((grant) => grant.nodeId),
   );
   if (roots.size === 0) return false;
-  const store = ctx.workspaces.storeFor(workspaceId);
+  const store = await ctx.workspaces.storeFor(workspaceId);
   return affectedNodeIds.every((id) => withinGrantClosure(store, roots, id));
 }
 
@@ -127,12 +127,12 @@ export function restrictedWriteAllowed(
  * closures. Owners/admins/operator pass untouched. Wired into both relay
  * ingest paths (HTTP batch + WS ops frame).
  */
-export function guardRestrictedWrite(
+export async function guardRestrictedWrite(
   ctx: ServerContext,
   principal: Principal,
   workspaceId: string,
   affectedNodeIds: readonly string[],
-): void {
+): Promise<void> {
   if (principal.kind !== "user") return;
   if (!ctx.auth.isRestrictedMember(workspaceId, principal.userId)) return;
   if (affectedNodeIds.length === 0) {
@@ -142,7 +142,7 @@ export function guardRestrictedWrite(
       "restricted members must declare affectedNodeIds on every envelope",
     );
   }
-  if (!restrictedWriteAllowed(ctx, principal.userId, workspaceId, affectedNodeIds)) {
+  if (!(await restrictedWriteAllowed(ctx, principal.userId, workspaceId, affectedNodeIds))) {
     throw new AppError(
       403,
       "forbidden",
@@ -159,7 +159,7 @@ export function registerGrantRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid grant request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const row = store.getNode(parsed.data.nodeId);
     if (row === undefined || row.is_active !== 1) {
       throw new AppError(404, "not_found", `object ${parsed.data.nodeId} does not exist`);

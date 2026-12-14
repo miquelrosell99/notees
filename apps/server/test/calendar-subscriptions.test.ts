@@ -225,7 +225,7 @@ describe("calendar subscription routes", () => {
     expect(status).toContain("2 new");
     expect(status).toContain("1 skipped");
 
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const standupId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/feed.ics", "standup@example.com");
     const standup = store.database
       .prepare("SELECT content, class_ids FROM node WHERE id = ?")
@@ -283,7 +283,7 @@ describe("calendar subscription routes", () => {
     );
     expect(status).toContain("2 updated");
 
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const standupId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/feed.ics", "standup@example.com");
     const rows = store.database
       .prepare("SELECT COUNT(*) AS n FROM node WHERE id = ?")
@@ -354,7 +354,7 @@ describe("calendar subscription routes", () => {
     expect(removed.statusCode).toBe(200);
     expect(s.ctx.calendars.get(id)).toBeUndefined();
     // The ingested events stay — ordinary graph content.
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const standupId = eventNodeId(s.ctx.defaultWorkspace, "https://x.example.com/f.ics", "standup@example.com");
     expect(
       store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(standupId),
@@ -433,7 +433,7 @@ describe("calendar subscription routes", () => {
     // The series' node carries the MASTER's data — the instance never
     // overwrote it (the mapping is UID-keyed; applying the instance would
     // have stolen the node).
-    const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+    const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
     const nodeId = eventNodeId(s.ctx.defaultWorkspace, "https://calendar.example.com/detached.ics", "series@example.com");
     const node = store.database
       .prepare("SELECT content FROM node WHERE id = ?")

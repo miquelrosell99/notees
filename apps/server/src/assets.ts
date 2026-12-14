@@ -288,7 +288,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     // Attached object ids come from the derived node_asset projection (cheap:
     // primary key on (node_id, asset_id)); an uploaded-but-unattached asset
     // simply has none.
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const attached = store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
     return {
       assets: rows.map((row) => ({

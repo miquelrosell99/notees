@@ -97,7 +97,7 @@ describe("hydration replay inside the bulk window", () => {
       endSpy.mockRestore();
     }
 
-    const store = servers[servers.length - 1]!.ctx.workspaces.storeFor(TEST_WORKSPACE);
+    const store = await servers[servers.length - 1]!.ctx.workspaces.storeFor(TEST_WORKSPACE);
     const counts = store.database
       .prepare(
         `SELECT (SELECT COUNT(*) FROM node) AS nodes,

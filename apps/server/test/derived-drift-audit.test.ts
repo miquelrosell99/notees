@@ -61,13 +61,13 @@ const seedEnvelopes = () =>
   buildSystemSeedEnvelopes((opType, payload) => testEnvelope({ opType, payload }));
 
 /** The prod poison signature: the node's content row is gone, applied_envelope claims it. */
-function exciseNodeRow(manager: WorkspaceManager, objectId: string): void {
-  const store = manager.storeFor(TEST_WORKSPACE);
+async function exciseNodeRow(manager: WorkspaceManager, objectId: string): Promise<void> {
+  const store = await manager.storeFor(TEST_WORKSPACE);
   store.database.prepare("DELETE FROM node WHERE id = ?").run(objectId);
 }
 
-function nodeExists(manager: WorkspaceManager, objectId: string): boolean {
-  const store = manager.storeFor(TEST_WORKSPACE);
+async function nodeExists(manager: WorkspaceManager, objectId: string): Promise<boolean> {
+  const store = await manager.storeFor(TEST_WORKSPACE);
   return (
     store.database.prepare("SELECT 1 AS ok FROM node WHERE id = ?").get(objectId) !== undefined
   );
@@ -81,10 +81,10 @@ describe("the derived-store drift audit", () => {
     const envelope = createPage("drift-victim");
     const objectId = (envelope.payload as { objectId: string }).objectId;
     await seed.apply(TEST_WORKSPACE, [envelope]);
-    expect(nodeExists(seed, objectId)).toBe(true);
+    expect(await nodeExists(seed, objectId)).toBe(true);
 
     // Simulate the poison: drop the content row, keep applied_envelope.
-    exciseNodeRow(seed, objectId);
+    await exciseNodeRow(seed, objectId);
     await seed.close();
 
     // Reboot on the same derived file: replay skips everything by
@@ -93,7 +93,7 @@ describe("the derived-store drift audit", () => {
     await rebooted.sweepNow(TEST_WORKSPACE);
     const convergence = rebooted.convergence(TEST_WORKSPACE);
     expect(convergence.diverged).toBe(false);
-    expect(nodeExists(rebooted, objectId)).toBe(true);
+    expect(await nodeExists(rebooted, objectId)).toBe(true);
   });
 
   it("the boot audit rebuilds around legitimate purges — permanent deletes and trash.empty never flag", async () => {
@@ -115,7 +115,7 @@ describe("the derived-store drift audit", () => {
     ]);
 
     // Prod poison on the survivor; the purged siblings must not be flagged.
-    exciseNodeRow(seed, healeeId);
+    await exciseNodeRow(seed, healeeId);
     await seed.close();
 
     const rebooted = bootManager();
@@ -123,9 +123,9 @@ describe("the derived-store drift audit", () => {
     const convergence = rebooted.convergence(TEST_WORKSPACE);
     expect(convergence.diverged).toBe(false);
     expect(convergence.auditedSeq).toBe(convergence.latestSeq);
-    expect(nodeExists(rebooted, healeeId)).toBe(true);
+    expect(await nodeExists(rebooted, healeeId)).toBe(true);
     // The legitimately purged nodes stay gone (rebuilt store, no resurrection).
-    expect(nodeExists(rebooted, permanentId)).toBe(false);
-    expect(nodeExists(rebooted, trashedId)).toBe(false);
+    expect(await nodeExists(rebooted, permanentId)).toBe(false);
+    expect(await nodeExists(rebooted, trashedId)).toBe(false);
   });
 });

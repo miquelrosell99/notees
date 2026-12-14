@@ -253,7 +253,8 @@ describe("multipart snapshot uploads (part + commit)", () => {
   it("part+commit round-trips a checkpoint exactly like the single PUT (gate, sealed flag, bytes)", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const image = Buffer.from(server.ctx.workspaces.storeFor(server.workspaceId).snapshot());
+    const store = await server.ctx.workspaces.storeFor(server.workspaceId);
+    const image = Buffer.from(store.snapshot());
     const third = Math.ceil(image.length / 3);
     const slices = [
       image.subarray(0, third),
@@ -295,7 +296,8 @@ describe("multipart snapshot uploads (part + commit)", () => {
   it("a duplicate part index is rejected 422 and does not overwrite the staged chunk", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const image = Buffer.from(server.ctx.workspaces.storeFor(server.workspaceId).snapshot());
+    const store = await server.ctx.workspaces.storeFor(server.workspaceId);
+    const image = Buffer.from(store.snapshot());
     expect((await putPart(0, image.subarray(0, 1024))).statusCode).toBe(201);
     const dup = await putPart(0, Buffer.from("different bytes"));
     expect(dup.statusCode).toBe(422);
@@ -570,13 +572,39 @@ describe("GET /stats", () => {
       maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
       latestSnapshotHlc: null,
-      // The projection-readiness signal (the reindex-observability slice):
-      // an untouched workspace hydrates instantly (empty log) — ready.
+      // Hydration is queued asynchronously on first touch (even an empty log
+      // settles on a microtask); sweepNow awaits the handle's queue.
+      projectionReady: false,
+      projectionPending: 0,
+      projectionDiverged: false,
+      projectionPhase: "replaying",
+      projectionAppliedSeq: 0,
+      projectionTargetSeq: 0,
+      projectionStartedAt: expect.any(Number),
+    });
+
+    await server.ctx.workspaces.sweepNow(server.workspaceId);
+    const settled = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(settled.json()).toEqual({
+      envelopeCount: 0,
+      snapshotCount: 0,
+      compactedOperationCount: 0,
+      maxHlc: { physical: 0, logical: 0 },
+      restoreEpoch: 0,
+      latestSnapshotHlc: null,
       // Readiness is hydration alone; seed parity has no server-side arm
-      // anymore (sealed logs are opaque — the client reconcile owns it).
+      // (sealed logs are opaque — the client reconcile owns it).
       projectionReady: true,
       projectionPending: 0,
       projectionDiverged: false,
+      projectionPhase: null,
+      projectionAppliedSeq: 0,
+      projectionTargetSeq: 0,
+      projectionStartedAt: null,
     });
   });
 

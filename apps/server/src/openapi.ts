@@ -1131,7 +1131,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed"],
   }],
   ["get", "/api/relay/v2/stats", {
-    summary: "Workspace relay stats (envelope/snapshot counts, max HLC, restore epoch)",
+    summary: "Workspace relay stats (envelope/snapshot counts, max HLC, restore epoch, projection readiness)",
+    description:
+      "Carries projectionReady/projectionPending/projectionDiverged plus live rebuild progress (projectionPhase: replaying | indexing | verifying | null, projectionAppliedSeq, projectionTargetSeq, projectionStartedAt). While projectionReady=false, content reads through the derived projection may be incomplete.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],

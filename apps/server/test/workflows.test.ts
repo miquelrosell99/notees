@@ -129,8 +129,8 @@ async function setProperty(objectId: string, propertySchemaId: string, value: un
 
 async function effectiveValues(objectId: string, schemaId: string): Promise<unknown[]> {
   // Read the derived store directly — the server serves no content reads.
-  return server!.ctx.workspaces
-    .storeFor(server!.ctx.defaultWorkspace)
+  const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+  return store
     .getEffectiveProperties(objectId)
     .filter((row) => row.propertySchemaId === schemaId)
     .map((row) => row.value);
@@ -441,7 +441,8 @@ describe("post-ingest probes retired", () => {
     expect(ingested.statusCode).toBe(200);
 
     // The envelope committed; the probe never ran.
-    const row = server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace).getNode(objectId);
+    const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+    const row = store.getNode(objectId);
     expect(row).toBeDefined();
     expect(JSON.parse(row!.class_ids)).toEqual([SYSTEM_CLASS_UUIDS.journal_article]);
     expect(engineEnvelopes()).toHaveLength(0);

@@ -125,8 +125,9 @@ describe("POST /api/workspaces/:id/clone", () => {
     expect(cloneId).not.toBe(sourceId);
     // The clone carries the FULL seed plus the pages (the parity gate makes a
     // seeded baseline mandatory — nodeCount is the source's total).
+    const sourceStore = await server.ctx.workspaces.storeFor(sourceId);
     const sourceCount = (
-      server.ctx.workspaces.storeFor(sourceId).database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
+      sourceStore.database.prepare("SELECT COUNT(*) AS n FROM node").get() as {
         n: number;
       }
     ).n;
@@ -144,7 +145,7 @@ describe("POST /api/workspaces/:id/clone", () => {
     // first touch of the clone's store — it hydrates by RESTORING the
     // installed snapshot, the load-bearing rebuild path).: read the
     // derived store directly — the content API is retired.
-    const cloneStore = server.ctx.workspaces.storeFor(cloneId);
+    const cloneStore = await server.ctx.workspaces.storeFor(cloneId);
     for (const nodeId of nodeIds) {
       expect(cloneStore.getNode(nodeId)).toBeDefined();
     }
@@ -275,7 +276,7 @@ describe("PUT /snapshot/data?mode=import — retired (E2EE-only)", () => {
       headers: server.authHeaders,
     });
     expect(meta.json().hasSnapshot).toBe(false);
-    const store = server.ctx.workspaces.storeFor(targetId);
+    const store = await server.ctx.workspaces.storeFor(targetId);
     const row = store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number };
     expect(row.n).toBe(0);
   });

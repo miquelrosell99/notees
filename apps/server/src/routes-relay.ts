@@ -188,7 +188,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     for (const workspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       const workspaceEnvelopes = envelopes.filter((env) => env.workspaceId === workspaceId);
-      guardRestrictedWrite(
+      await guardRestrictedWrite(
         ctx,
         principal,
         workspaceId,
@@ -494,6 +494,13 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       projectionReady: convergence.hydrated,
       projectionPending: convergence.pending,
       projectionDiverged: convergence.diverged,
+      // Live rebuild progress: while projectionReady is false, phase names
+      // the hydration stage and appliedSeq/targetSeq measure it against the
+      // log watermark captured when the pass began.
+      projectionPhase: convergence.hydration?.phase ?? null,
+      projectionAppliedSeq: convergence.hydration?.seq ?? convergence.lastSeq,
+      projectionTargetSeq: convergence.hydration?.targetSeq ?? convergence.latestSeq,
+      projectionStartedAt: convergence.hydration?.startedAt ?? null,
     };
   });
 
@@ -626,7 +633,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       try {
         for (const envWorkspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
           authorizeWorkspace(ctx, principal, envWorkspaceId, "write");
-          guardRestrictedWrite(
+          await guardRestrictedWrite(
             ctx,
             principal,
             envWorkspaceId,

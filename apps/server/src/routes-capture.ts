@@ -103,7 +103,7 @@ async function stampResolvedFields(
   if (record.year !== undefined) {
     const yearIso = `${record.year}-01-01`;
     const yearId = chainNodeIds(yearIso).year;
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const yearExists = store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(yearId) !== undefined;
     if (!yearExists) {
       await ctx.submit({
@@ -172,7 +172,7 @@ function isCollectionMember(store: Store, collectionId: string, objectId: string
  * law).
  */
 async function ensureReadLaterCollection(ctx: ServerContext, workspaceId: string): Promise<string> {
-  const store = ctx.workspaces.storeFor(workspaceId);
+  const store = await ctx.workspaces.storeFor(workspaceId);
   const remembered = ctx.auth.getReadLaterCollectionId(workspaceId);
   if (remembered !== undefined) {
     const alive =
@@ -232,7 +232,8 @@ export function registerCaptureRoutes(app: FastifyInstance, ctx: ServerContext):
     const workspaceId = workspaceFor(ctx, request);
     // The readItLater feature row gates the endpoint (F2: an absent row is
     // enabled); a disabled row loses to validation but wins over E2EE.
-    const featureRow = ctx.workspaces.storeFor(workspaceId).getFeatureRow(workspaceId, "readItLater");
+    const featureStore = await ctx.workspaces.storeFor(workspaceId);
+    const featureRow = featureStore.getFeatureRow(workspaceId, "readItLater");
     if (featureRow !== undefined && !featureRow.enabled) {
       throw new AppError(
         403,

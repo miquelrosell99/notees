@@ -3,8 +3,8 @@
  *
  * The fleet's full-width notice strip: a tonal container (info / warning /
  * success) carrying an icon, a one-line message, an optional action, an
- * optional session-local Dismiss, and an optional indeterminate progress
- * line. Composes the three previously one-off banner surfaces (the
+ * optional session-local Dismiss, and an optional indeterminate or
+ * determinate progress line. Composes the three previously one-off banner surfaces (the
  * in-process store warning, the post-keying notice, and the server-reindex
  * strip) into one primitive — any new full-width notice rides this, never
  * ad-hoc styled markup.
@@ -67,8 +67,10 @@ export interface BannerProps {
   onDismiss?: (() => void) | undefined;
   /** Renders the Dismiss button without a caller callback (pure session-local). */
   dismissible?: boolean | undefined;
-  /** Indeterminate progress line along the strip's bottom edge. */
+  /** Progress line along the strip's bottom edge (indeterminate unless `progressValue` is given). */
   progress?: boolean | undefined;
+  /** Determinate fill for the bottom-edge line; falls back to indeterminate when max <= 0. */
+  progressValue?: { value: number; max: number } | undefined;
   className?: string | undefined;
 }
 
@@ -80,6 +82,7 @@ export function Banner({
   onDismiss,
   dismissible = false,
   progress = false,
+  progressValue,
   className = "",
 }: BannerProps) {
   const [dismissed, setDismissed] = useState(false);
@@ -108,7 +111,16 @@ export function Banner({
       )}
       {progress === true && (
         <span className="banner__progress" aria-hidden="true">
-          <span className="banner__progress-segment" />
+          {progressValue !== undefined && progressValue.max > 0 ? (
+            <span
+              className="banner__progress-fill"
+              style={{
+                width: `${Math.min(100, Math.max(0, (progressValue.value / progressValue.max) * 100))}%`,
+              }}
+            />
+          ) : (
+            <span className="banner__progress-segment" />
+          )}
         </span>
       )}
     </div>

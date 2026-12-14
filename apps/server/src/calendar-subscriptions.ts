@@ -537,7 +537,7 @@ export function eventNodeId(workspaceId: string, feedUrl: string, uid: string): 
 /** Ensure the date chain (year → month → day) exists for a day (the capture route's shape). */
 async function ensureDayChain(ctx: ServerContext, workspaceId: string, dayIso: string): Promise<string> {
   const chain = chainNodeIds(dayIso);
-  const store = ctx.workspaces.storeFor(workspaceId);
+  const store = await ctx.workspaces.storeFor(workspaceId);
   const exists = (id: string): boolean =>
     store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(id) !== undefined;
   const parts = parseIsoDate(dayIso);
@@ -589,7 +589,7 @@ export async function ingestFeed(
   icsText: string,
 ): Promise<IngestResult> {
   const { events, skipped } = parseIcsEvents(icsText);
-  const store = ctx.workspaces.storeFor(subscription.workspaceId);
+  const store = await ctx.workspaces.storeFor(subscription.workspaceId);
   const result: IngestResult = { created: 0, updated: 0, skipped, ruleless: 0, detached: 0, missing: 0 };
 
   for (const event of events) {

@@ -143,7 +143,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: ServerContext): v
       .split(",")
       .map((id) => id.trim())
       .filter((id) => id !== "");
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const envelopes: Record<string, boolean> = {};
     for (const id of ids.slice(0, 100)) {
       envelopes[id] = store.hasApplied(id);

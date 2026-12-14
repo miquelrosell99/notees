@@ -219,7 +219,7 @@ describe("hydration with a partial-coverage snapshot", () => {
     expect(convergence.statusCode).toBe(200);
     expect(convergence.json().envelopes[history[5]!.id]).toBe(true);
     // All six schemas present in the server's derived store.
-    const store = server!.ctx.workspaces.storeFor(WS);
+    const store = await server!.ctx.workspaces.storeFor(WS);
     expect(
       (store.database.prepare("SELECT COUNT(*) n FROM property_schema").get() as { n: number }).n,
     ).toBe(6);

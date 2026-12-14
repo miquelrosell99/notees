@@ -179,7 +179,10 @@ reveals in feature code, which migrate opportunistically),
 risk gate: full-screen lock with a "Continue anyway" escape once an outage
 outlasts the grace window or the local backlog crosses the risk threshold —
 the outage's at-a-glance signal is the avatar's sync badge, not a banner),
-`InProcessStoreBanner` (the in-process-store warning bar).
+`InProcessStoreBanner` (the in-process-store warning bar), `Banner`
+(the full-width tonal notice — `progress` renders an indeterminate sliding
+line along the bottom edge, or a clamped determinate fill when paired with
+`progressValue={{ value, max }}`).
 
 Structure & surfaces: `Card`, `Tabs`, `Modal` (the kit owns the dialog
 layer semantics deliberately: the Root runs Radix `modal={false}` so

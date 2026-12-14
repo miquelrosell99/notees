@@ -140,9 +140,9 @@ export class ResolveCache {
  * its own outbound fetch (?url= mode) — a hard-off resolver never touches
  * the network.
  */
-export function assertResolverEnabled(ctx: ServerContext, workspaceId: string): void {
-  const settings = ctx.workspaces.storeFor(workspaceId).getFeatureRow(workspaceId, "sources")
-    ?.settings;
+export async function assertResolverEnabled(ctx: ServerContext, workspaceId: string): Promise<void> {
+  const store = await ctx.workspaces.storeFor(workspaceId);
+  const settings = store.getFeatureRow(workspaceId, "sources")?.settings;
   if (settings?.resolverEnabled === false) {
     throw new AppError(403, "resolver_disabled", "the metadata resolver is disabled (sources settings)");
   }
@@ -189,7 +189,7 @@ export async function resolveSourceMetadata(
   }
   const [kind, raw] = present[0]!;
 
-  assertResolverEnabled(ctx, workspaceId);
+  await assertResolverEnabled(ctx, workspaceId);
 
   const key = `${kind}:${normalizeIdentifier(kind, raw)}`;
   const cached = ctx.resolverCache.get(key);
@@ -413,7 +413,7 @@ export async function resolvePdfSource(
   input: { bytes?: Buffer | undefined; url?: string | undefined },
 ): Promise<PdfResolveResult> {
   // The gate runs before ANY egress: a hard-off resolver never fetches the PDF.
-  assertResolverEnabled(ctx, workspaceId);
+  await assertResolverEnabled(ctx, workspaceId);
 
   let bytes: Buffer;
   let sourceUrl: string | undefined;

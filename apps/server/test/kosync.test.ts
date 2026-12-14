@@ -122,23 +122,22 @@ describe("the kosync surface", () => {
 
     // The mirror: Estado = Leyendo on the book.
     // The objects REST is retired — the mirror is verified on the derived store.
-    const propsOf = (schemaName: string) =>
-      server!.ctx.workspaces
-        .storeFor(server!.workspaceId)
+    const propsOf = async (schemaName: string) =>
+      (await server!.ctx.workspaces.storeFor(server!.workspaceId))
         .database.prepare(
           `SELECT pv.value FROM property_value pv JOIN property_schema ps ON ps.id = pv.property_schema_id
            WHERE pv.node_id = ? AND ps.name = ?`,
         )
         .all(bookId, schemaName) as Array<{ value: string }>;
-    expect(propsOf("Estado").length).toBe(1);
-    expect(propsOf("Última lectura").length).toBe(1);
-    expect(propsOf("Primera lectura").length).toBe(0);
+    expect((await propsOf("Estado")).length).toBe(1);
+    expect((await propsOf("Última lectura")).length).toBe(1);
+    expect((await propsOf("Primera lectura")).length).toBe(0);
 
     // Finished PUT: Consumido + both dates (primera filled once).
     const put2 = await kosync("PUT", "/api/kosync/syncs/progress", { ...PROGRESS_BODY, percentage: 1, progress: "100" });
     expect(put2.statusCode).toBe(200);
     expect(put2.json().timestamp).toBeGreaterThanOrEqual(ts1);
-    expect(propsOf("Primera lectura").length).toBe(1);
+    expect((await propsOf("Primera lectura")).length).toBe(1);
 
     // Unknown document 404s; the list carries both... one document.
     expect((await kosync("GET", "/api/kosync/syncs/progress/unknown")).statusCode).toBe(404);

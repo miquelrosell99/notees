@@ -37,7 +37,11 @@ import type {
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { excerptOf } from "@notees/domain";
-import { readinessBannerSpec, rebuildServerProjection, type ServerReadiness } from "@/core/server-readiness.js";
+import {
+  readinessBannerSpec,
+  readinessProgressValue,
+  type ServerReadiness,
+} from "@/core/server-readiness.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
@@ -66,6 +70,41 @@ const formatAge = (ms: number): string => {
   if (hours < 24) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
 };
+
+/** Elapsed duration for a running server-index rebuild. */
+const formatElapsed = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds} s elapsed`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${seconds % 60} s elapsed`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h ${minutes % 60} min elapsed`;
+};
+
+/** Live server-index rebuild bar: replay op counts, then the stats/search tail and drift audit. */
+function ServerRebuildProgress({ readiness }: { readiness: ServerReadiness }) {
+  const progress = readinessProgressValue(readiness);
+  const label =
+    readiness.phase === "indexing"
+      ? "Rebuilding server index · Building search and stats index…"
+      : readiness.phase === "verifying"
+        ? progress !== null
+          ? `Verifying server index · ${Math.round((progress.value / progress.max) * 100)}% · ${progress.value.toLocaleString()} of ${progress.max.toLocaleString()} ops`
+          : "Verifying server index…"
+        : progress !== null
+          ? `Rebuilding server index · ${Math.round((progress.value / progress.max) * 100)}% · ${progress.value.toLocaleString()} of ${progress.max.toLocaleString()} ops`
+          : "Rebuilding server index…";
+  return (
+    <div className="sync-details-rebuild">
+      <Progress value={progress?.value ?? 1} max={progress?.max ?? 1} label={label} />
+      {readiness.startedAt != null && (
+        <span className="sync-details-rebuild__elapsed">
+          {formatElapsed(Date.now() - readiness.startedAt)}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const CONFLICT_LABELS: Record<string, string> = {
   move_move: "Concurrent moves",
@@ -284,9 +323,7 @@ export function SyncDetailsModal({
   isOpen,
   onClose,
   serverReadiness = null,
-  serverUrl,
-  credential,
-  workspaceId,
+  serverRebuild = null,
   onOpenNode,
 }: {
   client: AnyClient;
@@ -297,10 +334,8 @@ export function SyncDetailsModal({
   onClose: () => void;
   /** Server projection readiness (the reindex-observability slice) — null = unknown. */
   serverReadiness?: ServerReadiness | null;
-  /** The owner-initiated server rebuild action's coordinates (absent = action hidden). */
-  serverUrl?: string;
-  credential?: string;
-  workspaceId?: string;
+  /** The owner-initiated server rebuild action (absent = action hidden). */
+  serverRebuild?: { rebuilding: boolean; run: () => Promise<void> } | null;
   /** Open a queue row's node in the app (the hover-reveal arrow); the modal closes. */
   onOpenNode?: ((nodeId: string) => void) | undefined;
 }) {
@@ -319,26 +354,17 @@ export function SyncDetailsModal({
   const [resyncError, setResyncError] = useState<string | null>(null);
   const [rebuildingIndex, setRebuildingIndex] = useState(false);
   const [rebuildError, setRebuildError] = useState<string | null>(null);
-  // The optimistic rebuild state: the POST drops the projection and returns
-  // instantly — the rehydrate (minutes at log scale) starts on the server's
-  // next touch, but the readiness poll can take up to its interval to notice.
-  // Until the hook confirms READY again, the modal treats the rebuild as in
-  // flight so the Banner shows immediately instead of going quiet for the
-  // poll gap.
-  const [rebuildInFlight, setRebuildInFlight] = useState(false);
-  useEffect(() => {
-    if (serverReadiness?.ready === true) setRebuildInFlight(false);
-  }, [serverReadiness?.ready]);
+  // Covers the POST round-trip + the first fast poll before the controller's
+  // `rebuilding` flag lands; the controller clears it once /stats says ready.
+  const rebuildInFlight = rebuildingIndex || (serverRebuild?.rebuilding ?? false);
 
   const rebuildServerIndex =
-    serverUrl !== undefined && credential !== undefined && workspaceId !== undefined
+    serverRebuild !== null
       ? () => {
           setRebuildingIndex(true);
           setRebuildError(null);
-          void rebuildServerProjection(serverUrl, credential, workspaceId)
-            .then(() => {
-              setRebuildInFlight(true);
-            })
+          void serverRebuild
+            .run()
             .catch((error: unknown) => {
               setRebuildError(error instanceof Error ? error.message : String(error));
             })
@@ -493,19 +519,25 @@ export function SyncDetailsModal({
                 }
               : serverReadiness;
           return effectiveReadiness !== null && !effectiveReadiness.ready ? (
-            (() => {
-              const spec = readinessBannerSpec(effectiveReadiness);
-              return (
-                <Banner
-                  tone={spec.tone}
-                  icon={spec.icon}
-                  progress={spec.progress}
-                  className="sync-details__readiness-banner"
-                >
-                  {spec.body}
-                </Banner>
-              );
-            })()
+            <>
+              {(() => {
+                const spec = readinessBannerSpec(effectiveReadiness);
+                return (
+                  <Banner
+                    tone={spec.tone}
+                    icon={spec.icon}
+                    progress={spec.progress}
+                    progressValue={spec.progressValue}
+                    className="sync-details__readiness-banner"
+                  >
+                    {spec.body}
+                  </Banner>
+                );
+              })()}
+              {!effectiveReadiness.diverged && (
+                <ServerRebuildProgress readiness={effectiveReadiness} />
+              )}
+            </>
           ) : null;
         })()}
         {rebuildError !== null && (

@@ -336,7 +336,7 @@ export function fullObject(store: Store, row: NodeRow) {
 export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/property-schemas", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const rows = store.database
       .prepare(
         `SELECT id, name, type, multi, icon, scope_class_ids AS scopeClassIds, validation_rules AS validationRules,
@@ -353,7 +353,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.get("/property-schemas/:id", async (request) => {
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     return { propertySchema: schemaView(requireSchema(store, id)) };
   });
 
@@ -369,7 +369,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       payload: parsed.data as Record<string, unknown>,
       client: "api",
     });
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     reply.code(201);
     return { propertySchema: schemaView(requireSchema(store, parsed.data.propertySchemaId)) };
   });
@@ -386,7 +386,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid propertySchema.update body");
     }
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     requireSchema(store, id);
     const checked = propertySchemaUpdatePayload.safeParse({ propertySchemaId: id, ...parsed.data });
     if (!checked.success) {
@@ -410,7 +410,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.delete("/property-schemas/:id", async (request) => {
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     requireSchema(store, id);
     const checked = propertySchemaDeletePayload.safeParse({ propertySchemaId: id });
     if (!checked.success) {
@@ -442,7 +442,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid class.property.set body");
     }
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     requireClass(store, id);
     const propertySchemaId = parsed.data.propertySchemaId;
     requireSchema(store, propertySchemaId);
@@ -484,7 +484,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.delete("/classes/:id/properties/:propertySchemaId", async (request) => {
     const { id, propertySchemaId } = request.params as { id: string; propertySchemaId: string };
     const workspaceId = workspaceFor(ctx, request);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     requireClass(store, id);
     requireSchema(store, propertySchemaId);
     const checked = classPropertyUnsetPayload.safeParse({ classId: id, propertySchemaId });
@@ -526,7 +526,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { name } = parsed.data;
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const wanted = name.toLowerCase();
     for (const hit of store.search(name, 100)) {
       const row = store.getNode(hit.nodeId);
@@ -604,7 +604,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
   app.get("/classes", async (request) => {
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const classes = store.database
       .prepare(
         `SELECT c.id, c.name, c.icon, c.color, c.description,
@@ -636,7 +636,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const classRow = store.database
       .prepare(
         `SELECT c.id, c.name, c.icon, c.color, c.description,
@@ -690,7 +690,7 @@ export function registerObjectRoutes(app: FastifyInstance, ctx: ServerContext): 
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     assertContentReadsAllowed(ctx, workspaceId);
-    const store = ctx.workspaces.storeFor(workspaceId);
+    const store = await ctx.workspaces.storeFor(workspaceId);
     const nameById = new Map(
       (
         store.database

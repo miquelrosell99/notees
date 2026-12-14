@@ -56,7 +56,7 @@ async function makeServer(): Promise<TestServer> {
 
 async function ensureDay(s: TestServer, dayIso: string): Promise<void> {
   const chain = chainNodeIds(dayIso);
-  const store = s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
+  const store = await s.ctx.workspaces.storeFor(s.ctx.defaultWorkspace);
   const exists = (id: string): boolean =>
     store.database.prepare("SELECT 1 FROM node WHERE id = ?").get(id) !== undefined;
   const parts = parseIsoDate(dayIso);
@@ -180,7 +180,7 @@ async function renderFeed(s: TestServer, feedId: string): Promise<string> {
   const { renderCalendarFeed } = await import("../src/calendar-feeds.js");
   const row = s.ctx.calendarFeeds.get(feedId);
   if (row === undefined) throw new Error("feed row missing");
-  return renderCalendarFeed(s.ctx, row).ics;
+  return (await renderCalendarFeed(s.ctx, row)).ics;
 }
 
 function day(dayIso: string) {
