@@ -53,6 +53,8 @@ export type {
   UpdateObjectInput,
   UpdatePropertySchemaInput,
   WorkspaceClientOptions,
+  WorkspaceEpochKey,
+  WorkspaceEpochKeyList,
 } from "./types.js";
 export { fetchAssetBlob, postAssetUpload, readBlobAsDataUrl } from "./asset-transport.js";
 export {

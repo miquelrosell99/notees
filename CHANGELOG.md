@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(web): add recipient custody, verified invitations, and epoch rotation.** Accounts lazily publish P-256 identities with wrapped private material and copyable fingerprints. Workspace open resolves caller wraps by epoch with legacy dual-read, per-epoch device persistence, dynamic writer/reader keyring updates, stale-epoch refresh/retry, and outbox resealing. The Sharing tab adds inviter verification, pending-key states, handoff, member removal/rotation, and reader/editor-safe behavior; creation/adoption includes the epoch-0 recipient wrap.
+  - Verification: focused auth/custody/bootstrap/settings/worker suites 134 tests + stale-epoch 4 + historical-key 15 green; web build/typecheck and CSS token gate clean.
+  - Files: `apps/web/src/core/{auth-api.ts,crypto-custody.ts,worker-client.ts,workspace-client/*}`, `apps/web/src/features/workspaces/{WorkspaceSettingsModal.tsx,WorkspaceSharingSection.tsx,WorkspaceSharingSection.css,WorkspaceSwitcher.tsx,WorkspacesView.tsx,workspaceApi.ts}`, `apps/web/src/ui/{App.tsx,app/*}`, `apps/web/src/worker/*`, `apps/web/test/{crypto-custody.test.ts,device-key-custody.test.tsx,settings-modals.test.tsx,workspace-key-bootstrap.test.ts}`, `CHANGELOG.md`.
+
 - **fix(server): revoke sealed shares on trash.empty.** The relay now applies the same outer-metadata revocation rule to `trash.empty` as `object.delete`, using the client's declared pre-empty subtree ids and recording no duplicate revoke on retries.
   - Verification: sharing lifecycle 11 tests + server typecheck green, including the new empty-trash idempotency pin.
   - Files: `apps/server/src/context.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.

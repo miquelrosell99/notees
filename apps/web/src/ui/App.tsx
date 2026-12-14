@@ -49,7 +49,7 @@ import {
   rememberedWorkspaceList,
 } from "@/core/workspace-registry.js";
 import { logout, unlock } from "@/core/auth-api.js";
-import { deriveMasterKey } from "@/core/crypto-custody.js";
+import { deriveMasterKey, publishAccountIdentityAfterUnlock } from "@/core/crypto-custody.js";
 import {
   clearCryptoCustody,
   currentMasterKey,
@@ -990,6 +990,7 @@ export function App() {
         const response = await unlock(serverUrl, { email: user.email, password });
         await deriveMasterKey(password, response.kdf);
         assertKeyContinuity(serverUrl, user.email);
+        publishAccountIdentityAfterUnlock(request.url, request.credential, user.id);
         setUnlockRequest(null);
         await connect(request.url, request.credential, request.workspaceId, {
           isOffline: false,

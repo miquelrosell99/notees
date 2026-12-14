@@ -42,7 +42,7 @@ const workerScope = self as unknown as Worker;
 
 const ctx: WorkerContext = {
   core: null,
-  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, deviceId }, readerPort) => {
+  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, workspaceKeys, deviceId }, readerPort) => {
     const transport = offline
       ? new OfflineTransport()
       : new HttpTransport({ baseUrl: serverUrl, apiKey, workspaceId });
@@ -65,6 +65,7 @@ const ctx: WorkerContext = {
       workspaceId,
       transport,
       ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+      ...(workspaceKeys !== undefined ? { workspaceKeys } : {}),
       ...(deviceId !== undefined ? { deviceId } : {}),
       // The replication channel to the read-replica worker (when the main
       // thread spawned one): every freshly-applied envelope batch forwards

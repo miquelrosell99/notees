@@ -52,12 +52,13 @@ import { sqljsBackend } from "@notees/store/sqljs";
 import {
   hasSqliteMagic,
   HttpTransport,
-  keyCryptoProvider,
+  keyringCryptoProvider,
   type EnvelopeCrypto,
   type Transport,
+  type WorkspaceKeyring,
 } from "@notees/sync";
 
-import { WorkspaceClient } from "../core/workspace-client/index.js";
+import { WorkspaceClient, type WorkspaceEpochKeyList } from "../core/workspace-client/index.js";
 
 import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
 import { NullTransport } from "./worker-core.js";
@@ -90,6 +91,7 @@ export interface ReaderCoreOptions {
   workspaceId?: string;
   /** Raw 32-byte workspace key (E2EE); absent → the keyless restore contract. */
   workspaceKey?: Uint8Array;
+  workspaceKeys?: WorkspaceEpochKeyList;
   /** Offline-first mode: no relay calls at all — bootstrap from the writer's export. */
   offline?: boolean;
   /**
@@ -115,18 +117,25 @@ export class ReaderCore {
   private readonly port: MessagePort;
   private readonly options: ReaderCoreOptions;
   private readonly crypto: EnvelopeCrypto | null;
+  private readonly keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null;
   private state: ReaderBootstrapState = "bootstrapping";
   /** Channel messages buffered while bootstrapping (drained in order at the live edge). */
   private pendingChannel: ReaderChannelMessage[] = [];
   /** Set when the writer-export fallback was requested (the "bootstrap" message is its payload). */
   private writerBootstrapRequested = false;
 
-  private constructor(options: ReaderCoreOptions, client: WorkspaceClient, crypto: EnvelopeCrypto | null) {
+  private constructor(
+    options: ReaderCoreOptions,
+    client: WorkspaceClient,
+    crypto: EnvelopeCrypto | null,
+    keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null,
+  ) {
     this.client = client;
     this.readServer = new ReadServer(client);
     this.port = options.port;
     this.options = options;
     this.crypto = crypto;
+    this.keyring = keyring;
     this.port.onmessage = (event: MessageEvent<ReaderChannelMessage>) => {
       void this.handleChannelMessage(event.data).catch((error: unknown) => {
         // A replication failure must be loud: the main thread's fallback is
@@ -147,11 +156,17 @@ export class ReaderCore {
     // and the forwarded envelope stream. The NullTransport engine is never
     // started.
     const client = WorkspaceClient.wrap(store, { transport: new NullTransport() });
-    const crypto =
-      options.workspaceKey !== undefined
-        ? keyCryptoProvider(await importWorkspaceKey(options.workspaceKey))
-        : null;
-    const core = new ReaderCore(options, client, crypto);
+    const initial = options.workspaceKeys ?? (options.workspaceKey !== undefined
+      ? { currentEpoch: 0, keys: [{ keyEpoch: 0, key: options.workspaceKey }] }
+      : null);
+    const keys = new Map<number, CryptoKey>();
+    if (initial !== null) {
+      for (const entry of initial.keys) keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+      if (!keys.has(initial.currentEpoch)) throw new Error(`Missing current workspace key epoch ${initial.currentEpoch}`);
+    }
+    const keyring = initial === null ? null : { currentEpoch: initial.currentEpoch, keys };
+    const crypto = keyring === null ? null : keyringCryptoProvider(keyring);
+    const core = new ReaderCore(options, client, crypto, keyring);
     if (options.manualBootstrap !== true) void core.bootstrap();
     return core;
   }
@@ -407,9 +422,20 @@ export class ReaderCore {
     }
   }
 
+  private async updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    if (this.keyring === null) throw new Error("reader-core: cannot update keyless custody");
+    const keys = new Map<number, CryptoKey>();
+    for (const entry of list.keys) keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+    if (!keys.has(list.currentEpoch)) throw new Error(`Missing current workspace key epoch ${list.currentEpoch}`);
+    this.keyring.currentEpoch = list.currentEpoch;
+    this.keyring.keys.clear();
+    for (const [epoch, key] of keys) this.keyring.keys.set(epoch, key);
+  }
+
   /** Dispatch one read RPC (the shared handleMessage protocol). */
   async invoke(method: string, args: unknown[]): Promise<unknown> {
     if (method === "multiRead") return this.readServer.multiRead(args[0] as string[]);
+    if (method === "updateWorkspaceKeys") return this.updateWorkspaceKeys(args[0] as WorkspaceEpochKeyList);
     if (method === "writerBootstrapFailed") {
       this.writerBootstrapFailed(args[0] as string);
       return null;

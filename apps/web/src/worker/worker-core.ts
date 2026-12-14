@@ -77,6 +77,7 @@ import {
   type TrashedEntry,
   type UpdateObjectInput,
   type UpdatePropertySchemaInput,
+  type WorkspaceEpochKeyList,
 } from "../core/workspace-client/index.js";
 import type { OpfsStore } from "./opfs.js";
 import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
@@ -103,6 +104,7 @@ export interface WorkerInitMessage {
   offline?: boolean;
   /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
   workspaceKey?: Uint8Array;
+  workspaceKeys?: WorkspaceEpochKeyList;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
 }
@@ -293,6 +295,7 @@ export interface WorkerCoreOptions {
   apiKey?: string;
   /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
   workspaceKey?: Uint8Array;
+  workspaceKeys?: WorkspaceEpochKeyList;
   /** Persist debounce after mutations; defaults to 500 ms. */
   debounceMs?: number;
   /** Notification coalescing window; defaults to 50 ms. */
@@ -413,6 +416,7 @@ export class WorkerCore {
       ...(options.serverUrl !== undefined ? { serverUrl: options.serverUrl } : {}),
       ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
       ...(options.onConflict !== undefined ? { onConflict: options.onConflict } : {}),
       ...(options.onSyncError !== undefined ? { onSyncError: options.onSyncError } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
@@ -1221,6 +1225,8 @@ export class WorkerCore {
         return this.client.planMigration(args[0] as string);
       case "runMigration":
         return this.client.runMigration(args[0] as string);
+      case "updateWorkspaceKeys":
+        return this.client.updateWorkspaceKeys(args[0] as WorkspaceEpochKeyList);
       case "syncOnce":
         return this.syncOnce();
       case "push":

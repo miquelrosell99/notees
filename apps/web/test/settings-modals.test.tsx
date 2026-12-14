@@ -14,7 +14,13 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createKdfRecord, generateMasterKey } from "@notees/protocol";
+import {
+  createKdfRecord,
+  exportAccountAgreementPublicKey,
+  generateAccountAgreementKeyPair,
+  generateMasterKey,
+  wrapAccountAgreementPrivateKey,
+} from "@notees/protocol";
 
 import { clearCryptoCustody, deriveMasterKey } from "../src/core/crypto-custody.js";
 
@@ -199,6 +205,78 @@ describe("WorkspaceSettingsModal", () => {
     expect(screen.getByText("Open command palette")).toBeInTheDocument();
     expect(screen.getByText("Quick add note")).toBeInTheDocument();
     expect(screen.getByText("Bold")).toBeInTheDocument();
+  });
+});
+
+describe("workspace recipient sharing", () => {
+  it("verifies the inviter fingerprint before accepting a reader invitation without owner APIs", async () => {
+    const master = await generateMasterKey();
+    await deriveMasterKey("correct horse battery staple", await createKdfRecord(master, "correct horse battery staple"));
+    const ownPair = await generateAccountAgreementKeyPair();
+    const ownPublicJwk = await exportAccountAgreementPublicKey(ownPair.publicKey);
+    const wrappedPrivateKey = await wrapAccountAgreementPrivateKey(master, ownPair.privateKey);
+    const inviterPair = await generateAccountAgreementKeyPair();
+    const inviterPublicJwk = await exportAccountAgreementPublicKey(inviterPair.publicKey);
+    const invitation = {
+      id: "invite-1",
+      workspaceId: "ws-shared",
+      workspaceName: "Shared garden",
+      email: USER.email,
+      role: "reader" as const,
+      status: "pending" as const,
+      createdBy: "owner-1",
+      recipientUserId: USER.id,
+      inviterPublicJwk,
+      createdAt: 1,
+    };
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method });
+      if (url.endsWith("/api/auth/me")) return Response.json(USER);
+      if (url.endsWith("/api/auth/keys") && method === "GET") {
+        return Response.json({ publicJwk: ownPublicJwk, wrappedPrivateKey });
+      }
+      if (url.endsWith("/api/invitations/incoming")) {
+        return Response.json({ invitations: [invitation] });
+      }
+      if (url.endsWith("/api/invitations/invite-1/accept") && method === "POST") {
+        return Response.json({
+          invitation: { ...invitation, status: "accepted" },
+          membership: { workspaceId: "ws-shared", userId: USER.id, role: "reader" },
+        });
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    }));
+
+    render(
+      <WorkspaceSettingsModal
+        serverUrl="https://notees.example.com"
+        credential="session-token"
+        workspaceId="ws1"
+        workspaceName="Garden"
+        workspaceRole="reader"
+        initialTab="sharing"
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+
+    expect(await screen.findByLabelText("Your public fingerprint")).toHaveTextContent(/.+/);
+    expect(screen.getByRole("button", { name: /copy fingerprint/i })).toBeInTheDocument();
+    const accept = await screen.findByRole("button", { name: "Accept" });
+    expect(accept).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Verify fingerprint" }));
+    expect(screen.getByText("Verified")).toBeInTheDocument();
+    expect(accept).toBeEnabled();
+    fireEvent.click(accept);
+
+    await waitFor(() => expect(calls.some((call) =>
+      call.url.endsWith("/api/invitations/invite-1/accept") && call.method === "POST",
+    )).toBe(true));
+    expect(calls.some((call) => call.url.includes("/api/workspaces/ws1/invitations"))).toBe(false);
+    expect(calls.some((call) => call.url.includes("/api/workspaces/ws1/key-epochs"))).toBe(false);
   });
 });
 

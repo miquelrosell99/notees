@@ -62,6 +62,7 @@ import type {
   TrashedEntry,
   UpdateObjectInput,
   UpdatePropertySchemaInput,
+  WorkspaceEpochKeyList,
 } from "./workspace-client/index.js";
 import {
   createAnnotation,
@@ -73,6 +74,7 @@ import {
 import { fetchAndOpenAsset, fetchAssetDataUrl, sealAndUploadAsset } from "./workspace-client/asset-transport.js";
 import { pullServerPrefs, pushServerPrefs } from "./workspace-client/prefs-rest.js";
 import { primeGrantAccess } from "./grant-access.js";
+import { refreshWorkspaceKeyring } from "./crypto-custody.js";
 import type { StorageHealth } from "../worker/storage-probe.js";
 import {
   readDevicePrefList,
@@ -139,6 +141,13 @@ const READER_ROUTED_METHODS: ReadonlySet<string> = new Set([
   "multiRead",
   "searchPage",
   "getSearchSnippet",
+]);
+
+const STALE_EPOCH_RETRY_METHODS: ReadonlySet<string> = new Set([
+  "syncOnce",
+  "push",
+  "pull",
+  "rebuildFromServer",
 ]);
 
 const READ_INVALIDATION: Record<string, "change" | "structure" | "scope"> = {
@@ -249,6 +258,7 @@ export interface WorkerClientOptions {
   offline?: boolean;
   /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
   workspaceKey?: Uint8Array;
+  workspaceKeys?: WorkspaceEpochKeyList;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
   /**
@@ -321,6 +331,7 @@ export class WorkerClient {
     onSyncPhase?: (phase: string, message: string) => void,
     onSyncProgress?: (applied: number, total: number) => void,
     workspaceKey?: Uint8Array,
+    workspaceKeys?: WorkspaceEpochKeyList,
   ) {
     this.worker = worker;
     this.workspaceId = workspaceId;
@@ -328,6 +339,7 @@ export class WorkerClient {
     this.apiKey = apiKey;
     this.offline = offline;
     this.workspaceKey = workspaceKey;
+    this.workspaceKeys = workspaceKeys;
     this.onSyncPhase = onSyncPhase;
     this.onSyncProgress = onSyncProgress;
     worker.onmessage = this.handleMessage;
@@ -357,6 +369,7 @@ export class WorkerClient {
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
   /** The E2EE workspace key, forwarded to the read replica's init (sealed-snapshot restores). */
   private readonly workspaceKey: Uint8Array | undefined;
+  private workspaceKeys: WorkspaceEpochKeyList | undefined;
 
   /** Spawn the worker, post init, and wait until the store is booted. */
   static async create(options: WorkerClientOptions): Promise<WorkerClient> {
@@ -372,6 +385,7 @@ export class WorkerClient {
       options.onSyncPhase,
       options.onSyncProgress,
       options.workspaceKey,
+      options.workspaceKeys,
     );
     // The replication channel exists before the writer's init so its end
     // rides the init message (transferred) — the writer installs the
@@ -385,6 +399,7 @@ export class WorkerClient {
       apiKey: options.apiKey,
       offline: options.offline === true,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     };
     await client.call("init", [init], channel !== null ? [channel.port1] : []);
@@ -414,6 +429,7 @@ export class WorkerClient {
         workspaceId: this.workspaceId,
         offline: this.offline,
         ...(this.workspaceKey !== undefined ? { workspaceKey: this.workspaceKey } : {}),
+        ...(this.workspaceKeys !== undefined ? { workspaceKeys: this.workspaceKeys } : {}),
       },
     ], [port]).catch((error: unknown) => {
       this.handleReaderFailure(
@@ -614,7 +630,7 @@ export class WorkerClient {
     return typeof scopeId === "string" && affectedSet.has(scopeId);
   }
 
-  private call(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
+  private callOnce(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error("WorkerClient: closed"));
     // The interactive read surface routes to the read replica once it is
     // converged; everything else (and every read before the replica is
@@ -628,6 +644,31 @@ export class WorkerClient {
       const message: WorkerRequestMessage = { id, method, args };
       this.worker.postMessage(message, transfer);
     });
+  }
+
+  private staleRefresh: Promise<void> | null = null;
+
+  private async call(method: string, args: unknown[], transfer: Transferable[] = []): Promise<unknown> {
+    try {
+      return await this.callOnce(method, args, transfer);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        this.offline ||
+        !STALE_EPOCH_RETRY_METHODS.has(method) ||
+        !/stale.{0,24}epoch|epoch.{0,24}stale|keyEpoch.*does not match current workspace epoch/i.test(message)
+      ) {
+        throw error;
+      }
+      this.staleRefresh ??= (async () => {
+        const refreshed = await refreshWorkspaceKeyring(this.serverUrl, this.apiKey, this.workspaceId);
+        await this.updateWorkspaceKeys(refreshed);
+      })().finally(() => {
+        this.staleRefresh = null;
+      });
+      await this.staleRefresh;
+      return this.callOnce(method, args, transfer);
+    }
   }
 
   // --- read cache -------------------------------------------------------------------
@@ -1601,6 +1642,12 @@ export class WorkerClient {
     const info = (await this.call("getAssetInfo", [assetNodeId])) as AssetInfo | undefined;
     if (info === undefined || !info.mimeType.startsWith("image/")) return null;
     return fetchAssetDataUrl(this.serverUrl, this.apiKey, this.workspaceId, info.assetId);
+  }
+
+  async updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    await this.callOnce("updateWorkspaceKeys", [list]);
+    if (this.reader !== null) await this.callReader("updateWorkspaceKeys", [list]);
+    this.workspaceKeys = list;
   }
 
   /** No-op when the worker already booted this workspace (init bootstraps it). */

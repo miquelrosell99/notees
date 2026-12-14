@@ -19,6 +19,7 @@ import {
   type BatchChangeInfo,
   type SyncConflict,
   type Transport,
+  type WorkspaceKeyring,
 } from "@notees/sync";
 import {
   Store,
@@ -49,6 +50,7 @@ import {
   type RecentChangeEntry,
   type SyncStatusSnapshot,
   type WorkspaceClientOptions,
+  type WorkspaceEpochKeyList,
 } from "./types.js";
 import type { SnapshotUploadProgress } from "@notees/sync";
 
@@ -74,6 +76,9 @@ export class ClientContext {
    * site); never persisted.
    */
   readonly workspaceKey: Uint8Array | null;
+  readonly workspaceKeys: WorkspaceEpochKeyList | null;
+  readonly refreshWorkspaceKeys: (() => Promise<WorkspaceEpochKeyList>) | undefined;
+  keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null = null;
   readonly userOnConflict: ((conflicts: SyncConflict[]) => void) | undefined;
   readonly userOnSyncError: ((error: Error) => void) | undefined;
   readonly userOnSyncPhase: ((phase: string, message: string) => void) | undefined;
@@ -177,6 +182,8 @@ export class ClientContext {
     this.deviceId = options.deviceId ?? "web";
     this.clientClaim = options.client;
     this.workspaceKey = options.workspaceKey ?? null;
+    this.workspaceKeys = options.workspaceKeys ?? null;
+    this.refreshWorkspaceKeys = options.refreshWorkspaceKeys;
     this.userOnConflict = options.onConflict;
     this.userOnSyncError = options.onSyncError;
     this.userOnSyncPhase = options.onSyncPhase;

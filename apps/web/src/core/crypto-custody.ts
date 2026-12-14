@@ -6,14 +6,13 @@
  * and persisted (non-extractable handle / Firefox raw-bytes fallback) so a
  * reload within the signed-in session doesn't re-ask the password. Raw
  * workspace keys live in this module's in-memory cache during the session
- * (never localStorage — Review Focus 4) and are cleared on sign-out. On top
- * of that, the DEVICE-CUSTODY store (`master-key-storage.ts`) holds one key
- * per workspace — offline-born keys from creation, and ANY key resolved by
- * a successful online open (`persistWorkspaceKeyForDevice`, called from the
- * open path) — so a later open WITHOUT server knowledge (an outage, a
- * reload whose master record is missing) restores the key and opens SEALED
- * instead of keyless: edits made offline stay sealed in the outbox rather
- * than going out plaintext on recovery (the outage-hole close). Custody
+ * (never localStorage) and are cleared on sign-out. On top of that, the
+ * DEVICE-CUSTODY store (`master-key-storage.ts`) holds keys by workspace and
+ * epoch — offline-born keys from creation, and recipient or legacy keys
+ * resolved by a successful online open. A later open WITHOUT server knowledge
+ * (an outage, a reload whose master record is missing) restores the epoch
+ * keyring and opens SEALED instead of keyless: edits made offline stay sealed
+ * in the outbox rather than going out plaintext on recovery. Custody
  * records SURVIVE session end by design: they protect content sealed under
  * them, and sign-out is a session boundary, not a workspace removal —
  * clearing them would orphan that content behind a fresh key
@@ -25,25 +24,49 @@
  */
 
 import {
+  accountAgreementPublicKeyFingerprint,
+  exportAccountAgreementPublicKey,
   exportWorkspaceKey,
+  generateAccountAgreementKeyPair,
   generateWorkspaceKey,
+  importAccountAgreementPublicKey,
   importWorkspaceKey,
   masterKeyFp,
+  openWorkspaceKeyForRecipient,
+  unwrapAccountAgreementPrivateKey,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
+  wrapAccountAgreementPrivateKey,
   wrapWorkspaceKey,
+  wrapWorkspaceKeyForRecipient,
+  type AccountAgreementPublicJwk,
   type KdfRecord,
+  type RecipientWorkspaceKeyWrap,
 } from "@notees/protocol";
+import { uuidv7 } from "uuidv7";
 
-import { fetchWorkspaceKey, storeWorkspaceKey, AuthRequestError } from "./auth-api.js";
+import {
+  AuthRequestError,
+  fetchAccountIdentity,
+  fetchMe,
+  fetchUserPublicKey,
+  fetchWorkspaceKey,
+  fetchWorkspaceRecipientWraps,
+  publishAccountIdentity,
+  rotateWorkspaceKeyEpoch,
+  storeWorkspaceKey,
+} from "./auth-api.js";
 import {
   deleteMasterKey,
   getDeviceWorkspaceKey,
+  getDeviceWorkspaceKeyring,
   loadMasterKeyRecord,
   persistDeviceWorkspaceKey,
   storeMasterKey,
   storeMasterKeyBytes,
 } from "./master-key-storage.js";
+import type { WorkspaceEpochKey, WorkspaceEpochKeyList } from "./workspace-client/types.js";
+export type { WorkspaceEpochKey, WorkspaceEpochKeyList } from "./workspace-client/types.js";
 
 /**
  * Opaque handle on the account master key (one per session). `fp` is the
@@ -58,6 +81,20 @@ export interface MasterKeyHandle {
 }
 
 let masterKeySlot: MasterKeyHandle | null = null;
+
+export interface AccountIdentityHandle {
+  userId: string;
+  publicJwk: AccountAgreementPublicJwk;
+  fingerprint: string;
+  privateKey: CryptoKey;
+}
+
+interface AccountIdentityCacheEntry extends AccountIdentityHandle {
+  masterKey: CryptoKey;
+}
+
+const accountIdentityCache = new Map<string, AccountIdentityCacheEntry>();
+const accountIdentityFlights = new Map<string, { masterKey: CryptoKey; flight: Promise<AccountIdentityHandle> }>();
 /** Raw workspace keys, in memory only, keyed by workspace id. */
 const workspaceKeyCache = new Map<string, CryptoKey>();
 /** In-flight ensure flights, keyed by workspace id: concurrent first-opens
@@ -82,6 +119,8 @@ export async function deriveMasterKey(password: string, kdf: KdfRecord): Promise
   const handle: MasterKeyHandle = { key, fp: masterKeyFp(bytes) };
   masterKeySlot = handle;
   workspaceKeyCache.clear();
+  accountIdentityCache.clear();
+  accountIdentityFlights.clear();
   // Persist the handle so a reload within the signed-in session doesn't
   // require re-unlocking: the non-extractable CryptoKey on Chromium, the
   // raw-bytes record as the Firefox fallback. Bounded-await: the fast-path
@@ -157,6 +196,8 @@ export async function restoreMasterKeyFromStorage(): Promise<boolean> {
     if (record === null) return false;
     masterKeySlot = { key: record.key, fp: record.fp };
     workspaceKeyCache.clear();
+    accountIdentityCache.clear();
+    accountIdentityFlights.clear();
     return true;
   } catch {
     return false;
@@ -166,6 +207,296 @@ export async function restoreMasterKeyFromStorage(): Promise<boolean> {
 /** The session's master key, or null when the session is keyless (API-key sign-in). */
 export function currentMasterKey(): MasterKeyHandle | null {
   return masterKeySlot;
+}
+
+function identityCacheKey(serverUrl: string, userId: string): string {
+  return `${serverUrl.replace(/\/$/, "")}\n${userId}`;
+}
+
+/**
+ * Lazily restore or create the account's agreement identity. The private bundle
+ * never leaves the client unwrapped; every cached private key is tied to the
+ * exact master-key handle that opened it.
+ */
+export async function ensureAccountIdentity(
+  serverUrl: string,
+  token: string,
+  userId?: string,
+): Promise<AccountIdentityHandle> {
+  const master = currentMasterKey();
+  if (master === null) throw new Error("Account identity requires the unlocked account master key.");
+  assertKeyingAvailable();
+  const resolvedUserId = userId ?? (await fetchMe(serverUrl, token)).id;
+  const cacheKey = identityCacheKey(serverUrl, resolvedUserId);
+  const cached = accountIdentityCache.get(cacheKey);
+  if (cached?.masterKey === master.key) return cached;
+  const shared = accountIdentityFlights.get(cacheKey);
+  if (shared?.masterKey === master.key) return shared.flight;
+  const flight = (async (): Promise<AccountIdentityHandle> => {
+    let existing = await fetchAccountIdentity(serverUrl, token);
+    let publicJwk: AccountAgreementPublicJwk;
+    let privateKey: CryptoKey;
+    if (existing === undefined) {
+      const pair = await generateAccountAgreementKeyPair();
+      publicJwk = await exportAccountAgreementPublicKey(pair.publicKey);
+      const wrappedPrivateKey = await wrapAccountAgreementPrivateKey(master.key, pair.privateKey);
+      try {
+        await publishAccountIdentity(serverUrl, token, { publicJwk, wrappedPrivateKey });
+        privateKey = pair.privateKey;
+      } catch (error) {
+        if (!(error instanceof AuthRequestError) || error.status !== 409) throw error;
+        existing = await fetchAccountIdentity(serverUrl, token);
+        if (existing === undefined) throw new Error("The account identity disappeared after a publication race.");
+        privateKey = await unwrapAccountAgreementPrivateKey(master.key, existing.wrappedPrivateKey);
+        publicJwk = existing.publicJwk;
+      }
+    } else {
+      publicJwk = existing.publicJwk;
+      try {
+        privateKey = await unwrapAccountAgreementPrivateKey(master.key, existing.wrappedPrivateKey);
+      } catch {
+        throw new Error("The account identity private key does not open under this account master key.");
+      }
+    }
+    const handle: AccountIdentityCacheEntry = {
+      userId: resolvedUserId,
+      publicJwk,
+      fingerprint: accountAgreementPublicKeyFingerprint(publicJwk),
+      privateKey,
+      masterKey: master.key,
+    };
+    accountIdentityCache.set(cacheKey, handle);
+    return handle;
+  })();
+  const tracked = flight.finally(() => {
+    if (accountIdentityFlights.get(cacheKey)?.flight === tracked) accountIdentityFlights.delete(cacheKey);
+  });
+  accountIdentityFlights.set(cacheKey, { masterKey: master.key, flight: tracked });
+  return tracked;
+}
+
+/** Fire-and-forget publication used after password unlock; opening a recipient workspace awaits the same flight. */
+export function publishAccountIdentityAfterUnlock(serverUrl: string, token: string, userId: string): void {
+  void ensureAccountIdentity(serverUrl, token, userId).catch((error: unknown) => {
+    console.warn(
+      "[notees-web] account encryption identity is not published yet; recipient sharing will retry on open:",
+      error instanceof Error ? error.message : String(error),
+    );
+  });
+}
+
+export class WorkspaceHandoffRequiredError extends Error {
+  constructor(readonly workspaceId: string) {
+    super("This workspace invitation is waiting for the owner to hand off your encryption key.");
+    this.name = "WorkspaceHandoffRequiredError";
+  }
+}
+
+export class WorkspaceRecipientKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkspaceRecipientKeyError";
+  }
+}
+
+function assertEpochList(list: WorkspaceEpochKeyList): void {
+  if (!Number.isSafeInteger(list.currentEpoch) || list.currentEpoch < 0 || list.keys.length === 0) {
+    throw new Error("Workspace key custody has no usable current epoch.");
+  }
+  const epochs = new Set<number>();
+  for (const entry of list.keys) {
+    if (!Number.isSafeInteger(entry.keyEpoch) || entry.keyEpoch < 0 || entry.key.length !== 32) {
+      throw new Error("Workspace key custody contains an invalid epoch key.");
+    }
+    if (epochs.has(entry.keyEpoch)) throw new Error(`Duplicate workspace key epoch ${entry.keyEpoch}.`);
+    epochs.add(entry.keyEpoch);
+  }
+  if (!epochs.has(list.currentEpoch)) {
+    throw new Error(`Workspace key custody is missing the current epoch ${list.currentEpoch}.`);
+  }
+}
+
+async function persistEpochList(workspaceId: string, list: WorkspaceEpochKeyList): Promise<void> {
+  assertEpochList(list);
+  for (const entry of list.keys) {
+    await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(entry.key), entry.keyEpoch);
+  }
+}
+
+async function cacheEpochList(workspaceId: string, list: WorkspaceEpochKeyList): Promise<void> {
+  assertEpochList(list);
+  const current = list.keys.find((entry) => entry.keyEpoch === list.currentEpoch)!;
+  workspaceKeyCache.set(workspaceId, await importWorkspaceKey(current.key));
+}
+
+async function legacyEpochList(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  master: MasterKeyHandle,
+): Promise<WorkspaceEpochKeyList | null> {
+  const raw = await readWorkspaceKey(serverUrl, token, workspaceId, master);
+  return raw === null ? null : { currentEpoch: 0, keys: [{ keyEpoch: 0, key: raw }] };
+}
+
+/** Adopt the creator's legacy singleton as epoch 0 without changing the key or log. */
+export async function migrateLegacyWorkspaceKey(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<WorkspaceEpochKeyList> {
+  const master = currentMasterKey();
+  if (master === null) throw new Error("Legacy key migration requires the unlocked account master key.");
+  const recipient = await fetchWorkspaceRecipientWraps(serverUrl, token, workspaceId);
+  if (recipient?.legacyWrappedKey === undefined) {
+    throw new Error("Legacy key migration found no creator singleton workspace key.");
+  }
+  const key = await unwrapOrWrongMaster(master, recipient.legacyWrappedKey.wrappedKey);
+  const legacy = { currentEpoch: 0, keys: [{ keyEpoch: 0, key: await exportWorkspaceKey(key) }] };
+  await cacheEpochList(workspaceId, legacy);
+  await persistEpochList(workspaceId, legacy);
+  return legacy;
+}
+
+/** Resolve every caller wrap by its own epoch; a positive response never falls back to an older device key. */
+export async function readWorkspaceKeyring(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  options: { userId?: string } = {},
+): Promise<WorkspaceEpochKeyList | null> {
+  const master = currentMasterKey();
+  if (master === null) throw new Error("Recipient key resolution requires the unlocked account master key.");
+  const recipient = await fetchWorkspaceRecipientWraps(serverUrl, token, workspaceId).catch((error: unknown) => {
+    if (error instanceof AuthRequestError && (error.status === 401 || error.status === 403)) {
+      throw new WorkspaceRecipientKeyError("The relay refused this account's workspace key custody.");
+    }
+    throw error;
+  });
+  if (recipient === undefined) {
+    const legacy = await legacyEpochList(serverUrl, token, workspaceId, master);
+    if (legacy !== null) await cacheEpochList(workspaceId, legacy);
+    return legacy;
+  }
+  const identity = await ensureAccountIdentity(serverUrl, token, options.userId);
+  if (recipient.wraps.length === 0 && recipient.legacyWrappedKey !== undefined) {
+    return migrateLegacyWorkspaceKey(serverUrl, token, workspaceId);
+  }
+  const callerWraps = recipient.wraps.filter((wrap) => wrap.recipientId === identity.userId);
+  if (callerWraps.length === 0) {
+    if (recipient.wraps.length > 0) throw new WorkspaceRecipientKeyError("The workspace key wraps belong to a different recipient.");
+    throw new WorkspaceHandoffRequiredError(workspaceId);
+  }
+  const keys: WorkspaceEpochKey[] = [];
+  for (const wrap of callerWraps) {
+    let opened: CryptoKey;
+    try {
+      opened = await openWorkspaceKeyForRecipient(identity.privateKey, wrap, {
+        workspaceId,
+        recipientId: identity.userId,
+        keyEpoch: wrap.keyEpoch,
+      });
+    } catch {
+      throw new WorkspaceRecipientKeyError(`The workspace key for epoch ${wrap.keyEpoch} was not wrapped for this account identity.`);
+    }
+    keys.push({ keyEpoch: wrap.keyEpoch, key: await exportWorkspaceKey(opened) });
+  }
+  const list = { currentEpoch: recipient.currentEpoch, keys };
+  try {
+    await cacheEpochList(workspaceId, list);
+  } catch (error) {
+    if (error instanceof WorkspaceRecipientKeyError) throw error;
+    throw new WorkspaceRecipientKeyError(error instanceof Error ? error.message : String(error));
+  }
+  return list;
+}
+
+export async function refreshWorkspaceKeyring(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<WorkspaceEpochKeyList> {
+  const refreshed = await readWorkspaceKeyring(serverUrl, token, workspaceId);
+  if (refreshed === null) throw new Error("The workspace no longer has recipient key custody.");
+  await persistEpochList(workspaceId, refreshed);
+  return refreshed;
+}
+
+export async function recipientWrapForWorkspaceKey(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  workspaceKey: CryptoKey,
+  keyEpoch = 0,
+  recipientUserId?: string,
+): Promise<{ userId: string; wrap: RecipientWorkspaceKeyWrap }> {
+  const identity = await ensureAccountIdentity(serverUrl, token);
+  const userId = recipientUserId ?? identity.userId;
+  const publicJwk = userId === identity.userId
+    ? identity.publicJwk
+    : (await fetchUserPublicKey(serverUrl, token, userId)).publicJwk;
+  const publicKey = await importAccountAgreementPublicKey(publicJwk);
+  return {
+    userId,
+    wrap: await wrapWorkspaceKeyForRecipient(publicKey, workspaceKey, {
+      workspaceId,
+      recipientId: userId,
+      keyEpoch,
+    }),
+  };
+}
+
+/** Mint, atomically publish, and persist the next epoch; historical keys stay available for replay. */
+export async function rotateWorkspaceEpoch(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  currentEpoch: number,
+  retainedUserIds: string[],
+  removeUserIds: string[],
+  historicalKeys: WorkspaceEpochKey[] = [],
+): Promise<WorkspaceEpochKeyList> {
+  const epoch = currentEpoch + 1;
+  const workspaceKey = await generateWorkspaceKey();
+  const wraps = await Promise.all(
+    [...new Set(retainedUserIds)].map((userId) =>
+      recipientWrapForWorkspaceKey(serverUrl, token, workspaceId, workspaceKey, epoch, userId),
+    ),
+  );
+  await rotateWorkspaceKeyEpoch(serverUrl, token, workspaceId, {
+    expectedEpoch: currentEpoch,
+    newEpoch: epoch,
+    wraps: wraps.map((entry) => entry.wrap),
+    removeUserIds: [...new Set(removeUserIds)],
+  });
+  const keys: WorkspaceEpochKey[] = historicalKeys.map((entry) => ({ keyEpoch: entry.keyEpoch, key: entry.key.slice() }));
+  if (keys.length === 0) {
+    const existing = await getDeviceWorkspaceKeyring(workspaceId);
+    for (const [keyEpoch, key] of existing.keys) {
+      keys.push({ keyEpoch, key: await exportWorkspaceKey(key) });
+    }
+  }
+  keys.push({ keyEpoch: epoch, key: await exportWorkspaceKey(workspaceKey) });
+  const list = { currentEpoch: epoch, keys };
+  await cacheEpochList(workspaceId, list);
+  await persistEpochList(workspaceId, list);
+  return list;
+}
+
+export function isWorkspaceFingerprintVerified(serverUrl: string, userId: string, fingerprint: string): boolean {
+  try {
+    return localStorage.getItem(`notees.sharing.verified.${serverUrl.replace(/\/$/, "")}.${userId}`) === fingerprint;
+  } catch {
+    return false;
+  }
+}
+
+export function setWorkspaceFingerprintVerified(
+  serverUrl: string,
+  userId: string,
+  fingerprint: string,
+): void {
+  localStorage.setItem(`notees.sharing.verified.${serverUrl.replace(/\/$/, "")}.${userId}`, fingerprint);
 }
 
 /**
@@ -196,14 +527,33 @@ function assertKeyingAvailable(): void {
  * the mint). There is no 409 to adopt against: a creation either stores its
  * bundle or the workspace does not exist.
  */
-export async function keyBundleForCreate(): Promise<{ wrappedKey: string } | null> {
+export async function keyBundleForCreate(
+  serverUrl?: string,
+  token?: string,
+): Promise<{ wrappedKey: string; id?: string; recipientWrap?: RecipientWorkspaceKeyWrap } | null> {
   const master = currentMasterKey();
   if (master === null) return null;
   // Minting needs Web Crypto: outside a secure context (plain-http LAN) the
   // honest no-Web-Crypto error names the cause — never a raw TypeError.
   assertKeyingAvailable();
   const workspaceKey = await generateWorkspaceKey();
-  return { wrappedKey: await wrapWorkspaceKey(master.key, workspaceKey) };
+  let id: string | undefined;
+  let recipientWrap: RecipientWorkspaceKeyWrap | undefined;
+  if (serverUrl !== undefined && token !== undefined) {
+    try {
+      id = uuidv7();
+      const recipient = await recipientWrapForWorkspaceKey(serverUrl, token, id, workspaceKey);
+      recipientWrap = recipient.wrap;
+    } catch (error) {
+      if (!(error instanceof AuthRequestError) || (error.status !== 404 && error.status < 500)) throw error;
+      id = undefined;
+    }
+  }
+  return {
+    wrappedKey: await wrapWorkspaceKey(master.key, workspaceKey),
+    ...(id !== undefined ? { id } : {}),
+    ...(recipientWrap !== undefined ? { recipientWrap } : {}),
+  };
 }
 
 /**
@@ -361,8 +711,9 @@ export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Ui
 export async function persistWorkspaceKeyForDevice(
   workspaceId: string,
   rawKey: Uint8Array,
+  keyEpoch = 0,
 ): Promise<void> {
-  await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(rawKey));
+  await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(rawKey), keyEpoch);
 }
 
 /** Drop the raw workspace keys (keeps the master key — a per-workspace refresh). */
@@ -379,6 +730,8 @@ export function clearWorkspaceKeys(): void {
 export function clearCryptoCustody(): Promise<void> {
   masterKeySlot = null;
   workspaceKeyCache.clear();
+  accountIdentityCache.clear();
+  accountIdentityFlights.clear();
   return deleteMasterKey();
 }
 
@@ -386,4 +739,6 @@ export function clearCryptoCustody(): Promise<void> {
  * IndexedDB record still present). */
 export function __clearMasterKeySlotForTests(): void {
   masterKeySlot = null;
+  accountIdentityCache.clear();
+  accountIdentityFlights.clear();
 }

@@ -36,7 +36,12 @@ import {
   type WorkflowOpStep,
 } from "@notees/domain";
 
-import type { ClientWriteOp, MoveBoardCardInput, WorkspaceClientOptions } from "./types.js";
+import type {
+  ClientWriteOp,
+  MoveBoardCardInput,
+  WorkspaceClientOptions,
+  WorkspaceEpochKeyList,
+} from "./types.js";
 import type { PrefsPatch } from "./prefs.js";
 import type {
   AssetUploadResult,
@@ -123,6 +128,8 @@ export class WorkspaceClient {
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
     workspaceKey?: Uint8Array;
+    workspaceKeys?: WorkspaceEpochKeyList;
+    refreshWorkspaceKeys?: () => Promise<WorkspaceEpochKeyList>;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
@@ -139,6 +146,8 @@ export class WorkspaceClient {
       apiKey: options.apiKey,
       sqlJsConfig: options.sqlJsConfig,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
+      ...(options.refreshWorkspaceKeys !== undefined ? { refreshWorkspaceKeys: options.refreshWorkspaceKeys } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
@@ -159,6 +168,7 @@ export class WorkspaceClient {
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
     workspaceKey?: Uint8Array;
+    workspaceKeys?: WorkspaceEpochKeyList;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
   }): Promise<WorkspaceClient> {
@@ -167,6 +177,7 @@ export class WorkspaceClient {
       ...(options.sqlJs !== undefined ? { sqlJs: options.sqlJs } : {}),
       ...(options.sqlJsConfig !== undefined ? { sqlJsConfig: options.sqlJsConfig } : {}),
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     });
   }
@@ -202,6 +213,10 @@ export class WorkspaceClient {
 
   bootstrapWorkspace(workspaceId: string): Promise<void> {
     return this.syncDomain.bootstrapWorkspace(workspaceId);
+  }
+
+  updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    return this.syncDomain.updateWorkspaceKeys(list);
   }
 
   sync(): Promise<void> {
@@ -754,7 +769,7 @@ export class WorkspaceClient {
    * copy reads this).
    */
   isKeyedWorkspace(): boolean {
-    return this.ctx.workspaceKey !== null;
+    return this.ctx.workspaceKey !== null || this.ctx.workspaceKeys !== null;
   }
 
   /** The content-class migrations pending on THIS workspace (each core's `isPending` probe). */

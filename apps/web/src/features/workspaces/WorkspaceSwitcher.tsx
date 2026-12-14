@@ -111,8 +111,15 @@ export function WorkspaceSwitcher({
       // Keyless (API-key session): null bundle → the POST fires WITHOUT a
       // wrappedKey and the server decides (hatch on → the 422's own
       // directional sentence surfaces below; hatch off → the legacy 201).
-      const bundle = await keyBundleForCreate();
-      const { id } = await createWorkspace(serverUrl, credential, name, bundle?.wrappedKey);
+      const bundle = await keyBundleForCreate(serverUrl, credential);
+      const { id } = await createWorkspace(
+        serverUrl,
+        credential,
+        name,
+        bundle?.wrappedKey,
+        bundle?.id,
+        bundle?.recipientWrap,
+      );
       setQuery("");
       setOpen(false);
       onSwitch(id, name);
