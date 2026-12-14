@@ -279,14 +279,34 @@ Future<Map<String, dynamic>> encryptPayload(
 /// (`encryptEnvelope` in crypto.ts).
 Future<OperationEnvelope> encryptEnvelope(
   SecretKey workspaceKey,
-  OperationEnvelope envelope,
-) async {
+  OperationEnvelope envelope, [
+  int? keyEpoch,
+]) async {
+  if (keyEpoch != null) _assertKeyEpoch(keyEpoch);
   final slot = await encryptPayload(
     workspaceKey,
     envelopeAad(envelope),
     envelope.payload,
   );
-  return envelope.copyWith(payload: slot);
+  return envelope.copyWith(payload: slot, keyEpoch: keyEpoch);
+}
+
+int _checkedKeyEpoch(int keyEpoch) {
+  _assertKeyEpoch(keyEpoch);
+  return keyEpoch;
+}
+
+void _assertKeyEpoch(int keyEpoch) {
+  if (keyEpoch < 0 || keyEpoch > 9007199254740991) {
+    throw FormatException(
+      'keyEpoch must be a nonnegative safe integer: $keyEpoch',
+    );
+  }
+}
+
+int envelopeKeyEpoch(OperationEnvelope envelope) {
+  final keyEpoch = envelope.keyEpoch;
+  return keyEpoch == null ? 0 : _checkedKeyEpoch(keyEpoch);
 }
 
 /// Seals a snapshot blob: raw bytes `iv ‖ tag ‖ ct` (`encryptBytes` in
@@ -320,6 +340,93 @@ Future<Uint8List> decryptBytes(
     secretKey: workspaceKey,
   );
   return Uint8List.fromList(plain);
+}
+
+final _snapshotEpochPrefix = utf8.encode('notees-key-epoch:');
+
+({int keyEpoch, int ciphertextOffset}) _snapshotEpochHeader(Uint8List bytes) {
+  var hasPrefix = bytes.length >= _snapshotEpochPrefix.length;
+  if (hasPrefix) {
+    for (var i = 0; i < _snapshotEpochPrefix.length; i++) {
+      if (bytes[i] != _snapshotEpochPrefix[i]) {
+        hasPrefix = false;
+        break;
+      }
+    }
+  }
+  if (!hasPrefix) return (keyEpoch: 0, ciphertextOffset: 0);
+  var newline = -1;
+  for (var i = _snapshotEpochPrefix.length; i < bytes.length; i++) {
+    if (bytes[i] == 10) {
+      newline = i;
+      break;
+    }
+  }
+  if (newline < 0 || newline > 80) {
+    throw const FormatException('malformed snapshot key-epoch header');
+  }
+  final header = utf8.decode(bytes.sublist(0, newline + 1));
+  final match = RegExp(
+    r'^notees-key-epoch:v1:(0|[1-9][0-9]*)\n$',
+  ).firstMatch(header);
+  if (match == null) {
+    throw const FormatException('unsupported snapshot key-epoch header');
+  }
+  final keyEpoch = int.parse(match.group(1)!);
+  if (keyEpoch > 9007199254740991) {
+    throw const FormatException(
+      'snapshot keyEpoch exceeds the safe integer range',
+    );
+  }
+  return (keyEpoch: keyEpoch, ciphertextOffset: newline + 1);
+}
+
+int snapshotKeyEpoch(Uint8List bytes) => _snapshotEpochHeader(bytes).keyEpoch;
+
+Future<Uint8List> encryptSnapshotBytes(
+  SecretKey workspaceKey,
+  Uint8List bytes,
+  int keyEpoch,
+) async {
+  _assertKeyEpoch(keyEpoch);
+  final sealed = await encryptBytes(workspaceKey, bytes);
+  if (keyEpoch == 0) return sealed;
+  return Uint8List.fromList([
+    ...utf8.encode('notees-key-epoch:v1:$keyEpoch\n'),
+    ...sealed,
+  ]);
+}
+
+Future<Uint8List> decryptSnapshotBytes(
+  SecretKey workspaceKey,
+  Uint8List bytes,
+) async {
+  final header = _snapshotEpochHeader(bytes);
+  return decryptBytes(
+    workspaceKey,
+    Uint8List.sublistView(bytes, header.ciphertextOffset),
+  );
+}
+
+Future<void> encryptSnapshotBytesToFile(
+  SecretKey workspaceKey,
+  String sourcePath,
+  String destinationPath,
+  int keyEpoch,
+) async {
+  final bytes = await File(sourcePath).readAsBytes();
+  final sealed = await encryptSnapshotBytes(workspaceKey, bytes, keyEpoch);
+  await File(destinationPath).writeAsBytes(sealed, flush: true);
+}
+
+Future<void> decryptSnapshotBytesToFile(
+  SecretKey workspaceKey,
+  String sourcePath,
+  String destinationPath,
+) async {
+  final bytes = await File(sourcePath).readAsBytes();
+  final plain = await decryptSnapshotBytes(workspaceKey, bytes);
+  await File(destinationPath).writeAsBytes(plain, flush: true);
 }
 
 /// File-based counterpart of [encryptBytes] for the snapshot pipeline
@@ -481,18 +588,15 @@ Future<Map<String, dynamic>> decryptPayload(
   return decoded;
 }
 
-/// Opens an envelope's sealed `{"$e": ...}` payload (`decryptEnvelope` in
-/// crypto.ts). E2EE is the only wire mode: a plaintext payload throws
-/// [FormatException]. Every other field (id, HLC, …) is preserved.
+/// Opens an envelope's payload; plaintext envelopes pass through unchanged
+/// (`decryptEnvelope` in crypto.ts). Every other field (id, HLC, …) is
+/// preserved.
 Future<OperationEnvelope> decryptEnvelope(
   SecretKey workspaceKey,
   OperationEnvelope envelope,
 ) async {
-  if (!envelope.payload.containsKey(r'$e')) {
-    throw FormatException(
-      'refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire',
-    );
-  }
+  if (!envelope.payload.containsKey(r'$e')) return envelope;
+  envelopeKeyEpoch(envelope);
   final payload = await decryptPayload(
     workspaceKey,
     envelopeAad(envelope),

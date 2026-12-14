@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(flutter): port recipient wrapping and mixed-epoch crypto lockstep.** Flutter now matches the TypeScript P-256 identity/fingerprint, private-JWK custody, ephemeral-ECDH/HKDF/AES-GCM recipient wraps, strict envelope `keyEpoch`, epoch-prefixed snapshots, and epoch-aware SyncV2 provider, including file-backed snapshots. Existing single-key callers remain compatible; the mixed-epoch fixture is byte-identical across TS, GTK, and Flutter.
+  - Verification: focused crypto/sync/fixture suites 203 tests green; `flutter analyze` clean; canonical fixture SHA-256 matches.
+  - Files: `clients/flutter/lib/domain/{models/relay/{operation_envelope.dart,payload_crypto.dart,recipient_crypto.dart},services/{crypto_provider.dart,sync_v2_service.dart}}`, `clients/flutter/test/{fixtures/wire/envelope-encrypted-mixed-epochs.json,recipient_crypto_test.dart,epoch_crypto_test.dart}` plus fixture/sync gates, `clients/flutter/CHANGELOG.md`, `CHANGELOG.md`.
+
 - **feat(gtk): port recipient wrapping and mixed-epoch crypto lockstep.** GTK now matches the TypeScript P-256 identity/fingerprint, private-JWK custody, ephemeral-ECDH/HKDF/AES-GCM recipient wraps, strict envelope `keyEpoch`, epoch-prefixed snapshots, and epoch-aware sync provider. Legacy payloads stay epoch 0; the mixed-epoch fixture is byte-identical across TS and GTK.
   - Verification: focused 372 passed / 2 xfailed; full GTK 1948 passed / 2 skipped / 2 xfailed; ruff + mypy clean; fixture SHA-256 matches the canonical corpus.
   - Files: `clients/gtk/src/notees_gtk/core/protocol/{crypto.py,models.py,recipient_crypto.py}`, `clients/gtk/tests/{fixtures/wire/envelope-encrypted-mixed-epochs.json,test_epoch_crypto.py,test_recipient_crypto.py,test_fixtures.py,test_store_fixtures.py,test_sync_engine.py}`, `clients/gtk/{README.md,AGENTS.md,CHANGELOG.md}`, `CHANGELOG.md`.

@@ -108,8 +108,8 @@ void main() {
       loadFixture(name).map(OperationEnvelope.fromJson).toList();
 
   /// The replay path for crypto-carrying fixtures: envelopes carrying the
-  /// `$e` slot are DECRYPTED with the fixture's public
-  /// `crypto.workspaceKey` before they reach the appliers (the raw slot is
+  /// `$e` slot are DECRYPTED with `crypto.workspaceKey` or their epoch's
+  /// `crypto.workspaceKeys` entry before they reach the appliers (the raw slot is
   /// apply-time-rejected by design — sibling custody is pending; only the
   /// fixture harnesses open it). Plaintext fixtures pass through.
   Future<List<OperationEnvelope>> replayableEnvelopes(String name) async {
@@ -119,10 +119,16 @@ void main() {
     final raws = loadFixture(name);
     final crypto = fixtureJson['crypto'];
     if (crypto is! Map<String, dynamic>) return fixtureEnvelopes(name);
-    final key = importWorkspaceKey(crypto['workspaceKey'] as String);
+    final epochKeys = crypto['workspaceKeys'];
     return [
       for (final raw in raws)
-        await decryptEnvelope(key, OperationEnvelope.fromJson(raw)),
+        await () async {
+          final envelope = OperationEnvelope.fromJson(raw);
+          final encodedKey = epochKeys is Map<String, dynamic>
+              ? epochKeys['${envelopeKeyEpoch(envelope)}'] as String
+              : crypto['workspaceKey'] as String;
+          return decryptEnvelope(importWorkspaceKey(encodedKey), envelope);
+        }(),
     ];
   }
 
@@ -290,6 +296,25 @@ void main() {
         ],
       );
       expect(node.displayName, 'Encrypted fixture page');
+      expect(node.icon, 'book');
+    });
+
+    test('envelope-encrypted-mixed-epochs replays absent epoch zero and '
+        'explicit epoch one into the same derived state', () async {
+      const page = '0192a000-0000-7000-8000-0000000000fc';
+      final envelopes = await replayableEnvelopes(
+        'envelope-encrypted-mixed-epochs.json',
+      );
+      expect(envelopes, hasLength(2));
+      expect(envelopes[0].keyEpoch, isNull);
+      expect(envelopes[1].keyEpoch, 1);
+      for (final envelope in envelopes) {
+        expect(envelope.payload.containsKey(r'$e'), isFalse);
+        expect(await appliers.apply(envelope), isTrue);
+      }
+      final node = await cache.getByUuid(page);
+      expect(node, isNotNull);
+      expect(node!.displayName, 'Encrypted fixture page');
       expect(node.icon, 'book');
     });
 
