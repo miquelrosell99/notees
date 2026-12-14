@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(server): coordinate isolated shared spaces and single mirror leadership.** Metadata-only shared-space records link one source root to an independent target workspace with source-owner authorization and active uniqueness. Bounded 30-second leader leases reject competing leaders, renew safely, and release on revocation; workspace deletion and shutdown clean up links, history, and leases. No titles, keys, plaintext, or mirror mappings reach this store.
+  - Verification: shared-space 10 tests + OpenAPI coverage 5 tests + server typecheck green, including cross-workspace authZ, duplicates, lease conflicts/expiry, and cleanup.
+  - Files: `apps/server/src/{app.ts,context.ts,openapi.ts,routes-auth.ts,routes-shared-spaces.ts,shared-spaces.ts}`, `apps/server/test/shared-spaces.test.ts`, `CHANGELOG.md`.
+
 - **feat(server): add recipient custody, invitations, and atomic key-epoch rotation.** Accounts publish P-256 identities with wrapped private material and verified fingerprints. Workspaces issue caller-scoped wraps by epoch, support pending-email handoff and reader/editor roles, and rotate by complete retained-member wrap coverage with last-owner and stale-write guards. Acceptance, rotation, ingest, snapshots, and assets serialize per workspace; removed users lose HTTP and live WebSocket access while retained subscribers receive the new epoch. Legacy singleton custody remains an epoch-0 dual-read path.
   - Verification: complete server suite 664 tests + build/typecheck green, including two-account handoff, wrong-role refusal, mixed epochs, removal, snapshot/asset metadata, and cleanup.
   - Files: `apps/server/src/{app.ts,assets.ts,auth.ts,bus.ts,context.ts,errors.ts,openapi.ts,recipient-custody.ts,relay-storage.ts,routes-auth.ts,routes-custody.ts,routes-relay.ts,workspace-writes.ts}`, `apps/server/test/{recipient-custody.test.ts,relay-snapshot.test.ts}`, `CHANGELOG.md`.

@@ -28,7 +28,16 @@ import { registerAssetRoutes } from "./assets.js";
 import { registerAdminRoutes } from "./routes-admin.js";
 import { registerIdempotencyHooks } from "./idempotency.js";
 import { registerAuthRoutes, resolvePrincipal } from "./routes-auth.js";
+import { registerCaptureRoutes } from "./routes-capture.js";
 import { registerEditLeaseRoutes } from "./routes-edit-leases.js";
+import { registerKosyncRoutes } from "./routes-kosync.js";
+import { registerCalendarRoutes } from "./routes-calendars.js";
+import {
+  registerCalendarFeedRoutes,
+  registerPublicCalendarFeedRoute,
+} from "./routes-calendar-feeds.js";
+import { CalendarPoller } from "./calendar-subscriptions.js";
+import { registerFeatureRoutes } from "./routes-features.js";
 import { registerMetaRoutes } from "./routes-meta.js";
 import { registerObjectRoutes } from "./routes-objects.js";
 import { registerPluginRoutes, requireAdmin } from "./routes-plugins.js";
@@ -39,6 +48,7 @@ import { registerPublicShareRoute, registerShareRoutes } from "./routes-shares.j
 import { registerGrantRoutes } from "./routes-grants.js";
 import { registerConfidentialShareRoutes } from "./routes-confidential.js";
 import { registerSharingRoutes } from "./routes-sharing.js";
+import { registerSharedSpaceRoutes } from "./routes-shared-spaces.js";
 import { registerCustodyRoutes } from "./routes-custody.js";
 import { registerWorkflowRoutes } from "./routes-workflows.js";
 import { registerWordAddinRoutes } from "./word-addin.js";
@@ -190,6 +200,7 @@ export async function buildServer(
       registerPrefsRoutes(api, ctx);
       registerSectionViewRoutes(api, ctx);
       registerEditLeaseRoutes(api, ctx);
+      registerKosyncRoutes(api, ctx);
     },
     { prefix: "/api" },
   );
@@ -224,6 +235,8 @@ export async function buildServer(
       // mutation still requires the caller's credentials and scope.
       registerIdempotencyHooks(api, ctx);
       registerObjectRoutes(api, ctx);
+      registerCaptureRoutes(api, ctx);
+      registerFeatureRoutes(api, ctx);
       registerAssetRoutes(api, ctx);
     },
     { prefix: "/api" },
@@ -249,21 +262,33 @@ export async function buildServer(
   // (unguessable tokens — see routes-shares.ts for the threat note).
   await app.register(
     async (api) => {
-      registerIdempotencyHooks(api, ctx);
       registerShareRoutes(api, ctx);
       registerGrantRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);
       registerSharingRoutes(api, ctx);
+      registerSharedSpaceRoutes(api, ctx, ctx.sharedSpaces);
+      registerCalendarRoutes(api, ctx);
+      registerCalendarFeedRoutes(api, ctx);
     },
     { prefix: "/api" },
   );
 
+  // The one-way iCal subscription poller: a per-minute sweep refreshing the
+  // subscriptions whose interval elapsed. Stopped with the app.
+  const calendarPoller = new CalendarPoller(ctx);
+  calendarPoller.start();
+  app.addHook("onClose", async () => {
+    calendarPoller.stop();
+  });
   // Word add-in statics (NOTEES_WORD_ADDIN_DIR): root-level GET /word/*,
   // unauthenticated BY DESIGN (the manifest must be fetchable by Word's
   // sideloading flows; see word-addin.ts). Registered unconditionally so the
   // OpenAPI coverage stays stable — an unset directory answers 404.
   registerWordAddinRoutes(app, config);
   registerPublicShareRoute(app, ctx);
+  // READ-ONLY public ICS calendar feeds: a root-level GET, unauthenticated
+  // BY DESIGN (unguessable digest-stored tokens — routes-calendar-feeds.ts).
+  registerPublicCalendarFeedRoute(app, ctx);
 
   // Operator-key maintenance surface: migration appends through the one
   // write path (instant derived convergence) and per-workspace convergence
