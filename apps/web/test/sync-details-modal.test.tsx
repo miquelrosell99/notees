@@ -551,6 +551,7 @@ describe("SyncDetailsModal — queue informativeness", () => {
     const classNode = {
       id: "cls-task",
       isClass: true,
+      name: "Task",
       contentAst: [{ type: "text", text: "Task" }],
       classIds: [],
       parentId: null,
