@@ -45,6 +45,8 @@ export interface AppModalsProps {
   openSearchPage: (query?: string) => void;
   /** The palette's "Open query builder" row (the routed /query-builder surface). */
   openQueryBuilder: () => void;
+  /** The palette's "Open console" row (the routed /console surface). */
+  openConsole: () => void;
   handleSignOut: () => Promise<void>;
   undoUi: UndoUiState;
   runUndo: () => void;
@@ -78,6 +80,7 @@ export function AppModals(props: AppModalsProps) {
     setCondensedPref,
     openSearchPage,
     openQueryBuilder,
+    openConsole,
     handleSignOut,
     undoUi,
     runUndo,
@@ -115,6 +118,7 @@ export function AppModals(props: AppModalsProps) {
         }
         onOpenSearch={(query) => openSearchPage(query)}
         onOpenQueryBuilder={openQueryBuilder}
+        onOpenConsole={openConsole}
         onSignOut={() => void handleSignOut()}
         undoState={undoUi}
         onUndo={runUndo}

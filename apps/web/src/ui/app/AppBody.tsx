@@ -26,6 +26,7 @@ import { PageCard } from "../../features/page-sections/PageCard.js";
 import { NodeView } from "../NodeView.js";
 import { SearchPage } from "../SearchPage.js";
 import { QueryBuilderPage } from "../QueryBuilderPage.js";
+import { ConsolePage } from "../../features/console/ConsolePage.js";
 import { SettingsPage, type SettingsSection } from "../../features/settings/SettingsPage.js";
 import { JournalsView } from "../../features/calendar/JournalsView.js";
 import { CalendarView } from "../../features/calendar/CalendarView.js";
@@ -75,6 +76,8 @@ export interface AppBodyProps {
   /** The routed query-builder surface flag (law 9 — /query-builder owns its URL). */
   queryBuilderOpen: boolean;
   setQueryBuilderOpen: Dispatch<SetStateAction<boolean>>;
+  /** The routed scripting-console surface flag (law 9 — /console owns its URL). */
+  consoleOpen: boolean;
   settingsSection: SettingsSection | null;
   serverUrl: string;
   token: string;
@@ -142,6 +145,7 @@ export function AppBody(props: AppBodyProps) {
     handleConnectServer,
     searchOpen,
     queryBuilderOpen,
+    consoleOpen,
     setQueryBuilderOpen,
     settingsSection,
     serverUrl,
@@ -319,6 +323,11 @@ export function AppBody(props: AppBodyProps) {
             initialDsl={new URLSearchParams(window.location.search).get("q") ?? undefined}
             initialAst={new URLSearchParams(window.location.search).get("ast") ?? undefined}
           />
+        ) : consoleOpen ? (
+          /* The routed scripting console (law 9 — /console owns its URL AND
+             its tab title): the query language as the read idiom, the batch
+             verbs as dry-run-first writes. */
+          <ConsolePage client={client} onOpenNode={openPage} />
         ) : settingsSection !== null && user !== null ? (
           <SettingsPage
             section={settingsSection}

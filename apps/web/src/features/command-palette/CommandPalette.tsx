@@ -80,6 +80,17 @@
  *    Backspace on an empty query pops the last chip. The picker family
  *    shares the model (`features/search-filters/filterModel.ts`).
  *
+ *  - `?` query mode: a leading `?` swaps the results for a live run of the
+ *    query language's compact text form (`class:Book prop:year:>2010`) —
+ *    parsed against the workspace (shared resolvers,
+ *    features/query-dsl/dslResolvers.ts) and executed over the local store
+ *    through the client's runQueryAst, debounced like the Content FTS. The
+ *    rows answer alone (the search sections and the FTS step aside, the
+ *    `/`-mode precedent); a parse/run error renders as the list's alert
+ *    line; the rows rank between Pages and Content and double as batch
+ *    candidates, so `?class:Fiction` + "Assign class…" writes exactly the
+ *    query's set.
+ *
  * Full keyboard navigation: ArrowUp/Down cycles, Enter selects, Esc closes;
  * the mouse hovers and clicks. Theme toggling dispatches the same
  * data-theme/localStorage flip as ThemeToggle. Rendered through the shared
@@ -89,6 +100,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { LEGACY_SCRATCHPAD_PAGE_ID, SYSTEM_CLASS_UUIDS, SYSTEM_PAGE_UUIDS, chainNodeIds, rendersWithDocumentChrome } from "@notees/domain";
+import { parseQueryLanguage } from "@notees/query";
 
 import type { WorkerClient } from "@/core/worker-client.js";
 import type { ClientNode, PageSummary, SearchSnippetData, WorkspaceClient } from "@/core/workspace-client/index.js";
@@ -109,6 +121,7 @@ import {
   BATCH_VERBS,
   batchCandidateIds,
 } from "../palette-batch/batchModel.js";
+import { parseResolversFor } from "../query-dsl/dslResolvers.js";
 import { parseDateCandidates, isPlainYearQuery } from "../date-pickers/dateParser.js";
 import {
   bestScore,
@@ -134,7 +147,7 @@ type AnyClient = WorkspaceClient | WorkerClient;
 /** The home sections' row count (the old Random section's slice size). */
 const HOME_SECTION_COUNT = 5;
 
-type Group = "Recently created" | "Recently linked" | "Random" | "Date Pages" | "Pages" | "Classes" | "Properties" | "Content" | "Commands";
+type Group = "Recently created" | "Recently linked" | "Random" | "Date Pages" | "Pages" | "Query" | "Classes" | "Properties" | "Content" | "Commands";
 
 interface PaletteItem {
   key: string;
@@ -271,6 +284,7 @@ export function CommandPalette({
   onToggleCondensed = undefined,
   onOpenSearch = undefined,
   onOpenQueryBuilder = undefined,
+  onOpenConsole = undefined,
   onSignOut,
   undoState,
   onUndo,
@@ -337,6 +351,11 @@ export function CommandPalette({
    * to /query-builder — a contribution point, like the class create.
    */
   onOpenQueryBuilder?: (() => void) | undefined;
+  /**
+   * The routed scripting console: the "Open console" action row navigates to
+   * /console — a contribution point, like the query builder.
+   */
+  onOpenConsole?: (() => void) | undefined;
   onSignOut: () => void;
   /** The session undo journal state; rows appear only when available. */
   undoState: UndoUiState;
@@ -395,6 +414,13 @@ export function CommandPalette({
   // options, the results list steps aside); the rest is the fuzzy/FTS text.
   const filterMode = query.startsWith("/");
   const narrowText = filterMode ? query.slice(1) : "";
+  // Query mode: a leading `?` swaps the results for live query-language
+  // runs — the rest of the text is the compact DSL (`class:Book
+  // prop:year:>2010`), parsed against the workspace and executed over the
+  // local store. The rows double as batch candidates (the set a write verb
+  // would hit), exactly like the search sections' rows.
+  const queryMode = query.startsWith("?");
+  const dslText = queryMode ? query.slice(1).trim() : "";
 
   // Chip state: kind chips gate whole sections; memberOf chips restrict
   // every node section to the classes' members.
@@ -426,6 +452,9 @@ export function CommandPalette({
   // --- synchronous sections -------------------------------------------------
 
   const syncItems = useMemo<PaletteItem[]>(() => {
+    // Query mode steps the search sections aside (the filter-mode precedent):
+    // the `?` rows answer alone, from the async query run below.
+    if (queryMode) return [];
     const classes = classesCache;
     const memberOfMatch = (node: { classIds: string[] }) =>
       !hasMemberOf || node.classIds.some((id) => memberOfSet.has(id));
@@ -694,6 +723,17 @@ export function CommandPalette({
               },
             ]
           : []),
+        ...(onOpenConsole !== undefined
+          ? [
+              {
+                key: "console",
+                label: "Open console",
+                icon: "mdi-console-line",
+                keywords: "console shell script command batch query dsl cli terminal",
+                run: () => onOpenConsole(),
+              },
+            ]
+          : []),
         ...(onOpenMergeGeneral !== undefined
           ? [
               {
@@ -816,7 +856,7 @@ export function CommandPalette({
     return items;
     // cacheVersion rides through classesCache (the memo re-derives the
     // sections when the worker cache refreshes).
-  }, [client, classesCache, home, dailyOnly, text, chip, anyChip, hasMemberOf, memberOfSet, onOpenNode, onOpenInSidebar, onNewPage, onOpenClassCreate, onOpenAddSource, onOpenProperty, currentNodeId, onOpenMerge, onOpenMergeGeneral, onToggleCondensed, condensedActive, onSignOut, onClose, undoState, onUndo, onRedo]);
+  }, [client, classesCache, home, dailyOnly, text, chip, anyChip, hasMemberOf, memberOfSet, onOpenNode, onOpenInSidebar, onNewPage, onOpenClassCreate, onOpenAddSource, onOpenProperty, currentNodeId, onOpenMerge, onOpenMergeGeneral, onToggleCondensed, condensedActive, onSignOut, onClose, undoState, onUndo, onRedo, queryMode, onOpenQueryBuilder, onOpenConsole]);
 
   // --- `/` filter mode: the option list -------------------------------------
 
@@ -855,7 +895,7 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return;
     const mine = ++contentGeneration.current;
-    if (dailyOnly || text === "" || chip.commands || chip.classes) {
+    if (dailyOnly || text === "" || chip.commands || chip.classes || queryMode) {
       setContentItems([]);
       setContentLoading(false);
       return;
@@ -900,7 +940,69 @@ export function CommandPalette({
         });
     }, 150);
     return () => clearTimeout(timer);
-  }, [open, dailyOnly, text, chip, hasMemberOf, memberOfSet, client, onOpenNode, onOpenInSidebar, cacheVersion]);
+  }, [open, dailyOnly, text, chip, hasMemberOf, memberOfSet, client, onOpenNode, onOpenInSidebar, cacheVersion, queryMode]);
+
+  // --- Query mode: debounced DSL parse + live run -----------------------------
+
+  const [queryItems, setQueryItems] = useState<Array<PaletteItem & { queryTag: string }>>([]);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [queryLoading, setQueryLoading] = useState(false);
+  const queryGeneration = useRef(0);
+
+  useEffect(() => {
+    if (!open || !queryMode) return;
+    const mine = ++queryGeneration.current;
+    if (dslText === "") {
+      setQueryItems([]);
+      setQueryError(null);
+      setQueryLoading(false);
+      return;
+    }
+    setQueryLoading(true);
+    const timer = setTimeout(() => {
+      let ast;
+      try {
+        ast = parseQueryLanguage(dslText, { resolvers: parseResolversFor(client) });
+      } catch (error) {
+        if (queryGeneration.current !== mine) return;
+        setQueryItems([]);
+        setQueryError(error instanceof Error ? error.message : String(error));
+        setQueryLoading(false);
+        return;
+      }
+      Promise.resolve(client.runQueryAst(ast))
+        .then((result) => {
+          if (queryGeneration.current !== mine) return;
+          setQueryError(null);
+          const items: Array<PaletteItem & { queryTag: string }> = [];
+          for (const id of result.ids.slice(0, 50)) {
+            const node = client.getNode(id);
+            if (node === undefined) continue;
+            items.push({
+              queryTag: dslText,
+              key: `query:${id}`,
+              group: "Query" as const,
+              label: titleOfNode(node) || "Untitled",
+              icon: client.effectiveNodeIcon(node) ?? "mdi-file-document-outline",
+              keywords: "",
+              run: () => onOpenNode(id),
+              peek:
+                onOpenInSidebar === undefined ? undefined : () => onOpenInSidebar?.(id),
+            });
+          }
+          setQueryItems(items);
+        })
+        .catch((error) => {
+          if (queryGeneration.current !== mine) return;
+          setQueryItems([]);
+          setQueryError(error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => {
+          if (queryGeneration.current === mine) setQueryLoading(false);
+        });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [open, queryMode, dslText, client, onOpenNode, onOpenInSidebar, cacheVersion]);
 
   // --- Random display rows ---------------------------------------------------
   // Derived, never snapshotted. The pick (ids) is state from the open/refresh
@@ -942,6 +1044,10 @@ export function CommandPalette({
       if (item.queryTag !== text) continue;
       push(item);
     }
+    for (const item of queryItems) {
+      if (item.queryTag !== dslText) continue;
+      push(item);
+    }
     const emptyQuery = home;
     const groupRank = (group: Group): number => {
       if (emptyQuery)
@@ -950,9 +1056,10 @@ export function CommandPalette({
         case "Classes": return 0;
         case "Properties": return 1;
         case "Pages": return 2;
-        case "Content": return 3;
-        case "Date Pages": return 4;
-        default: return 5;
+        case "Query": return 3;
+        case "Content": return 4;
+        case "Date Pages": return 5;
+        default: return 6;
       }
     };
     const sorted = out.sort((a, b) => groupRank(a.group) - groupRank(b.group));
@@ -981,7 +1088,7 @@ export function CommandPalette({
     const [createItem] = sorted.splice(createAt, 1);
     sorted.splice(insertAt, 0, createItem!);
     return sorted;
-  }, [syncItems, contentItems, text, randomRows, home]);
+  }, [syncItems, contentItems, queryItems, dslText, text, randomRows, home]);
 
   // --- batch verbs: the filtered set doubles as the bulk-write candidate set --
   // Node-group rows only (Pages/Content/Date Pages), date-chain nodes excluded
@@ -1134,7 +1241,7 @@ export function CommandPalette({
           autoFocus
           className="search-field--borderless"
           value={query}
-          placeholder="Search pages, classes, actions… (/ for filters · is_daily: for dates)"
+          placeholder="Search pages, classes, actions… (/ filters · ? queries · is_daily: dates)"
           aria-label="Command palette search"
           onChange={(event) => {
             setQuery(event.target.value);
@@ -1165,6 +1272,11 @@ export function CommandPalette({
             />
           ) : (
             <>
+              {queryMode && queryError !== null && (
+                <div className="nt-palette-empty" role="alert">
+                  Query error: {queryError}
+                </div>
+              )}
               {displayItems.map((item) => {
                 flatIndex += 1;
                 const index = flatIndex;
@@ -1213,17 +1325,22 @@ export function CommandPalette({
                 );
               })}
               {contentLoading && <div className="nt-palette-searching">Searching content…</div>}
-              {displayItems.length === 0 && !contentLoading && (
+              {queryLoading && <div className="nt-palette-searching">Running query…</div>}
+              {displayItems.length === 0 && !contentLoading && !queryLoading && (
                 <div className="nt-palette-empty">
-                  {anyChip
-                    ? "Nothing matches these filters. Remove a filter or type to search within them."
-                    : "No results. Try a different search."}
+                  {queryMode
+                    ? dslText === ""
+                      ? "Type a query — e.g. class:Book prop:year:>2010"
+                      : "No results for this query."
+                    : anyChip
+                      ? "Nothing matches these filters. Remove a filter or type to search within them."
+                      : "No results. Try a different search."}
                 </div>
               )}
             </>
           )}
         </div>
-        {text !== "" && onOpenSearch !== undefined && (
+        {!queryMode && text !== "" && onOpenSearch !== undefined && (
           <button
             type="button"
             className="nt-palette-search-all"
@@ -1242,6 +1359,7 @@ export function CommandPalette({
           <span>⇧↵ peek in sidebar</span>
           <span>esc close</span>
           <span>/ filters</span>
+          <span>? queries</span>
           <span>is_daily: dates</span>
         </div>
       </div>

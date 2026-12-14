@@ -38,8 +38,6 @@ import {
   serializeQuery,
   type Group,
   type QueryAst,
-  type QueryLanguageResolvers,
-  type QuerySerializeResolvers,
 } from "@notees/query";
 
 import type { AnyClient, ViewMode } from "../features/collection/index.js";
@@ -51,10 +49,13 @@ import { Badge } from "../components/ui/kit/Badge.js";
 import { Button } from "../components/ui/kit/Button.js";
 import { Input } from "../components/ui/kit/Input.js";
 import { SurfaceTopBar } from "../components/ui/kit/SurfaceTopBar.js";
-import { titleOfNode } from "./dateDisplay.js";
 import { QueryResultsBody } from "./queryResults.js";
 import { useQueryRun } from "./queryRun.js";
 import { downloadTextFile } from "./queryExport.js";
+import {
+  parseResolversFor,
+  serializeResolversFor,
+} from "../features/query-dsl/dslResolvers.js";
 
 import "./QueryBuilderPage.css";
 
@@ -70,37 +71,6 @@ type BuilderSeed =
   | { mode: "edit"; group: Group }
   | { mode: "readonly"; ast: QueryAst; reasons: string[] }
   | { mode: "error"; message: string };
-
-/** Name → id resolvers for the DSL parse (the colorGroups register). */
-function parseResolversFor(client: AnyClient): QueryLanguageResolvers {
-  return {
-    resolveClass: (name) =>
-      client
-        .listClasses()
-        .find((cls) => (titleOfNode(cls) || "").toLowerCase() === name.toLowerCase())?.id,
-    resolvePropertySchema: (name) =>
-      client
-        .listPropertySchemas()
-        .find((schema) => schema.name.toLowerCase() === name.toLowerCase())?.id,
-    resolveNode: (name) => client.resolveNodeByName(name) ?? undefined,
-  };
-}
-
-/** Id → name resolvers for the canonical DSL serialization. */
-function serializeResolversFor(client: AnyClient): QuerySerializeResolvers {
-  return {
-    resolveClassName: (id) => {
-      const node = client.getNode(id);
-      return node !== undefined ? titleOfNode(node) || undefined : undefined;
-    },
-    resolvePropertySchemaName: (id) =>
-      client.listPropertySchemas().find((schema) => schema.id === id)?.name,
-    resolveNodeName: (id) => {
-      const node = client.getNode(id);
-      return node !== undefined ? titleOfNode(node) || undefined : undefined;
-    },
-  };
-}
 
 /** The deep-link seed: ?ast= wins over ?q= (the fuller form); both absent = the empty draft. */
 function seedFromParams(client: AnyClient, dsl: string | undefined, ast: string | undefined): BuilderSeed {

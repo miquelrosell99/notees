@@ -28,3 +28,20 @@ The visual builder also runs as a **first-class routed surface** at **`/query-bu
 A query can also **arrive by deep link**: `?q=` carries the compact text form (`/query-builder?q=class:Book`), `?ast=` a serialized QueryAST v2. The preservation law rides the link — an AST that parses but rides a scope, sort, or aggregation outside the builder's subset opens **read-only**: the explanation names exactly why form editing is unavailable, the full AST renders verbatim (it still runs, and it copies/downloads untouched), and **Start a new query** returns to an empty draft. An unparseable seed — bad JSON, a DSL name that resolves to nothing — fails loud in an alert and the builder starts empty; a bad link never half-applies.
 
 The surface is the builder's accessibility reference register: every condition row announces itself to a screen reader as one labelled group naming field, operator, and value ("Class — contains City"), the whole build path is keyboard-drivable (the add menu walks with arrows and commits with Enter, Escape closes every popup, every control is a native button or input in a sane tab order), validation errors are announced (`role="alert"`), truncated labels carry their full text as tooltips, and the layout wraps instead of scrolling sideways on narrow viewports.
+
+## The scripting console
+
+The command palette's **Open console** row (or the **`/console`** deep link) opens the scripting console — the CLI's batch gestures as an in-app surface. One input line, a scrollback of commands and their output, and the query language as the read idiom: a bare line (`class:Book prop:year:>2010`) or an explicit `find` runs the query and lists the hits with their ids; `open Dune` opens a page by name or id.
+
+Writes take one verb, one argument, and a subject selector, and they are **dry runs until you say otherwise**:
+
+```
+assign Fiction where class:Book              ← prints the plan, applies nothing
+assign Fiction where class:Book --yes        ← applies: ONE undo entry
+unassign Fiction where prop:year:>1990 --yes
+tag Favorites where class:Book --yes
+move to Shelf where class:Book --yes
+set year=1985 where name:Dune --yes          ← value coerced by the schema's type
+```
+
+The plan a write prints names the verb, the argument, and the affected nodes before anything fires; only the `--yes` re-run touches the log, and the whole batch lands as one undo entry ("one undo restores the whole gesture"). The subject set is the query's answer minus the platform structure — classes and the deterministic date-chain nodes never receive a console write. `set` coerces its value by the property schema's type: numbers parse, booleans read `true`/`false`, select options resolve by label, anything else lands verbatim; a value the schema rejects fails loud in the scrollback with the reason. Everything runs through the app's own local-first session (E2EE keyed by design) — the console is chrome over the same client every editor gesture rides, never a second store. The scrollback and the input history are session-local: they die with the surface and never touch the log.

@@ -109,9 +109,11 @@ import {
   pathForCalendar,
   pathForNav,
   pathForQueryBuilder,
+  pathForConsole,
   popStateNavHandler,
   pushSettingsSection,
   queryBuilderFromPath,
+  consoleFromPath,
   readStored,
   recordNavPop,
   recordNavPush,
@@ -492,6 +494,14 @@ export function App() {
   const [queryBuilderOpen, setQueryBuilderOpen] = useState(() =>
     queryBuilderFromPath(window.location.pathname),
   );
+  /**
+   * The routed scripting console: true while the URL is /console (deep link
+   * at boot, the palette's "Open console" row, back/forward). Takes the
+   * PageCard slot beside the query builder.
+   */
+  const [consoleOpen, setConsoleOpen] = useState(() =>
+    consoleFromPath(window.location.pathname),
+  );
   const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot>(INITIAL_SYNC_STATUS);
   const [pagesVersion, setPagesVersion] = useState(0);
   /**
@@ -514,6 +524,7 @@ export function App() {
       settingsSection,
       searchOpen,
       queryBuilder: queryBuilderOpen,
+      console: consoleOpen,
       activeNav,
       calendarTitle,
       cardsReview,
@@ -531,7 +542,7 @@ export function App() {
             })()
           : "",
     });
-  }, [client, selectedPageId, pagesVersion, settingsSection, searchOpen, queryBuilderOpen, activeNav, calendarTitle, cardsReview, sourcesQuery.mode]);
+  }, [client, selectedPageId, pagesVersion, settingsSection, searchOpen, queryBuilderOpen, consoleOpen, activeNav, calendarTitle, cardsReview, sourcesQuery.mode]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   // The global create-task chord's flow (Ctrl/Cmd+Alt+N) — the SAME
@@ -579,6 +590,7 @@ export function App() {
     setSettingsSection(null);
     setSearchOpen(false);
     setQueryBuilderOpen(false);
+    setConsoleOpen(false);
     setSelectedPageId(id);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -598,6 +610,7 @@ export function App() {
     setSettingsSection(section);
     setSearchOpen(false);
     setQueryBuilderOpen(false);
+    setConsoleOpen(false);
     setSelectedPageId(null);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -628,6 +641,7 @@ export function App() {
     setSearchOpen(true);
     setSettingsSection(null);
     setQueryBuilderOpen(false);
+    setConsoleOpen(false);
     setSelectedPageId(null);
     setCalendarRoute(null);
     setCardsReview(false);
@@ -645,6 +659,7 @@ export function App() {
    */
   function openQueryBuilder(): void {
     setQueryBuilderOpen(true);
+    setConsoleOpen(false);
     setSettingsSection(null);
     setSearchOpen(false);
     setSelectedPageId(null);
@@ -652,6 +667,23 @@ export function App() {
     setCardsReview(false);
     setSourcesQuery(DEFAULT_SOURCES_QUERY);
     pushNav(pathForQueryBuilder(), { view: "query-builder" });
+  }
+
+  /**
+   * Open the routed scripting console: state + URL together (the
+   * openQueryBuilder precedent — the pushState seam the popstate handler
+   * maps back on back/forward).
+   */
+  function openConsole(): void {
+    setConsoleOpen(true);
+    setSettingsSection(null);
+    setSearchOpen(false);
+    setQueryBuilderOpen(false);
+    setSelectedPageId(null);
+    setCalendarRoute(null);
+    setCardsReview(false);
+    setSourcesQuery(DEFAULT_SOURCES_QUERY);
+    pushNav(pathForConsole(), { view: "console" });
   }
 
   /**
@@ -667,6 +699,7 @@ export function App() {
       setSettingsSection(null);
       setSearchOpen(false);
       setQueryBuilderOpen(false);
+      setConsoleOpen(false);
       setActiveNav(nav);
       setSelectedPageId(null);
       setCalendarRoute(null);
@@ -708,6 +741,7 @@ export function App() {
       setSettingsSection,
       setSearch: setSearchOpen,
       setQueryBuilder: setQueryBuilderOpen,
+      setConsole: setConsoleOpen,
       setCalendarRoute,
       setCardsReview,
       setSourcesQuery,
@@ -1193,6 +1227,7 @@ export function App() {
         searchOpen={searchOpen}
         queryBuilderOpen={queryBuilderOpen}
         setQueryBuilderOpen={setQueryBuilderOpen}
+        consoleOpen={consoleOpen}
         settingsSection={settingsSection}
         serverUrl={serverUrl}
         token={token}
@@ -1243,6 +1278,7 @@ export function App() {
         setCondensedPref={setCondensedPref}
         openSearchPage={openSearchPage}
         openQueryBuilder={openQueryBuilder}
+        openConsole={openConsole}
         handleSignOut={handleSignOut}
         undoUi={undoUi}
         runUndo={runUndo}

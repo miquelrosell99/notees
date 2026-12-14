@@ -73,6 +73,19 @@ export function pathForQueryBuilder(): string {
   return "/query-builder";
 }
 
+/** The routed scripting console's path (law 9 — the surface owns its URL). */
+export function pathForConsole(): string {
+  return "/console";
+}
+
+/**
+ * True while the URL is the console's route (the /query-builder precedent —
+ * a standalone surface beside the hubs, not a nav key).
+ */
+export function consoleFromPath(pathname: string): boolean {
+  return pathname.replace(/\/$/, "") === pathForConsole();
+}
+
 /**
  * True while the URL is the query builder's route (the /search precedent —
  * a standalone surface beside the hubs, not a nav key). Boot deep links and
@@ -231,6 +244,8 @@ export function popStateNavHandler(opts: {
   setSearch?: ((open: boolean) => void) | undefined;
   /** The /query-builder route flag (law 9); omitted = no-op. */
   setQueryBuilder?: ((open: boolean) => void) | undefined;
+  /** The /console route flag (law 9); omitted = no-op. */
+  setConsole?: ((open: boolean) => void) | undefined;
   /** The calendar's parsed route (null off the surface); omitted = no-op. */
   setCalendarRoute?: ((route: CalendarRoute | null) => void) | undefined;
   /** The cards-review subroute flag (law 9); omitted = no-op. */
@@ -250,6 +265,8 @@ export function popStateNavHandler(opts: {
     // The query-builder route flag rides every landing (the calendar-route
     // precedent — true on /query-builder, false everywhere else).
     opts.setQueryBuilder?.(queryBuilderFromPath(path));
+    // The console route flag rides the same seam (law 9).
+    opts.setConsole?.(consoleFromPath(path));
     // The cards-review subroute flag (law 9 — the surface owns its URL and
     // its tab title; the calendar-route precedent).
     opts.setCardsReview?.(cardsReviewFromPath(path));
@@ -280,6 +297,13 @@ export function popStateNavHandler(opts: {
     if (queryBuilderFromPath(path)) {
       // The routed query builder (law 9): the flag above carries it; the
       // seed query rides the ?q=/?ast= params, read by the page on mount.
+      opts.closeManager();
+      opts.setSearch?.(false);
+      opts.setNode(null);
+      return;
+    }
+    if (consoleFromPath(path)) {
+      // The routed scripting console (law 9): the flag above carries it.
       opts.closeManager();
       opts.setSearch?.(false);
       opts.setNode(null);
@@ -363,6 +387,8 @@ export function tabTitle(opts: {
   cardsReview?: boolean | undefined;
   /** The routed query builder is showing (law 9 — "Query builder - Notees"). */
   queryBuilder?: boolean | undefined;
+  /** The routed scripting console is showing (law 9 — "Console - Notees"). */
+  console?: boolean | undefined;
   /** The Sources hub's matrix mode is showing (law 9 — "Matrix - Notees"). */
   sourcesMatrix?: boolean | undefined;
 }): string {
@@ -377,6 +403,7 @@ export function tabTitle(opts: {
   }
   if (opts.searchOpen) return "Search - Notees";
   if (opts.queryBuilder === true) return "Query builder - Notees";
+  if (opts.console === true) return "Console - Notees";
   if (opts.cardsReview === true) return "Review - Notees";
   if (opts.sourcesMatrix === true) return "Matrix - Notees";
   if (opts.activeNav === "calendar" && opts.calendarTitle) return `${opts.calendarTitle} - Notees`;

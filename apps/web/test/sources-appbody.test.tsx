@@ -151,6 +151,7 @@ function renderAppBody(client: WorkspaceClient, initialQuery: SourcesQueryState)
         handleConnectServer={vi.fn()}
         searchOpen={false}
         queryBuilderOpen={false}
+        consoleOpen={false}
         setQueryBuilderOpen={noop}
         settingsSection={null}
         serverUrl=""

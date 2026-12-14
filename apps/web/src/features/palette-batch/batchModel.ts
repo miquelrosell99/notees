@@ -82,7 +82,7 @@ export function batchVerbMeta(verb: BatchVerb) {
  * Commands rows name actions, and the home sections never coexist with an
  * active query.
  */
-const BATCHABLE_GROUPS = new Set(["Pages", "Content", "Date Pages"]);
+const BATCHABLE_GROUPS = new Set(["Pages", "Content", "Date Pages", "Query"]);
 
 /** The minimal palette-item shape candidate derivation reads. */
 export interface BatchCandidateItem {
