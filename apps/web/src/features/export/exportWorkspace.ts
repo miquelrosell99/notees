@@ -1,5 +1,5 @@
 /**
- * exportWorkspace — the client-side, connected-workspace zip export ( * retired the server `export.zip` route). The bundle is built entirely from
+ * exportWorkspace — the client-side, connected-workspace zip export. The bundle is built entirely from
  * the local derived store through the same machinery as the subtree export
  * (`exportSubtreeBundle` + `zipExportBundle` + `fetchSubtreeAssets`), over
  * the workspace's exportable roots — the same zip-roots exclusions the server

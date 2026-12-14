@@ -26,7 +26,6 @@ import { AppError } from "./errors.js";
 export const API_SCOPES = [
   "objects.read",
   "objects.write",
-  "objects.delete",
   "relations.read",
   "relations.write",
   "assets.read",
@@ -36,7 +35,6 @@ export const API_SCOPES = [
   "collections.write",
   "capture.write",
   "search",
-  "export",
   "admin",
 ] as const;
 

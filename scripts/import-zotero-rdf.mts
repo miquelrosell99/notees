@@ -351,8 +351,8 @@ function parseArgs(argv: string[]): CliOptions {
   };
 }
 
-/** A local uuidv7 (the graph-loadtest-seed precedent — uuidv7 is not
- *  resolvable from scripts/, it lives in the packages' node_modules). */
+/** A local uuidv7 (uuidv7 is not resolvable from scripts/, it lives in the
+ *  packages' node_modules). */
 function uuidv7(now = Date.now()): string {
   const b = randomBytes(16);
   const t = BigInt(now);

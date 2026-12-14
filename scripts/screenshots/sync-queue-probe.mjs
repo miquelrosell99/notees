@@ -17,8 +17,8 @@
 // NOTEES_SHOT_PATH (default /tmp/sync-queue-probe.jpg), NOTEES_ADMIN_PASSWORD (+ NOTEES_ADMIN_EMAIL).
 //
 // Auth: NOTEES_ADMIN_PASSWORD or the gitignored <stack>/.admin_password file
-// (the indicator-probe idiom — read at runtime by this script, never
-// printed), via POST /api/auth/login; the session then opens the test
+// (read at runtime by this script, never printed), via POST /api/auth/login;
+// the session then opens the test
 // workspace and answers the keying unlock modal with the same password. The
 // fallback (a temporary session row minted into the relay DB) cannot open a
 // keyed workspace — it fails loud instead of half-running.

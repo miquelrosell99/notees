@@ -5339,8 +5339,7 @@ describe("covers (one-gesture cover)", () => {
 
     // The compiler and AST accept the coverAsset wire-field predicate, but
     // the query-language GRAMMAR has no spelling for it yet — run the AST
-    // through the local store (retired POST /api/query; execution
-    // is local since the rewrite).
+    // through the local store.
     const ast = {
       version: 2,
       scope: { type: "entire_workspace" },

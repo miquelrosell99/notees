@@ -32,11 +32,6 @@ a property schema create and a ``class.property.set`` binding authored through
 the server's REST endpoints (server-stamped envelopes, ``client: "api"``),
 plus a property value authored through the GTK engine's own write path —
 converging into Device B's effective-properties read model.
-
-(Both tests date from before plan-07 retired the object/search/query content
-routes — ``/api/objects*``, ``/api/search``, ``/api/query`` answer 404 on the
-current server; the surviving surface above carries the same intent. See the
-monorepo's ``apps/server/src/openapi.ts`` route table.)
 """
 
 from __future__ import annotations
@@ -414,8 +409,8 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
 def test_live_property_writes_and_effective_defaults(server_url: str, device_factory: Any) -> None:
     """The surviving server-stamped write surface against the real server.
 
-    plan-07 retired the object write API (``POST /api/objects/:id/properties``
-    answers 404), so the server-stamped envelopes the REST surface still
+    The object write API is retired, so the server-stamped envelopes the
+    REST surface still
     submits are the property-schema management routes and the class binding
     route — while property VALUES ride the relay log (the one write path).
 

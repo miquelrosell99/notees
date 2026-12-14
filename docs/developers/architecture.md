@@ -114,12 +114,11 @@ Two replay/wipe guarantees are load-bearing and tested:
 merge as a deterministic plan of **existing** op types (children moves, class/tag remap,
 authored-property copies, content-mention retargets, alias repoints, property-ref rewrites,
 collection remap, wire-field copies, the source trash last). It is a pure read over the
-derived store, so the web client plans over its local projection and the server plans over
-its own — same code, same plan — and every other client converges by replay alone (no
+derived store, so the web client plans over its local projection and the CLI
+over its own — same code, same plan — and every other client converges by replay alone (no
 applier changes, no fixture gate). Guards (`MergeGuardError`: class/collection/trashed
 source, target in the subtree, source === target) fail loud before anything reaches the
-log. The server exposes it at `POST /api/objects/:id/merge` (`?dryRun=true` previews); the
-web client applies the plan as one undo-journal batch.
+log. The web client applies the plan as one undo-journal batch.
 
 Server-side hydration (`apps/server/src/workspace-store.ts`): on first access of a
 workspace, restore the newest snapshot if it covers the log tail — a **sealed** snapshot

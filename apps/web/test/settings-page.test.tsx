@@ -479,7 +479,7 @@ describe("SettingsPage", () => {
       machine: boolean;
     }
     let keys: Key[] = [
-      { id: "k1", name: "export bot", revokedAt: null, scopes: ["objects.read", "export"], machine: false },
+      { id: "k1", name: "export bot", revokedAt: null, scopes: ["objects.read", "search"], machine: false },
     ];
     const envelope = (k: Key) => ({
       id: k.id,
@@ -530,7 +530,7 @@ describe("SettingsPage", () => {
     // The label appears twice: the row's scope badge and the ACL table row.
     // (The checkbox itself is matched by role + accessible name.)
     expect(screen.getAllByText("Read objects")).toHaveLength(2);
-    expect(screen.getAllByText("Export")).toHaveLength(2);
+    expect(screen.getAllByText("Search")).toHaveLength(2);
 
     // Every permission starts on (full access). Uncheck two → create (with
     // the seal password) → the POST carries the remaining allow-list.
@@ -545,7 +545,7 @@ describe("SettingsPage", () => {
     const create = calls.find((c) => c.method === "POST" && c.url.endsWith("/api/api-keys"));
     expect(JSON.parse(String(create?.body))).toEqual({
       name: "reader",
-      scopes: ["objects.read", "objects.write", "objects.delete", "assets.read", "search", "export"],
+      scopes: ["objects.read", "objects.write", "assets.read", "search"],
     });
   });
 

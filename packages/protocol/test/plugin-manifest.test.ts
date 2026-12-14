@@ -43,7 +43,7 @@ const FULL: PluginManifest = {
     widgets: [{ id: "reading-list", label: "Reading list" }],
   },
   entrypoint: "dist/index.js",
-  permissions: ["objects.read", "objects.write", "export"],
+  permissions: ["objects.read", "objects.write", "search"],
 };
 
 describe("plugin manifest schema", () => {

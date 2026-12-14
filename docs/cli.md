@@ -228,7 +228,7 @@ notees import koreader /path/to/koreader-docsettings   # reading state + highlig
 
 ## Use cases
 
-**Seeding a class from a dataset** — build a JSON array of create bodies and import it in one process with `object create --batch` (the 1,025-species Pokédex imports in about a minute). Each entry is exactly one `POST /api/objects` body — `name`/`contentAst`, `parentId`, `isEmbedded`, `classIds`:
+**Seeding a class from a dataset** — build a JSON array of create bodies and import it in one process with `object create --batch` (the 1,025-species Pokédex imports in about a minute). Each entry is exactly one object-create body — `name`/`contentAst`, `parentId`, `isEmbedded`, `classIds`:
 
 ```console
 $ notees object create --isClass --name Pokemon

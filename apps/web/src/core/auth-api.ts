@@ -344,11 +344,9 @@ export function createWorkspace(
 export const API_SCOPES: Array<{ id: string; label: string }> = [
   { id: "objects.read", label: "Read objects" },
   { id: "objects.write", label: "Write objects" },
-  { id: "objects.delete", label: "Delete objects" },
   { id: "assets.read", label: "Read assets" },
   { id: "assets.write", label: "Upload assets" },
   { id: "search", label: "Search" },
-  { id: "export", label: "Export" },
   { id: "admin", label: "Admin" },
 ];
 

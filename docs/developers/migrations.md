@@ -210,8 +210,7 @@ in-place rewrites (migrate-url-type-to-text, migrate-retire-external-link,
 migrate-mention-custom-label, migrate-unified-datetime, migrate-color-tokens)
 edit the STORED LOG's envelopes directly and explicitly forbid compensation
 envelopes, so no client write path can ever run them (they are also pre-
-keying-era history a keyed workspace never carries); migrate-cover-to-asset
-converges through the server's object REST API, not envelope planning; and
+keying-era history a keyed workspace never carries); and
 migrate-date-pages-main is a non-import-safe top-level script with no
 rehearsal suite (extraction would be a redesign, which the ruling forbids).
 
@@ -284,7 +283,6 @@ rehearsal suite (extraction would be a redesign, which the ruling forbids).
 | `migrate-title-is-content.mts` | B | `name` retired; titles became content |
 | `migrate-color-tokens.mts` | B | `var(--color-preset-*)` → preset tokens/\#hex (SCHEMA.md "Data color grammar") |
 | `migrate-text-carriers.mts` | A/B | text-property carrier normalization |
-| `migrate-cover-to-asset.mts` | A | covers became plain assets |
 | `migrate-system-names.mts` | A | display-wording renames via appended `class.update`/`propertySchema.update` |
 | `migrate-task-status-styles.mts` | A | task-status option icons/colors + `display: "bullet"` on the Status **schema** |
 | `migrate-binding-flags-to-schema.mts` | B | `hideWhenEmpty`/`readonly`/`display` off `class.property.set` onto the property schema |

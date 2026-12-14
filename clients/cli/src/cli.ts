@@ -460,7 +460,7 @@ async function objectCreate(ctx: CommandContext, options: {
 
 /**
  * `notees object create --batch` — bulk import from a JSON array on stdin:
- * one create per entry, each entry a POST /api/objects body (`name`,
+ * one create per entry, each entry an object-create body (`name`,
  * `contentAst`, `parentId`, `isEmbedded`, `classIds`, … — each entry's
  * contentAst rides the same client-side content-grammar check as --content).
  * Entries group by parent and groups run concurrently; entries
@@ -1048,9 +1048,9 @@ async function objectList(ctx: CommandContext, options: {
 }
 
 async function search(ctx: CommandContext, queryText: string, options: { isClass?: boolean; isEmbedded?: boolean }): Promise<void> {
-  // Plain text goes to the FTS endpoint; query-language syntax (class:,
-  // prop:…, AND/OR/NOT, quotes — see looksLikeQueryLanguage) is compiled to a
-  // QueryAST here and executed through POST /api/query. DSL parse errors
+  // Plain text runs a local FTS query over the derived store; query-language
+  // syntax (class:, prop:…, AND/OR/NOT, quotes — see looksLikeQueryLanguage)
+  // compiles to a QueryAST and executes locally too. DSL parse errors
   // fail loud (exit 2) with the parser's message — never silently degraded
   // to a text search.
   const local = await ctx.local();
@@ -1099,12 +1099,12 @@ interface SearchRow {
 
 /**
  * DSL → AST for `notees search`: resolve class/schema names via the classes
- * and property-schemas listings, and `linked:` node names via the search
- * endpoint (prefetched — the parser's resolver interface is synchronous). The
- * query compiler is TypeScript, so the compile happens here; execution needs
- * the derived-store runtime, which lives server-side. Resolvers also pass
- * uuids through verbatim (name-or-uuid refs, like the object's own --class
- * filter), so scripts can query by id without knowing display names.
+ * and property-schemas listings, and `linked:` node names via the local
+ * name resolver (prefetched — the parser's resolver interface is synchronous).
+ * The query compiler is TypeScript, so the compile happens here; execution
+ * runs against the local derived store. Resolvers also pass uuids through
+ * verbatim (name-or-uuid refs, like the object's own --class filter), so
+ * scripts can query by id without knowing display names.
  */
 async function compileQueryLanguage(ctx: CommandContext, text: string, local?: LocalWorkspace): Promise<QueryAst> {
   const session = local ?? (await ctx.local());
@@ -1115,8 +1115,7 @@ async function compileQueryLanguage(ctx: CommandContext, text: string, local?: L
   const classIds = new Map(classes.map((klass) => [klass.name.toLowerCase(), klass.id]));
   const schemaIds = new Map(propertySchemas.map((schema) => [schema.name.toLowerCase(), schema.id]));
 
-  // linked:<name> resolution: the resolver endpoint (the
-  // /api/search prefetch kludge it replaced could rank the match away).
+  // linked:<name> resolution through the local name resolver.
   // Uuid refs resolve by passthrough — no name lookup needed (or possible).
   const nodeIds = new Map<string, string>();
   for (const name of extractLinkedNames(text)) {
@@ -6638,7 +6637,7 @@ function buildProgram(): Command {
   workflow
     .command("list")
     .description(
-      "list the known workflows with their derived install state: one GET /api/objects/:anchorId probe each — " +
+      "list the known workflows with their derived install state: one local anchor-page probe each — " +
         "absent = available, present + active = installed, present + archived = disabled",
     )
     .action(async (_options: object, command: Command) => {

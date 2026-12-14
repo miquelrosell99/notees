@@ -87,8 +87,9 @@ credentials into anything durable.
 ### Rules
 
 - **Read-only against the live workspace.** If a probe needs a fixture,
-  create a clearly-named scratch node through the object API and trash it in
-  a `finally` (`pill-select-probe.mjs` is the reference pattern).
+  create clearly-named scratch nodes by driving the app's own UI (the
+  palette's **New page**, import gestures) and trash them in a `finally`
+  (`sync-queue-probe.mjs` is the reference pattern).
 - Hard timeouts on every wait; log console/page errors; exit non-zero on
   failure. Probes run unattended in agent sessions.
 - Never point a probe at anything but the local stack. Credentials and
@@ -121,9 +122,9 @@ docker run -d --name t-web --rm --network notees-screenshots-net \
 ```
 
 (Auth on a throwaway stack, and why the shims matter, below.) Seed fixtures
-through the object API with the operator key (`api_key.txt` appears under
-the bound data dir after boot) — writes are workspace-scoped by the
-**`x-workspace-id` header** (absent → the server's default workspace).
+by driving the app's own UI with playwright — the probe creates its rows the
+way a user would (palette **New page**, imports, drags; `sync-queue-probe.mjs`
+is the reference pattern).
 
 **Throwaway auth differs from live auth** — there is no admin password and
 NO user rows until someone signs up, so neither `sessionFromLogin` nor the
@@ -136,9 +137,8 @@ DB mint can run. Instead:
 3. **Claim the workspace with a write**: session READS require membership,
    and only the first session-authed WRITE auto-adopts an unclaimed
    workspace (`authorizeWorkspace`, `apps/server/src/routes-relay.ts` —
-   reads 403 "not a member", writes claim). One trivial
-   `POST /api/objects` with `Authorization: Bearer <token>` +
-   `x-workspace-id` makes the user the owner; the UI session then reads
+   reads 403 "not a member", writes claim). Creating one page through the
+   UI makes the user the owner; the UI session then reads
    everything.
 4. The web app boots into the fixed test workspace by default —
    seed there and seed `notees.workspaceId` with it.
@@ -150,7 +150,7 @@ sync transport captured it unbound) and neutralize
 works against a server in headless playwright).
 
 **Delete the probe when done** — ad-hoc probes are throwaway
-(`pill-select-probe.mjs` is the durable reference for live-stack fixture
+(`sync-queue-probe.mjs` is the durable reference for live-stack fixture
 discipline; the same read-only/finally-trash rules apply to anything pointed
 at a workspace with data in it, and the throwaway pair has none).
 

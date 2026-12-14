@@ -41,7 +41,7 @@ const MANIFEST = {
     commands: [{ id: "import", label: "Import BibTeX" }],
   },
   entrypoint: "dist/index.js",
-  permissions: ["objects.read", "export"],
+  permissions: ["objects.read", "search"],
 };
 
 const MINIMAL_MANIFEST = {

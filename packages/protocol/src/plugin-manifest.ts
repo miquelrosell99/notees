@@ -101,7 +101,6 @@ export const widgetCapabilitySchema = z
 export const PLUGIN_PERMISSIONS = [
   "objects.read",
   "objects.write",
-  "objects.delete",
   "relations.read",
   "relations.write",
   "assets.read",
@@ -110,7 +109,6 @@ export const PLUGIN_PERMISSIONS = [
   "citations",
   "collections.write",
   "search",
-  "export",
   "events.subscribe",
   "network",
   "admin",

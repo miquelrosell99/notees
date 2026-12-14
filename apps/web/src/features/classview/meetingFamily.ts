@@ -34,9 +34,9 @@
  * birthday rows appear on their own once the family exists in a workspace
  * (server seed for new ones, an ensure call for the rest; an instance is
  * listed once it carries a date value or lives inside a day page).
- * scripts/remap-reunion-evento.mts ensures the family across
- * the objects API before assigning members (reunión → meeting, evento →
- * event); birthdays have no remap source.
+ * Workspaces that carried hand-rolled reunión/evento classes converged by a
+ * one-time remap onto the family (reunión → meeting, evento → event);
+ * birthdays have no remap source.
  *
  * The surface reads are MaybePromise so the same ensure runs over the sync
  * web clients (WorkspaceClient, WorkerClient — both satisfy the interface

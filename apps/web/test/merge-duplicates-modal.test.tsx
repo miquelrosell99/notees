@@ -13,9 +13,8 @@
  *   (the MergeNodesModal pattern).
  * - Wiring per client mode: the in-process WorkspaceClient plans + applies
  *   locally (client.mergeNodes, one undo batch per loser); the worker
- *   client rides the server route (POST /api/objects/:id/merge, the
- *   ?dryRun=true variant for the summary) through the pure
- *   worker's local planner RPC — no server route, no pull.
+ *   client rides the same pure local planner through the worker RPC — no
+ *   server route, no pull.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";

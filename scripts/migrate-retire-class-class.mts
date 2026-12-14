@@ -20,9 +20,8 @@
  *    scope "global" (the seed no longer binds it anywhere; values are
  *    authored on class nodes directly, the aliasOf precedent).
  *  - When every member converted, the empty class-class node rides to the
- *    trash (object.delete — recoverable via object restore, the
- *    migrate-cover-to-asset precedent). A partial pass leaves it live so the
- *    remainder is visible; re-running is idempotent.
+ *    trash (object.delete — recoverable via object restore). A partial pass
+ *    leaves it live so the remainder is visible; re-running is idempotent.
  *
  * The plan is read from a SCRATCH derived store: the workspace's latest
  * snapshot restored into memory + the log tail applied on top (the sync
