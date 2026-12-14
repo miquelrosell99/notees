@@ -22,7 +22,7 @@ import {
   TASK_STATUS_OPTION_UUIDS,
 } from "@notees/domain";
 
-import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { WorkspaceClient, type ClientNode } from "../src/core/workspace-client/index.js";
 import { ensureTaskFamily, taskFamilyPresent } from "../src/features/classview/taskFamily.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000c1";
@@ -85,6 +85,69 @@ async function seedClient(relay: MemoryRelay = seededRelay()): Promise<Workspace
 }
 
 describe("ensureTaskFamily", () => {
+  it("serializes concurrent calls over a cold sync cache — one binding batch, never a duplicate storm", async () => {
+    const real = await seedClient();
+    const bindSpy = vi.spyOn(real, "setClassProperty");
+    // Simulate the WorkerClient's cold render cache: the sync reads return
+    // empty defaults while the *Fresh reads hit the real store.
+    const coldClient = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === "getNodeRaw") return () => undefined;
+        if (prop === "listPropertySchemas") return () => [];
+        if (prop === "getClassBindings") return () => [];
+        const value: unknown = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    await Promise.all([
+      ensureTaskFamily(coldClient),
+      ensureTaskFamily(coldClient),
+      ensureTaskFamily(coldClient),
+    ]);
+
+    // Six family specs (Status, Scheduled, Deadline, Priority, Closed,
+    // project) — each authored ONCE across all three callers (previously
+    // every caller passed the cold-cache check and stamped 18).
+    expect(bindSpy).toHaveBeenCalledTimes(6);
+    expect(taskFamilyPresent(real)).toBe(true);
+
+    await ensureTaskFamily(coldClient);
+    expect(bindSpy).toHaveBeenCalledTimes(6);
+  });
+
+  it("concurrent callers on a fresh workspace author the Task class node once", async () => {
+    let created = false;
+    let releaseCreate!: () => void;
+    const createClass = vi.fn(async () => {
+      await new Promise<void>((resolve) => {
+        releaseCreate = resolve;
+      });
+      created = true;
+      return SYSTEM_CLASS_UUIDS.task;
+    });
+    const fakeClient = {
+      listPropertySchemas: () => [],
+      listPropertySchemasFresh: async () => [],
+      getClassBindings: () => [],
+      getRegistryBindingsFresh: async () => [],
+      getNodeRaw: () =>
+        created ? ({ id: SYSTEM_CLASS_UUIDS.task } as unknown as ClientNode) : undefined,
+      getNodeRawFresh: async () =>
+        created ? ({ id: SYSTEM_CLASS_UUIDS.task } as unknown as ClientNode) : undefined,
+      createClass,
+      createPropertySchema: vi.fn(async () => SYSTEM_CLASS_UUIDS.task),
+      setClassProperty: vi.fn(async () => {}),
+      updatePropertySchema: vi.fn(async () => {}),
+    };
+    const first = ensureTaskFamily(fakeClient);
+    const second = ensureTaskFamily(fakeClient);
+    await vi.waitFor(() => expect(createClass).toHaveBeenCalledTimes(1));
+    releaseCreate();
+    await Promise.all([first, second]);
+    expect(createClass).toHaveBeenCalledTimes(1);
+  });
+
   it("authors the five schemas at the reserved ids with canonical shapes", async () => {
     const client = await seedClient();
     // The repeat property rides the domain seed envelopes, not the family

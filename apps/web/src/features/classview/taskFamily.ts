@@ -14,10 +14,9 @@
  * authored schema): a global-scope object-typed multi schema whose only
  * task-local piece is the binding row (the url→source precedent) —
  * task subclasses inherit the binding through extends-aware resolution.
- * Safe under both WorkspaceClient and WorkerClient — it composes only the
- * shared write surface (createPropertySchema / setClassProperty /
- * updatePropertySchema) and sync reads (listPropertySchemas /
- * getClassBindings), all RPC-mirrored.
+ * Safe under both WorkspaceClient and WorkerClient — per-client serialized
+ * and reading the fresh (uncached) surface when available, so cold render
+ * caches and overlapping callers never stamp duplicate create/bind ops.
  *
  * The status/priority option ids are the deterministic
  * TASK_STATUS/PRIORITY_OPTION_UUIDS (the applier-side seed-ensure authors
@@ -56,7 +55,11 @@ export type TaskFamilyClient = Pick<
   | "createPropertySchema"
   | "setClassProperty"
   | "updatePropertySchema"
->;
+> & {
+  getNodeRawFresh?: WorkspaceClient["getNodeRawFresh"];
+  listPropertySchemasFresh?: WorkspaceClient["listPropertySchemasFresh"];
+  getRegistryBindingsFresh?: WorkspaceClient["getRegistryBindingsFresh"];
+};
 
 /** Deterministic status option ids, keyed by the designed option name (the
  *  applier-side seed-ensure authors the same fixed ids — INSERT-or-ignore
@@ -192,9 +195,40 @@ export function taskFamilyPresent(
  * every open would re-author them (op-log noise). Server-seeded workspaces
  * skip the branch (idempotent re-create converges anyway).
  */
-export async function ensureTaskFamily(client: TaskFamilyClient): Promise<void> {
-  if (!taskFamilyPresent(client)) {
-    if (client.getNodeRaw(SYSTEM_CLASS_UUIDS.task) === undefined) {
+const ensureChains = new WeakMap<TaskFamilyClient, Promise<unknown>>();
+
+/**
+ * Per-client serialized ensure (the captureWebPage chain idiom): overlapping
+ * callers (a hub + day-page mount, or a task-cycle chord) share one run
+ * instead of all passing the existence check before the first write lands.
+ * Write decisions read the FRESH surface when the client carries one — the
+ * WorkerClient's synchronous render cache starts cold (`[]` / `undefined`)
+ * and would otherwise turn a seeded workspace into a redundant-stamp storm.
+ */
+export function ensureTaskFamily(client: TaskFamilyClient): Promise<void> {
+  const previous = ensureChains.get(client) ?? Promise.resolve();
+  const queued = previous.then(
+    () => ensureTaskFamilyOnce(client),
+    () => ensureTaskFamilyOnce(client),
+  );
+  ensureChains.set(client, queued);
+  return queued;
+}
+
+async function ensureTaskFamilyOnce(client: TaskFamilyClient): Promise<void> {
+  const listSchemas = () => client.listPropertySchemasFresh?.() ?? client.listPropertySchemas();
+  const taskNode = await (client.getNodeRawFresh?.(SYSTEM_CLASS_UUIDS.task) ??
+    client.getNodeRaw(SYSTEM_CLASS_UUIDS.task));
+  const schemas = await listSchemas();
+  const have = new Set(schemas.map((schema) => schema.id));
+  const bound = new Set(
+    (
+      await (client.getRegistryBindingsFresh?.(SYSTEM_CLASS_UUIDS.task) ??
+        client.getClassBindings(SYSTEM_CLASS_UUIDS.task))
+    ).map((binding) => binding.propertySchemaId),
+  );
+  if (!TASK_FAMILY.every((spec) => have.has(spec.id) && bound.has(spec.id))) {
+    if (taskNode === undefined) {
       await client.createClass(SYSTEM_CLASS_DISPLAY_NAMES.task, {
         id: SYSTEM_CLASS_UUIDS.task,
         icon: "mdiCheckboxMarkedCircleOutline",
@@ -210,7 +244,18 @@ export async function ensureTaskFamily(client: TaskFamilyClient): Promise<void> 
     // task-class bindings are untouched (per-class config, zero availability
     // semantics). The `project` relation rides the same global scope (its
     // spec is explicitly global).
-    await ensureFamilySchemas(client, SYSTEM_CLASS_UUIDS.task, TASK_FAMILY);
+    await ensureFamilySchemas(
+      {
+        listPropertySchemas: listSchemas,
+        getClassBindings: (classId) =>
+          client.getRegistryBindingsFresh?.(classId) ?? client.getClassBindings(classId),
+        createPropertySchema: (input) => client.createPropertySchema(input),
+        setClassProperty: (classId, schemaId, fields) =>
+          client.setClassProperty(classId, schemaId, fields),
+      },
+      SYSTEM_CLASS_UUIDS.task,
+      TASK_FAMILY,
+    );
   }
   // Upgrade pass: restyle the status options with the designed
   // circle icons/colors (stored ids preserved — authored values reference
@@ -221,9 +266,7 @@ export async function ensureTaskFamily(client: TaskFamilyClient): Promise<void> 
   // class removal drops an unchanged status without a compensating write).
   // ONE updatePropertySchema carries the keys when any need writing; runs on
   // every call, a read-only no-op once converged.
-  const status = client
-    .listPropertySchemas()
-    .find((schema) => schema.id === SYSTEM_PROPERTY_UUIDS.taskStatus);
+  const status = (await listSchemas()).find((schema) => schema.id === SYSTEM_PROPERTY_UUIDS.taskStatus);
   if (status !== undefined) {
     const restyled = status.options != null ? styleTaskStatusOptions(status.options) : null;
     const display = status.display ?? null;
@@ -242,10 +285,9 @@ export async function ensureTaskFamily(client: TaskFamilyClient): Promise<void> 
   // one-update-when-drifted self-heal as the status pass above; live
   // workspaces converge here on the hub's ensure and by
   // scripts/migrate-task-date-pills.mts for the non-web stores.
+  const schemasAfter = await listSchemas();
   for (const key of ["taskScheduled", "taskDeadline"] as const) {
-    const schema = client
-      .listPropertySchemas()
-      .find((entry) => entry.id === SYSTEM_PROPERTY_UUIDS[key]);
+    const schema = schemasAfter.find((entry) => entry.id === SYSTEM_PROPERTY_UUIDS[key]);
     if (schema !== undefined && schema.display !== "pill") {
       await client.updatePropertySchema(schema.id, { display: "pill" });
     }

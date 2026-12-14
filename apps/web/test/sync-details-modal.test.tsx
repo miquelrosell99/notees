@@ -59,12 +59,13 @@ function makeClient(overrides: {
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
   nodes?: Record<string, { id: string; isClass: boolean; name: string }>;
+  syncQueueImpl?: () => Promise<SyncQueueItem[]>;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
   const queue = overrides.queue ?? [];
   return {
     conflictHistory: () => Promise.resolve(conflicts),
-    syncQueue: () => Promise.resolve(queue),
+    syncQueue: overrides.syncQueueImpl ?? (() => Promise.resolve(queue)),
     rebuildFromServer: overrides.rebuildFromServer ?? (() => Promise.resolve()),
     requeueQuarantined: overrides.requeueQuarantined ?? (() => Promise.resolve()),
     subscribe: () => () => {},
@@ -78,7 +79,7 @@ function makeClient(overrides: {
 }
 
 describe("SyncDetailsModal", () => {
-  it("shows the status snapshot and backlog in plain language", () => {
+  it("shows the status snapshot and backlog in plain language", async () => {
     render(
       <SyncDetailsModal client={makeClient()} snapshot={SNAPSHOT} isOpen onClose={() => {}} />,
     );
@@ -89,7 +90,7 @@ describe("SyncDetailsModal", () => {
     expect(screen.getByText("42")).toBeTruthy();
     // The Queue tab is the default — and with zero conflicts the Conflicts
     // tab does not exist at all (it appears with its badge on the first one).
-    expect(screen.getByText("Queue is empty")).toBeTruthy();
+    expect(await screen.findByText("Queue is empty")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Conflicts/ })).toBeNull();
     // No Mode row when the client never reported a probe (in-process
     // fallback, or the probe push has not landed yet).
@@ -329,6 +330,51 @@ describe("SyncDetailsModal", () => {
     await waitFor(() =>
       expect(document.querySelector(".sync-details-tab-count .badge--warning")?.textContent).toBe("2"),
     );
+  });
+
+  it("never claims Queue is empty while the first queue read is still in flight with a live backlog", async () => {
+    let release!: (items: SyncQueueItem[]) => void;
+    const syncQueueImpl = vi.fn(
+      () =>
+        new Promise<SyncQueueItem[]>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render(
+      <SyncDetailsModal
+        client={makeClient({ syncQueueImpl })}
+        snapshot={{ ...SNAPSHOT, pending: 35 }}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Loading queue…")).toBeTruthy();
+    expect(screen.queryByText("Queue is empty")).toBeNull();
+    release([makeQueueItem({ id: "e1", nodeId: "n1", state: "pending" })]);
+    expect(await screen.findByText("Node n1")).toBeTruthy();
+  });
+
+  it("surfaces a failed queue read with a retry gesture instead of a false empty state", async () => {
+    let attempts = 0;
+    const syncQueueImpl = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("worker busy");
+      return [];
+    });
+    render(
+      <SyncDetailsModal
+        client={makeClient({ syncQueueImpl })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Queue couldn't load")).toBeTruthy();
+    expect(screen.getByText("worker busy")).toBeTruthy();
+    expect(screen.queryByText("Queue is empty")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Queue is empty")).toBeTruthy();
+    expect(attempts).toBeGreaterThanOrEqual(2);
   });
 
   it("shows no queue badge when nothing is active", async () => {

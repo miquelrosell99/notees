@@ -48,6 +48,7 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
+import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { Tabs } from "../../components/ui/kit/Tabs.js";
 import { Tooltip } from "../../components/ui/kit/Tooltip.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
@@ -353,6 +354,8 @@ export function SyncDetailsModal({
       ? client.storageHealth()
       : null;
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
+  const [queueLoaded, setQueueLoaded] = useState(false);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [tab, setTab] = useState<"queue" | "conflicts" | "quarantine">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
@@ -385,9 +388,16 @@ export function SyncDetailsModal({
         console.error("sync details: conflict history failed:", error);
       });
     Promise.resolve(client.syncQueue())
-      .then(setQueue)
+      .then((items) => {
+        setQueue(items);
+        setQueueError(null);
+      })
       .catch((error: unknown) => {
+        setQueueError(error instanceof Error ? error.message : String(error));
         console.error("sync details: queue failed:", error);
+      })
+      .finally(() => {
+        setQueueLoaded(true);
       });
   }, [client]);
 
@@ -699,10 +709,25 @@ export function SyncDetailsModal({
           </Tabs.List>
           <Tabs.Panel value="queue">
             {queue.length === 0 ? (
-              <EmptyState
-                title="Queue is empty"
-                description="Ops this device sends and receives show up here — pending, in flight, and done."
-              />
+              queueError !== null ? (
+                <EmptyState
+                  title="Queue couldn't load"
+                  description={queueError}
+                  actionLabel="Try again"
+                  onAction={refreshActivity}
+                />
+              ) : !queueLoaded ? (
+                <EmptyState
+                  icon={<Spinner size="lg" />}
+                  title="Loading queue…"
+                  description="Reading pending and recent sync operations…"
+                />
+              ) : (
+                <EmptyState
+                  title="Queue is empty"
+                  description="Ops this device sends and receives show up here — pending, in flight, and done."
+                />
+              )
             ) : (
               <div className="sync-details-queue-sections">
                 {/* One panel per error shared by 2+ active rows — a retry
