@@ -29,6 +29,15 @@ export interface ConfidentialKdf {
 /** Minting defaults (the protocol's SCRYPT_PARAMS — the same triple the account KDF pins). */
 export const CONFIDENTIAL_KDF: ConfidentialKdf = { algorithm: "scrypt", N: 131072, r: 8, p: 1 };
 
+const PASSPHRASE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const PASSPHRASE_SYMBOLS = 26;
+
+export function generateConfidentialPassphrase(): string {
+  const random = crypto.getRandomValues(new Uint8Array(PASSPHRASE_SYMBOLS));
+  const symbols = Array.from(random, (byte) => PASSPHRASE_ALPHABET[byte % PASSPHRASE_ALPHABET.length]).join("");
+  return symbols.match(/.{1,5}/g)?.join("-") ?? symbols;
+}
+
 function deriveKeyBytes(password: string, salt: Uint8Array, kdf: ConfidentialKdf): Uint8Array {
   return scrypt(new TextEncoder().encode(password), salt, { N: kdf.N, r: kdf.r, p: kdf.p, dkLen: 32 });
 }

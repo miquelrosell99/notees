@@ -16,8 +16,9 @@ import { useState } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { type ExportClient } from "../export/exportSubtree.js";
-import { sealConfidentialHtml } from "./confidentialCrypto.js";
+import { generateConfidentialPassphrase, sealConfidentialHtml } from "./confidentialCrypto.js";
 import { renderShareHtml } from "./sealShare.js";
+import { copyToClipboard } from "../modals/clipboard.js";
 import { createConfidentialShare } from "./shareApi.js";
 
 export function ConfidentialSection({
@@ -35,7 +36,9 @@ export function ConfidentialSection({
   client: ExportClient | undefined;
 }) {
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(generateConfidentialPassphrase);
+  const [lastPassword, setLastPassword] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,11 +63,25 @@ export function ConfidentialSection({
         kdf: sealed.kdf,
       });
       setDone(true);
+      setLastPassword(password);
+      setCopied(false);
       setPassword("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCopyPassword(): Promise<void> {
+    const value = password.length > 0 ? password : lastPassword;
+    if (value === null || value.length === 0) return;
+    try {
+      await copyToClipboard(value);
+      setCopied(true);
+      setError(null);
+    } catch {
+      setError("Clipboard access was denied — copy the password manually.");
     }
   }
 
@@ -90,8 +107,29 @@ export function ConfidentialSection({
           placeholder="Password"
           aria-label="Confidential password"
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setLastPassword(null);
+            setDone(false);
+            setCopied(false);
+          }}
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setPassword(generateConfidentialPassphrase());
+            setLastPassword(null);
+            setDone(false);
+            setCopied(false);
+          }}
+        >
+          Regenerate
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy || (password.length === 0 && lastPassword === null)} onClick={() => void handleCopyPassword()}>
+          {copied ? "Copied" : "Copy password"}
+        </Button>
         <Button
           variant="outline"
           size="sm"

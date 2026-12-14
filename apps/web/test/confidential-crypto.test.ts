@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CONFIDENTIAL_KDF,
+  generateConfidentialPassphrase,
   openConfidentialArtifact,
   sealConfidentialHtml,
 } from "../src/features/sharing/confidentialCrypto.js";
@@ -39,6 +40,12 @@ describe("confidential-share crypto", () => {
     const b = await sealConfidentialHtml(HTML, "two", FAST_KDF);
     expect(a.artifact).not.toBe(b.artifact);
     await expect(openConfidentialArtifact(a.artifact, "two", a.salt, a.kdf)).rejects.toThrow();
+  });
+
+  it("generates a 130-bit passphrase in unambiguous groups for out-of-band delivery", () => {
+    const passphrase = generateConfidentialPassphrase();
+    expect(passphrase).toMatch(/^([A-HJ-NP-Z2-9]{5}-){5}[A-HJ-NP-Z2-9]$/);
+    expect(passphrase.replaceAll("-", "")).toHaveLength(26);
   });
 
   it("the minting defaults pin the account-KDF scrypt triple", () => {
