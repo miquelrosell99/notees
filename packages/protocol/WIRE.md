@@ -73,3 +73,34 @@ The socket is an acceleration path only: a dropped socket is indistinguishable f
 ## 4. Trust model
 
 Routing metadata (`affectedNodeIds`) is client-supplied and best-effort; workspace membership is the real security boundary. Payloads are opaque to the relay except the E2EE slot (`{"$e": …}`), which skips payload validation. Semi-trusted server: every workspace is E2EE — the operator can never read contents, only routing metadata, sizes, timing (content reads refuse unconditionally; the plaintext era ended with the E2EE-only removal).
+
+## 5. Key epochs and recipient wrapping
+
+An encrypted envelope MAY carry a top-level `keyEpoch`: a nonnegative integer selecting the independent AES-256 workspace key that seals its payload. Absent `keyEpoch` means epoch 0, so every pre-epoch ciphertext keeps its original meaning. The field is outer metadata, not part of `$e`; the payload's UTF-8 JSON plaintext, `iv`, tag-first `ct`, and AAD (`${envelope.id}.${envelope.workspaceId}`) remain unchanged. Epoch selection never rewrites the operation log. Canonical mixed-epoch corpus: `fixtures/envelope-encrypted-mixed-epochs.json`.
+
+An epoch-aware sealed snapshot carries the UTF-8 prefix `notees-key-epoch:v1:<keyEpoch>\n` immediately before the unchanged `iv(12) ‖ tag(16) ‖ ct` bytes. Epoch 0 snapshots omit the prefix and retain the legacy raw layout. A parser recognizes the `notees-key-epoch:` prefix strictly: an unsupported version or malformed/non-safe-integer epoch fails loudly rather than falling back to epoch 0. The header selects the opening key; it does not alter the snapshot AEAD inputs.
+
+Each account agreement identity is an ECDH P-256 keypair. Public and private halves use JWK; the private half is wrapped under the account master key with the existing base64url `iv(12) ‖ tag(16) ‖ ct` AES-256-GCM convention (JWK `wrapKey`/`unwrapKey`). Its public fingerprint is base64url(SHA-256(JWK thumbprint)), where the thumbprint input is the UTF-8 canonical public JWK `{"crv":"P-256","kty":"EC","x":"…","y":"…"}`. Fingerprint verification is the active-server defense; wraps are not signed.
+
+A workspace key has one independent wrap per recipient per epoch:
+
+```
+{
+  "suite": "notees-p256-ecdh-hkdf-sha256-aes-256-gcm",
+  "version": 1,
+  "workspaceId": "…",
+  "recipientId": "…",
+  "keyEpoch": 0,
+  "ephemeralPublicJwk": {"crv":"P-256","kty":"EC","x":"…","y":"…"},
+  "salt": "…",
+  "sealedKey": "…"
+}
+```
+
+The sender generates a fresh ephemeral P-256 ECDH keypair and a random 16-byte salt for every wrap. ECDH(ephemeral private, recipient public) produces the shared secret; HKDF-SHA256 derives the AES-256 wrap key with that salt and this exact UTF-8 JSON `info` array (no whitespace):
+
+```
+["notees-recipient-workspace-key","notees-p256-ecdh-hkdf-sha256-aes-256-gcm",1,"<workspaceId>","<recipientId>",<keyEpoch>]
+```
+
+`sealedKey` wraps the raw 32-byte workspace key with the existing base64url `iv ‖ tag ‖ ct` AES-GCM layout. Receivers require the exact record fields, suite, version, and expected workspace/recipient/epoch context before opening; a wrong private key, altered ephemeral key/salt, or altered sealed key fails authentication. Fixed known-answer inputs and outputs live in `test-vectors/recipient-crypto.json`.

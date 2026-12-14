@@ -7,3 +7,4 @@ export * from "./query-ast.js";
 export * from "./content-mark.js";
 export * from "./plugin-manifest.js";
 export * from "./crypto.js";
+export * from "./recipient-crypto.js";

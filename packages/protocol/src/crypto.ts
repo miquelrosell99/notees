@@ -11,7 +11,7 @@ import { hmac } from "@noble/hashes/hmac";
 import { scrypt } from "@noble/hashes/scrypt";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToUtf8, utf8ToBytes } from "@noble/hashes/utils";
-import { isEncryptedPayload, type Envelope } from "./envelope.js";
+import { isEncryptedPayload, keyEpochSchema, type Envelope } from "./envelope.js";
 
 // WebCrypto type names (CryptoKey, KeyUsage, BufferSource) are ambient in the
 // DOM lib, but this package compiles against lib ES2022 + @types/node 20,
@@ -403,15 +403,30 @@ export async function decryptPayload(
   return JSON.parse(bytesToUtf8(plain)) as Record<string, unknown>;
 }
 
+export function envelopeKeyEpoch(envelope: Pick<Envelope, "keyEpoch">): number {
+  if (envelope.keyEpoch === undefined) return 0;
+  if (!keyEpochSchema.safeParse(envelope.keyEpoch).success || !Number.isSafeInteger(envelope.keyEpoch)) {
+    throw new Error(`keyEpoch must be a nonnegative safe integer: ${envelope.keyEpoch}`);
+  }
+  return envelope.keyEpoch;
+}
+
 /** Seal an envelope's payload; every other field (id, HLC, …) is preserved. */
-export async function encryptEnvelope(workspaceKey: CryptoKey, envelope: Envelope): Promise<Envelope> {
+export async function encryptEnvelope(
+  workspaceKey: CryptoKey,
+  envelope: Envelope,
+  keyEpoch?: number,
+): Promise<Envelope> {
   const slot = await encryptPayload(workspaceKey, envelopeAad(envelope), envelope.payload as Record<string, unknown>);
-  return { ...envelope, payload: slot };
+  if (keyEpoch === undefined) return { ...envelope, payload: slot };
+  const checkedEpoch = envelopeKeyEpoch({ keyEpoch });
+  return { ...envelope, keyEpoch: checkedEpoch, payload: slot };
 }
 
 /** Open an envelope's payload; plaintext envelopes pass through unchanged. */
 export async function decryptEnvelope(workspaceKey: CryptoKey, envelope: Envelope): Promise<Envelope> {
   if (!isEncryptedPayload(envelope.payload)) return envelope;
+  envelopeKeyEpoch(envelope);
   const payload = await decryptPayload(workspaceKey, envelopeAad(envelope), envelope.payload);
   return { ...envelope, payload };
 }
@@ -432,6 +447,42 @@ export async function decryptBytes(workspaceKey: CryptoKey, bytes: Uint8Array): 
   return new Uint8Array(
     await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as BufferSource }, workspaceKey, sealed as BufferSource),
   );
+}
+
+const SNAPSHOT_EPOCH_PREFIX = utf8ToBytes("notees-key-epoch:");
+
+function snapshotEpochHeader(bytes: Uint8Array): { keyEpoch: number; ciphertextOffset: number } {
+  const hasPrefix = SNAPSHOT_EPOCH_PREFIX.every((byte, index) => bytes[index] === byte);
+  if (!hasPrefix) return { keyEpoch: 0, ciphertextOffset: 0 };
+  const newline = bytes.indexOf(10, SNAPSHOT_EPOCH_PREFIX.length);
+  if (newline < 0 || newline > 80) throw new Error("malformed snapshot key-epoch header");
+  const header = bytesToUtf8(bytes.slice(0, newline + 1));
+  const match = /^notees-key-epoch:v1:(0|[1-9][0-9]*)\n$/.exec(header);
+  if (match?.[1] === undefined) throw new Error("unsupported snapshot key-epoch header");
+  const keyEpoch = Number(match[1]);
+  if (!Number.isSafeInteger(keyEpoch)) throw new Error("snapshot keyEpoch exceeds the safe integer range");
+  return { keyEpoch, ciphertextOffset: newline + 1 };
+}
+
+export function snapshotKeyEpoch(bytes: Uint8Array): number {
+  return snapshotEpochHeader(bytes).keyEpoch;
+}
+
+/** Epoch metadata rides outside the unchanged iv ‖ tag ‖ ct snapshot seal. */
+export async function encryptSnapshotBytes(
+  workspaceKey: CryptoKey,
+  bytes: Uint8Array,
+  keyEpoch: number,
+): Promise<Uint8Array> {
+  const checkedEpoch = envelopeKeyEpoch({ keyEpoch });
+  const sealed = await encryptBytes(workspaceKey, bytes);
+  if (checkedEpoch === 0) return sealed;
+  return concatBytes(utf8ToBytes(`notees-key-epoch:v1:${checkedEpoch}\n`), sealed);
+}
+
+export async function decryptSnapshotBytes(workspaceKey: CryptoKey, bytes: Uint8Array): Promise<Uint8Array> {
+  const { ciphertextOffset } = snapshotEpochHeader(bytes);
+  return decryptBytes(workspaceKey, bytes.slice(ciphertextOffset));
 }
 
 export function importWorkspaceKey(raw: Uint8Array): Promise<CryptoKey> {
