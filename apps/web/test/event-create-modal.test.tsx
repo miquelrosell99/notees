@@ -16,6 +16,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { EventCreateModal } from "../src/features/calendar/EventCreateModal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000e1";
@@ -66,8 +67,7 @@ function seedEnvelope(
     self-seeded at bootstrap — the modal's driving schema, the drag-create
     register). */
 async function seedClient(): Promise<{ client: WorkspaceClient; schemaId: string }> {
-  const relay = new MemoryRelay();
-  relay.ingest([
+  const relay = await keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.event, contentAst: [{ type: "text", text: "event" }] },

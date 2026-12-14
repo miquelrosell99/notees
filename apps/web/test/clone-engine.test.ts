@@ -31,6 +31,7 @@ import {
   type CloneOp,
   type CloneReadSurface,
 } from "../src/core/clone.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import {
   WorkspaceClient,
   type ClientNode,
@@ -470,9 +471,8 @@ function seedEnvelope(
   });
 }
 
-function seededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       {
@@ -483,12 +483,11 @@ function seededRelay(): MemoryRelay {
       [SYSTEM_CLASS_UUIDS.template],
     ),
   ]);
-  return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay?: MemoryRelay): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(relay ?? (await seededRelay())),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

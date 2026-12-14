@@ -13,6 +13,7 @@ import { newEnvelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { sealSeedEnvelopes } from "./keyed-relay.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -47,7 +48,7 @@ describe("onSyncProgress pass-through", () => {
         timestamp: "2026-09-24T12:00:00.000Z",
       }),
     );
-    await relay.ingest(envelopes);
+    await relay.ingest(await sealSeedEnvelopes(envelopes));
 
     const payloads: Array<{ applied: number; total: number }> = [];
     const client = await WorkspaceClient.create({

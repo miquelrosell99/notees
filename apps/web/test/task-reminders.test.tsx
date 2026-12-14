@@ -24,6 +24,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { notificationStore } from "../src/components/ui/kit/notificationStore.js";
 import {
   DEFAULT_ALL_DAY_REMINDER_TIME,
@@ -287,9 +288,8 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, affected
   });
 }
 
-function seededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }] },
@@ -311,12 +311,11 @@ function seededRelay(): MemoryRelay {
       [SYSTEM_CLASS_UUIDS.year],
     ),
   ]);
-  return relay;
 }
 
 async function seedClient(): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seededRelay()),
+    transport: new MemoryTransport(await seededRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

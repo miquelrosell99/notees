@@ -14,6 +14,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import {
   eventRowsForDays,
   recurringRowsOf,
@@ -58,8 +59,7 @@ function seedEnvelope(
 }
 
 async function seedClient(): Promise<WorkspaceClient> {
-  const relay = new MemoryRelay();
-  relay.ingest([
+  const relay = await keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.event, contentAst: [{ type: "text", text: "event" }] },

@@ -20,6 +20,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { NodeView } from "../src/ui/NodeView.js";
 import { DayStepper } from "../src/features/calendar/DayPageHeader.js";
 
@@ -68,19 +69,17 @@ function seedClass(classId: string, name: string): Envelope {
 }
 
 /** A real workspace is server-seeded: the date-chain system classes. */
-function seededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedClass(SYSTEM_CLASS_UUIDS.day, "day"),
     seedClass(SYSTEM_CLASS_UUIDS.month, "month"),
     seedClass(SYSTEM_CLASS_UUIDS.year, "year"),
   ]);
-  return relay;
 }
 
 async function seedDayPage(iso: string): Promise<{ client: WorkspaceClient; day: string }> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seededRelay()),
+    transport: new MemoryTransport(await seededRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

@@ -15,6 +15,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { cycleTaskState } from "../src/features/classview/taskCycle.js";
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
 
@@ -54,21 +55,19 @@ function seedEnvelope(
 }
 
 /** A real workspace is server-seeded: the task class node exists. */
-function seededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }], icon: "mdiCheckboxMarkedCircleOutline" },
       [SYSTEM_CLASS_UUIDS.task],
     ),
   ]);
-  return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay?: MemoryRelay): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(relay ?? (await seededRelay())),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });
@@ -235,8 +234,7 @@ describe("cycleTaskState", () => {
     // name — the cycle assigns THAT class. (When both read "task", the
     // designed class sorts first by id and wins the find — also named
     // "task", so the outcome is equivalent.)
-    const relay = new MemoryRelay();
-    relay.ingest([
+    const relay = await keyedMemoryRelay([
       seedEnvelope(
         "class.create",
         { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "todo" }], icon: "mdiCheckboxMarkedCircleOutline" },

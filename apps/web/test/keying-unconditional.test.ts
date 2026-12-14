@@ -54,6 +54,9 @@ function keyRouteStub(wrapped: string | undefined) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if (url.endsWith(`/api/workspaces/${WS}/keys`) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       if (wrapped === undefined) {
         return Response.json({ error: { message: "not found" } }, { status: 404 });
@@ -90,9 +93,16 @@ describe("keying is unconditional (no flag exists at all)", () => {
     });
 
     expect(resolution).toEqual({ key: undefined, locked: false, plaintext: true });
-    // Read-only open: exactly one GET, never a PUT — keying is deliberate.
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(fetchMock.mock.calls[0]![0]).toBe(`${SERVER}/api/workspaces/${WS}/key`);
+    // Read-only open: recipient-custody probe, then the legacy singleton GET;
+    // never a PUT — keying is deliberate.
+    expect(fetchMock.mock.calls).toHaveLength(2);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `${SERVER}/api/workspaces/${WS}/keys`,
+      `${SERVER}/api/workspaces/${WS}/key`,
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect((init as RequestInit | undefined)?.method ?? "GET").toBe("GET");
+    }
   });
 
   it("a keyed workspace (GET 200) unwraps to the 32-byte key, no PUT", async () => {
@@ -113,7 +123,14 @@ describe("keying is unconditional (no flag exists at all)", () => {
     expect(resolution.key!.length).toBe(32);
     expect(resolution.locked).toBe(false);
     expect(resolution.plaintext).toBe(false);
-    expect(fetchMock.mock.calls).toHaveLength(1);
+    expect(fetchMock.mock.calls).toHaveLength(2);
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
+      `${SERVER}/api/workspaces/${WS}/keys`,
+      `${SERVER}/api/workspaces/${WS}/key`,
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect((init as RequestInit | undefined)?.method ?? "GET").toBe("GET");
+    }
   });
 
   it("a key wrapped for a DIFFERENT master opens locked (fail loud, no PUT)", async () => {

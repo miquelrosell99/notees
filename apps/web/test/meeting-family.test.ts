@@ -28,6 +28,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { eventRowsForDays } from "../src/features/calendar/calendarRows.js";
 import {
   BIRTHDAY_CLASS_ID,
@@ -117,9 +118,8 @@ function classSeedEnvelopes(
 }
 
 /** The server-seed shape for the whole family (apps/server/src/seed.ts). */
-function serverSeededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function serverSeededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     ...classSeedEnvelopes("event", EVENT_CLASS_ID, EVENT_FAMILY),
     ...classSeedEnvelopes("meeting", MEETING_CLASS_ID, MEETING_FAMILY),
     ...classSeedEnvelopes("birthday", BIRTHDAY_CLASS_ID, BIRTHDAY_FAMILY),
@@ -141,7 +141,6 @@ function serverSeededRelay(): MemoryRelay {
       [BIRTHDAY_CLASS_ID],
     ),
   ]);
-  return relay;
 }
 
 async function seedClient(relay: MemoryRelay = new MemoryRelay()): Promise<WorkspaceClient> {
@@ -243,7 +242,7 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
   });
 
   it("recognizes the server-seed shape and re-authors nothing (convergence by id)", async () => {
-    const client = await seedClient(serverSeededRelay());
+    const client = await seedClient(await serverSeededRelay());
     expect(await meetingFamilyPresent(client)).toBe(true);
 
     const schemas = client.listPropertySchemas().length;
@@ -403,7 +402,7 @@ describe("ensureBirthdayFamily (birthday extends event, for persons)", () => {
   });
 
   it("recognizes the server-seed shape and re-authors nothing", async () => {
-    const client = await seedClient(serverSeededRelay());
+    const client = await seedClient(await serverSeededRelay());
     expect(await birthdayFamilyPresent(client)).toBe(true);
 
     const schemas = client.listPropertySchemas().length;

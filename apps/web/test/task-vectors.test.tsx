@@ -30,6 +30,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import {
   postponeTaskToTomorrow,
   setTaskDone,
@@ -134,9 +135,8 @@ function seedEnvelope(
   });
 }
 
-function seededRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }] },
@@ -163,12 +163,11 @@ function seededRelay(): MemoryRelay {
       [SYSTEM_CLASS_UUIDS.project],
     ),
   ]);
-  return relay;
 }
 
 async function seedClient(): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seededRelay()),
+    transport: new MemoryTransport(await seededRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

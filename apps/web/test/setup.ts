@@ -49,8 +49,7 @@ afterEach(() => {
 // spec did not pass one. Production never sees this — it is the vitest
 // setup file, not app code.
 import { WorkspaceClient } from "../src/core/workspace-client/client.js";
-
-const TEST_WORKSPACE_KEY = new Uint8Array(32).fill(0x42);
+import { TEST_WORKSPACE_KEY } from "./keyed-relay.js";
 const originalCreate = WorkspaceClient.create.bind(WorkspaceClient);
 WorkspaceClient.create = ((options: Parameters<typeof originalCreate>[0]) =>
   originalCreate({ ...options, workspaceKey: options.workspaceKey ?? TEST_WORKSPACE_KEY })) as typeof WorkspaceClient.create;

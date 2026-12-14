@@ -105,9 +105,25 @@ function firefoxStore(): {
 /** Fetch router over a stateful key route: GET 404 while no wrap is stored, PUT stores one. */
 function keyRouteWithPut() {
   const state = { wrapped: undefined as string | undefined, gets: 0, puts: 0, posts: 0, bodies: [] as unknown[], postBodies: [] as Array<{ id?: string; wrappedKey?: string }> };
+  let accountIdentity: Record<string, unknown> | undefined;
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if (url.endsWith("/api/auth/me")) {
+      return Response.json({ id: "user-a", email: "a@example.com" });
+    }
+    if (url.endsWith("/api/auth/keys") && method === "GET") {
+      return accountIdentity === undefined
+        ? Response.json({ error: { message: "not found" } }, { status: 404 })
+        : Response.json(accountIdentity);
+    }
+    if (url.endsWith("/api/auth/keys") && method === "POST") {
+      accountIdentity = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json(accountIdentity, { status: 201 });
+    }
+    if (url.endsWith(`/api/workspaces/${WS}/keys`) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       state.gets += 1;
       if (state.wrapped === undefined) {

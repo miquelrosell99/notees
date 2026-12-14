@@ -22,6 +22,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { PageView } from "../src/ui/PageView.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
@@ -66,9 +67,8 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, affected
   });
 }
 
-function seedRelay(): MemoryRelay {
-  const relay = new MemoryRelay();
-  relay.ingest([
+function seedRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope("class.create", { classId: ASSET_CLASS, contentAst: [{ type: "text", text: "asset" }], icon: "mdiPaperclip" }, [ASSET_CLASS]),
     seedEnvelope("class.create", { classId: SOURCE_CLASS, contentAst: [{ type: "text", text: "source" }], icon: "mdiBookshelf" }, [SOURCE_CLASS]),
     seedEnvelope(
@@ -124,12 +124,11 @@ function seedRelay(): MemoryRelay {
       [HIGHLIGHT_CLASS],
     ),
   ]);
-  return relay;
 }
 
 async function seedClient(): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seedRelay()),
+    transport: new MemoryTransport(await seedRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **test(web): seed in-memory relays through the production E2EE path.** The shared keyed-relay helper encrypts server-style seed envelopes at epoch 0 with the same fixed workspace key used by the client, replacing plaintext seeds rejected by the epoch keyring. Adoption fixtures now answer account-identity custody reads, and plaintext-refusal/offline assertions remain intact.
+  - Verification: original failing suites 270 tests + additional seeded suites 12 tests + keying/plaintext-refusal group 39 tests green, sequentially with one worker.
+  - Files: `apps/web/test/{keyed-relay.ts,setup.ts,*}` (keyed seed migration across the calendar, task, asset, source, adoption, and sync suites), `CHANGELOG.md`.
+
 - **feat(flutter): integrate recipient custody throughout native sync and sharing.** Flutter lazily publishes master-key-bound account identities, verifies recipient fingerprints, accepts handed-off invitations, opens mixed-epoch keyrings, and refreshes envelope/snapshot/asset custody before writes. Removed members fail closed while historical content stays readable, and asset URLs compose with the configured API base.
   - Verification: focused custody/widget/sync suites 170 tests; full Flutter 1541 tests and analyze clean; real two-account invitation → handoff → acceptance → rotation/removal scenario green with distinct master and identity keys.
   - Files: `clients/flutter/lib/{core/crypto/*,data/repositories/*,domain/{models/relay/*,services/*},features/auth/*}`, `clients/flutter/test/*`, `clients/flutter/docs/recipient-custody.md`, `clients/flutter/CHANGELOG.md`, `CHANGELOG.md`.
