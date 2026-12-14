@@ -46,17 +46,23 @@ summary here.
    css-token-values/drift gates, the theme parity matrix); everything else
    earns its place per the law. Deleted behavior takes its tests in the
    same commit; flaky is fixed or deleted in the slice.
-3. **The changelog is the record.** Before implementing, skim `CHANGELOG.md`
-   at the repo root for recent related work and check `.plans/` for an
-   in-flight proposal folder. After shipping, add a `CHANGELOG.md` entry (what
-   shipped, verification) in the same pass. A change without its record is not
-   done. Two record boundaries (2026-10-27): the changelog is **app changes
-   only** — never operations on a personal workspace or its specifics (names,
-   ids, sizes, per-workspace counts, personal node samples); data work is
-   reported to the owner, not recorded. And state rules and facts **directly**
-   — no "(ruling …)"-style attributions anywhere in `CHANGELOG.md` or
-   `AGENTS.md`: a single-owner repo needs no attribution, and the date rides
-   the entry's heading / git blame.
+3. **The changelog is the record; shipped plans are deleted.** Before
+   implementing, skim `CHANGELOG.md` at the repo root for recent related work
+   and check `.plans/` for an in-flight proposal folder. After shipping, add a
+   `CHANGELOG.md` entry (what shipped, verification) in the same pass. A change
+   without its record is not done. `.plans/` holds **in-flight proposals only**:
+   when a proposal's implementable work has landed (shipped slices in
+   `CHANGELOG.md` + `docs/`, deferred leftovers dropped or moved to
+   `.agents/parked-decisions.md`), **delete the proposal folder
+   (`git rm -r .plans/<folder>`) in the same pass** — never leave completed
+   plans in the tree or stamp them `Status: SHIPPED` (confirm with the owner
+   before deleting a proposal folder you did not create). Two record boundaries
+   (2026-10-27): the changelog is **app changes only** — never operations on a
+   personal workspace or its specifics (names, ids, sizes, per-workspace counts,
+   personal node samples); data work is reported to the owner, not recorded.
+   And state rules and facts **directly** — no "(ruling …)"-style attributions
+   anywhere in `CHANGELOG.md` or `AGENTS.md`: a single-owner repo needs no
+   attribution, and the date rides the entry's heading / git blame.
 4. **Docs are part of the change.** Same-pass updates to `docs/`,
    `packages/protocol/SCHEMA.md`, AGENTS.md / `.agents/`, and the
    `docs/developers/` runbooks for anything behavior/model/wire/UX changes.

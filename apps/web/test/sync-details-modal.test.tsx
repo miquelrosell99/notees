@@ -701,6 +701,50 @@ describe("SyncDetailsModal — queue informativeness", () => {
     expect(screen.getAllByText("just now")).toHaveLength(3);
   });
 
+  it("expanded group members and failed rows offer Copy op id, reporting copied and failed clipboard outcomes", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      const queue = [
+        stormRow("e1"),
+        stormRow("e2"),
+        stormRow("e3", { state: "failed", attempts: 3, lastError: "relay unreachable", nextRetryAt: Date.now() + 60_000 }),
+      ];
+      render(
+        <SyncDetailsModal
+          client={makeClient({ queue })}
+          snapshot={SNAPSHOT}
+          isOpen
+          onClose={() => {}}
+        />,
+      );
+      // The failed row exposes Copy op id immediately; the collapsed group header does not.
+      const failedCopy = await screen.findByRole("button", { name: "Copy op id" });
+      expect(screen.getAllByRole("button", { name: "Copy op id" })).toHaveLength(1);
+      fireEvent.click(failedCopy);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith("e3"));
+      expect(await screen.findByRole("button", { name: "Op id copied" })).toBeTruthy();
+
+      // Expanding the storm exposes one Copy op id per member row.
+      fireEvent.click(screen.getByRole("button", { name: "Show 2 individual ops" }));
+      const memberCopies = screen.getAllByRole("button", { name: "Copy op id" });
+      expect(memberCopies).toHaveLength(2);
+      writeText.mockRejectedValueOnce(new Error("clipboard denied"));
+      fireEvent.click(memberCopies[1]!);
+      await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("e2"));
+      expect(await screen.findByRole("button", { name: "Copy failed" })).toBeTruthy();
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        value: originalClipboard,
+        configurable: true,
+      });
+    }
+  });
+
   it("class-schema rows headline the action + class instead of repeating the bare class name", async () => {
     const classNode = {
       id: "cls-task",

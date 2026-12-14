@@ -47,6 +47,15 @@ existing entries) and resolve conflicts there by keeping both blocks —
 never drop another slice's entry. Full rules:
 `docs/developers/development.md` (Parallel sessions).
 
+**Retire shipped plans**: `.plans/` holds in-flight proposals only. When a
+proposal's implementable work has landed — shipped slices recorded in
+`CHANGELOG.md` + `docs/`, deferred leftovers dropped or moved to
+`.agents/parked-decisions.md` — delete the proposal folder
+(`git rm -r .plans/<folder>`) in the same pass. Never keep completed plans in
+the tree or mark them `Status: SHIPPED`; git history keeps the proposal text,
+`CHANGELOG.md` keeps the record. Confirm with the owner before retiring a
+proposal folder you did not create.
+
 **Parallel sessions**: other sessions may be working in this repo
 — and against the same dev environment — concurrently. Assume it by default.
 

@@ -24,14 +24,14 @@
 
 .console-page__hint {
   color: var(--md-sys-color-on-surface-variant);
-  font-size: var(--font-size-sm, 0.875rem);
+  font-size: var(--font-size-sm);
 }
 
 .console-page__scrollback {
   flex: 1;
   overflow-y: auto;
   border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--radius-md, 0.5rem);
+  border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3);
   background: var(--md-sys-color-surface-container-low);
   min-height: 40vh;
@@ -39,8 +39,8 @@
 
 .console-line {
   line-height: 1.5;
-  font-family: var(--font-mono, monospace);
-  font-size: var(--font-size-sm, 0.875rem);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }

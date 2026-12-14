@@ -237,17 +237,27 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
-/* The hover-reveal open arrow (the workspace-manager card idiom): at rest
-   the row reads as pure diagnostics; reaching for the row surfaces the
-   affordance. Keyboard focus reveals always. */
-.sync-details-queue-open {
+/* The hover-reveal open arrow + copy-op-id action (the workspace-manager
+   card idiom): at rest the row reads as pure diagnostics; reaching for the
+   row surfaces the affordance. Keyboard focus and touch reveal always. */
+.sync-details-queue-open,
+.sync-details-queue-copy {
   opacity: 0;
   transition: opacity var(--motion-duration-short) var(--motion-easing-standard);
 }
 
 .sync-details-queue-item:hover .sync-details-queue-open,
-.sync-details-queue-item:focus-within .sync-details-queue-open {
+.sync-details-queue-item:focus-within .sync-details-queue-open,
+.sync-details-queue-item:hover .sync-details-queue-copy,
+.sync-details-queue-item:focus-within .sync-details-queue-copy {
   opacity: var(--opacity-100);
+}
+
+@media (hover: none) {
+  .sync-details-queue-open,
+  .sync-details-queue-copy {
+    opacity: var(--opacity-100);
+  }
 }
 
 /* The repeated-failure counter: past the retry floor the muted meta turns

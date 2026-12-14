@@ -79,4 +79,6 @@ in one commit.
 The normative model and wire spec live in
 [packages/protocol/SCHEMA.md](../../packages/protocol/SCHEMA.md); the
 shipped-work record lives in [CHANGELOG.md](../../CHANGELOG.md) and in-flight
-proposals in `.plans/YYYY-MM-DD-HHMM-<slug>/` folders.
+proposals in `.plans/YYYY-MM-DD-HHMM-<slug>/` folders (deleted once their
+implementable work ships — see [development.md](development.md) "Retire
+shipped plans").

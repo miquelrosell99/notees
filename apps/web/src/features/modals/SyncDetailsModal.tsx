@@ -23,8 +23,9 @@
  * over the envelope payload), identical active ops collapse into one row
  * with a count + an expand chevron, a repeated-failure counter turns
  * warning at the third attempt, an error shared by 2+ rows hoists into one
- * panel instead of repeating per row, and a row's hover-reveal arrow opens
- * the node (the workspace-manager card idiom).
+ * panel instead of repeating per row, a row's hover-reveal arrow opens
+ * the node (the workspace-manager card idiom), and expanded members +
+ * failed/quarantined rows carry a copy-op-id ghost action.
  */
 
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -197,6 +198,45 @@ function AttemptsSegment({ attempts }: { attempts: number }) {
   );
 }
 
+/** Support-diagnosis ghost action on expanded group members and failed/quarantined rows. */
+function CopyOpIdButton({ opId }: { opId: string }) {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (copyState === "idle") return;
+    const timer = setTimeout(() => setCopyState("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+  const label =
+    copyState === "copied" ? "Op id copied" : copyState === "failed" ? "Copy failed" : "Copy op id";
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      icon={
+        copyState === "copied"
+          ? "mdi mdi-check"
+          : copyState === "failed"
+            ? "mdi mdi-alert-circle-outline"
+            : "mdi mdi-content-copy"
+      }
+      aria-label={label}
+      title={label}
+      className="sync-details-queue-copy"
+      onClick={() => {
+        const clipboard = navigator.clipboard;
+        if (clipboard === undefined) {
+          setCopyState("failed");
+          return;
+        }
+        clipboard.writeText(opId).then(
+          () => setCopyState("copied"),
+          () => setCopyState("failed"),
+        );
+      }}
+    />
+  );
+}
+
 interface QueueRowProps {
   item: SyncQueueItem;
   /** The resolved row headline — null when the op names no node / the row is gone. */
@@ -345,6 +385,9 @@ function QueueRow({
               onClose?.();
             }}
           />
+        )}
+        {(child || item.state === "failed" || item.state === "quarantined") && (
+          <CopyOpIdButton opId={item.id} />
         )}
         {!child && (
           <span className="sync-details-queue-state">

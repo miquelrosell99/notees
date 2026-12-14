@@ -121,6 +121,15 @@ remove the worktree (`git worktree remove .worktrees/<slug>`) and delete the
 merged branch (`git branch -d <slug>` — the safe delete only succeeds once
 the slice is fully merged), so `git worktree list` stays truthful.
 
+**Retire shipped plans:** `.plans/` holds **in-flight proposals only**. When
+a proposal's implementable work has landed — every shipped slice recorded in
+`CHANGELOG.md` and `docs/`, and any deferred leftovers dropped or moved to
+`.agents/parked-decisions.md` — **delete the proposal folder (`git rm -r
+.plans/<folder>`) in the same pass**. Never leave completed plans in the tree
+or stamp them `Status: SHIPPED`; git history keeps the proposal text,
+`CHANGELOG.md` keeps the shipped record. Confirm with the owner before
+deleting a proposal folder you did not create.
+
 Shared record files: `CHANGELOG.md`, `README.md`, `docs/`,
 and `AGENTS.md` are touched by nearly every slice, so they conflict at merge
 time by construction. Rules: keep the edit minimal and anchored (changelog
