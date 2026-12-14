@@ -243,41 +243,6 @@ describe("confidential shares", () => {
           method: "POST",
           url: "/api/confidential-shares",
           headers: { "content-type": "application/json", ...server.authHeaders },
-          payload: publishBody(crypto.randomUUID()),
-        })
-      ).statusCode,
-    ).toBe(404);
-    const classId = crypto.randomUUID();
-    await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server.ctx.defaultWorkspace,
-            opType: "class.create",
-            payload: { classId, contentAst: [{ type: "text", text: "Genre" }] },
-          }),
-        ],
-      },
-    });
-    expect(
-      (
-        await server.app.inject({
-          method: "POST",
-          url: "/api/confidential-shares",
-          headers: { "content-type": "application/json", ...server.authHeaders },
-          payload: publishBody(classId),
-        })
-      ).statusCode,
-    ).toBe(422);
-    expect(
-      (
-        await server.app.inject({
-          method: "POST",
-          url: "/api/confidential-shares",
-          headers: { "content-type": "application/json", ...server.authHeaders },
           payload: { ...base, artifact: "x".repeat(5 * 1024 * 1024 + 1) },
         })
       ).statusCode,

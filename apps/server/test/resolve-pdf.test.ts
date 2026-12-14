@@ -340,28 +340,6 @@ describe("POST /api/resolve/pdf", () => {
     expect(crossrefMock).not.toHaveBeenCalled();
   });
 
-  it("the sources settings hard-off answers 403 BEFORE any egress (url mode never fetches the PDF)", async () => {
-    server = await makeTestServer();
-    const fetchMock = vi.fn(async () => new Response("must not be called", { status: 500 }));
-    vi.stubGlobal("fetch", fetchMock);
-    await ingest(server, [
-      testEnvelope({
-        workspaceId: server.ctx.defaultWorkspace,
-        opType: "workspace.feature.set",
-        payload: { feature: "sources", enabled: true, settings: { resolverEnabled: false } },
-      }),
-    ]);
-
-    const res = await api("POST", "/api/resolve/pdf?url=https%3A%2F%2Fexample.org%2Fpaper.pdf");
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error.code).toBe("resolver_disabled");
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    const uploadRes = await uploadPdf(makePdfWithText("doi:10.1000/xyz123"));
-    expect(uploadRes.statusCode).toBe(403);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("neither a file nor ?url= → 422 validation_failed", async () => {
     server = await makeTestServer();
     const res = await server.app.inject({

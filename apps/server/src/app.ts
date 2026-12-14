@@ -240,6 +240,7 @@ export async function buildServer(
   // (unguessable tokens — see routes-shares.ts for the threat note).
   await app.register(
     async (api) => {
+      registerIdempotencyHooks(api, ctx);
       registerShareRoutes(api, ctx);
       registerGrantRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);

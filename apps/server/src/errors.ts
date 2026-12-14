@@ -23,13 +23,8 @@ export type ErrorCode =
   | "invalid_credentials"
   | "account_locked"
   | "idempotency_replay"
-  | "attach_failed"
-  | "resolver_disabled"
   | "resolver_unavailable"
   | "no_identifier_found"
-  | "feature_disabled"
-  | "e2ee_required"
-  | "invalid_timezone"
   | "no_snapshot"
   | "internal";
 
@@ -88,12 +83,7 @@ export const ERROR_TAXONOMY: Readonly<
   account_locked: { status: 429, description: "per-account login lockout after 5 failures in 15 minutes" },
   idempotency_replay: { status: 409, description: "an Idempotency-Key was replayed with a different request than the original" },
   // the upload route's fail-loud guard — the CAS bytes stored but the
-  // asset.attach write never reached the log (never half-attach; observed
-  // as 801 silent losses in a bulk run).
-  attach_failed: { status: 500, description: "the upload's asset.attach write never reached the log (fail loud, never half-attach)" },
   // GET /api/resolve metadata egress: the workspace's sources settings turned
-  // the resolver hard-off (task-5 web toggle owns the bit).
-  resolver_disabled: { status: 403, description: "the metadata resolver is disabled by the workspace's sources settings" },
   // the resolver's upstream provider (Crossref / OpenLibrary / arXiv) failed,
   // answered an error status, or timed out — the identifier never resolved.
   resolver_unavailable: { status: 502, description: "the metadata provider failed or timed out" },
@@ -101,16 +91,7 @@ export const ERROR_TAXONOMY: Readonly<
   // is nothing to resolve (the scan is documented on the route).
   no_identifier_found: { status: 422, description: "the PDF carried no extractable identifier (DOI)" },
   // POST /api/capture/web-page: the workspace's readItLater feature row is
-  // disabled (F2: an absent row means enabled, so only an explicit
-  // disabled row answers this).
-  feature_disabled: { status: 403, description: "the workspace's readItLater feature is disabled" },
-  // Workspace is end-to-end encrypted and the server holds no plaintext
-  // channel: capture rides the tab relay; /compact and /clone refuse to
-  // image the stripped derived projection and name the keyed-client route.
-  e2ee_required: { status: 409, description: "workspace is end-to-end encrypted — use a keyed client (the server never images sealed stores)" },
   // POST /api/calendars: the subscription's timezone must be a real IANA
-  // zone (the feed's times convert into it).
-  invalid_timezone: { status: 422, description: "the calendar subscription's timezone is not a valid IANA zone" },
   no_snapshot: { status: 409, description: "a log prune was requested for a workspace no stored snapshot covers — upload a restore point first" },
   internal: { status: 500, description: "unclassified server failure (the only code not thrown by route code)" },
 };

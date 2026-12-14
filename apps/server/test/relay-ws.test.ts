@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { WebSocket } from "ws";
 
-import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { sealForWire, closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -110,7 +110,7 @@ describe("WS /ws/{workspaceId}", () => {
     await collector.waitFor((frame) => frame.type === "hello");
 
     const env = testEnvelope({ opType: "object.create", payload: pagePayload("ws-page") });
-    ws.send(JSON.stringify({ type: "batch", envelopes: [env] }));
+    ws.send(JSON.stringify({ type: "batch", envelopes: await sealForWire([env]) }));
     const ack = await collector.waitFor((frame) => frame.type === "ack");
     expect(ack).toMatchObject({ savedIds: [env.id] });
 
@@ -138,7 +138,7 @@ describe("WS /ws/{workspaceId}", () => {
     await b.collector.waitFor((frame) => frame.type === "hello");
 
     const env = testEnvelope({ opType: "object.create", payload: pagePayload("broadcast") });
-    a.ws.send(JSON.stringify({ type: "batch", envelopes: [env] }));
+    a.ws.send(JSON.stringify({ type: "batch", envelopes: await sealForWire([env]) }));
     await b.collector.waitFor((frame) => frame.type === "ops" && frame.seqs !== undefined);
     a.ws.terminate();
     b.ws.terminate();
@@ -150,7 +150,7 @@ describe("WS /ws/{workspaceId}", () => {
     await collector.waitFor((frame) => frame.type === "hello");
     ws.send(JSON.stringify({ type: "wat", payload: 42 }));
     const env = testEnvelope({ opType: "object.create", payload: pagePayload("still-alive") });
-    ws.send(JSON.stringify({ type: "batch", envelopes: [env] }));
+    ws.send(JSON.stringify({ type: "batch", envelopes: await sealForWire([env]) }));
     await collector.waitFor((frame) => frame.type === "ack");
     const errors = collector.frames.filter((frame) => frame.type === "error");
     expect(errors).toHaveLength(0);
@@ -176,7 +176,7 @@ describe("WS /ws/{workspaceId}", () => {
     expect(String(error.message)).toContain("envelope");
 
     const env = testEnvelope({ opType: "object.create", payload: pagePayload("after-error") });
-    ws.send(JSON.stringify({ type: "batch", envelopes: [env] }));
+    ws.send(JSON.stringify({ type: "batch", envelopes: await sealForWire([env]) }));
     await collector.waitFor((frame) => frame.type === "ack");
     ws.terminate();
   });

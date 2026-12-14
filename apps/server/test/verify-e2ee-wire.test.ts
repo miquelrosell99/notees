@@ -162,7 +162,8 @@ beforeAll(async () => {
   });
   expect(leaky.statusCode).toBe(201);
   leakyWorkspaceId = (leaky.json() as { id: string }).id;
-  const leakyIngest = await ingest(server, [
+  // Staged directly in relay.db (the live /batch wire refuses plaintext).
+  server.ctx.relay.ingest([
     newEnvelope({
       workspaceId: leakyWorkspaceId,
       actorId: "99999999-8888-4777-8666-555555555555",
@@ -174,7 +175,6 @@ beforeAll(async () => {
       payload: pagePayload("exposed"),
     }),
   ]);
-  expect(leakyIngest.statusCode).toBe(200);
 }, 120_000);
 
 afterAll(async () => {

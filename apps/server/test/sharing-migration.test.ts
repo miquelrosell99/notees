@@ -234,10 +234,10 @@ describe("POST /api/sharing/shares/:id/reseal", () => {
   });
 });
 
-describe("the announced cutoff", () => {
-  it("revokes un-resealed plaintext links on the owner listing — never deletes — and reports them", async () => {
-    server = await makeTestServer({ legacyShareCutoff: Date.now() - 1000 });
-    const nodeId = await createNode("Cutoff");
+describe("artifact-less legacy links under E2EE-only", () => {
+  it("are listed for client reseal and never served server-side", async () => {
+    server = await makeTestServer();
+    const nodeId = await createNode("Legacy");
     const plaintext = await mintLink(nodeId);
     const sealed = await mintLink(nodeId, { sealed: true });
 
@@ -246,47 +246,11 @@ describe("the announced cutoff", () => {
       url: "/api/sharing/legacy-plaintext",
       headers: server.authHeaders,
     });
-    expect(register.json().cutoffAt).toBeTypeOf("number");
+    expect(register.json().cutoffAt).toBeNull();
     const rows = register.json().shares as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: plaintext.id, status: "revoked-by-cutoff" });
-
-    // Revoked, never deleted: the envelope AND the legacy table keep the row.
-    expect(server.ctx.shareEnvelope.get(plaintext.id)!.revokedAt).not.toBeNull();
-    expect(server.ctx.shares.listAll().some((row) => row.token === plaintext.token)).toBe(true);
-    // The cutoff revocation is audited as such.
-    const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: plaintext.id });
-    expect(events.map((e) => e.event)).toContain("cutoff_revoke");
-    // Sealed links are untouched.
-    expect(server.ctx.shareEnvelope.get(sealed.id)!.revokedAt).toBeNull();
+    expect(rows[0]).toMatchObject({ id: plaintext.id, status: "pending-reseal" });
     expect((await server.app.inject({ method: "GET", url: `/s/${sealed.token}` })).statusCode).toBe(200);
     expect((await server.app.inject({ method: "GET", url: `/s/${plaintext.token}` })).statusCode).toBe(404);
-  });
-
-  it("revokes on a public plaintext hit past the cutoff (lazy enforcement, no sweeper)", async () => {
-    server = await makeTestServer({ legacyShareCutoff: Date.now() - 1000 });
-    const nodeId = await createNode("Lazy");
-    const plaintext = await mintLink(nodeId);
-
-    const view = await server.app.inject({ method: "GET", url: `/s/${plaintext.token}` });
-    expect(view.statusCode).toBe(404);
-    expect(server.ctx.shareEnvelope.get(plaintext.id)!.revokedAt).not.toBeNull();
-    const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: plaintext.id });
-    expect(events.map((e) => e.event)).toContain("cutoff_revoke");
-  });
-
-  it("a FUTURE cutoff revokes nothing", async () => {
-    server = await makeTestServer({ legacyShareCutoff: Date.now() + 60 * 60 * 1000 });
-    const nodeId = await createNode("Future");
-    const plaintext = await mintLink(nodeId);
-
-    const view = await server.app.inject({ method: "GET", url: `/s/${plaintext.token}` });
-    expect(view.statusCode).toBe(200);
-    const register = await server.app.inject({
-      method: "GET",
-      url: "/api/sharing/legacy-plaintext",
-      headers: server.authHeaders,
-    });
-    expect(register.json().shares[0]).toMatchObject({ id: plaintext.id, status: "pending-reseal" });
   });
 });

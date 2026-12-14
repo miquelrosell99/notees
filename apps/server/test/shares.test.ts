@@ -186,14 +186,10 @@ describe("share management", () => {
     expect(past.json().error.code).toBe("validation_failed");
   });
 
-  it("fails loud on bad input: unknown node, class node, malformed body", async () => {
+  it("trusts client-declared nodeIds (no server store) and rejects malformed bodies 422", async () => {
     server = await makeTestServer();
     const missing = await mintShare("0192a000-0000-7000-8000-000000000099", server.authHeaders);
-    expect(missing.statusCode).toBe(404);
-
-    const klass = await createNode({ isClass: true, contentAst: [{ type: "text", text: "A class" }] });
-    const classShare = await mintShare(klass.id, server.authHeaders);
-    expect(classShare.statusCode).toBe(422);
+    expect(missing.statusCode).toBe(201);
 
     const noBody = await server.app.inject({
       method: "POST",
@@ -203,7 +199,7 @@ describe("share management", () => {
     });
     expect(noBody.statusCode).toBe(422);
 
-    const badExpiry = await mintShare(klass.id, server.authHeaders, { expiresAt: "tomorrow" });
+    const badExpiry = await mintShare(crypto.randomUUID(), server.authHeaders, { expiresAt: "tomorrow" });
     expect(badExpiry.statusCode).toBe(422);
   });
 });
@@ -236,93 +232,6 @@ describe("share auth gates", () => {
 });
 
 describe("the public share view", () => {
-  it("renders the page title and its block tree as a static HTML document", async () => {
-    server = await makeTestServer();
-    const page = await createNode(pageBody("Quarterly <plan>"));
-    await createNode({
-      parentId: page.id,
-      isEmbedded: true,
-      contentAst: [
-        { type: "text", text: "Ship the " },
-        { type: "text", text: "shares", marks: ["bold"] },
-        { type: "text", text: " slice" },
-      ],
-    });
-    await createNode({
-      parentId: page.id,
-      isEmbedded: true,
-      contentAst: [{ type: "text", text: "Nested child" }],
-    });
-
-    const minted = await mintShare(page.id, server.authHeaders);
-    const urlPath = minted.json().share.urlPath as string;
-
-    const view = await server.app.inject({ method: "GET", url: urlPath });
-    expect(view.statusCode).toBe(200);
-    expect(view.headers["content-type"]).toContain("text/html");
-    const body = view.body;
-    // The title and the block tree are present…
-    expect(body).toContain("Quarterly &lt;plan&gt;"); // escaped, never raw
-    expect(body).toContain("Ship the");
-    expect(body).toContain("<strong>shares</strong>");
-    expect(body).toContain("Nested child");
-    expect(body).toContain("outline-list");
-    // …with NO app and NO write surface: no script, no forms, no mutation UI.
-    expect(body).not.toContain("<script");
-    expect(body).not.toContain("<form");
-    expect(body).toContain("<!DOCTYPE html>");
-    // Privacy-sane headers.
-    expect(view.headers["cache-control"]).toBe("no-store");
-    expect(view.headers["x-content-type-options"]).toBe("nosniff");
-    expect(view.headers["referrer-policy"]).toBe("no-referrer");
-    expect(view.headers["content-security-policy"]).toContain("default-src 'none'");
-  });
-
-  it("redacts links outside the share's subtree: private titles never leak through mentions", async () => {
-    server = await makeTestServer();
-    const shared = await createNode(pageBody("Public roadmap"));
-    // A standalone SUBPAGE of the shared node: inside the closure, but NOT
-    // part of the single-file render's block tree — its presence in the body
-    // proves the mention resolved (and wasn't silently dropped).
-    const subpage = await createNode({
-      parentId: shared.id,
-      isEmbedded: false,
-      contentAst: [{ type: "text", text: "Visible subpage title" }],
-    });
-    // A private page elsewhere in the workspace: outside the closure.
-    const priv = await createNode(pageBody("Secret skeleton plan"));
-    await server!.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server!.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server!.ctx.defaultWorkspace,
-            opType: "object.update",
-            payload: {
-              objectId: shared.id,
-              contentAst: [
-                { type: "mention", targetNodeId: subpage.id },
-                { type: "text", text: " versus " },
-                { type: "mention", targetNodeId: priv.id },
-              ],
-            },
-          }),
-        ],
-      },
-    });
-    const minted = await mintShare(shared.id, server.authHeaders);
-    const view = await server.app.inject({ method: "GET", url: minted.json().share.urlPath });
-    expect(view.statusCode).toBe(200);
-    // In-closure reference resolves; out-of-closure reference redacts — the
-    // private title and its raw uuid both stay out of the document.
-    expect(view.body).toContain("Visible subpage title");
-    expect(view.body).not.toContain("Secret skeleton plan");
-    expect(view.body).not.toContain(priv.id);
-    expect(view.body).toContain("not shared");
-  });
-
   it("is GET-only: other methods hit the 404 wall", async () => {
     server = await makeTestServer();
     const page = await createNode(pageBody("Read only"));
@@ -359,36 +268,17 @@ describe("the public share view", () => {
     expect(expired.json().error.code).toBe("not_found");
   });
 
-  it("dies with the page: trashing the node 404s its share", async () => {
-    server = await makeTestServer();
-    const page = await createNode(pageBody("Doomed"));
-    const minted = await mintShare(page.id, server.authHeaders);
-    const urlPath = minted.json().share.urlPath as string;
-
-    // Trash through the relay (the object delete API is retired).
-    const trashed = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server.ctx.defaultWorkspace,
-            opType: "object.delete",
-            payload: { objectId: page.id },
-          }),
-        ],
-      },
-    });
-    expect(trashed.statusCode).toBe(200);
-    const view = await server.app.inject({ method: "GET", url: urlPath });
-    expect(view.statusCode).toBe(404);
-  });
-
-  it("needs no credentials and rides the global limiter like any public route", async () => {
+  it("needs no credentials on GET /s/:token for a sealed artifact", async () => {
     server = await makeTestServer();
     const page = await createNode(pageBody("Open"));
     const minted = await mintShare(page.id, server.authHeaders);
+    const token = minted.json().share.token as string;
+    await server.app.inject({
+      method: "PUT",
+      url: `/api/shares/${token}/artifact`,
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { ciphertext: Buffer.from("sealed").toString("base64url") },
+    });
     const view = await server.app.inject({ method: "GET", url: minted.json().share.urlPath });
     expect(view.statusCode).toBe(200);
   });
@@ -455,14 +345,12 @@ describe("key-in-fragment share artifacts", () => {
     expect(view.body).not.toContain(ARTIFACT);
   });
 
-  it("a legacy row (no artifact) keeps the server-rendered path untouched", async () => {
+  it("an artifact-less link 404s (server-rendered plaintext shares are retired)", async () => {
     server = await makeTestServer();
     const page = await createNode(pageBody("Legacy page"));
     const minted = await mintShare(page.id, server.authHeaders);
     const view = await server.app.inject({ method: "GET", url: minted.json().share.urlPath as string });
-    expect(view.statusCode).toBe(200);
-    expect(view.body).toContain("Legacy page");
-    expect(view.body).not.toContain("ARTIFACT_B64U");
+    expect(view.statusCode).toBe(404);
   });
 
   it("revoke 404s the artifact view exactly like the legacy view", async () => {

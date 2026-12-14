@@ -4,8 +4,17 @@ import { join } from "node:path";
 
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
-import { newEnvelope, type Envelope } from "@notees/protocol";
+import {
+  decryptEnvelope,
+  encryptEnvelope,
+  importWorkspaceKey,
+  isEncryptedPayload,
+  newEnvelope,
+  type Envelope,
+} from "@notees/protocol";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
+import { Store } from "@notees/store";
+import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 
 import { buildServer, type BuiltServer } from "../src/index.js";
 import type { ServerConfig } from "../src/config.js";
@@ -13,6 +22,56 @@ import type { ServerConfig } from "../src/config.js";
 export const TEST_API_KEY = `nk_${"a".repeat(32)}`;
 export const TEST_WORKSPACE = "11111111-2222-4333-8444-555555555555";
 export const TEST_ACTOR = "99999999-8888-4777-8666-555555555555";
+export const TEST_WORKSPACE_KEY_BYTES = new Uint8Array(32).fill(0x42);
+
+type TestCryptoKey = Awaited<ReturnType<typeof importWorkspaceKey>>;
+
+let cachedKey: TestCryptoKey | null = null;
+export async function testWorkspaceKey(): Promise<TestCryptoKey> {
+  cachedKey ??= await importWorkspaceKey(TEST_WORKSPACE_KEY_BYTES);
+  return cachedKey;
+}
+
+/** Seal plaintext test envelopes for the E2EE wire (`$e` required by /batch and WS); already-sealed envelopes pass through. */
+export async function sealForWire(envelopes: Envelope[]): Promise<Envelope[]> {
+  const key = await testWorkspaceKey();
+  return Promise.all(
+    envelopes.map((envelope) =>
+      isEncryptedPayload(envelope.payload) ? envelope : encryptEnvelope(key, envelope),
+    ),
+  );
+}
+
+/** Open sealed wire envelopes (catch-up / WS frames) back to plaintext. */
+export async function openFromWire(envelopes: Envelope[]): Promise<Envelope[]> {
+  const key = await testWorkspaceKey();
+  return Promise.all(envelopes.map((envelope) => decryptEnvelope(key, envelope)));
+}
+
+/**
+ * Replay a workspace's sealed relay log into an in-memory keyed store — the
+ * test-side stand-in for reading derived state now that the server holds no
+ * derived projection.
+ */
+export async function pullOpenedStore(server: TestServer, workspaceId: string = server.workspaceId): Promise<Store> {
+  const store = Store.open(betterSqlite3Backend(":memory:"));
+  let afterSeq = 0;
+  for (;;) {
+    const res = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/catch-up",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { workspaceId, afterSeq, limit: 10_000 },
+    });
+    expect(res.statusCode).toBe(200);
+    const page = res.json() as { envelopes: Envelope[]; nextAfterSeq: number | null; hasMore: boolean };
+    const opened = await openFromWire(page.envelopes);
+    if (opened.length > 0) store.applyMany(opened, { quarantinePoisonOps: true, deferNotFoundOps: true });
+    if (!page.hasMore || page.nextAfterSeq === null) break;
+    afterSeq = page.nextAfterSeq;
+  }
+  return store;
+}
 
 export interface TestServer extends BuiltServer {
   dataDir: string;
@@ -35,7 +94,6 @@ export function makeConfig(dataDir: string, overrides: Partial<ServerConfig> = {
     loginPerMinute: 10,
     signupEnabled: false,
     shareReads: "envelope",
-    legacyShareCutoff: null,
     corsOrigins: [],
     resolverTimeoutMs: 10_000,
     ...overrides,
@@ -96,24 +154,21 @@ export function pagePayload(name: string, extra: Record<string, unknown> = {}): 
   };
 }
 
+/** POST /api/relay/v2/batch with SEALED envelopes (the E2EE wire boundary). */
 export async function ingest(
   server: TestServer,
   envelopes: Envelope[],
 ): Promise<Awaited<ReturnType<FastifyInstance["inject"]>>> {
+  const sealed = await sealForWire(envelopes);
   return server.app.inject({
     method: "POST",
     url: "/api/relay/v2/batch",
     headers: { "content-type": "application/json", ...server.authHeaders },
-    payload: { envelopes },
+    payload: { envelopes: sealed },
   });
 }
 
-/**
- * Apply the full platform seed sequence to a workspace through the one write
- * path — every fixture the seed-parity gates/audit touch must carry the seed
- * manifest (an unseeded scratch store is exactly what the 
- * hardening refuses to let spread).
- */
+/** Seed a workspace's log with the full platform seed manifest (sealed for the wire). */
 export async function seedSystem(server: TestServer, workspaceId: string): Promise<void> {
   const envelopes = buildSystemSeedEnvelopes((opType, payload) =>
     testEnvelope({ workspaceId, opType, payload }),

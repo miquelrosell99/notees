@@ -228,6 +228,7 @@ describe("failure-shape parity — the public route never distinguishes", () => 
       payload: { nodeId },
     });
     const token = minted.json().share.token as string;
+    await server.ctx.shares.putArtifact(token, Buffer.from("sealed").toString("base64url"));
     await server.ctx.shares.revoke(token);
     const expired = server.ctx.shares.create({
       workspaceId: server.ctx.defaultWorkspace,
@@ -255,6 +256,8 @@ describe("failure-shape parity — the public route never distinguishes", () => 
       headers: { "content-type": "application/json", ...server.authHeaders },
       payload: { nodeId },
     });
+    const token = minted.json().share.token as string;
+    await server.ctx.shares.putArtifact(token, Buffer.from("sealed").toString("base64url"));
     const ok = await server.app.inject({ method: "GET", url: minted.json().share.urlPath as string });
     expect(ok.statusCode).toBe(200);
     expect(ok.headers["cache-control"]).toBe("no-store");

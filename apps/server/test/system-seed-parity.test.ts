@@ -12,10 +12,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
-import { Clock } from "@notees/protocol";
+import { newEnvelope } from "@notees/protocol";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
-
-import { EnvelopeFactory } from "../src/envelope-factory.js";
 
 interface CapturedOp {
   opType: string;
@@ -32,15 +30,14 @@ const captured = JSON.parse(
 
 describe("buildSystemSeedEnvelopes parity", () => {
   it("reproduces the captured server-seed op sequence and payloads exactly", () => {
-    const factory = new EnvelopeFactory(
-      new Clock("parity-device"),
-      "0192a000-0000-7000-8000-0000000000d1",
-    );
     const stamp = (opType: string, payload: Record<string, unknown>, affectedNodeIds?: string[]) =>
-      factory.make({
+      newEnvelope({
         workspaceId: captured.workspaceId,
+        actorId: "0192a000-0000-7000-8000-0000000000d1",
+        deviceId: "parity-device",
         opType,
         payload,
+        hlc: { physical: Date.now(), logical: 0 },
         ...(affectedNodeIds !== undefined ? { affectedNodeIds } : {}),
         client: "seed",
       });

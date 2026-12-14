@@ -8,7 +8,8 @@ import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeTestServer, makeTestServer, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, openFromWire, sealForWire, testEnvelope, type TestServer } from "./helpers";
+import type { Envelope } from "@notees/protocol";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -39,7 +40,7 @@ describe("end-to-end (listening socket + fetch)", () => {
     const batch = await fetch(`${base}/api/relay/v2/batch`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": server.apiKey },
-      body: JSON.stringify({ envelopes: [envelope] }),
+      body: JSON.stringify({ envelopes: await sealForWire([envelope]) }),
     });
     expect(batch.status).toBe(200);
     expect(((await batch.json()) as { savedCount: number }).savedCount).toBe(1);
@@ -53,7 +54,8 @@ describe("end-to-end (listening socket + fetch)", () => {
       body: JSON.stringify({ workspaceId: server.ctx.defaultWorkspace, afterSeq: 0 }),
     });
     expect(caught.status).toBe(200);
-    const body = (await caught.json()) as { envelopes: Array<{ payload: { objectId?: string } }> };
-    expect(body.envelopes.some((env) => env.payload.objectId === objectId)).toBe(true);
+    const body = (await caught.json()) as { envelopes: Envelope[] };
+    const opened = await openFromWire(body.envelopes);
+    expect(opened.some((env) => (env.payload as { objectId?: string }).objectId === objectId)).toBe(true);
   });
 });

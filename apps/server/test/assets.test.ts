@@ -203,80 +203,20 @@ describe("assets API", () => {
     expect(res.json().error.message).toContain("size cap");
   });
 
-  it("emits asset.attach when objectId is provided", async () => {
+  it("parallel CAS uploads store every asset (attach is authored client-side as a sealed op)", async () => {
     server = await makeTestServer();
-    // seed the attach host through the relay (object API retired).
-    const object = { id: crypto.randomUUID() };
-    await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server.ctx.defaultWorkspace,
-            opType: "object.create",
-            payload: { objectId: object.id, isEmbedded: false, contentAst: [{ type: "text", text: "Attachment host" }] },
-          }),
-        ],
-      },
-    });
-    const up = await upload(PNG, "attached.png", { objectId: object.id });
-    expect(up.statusCode).toBe(201);
-    expect(up.json().objectId).toBe(object.id);
-
-    const store = await server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
-    const row = store.database
-      .prepare("SELECT * FROM node_asset WHERE node_id = ?")
-      .get(object.id) as { asset_id: string; hash: string; mime_type: string } | undefined;
-    expect(row).toBeDefined();
-    expect(row!.asset_id).toBe(up.json().assetId);
-    expect(row!.mime_type).toBe("image/png");
-  });
-
-  it("parallel uploads with objectId: every attach lands (2026-10-04 incident)", async () => {
-    server = await makeTestServer();
-    const app = server.app;
-    const headers = server.authHeaders;
-    const store = await server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
-    const targets = await Promise.all(
-      Array.from({ length: 20 }, async (_, i) => {
-        // seed through the relay (object API retired).
-        const id = crypto.randomUUID();
-        const res = await app.inject({
-          method: "POST",
-          url: "/api/relay/v2/batch",
-          headers: { "content-type": "application/json", ...headers },
-          payload: {
-            envelopes: [
-              testEnvelope({
-                workspaceId: server!.ctx.defaultWorkspace,
-                opType: "object.create",
-                payload: { objectId: id, isEmbedded: false, contentAst: [{ type: "text", text: "parallel host" }] },
-              }),
-            ],
-          },
-        });
-        expect(res.statusCode).toBe(200);
-        return { i, id };
-      }),
-    );
     const results = await Promise.all(
-      targets.map(async ({ i, id }) => {
-        const up = await upload(PNG, `p${i}.png`, { objectId: id });
-        return { id, status: up.statusCode, ack: (up.json() as { objectId?: string }).objectId };
+      Array.from({ length: 20 }, async (_, i) => {
+        const up = await upload(PNG, `p${i}.png`);
+        return { i, status: up.statusCode, assetId: (up.json() as { assetId: string }).assetId };
       }),
     );
     for (const r of results) {
       expect(r.status).toBe(201);
-      expect(r.ack).toBe(r.id);
+      expect(r.assetId).toBeTruthy();
     }
-    for (const { id } of targets) {
-      const row = store.database
-        .prepare("SELECT asset_id FROM node_asset WHERE node_id = ?")
-        .get(id) as { asset_id: string } | undefined;
-      expect(row, `node_asset row for ${id}`).toBeDefined();
-    }
+    expect(new Set(results.map((r) => r.assetId)).size).toBe(20);
+    expect(server.ctx.relay.assetCount(server.ctx.defaultWorkspace)).toBe(20);
   });
 
   it("serves bytes for a raw hash id and requires auth", async () => {
@@ -316,42 +256,22 @@ describe("assets API", () => {
     expect(readFileSync(path).equals(PNG)).toBe(true);
   });
 
-  it("lists workspace assets newest-first with attached object ids", async () => {
+  it("lists workspace CAS assets newest-first", async () => {
     server = await makeTestServer();
-    // seed through the relay (object API retired).
-    const object = { id: crypto.randomUUID() };
-    await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server.ctx.defaultWorkspace,
-            opType: "object.create",
-            payload: { objectId: object.id, isEmbedded: false, contentAst: [{ type: "text", text: "list host" }] },
-          }),
-        ],
-      },
-    });
     await upload(PNG, "first.png");
     await upload(PNG, "second.png");
-    await upload(AAC, "voice.aac", { objectId: object.id });
+    await upload(AAC, "voice.aac");
 
     const res = await server.app.inject({ method: "GET", url: "/api/assets", headers: server.authHeaders });
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.total).toBe(3);
     expect(body.assets).toHaveLength(3);
-    // newest first: the .aac upload is last
     const first = body.assets[0];
     expect(first.mimeType).toBe("audio/aac");
     expect(first.originalName).toBe("voice.aac");
     expect(first.size).toBe(AAC.length);
-    expect(first.objects).toEqual([object.id]);
-    const detached = body.assets[2];
-    expect(detached.originalName).toBe("first.png");
-    expect(detached.objects).toEqual([]);
+    expect(body.assets[2].originalName).toBe("first.png");
 
     const unauthenticated = await server.app.inject({ method: "GET", url: "/api/assets" });
     expect(unauthenticated.statusCode).toBe(401);

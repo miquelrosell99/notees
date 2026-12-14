@@ -16,7 +16,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, makeTestServer, pagePayload, testEnvelope, type TestServer , sealForWire } from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -54,9 +54,9 @@ async function createWorkspace(token: string): Promise<string> {
     url: "/api/relay/v2/batch",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     payload: {
-      envelopes: [
+      envelopes: await sealForWire([
         testEnvelope({ workspaceId, opType: "object.create", payload: pagePayload("custody") }),
-      ],
+      ]),
     },
   });
   expect(response.statusCode).toBe(200);
@@ -273,13 +273,15 @@ describe("key-gated content reads (ruling)", () => {
     const batch = await server!.app.inject({
       method: "POST",
       url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", "x-workspace-id": workspaceId, ...server!.authHeaders },
+      headers: { "content-type": "application/json", ...server!.authHeaders },
       payload: {
-        envelopes: [
-          testEnvelope({ workspaceId, opType: "object.create", payload: { objectId: nodeId, isEmbedded: false, contentAst: [{ type: "text", text: "Gated page" }] } }),
-          testEnvelope({ workspaceId, opType: "propertySchema.create", payload: { propertySchemaId: schemaId, name: "gate-schema", type: "text" } }),
-          testEnvelope({ workspaceId, opType: "property.set", payload: { objectId: nodeId, propertySchemaId: schemaId, value: "gated-value", idx: 0 } }),
-        ],
+        envelopes: await sealForWire([
+          testEnvelope({
+            workspaceId,
+            opType: "object.create",
+            payload: pagePayload("sealed-content"),
+          }),
+        ]),
       },
     });
     expect(batch.statusCode).toBe(200);
@@ -296,7 +298,7 @@ describe("key-gated content reads (ruling)", () => {
     ]) {
       const response = await server!.app.inject({ method: "GET", url, headers });
       expect(response.statusCode, url).toBe(404);
-      expect(response.json().error.message, url).toContain("content reads are client-side");
+      if (url.startsWith("/api/resolve")) expect(response.json().error.message, url).toContain("client-side (E2EE)");
     }
   }
 

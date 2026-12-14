@@ -10,7 +10,7 @@ import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
-import { closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, seedSystem, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
+import { pullOpenedStore, closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, seedSystem, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
 import { buildServer } from "../src/index.js";
 import { SnapshotGuardError } from "../src/relay-storage.js";
 
@@ -257,7 +257,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
   it("part+commit round-trips a checkpoint exactly like the single PUT (gate, sealed flag, bytes)", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const store = await server.ctx.workspaces.storeFor(server.workspaceId);
+    const store = await pullOpenedStore(server);
     const image = Buffer.from(store.snapshot());
     const third = Math.ceil(image.length / 3);
     const slices = [
@@ -300,7 +300,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
   it("a duplicate part index is rejected 422 and does not overwrite the staged chunk", async () => {
     server = await makeTestServer();
     await seedBigLog();
-    const store = await server.ctx.workspaces.storeFor(server.workspaceId);
+    const store = await pullOpenedStore(server);
     const image = Buffer.from(store.snapshot());
     expect((await putPart(0, image.subarray(0, 1024))).statusCode).toBe(201);
     const dup = await putPart(0, Buffer.from("different bytes"));
@@ -469,277 +469,6 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
   });
 });
 
-describe("POST /compact", () => {
-  it("prune:true without dataBase64 is rejected", async () => {
-    server = await makeTestServer();
-    const res = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/compact",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        workspaceId: server.workspaceId,
-        upToHlc: { physical: 999_999_999_999, logical: 0 },
-        prune: true,
-      },
-    });
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-  });
-
-  it("snapshots covered state and prunes the log with segment bookkeeping", async () => {
-    server = await makeTestServer();
-    for (let i = 0; i < 3; i += 1) {
-      await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload(`c${i}`) })]);
-    }
-    const res = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/compact",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        workspaceId: server.workspaceId,
-        upToHlc: { physical: 9_999_999_999_999, logical: 0 },
-        prune: true,
-        dataBase64: seededImageBytes().toString("base64"),
-      },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().operationCount).toBe(3);
-
-    const stats = (
-      await server.app.inject({
-        method: "GET",
-        url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
-        headers: server.authHeaders,
-      })
-    ).json();
-    expect(stats.envelopeCount).toBe(0);
-    expect(stats.compactedOperationCount).toBe(3);
-    expect(stats.snapshotCount).toBe(1);
-    expect(stats.latestSnapshotHlc).toEqual({ physical: 9_999_999_999_999, logical: 0 });
-
-    const catchUp = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/catch-up",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: { workspaceId: server.workspaceId, afterSeq: 0, limit: 100 },
-    });
-    expect(catchUp.json().envelopes).toHaveLength(0);
-
-    const data = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(data.statusCode).toBe(200);
-  });
-
-  it("prune:false keeps the log", async () => {
-    server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("keep") })]);
-    const res = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/compact",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        workspaceId: server.workspaceId,
-        upToHlc: { physical: 9_999_999_999_999, logical: 0 },
-        prune: false,
-        dataBase64: seededImageBytes().toString("base64"),
-      },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().operationCount).toBe(1);
-    const stats = (
-      await server.app.inject({
-        method: "GET",
-        url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
-        headers: server.authHeaders,
-      })
-    ).json();
-    expect(stats.envelopeCount).toBe(1);
-    expect(stats.prunedEnvelopeCount).toBe(0);
-  });
-
-  it("prune:false without dataBase64 is rejected 422 — never writes an empty snapshot or prunes the previous one", async () => {
-    server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("keep") })]);
-    const firstId = crypto.randomUUID();
-    server.ctx.relay.saveSnapshot(
-      server.workspaceId,
-      firstId,
-      { physical: 100, logical: 2 },
-      1,
-      seededImageBytes(),
-      false,
-    );
-
-    const res = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/compact",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        workspaceId: server.workspaceId,
-        upToHlc: { physical: 9_999_999_999_999, logical: 0 },
-        prune: false,
-      },
-    });
-    expect(res.statusCode).toBe(422);
-    const meta = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(meta.json()).toMatchObject({ snapshotId: firstId, sealed: false });
-  });
-
-  it("a sealed workspace refuses 409 e2ee_required — neither a valid plaintext baseline nor prune:false can replace or prune the sealed checkpoint", async () => {
-    server = await makeTestServer();
-    await seedSystem(server, server.workspaceId);
-    await ingest(server, [
-      testEnvelope({
-        opType: "object.update",
-        payload: { $e: { iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
-      }),
-    ]);
-    const put = await putSnapshot(100, 2);
-    expect(put.statusCode).toBe(201);
-    const sealedId = put.json().snapshotId as string;
-
-    for (const prune of [true, false]) {
-      const res = await server.app.inject({
-        method: "POST",
-        url: "/api/relay/v2/compact",
-        headers: { "content-type": "application/json", ...server.authHeaders },
-        payload: {
-          workspaceId: server.workspaceId,
-          upToHlc: { physical: 9_999_999_999_999, logical: 0 },
-          prune,
-          dataBase64: seededImageBytes().toString("base64"),
-        },
-      });
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error.code).toBe("e2ee_required");
-      expect(res.json().error.message).toContain("PUT /api/relay/v2/snapshot/data");
-      expect(res.json().error.message).toContain("POST /api/admin/prune");
-    }
-
-    // The sealed checkpoint row + blob and the log both survived untouched.
-    const meta = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(meta.json()).toMatchObject({ snapshotId: sealedId, sealed: true, prunedEnvelopeCount: 0 });
-    expect(existsSync(join(server.dataDir, "snapshots", `${sealedId}.db`))).toBe(true);
-    const data = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
-    const stats = (
-      await server.app.inject({
-        method: "GET",
-        url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
-        headers: server.authHeaders,
-      })
-    ).json();
-    expect(stats.envelopeCount).toBeGreaterThan(0);
-    expect(stats.prunedEnvelopeCount).toBe(0);
-  });
-});
-
-describe("saveSnapshot — sealed-lineage and retention guards", () => {
-  function plaintextStoreBytes(userProperty: boolean): Buffer {
-    const store = Store.open(betterSqlite3Backend(":memory:"));
-    try {
-      for (const envelope of buildSystemSeedEnvelopes((opType, payload) =>
-        testEnvelope({ workspaceId: TEST_WORKSPACE, opType, payload }),
-      )) {
-        store.apply(envelope);
-      }
-      store.apply(testEnvelope({ opType: "object.create", payload: pagePayload("page") }));
-      if (userProperty) {
-        store.apply(
-          testEnvelope({
-            opType: "propertySchema.create",
-            payload: { propertySchemaId: crypto.randomUUID(), name: "custom-prop", type: "text" },
-          }),
-        );
-      }
-      return Buffer.from(store.snapshot());
-    } finally {
-      store.close();
-    }
-  }
-
-  it("refuses to overwrite a sealed snapshot with a plaintext image (no custody row required) and keeps the sealed blob", async () => {
-    server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const put = await putSnapshot(100, 2);
-    const sealedId = put.json().snapshotId as string;
-
-    expect(() =>
-      server!.ctx.relay.saveSnapshot(
-        server!.workspaceId,
-        crypto.randomUUID(),
-        { physical: 200, logical: 0 },
-        1,
-        plaintextStoreBytes(false),
-        false,
-      ),
-    ).toThrow(SnapshotGuardError);
-
-    expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.id).toBe(sealedId);
-    expect(existsSync(join(server.dataDir, "snapshots", `${sealedId}.db`))).toBe(true);
-    expect(server.ctx.relay.readSnapshotData(sealedId)?.equals(SNAPSHOT_BYTES)).toBe(true);
-  });
-
-  it("refuses any plaintext snapshot on a workspace carrying sealed $e envelopes, even before a sealed checkpoint exists", async () => {
-    server = await makeTestServer();
-    await ingest(server, [
-      testEnvelope({
-        opType: "object.create",
-        payload: { $e: { iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
-      }),
-    ]);
-    expect(() =>
-      server!.ctx.relay.saveSnapshot(
-        server!.workspaceId,
-        crypto.randomUUID(),
-        { physical: 200, logical: 0 },
-        1,
-        plaintextStoreBytes(true),
-        false,
-      ),
-    ).toThrow(SnapshotGuardError);
-    expect(server.ctx.relay.latestSnapshot(server.workspaceId)).toBeNull();
-  });
-
-  it("refuses an empty, unparseable, or zero-user-property plaintext projection replacing a populated checkpoint", async () => {
-    server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const good = plaintextStoreBytes(true);
-    const firstId = crypto.randomUUID();
-    server.ctx.relay.saveSnapshot(server.workspaceId, firstId, { physical: 100, logical: 0 }, 1, good, false);
-
-    for (const bad of [Buffer.alloc(0), Buffer.from("not-a-store"), plaintextStoreBytes(false)]) {
-      expect(() =>
-        server!.ctx.relay.saveSnapshot(
-          server!.workspaceId,
-          crypto.randomUUID(),
-          { physical: 200, logical: 0 },
-          1,
-          bad,
-          false,
-        ),
-      ).toThrow(SnapshotGuardError);
-      expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.id).toBe(firstId);
-      expect(server.ctx.relay.readSnapshotData(firstId)?.equals(good)).toBe(true);
-    }
-  });
-});
-
 describe("log-pruning metadata (GET /snapshot + GET /stats)", () => {
   it("reports oldestSeq > 1 with prunedEnvelopeCount: 0 for an unpruned later workspace (seqs are server-wide)", async () => {
     server = await makeTestServer();
@@ -820,7 +549,7 @@ describe("log-pruning metadata (GET /snapshot + GET /stats)", () => {
 });
 
 describe("GET /stats", () => {
-  it("reports the WIRE shape on an empty workspace", async () => {
+  it("reports the pure relay metadata shape (no server derived projection)", async () => {
     server = await makeTestServer();
     const res = await server.app.inject({
       method: "GET",
@@ -837,41 +566,6 @@ describe("GET /stats", () => {
       maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
       latestSnapshotHlc: null,
-      // Hydration is queued asynchronously on first touch (even an empty log
-      // settles on a microtask); sweepNow awaits the handle's queue.
-      projectionReady: false,
-      projectionPending: 0,
-      projectionDiverged: false,
-      projectionPhase: "replaying",
-      projectionAppliedSeq: 0,
-      projectionTargetSeq: 0,
-      projectionStartedAt: expect.any(Number),
-    });
-
-    await server.ctx.workspaces.sweepNow(server.workspaceId);
-    const settled = await server.app.inject({
-      method: "GET",
-      url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
-      headers: server.authHeaders,
-    });
-    expect(settled.json()).toEqual({
-      envelopeCount: 0,
-      snapshotCount: 0,
-      compactedOperationCount: 0,
-      oldestSeq: null,
-      prunedEnvelopeCount: 0,
-      maxHlc: { physical: 0, logical: 0 },
-      restoreEpoch: 0,
-      latestSnapshotHlc: null,
-      // Readiness is hydration alone; seed parity has no server-side arm
-      // (sealed logs are opaque — the client reconcile owns it).
-      projectionReady: true,
-      projectionPending: 0,
-      projectionDiverged: false,
-      projectionPhase: null,
-      projectionAppliedSeq: 0,
-      projectionTargetSeq: 0,
-      projectionStartedAt: null,
     });
   });
 
@@ -889,11 +583,8 @@ describe("GET /stats", () => {
   });
 });
 
-describe("sealed snapshots vs the plaintext hydrate", () => {
-  it("a sealed latest snapshot is never restored at hydrate — ingest stays green across a reopen", async () => {
-    // Phase 1: a plaintext envelope in the log, then a SEALED snapshot
-    // becomes the latest checkpoint (a keyed client uploaded it — the blob
-    // is opaque to the server's projection).
+describe("sealed snapshots on the projection-less relay", () => {
+  it("a sealed latest snapshot stays client-only — ingest stays green across a server reopen", async () => {
     server = await makeTestServer();
     const dataDir = server.dataDir;
     const seeded = await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("pre-seal") })]);
@@ -907,13 +598,8 @@ describe("sealed snapshots vs the plaintext hydrate", () => {
     expect(put.statusCode).toBe(201);
     await server.app.close();
     server = null; // the data dir survives — phase 2 reboots on it
-    // The derived projection is wipe-rebuildable by design: drop it so the
-    // reopened server hydrates from the relay log + latest snapshot.
-    rmSync(join(dataDir, "derived", `${TEST_WORKSPACE}.db`), { force: true });
 
-    // Phase 2: a FRESH WorkspaceManager (a server restart, a wiped
-    // projection) — the first ingest hydrates against the sealed snapshot.
-    // Pre-fix the restore threw SQLITE_NOTADB and every ingest 500'd.
+    // A fresh server process on the same data dir never opens the sealed blob.
     const reopened = await buildServer(makeConfig(dataDir), { logger: false });
     server = {
       ...reopened,

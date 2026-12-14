@@ -98,40 +98,37 @@ describe("GET /api/operations", () => {
 });
 
 describe("Idempotency-Key", () => {
-  // the vehicle is POST /api/property-schemas (the objects write
-  // API is retired) — same encapsulated context, same hooks.
-  const SCHEMAS = "/api/property-schemas";
-  const schemaBody = (name: string) => ({ propertySchemaId: crypto.randomUUID(), name, type: "text", multi: false });
+  // The vehicle is POST /api/shares (JSON write in the /api plugin group).
+  const SHARES = "/api/shares";
+  const shareBody = () => ({ nodeId: crypto.randomUUID() });
 
   it("replays the original response without a second write", async () => {
     server = await makeTestServer();
-    const body = schemaBody("idem-schema");
+    const body = shareBody();
     const headers = { ...server.authHeaders, "idempotency-key": "agent-run-1" };
 
-    const first = await server.app.inject({ method: "POST", url: SCHEMAS, headers, payload: body });
+    const first = await server.app.inject({ method: "POST", url: SHARES, headers, payload: body });
     expect(first.statusCode).toBe(201);
-    const createdId = first.json().propertySchema.id as string;
-    const envelopesAfterFirst = server.ctx.relay.envelopeCount(server.ctx.defaultWorkspace);
+    const createdId = first.json().share.id as string;
 
-    const replay = await server.app.inject({ method: "POST", url: SCHEMAS, headers, payload: body });
+    const replay = await server.app.inject({ method: "POST", url: SHARES, headers, payload: body });
     expect(replay.statusCode).toBe(201);
     expect(replay.headers[IDEMPOTENCY_REPLAY_HEADER]).toBe("true");
-    expect(replay.json().propertySchema.id).toBe(createdId);
-    // No second envelope entered the log.
-    expect(server.ctx.relay.envelopeCount(server.ctx.defaultWorkspace)).toBe(envelopesAfterFirst);
+    expect(replay.json().share.id).toBe(createdId);
+    expect(server.ctx.shares.list(server.ctx.defaultWorkspace)).toHaveLength(1);
   });
 
   it("fails loud (409 idempotency_replay) when the key is reused with a different request", async () => {
     server = await makeTestServer();
     const headers = { ...server.authHeaders, "idempotency-key": "agent-run-2" };
-    const first = await server.app.inject({ method: "POST", url: SCHEMAS, headers, payload: schemaBody("one") });
+    const first = await server.app.inject({ method: "POST", url: SHARES, headers, payload: shareBody() });
     expect(first.statusCode).toBe(201);
 
     const collision = await server.app.inject({
       method: "POST",
-      url: SCHEMAS,
+      url: SHARES,
       headers,
-      payload: schemaBody("two"),
+      payload: shareBody(),
     });
     expect(collision.statusCode).toBe(409);
     expect(collision.json().error.code).toBe("idempotency_replay");
@@ -142,17 +139,17 @@ describe("Idempotency-Key", () => {
     const headers = { ...server.authHeaders, "idempotency-key": "agent-run-3" };
     const bad = await server.app.inject({
       method: "POST",
-      url: SCHEMAS,
+      url: SHARES,
       headers,
-      payload: { ...schemaBody("bad"), type: "not-a-type" },
+      payload: { nodeId: "not-a-uuid" },
     });
     expect(bad.statusCode).toBe(422);
 
     const fixed = await server.app.inject({
       method: "POST",
-      url: SCHEMAS,
+      url: SHARES,
       headers,
-      payload: schemaBody("fixed"),
+      payload: shareBody(),
     });
     expect(fixed.statusCode).toBe(201);
     expect(fixed.headers[IDEMPOTENCY_REPLAY_HEADER]).toBeUndefined();
@@ -180,7 +177,7 @@ describe("scoped API keys", () => {
 
   it("read-only scopes pass reads and 403 scope_denied writes", async () => {
     server = await makeTestServer();
-    const { token } = await setupAndKey(["objects.read"]);
+    const { token } = await setupAndKey(["objects.read", "assets.read"]);
     const headers = { "x-api-key": token };
 
     // Content reads retired server-side (E2EE-only) — the scoped READ rides
@@ -188,30 +185,23 @@ describe("scoped API keys", () => {
     const list = await server.app.inject({ method: "GET", url: "/api/operations?limit=1", headers });
     expect(list.statusCode).toBe(200);
 
-    const write = await server.app.inject({
-      method: "POST",
-      url: "/api/property-schemas",
-      headers,
-      payload: { propertySchemaId: crypto.randomUUID(), name: "nope", type: "text", multi: false },
-    });
+    const assetsRead = await server.app.inject({ method: "GET", url: "/api/assets", headers });
+    expect(assetsRead.statusCode).toBe(200);
+
+    const form = new FormData();
+    form.append("file", new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]), "x.png");
+    const write = await server.app.inject({ method: "POST", url: "/api/assets", headers, payload: form });
     expect(write.statusCode).toBe(403);
     expect(write.json().error.code).toBe("scope_denied");
-
-    const deleteCall = await server.app.inject({ method: "DELETE", url: `/api/property-schemas/${crypto.randomUUID()}`, headers });
-    expect(deleteCall.statusCode).toBe(403);
-    expect(deleteCall.json().error.code).toBe("scope_denied");
   });
 
   it("keys minted without scopes stay unrestricted", async () => {
     server = await makeTestServer();
     const { token } = await setupAndKey();
     const headers = { "x-api-key": token };
-    const write = await server.app.inject({
-      method: "POST",
-      url: "/api/property-schemas",
-      headers,
-      payload: { propertySchemaId: crypto.randomUUID(), name: "yes", type: "text", multi: false },
-    });
+    const form = new FormData();
+    form.append("file", new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]), "yes.png");
+    const write = await server.app.inject({ method: "POST", url: "/api/assets", headers, payload: form });
     expect(write.statusCode).toBe(201);
   });
 
@@ -250,7 +240,7 @@ describe("scoped API keys", () => {
 
   it("scoped keys are rejected on the relay surface with 403 scope_denied", async () => {
     server = await makeTestServer();
-    const { token } = await setupAndKey(["objects.read"]);
+    const { token } = await setupAndKey(["objects.read", "assets.read"]);
     const headers = { "x-api-key": token };
     const batch = await ingest(server, [testEnvelope({ opType: "object.create", payload: { objectId: crypto.randomUUID() } })]);
     // ingest uses the operator key — redo with the scoped key explicitly.
@@ -276,7 +266,7 @@ describe("scoped API keys", () => {
 
   it("a scoped read key can still page the operation feed", async () => {
     server = await makeTestServer();
-    const { token } = await setupAndKey(["objects.read"]);
+    const { token } = await setupAndKey(["objects.read", "assets.read"]);
     const feed = await server.app.inject({
       method: "GET",
       url: "/api/operations?limit=5",

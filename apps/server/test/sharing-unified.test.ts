@@ -332,7 +332,8 @@ describe("the legacy read rollback (NOTEES_SHARE_READS=legacy)", () => {
     expect(listed.json().shares[0]).toMatchObject({ kind: "link", nodeId, hasArtifact: false });
     expect(listed.body).not.toContain(link.token);
 
-    // The public route serves through the legacy arm.
+    // The public route serves the sealed artifact.
+    await server.ctx.shares.putArtifact(link.token, Buffer.from("sealed").toString("base64url"));
     const view = await server.app.inject({ method: "GET", url: `/s/${link.token}` });
     expect(view.statusCode).toBe(200);
 

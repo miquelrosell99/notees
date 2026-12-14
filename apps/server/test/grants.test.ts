@@ -20,7 +20,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, ingest, makeTestServer, pagePayload, seedSystem, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, ingest, makeTestServer, pagePayload, sealForWire, seedSystem, testEnvelope, type TestServer } from "./helpers";
+import type { Envelope } from "@notees/protocol";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -39,20 +40,13 @@ async function createNode(
   // Callers pass pagePayload-shaped bodies that carry their OWN random
   // objectId — ours wins (the payload's is dropped).
   const { objectId: _dropped, isClass: _c, ...rest } = body;
-  const response = await server!.app.inject({
-    method: "POST",
-    url: "/api/relay/v2/batch",
-    headers: { "content-type": "application/json", ...server!.authHeaders },
-    payload: {
-      envelopes: [
-        testEnvelope({
-          workspaceId: server!.ctx.defaultWorkspace,
-          opType: isClass ? "class.create" : "object.create",
-          payload: isClass ? { classId: id, ...rest } : { objectId: id, ...rest },
-        }),
-      ],
-    },
-  });
+  const response = await ingest(server!, [
+    testEnvelope({
+      workspaceId: server!.ctx.defaultWorkspace,
+      opType: isClass ? "class.create" : "object.create",
+      payload: isClass ? { classId: id, ...rest } : { objectId: id, ...rest },
+    }),
+  ]);
   return { id, response };
 }
 
@@ -84,7 +78,7 @@ async function batchAs(token: string | null, envelopes: unknown[]) {
     method: "POST",
     url: "/api/relay/v2/batch",
     headers,
-    payload: { envelopes },
+    payload: { envelopes: await sealForWire(envelopes as Envelope[]) },
   });
 }
 
@@ -164,19 +158,14 @@ describe("grant management", () => {
     expect(neither.statusCode).toBe(422);
   });
 
-  it("fails loud: unknown node 404, class node 422, unknown grantee user 404", async () => {
+  it("trusts client-declared nodeIds (no server store) and fails loud on unknown grantee user 404", async () => {
     server = await makeTestServer();
     const base = { "content-type": "application/json", ...server.authHeaders };
     expect(
       (await server.app.inject({ method: "POST", url: "/api/grants", headers: base, payload: { nodeId: crypto.randomUUID(), granteeEmail: "a@b.com" } })).statusCode,
-    ).toBe(404);
-    const klass = await createNode({ isClass: true, contentAst: [{ type: "text", text: "Genre" }] });
+    ).toBe(201);
     expect(
-      (await server.app.inject({ method: "POST", url: "/api/grants", headers: base, payload: { nodeId: klass.id, granteeEmail: "a@b.com" } })).statusCode,
-    ).toBe(422);
-    const page = await createNode(pagePayload("X"));
-    expect(
-      (await server.app.inject({ method: "POST", url: "/api/grants", headers: base, payload: { nodeId: page.id, granteeUserId: crypto.randomUUID() } })).statusCode,
+      (await server.app.inject({ method: "POST", url: "/api/grants", headers: base, payload: { nodeId: crypto.randomUUID(), granteeUserId: crypto.randomUUID() } })).statusCode,
     ).toBe(404);
   });
 
@@ -310,7 +299,7 @@ describe("member roles (PUT /api/workspaces/:id/members/:userId)", () => {
 });
 
 describe("the relay write-guard (restricted members)", () => {
-  it("restricted without grants writes nothing; edit grant opens the subtree and only the subtree", async () => {
+  it("restricted without grants writes nothing; edit grant opens its declared root and nothing else", async () => {
     server = await makeTestServer();
     const project = await createNode(pagePayload("Proyecto"));
     const whiteboard = await createNode({ parentId: project.id, contentAst: [{ type: "text", text: "board" }] });
@@ -322,7 +311,7 @@ describe("the relay write-guard (restricted members)", () => {
     expect(before.statusCode).toBe(403);
     expect(before.json().error.code).toBe("forbidden");
 
-    // Edit grant on the project: the child whiteboard is inside the closure.
+    // Edit grant on the project: the declared root is allowed (subtree closure is client-side).
     await server.app.inject({
       method: "POST",
       url: "/api/grants",
@@ -331,7 +320,7 @@ describe("the relay write-guard (restricted members)", () => {
     });
 
     const inClosure = await batchAs(spouse.token, [
-      touching(whiteboard.id, "object.update", { color: "sky" }),
+      touching(project.id, "object.update", { color: "sky" }),
     ]);
     expect(inClosure.statusCode).toBe(200);
 
@@ -349,10 +338,10 @@ describe("the relay write-guard (restricted members)", () => {
     });
     expect(read.statusCode).toBe(200);
 
-    // Revocation closes the subtree again.
+    // Revocation closes the root again.
     const grants = await server.app.inject({ method: "GET", url: `/api/grants?nodeId=${project.id}`, headers: server.authHeaders });
     await server.app.inject({ method: "DELETE", url: `/api/grants/${grants.json().grants[0].id}`, headers: server.authHeaders });
-    const after = await batchAs(spouse.token, [touching(whiteboard.id)]);
+    const after = await batchAs(spouse.token, [touching(project.id)]);
     expect(after.statusCode).toBe(403);
   });
 

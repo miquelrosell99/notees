@@ -24,7 +24,17 @@ import type { Child, QueryAst } from "@notees/query";
 
 import { buildServer } from "../src/index.js";
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, makeConfig, makeTestServer, seedSystem, testEnvelope, type TestServer } from "./helpers";
+import {
+  closeTestServer,
+  makeConfig,
+  makeTestServer,
+  ingest,
+  openFromWire,
+  pullOpenedStore,
+  seedSystem,
+  testEnvelope,
+  type TestServer,
+} from "./helpers";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -75,11 +85,12 @@ function ruleBody(overrides: Partial<RuleBody> = {}): RuleBody {
 }
 
 async function createSchema(name: string, type: string): Promise<string> {
-  const res = await api("POST", "/api/property-schemas", {
-    payload: { propertySchemaId: crypto.randomUUID(), name, type },
-  });
-  expect(res.statusCode).toBe(201);
-  return res.json().propertySchema.id as string;
+  const propertySchemaId = crypto.randomUUID();
+  const res = await ingest(server!, [
+    testEnvelope({ workspaceId: server!.ctx.defaultWorkspace, opType: "propertySchema.create", payload: { propertySchemaId, name, type } }),
+  ]);
+  expect(res.statusCode).toBe(200);
+  return propertySchemaId;
 }
 
 /** A rule whose action writes `value` to `schemaId`, created over the API. */
@@ -97,43 +108,38 @@ async function createNode(name: string, classIds: string[] = []): Promise<string
   // class tables the rules engine reads exist (relay ingest does not seed).
   await seedSystem(server!, server!.ctx.defaultWorkspace);
   const objectId = crypto.randomUUID();
-  const res = await api("POST", "/api/relay/v2/batch", {
-    payload: {
-      envelopes: [
-        testEnvelope({
-          workspaceId: server!.ctx.defaultWorkspace,
-          opType: "object.create",
-          payload: { objectId, isEmbedded: false, contentAst: [{ type: "text", text: name }], classIds },
-        }),
-      ],
-    },
-  });
+  const res = await ingest(server!, [
+    testEnvelope({
+      workspaceId: server!.ctx.defaultWorkspace,
+      opType: "object.create",
+      payload: { objectId, isEmbedded: false, contentAst: [{ type: "text", text: name }], classIds },
+    }),
+  ]);
   expect(res.statusCode).toBe(200);
   return objectId;
 }
 
 async function setProperty(objectId: string, propertySchemaId: string, value: unknown): Promise<void> {
-  const res = await api("POST", "/api/relay/v2/batch", {
-    payload: {
-      envelopes: [
-        testEnvelope({
-          workspaceId: server!.ctx.defaultWorkspace,
-          opType: "property.set",
-          payload: { objectId, propertySchemaId, value, idx: 0 },
-        }),
-      ],
-    },
-  });
+  const res = await ingest(server!, [
+    testEnvelope({
+      workspaceId: server!.ctx.defaultWorkspace,
+      opType: "property.set",
+      payload: { objectId, propertySchemaId, value, idx: 0 },
+    }),
+  ]);
   expect(res.statusCode).toBe(200);
 }
 
 async function effectiveValues(objectId: string, schemaId: string): Promise<unknown[]> {
-  // Read the derived store directly — the server serves no content reads.
-  const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
-  return store
-    .getEffectiveProperties(objectId)
-    .filter((row) => row.propertySchemaId === schemaId)
-    .map((row) => row.value);
+  const store = await pullOpenedStore(server!, server!.ctx.defaultWorkspace);
+  try {
+    return store
+      .getEffectiveProperties(objectId)
+      .filter((row) => row.propertySchemaId === schemaId)
+      .map((row) => row.value);
+  } finally {
+    store.close();
+  }
 }
 
 /** Every envelope the rules engine wrote to the default workspace's log. */
@@ -367,7 +373,7 @@ describe("workflow routes (issue #13)", () => {
     const seedCount = buildSystemSeedEnvelopes((opType, payload) =>
       testEnvelope({ workspaceId: server!.ctx.defaultWorkspace, opType, payload }),
     ).length;
-    const all = server.ctx.relay.catchUp(server.ctx.defaultWorkspace, 0, 100_000).envelopes;
+    const all = await openFromWire(server.ctx.relay.allEnvelopes(server.ctx.defaultWorkspace));
     expect(all).toHaveLength(seedCount + 2);
     expect(
       all.filter(
@@ -422,29 +428,26 @@ describe("post-ingest probes retired", () => {
     expect(rule.statusCode).toBe(201);
 
     const objectId = crypto.randomUUID();
-    const ingested = await api("POST", "/api/relay/v2/batch", {
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server!.ctx.defaultWorkspace,
-            opType: "object.create",
-            payload: {
-              objectId,
-              isEmbedded: false,
-              contentAst: [{ type: "text", text: "wf-probe" }],
-              classIds: [SYSTEM_CLASS_UUIDS.journal_article],
-            },
-          }),
-        ],
-      },
-    });
+    const ingested = await ingest(server!, [
+      testEnvelope({
+        workspaceId: server!.ctx.defaultWorkspace,
+        opType: "object.create",
+        payload: {
+          objectId,
+          isEmbedded: false,
+          contentAst: [{ type: "text", text: "wf-probe" }],
+          classIds: [SYSTEM_CLASS_UUIDS.journal_article],
+        },
+      }),
+    ]);
     expect(ingested.statusCode).toBe(200);
 
     // The envelope committed; the probe never ran.
-    const store = await server!.ctx.workspaces.storeFor(server!.ctx.defaultWorkspace);
+    const store = await pullOpenedStore(server!, server!.ctx.defaultWorkspace);
     const row = store.getNode(objectId);
     expect(row).toBeDefined();
     expect(JSON.parse(row!.class_ids)).toEqual([SYSTEM_CLASS_UUIDS.journal_article]);
+    store.close();
     expect(engineEnvelopes()).toHaveLength(0);
     const runs = await api("GET", `/api/workflows/${rule.json().rule.id}/runs`);
     expect(runs.json().runs).toEqual([]);

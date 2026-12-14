@@ -779,7 +779,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       pmid: { description: "a PubMed id — NCBI esummary lookup (metadata mode)", type: "string" },
       ads: { description: "an ADS bibcode — authenticated ADS lookup (metadata mode; needs the user's adsApiToken pref)", type: "string" },
     },
-    errors: ["validation_failed", "not_found", "resolver_disabled", "resolver_unavailable"],
+    errors: ["validation_failed", "not_found", "resolver_unavailable"],
   }],
   ["post", "/api/resolve/pdf", {
     summary: "Resolve source metadata from a PDF — DOI extraction over the raw bytes, then the resolver",
@@ -791,7 +791,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       url: { description: "a public http(s) URL of the PDF for the server to fetch (SSRF-guarded; wins over an uploaded file)", type: "string" },
     },
     requiredScope: "search",
-    errors: ["validation_failed", "no_identifier_found", "not_found", "resolver_disabled", "resolver_unavailable"],
+    errors: ["validation_failed", "no_identifier_found", "not_found", "resolver_unavailable"],
   }],
 
   ["get", "/api/assets", {

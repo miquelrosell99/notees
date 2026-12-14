@@ -328,26 +328,6 @@ describe("GET /api/resolve — metadata branch", () => {
     expect(res.json().error.code).toBe("resolver_unavailable");
   });
 
-  it("the sources settings hard-off answers 403 resolver_disabled (and never fetches)", async () => {
-    server = await makeTestServer();
-    const fetchMock = vi.fn(async () => new Response("must not be called", { status: 500 }));
-    vi.stubGlobal("fetch", fetchMock);
-    // The toggle is log state: a workspace.feature.set on the default
-    // workspace (the web settings UI owns the same write in task 5).
-    await ingest(server, [
-      testEnvelope({
-        workspaceId: server.ctx.defaultWorkspace,
-        opType: "workspace.feature.set",
-        payload: { feature: "sources", enabled: true, settings: { resolverEnabled: false } },
-      }),
-    ]);
-
-    const res = await api("GET", "/api/resolve?doi=10.1000/xyz123");
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error.code).toBe("resolver_disabled");
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("the absent settings row defaults ON", async () => {
     server = await makeTestServer();
     stubFetch({
@@ -638,7 +618,7 @@ describe("GET /api/resolve — metadata branch", () => {
     });
   });
 
-  it("requires exactly one identifier (two → 400, none → the name-mode 422)", async () => {
+  it("requires exactly one identifier (two → 400, none → 404)", async () => {
     server = await makeTestServer();
     const fetchMock = vi.fn(async () => new Response("must not be called", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -648,39 +628,11 @@ describe("GET /api/resolve — metadata branch", () => {
     expect(both.json().error.code).toBe("validation_failed");
 
     const neither = await api("GET", "/api/resolve");
-    expect(neither.statusCode).toBe(422);
+    expect(neither.statusCode).toBe(404);
 
     const neitherFiltered = await api("GET", "/api/resolve?doi=&isbn=");
-    expect(neitherFiltered.statusCode).toBe(422);
+    expect(neitherFiltered.statusCode).toBe(404);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("the name→id mode still works alongside the metadata branch", async () => {
-    server = await makeTestServer();
-    // seed through the relay (object API retired).
-    const objectId = crypto.randomUUID();
-    const created = await server.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: {
-        envelopes: [
-          testEnvelope({
-            workspaceId: server.ctx.defaultWorkspace,
-            opType: "object.create",
-            payload: { objectId, isEmbedded: false, contentAst: [{ type: "text", text: "Dune" }] },
-          }),
-        ],
-      },
-    });
-    expect(created.statusCode).toBe(200);
-
-    // The name→id arm is RETIRED with the E2EE-only removal — content reads
-    // are client-side over the local derived store; the route answers 404
-    // unconditionally (the metadata branch above is untouched).
-    const resolved = await api("GET", "/api/resolve?name=Dune");
-    expect(resolved.statusCode).toBe(404);
-    expect(resolved.json().error.message).toContain("content reads are client-side");
   });
 
   it("name→id resolve is retired — a long title answers the same unconditional 404 (no 422, no read)", async () => {

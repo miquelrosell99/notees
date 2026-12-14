@@ -33,6 +33,7 @@ import { hashPassword } from "../src/auth.js";
 import {
   closeTestServer,
   ingest,
+  sealForWire,
   makeTestServer,
   pagePayload,
   testEnvelope,
@@ -337,7 +338,7 @@ describe("relay authorization for accounts", () => {
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      payload: { envelopes: [env] },
+      payload: { envelopes: await sealForWire([env]) },
     });
     expect(response.statusCode).toBe(200);
   });
@@ -363,7 +364,7 @@ describe("relay authorization for accounts", () => {
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", authorization: `Bearer ${first}` },
-      payload: { envelopes: [env] },
+      payload: { envelopes: await sealForWire([env]) },
     });
     expect(write.statusCode).toBe(200);
 
@@ -379,7 +380,7 @@ describe("relay authorization for accounts", () => {
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", authorization: `Bearer ${second}` },
-      payload: { envelopes: [env] },
+      payload: { envelopes: await sealForWire([env]) },
     });
     expect(write2.statusCode).toBe(403);
   });
@@ -679,7 +680,7 @@ describe("api keys", () => {
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      payload: { envelopes: [env] },
+      payload: { envelopes: await sealForWire([env]) },
     });
     expect(response.statusCode).toBe(200);
   });

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, ingest, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, ingest, sealForWire, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import type { Envelope } from "@notees/protocol";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -111,26 +112,28 @@ describe("ingest validation (WIRE error shapes)", () => {
     expect(res.json().error).toMatchObject({ code: "validation_failed", status: 422 });
   });
 
-  it("rejects unknown opTypes", async () => {
+  it("rejects PLAINTEXT payloads outright (E2EE-only wire — semantic validation is client-side)", async () => {
     server = await makeTestServer();
-    const env = testEnvelope({ opType: "object.explode", payload: { objectId: crypto.randomUUID() } });
-    const res = await ingest(server, [env]);
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-  });
-
-  it("rejects payload schema violations with the stable code", async () => {
-    server = await makeTestServer();
-    const env = testEnvelope({
-      opType: "object.create",
-      payload: { objectId: crypto.randomUUID(), isEmbedded: "planet" },
+    const res = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { envelopes: [testEnvelope({ opType: "object.create", payload: pagePayload("plain") })] },
     });
-    const res = await ingest(server, [env]);
     expect(res.statusCode).toBe(422);
     expect(res.json().error.code).toBe("validation_failed");
+    expect(res.json().error.message).toContain("$e");
   });
 
-  it("accepts the payload-less trash.empty op and round-trips it through catch-up; rejects any field on it", async () => {
+  it("treats sealed payloads as opaque (unknown opType / inner payload shape ride the seal)", async () => {
+    server = await makeTestServer();
+    const env = testEnvelope({ opType: "object.explode", payload: { anything: "goes-inside-the-seal" } });
+    const res = await ingest(server, [env]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().savedCount).toBe(1);
+  });
+
+  it("accepts a sealed trash.empty op and round-trips it through catch-up; rejects a malformed $e slot", async () => {
     server = await makeTestServer();
     const ok = testEnvelope({ opType: "trash.empty", payload: {} });
     const res = await ingest(server, [ok]);
@@ -143,21 +146,15 @@ describe("ingest validation (WIRE error shapes)", () => {
     });
     expect(catchUp.json().envelopes.map((e: { id: string }) => e.id)).toContain(ok.id);
 
-    const stray = testEnvelope({ opType: "trash.empty", payload: { objectId: crypto.randomUUID() } });
-    const rejected = await ingest(server, [stray]);
+    const malformed = { ...ok, id: crypto.randomUUID(), payload: { $e: { iv: "x" } } };
+    const rejected = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { envelopes: [malformed] },
+    });
     expect(rejected.statusCode).toBe(422);
     expect(rejected.json().error.code).toBe("validation_failed");
-  });
-
-  it("rejects the retired nodeType payload key outright (envelope v3, no backward compatibility)", async () => {
-    server = await makeTestServer();
-    const env = testEnvelope({
-      opType: "object.create",
-      payload: { objectId: crypto.randomUUID(), nodeType: "page" },
-    });
-    const res = await ingest(server, [env]);
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
   });
 
   it("rejects batches over 1000 envelopes", async () => {
@@ -193,12 +190,12 @@ describe("actor attribution registry (GET /api/actors)", () => {
     });
     server.ctx.auth.addMember(server.workspaceId, writer.id, "owner");
     const session = server.ctx.auth.createSession(writer.id).token;
-    const asUser = (payload: Record<string, unknown>) =>
+    const asUser = async (payload: { envelopes: Envelope[] }) =>
       srv.app.inject({
         method: "POST",
         url: "/api/relay/v2/batch",
         headers: { "content-type": "application/json", authorization: `Bearer ${session}` },
-        payload,
+        payload: { envelopes: await sealForWire(payload.envelopes) },
       });
     const res = await asUser({
       envelopes: [testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By user") })],
@@ -228,7 +225,7 @@ describe("actor attribution registry (GET /api/actors)", () => {
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", authorization: `Bearer ${otherSession}` },
       payload: {
-        envelopes: [testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By other") })],
+        envelopes: await sealForWire([testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By other") })]),
       },
     });
     const after = await server.app.inject({
