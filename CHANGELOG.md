@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(sync): persist initial mirror mode before the first edit.** Opening a new runner now saves its complete initial state immediately, so reopening before any conversion cannot lose reader-only policy. Regression coverage reopens both persisted-reader and unknown-mode state and proves neither performs reverse conversion.
+  - Verification: shared-space runner 11 tests + sync typecheck green; the reopen-before-commit case failed before the initialization fix.
+  - Files: `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.
+
 - **fix(domain,sync): bind copied-asset metadata and persist mirror policy.** Shared-space `asset.attach` conversion now substitutes the destination ciphertext hash and size in both directions and rejects missing metadata instead of retaining source CAS values. Runner scope persists that metadata atomically, and mirror mode rides durable state with read-only fallback for unknown legacy state.
   - Verification: domain 20 tests + sync 83 tests and both typechecks green, including forward/reverse metadata substitution, missing-metadata failure, detach-without-metadata, and bootstrap destination metadata.
   - Files: `packages/domain/{src/shared-space-mirror.ts,test/shared-space-mirror.test.ts}`, `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.
