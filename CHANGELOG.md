@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(server): revoke sealed shares on trash.empty.** The relay now applies the same outer-metadata revocation rule to `trash.empty` as `object.delete`, using the client's declared pre-empty subtree ids and recording no duplicate revoke on retries.
+  - Verification: sharing lifecycle 11 tests + server typecheck green, including the new empty-trash idempotency pin.
+  - Files: `apps/server/src/context.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.
+
 - **feat(scripts): verify mixed-epoch E2EE logs independently.** `verify-e2ee-wire.mts` now unwraps the account identity and every recipient/epoch wrap through `/workspaces/:id/keys`, keeps the legacy singleton as epoch 0, selects each ciphertext's epoch, and fails explicitly for missing epoch keys. The live script test covers a legacy epoch-0 wrap plus a recipient epoch-1 wrap in one workspace, alongside plaintext detection, wrong-password refusal, and truncation.
   - Verification: verify-e2ee-wire 5 end-to-end tests green, including mixed-epoch `VERIFY-E2EE-PASS` with 2/2 operations opened and schema-validated.
   - Files: `scripts/verify-e2ee-wire.mts`, `apps/server/test/verify-e2ee-wire.test.ts`, `CHANGELOG.md`.
