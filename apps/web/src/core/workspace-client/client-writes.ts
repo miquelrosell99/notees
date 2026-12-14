@@ -340,7 +340,12 @@ export class WorkspaceClientWrites {
    * journal. No-op when the trash is already empty (the applier no-ops).
    */
   async emptyTrash(): Promise<void> {
-    this.ctx.enqueueLocal(this.ctx.buildEnvelope("trash.empty", {}, []));
+    const rootIds = this.reads.listTrashed().map((entry) => entry.node.id);
+    const affectedNodeIds = this.ctx.revisions.descendantsOf(rootIds);
+    if (affectedNodeIds.length > 10_000) {
+      throw new Error("Cannot empty a trash with more than 10,000 nodes in one operation.");
+    }
+    this.ctx.enqueueLocal(this.ctx.buildEnvelope("trash.empty", {}, affectedNodeIds));
   }
 
   /**
