@@ -66,6 +66,7 @@ describe("snapshots", () => {
       restoreEpoch: 0,
       upToSeq: null,
       sealed: false,
+      keyEpoch: 0,
       oldestSeq: null,
       prunedEnvelopeCount: 0,
     });

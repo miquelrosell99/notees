@@ -45,6 +45,7 @@ import { hashPassword, verifyPassword } from "./auth.js";
 import { parseApiScopes } from "./scopes.js";
 import { SnapshotGuardError } from "./relay-storage.js";
 import { WorkspaceImageError } from "./workspace-store.js";
+import { validateRecipientWrap } from "./recipient-custody.js";
 
 const emailSchema = z.string().trim().email();
 const passwordSchema = z.string().min(8).max(256);
@@ -160,6 +161,7 @@ const createWorkspaceSchema = z
     id: z.string().uuid().optional(),
     name: z.string().trim().max(120).optional(),
     wrappedKey: z.string().min(1).max(4096).optional(),
+    recipientWrap: z.unknown().optional(),
   })
   .strict();
 
@@ -762,25 +764,32 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     const chosenId = parsed.data.id ?? null;
     // The keying gate precedes the mint: nothing is created to clean up.
     // Unconditional — keying is the only mode, there is no exemption.
-    if (parsed.data.wrappedKey === undefined) {
+    if (parsed.data.wrappedKey === undefined && parsed.data.recipientWrap === undefined) {
       throw new AppError(
         422,
         "keying_required",
-        "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)",
+        "workspace keying is required — create the workspace with wrappedKey or an epoch-0 recipientWrap",
       );
     }
     if (chosenId !== null && ctx.auth.listAllWorkspaceIds().includes(chosenId)) {
       throw new AppError(409, "conflict", "a workspace with this id already exists");
     }
-    const id = ctx.auth.createWorkspace({
-      ...(parsed.data.id !== undefined ? { id: parsed.data.id } : {}),
+    const id = chosenId ?? uuidv7();
+    const recipientWrap = parsed.data.recipientWrap === undefined ? null : validateRecipientWrap(parsed.data.recipientWrap, {
+      workspaceId: id,
+      recipientId: principal.userId,
+      keyEpoch: 0,
+    });
+    ctx.auth.createWorkspace({
+      id,
       name: parsed.data.name ?? null,
       createdBy: principal.userId,
     });
     ctx.auth.addMember(id, principal.userId, "owner");
-    ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (parsed.data.wrappedKey !== undefined) ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (recipientWrap !== null) ctx.auth.installRecipientWrap(recipientWrap);
     reply.code(201);
-    return { id, name: parsed.data.name ?? null, role: "owner" };
+    return { id, name: parsed.data.name ?? null, role: "owner", currentKeyEpoch: 0, keyStatus: ctx.auth.workspaceKeyStatus(id) };
   });
 
   app.patch("/workspaces/:id", async (request) => {
@@ -819,7 +828,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       throw new AppError(403, "forbidden", "only the workspace owner can manage members");
     }
     const parsed = z
-      .object({ role: z.enum(["owner", "member"]) })
+      .object({ role: z.enum(["owner", "editor", "reader", "member"]) })
       .strict()
       .safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -831,8 +840,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (userId === principal.userId && parsed.data.role !== "owner") {
       throw new AppError(422, "validation_failed", "the owner cannot demote themselves");
     }
-    ctx.auth.setMemberRole(id, userId, parsed.data.role);
-    return { ok: true, role: parsed.data.role };
+    return ctx.workspaceWrites.runExclusive(id, () => {
+      const members = ctx.auth.listMembers(id);
+      const target = members.find((member) => member.userId === userId);
+      if (target === undefined) throw new AppError(404, "not_found", "no such workspace member");
+      if (target.role === "owner" && parsed.data.role !== "owner" && !members.some((member) => member.role === "owner" && member.userId !== userId)) {
+        throw new AppError(409, "conflict", "the last workspace owner cannot be demoted");
+      }
+      ctx.auth.setMemberRole(id, userId, parsed.data.role);
+      return { ok: true, role: parsed.data.role };
+    });
   });
 
   // DELETE removes the workspace AND its data (relay log, snapshots, derived
@@ -851,6 +868,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     await ctx.workspaces.drop(id);
     ctx.relay.deleteWorkspaceData(id);
     ctx.auth.deleteWorkspace(id);
+    ctx.bus.closeWorkspace(id);
     return { ok: true };
   });
 
@@ -897,14 +915,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     // The keying gate precedes the mint (and the snapshot read): the clone
     // may reuse NOTHING of the source's key — a fresh bundle or the 422.
     // Unconditional — keying is the only mode, there is no exemption.
-    if (parsed.data.wrappedKey === undefined) {
+    if (parsed.data.wrappedKey === undefined && parsed.data.recipientWrap === undefined) {
       throw new AppError(
         422,
         "keying_required",
-        "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)",
+        "workspace keying is required — create the workspace with wrappedKey or an epoch-0 recipientWrap",
       );
     }
-    if (ctx.relay.isSealedWorkspace(sourceId)) {
+    if (ctx.auth.workspaceKeyStatus(sourceId) !== "missing" || ctx.relay.isSealedWorkspace(sourceId)) {
       // snapshotImage reads the server's derived DB, which skips `$e`
       // envelopes — cloning it would install a stripped plaintext store and
       // save it as a sealed=false snapshot. Nor can the server copy the
@@ -924,7 +942,13 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       rethrowImageError(error);
     }
     const name = parsed.data.name ?? null;
-    const id = ctx.auth.createWorkspace({ name, createdBy: principal.userId });
+    const id = uuidv7();
+    const recipientWrap = parsed.data.recipientWrap === undefined ? null : validateRecipientWrap(parsed.data.recipientWrap, {
+      workspaceId: id,
+      recipientId: principal.userId,
+      keyEpoch: 0,
+    });
+    ctx.auth.createWorkspace({ id, name, createdBy: principal.userId });
     ctx.auth.addMember(id, principal.userId, "owner");
     let nodeCount: number;
     try {
@@ -953,9 +977,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     }
     // The install succeeded — now the custody row (never before: a failed
     // clone's rollback does not touch workspace_key).
-    if (parsed.data.wrappedKey !== undefined) {
-      ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
-    }
+    if (parsed.data.wrappedKey !== undefined) ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (recipientWrap !== null) ctx.auth.installRecipientWrap(recipientWrap);
     reply.code(201);
     return { id, name, nodeCount };
   });
@@ -995,8 +1018,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (resolved.principal.kind !== "user") {
       throw new AppError(403, "forbidden", "workspace keys are user custody; an API-key principal cannot write them");
     }
-    if (ctx.auth.membership(id, resolved.principal.userId) === null) {
+    const role = ctx.auth.membership(id, resolved.principal.userId);
+    if (role === null) {
       throw new AppError(403, "forbidden", "only a workspace member can store its key");
+    }
+    if (role !== "owner") {
+      throw new AppError(403, "forbidden", "only the workspace owner can store its legacy key");
     }
     const parsed = workspaceKeySchema.safeParse(request.body ?? {});
     if (!parsed.success) {

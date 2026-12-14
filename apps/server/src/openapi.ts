@@ -161,6 +161,45 @@ function operationFor(spec: InternalOperationSpec): JsonSchema {
 /** uuid-shaped object id used across request bodies. */
 const objectIdField: JsonSchema = { type: "string", format: "uuid" };
 
+const accountPublicJwkBody: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["kty", "crv", "x", "y"],
+  properties: {
+    kty: { const: "EC" },
+    crv: { const: "P-256" },
+    x: { type: "string", description: "canonical base64url, 32 bytes" },
+    y: { type: "string", description: "canonical base64url, 32 bytes" },
+  },
+};
+
+const recipientWrapBody: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["suite", "version", "workspaceId", "recipientId", "keyEpoch", "ephemeralPublicJwk", "salt", "sealedKey"],
+  properties: {
+    suite: { const: "notees-p256-ecdh-hkdf-sha256-aes-256-gcm" },
+    version: { const: 1 },
+    workspaceId: objectIdField,
+    recipientId: objectIdField,
+    keyEpoch: { type: "integer", minimum: 0 },
+    ephemeralPublicJwk: accountPublicJwkBody,
+    salt: { type: "string", description: "canonical base64url, 16 bytes" },
+    sealedKey: { type: "string", description: "canonical base64url, 60 bytes (iv, tag, and wrapped AES-256 key)" },
+  },
+};
+
+const accountKeysBody: JsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["publicJwk", "wrappedPrivateJwk", "fingerprint"],
+  properties: {
+    publicJwk: accountPublicJwkBody,
+    wrappedPrivateJwk: { type: "string", description: "the account private JWK sealed with the account master key" },
+    fingerprint: { type: "string", description: "base64url SHA-256 of the canonical public-JWK thumbprint" },
+  },
+};
+
 const createObjectBody: JsonSchema = {
   type: "object",
   additionalProperties: false,
@@ -420,6 +459,51 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     summary: "The authenticated account (the operator key answers as a synthetic owner identity)",
     tags: ["Account"],
   }],
+  ["post", "/api/auth/keys", {
+    summary: "Install the account's P-256 agreement identity (account session or user API key; first write wins)",
+    description: "Validates the canonical public JWK, its SHA-256 fingerprint, and the opaque wrapped private JWK. Repeating the identical record is idempotent; attempting to replace it answers 409.",
+    tags: ["Account"],
+    requestBody: accountKeysBody,
+    success: { status: 201, description: "the installed public and wrapped-private identity", schema: accountKeysBody },
+    errors: ["validation_failed", "conflict"],
+  }],
+  ["get", "/api/auth/keys", {
+    summary: "Read the caller's public and wrapped-private agreement identity",
+    tags: ["Account"],
+    success: { description: "the caller's identity", schema: accountKeysBody },
+    errors: ["not_found"],
+  }],
+  ["get", "/api/users/:userId/key", {
+    summary: "Read another account's public agreement key and fingerprint",
+    description: "The response never includes wrappedPrivateJwk or any other private material.",
+    tags: ["Account"],
+    params: { userId: "the account uuid" },
+    success: {
+      description: "public identity only",
+      schema: {
+        type: "object", additionalProperties: false, required: ["userId", "publicJwk", "fingerprint"],
+        properties: { userId: objectIdField, publicJwk: accountPublicJwkBody, fingerprint: { type: "string" } },
+      },
+    },
+    errors: ["not_found"],
+  }],
+  ["get", "/api/invitations/incoming", {
+    summary: "List workspace invitations addressed to the caller by account id or email",
+    tags: ["Workspaces"],
+  }],
+  ["post", "/api/invitations/:invitationId/accept", {
+    summary: "Accept an invitation with a usable current-epoch recipient wrap",
+    description: "Atomically installs the recipient wrap and creates membership. Awaiting-key, stale-epoch, wrong-recipient, and already-member attempts create no membership.",
+    tags: ["Workspaces"],
+    params: { invitationId: "the invitation uuid" },
+    errors: ["not_found", "forbidden", "conflict"],
+  }],
+  ["post", "/api/invitations/:invitationId/decline", {
+    summary: "Decline an incoming workspace invitation without creating membership",
+    tags: ["Workspaces"],
+    params: { invitationId: "the invitation uuid" },
+    errors: ["not_found", "forbidden", "conflict"],
+  }],
   ["get", "/api/actors", {
     summary: "Actor → user attribution registry (for resolving created-by / last-edited-by to a human)",
     description:
@@ -589,7 +673,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/workspaces", {
     summary: "Create a workspace (the creator becomes owner; session required)",
     description:
-      "The body MAY carry a client-chosen `id` (uuid): an offline-created workspace publishes under its EXISTING id (its local store is keyed by it). A taken id answers 409 and nothing is minted. A wrappedKey bundle is mandatory — the keying gate is unconditional.",
+      "The body MAY carry a client-chosen `id` (uuid). Keying requires either the legacy wrappedKey string or an epoch-0 recipientWrap for the creator; both may be supplied for dual-read migration. A taken id answers 409 and nothing is minted.",
     tags: ["Workspaces"],
     requestBody: {
       type: "object",
@@ -597,9 +681,11 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       properties: {
         id: { type: "string", format: "uuid" },
         name: { type: "string" },
+        wrappedKey: { type: "string", description: "legacy creator epoch-0 wrap" },
+        recipientWrap: recipientWrapBody,
       },
     },
-    success: { status: 201, description: "the new workspace id" },
+    success: { status: 201, description: "the new workspace id, owner role, currentKeyEpoch, and keyStatus" },
     errors: ["validation_failed", "keying_required", "conflict"],
   }],
   ["patch", "/api/workspaces/:id", {
@@ -634,7 +720,11 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     requestBody: {
       type: "object",
       additionalProperties: false,
-      properties: { name: { type: "string" } },
+      properties: {
+        name: { type: "string" },
+        wrappedKey: { type: "string", description: "legacy creator epoch-0 wrap" },
+        recipientWrap: recipientWrapBody,
+      },
     },
     success: { status: 201, description: "the new workspace id, name, and node count" },
     errors: ["validation_failed", "not_found", "forbidden", "conflict", "e2ee_required"],
@@ -660,6 +750,97 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     },
     success: { status: 204, description: "stored" },
     errors: ["unauthenticated", "forbidden", "validation_failed", "conflict"],
+  }],
+  ["get", "/api/workspaces/:id/keys", {
+    summary: "Read only the caller's recipient wraps and the workspace current epoch",
+    description: "Returns {workspaceId,currentEpoch,wraps}. The creator also receives legacyWrappedKey:{keyEpoch:0,wrappedKey} when the legacy singleton exists. Removed users and non-members receive 404.",
+    tags: ["Workspaces"],
+    success: {
+      description: "caller-scoped custody",
+      schema: {
+        type: "object", additionalProperties: false, required: ["workspaceId", "currentEpoch", "wraps"],
+        properties: {
+          workspaceId: objectIdField, currentEpoch: { type: "integer", minimum: 0 },
+          wraps: { type: "array", items: recipientWrapBody },
+          legacyWrappedKey: {
+            type: "object", additionalProperties: false, required: ["keyEpoch", "wrappedKey"],
+            properties: { keyEpoch: { const: 0 }, wrappedKey: { type: "string" } },
+          },
+        },
+      },
+    },
+    errors: ["not_found"],
+  }],
+  ["get", "/api/workspaces/:id/members", {
+    summary: "List workspace members and the current key epoch",
+    tags: ["Workspaces"],
+    errors: ["not_found"],
+  }],
+  ["delete", "/api/workspaces/:id/members/:userId", {
+    summary: "Remove a member and delete their recipient-wrap custody",
+    description: "Owner-only. The last owner cannot be removed. Live WebSocket subscriptions for the removed user are closed immediately.",
+    tags: ["Workspaces"],
+    params: { userId: "the member account uuid" },
+    errors: ["not_found", "forbidden", "conflict"],
+  }],
+  ["post", "/api/workspaces/:id/invitations", {
+    summary: "Invite a reader, editor, or restricted member by email",
+    description: "Stores a recipient wrap when supplied and the recipient public key is known, producing status pending. Otherwise status is awaiting-key and acceptance is impossible until handoff.",
+    tags: ["Workspaces"],
+    requestBody: {
+      type: "object", additionalProperties: false, required: ["email", "role"],
+      properties: {
+        email: { type: "string", format: "email" },
+        role: { type: "string", enum: ["reader", "editor", "member"] },
+        wrap: recipientWrapBody,
+      },
+    },
+    success: { status: 201, description: "the created invitation and its awaiting-key or pending status" },
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
+  }],
+  ["get", "/api/workspaces/:id/invitations", {
+    summary: "List outgoing workspace invitations (owner-only)",
+    tags: ["Workspaces"],
+    errors: ["not_found", "forbidden"],
+  }],
+  ["patch", "/api/workspaces/:id/invitations/:invitationId", {
+    summary: "Install or replace an invitation's current-epoch recipient handoff",
+    description: "Resolves the recipient account and public key at handoff time and moves the invitation to pending.",
+    tags: ["Workspaces"],
+    params: { invitationId: "the invitation uuid" },
+    requestBody: { type: "object", additionalProperties: false, required: ["wrap"], properties: { wrap: recipientWrapBody } },
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
+  }],
+  ["delete", "/api/workspaces/:id/invitations/:invitationId", {
+    summary: "Revoke an active outgoing invitation",
+    tags: ["Workspaces"],
+    params: { invitationId: "the invitation uuid" },
+    errors: ["not_found", "forbidden", "conflict"],
+  }],
+  ["post", "/api/workspaces/:id/key-epochs", {
+    summary: "Atomically rotate the independent workspace key and advance the current epoch",
+    description: "Requires a strictly newer newEpoch, expectedEpoch equal to the current epoch, exactly one wrap for every retained member, and at least one retained owner. Removed members lose HTTP and WebSocket access; retained subscribers receive a keyEpoch frame.",
+    tags: ["Workspaces"],
+    requestBody: {
+      type: "object", additionalProperties: false, required: ["expectedEpoch", "newEpoch", "wraps", "removeUserIds"],
+      properties: {
+        expectedEpoch: { type: "integer", minimum: 0 },
+        newEpoch: { type: "integer", minimum: 1 },
+        wraps: { type: "array", items: recipientWrapBody },
+        removeUserIds: { type: "array", items: objectIdField, default: [] },
+      },
+    },
+    success: {
+      description: "the committed epoch and removals",
+      schema: {
+        type: "object", additionalProperties: false, required: ["workspaceId", "currentEpoch", "removedUserIds"],
+        properties: {
+          workspaceId: objectIdField, currentEpoch: { type: "integer", minimum: 1 },
+          removedUserIds: { type: "array", items: objectIdField },
+        },
+      },
+    },
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["put", "/api/workspaces/:id/edit-leases/:nodeId", {
     summary: "Acquire or renew this device's advisory edit lease on a node (upsert; TTL-extending)",
@@ -970,12 +1151,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/assets", {
     summary: "Multipart upload (magic-byte sniffed, audio extension fallback; CAS by sha256)",
     description:
-      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash, which is the honest idempotency story for uploads. Sniffing runs first (jpeg/png/webp/pdf/epub/audio); when it is inconclusive an audio extension hint (aac/m4a/ogg/flac, from the filename, media size cap) rescues container-less audio such as ADTS .aac — genuinely unknown binaries still reject 422. Optional multipart field `objectId` emits an asset.attach envelope.",
+      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Sniffing runs first unless encrypted=1 declares a sealed upload with mimeType and iv. Optional multipart field objectId emits asset.attach. Multipart keyEpoch records the encryption epoch and must match the workspace current epoch; absence means legacy epoch 0. X-Workspace-Id selects and authorizes the workspace.",
     tags: ["Assets"],
     requestBody: { type: "string", format: "binary", description: "multipart/form-data with one file part" },
-    success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs }" },
+    success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs, keyEpoch }" },
     requiredScope: "assets.write",
-    errors: ["validation_failed", "not_found"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["get", "/api/assets/:id", {
     summary: "Download asset bytes (Range requests → 206)",
@@ -1079,9 +1260,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
+      keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
-    success: { status: 201, description: "the new snapshot id" },
-    errors: ["validation_failed", "not_found"],
+    success: { status: 201, description: "the new snapshot id, sequence watermark, and keyEpoch" },
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["put", "/api/relay/v2/snapshot/data/part", {
     summary: "Stage one chunk of a multipart snapshot upload",
@@ -1107,9 +1289,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       parts: { description: "number of parts (must match the staged indexes exactly)", type: "integer", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
+      keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
-    errors: ["validation_failed", "not_found"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["post", "/api/relay/v2/compact", {
     summary: "Snapshot an unkeyed workspace's derived state up to an HLC and optionally prune covered envelopes",
@@ -1364,9 +1547,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["not_found", "forbidden"],
   }],
   ["put", "/api/workspaces/:id/members/:userId", {
-    summary: "Set a member's role — \"owner\" full peer | \"member\" RESTRICTED (owner-only)",
+    summary: "Set a member's role — owner, editor, reader, or restricted member (owner-only)",
     description:
-      "The trusted-circle seam behind per-node grants: the owner demotes a family/team account to \"member\", after which the relay's write-guard limits its ingest to the edit-grant closures (affectedNodeIds outside the closures → 403, holds for sealed payloads since the ids ride outside the seal; a sealed create's brand-new id is client-trusted by design). The owner cannot demote themselves; non-members get 404 (existence not revealed).",
+      "Readers cannot ingest or upload snapshots/assets. Editors have ordinary read/write access without workspace/member management. Restricted members retain the existing edit-grant write guard. The last owner cannot be demoted; non-members get 404.",
     tags: ["Account"],
     params: {
       id: { description: "the workspace uuid" },
@@ -1376,7 +1559,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       type: "object",
       additionalProperties: false,
       required: ["role"],
-      properties: { role: { type: "string", enum: ["owner", "member"] } },
+      properties: { role: { type: "string", enum: ["owner", "editor", "reader", "member"] } },
     },
     errors: ["validation_failed", "not_found", "forbidden"],
   }],

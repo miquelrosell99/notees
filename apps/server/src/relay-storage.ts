@@ -238,7 +238,8 @@ CREATE TABLE IF NOT EXISTS envelope (
     op_type TEXT NOT NULL,
     payload TEXT NOT NULL,
     protocol_version INTEGER NOT NULL,
-    timestamp TEXT NOT NULL
+    timestamp TEXT NOT NULL,
+    key_epoch INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_envelope_workspace_seq ON envelope (workspace_id, seq);
 
@@ -272,6 +273,7 @@ CREATE TABLE IF NOT EXISTS snapshot (
     -- clones, compactions). GET /snapshot serves it as the sealed flag so a keyed
     -- client restores plaintext images as-is instead of decrypting.
     sealed INTEGER NOT NULL DEFAULT 0,
+    key_epoch INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_workspace ON snapshot (workspace_id, id);
@@ -297,7 +299,8 @@ CREATE TABLE IF NOT EXISTS asset (
     uploaded_at TEXT NOT NULL,
     -- E2EE: b64u of the per-asset random 12-byte GCM nonce for
     -- sealed blobs (tag ‖ ct). NULL = plaintext asset — behaves as today.
-    iv TEXT
+    iv TEXT,
+    key_epoch INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_asset_hash ON asset (hash);
 
@@ -321,6 +324,7 @@ export interface StoredEnvelope {
   payload: string;
   protocol_version: number;
   timestamp: string;
+  key_epoch: number | null;
 }
 
 export interface SnapshotRow {
@@ -331,6 +335,7 @@ export interface SnapshotRow {
   up_to_seq: number;
   size: number;
   sealed: number;
+  key_epoch: number;
   created_at: string;
 }
 
@@ -379,6 +384,7 @@ export function storedToEnvelope(row: StoredEnvelope): Envelope {
     opType: row.op_type,
     timestamp: row.timestamp,
     payload: JSON.parse(row.payload) as Envelope["payload"],
+    ...(row.key_epoch === null ? {} : { keyEpoch: row.key_epoch }),
   };
   return (row.client === null ? base : { ...base, client: row.client }) as Envelope;
 }
@@ -405,11 +411,23 @@ export class RelayStorage {
     if (!assetColumns.has("iv")) {
       this.db.exec("ALTER TABLE asset ADD COLUMN iv TEXT");
     }
+    if (!assetColumns.has("key_epoch")) {
+      this.db.exec("ALTER TABLE asset ADD COLUMN key_epoch INTEGER NOT NULL DEFAULT 0");
+    }
+    const envelopeColumns = new Set(
+      (this.db.pragma("table_info(envelope)") as { name: string }[]).map((c) => c.name),
+    );
+    if (!envelopeColumns.has("key_epoch")) {
+      this.db.exec("ALTER TABLE envelope ADD COLUMN key_epoch INTEGER");
+    }
     const snapshotColumns = new Set(
       (this.db.pragma('table_info("snapshot")') as { name: string }[]).map((c) => c.name),
     );
     if (!snapshotColumns.has("sealed")) {
       this.db.exec("ALTER TABLE snapshot ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!snapshotColumns.has("key_epoch")) {
+      this.db.exec("ALTER TABLE snapshot ADD COLUMN key_epoch INTEGER NOT NULL DEFAULT 0");
     }
     // Backfill the first-seq baseline for workspaces that predate workspace_log.
     this.db.exec(
@@ -434,8 +452,8 @@ export class RelayStorage {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO envelope
          (id, workspace_id, actor_id, device_id, client, physical, logical,
-          affected_node_ids, op_type, payload, protocol_version, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          affected_node_ids, op_type, payload, protocol_version, timestamp, key_epoch)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const selectSeq = this.db.prepare("SELECT seq FROM envelope WHERE id = ?");
     const recordFirstSeq = this.db.prepare(
@@ -459,6 +477,7 @@ export class RelayStorage {
           JSON.stringify(env.payload),
           env.protocolVersion,
           env.timestamp,
+          env.keyEpoch ?? null,
         );
         if (result.changes === 0) continue;
         const row = selectSeq.get(env.id) as { seq: number };
@@ -665,6 +684,7 @@ export class RelayStorage {
     upToSeq: number,
     bytes: Buffer,
     sealed = false,
+    keyEpoch = 0,
   ): void {
     // Sanity + sealed-lineage gate BEFORE any file or row is touched: a
     // rejected image must never prune the previous checkpoint.
@@ -703,10 +723,10 @@ export class RelayStorage {
     writeFileSync(path, bytes);
     this.db
       .prepare(
-        `INSERT INTO snapshot (id, workspace_id, hlc_physical, hlc_logical, up_to_seq, size, sealed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO snapshot (id, workspace_id, hlc_physical, hlc_logical, up_to_seq, size, sealed, key_epoch, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(snapshotId, workspaceId, hlc.physical, hlc.logical, upToSeq, bytes.length, sealed ? 1 : 0, new Date().toISOString());
+      .run(snapshotId, workspaceId, hlc.physical, hlc.logical, upToSeq, bytes.length, sealed ? 1 : 0, keyEpoch, new Date().toISOString());
     // Snapshot retention:
     // a snapshot is a FULL derived checkpoint and only the newest per
     // workspace is ever served (latestSnapshot hydration); older ones are
@@ -950,12 +970,13 @@ export class RelayStorage {
     uploadedAt: string;
     /** b64u 12-byte GCM nonce for sealed blobs; null = plaintext. */
     iv?: string | null;
+    keyEpoch?: number;
   }): void {
     const run = this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO asset (asset_id, workspace_id, hash, mime_type, size, original_name, uploaded_at, iv)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO asset (asset_id, workspace_id, hash, mime_type, size, original_name, uploaded_at, iv, key_epoch)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           asset.assetId,
@@ -966,6 +987,7 @@ export class RelayStorage {
           asset.originalName,
           asset.uploadedAt,
           asset.iv ?? null,
+          asset.keyEpoch ?? 0,
         );
       this.db
         .prepare(
@@ -986,6 +1008,7 @@ export class RelayStorage {
         size: number;
         originalName: string;
         iv: string | null;
+        keyEpoch: number;
       }
     | null {
     const row = this.db
@@ -999,6 +1022,7 @@ export class RelayStorage {
       mimeType: row.mime_type as string,
       size: row.size as number,
       iv: (row.iv as string | null | undefined) ?? null,
+      keyEpoch: (row.key_epoch as number | null | undefined) ?? 0,
       originalName: row.original_name as string,
     };
   }
@@ -1017,10 +1041,11 @@ export class RelayStorage {
     size: number;
     originalName: string;
     uploadedAt: string;
+    keyEpoch: number;
   }> {
     const rows = this.db
       .prepare(
-        `SELECT asset_id, hash, mime_type, size, original_name, uploaded_at
+        `SELECT asset_id, hash, mime_type, size, original_name, uploaded_at, key_epoch
          FROM asset WHERE workspace_id = ? ORDER BY uploaded_at DESC, asset_id DESC LIMIT ?`,
       )
       .all(workspaceId, limit) as Record<string, unknown>[];
@@ -1031,6 +1056,7 @@ export class RelayStorage {
       size: row.size as number,
       originalName: row.original_name as string,
       uploadedAt: row.uploaded_at as string,
+      keyEpoch: (row.key_epoch as number | null | undefined) ?? 0,
     }));
   }
 

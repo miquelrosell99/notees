@@ -28,6 +28,8 @@ import { uuidv7 } from "uuidv7";
 
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
+import { resolvePrincipal } from "./routes-auth.js";
+import { assertCurrentWriteEpoch, authorizeWorkspace } from "./routes-relay.js";
 
 interface SniffResult {
   mimeType: string;
@@ -206,23 +208,35 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", `file exceeds the ${sniffed.category} size cap (${cap} bytes)`);
     }
     const workspaceId = workspaceFor(ctx, request);
+    const rawEpoch = textField("keyEpoch");
+    const keyEpoch = rawEpoch === null ? 0 : Number(rawEpoch);
+    if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0 || (rawEpoch !== null && String(keyEpoch) !== rawEpoch)) {
+      throw new AppError(422, "validation_failed", "keyEpoch must be a nonnegative safe integer");
+    }
     const hash = createHash("sha256").update(bytes).digest("hex");
     const path = assetPath(ctx, workspaceId, hash);
-    if (!existsSync(path)) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, bytes);
-    }
     const assetId = uuidv7();
     const uploadedAt = new Date().toISOString();
-    ctx.relay.recordAsset({
-      assetId,
-      workspaceId,
-      hash,
-      mimeType: sniffed.mimeType,
-      size: bytes.length,
-      originalName: file.filename ?? assetId,
-      uploadedAt,
-      iv,
+    await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+      const resolved = resolvePrincipal(ctx, request);
+      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+      authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
+      assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
+      if (!existsSync(path)) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, bytes);
+      }
+      ctx.relay.recordAsset({
+        assetId,
+        workspaceId,
+        hash,
+        mimeType: sniffed.mimeType,
+        size: bytes.length,
+        originalName: file.filename ?? assetId,
+        uploadedAt,
+        iv,
+        keyEpoch,
+      });
     });
 
     // Optional attach to an object: multipart text field "objectId".
@@ -232,8 +246,12 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       if (!z.string().uuid().safeParse(objectId).success) {
         throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
       }
+      const resolved = resolvePrincipal(ctx, request);
+      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
       const { outcome } = await ctx.submit({
         workspaceId,
+        principal: resolved.principal,
+        keyEpoch,
         opType: "asset.attach",
         payload: {
           objectId,
@@ -268,6 +286,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       size: bytes.length,
       originalName: file.filename ?? assetId,
       refs: ctx.relay.assetRefs(hash),
+      keyEpoch,
       ...(iv !== null ? { iv } : {}),
       ...(attachedTo !== null ? { objectId: attachedTo } : {}),
     };
@@ -298,6 +317,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         size: row.size,
         originalName: row.originalName,
         uploadedAt: row.uploadedAt,
+        keyEpoch: row.keyEpoch,
         refs: ctx.relay.assetRefs(row.hash),
         objects: (attached.all(row.assetId) as { node_id: string }[]).map((r) => r.node_id),
       })),
@@ -310,7 +330,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     const asset = /^[0-9a-f]{64}$/.test(id) ? null : ctx.relay.assetById(id);
-    if (!/^[0-9a-f]{64}$/.test(id) && asset === null) {
+    if (!/^[0-9a-f]{64}$/.test(id) && (asset === null || asset.workspaceId !== workspaceId)) {
       throw new AppError(404, "not_found", `asset ${id} does not exist`);
     }
     const hash = asset !== null ? asset.hash : id;
@@ -325,6 +345,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(416, "validation_failed", `range is not satisfiable for ${size}-byte asset`);
     }
     reply.header("accept-ranges", "bytes").header("content-type", mimeType);
+    if (asset !== null) reply.header("x-notees-asset-key-epoch", String(asset.keyEpoch));
     if (asset?.iv != null) {
       // The sealed asset's external IV rides the download itself so clients
       // decrypt without a separate /info round-trip (canonical metadata
@@ -344,8 +365,9 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
 
   app.get("/assets/:id/info", async (request) => {
     const { id } = request.params as { id: string };
+    const workspaceId = workspaceFor(ctx, request);
     const asset = ctx.relay.assetById(id);
-    if (asset === null) {
+    if (asset === null || asset.workspaceId !== workspaceId) {
       throw new AppError(404, "not_found", `asset ${id} does not exist`);
     }
     return {
@@ -354,6 +376,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       mimeType: asset.mimeType,
       size: asset.size,
       originalName: asset.originalName,
+      keyEpoch: asset.keyEpoch,
       refs: ctx.relay.assetRefs(asset.hash),
       ...(asset.iv !== null ? { iv: asset.iv } : {}),
     };

@@ -11,7 +11,7 @@ import { Clock } from "@notees/protocol";
 import type { Envelope } from "@notees/protocol";
 
 import type { ServerConfig } from "./config.js";
-import { actorIdForKey, defaultWorkspaceId } from "./identity.js";
+import { actorIdForKey, defaultWorkspaceId, type Principal } from "./identity.js";
 import { AuthStorage, AccountLockout, hashPassword } from "./auth.js";
 import { EnvelopeFactory } from "./envelope-factory.js";
 import { AppError } from "./errors.js";
@@ -31,6 +31,8 @@ import { SubscriptionBus } from "./bus.js";
 import { TicketStore } from "./tickets.js";
 import { WorkflowStorage } from "./workflows.js";
 import { WorkspaceManager } from "./workspace-store.js";
+import { WorkspaceWriteCoordinator } from "./workspace-writes.js";
+import { isEncryptedPayload } from "@notees/protocol";
 
 export interface IngestOutcome {
   savedIds: string[];
@@ -79,6 +81,7 @@ export class ServerContext {
   readonly workflows: WorkflowStorage;
   readonly lockout: AccountLockout;
   readonly workspaces: WorkspaceManager;
+  readonly workspaceWrites: WorkspaceWriteCoordinator;
   readonly factory: EnvelopeFactory;
   readonly bus: SubscriptionBus;
   readonly limiters: {
@@ -121,6 +124,7 @@ export class ServerContext {
     // across restarts.
     this.clock = new Clock("notees-server", this.relay.globalMaxHlc());
     this.workspaces = new WorkspaceManager(this.relay, `${config.dataDir}/derived`);
+    this.workspaceWrites = new WorkspaceWriteCoordinator();
     this.factory = new EnvelopeFactory(this.clock, this.actorId);
     // rule STORAGE stays (coordination data — CRUD + run audit),
     // but post-ingest probe evaluation retires: the server serves no content
@@ -155,11 +159,33 @@ export class ServerContext {
    * `envelopes` may span workspaces (grouped here); per-workspace rate
    * accounting is charged per envelope on client-authorized ingests only.
    */
-  async ingestBatch(envelopes: Envelope[]): Promise<IngestOutcome> {
-    return this.ingestInternal(envelopes);
+  async ingestBatch(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
+    return this.ingestInternal(envelopes, principal, expectedEpoch);
   }
 
-  private async ingestInternal(envelopes: Envelope[]): Promise<IngestOutcome> {
+  private assertCurrentEnvelopeEpochs(workspaceId: string, envelopes: Envelope[]): void {
+    const currentEpoch = this.auth.currentKeyEpoch(workspaceId);
+    for (const envelope of envelopes) {
+      if (!isEncryptedPayload(envelope.payload)) continue;
+      const keyEpoch = envelope.keyEpoch ?? 0;
+      if (keyEpoch !== currentEpoch || (currentEpoch > 0 && envelope.keyEpoch === undefined)) {
+        throw new AppError(
+          409,
+          "conflict",
+          `sealed envelope keyEpoch ${envelope.keyEpoch ?? "absent"} does not match current workspace epoch ${currentEpoch}`,
+        );
+      }
+    }
+  }
+
+  private assertWriter(workspaceId: string, principal?: Principal): void {
+    if (principal === undefined || principal.kind !== "user") return;
+    const role = this.auth.membership(workspaceId, principal.userId);
+    if (role === null) throw new AppError(403, "forbidden", "you are not a member of this workspace");
+    if (role === "reader") throw new AppError(403, "forbidden", "readers cannot write workspace content");
+  }
+
+  private async ingestInternal(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
     const groups = new Map<string, Envelope[]>();
     for (const env of envelopes) {
       const group = groups.get(env.workspaceId);
@@ -182,10 +208,21 @@ export class ServerContext {
           `relay batch rate limit exceeded (${this.config.relayBatchPerMinute} envelopes/min/workspace)`,
         );
       }
-      const outcome = await this.workspaces.apply(workspaceId, group);
+      const fresh = group.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
+      if (fresh.length === 0) continue;
+      const outcome = await this.workspaceWrites.runExclusive(workspaceId, async () => {
+        this.assertWriter(workspaceId, principal);
+        if (expectedEpoch !== undefined && this.auth.currentKeyEpoch(workspaceId) !== expectedEpoch) {
+          throw new AppError(409, "conflict", `write keyEpoch ${expectedEpoch} no longer matches the current workspace epoch`);
+        }
+        const stillFresh = fresh.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
+        this.assertCurrentEnvelopeEpochs(workspaceId, stillFresh);
+        if (stillFresh.length === 0) return { savedIds: [], seqs: {}, summaries: [] };
+        return this.workspaces.apply(workspaceId, stillFresh);
+      });
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
-        const committed = group.filter((env) => committedById.has(env.id));
+        const committed = fresh.filter((env) => committedById.has(env.id));
         const deletedNodeIds = committed
           .filter((env) => env.opType === "object.delete")
           .flatMap((env) => env.affectedNodeIds);
@@ -215,9 +252,11 @@ export class ServerContext {
     payload: Record<string, unknown>;
     affectedNodeIds?: string[];
     client?: string;
+    principal?: Principal;
+    keyEpoch?: number;
   }): Promise<{ envelope: Envelope; outcome: IngestOutcome }> {
     const envelope = this.factory.make(input);
-    const outcome = await this.ingestBatch([envelope]);
+    const outcome = await this.ingestBatch([envelope], input.principal, input.keyEpoch);
     return { envelope, outcome };
   }
 
