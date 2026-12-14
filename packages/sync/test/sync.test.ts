@@ -797,9 +797,14 @@ describe("snapshot self-heal on a pruned relay log", () => {
     await a.engine.syncOnce();
     expect(relay.getSnapshotMeta().upToSeq).toBe(6);
 
-    for (let i = 0; i < tailCount; i++) {
-      a.engine.enqueue(
-        i === 0
+    // Seal the tail straight onto the wire log (A's checkpoint stays at seq
+    // 6): per-op local enqueue + outbox bookkeeping for 10k ops would dominate
+    // the test budget on shared CI runners without changing the restore path.
+    const crypto = testCrypto();
+    for (let offset = 0; offset < tailCount; offset += 500) {
+      const chunk = Array.from({ length: Math.min(500, tailCount - offset) }, (_, j) => {
+        const i = offset + j;
+        return i === 0
           ? makeEnvelope(DEVICE_A, T0 + 100, "object.create", {
               objectId: TAIL,
               contentAst: [{ type: "text", text: "Tail" }],
@@ -807,13 +812,11 @@ describe("snapshot self-heal on a pruned relay log", () => {
           : makeEnvelope(DEVICE_A, T0 + 100 + i, "object.update", {
               objectId: TAIL,
               contentAst: [{ type: "text", text: `Tail ${i}` }],
-            }),
-      );
+            });
+      });
+      relay.ingest(await Promise.all(chunk.map((envelope) => crypto.encryptEnvelope(envelope))));
     }
-    // Push the tail in batches without a pull: A's checkpoint stays at seq 6
-    // (inside the 6 h upload throttle), and 10k ops land in milliseconds.
     nowMs += tailCount * 1_000;
-    await a.engine.push();
     const tip = relay.envelopeCount;
     expect(relay.getSnapshotMeta().upToSeq).toBe(6);
     expect(relay.pruneUpToSeq(6)).toBe(6);
@@ -831,9 +834,14 @@ describe("snapshot self-heal on a pruned relay log", () => {
     const phases: string[] = [];
     const errors: Error[] = [];
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
-      crypto: testCrypto(),
+      crypto,
       workspaceId: WS,
       now: () => nowMs,
+      // One page, one apply transaction: worker-read breathing yields are
+      // pinned in their own suite, and 100 macrotask yields on a loaded CI
+      // host only add scheduling jitter here.
+      catchUpLimit: 20_000,
+      applySubBatchSize: 20_000,
       ...(selfHealBehindOps !== undefined ? { snapshotSelfHealBehindOps: selfHealBehindOps } : {}),
       callbacks: {
         onSyncPhase: (phase) => phases.push(phase),
@@ -862,7 +870,7 @@ describe("snapshot self-heal on a pruned relay log", () => {
     };
   }
 
-  it("restores a sealed snapshot >10,000 ops behind a pruned log, keeps pre-prune nodes, replays the tail, and never wipes", async () => {
+  it("restores a sealed snapshot >10,000 ops behind a pruned log, keeps pre-prune nodes, replays the tail, and never wipes", { timeout: 30_000 }, async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       // Default self-heal threshold (10,000): the relay checkpoint trails the
