@@ -111,6 +111,10 @@ export class ReadRevisions {
     return this.walk.ancestorsOf(id);
   }
 
+  descendantsOf(ids: string[]): string[] {
+    return this.walk.descendantsOf(ids);
+  }
+
   /**
    * Bump after a LOCAL apply (enqueueLocal). `summary` is the store's
    * ChangeSummary (authoritative affected ids); `oldAncestors` is the

@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { deriveDisplayName, DEFAULT_CLASS_ICON, DEFAULT_PAGE_ICON } from "@notees/domain";
-import { newEnvelope } from "@notees/protocol";
+import { newEnvelope, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
@@ -164,6 +164,23 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     expect(clientB.listPages().map((p) => p.id)).not.toContain(pageId);
     // A's own local view agrees.
     expect(clientA.getPage(pageId)).toBeUndefined();
+  });
+
+  it("declares the complete pre-delete subtree so descendant shares can be revoked", async () => {
+    const ctx = makeContext();
+    const client = await createClient(ctx);
+    await client.bootstrapWorkspace(WS);
+    const pageId = await client.createObject({ isEmbedded: false, name: "Parent" });
+    const blockId = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "Child" }] });
+    const grandchildId = await client.createObject({ parentId: blockId, contentAst: [{ type: "text", text: "Grandchild" }] });
+    await client.sync();
+
+    await client.deleteObject(pageId);
+    await client.sync();
+    const deletion = ctx.relay.catchUp(0, 1_000).envelopes.findLast(
+      (envelope): envelope is Envelope => (envelope as Envelope).opType === "object.delete",
+    );
+    expect(deletion?.affectedNodeIds).toEqual(expect.arrayContaining([pageId, blockId, grandchildId]));
   });
 
   it("surfaces semantic conflicts to the caller's onConflict callback", async () => {
