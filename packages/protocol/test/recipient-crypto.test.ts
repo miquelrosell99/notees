@@ -177,5 +177,11 @@ describe("per-recipient workspace-key wrapping", () => {
         context,
       ),
     ).rejects.toThrow();
+
+    await expect(
+      openWorkspaceKeyForRecipient(recipient.privateKey, { ...wrap, sealedKey: `${wrap.sealedKey}=` }, context),
+    ).rejects.toThrow(/canonical base64url/);
+    const master = await importMasterKey(b64uDecode(vector.account.masterKeyB64u));
+    expect(() => unwrapAccountAgreementPrivateKey(master, `${vector.account.wrappedPrivateKey}=`)).toThrow(/canonical base64url/);
   });
 });

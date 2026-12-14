@@ -150,9 +150,9 @@ describe("epoch-aware sync crypto", () => {
     ).rejects.toThrow(/unsupported/);
   });
 
-  it("does not require a current key to pass through plaintext envelopes", async () => {
+  it("fails closed on plaintext envelopes instead of bypassing the keyring", async () => {
     const crypto = keyringCryptoProvider({ keys: new Map(), currentEpoch: 0 });
     const plain = envelope(PARENT, PARENT, "Parent");
-    expect(await crypto.decryptEnvelope(plain)).toBe(plain);
+    await expect(crypto.decryptEnvelope(plain)).rejects.toThrow(/plaintext envelopes are not accepted/);
   });
 });

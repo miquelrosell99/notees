@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(protocol,sync,domain): close the crypto review's isolation edge cases.** Reverse creates now reject UUIDs that already belong to private source nodes; the epoch keyring refuses plaintext instead of passing it through; scalar/UUID select/default values pass through unless their schema is node/asset typed; extends parents must be real included support classes; recipient/private wraps require canonical base64url. Placeholder schema types now resolve back to the source schema during reverse conversion.
+  - Verification: protocol 1022 tests, domain 358 tests, sync 83 tests, and all three typechecks green, including private-id capture, scalar UUID preservation, invalid extends rejection, plaintext refusal, and padded-encoding rejection.
+  - Files: `packages/protocol/{SCHEMA.md,src/recipient-crypto.ts,test/recipient-crypto.test.ts}`, `packages/sync/{src/crypto-provider.ts,test/{keyring-crypto.test.ts,shared-space-runner.test.ts}}`, `packages/domain/src/shared-space-mirror.ts`, `packages/domain/test/shared-space-mirror.test.ts`, `CHANGELOG.md`.
+
 - **feat(sync): run isolated shared-space mirroring across independent keyed sessions.** The bootstrap planner emits support/schema/class/binding/collection/subtree operations in dependency order without materializing derived defaults. The single-leader runner serializes bidirectional conversion, persists complete converter/queue/cursor/scope state before submission, resumes uncertain crashes without duplicates or reflection, refreshes scope for new descendants, and supports read-only publication. Sessions own encryption, transport retry, and flushing.
   - Verification: `@notees/sync` 83 tests + build/typecheck green, covering bootstrap, bidirectional edits, offline reconnect, duplicate delivery, crash windows, reflection, scope refresh, copied assets, and independent keys.
   - Files: `packages/sync/{package.json,src/{index.ts,shared-space-bootstrap.ts,shared-space-runner.ts},test/shared-space-runner.test.ts}`, `pnpm-lock.yaml`, `CHANGELOG.md`.
