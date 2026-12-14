@@ -100,7 +100,8 @@ no key. The run is read-only (one login plus reads). Because the key
 derivation starts from your password and the kdf record the server hands
 you, a server that stored anything readable would fail the decrypt step
 here — this is the check that catches a lying server, not just a
-misconfigured one.
+misconfigured one. Recipient and legacy wraps are opened per epoch, so a
+mixed-epoch log passes only when every ciphertext opens under its own key.
 
 ### 2. The operator checks (no account needed)
 
