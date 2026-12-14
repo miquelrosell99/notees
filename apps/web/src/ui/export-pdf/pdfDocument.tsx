@@ -348,7 +348,7 @@ function PdfBlock({
       return (
         <PdfTextRow styles={styles} theme={theme}>
           <Text style={styles.embedRefContent}>
-            {block.link !== undefined ? `→ ${block.link.name} (${block.link.path})` : `![[${block.nodeId}]]`}
+            {block.redactedLabel ?? (block.link !== undefined ? `→ ${block.link.name} (${block.link.path})` : `![[${block.nodeId}]]`)}
           </Text>
         </PdfTextRow>
       );

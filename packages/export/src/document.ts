@@ -209,6 +209,9 @@ export type ExportBlock =
        *  did not expand (ctx.linkTarget resolved it); the serializer emits
        *  `[name](path)` over `![[uuid]]`. */
       link?: { name: string; path: string } | undefined;
+      /** Access-gated target: serializers show this label instead of resolving
+       *  or exposing the target id. */
+      redactedLabel?: string | undefined;
     }
   | { kind: "query"; queryAst: unknown }
   | { kind: "whiteboard"; layout: Record<string, unknown> }
@@ -607,12 +610,19 @@ function buildBlocks(
       out.push({ kind: "asset", assetId: token.assetId, assetPath: ctx.assetPath?.(token.assetId) });
     } else if (token.type === "embed_ref") {
       flush();
+      const redacted = options.refAccessGate !== null && !options.refAccessGate(token.nodeId);
       const inlined = resolveEmbed(token.nodeId, ctx, options, visited, assetRefs);
       const link =
-        inlined === null
+        !redacted && inlined === null
           ? resolveEmbedLink(token.nodeId, ctx, options)
           : undefined;
-      out.push({ kind: "embed", nodeId: token.nodeId, inlined, link });
+      out.push({
+        kind: "embed",
+        nodeId: token.nodeId,
+        inlined,
+        link,
+        ...(redacted ? { redactedLabel: options.redactedRefLabel } : {}),
+      });
     } else if (token.type === "query") {
       flush();
       out.push({ kind: "query", queryAst: token.queryAst });
@@ -649,7 +659,12 @@ function resolveEmbed(
   visited: ReadonlySet<string>,
   assetRefs: string[],
 ): ExportDocument | null {
-  if (!options.includeEmbedded || ctx.nodeOf === undefined || visited.has(nodeId)) return null;
+  if (
+    !options.includeEmbedded ||
+    ctx.nodeOf === undefined ||
+    visited.has(nodeId) ||
+    (options.refAccessGate !== null && !options.refAccessGate(nodeId))
+  ) return null;
   const target = ctx.nodeOf(nodeId);
   if (target === undefined) return null;
   const nextVisited = new Set(visited);

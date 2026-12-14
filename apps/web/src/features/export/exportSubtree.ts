@@ -251,6 +251,7 @@ export interface ExportSubtreeOptions {
   includeOutline?: boolean;
   hideEmptyProperties?: boolean;
   showTypeLabels?: boolean;
+  refAccessGate?: ((id: string) => boolean) | undefined;
 }
 
 /** The engine options the modal's checkbox rows reach. */
@@ -260,6 +261,7 @@ function engineOptions(options: ExportSubtreeOptions): ExportOptions {
     includeOutline: options.includeOutline,
     hideEmptyProperties: options.hideEmptyProperties,
     showTypeLabels: options.showTypeLabels,
+    refAccessGate: options.refAccessGate,
   };
 }
 
@@ -279,6 +281,10 @@ export interface FreshExportReadSource {
   listPropertySchemasFresh(): Promise<ClientPropertySchema[]>;
 }
 
+export interface FreshSubtreeSurface extends ExportReadSurface {
+  readonly subtreeNodeIds: ReadonlySet<string>;
+}
+
 /**
  * Gather the subtrees rooted at `rootIds` through the fresh reads and answer
  * an {@link ExportReadSurface} from the gathered rows. Every descendant in
@@ -291,7 +297,7 @@ export interface FreshExportReadSource {
 export async function freshSubtreeSurface(
   client: ExportReadSurface & FreshExportReadSource,
   rootIds: readonly string[],
-): Promise<ExportReadSurface> {
+): Promise<FreshSubtreeSurface> {
   const childrenOfId = new Map<string, ClientNode[]>();
   const ids: string[] = [];
   const seen = new Set<string>();
@@ -331,6 +337,7 @@ export async function freshSubtreeSurface(
   });
   const properties = new Map<string, EffectiveProperty[]>(ids.map((id, index) => [id, propertiesList[index] ?? []]));
   return {
+    subtreeNodeIds: new Set(ids),
     getNode: (id) => nodes.get(id) ?? client.getNode(id),
     getChildren: (id) => childrenOfId.get(id) ?? client.getChildren(id),
     getEffectiveProperties: (id) => properties.get(id) ?? client.getEffectiveProperties(id),

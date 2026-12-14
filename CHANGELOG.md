@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(export,web): enforce the sharing reference boundary in sealed artifacts.** Sealed public links and confidential shares now render through one fresh-subtree exporter whose `refAccessGate` covers every gathered descendant. Out-of-scope mentions, class links, typed-link verbs, relation values and qualifiers render as `not shared`; embeds can neither inline the private target nor fall back to its raw UUID in HTML, Markdown, LaTeX, DOCX, or PDF. This closes the private-title/body leak between the documented redaction contract and the client-side publishing path.
+  - Verification: the new package gate regression failed on the unfixed embed path; `@notees/export` 334 tests + typecheck green, web `seal-share`/`confidential-crypto` 7 tests + typecheck green (dependency dists rebuilt first).
+  - Files: `packages/export/src/{document.ts,html.ts,markdown.ts,latex.ts,docx.ts}`, `packages/export/test/html.test.ts`, `apps/web/src/features/export/exportSubtree.ts`, `apps/web/src/features/sharing/{sealShare.ts,ConfidentialSection.tsx}`, `apps/web/src/ui/export-pdf/pdfDocument.tsx`, `apps/web/test/seal-share.test.ts`, `CHANGELOG.md`.
+
 - **fix(sync): add `SyncEngine.whenRealtimeIdle()` and close the realtime test race on loaded CI runners.** `onRemoteBatch` drains its buffer in the background (awaiting WebCrypto decryption), so the sync suite's `flushRealtime = () => new Promise(r => setTimeout(r, 0))` helper raced slow decrypts under load — failing `batch change-info` (`expected undefined to be 'remote'`) in the `Publish Docker images` gate even with zero code changes to that path. The engine gains `whenRealtimeIdle()` (resolves once every buffered frame is applied and any in-flight drain finishes, waiting out an active pull), all four `flushRealtime` call sites await it, and a new pin with a 40 ms delayed `decryptEnvelope` proves the helper waits past a macrotask tick.
   - Verification: `@notees/sync` suite green (68 tests); full pre-landing gate green.
   - Files: `packages/sync/src/sync-engine.ts`, `packages/sync/test/sync.test.ts`, `CHANGELOG.md`.

@@ -15,9 +15,9 @@
 import { useState } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
-import { blobBytes } from "../../core/workspace-client/asset-transport.js";
-import { exportSubtreeFile, freshSubtreeSurface, type ExportClient } from "../export/exportSubtree.js";
+import { type ExportClient } from "../export/exportSubtree.js";
 import { sealConfidentialHtml } from "./confidentialCrypto.js";
+import { renderShareHtml } from "./sealShare.js";
 import { createConfidentialShare } from "./shareApi.js";
 
 export function ConfidentialSection({
@@ -49,9 +49,7 @@ export function ConfidentialSection({
       // The sealed artifact must carry the WHOLE subtree — the render reads
       // the fresh subtree surface (never the render cache, which drops
       // folded / off-screen descendants the same way the clipboard did).
-      const surface = await freshSubtreeSurface(client, [nodeUuid]);
-      const exported = await exportSubtreeFile(surface, nodeUuid, { format: "html" });
-      const html = await blobBytes(exported.blob);
+      const html = await renderShareHtml(client, nodeUuid);
       const sealed = await sealConfidentialHtml(html, password);
       await createConfidentialShare(serverUrl, token, {
         nodeId: nodeUuid,
