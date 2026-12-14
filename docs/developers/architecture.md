@@ -503,6 +503,32 @@ seeding different `classIds` — the OR-Set unions, intent is ambiguous),
 edits and set-vs-set LWW are deliberately *not* conflicts; the merge is authoritative.
 Conflicts surface through callbacks/subscriptions; apply proceeds regardless.
 
+**Isolated shared-space mirroring.** `packages/sync/src/shared-space-bootstrap.ts`
+and `shared-space-runner.ts` drive live collaboration between two independently
+keyed workspaces. Bootstrap projects the authored source subtree and its explicit
+class/schema/collection support set into the target. The runner then pulls
+plaintext envelopes from keyed source and target sessions, converts them through
+`packages/domain/src/shared-space-mirror.ts`, and submits the result to the other
+session's durable local outbox; each session seals its own outgoing log entries.
+Mirrored node ids are stable, but every converted envelope gets a fresh id.
+Durable input/output mappings provide retry idempotency and reflection
+suppression, and durable cursors, incoming/outgoing queues, rejected inputs, and
+scope state resume interrupted work without reconverting under a new identity.
+`read` mode suppresses target-to-source conversion; `read-write` converts both
+ways. Target workspace roles independently authorize writes.
+
+The shared root is detached in the target. The converter preserves attribution,
+HLC, timestamps, order, and ordered affected-node ids; checks new reverse creates
+against the authoritative full `sourceNodeIds` set; remaps typed references to
+shared ids or stable neutral placeholders; and keeps deletion/restoration and
+support definitions source-authoritative. Referenced assets are decrypted and
+independently re-encrypted by the keyed client under copied ids. Unsupported
+operations, opaque `contentDeltaB64`, `trash.empty`, root escapes, unknown reverse
+references, and unmapped assets reject without a partial plan and remain
+available for explicit retry. One source-owner-managed leader lease (30-second
+maximum TTL) serializes active conversion. Offline edits converge after clients
+and a leader reconnect under the normal LWW/OR-set rules.
+
 **WebSocket acceleration.** `/ws/{workspaceId}` (framing version 2, versioned
 independently of the envelope `protocolVersion`): server sends `hello` (restoreEpoch,
 latestSeq), then `ops` frames with `seqs` (envelope id → server seq) so clients can
@@ -597,6 +623,25 @@ client hook surface; no WS *client* ships.
   limiter (240 req/min per workspace+device) bounds the renew traffic. The
   advisory contract is law: no route refuses a content write over a lease —
   the op log stays the only authority and LWW the merge semantic.
+- **Sharing, recipient custody, and shared spaces** (`src/routes-shares.ts`,
+  `routes-confidential.ts`, `routes-sharing.ts`, `routes-grants.ts`,
+  `routes-custody.ts`, `routes-shared-spaces.ts`): public and confidential
+  publications store client-sealed static artifacts and lifecycle metadata;
+  public tokens are digest-only and fragment keys/passwords never reach a
+  route. Account agreement identities are P-256, with private JWKs wrapped by
+  the account master key and workspace keys wrapped per recipient and epoch.
+  Invitations install target membership + a current-epoch wrap atomically;
+  monotonic rotation covers every retained member and supports forward-only
+  removal. Readers cannot write envelopes or upload assets; editors can.
+  Restricted-member grants retain their honest-client `affectedNodeIds` write
+  boundary and are not confidential isolation.
+  `shared-spaces.ts` stores only source/root/target ids, ownership,
+  lifecycle, leader lease, and leader/history metadata (up to 500 entries per
+  history read). The keyed
+  client performs all bootstrap, reference/asset mapping, encryption, and
+  mirroring; recipients join only the independent target workspace. The relay
+  holds no plaintext keys/content or mirror mappings. See
+  [sharing-threat-model.md](sharing-threat-model.md).
 - **Developer self-description** (`src/routes-meta.ts`, prefix
   `/api`, per-route auth): `GET /meta` (version, wire protocol versions, default
   workspace, setup state — auth-free), `GET /openapi.json` (the OpenAPI 3.1
@@ -868,13 +913,13 @@ master keys; the per-profile defaults (the config half) live in
 
 | Path | Responsibility | Key entry points |
 |---|---|---|
-| `packages/protocol` | Wire format: HLC, envelope, op registry, content grammar; canonical fixtures | `src/index.ts` (`hlc`, `envelope`, `op-types`, `content-mark`); specs `SCHEMA.md`, `WIRE.md`; `fixtures/`; gate `test/protocol.test.ts` |
-| `packages/domain` | System seeds (fixed UUIDs), node helpers | `src/index.ts` (`seeds.ts`, `node.ts` — `deriveDisplayName`, `plainTextExcerpt`) |
+| `packages/protocol` | Wire format: HLC, envelope, op registry, content grammar, recipient P-256 wraps and key epochs; canonical fixtures | `src/index.ts` (`hlc`, `envelope`, `op-types`, `content-mark`, `recipient-crypto`); specs `SCHEMA.md`, `WIRE.md`; `fixtures/`; gate `test/protocol.test.ts` |
+| `packages/domain` | System seeds (fixed UUIDs), node helpers, pure isolated shared-space conversion | `src/index.ts` (`seeds.ts`, `node.ts` — `deriveDisplayName`, `plainTextExcerpt`), `src/shared-space-mirror.ts` |
 | `packages/store` | Derived store: schema, appliers, edge index, stats, search, merge planner, adapter interface + all three adapters | `src/index.ts`; `src/schema.ts` (DDL + `migrate`), `src/appliers.ts`, `src/edges.ts`, `src/merge.ts` (`planMerge` — the node-merge planner, SCHEMA.md "Node merge"), `src/db.ts`, `src/store.ts`, `src/adapters/better-sqlite3.ts`, `src/adapters/sqljs.ts` (export `@notees/store/sqljs`), `src/adapters/sqlitewasm.ts` (export `@notees/store/sqlitewasm`) |
-| `packages/sync` | SyncEngine, outbox, conflicts, watermark persistence, transports | `src/index.ts`; `src/sync-engine.ts`, `src/outbox.ts`, `src/conflicts.ts`, `src/meta.ts`, `src/transport.ts` (`HttpTransport`, `MemoryTransport`, `MemoryRelay`) |
+| `packages/sync` | SyncEngine, outbox, conflicts, watermark persistence, transports, shared-space bootstrap + durable mirror runner | `src/index.ts`; `src/sync-engine.ts`, `src/outbox.ts`, `src/conflicts.ts`, `src/meta.ts`, `src/transport.ts` (`HttpTransport`, `MemoryTransport`, `MemoryRelay`), `src/shared-space-bootstrap.ts`, `src/shared-space-runner.ts` |
 | `packages/query` | QueryAST model + SQLite compiler over the derived store (live queries) | `src/index.ts` (`ast.ts` zod model, `compiler.ts` `compile(ast)`, `execute.ts` `runQuery`/`countQuery`/`matches`); 7 condition types; deferred set in README |
 | `packages/export` | Export projections over the object graph: `ExportDocument` IR + serializers (markdown/html/docx/latex package-side — options bag with per-format gating, escaping, full-closure outline, whiteboard sidecars, id8 filename policy, `linkTarget`/`assetPath` hooks, LaTeX CSL bibliography; pdf renders client-side in the web app), format registry (`SerializedExport` union), bundles + manifest v2, BibTeX/CSL; plus the two view-shaped serializers beside the IR registry: `csv.ts` (RFC-4180 view export — the web table toolbar downloads the visible columns × current results) and `json-archive.ts` (the Tier-1 `notees-json-archive` v1 envelope; `notees export json` + the web modal's JSON card) | `src/index.ts`; `document.ts` (IR + context hooks), `markdown.ts`, `html.ts`, `docx.ts`, `latex.ts`, `options.ts`, `formats.ts`, `bundle.ts`, `bibtex.ts`, `csl.ts` |
-| `apps/server` | Fastify relay + object/assets API; the one write path | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`/`submit`), `src/relay-storage.ts`, `src/workspace-store.ts`, `src/routes-relay.ts`, `src/routes-objects.ts`, `src/assets.ts`, `src/seed.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
+| `apps/server` | Zero-knowledge Fastify relay + sealed assets + sharing/recipient/shared-space coordination | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`/`submit`), `src/relay-storage.ts`, `src/workspace-store.ts`, `src/routes-relay.ts`, `src/routes-objects.ts`, `src/assets.ts`, `src/routes-custody.ts`, `src/routes-shared-spaces.ts`, `src/shared-spaces.ts`, `src/share-envelope.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
 | `apps/web` | Browser client: workspace data path + outliner UI + export delivery (modal, workspace zip, PDF renderer) + presentation mode + the session undo journal | `src/core/workspace-client/` (folder module), `src/core/undo-journal.ts` (the op-inverse journal + inversion matrix), `src/main.tsx`, `src/ui/{App,PageView,BlockRow,InlineTokens}.tsx`, `src/ui/presentation/` (deck builder + `DeckView` + session resume), `src/ui/export-pdf/` (client-side PDF — `@react-pdf/renderer`, code-split, vendored OFL Gentium), `src/shims/` (node built-ins stubbed for the browser bundle) |
 | `packages/protocol/fixtures` | Canonical op fixtures — the blocking gate | seven JSON files, validated by `packages/protocol/test` and replayed by the store suite |
 

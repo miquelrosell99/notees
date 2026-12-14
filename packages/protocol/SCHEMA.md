@@ -507,11 +507,12 @@ Workflows do not ride `workspace.feature.set`: a feature toggle names a seeded s
 
 Each workspace key epoch has an independent random 256-bit AES key. `keyEpoch`
 is an optional nonnegative safe-integer envelope field; absent means epoch 0.
-New writes use the workspace's current epoch, while replay selects each
+New envelope writes, sealed checkpoints, and asset uploads use the workspace's
+current epoch; the relay rejects a stale write epoch. Replay selects each
 ciphertext's own epoch. Envelope ids, workspace ids, payload layouts, and the
 existing `${envelope.id}.${envelope.workspaceId}` AAD stay unchanged. Epoch-tagged
 snapshots carry the self-describing `notees-key-epoch:v1:<epoch>\n` prefix;
-unprefixed snapshots and legacy envelopes are epoch 0.
+unprefixed snapshots and envelopes without `keyEpoch` are epoch 0.
 
 Account agreement identities are P-256 ECDH keypairs. The public fingerprint is
 `b64u(SHA-256(JSON canonical public JWK))` with lexicographically ordered
@@ -519,13 +520,19 @@ Account agreement identities are P-256 ECDH keypairs. The public fingerprint is
 key with the existing `iv(12) ‖ tag(16) ‖ ct` AES-GCM layout.
 
 A recipient workspace-key wrap uses a fresh ephemeral P-256 keypair and 16-byte
-salt per wrap. HKDF-SHA256 binds the suite
+salt per wrap. HKDF-SHA256 binds the purpose, suite
 `notees-p256-ecdh-hkdf-sha256-aes-256-gcm`, version 1, workspace id, recipient
-id, and epoch; the workspace key is sealed with AES-256-GCM. Every retained
-member receives a wrap for every epoch they may read. Removed members receive
-no later wraps; continuing and rejoining members can receive the complete
-per-epoch wrap set. No later key is ever carried in the old operation log, and
-rotation never rewrites historical ciphertext.
+id, and epoch; the workspace key is sealed with AES-256-GCM. An invitation
+carries a wrap for the current epoch and acceptance atomically installs target
+membership plus that wrap. A recipient without a registered agreement identity
+remains awaiting-key; email matching alone grants no key access.
+
+Rotation is monotonic and requires exactly one new-epoch wrap for every retained
+member. Retained members keep earlier wraps required for mixed-epoch replay.
+Removed members lose membership and stored wraps, receive no later wraps, and
+have live subscriptions closed. No later key is carried in the old operation
+log, and rotation never rewrites historical ciphertext. Revocation is
+forward-only: previously synchronized or decrypted content remains outside it.
 
 Canonical mixed-epoch fixture: `fixtures/envelope-encrypted-mixed-epochs.json`.
 Recipient known-answer vector: `test-vectors/recipient-crypto.json`. Both are
@@ -533,28 +540,48 @@ cross-client lockstep contracts.
 
 ## Shared-space mirror conversion (NORMATIVE)
 
-An isolated shared space has its own workspace id, operation log, and E2EE key
-epochs. Mirrored nodes keep their ids; converted envelopes receive fresh ids
-because relay envelope ids are globally unique and ciphertext binds id +
-workspace. Conversion preserves actor/device/client attribution, HLC,
-timestamps, sibling order, and ordered affected-node ids. Durable source ↔
-target envelope mappings provide retry idempotency and reflection suppression.
+An isolated shared space has its own target workspace id, operation log, E2EE
+key epochs, memberships, snapshots, and sealed assets. A recipient joins the
+target only and receives no source membership, source-key wrap, or source-log
+access. The keyed leader client performs bootstrap and conversion. Relay
+coordination stores source/root/target ids, ownership, lifecycle, and leader
+history only—never plaintext content, plaintext keys, or mirror mappings.
 
-The shared root is detached in the shadow; reverse conversion never restores
+In-scope node ids are preserved; converted envelopes receive fresh ids because
+relay envelope ids are globally unique and ciphertext binds id + workspace.
+Conversion preserves actor/device/client attribution, HLC, timestamps, sibling
+order, and ordered affected-node ids. Durable source ↔ target envelope mappings
+provide retry idempotency and reflection suppression. Converted output enters
+the target session's durable local outbox, which owns target encryption and
+transport retries.
+
+The shared root is detached in the target; reverse conversion never restores
 its source parent or anchors. New in-scope descendants join the mapping only
-after an authoritative source-id check rejects capture of an existing private
-source node. Root escapes, out-of-scope moves, shadow lifecycle/support-definition
-writes, `trash.empty`, and unmapped assets fail loudly without a partial plan.
-Source deletion/restoration is authoritative in the initial collaboration model.
+after an authoritative `sourceNodeIds` check rejects capture of an existing
+private source node. Root escapes, out-of-scope moves, reverse lifecycle or
+support-definition writes, `trash.empty`, opaque `contentDeltaB64`, unsupported
+operations, and unmapped assets fail loudly without a partial plan. Source
+deletion/restoration and class/schema/collection support definitions are
+authoritative.
 
 Classes, schemas, and collections require an explicit support id set. Extends
 parents must be real included support definitions, never placeholders. References
 outside the authorized scope become stable neutral placeholders; the keyed
-mirror's private mapping restores the original target on reverse conversion, and
-the placeholder/id never resolves to the private title. Scalar property values,
-including UUID-shaped text and select defaults, pass through verbatim; only
-node/asset-typed references remap. Query ASTs, whiteboard card keys, aliases,
-links, properties, qualifiers, and cover/banner/asset references follow the same
-rule. Assets require an explicit copied-id map and independent re-encryption.
-`packages/domain/src/shared-space-mirror.ts` is the pure conversion authority;
-live transports supply plaintext envelopes, durable state, and target encryption.
+leader's durable private mapping restores the original target on reverse
+conversion, and the placeholder never resolves to the private title in the
+target workspace. Scalar property values, including UUID-shaped text and select
+defaults, pass through verbatim; only node/asset-typed references remap. Query
+ASTs, whiteboard card keys, aliases, links, properties, qualifiers, and
+cover/banner/asset references follow the same rule. Assets require an explicit
+copied-id map and independent client-side re-encryption under the destination
+workspace key.
+
+`packages/domain/src/shared-space-mirror.ts` is the pure conversion authority.
+`packages/sync/src/shared-space-bootstrap.ts` builds the initial authored
+projection, and `shared-space-runner.ts` durably persists cursors, scope,
+mappings, incoming/outgoing queues, rejected inputs, and bootstrap state. One
+source-owner-managed leader lease (maximum 30-second TTL) serializes conversion.
+Mirror `read` mode suppresses target-to-source conversion; `read-write` converts
+both directions. Workspace roles independently enforce target edit rights.
+Offline work resumes from durable queues and cursors and converges under the
+existing LWW/OR-set rules.
