@@ -469,7 +469,9 @@ export function SyncDetailsModal({
   ) => {
     const heading = queueRowTitleFor(
       item,
-      (id) => titleOf(client, id, { read: "fallback", empty: "untitled" }),
+      // Chrome flatten resolves bare node links/mentions (a block whose only
+      // content is a mention has no plain-text excerpt without it).
+      (id) => titleOf(client, id, { read: "fallback", empty: "untitled", flatten: "chrome" }),
       (id) => client.getNode(id)?.isClass === true,
     );
     return (
@@ -804,7 +806,7 @@ export function SyncDetailsModal({
                     return (
                       <li key={`${conflict.at}-${index}`} className="sync-details-conflict">
                         <span className="sync-details-conflict-name">
-                          {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled"}
+                          {titleOf(client, conflict.nodeId, { read: "fallback", empty: "untitled", flatten: "chrome" }) ?? "Untitled"}
                         </span>
                         <span className="sync-details-conflict-type">
                           {CONFLICT_LABELS[conflict.conflictType] ?? conflict.conflictType}

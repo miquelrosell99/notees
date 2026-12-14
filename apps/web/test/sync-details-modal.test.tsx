@@ -58,7 +58,17 @@ function makeClient(overrides: {
   requeueQuarantined?: () => Promise<void>;
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
-  nodes?: Record<string, { id: string; isClass: boolean; name: string }>;
+  nodes?: Record<
+    string,
+    {
+      id: string;
+      isClass: boolean;
+      name: string;
+      contentAst?: Array<{ type: "text"; text: string } | { type: "mention"; targetNodeId: string }>;
+      classIds?: string[];
+      parentId?: string | null;
+    }
+  >;
   syncQueueImpl?: () => Promise<SyncQueueItem[]>;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
@@ -418,6 +428,48 @@ describe("SyncDetailsModal", () => {
     expect(screen.getAllByTitle("Incoming (relay → this device)")).toHaveLength(1);
   });
 
+  it("a block whose only content is a node link headlines the mentioned target's name, not Untitled", async () => {
+    const queue: SyncQueueItem[] = [
+      makeQueueItem({
+        id: "e1",
+        direction: "in",
+        state: "done",
+        result: "applied",
+        verb: "set property",
+        detail: 'Library catalog → "SciELO"',
+        nodeId: "link-block",
+      }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({
+          queue,
+          nodes: {
+            "link-block": {
+              id: "link-block",
+              isClass: false,
+              name: "",
+              contentAst: [{ type: "mention", targetNodeId: "scielo-page" } as const],
+              classIds: [],
+              parentId: "p1",
+            },
+            "scielo-page": {
+              id: "scielo-page",
+              isClass: false,
+              name: "SciELO Brazil",
+              contentAst: [{ type: "text", text: "SciELO Brazil" } as const],
+            },
+          },
+        })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("SciELO Brazil")).toBeTruthy();
+    expect(screen.queryByText("Untitled")).toBeNull();
+  });
+
   it("a failed row shows the error, the attempt count, and the retry countdown", async () => {
     const queue: SyncQueueItem[] = [
       makeQueueItem({
@@ -598,7 +650,7 @@ describe("SyncDetailsModal — queue informativeness", () => {
       id: "cls-task",
       isClass: true,
       name: "Task",
-      contentAst: [{ type: "text", text: "Task" }],
+      contentAst: [{ type: "text", text: "Task" } as const],
       classIds: [],
       parentId: null,
     };

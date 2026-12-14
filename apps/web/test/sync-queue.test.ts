@@ -125,6 +125,23 @@ describe("sync queue", () => {
     expect(row!.verb).toBe("create");
   });
 
+  it("a local resync (rebuildFromServer) does not flood Recent activity with historical replay entries", async () => {
+    const relay = new MemoryRelay();
+    const clientA = await createClient(relay);
+    const clientB = await createClient(relay);
+    await clientA.bootstrapWorkspace(WS);
+    await clientA.createObject({ name: "Historical page", isEmbedded: false });
+    await clientA.sync();
+    await clientB.bootstrapWorkspace(WS);
+    await clientB.sync();
+
+    const incomingBefore = clientB.syncQueue().filter((item) => item.direction === "in").length;
+    await clientB.rebuildFromServer();
+    const incomingAfter = clientB.syncQueue().filter((item) => item.direction === "in");
+    expect(incomingAfter).toHaveLength(incomingBefore);
+    expect(incomingAfter.some((item) => item.verb === "create")).toBe(incomingBefore > 0);
+  });
+
   it("keeps system seed envelopes off the queue's done feed", async () => {
     const relay = new MemoryRelay();
     const client = await createClient(relay);

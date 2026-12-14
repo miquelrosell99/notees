@@ -670,7 +670,9 @@ export class SyncEngine {
   private async pullInternal(options: {
     ignoreSnapshot?: boolean;
     skipSnapshotUpload?: boolean;
+    replayingHistory?: boolean;
   }): Promise<void> {
+    const replaying = options.replayingHistory === true || this.rebuildPending;
     this.reportPhase("fetching-snapshot", "Fetching latest snapshot…");
     const meta = await this.transport.getSnapshotMeta();
 
@@ -762,7 +764,7 @@ export class SyncEngine {
         for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
           if (offset > 0) await yieldMacrotask();
           const slice = page.envelopes.slice(offset, offset + subBatch) as Envelope[];
-          const pageResult = await this.applyRemote(slice, null);
+          const pageResult = await this.applyRemote(slice, null, replaying);
           appliedOps += pageResult.applied;
           changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
         }
@@ -842,7 +844,7 @@ export class SyncEngine {
     // then applies online — correct either way.
     this.store.beginBulk();
     try {
-      await this.pullInternal({});
+      await this.pullInternal({ replayingHistory: true });
     } finally {
       this.store.endBulk();
     }
@@ -1141,11 +1143,12 @@ export class SyncEngine {
   private async applyRemote(
     envelopes: Envelope[],
     seqs: Record<string, number> | null,
+    replay = false,
   ): Promise<{ applied: number; info: BatchChangeInfo }> {
     const opened = await Promise.all(
       envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)),
     );
-    return this.applyRemotePlain(opened, seqs);
+    return this.applyRemotePlain(opened, seqs, undefined, replay);
   }
 
   /**
@@ -1162,6 +1165,7 @@ export class SyncEngine {
      * encrypted envelopes still advance the cursor (no re-fetch loop).
      */
     seqScope?: Envelope[],
+    replay = false,
   ): { applied: number; info: BatchChangeInfo } {
     // validateEnvelope fails loud on unknown opTypes / newer protocol
     // versions / the $e slot (the last only reachable pre-decrypt) before
@@ -1185,7 +1189,7 @@ const summaries = this.store.applyMany(ordered, {
     // The workflow evaluator's hook: only FRESHLY applied envelopes (the
     // idempotent replays carry `ignored` and must not re-fire rules).
     const freshApplied = ordered.filter((_envelope, i) => summaries[i]?.ignored !== true);
-    if (freshApplied.length > 0) this.callbacks.onBatchApplied?.(freshApplied);
+    if (freshApplied.length > 0) this.callbacks.onBatchApplied?.(freshApplied, { replay });
     // summaries pair 1:1 with `ordered` (one entry per envelope, ignored
     // included): the structural check reads the envelope (op type + payload
     // — presentAsMain rides object.update), the affected ids read the

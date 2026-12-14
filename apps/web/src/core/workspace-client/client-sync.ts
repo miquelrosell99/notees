@@ -92,12 +92,16 @@ export class WorkspaceClientSync {
         },
         // The workflow evaluator's hook (issue #13): evaluate every freshly
         // applied remote batch against the local store. Never blocks sync.
-        onBatchApplied: (envelopes) => {
+        onBatchApplied: (envelopes, meta) => {
           // Latest-changes feed: a catch-up page can carry thousands of
           // envelopes — only the newest CAP can survive the ring anyway.
-          const fresh =
-            envelopes.length > RECENT_CHANGES_CAP ? envelopes.slice(-RECENT_CHANGES_CAP) : envelopes;
-          for (const envelope of fresh) this.recordChange(envelope, "remote");
+          // A wipe-rebuild (resync / verified heal) replays historical log
+          // pages into an empty store; those are not new remote edits.
+          if (meta?.replay !== true) {
+            const fresh =
+              envelopes.length > RECENT_CHANGES_CAP ? envelopes.slice(-RECENT_CHANGES_CAP) : envelopes;
+            for (const envelope of fresh) this.recordChange(envelope, "remote");
+          }
           const evaluator = this.ctx.workflowEvaluator;
           if (evaluator !== null) void evaluator.evaluate(envelopes).catch(() => {});
         },

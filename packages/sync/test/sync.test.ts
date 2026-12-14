@@ -507,8 +507,18 @@ describe("rebuildFromServer — the manual wedge heal", () => {
     );
 
     // The manual rebuild replays the log from seq 0 — the create precedes
-    // the reference — converges, and pushes the parked edit.
+    // the reference — converges, and pushes the parked edit. Every batch
+    // applied during the wipe-replay is flagged `replay: true` so UI change
+    // feeds don't present historical log entries as fresh remote edits.
+    const replayFlags: Array<{ count: number; replay: boolean }> = [];
+    b.engine.setCallbacks({
+      onBatchApplied: (envelopes, meta) =>
+        replayFlags.push({ count: envelopes.length, replay: meta?.replay ?? false }),
+    });
     await b.engine.rebuildFromServer();
+    expect(replayFlags.length).toBeGreaterThan(0);
+    expect(replayFlags[0]!.replay).toBe(true);
+    expect(replayFlags.filter((batch) => batch.replay).reduce((sum, batch) => sum + batch.count, 0)).toBe(8);
     expect(b.engine.getStatus()).toBe("idle");
     expect(b.engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
     expect(titleOf(b.store, REF_TARGET)).toBe("Ref target");
