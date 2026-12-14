@@ -211,7 +211,9 @@ class FakeRelayClient(NoteesClient):
             raise AssertionError("no snapshot staged")
         return self.snapshot_blob
 
-    def upload_snapshot(self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
+    def upload_snapshot(
+        self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+    ) -> SnapshotUploadResult:
         assert workspace_id == self.workspace_id
         self.uploaded_snapshots.append((data, hlc, sealed))
         return SnapshotUploadResult(
@@ -228,7 +230,14 @@ class FakeRelayClient(NoteesClient):
         self.uploaded_parts.append((upload, index, data))
 
     def commit_snapshot(
-        self, workspace_id: str, upload: str, *, parts: int, hlc: Hlc, sealed: bool = False
+        self,
+        workspace_id: str,
+        upload: str,
+        *,
+        parts: int,
+        hlc: Hlc,
+        sealed: bool = False,
+        key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
         assert workspace_id == self.workspace_id
         staged = sorted(
@@ -1088,7 +1097,9 @@ class TestSnapshotUpload:
         relay = FakeRelayClient(WS)
         relay.receive_remote(create_env(uid("n1"), hlc=(2, 0)))
 
-        def reject(_workspace_id: str, _data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
+        def reject(
+            _workspace_id: str, _data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+        ) -> SnapshotUploadResult:
             raise QuarantinedError("entity too large", status=413)
 
         relay.upload_snapshot = reject  # type: ignore[method-assign]

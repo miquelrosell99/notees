@@ -32,9 +32,12 @@ from notees_gtk.core.protocol.models import (
 
 __all__ = [
     "MAX_BATCH_SIZE",
+    "AccountIdentityRecord",
+    "AssetDownload",
     "AssetInfo",
     "AssetUploadResult",
     "AuthResult",
+    "LegacyWrappedKey",
     "CardsAlgorithm",
     "DEFAULT_CARDS_ALGORITHM",
     "NoteesClient",
@@ -42,6 +45,11 @@ __all__ = [
     "SnapshotMeta",
     "SnapshotUploadResult",
     "UserPrefs",
+    "UserPublicKeyRecord",
+    "WorkspaceInvitation",
+    "WorkspaceKeyPage",
+    "WorkspaceMember",
+    "WorkspaceMembersPage",
     "WorkspaceRef",
     "normalize_user_prefs",
 ]
@@ -79,6 +87,87 @@ class AuthResult(BaseModel):
     kdf: dict[str, Any] | None = None
 
 
+class AccountIdentityRecord(BaseModel):
+    """The account's published agreement identity and wrapped private half."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    public_jwk: dict[str, Any]
+    wrapped_private_jwk: str
+    fingerprint: str
+
+
+class UserPublicKeyRecord(BaseModel):
+    """Another account's public agreement identity."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    user_id: str
+    public_jwk: dict[str, Any]
+    fingerprint: str
+
+
+class LegacyWrappedKey(BaseModel):
+    """The creator's singleton workspace-key wrap, always epoch 0."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    key_epoch: Literal[0]
+    wrapped_key: str
+
+
+class WorkspaceKeyPage(BaseModel):
+    """The caller's recipient wraps and current workspace epoch."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    workspace_id: str
+    current_epoch: int
+    wraps: list[dict[str, Any]]
+    legacy_wrapped_key: LegacyWrappedKey | None = None
+
+
+class WorkspaceInvitation(BaseModel):
+    """One incoming or outgoing workspace invitation."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    id: str
+    workspace_id: str
+    email: str
+    recipient_user_id: str | None
+    role: Literal["reader", "editor", "member"]
+    status: Literal["awaiting-key", "pending", "accepted", "declined", "revoked"]
+    created_by: str
+    created_at: int
+    updated_at: int
+    recipient_public_jwk: dict[str, Any] | None = None
+    recipient_fingerprint: str | None = None
+    wrap: dict[str, Any] | None = None
+
+
+class WorkspaceMember(BaseModel):
+    """One workspace member."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    user_id: str
+    email: str
+    display_name: str | None
+    role: Literal["owner", "reader", "editor", "member"]
+    created_at: int
+
+
+class WorkspaceMembersPage(BaseModel):
+    """Workspace members and the epoch used for their next wrap."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    workspace_id: str
+    current_epoch: int
+    members: list[WorkspaceMember]
+
+
 class WorkspaceRef(BaseModel):
     """Workspace membership entry from ``GET /api/workspaces ``.
 
@@ -92,6 +181,8 @@ class WorkspaceRef(BaseModel):
     id: str
     name: str | None = None
     encrypted: bool = False
+    current_key_epoch: int = 0
+    key_status: Literal["recipient", "legacy", "missing"] = "missing"
 
 
 class SnapshotMeta(BaseModel):
@@ -118,6 +209,7 @@ class SnapshotMeta(BaseModel):
     restore_epoch: int
     up_to_seq: int | None
     sealed: bool = False
+    key_epoch: int = 0
     oldest_seq: int | None = None
     pruned_envelope_count: int | None = None
 
@@ -131,6 +223,7 @@ class SnapshotUploadResult(BaseModel):
     workspace_id: str
     up_to_hlc: Hlc
     up_to_seq: int
+    key_epoch: int = 0
 
 
 class RelayStats(BaseModel):
@@ -176,6 +269,7 @@ class AssetInfo(BaseModel):
     original_name: str
     refs: int
     iv: str | None = None
+    key_epoch: int = 0
 
 
 class AssetUploadResult(BaseModel):
@@ -196,7 +290,17 @@ class AssetUploadResult(BaseModel):
     original_name: str
     refs: int
     iv: str | None = None
+    key_epoch: int = 0
     object_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AssetDownload:
+    """Raw asset bytes plus the metadata needed to open them."""
+
+    data: bytes
+    iv: str | None
+    key_epoch: int
 
 
 def _as_id_list(input_value: Any) -> tuple[str, ...]:
@@ -345,6 +449,13 @@ class NoteesClient:
             raise ValueError(f"malformed unlock body: expected {{kdf}}, got {data!r}")
         return kdf
 
+    def me(self) -> dict[str, Any]:
+        """Return the authenticated account record (``GET /api/auth/me``)."""
+        data = self._get_json("/api/auth/me")
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"]:
+            raise ValueError(f"malformed account body: expected a nonempty id, got {data!r}")
+        return data
+
     # -------------------------------------------------------------- workspaces
 
     def list_workspaces(self) -> list[WorkspaceRef]:
@@ -356,6 +467,123 @@ class NoteesClient:
         """
         data = self._get_json("/api/workspaces")
         return [WorkspaceRef.model_validate(item) for item in data["workspaces"]]
+
+    # -------------------------------------------------------- recipient custody
+
+    def fetch_account_identity(self) -> AccountIdentityRecord | None:
+        """Read the caller's agreement identity, or ``None`` before publication."""
+        try:
+            data = self._get_json("/api/auth/keys")
+        except QuarantinedError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return AccountIdentityRecord.model_validate(data)
+
+    def publish_account_identity(self, record: AccountIdentityRecord) -> AccountIdentityRecord:
+        """Publish the caller's agreement identity; first write wins server-side."""
+        data = self._post_json("/api/auth/keys", record.model_dump(mode="json", by_alias=True))
+        return AccountIdentityRecord.model_validate(data)
+
+    def fetch_user_public_key(self, user_id: str) -> UserPublicKeyRecord:
+        """Read another account's public JWK and fingerprint."""
+        return UserPublicKeyRecord.model_validate(self._get_json(f"/api/users/{user_id}/key"))
+
+    def fetch_workspace_key_page(self, workspace_id: str) -> WorkspaceKeyPage | None:
+        """Read the caller's recipient wraps, or ``None`` on the legacy/removed 404."""
+        try:
+            data = self._get_json(f"/api/workspaces/{workspace_id}/keys")
+        except QuarantinedError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return WorkspaceKeyPage.model_validate(data)
+
+    def create_workspace(
+        self,
+        *,
+        workspace_id: str,
+        name: str | None = None,
+        recipient_wrap: dict[str, Any] | None = None,
+        wrapped_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a keyed workspace with either recipient or legacy custody."""
+        body: dict[str, Any] = {"id": workspace_id, "name": name}
+        if recipient_wrap is not None:
+            body["recipientWrap"] = recipient_wrap
+        if wrapped_key is not None:
+            body["wrappedKey"] = wrapped_key
+        data = self._post_json("/api/workspaces", body)
+        if not isinstance(data, dict):
+            raise ValueError(f"malformed workspace creation body: {data!r}")
+        return data
+
+    def create_workspace_invitation(
+        self,
+        workspace_id: str,
+        *,
+        email: str,
+        role: Literal["reader", "editor", "member"],
+        wrap: dict[str, Any] | None = None,
+    ) -> WorkspaceInvitation:
+        """Create an invitation, optionally including an atomic key handoff."""
+        body: dict[str, Any] = {"email": email, "role": role}
+        if wrap is not None:
+            body["wrap"] = wrap
+        data = self._post_json(f"/api/workspaces/{workspace_id}/invitations", body)
+        return WorkspaceInvitation.model_validate(data["invitation"])
+
+    def list_workspace_invitations(self, workspace_id: str) -> list[WorkspaceInvitation]:
+        """List outgoing invitations (owner only)."""
+        data = self._get_json(f"/api/workspaces/{workspace_id}/invitations")
+        return [WorkspaceInvitation.model_validate(item) for item in data["invitations"]]
+
+    def handoff_workspace_invitation(
+        self, workspace_id: str, invitation_id: str, wrap: dict[str, Any]
+    ) -> WorkspaceInvitation:
+        """Install the recipient's current-epoch key handoff."""
+        data = self._send(
+            "PATCH", f"/api/workspaces/{workspace_id}/invitations/{invitation_id}", json={"wrap": wrap}
+        ).json()
+        return WorkspaceInvitation.model_validate(data["invitation"])
+
+    def list_incoming_invitations(self) -> list[WorkspaceInvitation]:
+        """List the caller's invitation inbox, including pending handoffs."""
+        data = self._get_json("/api/invitations/incoming")
+        return [WorkspaceInvitation.model_validate(item) for item in data["invitations"]]
+
+    def accept_workspace_invitation(self, invitation_id: str) -> WorkspaceInvitation:
+        """Accept an invitation after the caller has validated its wrap locally."""
+        data = self._post_json(f"/api/invitations/{invitation_id}/accept", {})
+        return WorkspaceInvitation.model_validate(data["invitation"])
+
+    def list_workspace_members(self, workspace_id: str) -> WorkspaceMembersPage:
+        """List members and the current key epoch."""
+        return WorkspaceMembersPage.model_validate(self._get_json(f"/api/workspaces/{workspace_id}/members"))
+
+    def rotate_workspace_key_epoch(
+        self,
+        workspace_id: str,
+        *,
+        expected_epoch: int,
+        new_epoch: int,
+        wraps: list[dict[str, Any]],
+        remove_user_ids: list[str] | None = None,
+    ) -> int:
+        """Atomically rotate custody and apply member removals."""
+        data = self._post_json(
+            f"/api/workspaces/{workspace_id}/key-epochs",
+            {
+                "expectedEpoch": expected_epoch,
+                "newEpoch": new_epoch,
+                "wraps": wraps,
+                "removeUserIds": remove_user_ids or [],
+            },
+        )
+        epoch = data.get("currentEpoch")
+        if not isinstance(epoch, int):
+            raise ValueError(f"malformed key-epoch response: {data!r}")
+        return epoch
 
     # -------------------------------------------------------- workspace key
 
@@ -502,7 +730,9 @@ class NoteesClient:
         response = self._send("GET", f"{RELAY_V2_BASE}/snapshot/data", params={"workspaceId": workspace_id})
         return response.content
 
-    def upload_snapshot(self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
+    def upload_snapshot(
+        self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+    ) -> SnapshotUploadResult:
         """Upload a client-produced snapshot blob (WIRE.md).
 
         Args:
@@ -523,6 +753,8 @@ class NoteesClient:
         params: dict[str, Any] = {"workspaceId": workspace_id, "physical": hlc.physical, "logical": hlc.logical}
         if sealed:
             params["sealed"] = "1"
+        if key_epoch is not None:
+            params["keyEpoch"] = key_epoch
         response = self._send("PUT", f"{RELAY_V2_BASE}/snapshot/data", params=params, content=data)
         return SnapshotUploadResult.model_validate(response.json())
 
@@ -551,6 +783,7 @@ class NoteesClient:
         parts: int,
         hlc: Hlc,
         sealed: bool = False,
+        key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
         """Commit a multipart snapshot upload (WIRE.md).
 
@@ -584,6 +817,8 @@ class NoteesClient:
         }
         if sealed:
             params["sealed"] = "1"
+        if key_epoch is not None:
+            params["keyEpoch"] = key_epoch
         response = self._send("POST", f"{RELAY_V2_BASE}/snapshot/data/commit", params=params)
         return SnapshotUploadResult.model_validate(response.json())
 
@@ -601,6 +836,7 @@ class NoteesClient:
         filename: str,
         mime_type: str | None = None,
         iv: str | None = None,
+        key_epoch: int | None = None,
         object_id: str | None = None,
         workspace_id: str | None = None,
     ) -> AssetUploadResult:
@@ -635,6 +871,8 @@ class NoteesClient:
             fields["encrypted"] = "1"
             fields["mimeType"] = mime_type
             fields["iv"] = iv
+        if key_epoch is not None:
+            fields["keyEpoch"] = str(key_epoch)
         if object_id is not None:
             fields["objectId"] = object_id
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
@@ -657,6 +895,16 @@ class NoteesClient:
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
         response = self._send("GET", f"/api/assets/{asset_id}", headers=headers)
         return response.content
+
+    def download_asset(self, asset_id: str, *, workspace_id: str | None = None) -> AssetDownload:
+        """Download asset bytes with their IV and historical key epoch."""
+        headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
+        response = self._send("GET", f"/api/assets/{asset_id}", headers=headers)
+        return AssetDownload(
+            data=response.content,
+            iv=response.headers.get("x-notees-asset-iv"),
+            key_epoch=int(response.headers.get("x-notees-asset-key-epoch", "0")),
+        )
 
     def get_asset_info(self, asset_id: str) -> AssetInfo:
         """Fetch an asset's metadata (``GET /api/assets/:id/info ``).
