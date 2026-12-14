@@ -1,0 +1,47 @@
+{
+  "description": "P-256 ECDH + HKDF-SHA256 recipient wrapping known answers. Private-key and workspace-key seals are b64u(iv(12)||tag(16)||ct). HKDF info is the UTF-8 context string below. Fingerprints are b64u(SHA-256(canonical public JWK)) with lexicographic crv,kty,x,y fields.",
+  "account": {
+    "privateJwk": {
+      "crv": "P-256",
+      "kty": "EC",
+      "x": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+      "y": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+      "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"
+    },
+    "publicJwk": {
+      "crv": "P-256",
+      "kty": "EC",
+      "x": "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY",
+      "y": "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"
+    },
+    "fingerprint": "xx0BcA-wMohw8atYDJOe6peGModklG2wRHBlXHMvl0M",
+    "masterKeyB64u": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "privateWrapIvB64u": "oKGio6Slpqeoqaqr",
+    "wrappedPrivateKey": "oKGio6SlpqeoqaqrZRPQ1LZ8mkhKikNHypUtJqytZU2UyaYPKUJzy7-eHNSEY4zl1k3AbsDwzOLL-FyZIvEge7UVV_CDPJzoEY5LkNQeRl6FmlZ2gzXp0wuRsqnM3I9Cep-47kZmDEKVZnXRg06UCklpNA-RmLQkJazJ9bPSAuMXEaHdi24jAL4TAHkWC_3HbsjXK5n-AlS8YPnnwOb6LSF7i67ZiycAlbB098l5AyzrFLh_tOMkGXuCMuTobZivTQlT5VikDiImO1fw"
+  },
+  "recipientWrap": {
+    "suite": "notees-p256-ecdh-hkdf-sha256-aes-256-gcm",
+    "version": 1,
+    "workspaceId": "0192a000-0000-7000-8000-000000000001",
+    "recipientId": "0192a000-0000-7000-8000-000000000002",
+    "keyEpoch": 1,
+    "ephemeralPublicJwk": {
+      "crv": "P-256",
+      "kty": "EC",
+      "x": "fPJ7GI0DT36KUjgDBLUaw8CJaeJ38hs1pgtI_EdmmXg",
+      "y": "B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E"
+    },
+    "ephemeralPrivateJwk": {
+      "crv": "P-256",
+      "kty": "EC",
+      "x": "fPJ7GI0DT36KUjgDBLUaw8CJaeJ38hs1pgtI_EdmmXg",
+      "y": "B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E",
+      "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI"
+    },
+    "sealedKeyIvB64u": "sLGys7S1tre4ubq7oA",
+    "salt": "AAECAwQFBgcICQoLDA0ODw",
+    "sealedKey": "sLGys7S1tre4ubq7oAAg2FX2tOaec1rn1SVmNQrGDFI5CXRU1nT4igD5R6_JntAOLZ5PxHwtW5t4Ln0T",
+    "hkdfContext": "[\"notees-recipient-workspace-key\",\"notees-p256-ecdh-hkdf-sha256-aes-256-gcm\",1,\"0192a000-0000-7000-8000-000000000001\",\"0192a000-0000-7000-8000-000000000002\",1]",
+    "workspaceKeyB64u": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8"
+  }
+}

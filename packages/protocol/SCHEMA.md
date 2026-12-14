@@ -502,3 +502,31 @@ Workflows do not ride `workspace.feature.set`: a feature toggle names a seeded s
 
 - **Honest framing.** Workflow materialization is **explicit, opt-in, reversible (archive), and fully editable**: the workflow installs user-space vocabulary — plain nodes, classes, schemas, templates — carrying **zero protocol vocabulary**. Every installed piece is yours to rename, reword, or delete; the workflow doc keeps no score and enforces nothing. A future philosophy.md audit should meet this stated position.
 - **What stays out**: nothing here is seeded, pinned, or picker-listed; nothing enforces any of it. Checks ship as doc paragraphs and, where a surface is built at all, lint suggestions (dashed chrome) — never write gates (the design law).
+
+## E2EE recipient keys and epochs (NORMATIVE)
+
+Each workspace key epoch has an independent random 256-bit AES key. `keyEpoch`
+is an optional nonnegative safe-integer envelope field; absent means epoch 0.
+New writes use the workspace's current epoch, while replay selects each
+ciphertext's own epoch. Envelope ids, workspace ids, payload layouts, and the
+existing `${envelope.id}.${envelope.workspaceId}` AAD stay unchanged. Epoch-tagged
+snapshots carry the self-describing `notees-key-epoch:v1:<epoch>\n` prefix;
+unprefixed snapshots and legacy envelopes are epoch 0.
+
+Account agreement identities are P-256 ECDH keypairs. The public fingerprint is
+`b64u(SHA-256(JSON canonical public JWK))` with lexicographically ordered
+`crv`, `kty`, `x`, `y` fields. Private JWKs are wrapped under the account master
+key with the existing `iv(12) ‖ tag(16) ‖ ct` AES-GCM layout.
+
+A recipient workspace-key wrap uses a fresh ephemeral P-256 keypair and 16-byte
+salt per wrap. HKDF-SHA256 binds the suite
+`notees-p256-ecdh-hkdf-sha256-aes-256-gcm`, version 1, workspace id, recipient
+id, and epoch; the workspace key is sealed with AES-256-GCM. Every retained
+member receives a wrap for every epoch they may read. Removed members receive
+no later wraps; continuing and rejoining members can receive the complete
+per-epoch wrap set. No later key is ever carried in the old operation log, and
+rotation never rewrites historical ciphertext.
+
+Canonical mixed-epoch fixture: `fixtures/envelope-encrypted-mixed-epochs.json`.
+Recipient known-answer vector: `test-vectors/recipient-crypto.json`. Both are
+cross-client lockstep contracts.

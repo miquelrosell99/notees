@@ -8,6 +8,7 @@ import {
   compareHlc,
   contentAstSchema,
   envelopeSchema,
+  envelopeKeyEpoch,
   extractTypedLinkMarks,
   isEncryptedPayload,
   KNOWN_OP_TYPES,
@@ -24,7 +25,7 @@ const fixturesDir = join(dirname(fileURLToPath(import.meta.url)), "..", "fixture
 interface FixtureFile {
   name: string;
   envelopes: Record<string, unknown>[];
-  crypto?: { workspaceKey: string };
+  crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> };
 }
 
 function loadFixtures(): FixtureFile[] {
@@ -42,7 +43,7 @@ function loadFixtures(): FixtureFile[] {
         name,
         envelopes,
         ...(raw.crypto !== undefined
-          ? { crypto: raw.crypto as { workspaceKey: string } }
+          ? { crypto: raw.crypto as { workspaceKey?: string; workspaceKeys?: Record<string, string> } }
           : {}),
       };
     });
@@ -51,7 +52,7 @@ function loadFixtures(): FixtureFile[] {
 describe("canonical fixtures (SCHEMA.md gate)", () => {
   const fixtures = loadFixtures();
 
-  it("has exactly the fifty-six required fixtures", () => {
+  it("has exactly the fifty-seven required fixtures", () => {
     const names = fixtures.map((f) => f.name).sort();
     expect(names).toEqual([
       "card-review.json",
@@ -70,6 +71,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       "class-unassign.json",
       "code-block.json",
       "embed-ref-view.json",
+      "envelope-encrypted-mixed-epochs.json",
       "envelope-encrypted.json",
       "envelope-minimal.json",
       "external-ref.json",
@@ -132,10 +134,15 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
             // E2EE payloads are opaque on the wire: assert the slot shape, then prove
             // the fixture's key opens a payload that DOES satisfy the op schema
             // (the lockstep contract for GTK/Flutter decrypt-and-replay).
-            const cryptoBlock = (fixture as { crypto?: { workspaceKey: string } }).crypto;
+            const cryptoBlock = fixture.crypto;
             expect(cryptoBlock, `${fixture.name} carries its workspace key`).toBeDefined();
-            const key = await importWorkspaceKey(b64uDecode(cryptoBlock!.workspaceKey));
-            const opened = await decryptEnvelope(key, envelopeSchema.parse(raw));
+            const parsedEnvelope = envelopeSchema.parse(raw);
+            const keyEpoch = envelopeKeyEpoch(parsedEnvelope);
+            const workspaceKey = cryptoBlock?.workspaceKeys?.[String(keyEpoch)] ??
+              (keyEpoch === 0 ? cryptoBlock?.workspaceKey : undefined);
+            expect(workspaceKey, `${fixture.name} carries its epoch ${keyEpoch} key`).toBeDefined();
+            const key = await importWorkspaceKey(b64uDecode(workspaceKey!));
+            const opened = await decryptEnvelope(key, parsedEnvelope);
             expect(schema!.safeParse(opened.payload).success, JSON.stringify(schema!.safeParse(opened.payload).error?.issues, null, 2)).toBe(true);
           } else {
             const parsed = schema!.safeParse(raw.payload);
@@ -1323,6 +1330,23 @@ describe("envelope v3", () => {
     });
     expect(env.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(envelopeSchema.safeParse(env).success).toBe(true);
+    expect(envelopeKeyEpoch(env)).toBe(0);
+  });
+
+  it("accepts nonnegative integer key epochs and rejects malformed epoch metadata", () => {
+    const env = newEnvelope({
+      workspaceId: "0192a000-0000-7000-8000-000000000001",
+      actorId: "0192a000-0000-7000-8000-000000000002",
+      deviceId: "dev",
+      hlc: { physical: 1, logical: 0 },
+      opType: "object.create",
+      payload: { $e: { iv: "aa", ct: "bb" } },
+      keyEpoch: 2,
+    });
+    expect(envelopeKeyEpoch(env)).toBe(2);
+    for (const keyEpoch of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "1", null]) {
+      expect(envelopeSchema.safeParse({ ...env, keyEpoch }).success).toBe(false);
+    }
   });
 
   it("stamps uuidv7 ids and provenance claims", () => {

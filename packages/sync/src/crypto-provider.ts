@@ -5,12 +5,15 @@
  */
 
 import {
-  decryptAssetBytes,
   decryptBytes,
   decryptEnvelope,
-  encryptAssetBytes,
+  decryptSnapshotBytes,
   encryptBytes,
   encryptEnvelope,
+  encryptSnapshotBytes,
+  envelopeKeyEpoch,
+  isEncryptedPayload,
+  snapshotKeyEpoch,
 } from "@notees/protocol";
 import type { EnvelopeCrypto } from "./types.js";
 
@@ -25,7 +28,42 @@ export function keyCryptoProvider(workspaceKey: CryptoKey): EnvelopeCrypto {
     decryptEnvelope: (envelope) => decryptEnvelope(workspaceKey, envelope),
     encryptSnapshot: (bytes) => encryptBytes(workspaceKey, bytes),
     decryptSnapshot: (bytes) => decryptBytes(workspaceKey, bytes),
-    encryptAsset: (bytes) => encryptAssetBytes(workspaceKey, bytes),
-    decryptAsset: (iv, blob) => decryptAssetBytes(workspaceKey, iv, blob),
+  };
+}
+
+export interface WorkspaceKeyring {
+  keys: ReadonlyMap<number, CryptoKey>;
+  currentEpoch: number;
+}
+
+function keyForEpoch(keyring: WorkspaceKeyring, keyEpoch: number): CryptoKey {
+  if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) {
+    throw new Error(`keyEpoch must be a nonnegative safe integer: ${keyEpoch}`);
+  }
+  const key = keyring.keys.get(keyEpoch);
+  if (key === undefined) throw new Error(`missing workspace key for epoch ${keyEpoch}`);
+  return key;
+}
+
+/** Encrypt under the newest epoch and open historical data by its own epoch. */
+export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto {
+  return {
+    encryptEnvelope: async (envelope) => {
+      const keyEpoch = keyring.currentEpoch;
+      return encryptEnvelope(keyForEpoch(keyring, keyEpoch), envelope, keyEpoch);
+    },
+    decryptEnvelope: async (envelope) => {
+      if (!isEncryptedPayload(envelope.payload)) return envelope;
+      const keyEpoch = envelopeKeyEpoch(envelope);
+      return decryptEnvelope(keyForEpoch(keyring, keyEpoch), envelope);
+    },
+    encryptSnapshot: async (bytes) => {
+      const keyEpoch = keyring.currentEpoch;
+      return encryptSnapshotBytes(keyForEpoch(keyring, keyEpoch), bytes, keyEpoch);
+    },
+    decryptSnapshot: async (bytes) => {
+      const keyEpoch = snapshotKeyEpoch(bytes);
+      return decryptSnapshotBytes(keyForEpoch(keyring, keyEpoch), bytes);
+    },
   };
 }

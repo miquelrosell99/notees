@@ -12,10 +12,13 @@ import {
   decryptBytes,
   decryptEnvelope,
   decryptPayload,
+  decryptSnapshotBytes,
   encryptBytes,
   encryptEnvelope,
   encryptPayload,
+  encryptSnapshotBytes,
   envelopeAad,
+  envelopeKeyEpoch,
   exportWorkspaceKey,
   generateMasterKey,
   generateRecoveryCode,
@@ -28,6 +31,7 @@ import {
   recoveryCodeIdOf,
   recoveryKeyVerifierOf,
   SCRYPT_PARAMS,
+  snapshotKeyEpoch,
   unwrapMasterKey,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
@@ -182,10 +186,25 @@ describe("payload/envelope encryption", () => {
     expect(opened).toEqual(env);
   });
 
-  it("decryptEnvelope refuses plaintext envelopes (E2EE-only wire)", async () => {
+  it("keeps legacy epoch metadata absent by default and stamps an explicit epoch without changing AAD", async () => {
     const key = await importWorkspaceKey(KEY);
     const env = makeEnv(ENV_A.id, ENV_A.payload);
-    await expect(decryptEnvelope(key, env)).rejects.toThrow(/refusing plaintext envelope/);
+    const legacy = await encryptEnvelope(key, env);
+    expect(legacy).not.toHaveProperty("keyEpoch");
+    expect(envelopeKeyEpoch(legacy)).toBe(0);
+    expect(await decryptEnvelope(key, legacy)).toEqual(env);
+
+    const current = await encryptEnvelope(key, env, 1);
+    expect(current.keyEpoch).toBe(1);
+    expect(envelopeKeyEpoch(current)).toBe(1);
+    expect((await decryptEnvelope(key, current)).payload).toEqual(env.payload);
+    await expect(decryptEnvelope(key, { ...current, id: "0192a000-0000-7000-8000-0000000000ff" })).rejects.toThrow();
+  });
+
+  it("decryptEnvelope passes plaintext envelopes through unchanged", async () => {
+    const key = await importWorkspaceKey(KEY);
+    const env = makeEnv(ENV_A.id, ENV_A.payload);
+    expect(await decryptEnvelope(key, env)).toBe(env);
   });
 });
 
@@ -201,6 +220,27 @@ describe("byte encryption (snapshots)", () => {
     const tampered = new Uint8Array(sealed);
     tampered[tampered.length - 1]! ^= 0xff;
     await expect(decryptBytes(key, tampered)).rejects.toThrow();
+  });
+
+  it("epoch snapshots preserve the legacy epoch-0 layout and select later keys through an outer header", async () => {
+    const legacyKey = await importWorkspaceKey(KEY);
+    const currentKey = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
+    const bytes = new Uint8Array([4, 5, 6, 250]);
+
+    const legacy = await encryptSnapshotBytes(legacyKey, bytes, 0);
+    expect(snapshotKeyEpoch(legacy)).toBe(0);
+    expect(legacy.length).toBe(12 + 16 + bytes.length);
+    expect(await decryptSnapshotBytes(legacyKey, legacy)).toEqual(bytes);
+    expect(await decryptBytes(legacyKey, legacy)).toEqual(bytes);
+
+    const current = await encryptSnapshotBytes(currentKey, bytes, 1);
+    expect(snapshotKeyEpoch(current)).toBe(1);
+    expect(new TextDecoder().decode(current.slice(0, 22))).toBe("notees-key-epoch:v1:1\n");
+    expect(await decryptSnapshotBytes(currentKey, current)).toEqual(bytes);
+    await expect(decryptSnapshotBytes(legacyKey, current)).rejects.toThrow();
+
+    const malformed = new Uint8Array([...new TextEncoder().encode("notees-key-epoch:v2:1\n"), ...current]);
+    expect(() => snapshotKeyEpoch(malformed)).toThrow(/unsupported/);
   });
 
   it("export/import round-trips a workspace key", async () => {

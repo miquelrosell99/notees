@@ -6,10 +6,10 @@
  *  - `protocolVersion: 3` is mandatory (a missing version is rejected, and
  * only 3 is accepted — Revision 11);
  *  - first-class `deviceId` and optional `client` provenance claims;
- *  - on the wire (`wireEnvelopeSchema`), `payload` is ALWAYS the sealed
- *    encryption slot `{"$e": {iv, ct}}` — E2EE is the only mode; plaintext
- *    payloads exist only inside a keyed client before sealing / after opening
- *    (`envelopeSchema` covers both so local appliers and fixtures type-check);
+ *  - `payload` is a plaintext object OR the encryption slot `{"$e": {iv, ct}}`
+ *    (reserved for E2EE; defined since envelope v2 so E2EE never breaks
+ *    the protocol); encrypted envelopes may carry `keyEpoch`, with absent
+ *    metadata meaning legacy epoch 0;
  *  - `seq` is deliberately absent: server-assigned ordering never travels inside
  *    the envelope (it rides on catch-up frames / WS ops frames instead).
  *
@@ -32,6 +32,8 @@ export const clientClaimSchema = z
   .min(1)
   .max(64)
   .regex(/^[a-z][a-z0-9-]*(:[a-z0-9-]+)?$/, "client must look like 'web', 'cli', or 'agent:<id>'");
+
+export const keyEpochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 export const encryptedPayloadSchema = z
   .object({
@@ -58,22 +60,12 @@ export const envelopeSchema = z
     affectedNodeIds: z.array(z.string().uuid()).max(10_000).default([]),
     opType: z.string().min(1),
     timestamp: z.string().datetime(),
+    keyEpoch: keyEpochSchema.optional(),
     payload: z.union([z.record(z.unknown()), encryptedPayloadSchema]),
   })
   .strict();
 
 export type Envelope = z.infer<typeof envelopeSchema>;
-
-/**
- * The relay wire boundary: every envelope crossing `/batch`, `/catch-up`, or
- * the WebSocket carries a SEALED `$e` payload. Plaintext envelopes are
- * rejected outright (fail loud, never relayed).
- */
-export const wireEnvelopeSchema = envelopeSchema.extend({
-  payload: encryptedPayloadSchema,
-});
-
-export type WireEnvelope = z.infer<typeof wireEnvelopeSchema>;
 
 export interface NewEnvelopeInput {
   workspaceId: string;
@@ -84,6 +76,7 @@ export interface NewEnvelopeInput {
   affectedNodeIds?: string[];
   opType: string;
   payload: Record<string, unknown> | { $e: { iv: string; ct: string } };
+  keyEpoch?: number;
   timestamp?: string;
 }
 
@@ -99,6 +92,7 @@ export function newEnvelope(input: NewEnvelopeInput): Envelope {
     affectedNodeIds: input.affectedNodeIds ?? [],
     opType: input.opType,
     timestamp: input.timestamp ?? new Date().toISOString(),
+    ...(input.keyEpoch !== undefined ? { keyEpoch: input.keyEpoch } : {}),
     payload: input.payload,
   });
 }
