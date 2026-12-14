@@ -344,32 +344,6 @@ CREATE TABLE IF NOT EXISTS node_grant (
 CREATE INDEX IF NOT EXISTS idx_node_grant_node ON node_grant (workspace_id, node_id);
 CREATE INDEX IF NOT EXISTS idx_node_grant_grantee ON node_grant (grantee_user_id);
 CREATE INDEX IF NOT EXISTS idx_node_grant_email ON node_grant (grantee_email);
-
--- Confidential shares (the parked §3.3's shipped half — READ-only): a
--- subtree render sealed client-side with a PASSWORD-DERIVED key (scrypt →
--- AES-GCM, the Bitwarden-Send / Proton-link-password pattern). The server
--- stores ONLY the ciphertext + the KDF salt/params (non-secret) + the
--- recipient email (the delivery hint — the inbox matches it like grants);
--- the password never reaches any route, and the grantee needs no membership
--- on the source workspace: possession of the row's read access + the
--- password (shared out of band) is the capability. display_name is the
--- owner's plaintext label (often the node title) — the grantee cannot
--- resolve the node (she is not a member), so the row carries its own name.
--- Coordination state, NOT op-log state.
-CREATE TABLE IF NOT EXISTS confidential_share (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT NOT NULL,
-    node_id TEXT NOT NULL,
-    recipient_email TEXT NOT NULL,
-    display_name TEXT NOT NULL,
-    artifact TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    kdf TEXT NOT NULL,
-    created_by TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    revoked_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_confidential_share_email ON confidential_share (recipient_email);
 `;
 
 export async function hashPassword(password: string): Promise<string> {
@@ -1066,116 +1040,6 @@ export class AuthStorage {
     return role !== null && role !== "owner";
   }
 
-  // --- confidential shares (password-sealed reads for non-members) -------------
-
-  createConfidentialShare(input: {
-    workspaceId: string;
-    nodeId: string;
-    recipientEmail: string;
-    displayName: string;
-    artifact: string;
-    salt: string;
-    kdf: string;
-    createdBy: string;
-  }): { id: string; createdAt: number } {
-    const id = uuidv7();
-    const createdAt = Date.now();
-    this.db
-      .prepare(
-        `INSERT INTO confidential_share (id, workspace_id, node_id, recipient_email, display_name, artifact, salt, kdf, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
-        input.workspaceId,
-        input.nodeId,
-        input.recipientEmail,
-        input.displayName,
-        input.artifact,
-        input.salt,
-        input.kdf,
-        input.createdBy,
-        createdAt,
-      );
-    this.shareSink?.sealedMinted({
-      id,
-      workspaceId: input.workspaceId,
-      nodeId: input.nodeId,
-      recipientEmail: input.recipientEmail,
-      displayName: input.displayName,
-      artifact: input.artifact,
-      salt: input.salt,
-      kdf: input.kdf,
-      createdBy: input.createdBy,
-    });
-    return { id, createdAt };
-  }
-
-  /** The ciphertext row when the caller's email matches the recipient. */
-  confidentialShareForReader(
-    id: string,
-    userId: string,
-  ): { artifact: string; salt: string; kdf: string } | null {
-    const row = this.db
-      .prepare(
-        `SELECT s.artifact AS artifact, s.salt AS salt, s.kdf AS kdf
-         FROM confidential_share s JOIN user u ON u.id = ?
-         WHERE s.id = ? AND s.revoked_at IS NULL AND s.recipient_email = u.email COLLATE NOCASE`,
-      )
-      .get(userId, id) as { artifact: string; salt: string; kdf: string } | undefined;
-    return row ?? null;
-  }
-
-  revokeConfidentialShare(id: string): boolean {
-    const changed =
-      this.db
-        .prepare("UPDATE confidential_share SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-        .run(Date.now(), id).changes > 0;
-    if (changed) this.shareSink?.sealedRevoked(id);
-    return changed;
-  }
-
-  /** The LIVE confidential shares addressed to the user — the inbox surface. */
-  confidentialShareInbox(userId: string): Array<{
-    id: string;
-    workspaceId: string;
-    nodeId: string;
-    displayName: string;
-    grantedByEmail: string | null;
-    grantedByDisplayName: string | null;
-    createdAt: number;
-  }> {
-    const rows = this.db
-      .prepare(
-        `SELECT s.id AS id, s.workspace_id AS workspace_id, s.node_id AS node_id,
-                s.display_name AS display_name, s.created_at AS created_at,
-                granter.email AS granter_email, granter.display_name AS granter_display_name
-         FROM confidential_share s
-         JOIN user u ON u.id = ?
-         LEFT JOIN user granter ON granter.id = s.created_by
-         WHERE s.revoked_at IS NULL AND s.recipient_email = u.email COLLATE NOCASE
-         ORDER BY s.created_at DESC`,
-      )
-      .all(userId) as Array<{
-      id: string;
-      workspace_id: string;
-      node_id: string;
-      display_name: string;
-      created_at: number;
-      granter_email: string | null;
-      granter_display_name: string | null;
-    }>;
-    return rows.map((row) => ({
-      id: row.id,
-      workspaceId: row.workspace_id,
-      nodeId: row.node_id,
-      displayName: row.display_name,
-      grantedByEmail: row.granter_email,
-      grantedByDisplayName: row.granter_display_name,
-      createdAt: row.created_at,
-    }));
-  }
-
   /** Every grant row across workspaces (revoked included) — the envelope backfill's source. */
   listAllGrants(): Array<{
     id: string;
@@ -1211,53 +1075,6 @@ export class AuthStorage {
       granteeUserId: row.grantee_user_id,
       granteeEmail: row.grantee_email,
       role: row.role,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      revokedAt: row.revoked_at,
-    }));
-  }
-
-  /** Every confidential-share row across workspaces (revoked included) — the envelope backfill's source. */
-  listAllConfidentialShares(): Array<{
-    id: string;
-    workspaceId: string;
-    nodeId: string;
-    recipientEmail: string;
-    displayName: string;
-    artifact: string;
-    salt: string;
-    kdf: string;
-    createdBy: string;
-    createdAt: number;
-    revokedAt: number | null;
-  }> {
-    const rows = this.db
-      .prepare(
-        `SELECT id, workspace_id, node_id, recipient_email, display_name, artifact, salt, kdf, created_by, created_at, revoked_at
-         FROM confidential_share ORDER BY created_at DESC`,
-      )
-      .all() as Array<{
-      id: string;
-      workspace_id: string;
-      node_id: string;
-      recipient_email: string;
-      display_name: string;
-      artifact: string;
-      salt: string;
-      kdf: string;
-      created_by: string;
-      created_at: number;
-      revoked_at: number | null;
-    }>;
-    return rows.map((row) => ({
-      id: row.id,
-      workspaceId: row.workspace_id,
-      nodeId: row.node_id,
-      recipientEmail: row.recipient_email,
-      displayName: row.display_name,
-      artifact: row.artifact,
-      salt: row.salt,
-      kdf: row.kdf,
       createdBy: row.created_by,
       createdAt: row.created_at,
       revokedAt: row.revoked_at,
@@ -1543,10 +1360,14 @@ export class AuthStorage {
     this.db.prepare("DELETE FROM recovery_code WHERE id = ?").run(id);
   }
 
-  /** Remove a workspace and all its membership rows (owner-initiated delete). */
+  /** Remove a workspace, its memberships, and retained grant authorization rows. */
   deleteWorkspace(workspaceId: string): void {
-    this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ?").run(workspaceId);
-    this.db.prepare("DELETE FROM workspace WHERE id = ?").run(workspaceId);
+    const run = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM node_grant WHERE workspace_id = ?").run(workspaceId);
+      this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ?").run(workspaceId);
+      this.db.prepare("DELETE FROM workspace WHERE id = ?").run(workspaceId);
+    });
+    run.immediate();
   }
 
   /** Profile fields editable from user settings (all optional). */

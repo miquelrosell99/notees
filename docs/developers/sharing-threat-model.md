@@ -116,6 +116,7 @@ op type, nothing in the semantic graph every client converges on.
   itself is re-served per request so a revocation is never masked by a
   cached shell.
 
+<<<<<<< HEAD
 ### Artifact-less links (retired plaintext path)
 
 - Server-rendered plaintext shares are retired: the server holds no derived
@@ -126,6 +127,22 @@ op type, nothing in the semantic graph every client converges on.
   Authorized owner clients re-publish sealed replacements
   (`POST /api/sharing/shares/:id/reseal`: mint replacement + revoke the
   predecessor, audit-chained via `replaces_id`).
+=======
+### Retired plaintext and raw-token paths
+
+- New public and confidential publications are atomic sealed-artifact writes.
+  There is no plaintext mint, artifact attachment route, or server-rendered
+  fallback. Existing legacy rows are backfilled and verified before their raw
+  token/confidential tables are dropped; existing public URLs continue by
+  digest. Startup aborts without dropping source data if verification fails.
+- Version 2 artifacts authenticate workspace id, root id, source revision, and
+  export time as AES-GCM associated data. Legacy raw artifacts remain readable.
+  Public and confidential lifecycle claims share the same expiry and
+  transactional access-count rules.
+- Trashing/deleting a share root revokes its artifacts through outer
+  `object.delete` metadata only. Workspace deletion and owner purge delete
+  ciphertext while preserving the minimal audit history.
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
 
 ## Audit and privacy
 
@@ -140,9 +157,10 @@ op type, nothing in the semantic graph every client converges on.
 - Retention: audit rows live in the coordination database alongside the
   share rows and are kept for the life of the deployment (they are small,
   append-only, and the owner's only window into capability use). Owner
-  export is the audit read API (`GET /api/sharing/audit`); owner deletion
-  rides workspace deletion — there is no per-row audit deletion, so the
-  trail cannot be selectively laundered.
+  export is the audit read API (`GET /api/sharing/audit`); workspace deletion
+  and artifact purge retain these minimal rows while deleting ciphertext.
+  There is no per-row audit deletion, so the trail cannot be selectively
+  laundered.
 - Audit access is owner/admin only (the same gate as share management).
   Audit rows are never exposed on any public or grantee-facing surface.
 
@@ -155,9 +173,8 @@ its evidence:
   (`guardRestrictedWrite` / `withinGrantClosure` in `routes-grants.ts`;
   unknown ids read as inside, placement of not-yet-materialized nodes is
   client-trusted).
-- Public tokens are 24 random bytes and were stored VERBATIM pre-consolidation
-  — CONFIRMED (the old `share_tokens` schema; the consolidated envelope is
-  digest-only).
+- Public tokens are 24 random bytes stored only as SHA-256 digests — CONFIRMED
+  (the consolidated envelope; raw-token tables and list responses are retired).
 - Unknown / revoked / expired links answer the same 404 — CONFIRMED
   (the public route's single not-found arm; pinned by the parity suite).
 - Expiry is server-side; revocation is immediate — CONFIRMED (liveness is

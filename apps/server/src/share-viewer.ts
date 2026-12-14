@@ -4,10 +4,9 @@
  *
  * A shared page can be a SEALED ARTIFACT: the publisher rendered the subtree
  * to self-contained HTML, sealed it with a fresh random 256-bit share key,
- * and the server stores ONLY the ciphertext (`share_tokens.artifact`).
- * `GET /s/:token` then serves this page — one request, zero build or runtime
- * dependencies, no external scripts/styles: a share renders on anyone's
- * browser, forever.
+ * and the server stores ONLY the ciphertext in its digest-addressed envelope.
+ * `GET /s/:token` claims a live artifact and serves this page — one request,
+ * zero build or runtime dependencies, no external scripts/styles.
  *
  * The sealed artifact format (the ONE format — ports must match):
  *   - random 12-byte IV;
@@ -79,7 +78,19 @@ export function renderShareViewer(ciphertextB64u: string): string {
       return fail("This link is missing its key — the part after the # was dropped when it was copied. Ask the sender for the full link.");
     }
     try {
-      var raw = b64uDecode(ARTIFACT_B64U);
+      var encodedArtifact = ARTIFACT_B64U;
+      var context = null;
+      if (encodedArtifact.trimStart().startsWith("{")) {
+        var envelope = JSON.parse(encodedArtifact);
+        if (envelope.version !== 2 || typeof envelope.workspaceId !== "string" ||
+            typeof envelope.nodeId !== "string" || !Number.isSafeInteger(envelope.sourceRevision) ||
+            !Number.isSafeInteger(envelope.sealedAt) || typeof envelope.data !== "string") {
+          throw new Error("bad share envelope");
+        }
+        context = envelope;
+        encodedArtifact = envelope.data;
+      }
+      var raw = b64uDecode(encodedArtifact);
       var keyBytes = b64uDecode(keyText);
       if (keyBytes.length !== 32) throw new Error("bad key length");
       var iv = raw.slice(0, 12);
@@ -90,7 +101,14 @@ export function renderShareViewer(ciphertextB64u: string): string {
       sealed.set(ct, 0);
       sealed.set(tag, ct.length);
       var key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
-      var plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, key, sealed);
+      var decryptOptions = { name: "AES-GCM", iv: iv };
+      if (context !== null) {
+        decryptOptions.additionalData = new TextEncoder().encode(
+          "notees-share-v2:" + context.workspaceId + ":" + context.nodeId + ":" +
+          context.sourceRevision + ":" + context.sealedAt
+        );
+      }
+      var plain = await crypto.subtle.decrypt(decryptOptions, key, sealed);
       view.srcdoc = new TextDecoder().decode(plain);
     } catch (e) {
       fail("The key doesn't match this share, or the share was tampered with. Ask the sender to re-publish it.");

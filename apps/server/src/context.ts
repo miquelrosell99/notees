@@ -24,7 +24,12 @@ import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 
 import { ShareEnvelopeStorage } from "./share-envelope.js";
+<<<<<<< HEAD
 import { ShareStorage } from "./shares.js";
+=======
+import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
+import { CalendarFeedStorage } from "./calendar-feeds.js";
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
 import { EditLeaseStorage } from "./edit-leases.js";
 import { ExternalRefStorage } from "./external-refs.js";
 import { SubscriptionBus } from "./bus.js";
@@ -42,6 +47,7 @@ export class ServerContext {
   readonly auth: AuthStorage;
   /** The inert plugin-manifest registry (runtime parked). */
   readonly plugins: PluginRegistry;
+<<<<<<< HEAD
   /** Read-only public share tokens (server coordination). */
   readonly shares: ShareStorage;
   /**
@@ -49,6 +55,11 @@ export class ServerContext {
    * (digest-only tokens, CHECK-constrained shapes) plus the
    * privacy-contracted audit trail.
    */
+=======
+  /** KOReader progress-sync (kosync) credentials + progress rows. */
+  readonly kosync: KosyncStorage;
+  /** Digest-only share envelopes, transactional artifact claims, and audit. */
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
   readonly shareEnvelope: ShareEnvelopeStorage;
   /** The shared external-identifier ↔ node mapping every connection-style
    *  integration consumes (calendar subscriptions first; the designed
@@ -96,7 +107,13 @@ export class ServerContext {
     this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
+<<<<<<< HEAD
     this.shares = new ShareStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
+=======
+    this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
+    this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
+    this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
     this.editLeases = new EditLeaseStorage(`${config.dataDir}/relay.db`);
     this.resolverCache = new ResolveCache(`${config.dataDir}/relay.db`);
@@ -112,6 +129,12 @@ export class ServerContext {
     this.idempotency = new IdempotencyStore();
     this.tickets = new TicketStore(config.wsTicketTtlMs);
     this.defaultWorkspace = defaultWorkspaceId();
+<<<<<<< HEAD
+=======
+    // Member grants still have a retained authorization table; its envelope
+    // backfill is idempotent and carries no capability tokens or artifacts.
+    this.shareEnvelope.backfillGrants(this.auth.listAllGrants());
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
     void hashPassword(randomBytesForDummy()).then((hash) => {
       this.dummyPasswordHash = hash;
     });
@@ -150,6 +173,12 @@ export class ServerContext {
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
         const committed = group.filter((env) => committedById.has(env.id));
+        const deletedNodeIds = committed
+          .filter((env) => env.opType === "object.delete")
+          .flatMap((env) => env.affectedNodeIds);
+        if (deletedNodeIds.length > 0) {
+          this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
+        }
         this.bus.broadcast(
           workspaceId,
           JSON.stringify({
@@ -168,7 +197,6 @@ export class ServerContext {
 
   async close(): Promise<void> {
     this.plugins.close();
-    this.shares.close();
     this.shareEnvelope.close();
     this.externalRefs.close();
     this.editLeases.close();

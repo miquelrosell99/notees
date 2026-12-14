@@ -211,7 +211,7 @@ describe("confidential shares", () => {
     expect(upperInbox.json().shares).toHaveLength(1);
   });
 
-  it("gates and validation: anonymous 401, plain accounts 403 on mint, unknown node 404, class node 422, over-cap artifact 422", async () => {
+  it("gates and validates without consulting node state: anonymous 401, plain accounts 403, opaque node ids 201, over-cap artifact 422", async () => {
     server = await makeTestServer();
     const nodeId = await createNode("Gates");
     const outsider = await mintUser("outsider@example.com");
@@ -243,6 +243,44 @@ describe("confidential shares", () => {
           method: "POST",
           url: "/api/confidential-shares",
           headers: { "content-type": "application/json", ...server.authHeaders },
+<<<<<<< HEAD
+=======
+          payload: publishBody(crypto.randomUUID()),
+        })
+      ).statusCode,
+    ).toBe(201);
+    const classId = crypto.randomUUID();
+    await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: {
+        envelopes: [
+          testEnvelope({
+            workspaceId: server.ctx.defaultWorkspace,
+            opType: "class.create",
+            payload: { classId, contentAst: [{ type: "text", text: "Genre" }] },
+          }),
+        ],
+      },
+    });
+    expect(
+      (
+        await server.app.inject({
+          method: "POST",
+          url: "/api/confidential-shares",
+          headers: { "content-type": "application/json", ...server.authHeaders },
+          payload: publishBody(classId),
+        })
+      ).statusCode,
+    ).toBe(201);
+    expect(
+      (
+        await server.app.inject({
+          method: "POST",
+          url: "/api/confidential-shares",
+          headers: { "content-type": "application/json", ...server.authHeaders },
+>>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
           payload: { ...base, artifact: "x".repeat(5 * 1024 * 1024 + 1) },
         })
       ).statusCode,
