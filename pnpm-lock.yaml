@@ -496,6 +496,9 @@ importers:
 
   packages/sync:
     dependencies:
+      '@notees/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@notees/protocol':
         specifier: workspace:*
         version: link:../protocol

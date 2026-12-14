@@ -9,8 +9,12 @@ predating this file.
 
 ## 2026-12-14
 
-- **fix(server): erase retired public-link tokens from SQLite storage.** The verified digest backfill now enables `secure_delete`, truncates the WAL, and VACUUMs after dropping legacy artifact tables. A regression pin proves the retired raw token appears in neither the live `relay.db` nor its WAL; backups remain outside live-database erasure.
-  - Verification: the new file-byte assertion failed before the fix and passes after it; sharing lifecycle 10 tests green.
+- **feat(sync): run isolated shared-space mirroring across independent keyed sessions.** The bootstrap planner emits support/schema/class/binding/collection/subtree operations in dependency order without materializing derived defaults. The single-leader runner serializes bidirectional conversion, persists complete converter/queue/cursor/scope state before submission, resumes uncertain crashes without duplicates or reflection, refreshes scope for new descendants, and supports read-only publication. Sessions own encryption, transport retry, and flushing.
+  - Verification: `@notees/sync` 83 tests + build/typecheck green, covering bootstrap, bidirectional edits, offline reconnect, duplicate delivery, crash windows, reflection, scope refresh, copied assets, and independent keys.
+  - Files: `packages/sync/{package.json,src/{index.ts,shared-space-bootstrap.ts,shared-space-runner.ts},test/shared-space-runner.test.ts}`, `pnpm-lock.yaml`, `CHANGELOG.md`.
+
+- **fix(server): erase retired public-link tokens and purged artifacts from SQLite storage.** The verified digest backfill and artifact/workspace purge paths now enable `secure_delete` before deletion, truncate the WAL, and VACUUM afterward. Regression pins prove the retired token and purged ciphertext appear in neither the live `relay.db` nor its WAL; backups remain outside live-database erasure.
+  - Verification: the new file-byte assertions failed before the fix and pass after it; sharing lifecycle 10 tests green.
   - Files: `apps/server/src/share-envelope.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.
 
 - **fix(web): declare the complete pre-delete subtree for sharing revocation.** `deleteObject` now authors every descendant id (fail-loud above the envelope's 10,000-id cap) instead of only the root, and `emptyTrash` declares the pre-empty trashed subtrees, allowing the relay to revoke nested public/confidential artifacts on parent trash or purge. Restoration does not reactivate them.
