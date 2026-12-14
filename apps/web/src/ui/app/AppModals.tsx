@@ -24,6 +24,7 @@ import { QuickCreateFab } from "../../features/block-editor/QuickCreateFab.js";
 import { AddSourceHost, requestAddSource } from "../../features/sources/AddSourceHost.js";
 import { ClassFieldsStepHost } from "../../features/modals/ClassFieldsStepHost.js";
 import { ImportHost } from "../../features/import/ImportHost.js";
+import { BatchHost } from "../../features/palette-batch/BatchHost.js";
 import { DeckView } from "../presentation/DeckView.js";
 
 export interface AppModalsProps {
@@ -172,6 +173,12 @@ export function AppModals(props: AppModalsProps) {
           picker may unmount the moment the pick lands, so the modal must
           outlive it. */}
       <ClassFieldsStepHost client={client} onOpenNode={openPage} />
+      {/* The batch modal's app-level host: the palette's bulk-write verb
+          rows (assign/remove class, add tag, move) request the modal through
+          the module-level queue, carrying the palette's filtered candidate
+          set; both store modes ride it (the host holds the mode-picked
+          client). */}
+      <BatchHost client={client} />
       {/* The unified import modal's app-level host: the palette's "Import…"
           row (and later the sidebar/settings entries) request the modal
           through the module-level queue; the workspace-creating sources

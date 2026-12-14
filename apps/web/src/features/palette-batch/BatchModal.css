@@ -1,0 +1,61 @@
+/* BatchModal — the palette batch flow's chrome: the argument step's class
+   list, the review step's affected-node list, and the footer's error line.
+   Token-only; dimensions track the modal's type metrics. */
+
+.nt-batch-modal .modal__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 12lh;
+}
+
+.nt-batch-argument {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: inherit;
+}
+
+.nt-batch-class-menu {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.nt-batch-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.nt-batch-summary {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.nt-batch-review-list {
+  margin: 0;
+  padding-inline-start: 1.2em;
+  max-height: 30vh;
+  overflow-y: auto;
+  line-height: 1.5;
+  width: 100%;
+}
+
+.nt-batch-overflow {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-batch-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.nt-batch-error {
+  color: var(--md-sys-color-error);
+  margin-inline-end: auto;
+}

@@ -57,7 +57,17 @@
  *               is a mergeable page), Focus mode (#12), Condensed: enter /
  *               exit (the condensed layer, where the host provides it and a
  *               page is open), Toggle theme, Sign
- *               out (a contribution point)
+ *               out (a contribution point), plus the batch verbs below
+ *  - Batch verbs  when a typed query leaves a filtered node set, the
+ *               Commands tail gains four bulk-write rows —
+ *               assign/remove class, add tag, move — whose subject set IS
+ *               the filtered results (Pages/Content/Date Pages, date-chain
+ *               nodes excluded, live-resolution staleness dropped). Chips
+ *               alone never arm them. Each row opens the batch modal (its
+ *               own app-level host) for the argument pick + affected-list
+ *               review; the confirmed gesture applies as ONE undo-journal
+ *               entry through the client's batch primitive
+ *               (features/palette-batch)
  *
  *  - `/` filter mode: a leading `/` swaps the results for
  *    a Filters section — the filter kinds (Daily pages, Pages, Blocks,
@@ -94,6 +104,11 @@ import {
 } from "../../ui/renderStateLabel.js";
 import { flipTheme, toggleFocusMode } from "../settings/deviceSettings.js";
 import { requestImport } from "../import/requestImport.js";
+import { requestBatch } from "../palette-batch/BatchHost.js";
+import {
+  BATCH_VERBS,
+  batchCandidateIds,
+} from "../palette-batch/batchModel.js";
 import { parseDateCandidates, isPlainYearQuery } from "../date-pickers/dateParser.js";
 import {
   bestScore,
@@ -968,8 +983,33 @@ export function CommandPalette({
     return sorted;
   }, [syncItems, contentItems, text, randomRows, home]);
 
+  // --- batch verbs: the filtered set doubles as the bulk-write candidate set --
+  // Node-group rows only (Pages/Content/Date Pages), date-chain nodes excluded
+  // (platform structure is never a bulk-write subject), stale rows dropped.
+  // The verbs answer a typed query only — chips alone never arm a bulk write
+  // (the With-class chip's member listing is a browsing state, and the
+  // empty-query home never bulk-writes the whole workspace).
+  const batchIds = useMemo(
+    () => (home || filterMode || text === "" ? [] : batchCandidateIds(client, filtered)),
+    // cacheVersion: candidate resolution reads the node cache.
+    [client, filtered, home, filterMode, text, cacheVersion],
+  );
+
+  const batchItems = useMemo<PaletteItem[]>(() => {
+    if (batchIds.length === 0) return [];
+    return BATCH_VERBS.map((entry) => ({
+      key: `batch:${entry.verb}`,
+      group: "Commands",
+      label: entry.label.replace("{n}", String(batchIds.length)),
+      icon: entry.icon,
+      keywords: entry.keywords,
+      run: () => requestBatch({ verb: entry.verb, nodeIds: batchIds }),
+    }));
+  }, [batchIds]);
+
   /** One flat list drives the keyboard: filter options in `/` mode, results otherwise. */
-  const flatCount = filterMode ? filterOptions.length : filtered.length;
+  const displayItems = filterMode ? [] : [...filtered, ...batchItems];
+  const flatCount = filterMode ? filterOptions.length : displayItems.length;
   const clampedActive = Math.min(activeIndex, Math.max(0, flatCount - 1));
 
   // Reset on open; keep the active row visible while arrowing. The Random
@@ -1125,7 +1165,7 @@ export function CommandPalette({
             />
           ) : (
             <>
-              {filtered.map((item) => {
+              {displayItems.map((item) => {
                 flatIndex += 1;
                 const index = flatIndex;
                 const groupLabel = item.group !== lastGroup ? item.group : null;
@@ -1173,7 +1213,7 @@ export function CommandPalette({
                 );
               })}
               {contentLoading && <div className="nt-palette-searching">Searching content…</div>}
-              {filtered.length === 0 && !contentLoading && (
+              {displayItems.length === 0 && !contentLoading && (
                 <div className="nt-palette-empty">
                   {anyChip
                     ? "Nothing matches these filters. Remove a filter or type to search within them."
