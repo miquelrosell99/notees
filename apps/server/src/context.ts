@@ -23,7 +23,6 @@ import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 
 import { ShareEnvelopeStorage } from "./share-envelope.js";
-import { ShareStorage } from "./shares.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
 import { CalendarFeedStorage } from "./calendar-feeds.js";
 import { EditLeaseStorage } from "./edit-leases.js";
@@ -47,14 +46,7 @@ export class ServerContext {
   readonly plugins: PluginRegistry;
   /** KOReader progress-sync (kosync) credentials + progress rows. */
   readonly kosync: KosyncStorage;
-  /** Read-only public share tokens (server coordination). */
-  readonly shares: ShareStorage;
-  /**
-   * The unified share envelope + audit (server coordination): one table for
-   * all three share kinds (digest-only tokens, CHECK-constrained shapes) plus
-   * the privacy-contracted audit trail. Legacy tables dual-write into it and
-   * backfill idempotently at boot; they stay intact for rollback.
-   */
+  /** Digest-only share envelopes, transactional artifact claims, and audit. */
   readonly shareEnvelope: ShareEnvelopeStorage;
   /** One-way iCal calendar subscriptions (server coordination — the shares ruling). */
   readonly calendars: CalendarSubscriptionStorage;
@@ -119,7 +111,6 @@ export class ServerContext {
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
     this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
-    this.shares = new ShareStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
     this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
@@ -147,15 +138,9 @@ export class ServerContext {
     this.idempotency = new IdempotencyStore();
     this.tickets = new TicketStore(config.wsTicketTtlMs);
     this.defaultWorkspace = defaultWorkspaceId();
-    // Boot-time envelope backfill: idempotent (the legacy unique index +
-    // INSERT OR IGNORE — a re-run inserts nothing and records no duplicate
-    // audit events), additive, and the legacy tables stay intact and
-    // dual-written, so rollback is "keep reading the old tables".
-    this.shareEnvelope.backfill({
-      links: this.shares.listAll(),
-      grants: this.auth.listAllGrants(),
-      sealed: this.auth.listAllConfidentialShares(),
-    });
+    // Member grants still have a retained authorization table; its envelope
+    // backfill is idempotent and carries no capability tokens or artifacts.
+    this.shareEnvelope.backfillGrants(this.auth.listAllGrants());
     void hashPassword(randomBytesForDummy()).then((hash) => {
       this.dummyPasswordHash = hash;
     });
@@ -201,6 +186,12 @@ export class ServerContext {
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
         const committed = group.filter((env) => committedById.has(env.id));
+        const deletedNodeIds = committed
+          .filter((env) => env.opType === "object.delete")
+          .flatMap((env) => env.affectedNodeIds);
+        if (deletedNodeIds.length > 0) {
+          this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
+        }
         this.bus.broadcast(
           workspaceId,
           JSON.stringify({
@@ -233,7 +224,6 @@ export class ServerContext {
   async close(): Promise<void> {
     await this.workspaces.close();
     this.plugins.close();
-    this.shares.close();
     this.shareEnvelope.close();
     this.calendars.close();
     this.calendarFeeds.close();

@@ -34,8 +34,6 @@ export function makeConfig(dataDir: string, overrides: Partial<ServerConfig> = {
     maxDocumentBytes: 100 * 1024 * 1024,
     loginPerMinute: 10,
     signupEnabled: false,
-    shareReads: "envelope",
-    legacyShareCutoff: null,
     corsOrigins: [],
     resolverTimeoutMs: 10_000,
     ...overrides,

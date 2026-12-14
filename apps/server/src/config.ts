@@ -75,21 +75,6 @@ export interface ServerConfig {
    * the route answers 404.
    */
   wordAddinDir?: string;
-  /**
-   * The share read source (NOTEES_SHARE_READS): "envelope" (default) serves
-   * the unified share surface from the consolidated digest-only envelope;
-   * "legacy" is the rollback switch — reads come from the retained legacy
-   * tables while dual-write stays active, so flipping back is zero-data-movement.
-   */
-  shareReads: "envelope" | "legacy";
-  /**
-   * The announced legacy-plaintext cutoff (NOTEES_LEGACY_SHARE_CUTOFF, epoch
-   * millis; absent = none announced): past it, live link shares still serving
-   * server-rendered PLAINTEXT are revoked (never deleted) and listed to the
-   * owner — the sealed-only migration's enforcement arm. Resealing itself is
-   * always client-side (the server cannot reseal E2EE content).
-   */
-  legacyShareCutoff: number | null;
 }
 
 export function generateApiKey(): string {
@@ -195,10 +180,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig &
     ],
     resolverTimeoutMs: intFromEnv(env, "NOTEES_RESOLVER_TIMEOUT_MS", 10_000),
     wordAddinDir: env.NOTEES_WORD_ADDIN_DIR ?? "",
-    shareReads: env.NOTEES_SHARE_READS?.trim().toLowerCase() === "legacy" ? "legacy" : "envelope",
-    legacyShareCutoff:
-      env.NOTEES_LEGACY_SHARE_CUTOFF !== undefined && env.NOTEES_LEGACY_SHARE_CUTOFF.trim().length > 0
-        ? intFromEnv(env, "NOTEES_LEGACY_SHARE_CUTOFF", 0)
-        : null,
   };
 }

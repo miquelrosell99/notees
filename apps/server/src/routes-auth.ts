@@ -847,6 +847,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (role !== "owner") {
       throw new AppError(403, "forbidden", "only the workspace owner can delete it");
     }
+    ctx.shareEnvelope.purgeWorkspace(id, principal.userId);
     await ctx.workspaces.drop(id);
     ctx.relay.deleteWorkspaceData(id);
     ctx.auth.deleteWorkspace(id);

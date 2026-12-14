@@ -211,7 +211,7 @@ describe("confidential shares", () => {
     expect(upperInbox.json().shares).toHaveLength(1);
   });
 
-  it("gates and validation: anonymous 401, plain accounts 403 on mint, unknown node 404, class node 422, over-cap artifact 422", async () => {
+  it("gates and validates without consulting node state: anonymous 401, plain accounts 403, opaque node ids 201, over-cap artifact 422", async () => {
     server = await makeTestServer();
     const nodeId = await createNode("Gates");
     const outsider = await mintUser("outsider@example.com");
@@ -246,7 +246,7 @@ describe("confidential shares", () => {
           payload: publishBody(crypto.randomUUID()),
         })
       ).statusCode,
-    ).toBe(404);
+    ).toBe(201);
     const classId = crypto.randomUUID();
     await server.app.inject({
       method: "POST",
@@ -271,7 +271,7 @@ describe("confidential shares", () => {
           payload: publishBody(classId),
         })
       ).statusCode,
-    ).toBe(422);
+    ).toBe(201);
     expect(
       (
         await server.app.inject({

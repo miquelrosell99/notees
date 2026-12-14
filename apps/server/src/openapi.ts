@@ -1213,52 +1213,34 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
 
   // --- shares (READ-ONLY public page shares; the write-collab variant stays parked) ----
   ["post", "/api/shares", {
-    summary: "Mint a public read-only share token for a page (owner/admin only)",
+    summary: "Atomically publish a sealed public read-only artifact (owner/admin only)",
     description:
-      "Share state is server-side coordination (like prefs), NOT operation-log state — no envelope, no op type. Returns the token and the public urlPath (`/s/<token>`; prefix the server origin for the full link). Threat note: possession of the URL IS the capability — the token is 24 random bytes (base64url), there is NO directory listing (unguessable tokens; unknown/revoked/expired all answer the same 404), revocation takes effect on the next request, and an optional expiresAt dies on its own. Classes are not shareable (422); trashed pages stop resolving immediately. Only the object API's default workspace can be shared (the object-authz scope).",
+      "One request carries the client-sealed artifact (legacy base64url iv ‖ tag ‖ ct or a version 2 envelope authenticating workspaceId, nodeId, sourceRevision, and sealedAt; 5 MiB cap) and its lifecycle policy; there is no plaintext mint or separate artifact PUT. The server does not read the derived node store. Returns the 24-byte base64url token and urlPath exactly once; only its SHA-256 digest is stored. expiresAt and maxAccesses are optional positive controls. Unknown, revoked, expired, and exhausted capabilities answer the same 404.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
       additionalProperties: false,
-      required: ["nodeId"],
+      required: ["nodeId", "artifact"],
       properties: {
         nodeId: objectIdField,
-        expiresAt: { type: "integer", description: "epoch millis after which the link stops resolving; omit = no expiry (must be in the future)" },
+        artifact: { type: "string", minLength: 1, description: "legacy base64url or version 2 sealed artifact, maximum 5 MiB" },
+        sourceRevision: { type: "integer", description: "client revision; must match a version 2 artifact" },
+        sealedAt: { type: "integer", description: "export epoch millis; must match a version 2 artifact" },
+        expiresAt: { type: "integer", description: "future epoch millis after which the link stops resolving" },
+        maxAccesses: { type: "integer", description: "positive maximum number of successful artifact claims" },
       },
     },
-    success: { status: 201, description: "{ share: { token, urlPath, nodeId, workspaceId, createdBy, createdAt, expiresAt, revokedAt } }" },
-    errors: ["validation_failed", "not_found"],
+    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdBy, createdAt, expiresAt, revokedAt, accessCount, maxAccesses, hasArtifact, sealedAt, sourceRevision } }" },
+    errors: ["validation_failed"],
   }],
   ["get", "/api/shares", {
-    summary: "List share tokens (owner/admin only; ?nodeId= filters to one page)",
+    summary: "List public share lifecycle rows (owner/admin only; ?nodeId= filters)",
     description:
-      "Every share of the default workspace, newest first — including revoked rows (revokedAt set), so managers see history. Scoped API keys authenticate as their user; the user must still be owner/admin.",
+      "Every public link of the default workspace, newest first, including revoked history. Rows carry accessCount/maxAccesses and artifact metadata, never a raw token or artifact bytes.",
     tags: ["Shares"],
     query: {
       nodeId: { description: "filter to one node's shares", type: "string" },
     },
-  }],
-  ["put", "/api/shares/:token/artifact", {
-    summary: "Attach (or replace) a share's sealed artifact — key-in-fragment",
-    description:
-      "Stores the SEALED artifact (b64u iv ‖ tag ‖ ct, self-contained HTML render sealed with the share key) verbatim. The decryption key never reaches any route — it lives only in the published link's #fragment; the viewer at GET /s/:token decrypts locally. Re-publish replaces the artifact; legacy rows without one keep the server-rendered path.",
-    tags: ["Shares"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["ciphertext"],
-      properties: { ciphertext: { type: "string", minLength: 1 } },
-    },
-    success: { status: 204, description: "stored" },
-    errors: ["unauthenticated", "forbidden", "not_found", "validation_failed"],
-  }],
-["delete", "/api/shares/:token", {
-    summary: "Revoke a share link (owner/admin only; effective immediately)",
-    description:
-      "Sets revoked_at — the next GET /s/:token answers 404. The row stays for history; already-revoked or unknown tokens 404.",
-    tags: ["Shares"],
-    params: { token: { description: "the opaque share token (base64url, NOT a uuid)", format: "opaque" } },
-    errors: ["not_found"],
   }],
   ["post", "/api/grants", {
     summary: "Grant a user read/edit access to a node's whole subtree (owner/admin only)",
@@ -1401,7 +1383,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/confidential-shares", {
     summary: "Publish a CONFIDENTIAL read share — a password-sealed subtree render for a non-member (owner/admin only)",
     description:
-      "The shipped half of confidential sharing (read-only): the owner's client renders the subtree, seals it with a key derived from a password shared OUT OF BAND (scrypt → AES-GCM, the iv‖tag‖ct layout), and this route stores ONLY the ciphertext + the KDF salt/params (non-secret) + the recipient email (the delivery hint). The password never reaches any route. The grantee needs no membership on the source workspace — an account on this server matching the recipient email (the inbox can address her) + the password is the whole capability. displayName is the owner's plaintext label (often the node title): the grantee cannot resolve the node (not a member), so the row carries its own name.",
+      "One atomic request stores ONLY the client-sealed ciphertext + KDF salt/params + recipient email and lifecycle policy. The server never reads the derived node store, plaintext, or password. The addressee needs an account matching recipientEmail and the out-of-band password. expiresAt and maxAccesses use the same liveness and transactional claim rules as public links; displayName is the owner-written label for a recipient who cannot resolve the node.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1424,6 +1406,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
             p: { type: "integer" },
           },
         },
+        expiresAt: { type: "integer", description: "future epoch millis after which the artifact stops resolving" },
+        maxAccesses: { type: "integer", description: "positive maximum number of successful artifact claims" },
       },
     },
     errors: ["validation_failed", "not_found"],
@@ -1431,13 +1415,13 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/confidential-shares/inbox", {
     summary: "The confidential-share inbox — password-sealed reads addressed to the caller's email",
     description:
-      "Every LIVE confidential share whose recipient email matches the caller, with the granter's identity and the plaintext display name (the caller is not a member of the source workspace — the row carries its own label). The operator key is not an addressee and answers an empty list. Opening rides GET /api/confidential-shares/:id/artifact + the out-of-band password.",
+      "Every live confidential share whose recipient email matches the caller, with granter identity, display name, expiresAt, accessCount, and maxAccesses. Revoked, expired, exhausted, and purged rows stay out. The operator key answers an empty list.",
     tags: ["Shares"],
   }],
   ["get", "/api/confidential-shares/:id/artifact", {
     summary: "Fetch one confidential share's CIPHERTEXT (the addressee's session only)",
     description:
-      "The artifact + KDF salt/params for a live confidential share whose recipient email matches the caller. Ciphertext only — decryption happens client-side with the out-of-band password; a wrong password fails GCM auth locally, never a partial render. Unknown, revoked, or not-addressed-to-this-account ids answer the same 404.",
+      "Atomically claims the artifact + KDF salt/params for a live confidential share whose recipient email matches the caller. Successful claims increment accessCount; denied, expired, revoked, exhausted, and wrong-account reads return the same 404 without incrementing it.",
     tags: ["Shares"],
     params: { id: { description: "the confidential share uuid" } },
     errors: ["not_found"],
@@ -1453,7 +1437,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/sharing/shares", {
     summary: "The unified share list across all three kinds (owner/admin only)",
     description:
-      "The share-management consolidation's single management surface: every share of the default workspace — public links, member grants, and confidential shares — newest first, revoked included (history). Filter with ?kind=link|grant|sealed and/or ?nodeId=. Rows carry the internal id and lifecycle ONLY: never the token (digest-only at rest — the raw token exists exactly once, in the mint response) and never artifact bytes; hasArtifact/sealedAt describe the snapshot. Reads come from the consolidated envelope; NOTEES_SHARE_READS=legacy is the rollback switch to the retained tables (dual-write stays active either way).",
+      "Every share of the default workspace — public links, member grants, and confidential shares — newest first, revoked included. Filter with ?kind=link|grant|sealed and/or ?nodeId=. Rows carry identity, lifecycle, accessCount/maxAccesses, hasArtifact, and sealedAt; never a raw token, token digest, or artifact bytes.",
     tags: ["Shares"],
     query: {
       kind: { description: "filter to one share kind: link | grant | sealed", type: "string" },
@@ -1463,9 +1447,18 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["delete", "/api/sharing/shares/:id", {
     summary: "Revoke any share by its internal id (owner/admin only; effective immediately)",
     description:
-      "Revokes the envelope row and mirrors the revocation into the retained legacy table, so a rollback to legacy reads cannot resurrect the share. The next public/inbox/artifact read 404s. Unknown or already-revoked ids 404.",
+      "Revokes the envelope row; the next public, inbox, or artifact read denies it. Unknown or already-revoked ids 404.",
     tags: ["Shares"],
-    params: { id: { description: "the unified share id (or a legacy:<digest> rollback-mode id)" } },
+    params: { id: { description: "the unified share id" } },
+    errors: ["not_found"],
+  }],
+  ["delete", "/api/sharing/shares/:id/artifact", {
+    summary: "Purge a public or confidential artifact while retaining minimal audit (owner/admin only)",
+    description:
+      "Deletes the ciphertext and its envelope row in one transaction. The public capability or confidential inbox entry dies immediately; mint/revoke/access/purge audit events remain without token, digest, content, or ciphertext. Unknown rows and grants 404.",
+    tags: ["Shares"],
+    params: { id: { description: "the unified share id" } },
+    success: { status: 204, description: "purged" },
     errors: ["not_found"],
   }],
   ["get", "/api/sharing/inbox", {
@@ -1474,16 +1467,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       "The unified inbox: {grants, confidential} — the live member grants matching the caller (pending email grants included, with the granter's identity and the caller's workspace role) plus the confidential shares addressed to her email. Item shapes are byte-identical to the legacy GET /api/grants/inbox and GET /api/confidential-shares/inbox routes, which stay as thin aliases during the transition. The operator key answers empty lists.",
     tags: ["Shares"],
   }],
-  ["get", "/api/sharing/legacy-plaintext", {
-    summary: "The legacy-plaintext register: links still serving server-rendered plaintext (owner/admin only)",
-    description:
-      "The sealed-only migration's owner surface: every link share carrying NO artifact (the reseal candidates) plus the rows the announced cutoff already revoked — REVOKED, never silently deleted, and reported here with status pending-reseal | revoked-by-cutoff | revoked. Reading this route runs the cutoff sweep (lazy enforcement — no background sweeper decides content access). cutoffAt echoes the announced NOTEES_LEGACY_SHARE_CUTOFF. Resealing is always client-side: the server never reseals E2EE content.",
-    tags: ["Shares"],
-  }],
   ["post", "/api/sharing/shares/:id/reseal", {
     summary: "Reseal a link share: mint the sealed replacement, revoke the predecessor (owner/admin only)",
     description:
-      "The authorized owner CLIENT rendered the live subtree and sealed the replacement artifact (b64u iv‖tag‖ct — the fragment key never reaches any route); this route mints the replacement link (a fresh token, returned ONCE in this response), revokes the predecessor immediately, and chains them via replacesId under new audit events. The snapshot's export time is the new row's sealedAt; omit expiresAt to inherit the predecessor's. Both sides mirror into the retained legacy tables (rollback safety). Unknown, revoked, or non-link ids 404.",
+      "Atomically mints a sealed replacement and revokes its predecessor in one SQLite transaction. The fresh token is returned once and chained via replacesId. Omit expiresAt or maxAccesses to inherit the predecessor's policy; accessCount starts at zero. Unknown, expired, exhausted, revoked, or non-link ids 404; any failure rolls back both sides.",
     tags: ["Shares"],
     params: { id: { description: "the unified share id of the link to replace" } },
     requestBody: {
@@ -1492,16 +1479,17 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       required: ["artifact"],
       properties: {
         artifact: { type: "string", minLength: 1 },
-        expiresAt: { type: "integer", description: "epoch millis; omit to inherit the predecessor's expiry (must be in the future)" },
+        expiresAt: { type: "integer", description: "future epoch millis; omit to inherit the predecessor's expiry" },
+        maxAccesses: { type: "integer", description: "positive access limit; omit to inherit the predecessor's limit" },
       },
     },
-    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId } } — the token rides this response only" },
+    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId, accessCount, maxAccesses } } — the token rides this response only" },
     errors: ["validation_failed", "not_found"],
   }],
   ["get", "/api/sharing/audit", {
     summary: "The share audit trail (owner/admin only) — lifecycle and access events, never secrets or content",
     description:
-      "Mint, refresh, revoke, expire, artifact access (ok/denied), backfill, and cutoff-revocation events for the default workspace, newest first; filter with ?shareId= / ?kind= / ?limit= (default 200, max 1000). A row carries the share id, kind, event, actor (where known), timestamp, and outcome — and NOTHING else: the audit table has no column that could hold a raw token, a digest, a fragment key, a password, an IP, a user agent, a title, or plaintext/ciphertext (the privacy contract in docs/developers/sharing-threat-model.md). Retention: rows live for the deployment's life; export is this route; deletion rides workspace deletion (no per-row deletion, so the trail cannot be selectively laundered).",
+      "Mint, revoke, expire, purge, artifact access (ok/denied), and backfill events for the default workspace, newest first; filter with ?shareId= / ?kind= / ?limit=. A row carries only share id, kind, event, actor, timestamp, and outcome. Artifact and workspace purge delete envelope rows and ciphertext but retain this minimal audit trail.",
     tags: ["Shares"],
     query: {
       shareId: { description: "filter to one share's events", type: "string" },
@@ -1510,9 +1498,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     },
   }],
   ["get", "/s/:token", {
-    summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",
+    summary: "The sealed public share viewer (UNAUTHENTICATED BY DESIGN)",
     description:
-      "GET-only, no credentials, no app — the page title, its block tree as nested lists, and its properties, projected by the export serializer (no JavaScript, no external resource; a strict CSP, no-store caching, nosniff, and no-referrer ride along). Missing, revoked, expired tokens and trashed pages are indistinguishable 404s (no enumeration oracle). The global per-IP rate limit is the only throttle.",
+      "Transactionally claims the stored ciphertext and returns the local-decryption viewer; the key remains in the URL fragment. Successful claims increment accessCount and can exhaust the link. Missing, revoked, expired, exhausted, purged, and source-deleted capabilities are indistinguishable 404s. Responses carry no-store, nosniff, no-referrer, and a strict CSP.",
     tags: ["Shares"],
     params: { token: { description: "the opaque share token from POST /api/shares", format: "opaque" } },
     success: { description: "text/html — the standalone read-only share document" },
