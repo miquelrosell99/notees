@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { createCipheriv } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -340,6 +340,8 @@ describe("digest-only legacy migration", () => {
       }
     }
     migratedDb.close();
+    expect(readFileSync(join(dataDir, "relay.db")).includes(token)).toBe(false);
+    expect(readFileSync(join(dataDir, "relay.db-wal")).includes(token)).toBe(false);
   });
 
   it("fails loud on an unverifiable legacy row without dropping its source table", async () => {

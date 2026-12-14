@@ -363,6 +363,7 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     const hasLinks = this.tableExists("share_tokens");
     const hasSealed = this.tableExists("confidential_share");
     if (!hasLinks && !hasSealed) return;
+    this.db.pragma("secure_delete = ON");
     const run = this.db.transaction(() => {
       if (hasLinks) {
         const rows = this.db.prepare("SELECT * FROM share_tokens").all() as LegacyLinkRaw[];
@@ -473,6 +474,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       if (hasSealed) this.db.exec("DROP TABLE confidential_share");
     });
     run.immediate();
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+    this.db.exec("VACUUM");
   }
 
   recordAudit(input: {
