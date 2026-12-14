@@ -251,6 +251,26 @@ describe("source and workspace lifecycle", () => {
     expect((await server.app.inject({ method: "GET", url: `/s/${link.token}` })).statusCode).toBe(404);
   });
 
+  it("applies the same revocation to trash.empty using the pre-empty subtree ids", async () => {
+    server = await makeTestServer();
+    const nodeId = crypto.randomUUID();
+    const link = (await mintLink(nodeId)).json().share;
+    const emptied = {
+      ...testEnvelope({
+        workspaceId: server.ctx.defaultWorkspace,
+        opType: "trash.empty",
+        payload: { $e: { iv: "aXY", ct: "Y2lwaGVydGV4dA" } },
+      }),
+      affectedNodeIds: [nodeId],
+    };
+
+    expect((await ingest(server, [emptied])).statusCode).toBe(200);
+    expect(server.ctx.shareEnvelope.get(link.id)!.revokedAt).not.toBeNull();
+    expect((await server.app.inject({ method: "GET", url: `/s/${link.token}` })).statusCode).toBe(404);
+    expect((await ingest(server, [emptied])).statusCode).toBe(200);
+    expect(server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: link.id }).filter((event) => event.event === "revoke")).toHaveLength(1);
+  });
+
   it("workspace deletion purges share rows and artifacts while retaining minimal audit", async () => {
     server = await makeTestServer();
     const setup = await server.app.inject({

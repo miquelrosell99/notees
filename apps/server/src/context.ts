@@ -227,7 +227,7 @@ export class ServerContext {
         const committedById = new Set(outcome.savedIds);
         const committed = fresh.filter((env) => committedById.has(env.id));
         const deletedNodeIds = committed
-          .filter((env) => env.opType === "object.delete")
+          .filter((env) => env.opType === "object.delete" || env.opType === "trash.empty")
           .flatMap((env) => env.affectedNodeIds);
         if (deletedNodeIds.length > 0) {
           this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
