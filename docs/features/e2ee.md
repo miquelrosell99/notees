@@ -23,6 +23,13 @@ with access to your unlocked device, your browser profile, or your account
 password can read what you can read. That trade is the same one every
 offline-capable E2EE product makes, stated here rather than assumed.
 
+The public share viewer has the related active-delivery boundary: although
+fragment keys never appear in HTTP requests, the relay serves the JavaScript
+that reads them. A malicious relay could replace that script to capture a key
+or decrypted page. Use a verified native client or independently obtained
+viewer when that active-server case matters; passive host, disk, and backup
+disclosure still exposes only ciphertext.
+
 ## How it works, in five sentences
 
 Your account has a master key, derived from your password via scrypt the
