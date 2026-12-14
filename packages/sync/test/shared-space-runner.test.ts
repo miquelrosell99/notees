@@ -468,6 +468,30 @@ describe("shared-space live mirroring", () => {
     expect(read.shared.relay.envelopeCount).toBe(2);
   });
 
+  it("restores reader mode from durable state and fails closed when it is unknown", async () => {
+    const h = await harness({ mode: "read" });
+    expect(h.runner.getState().mode).toBe("read");
+
+    const resumed = await reopen(h);
+    await h.shared.author(input(ids.sharedWorkspace, 2000, "object.update", {
+      objectId: ids.child,
+      description: "persisted reader mode",
+    }));
+    await resumed.flush();
+    expect(h.source.relay.envelopeCount).toBe(0);
+
+    const legacyState = { ...h.store.state! };
+    delete legacyState.mode;
+    h.store.state = legacyState;
+    const unknownMode = await reopen(h);
+    await h.shared.author(input(ids.sharedWorkspace, 3000, "object.update", {
+      objectId: ids.child,
+      description: "unknown mode stays read-only",
+    }));
+    await unknownMode.flush();
+    expect(h.source.relay.envelopeCount).toBe(0);
+  });
+
   it("resumes a crash before conversion persist without submitting", async () => {
     const h = await harness();
     const edit = input(ids.sourceWorkspace, 1000, "object.update", {

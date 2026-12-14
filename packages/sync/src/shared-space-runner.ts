@@ -159,7 +159,9 @@ export class SharedSpaceMirrorRunner {
     if (persisted !== null && persisted.version !== 1) {
       throw new Error(`unsupported shared-space mirror runner state version ${String(persisted.version)}`);
     }
-    return new SharedSpaceMirrorRunner(options, persisted ?? initialState(options.config, options.mode ?? "read-write"));
+    const state = persisted ?? initialState(options.config, options.mode ?? "read-write");
+    if (persisted === null) await options.store.save(clone(state));
+    return new SharedSpaceMirrorRunner(options, state);
   }
 
   private constructor(
