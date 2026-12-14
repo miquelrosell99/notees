@@ -27,14 +27,19 @@ offline-capable E2EE product makes, stated here rather than assumed.
 
 Your account has a master key, derived from your password via scrypt the
 moment you sign in — the server never sees the password or the key, only a
-key-check record. Each workspace has its own random 256-bit key; the server
-stores that key wrapped under your master key (user custody — the wrap only
-opens for a signed-in member). Every operation's payload is AES-256-GCM
-sealed with the workspace key before it leaves your device, with the
-ciphertext cryptographically bound to its envelope's id and workspace.
-Snapshots and file assets are sealed the same way. While the server is
-unreachable, your device keeps the workspace key in local custody, so edits
-stay sealed in the outbox and go out encrypted on recovery — never plaintext.
+key-check record. It also has a P-256 agreement identity whose private half is
+wrapped under that master key and whose public half has a comparable SHA-256
+fingerprint. Each workspace key epoch has its own independent random 256-bit
+key; the server stores a separate wrap for each recipient and epoch, opened
+through ephemeral ECDH + HKDF + AES-GCM. Every operation's payload is sealed
+before it leaves your device, with the ciphertext cryptographically bound to
+its envelope's id and workspace and tagged with its key epoch. Snapshots and
+file assets carry the same epoch selection. While the server is unreachable,
+your device keeps every retained epoch in local custody, so history stays
+readable and new edits are sealed under the current epoch — never plaintext.
+Legacy single-wrap workspaces are epoch 0. Removing a member stops their later
+membership and wraps; previously synced history remains readable to them,
+while continuing and rejoining members can receive every epoch.
 
 What the relay still sees: which workspace an op belongs to, who wrote it
 and when, what *kind* of change it was (the op type), and which nodes it
@@ -53,12 +58,13 @@ Two honest boundaries:
 
 One active-attacker defense worth naming: the password proves you know the
 secret, but a malicious server could in theory serve you a *different* wrapped
-master key and hope you don't notice. Notees notices — the account key's
-public fingerprint pins on your device at first sign-in (Settings → Security →
-Account Key shows it; it is safe to compare out of band), and a later sign-in
-whose key fingerprints differently is refused before any workspace opens. An
-account re-create or backup restore also changes the key — exactly when the
-warning should fire — and the pin reset there is the deliberate escape hatch.
+master key and hope you don't notice. Notees notices — the account master key's
+fingerprint pins on your device at first sign-in, and the agreement identity's
+public fingerprint is available for out-of-band comparison before invitation
+handoff. A later sign-in whose master fingerprint differs is refused before any
+workspace opens. An account re-create or backup restore also changes the key —
+exactly when the warning should fire — and the pin reset there is the deliberate
+escape hatch.
 
 ## Verifying it yourself
 
@@ -167,4 +173,8 @@ is `tag(16) ‖ ct`; key wraps are `iv(12) ‖ tag(16) ‖ ct`). An independent
 implementation that reproduces the ciphertext from the plaintext has a
 working, compatible encryptor — no source reading required. The vectors are
 covered by `packages/protocol/test/e2ee-vectors.test.ts`; a vector change is
-a wire change.
+a wire change. `packages/protocol/test-vectors/recipient-crypto.json` likewise
+pins the account fingerprint, private-JWK wrap, and recipient wrap across
+TypeScript, GTK, and Flutter, while
+`packages/protocol/fixtures/envelope-encrypted-mixed-epochs.json` pins replay
+across multiple workspace key epochs.
