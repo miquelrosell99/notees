@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(server): erase retired public-link tokens from SQLite storage.** The verified digest backfill now enables `secure_delete`, truncates the WAL, and VACUUMs after dropping legacy artifact tables. A regression pin proves the retired raw token appears in neither the live `relay.db` nor its WAL; backups remain outside live-database erasure.
+  - Verification: the new file-byte assertion failed before the fix and passes after it; sharing lifecycle 10 tests green.
+  - Files: `apps/server/src/share-envelope.ts`, `apps/server/test/sharing-e2ee-lifecycle.test.ts`, `CHANGELOG.md`.
+
 - **fix(web): declare the complete pre-delete subtree for sharing revocation.** `deleteObject` now authors every descendant id (fail-loud above the envelope's 10,000-id cap) instead of only the root, and `emptyTrash` declares the pre-empty trashed subtrees, allowing the relay to revoke nested public/confidential artifacts on parent trash or purge. Restoration does not reactivate them.
   - Verification: `workspace-client` 23 tests + `@notees/web` typecheck green, including the new three-level delete and pre-empty affected-id pins.
   - Files: `apps/web/src/core/workspace-client/{client-writes.ts,read-revisions.ts}`, `apps/web/test/workspace-client.test.ts`, `CHANGELOG.md`.
