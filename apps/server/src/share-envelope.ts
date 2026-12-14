@@ -354,6 +354,12 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     return this.db.prepare("SELECT 1 AS one FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
   }
 
+  private compactForErasure(): void {
+    this.db.pragma("secure_delete = ON");
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+    this.db.exec("VACUUM");
+  }
+
   /**
    * Carry raw-token links and confidential artifacts into the envelope, verify
    * every shared field through the digest/id read path, and only then drop the
@@ -474,8 +480,7 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       if (hasSealed) this.db.exec("DROP TABLE confidential_share");
     });
     run.immediate();
-    this.db.pragma("wal_checkpoint(TRUNCATE)");
-    this.db.exec("VACUUM");
+    this.compactForErasure();
   }
 
   recordAudit(input: {
@@ -936,6 +941,7 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
   }
 
   purgeArtifact(id: string, actorId: string): boolean {
+    this.db.pragma("secure_delete = ON");
     const run = this.db.transaction(() => {
       const row = this.get(id);
       if (row === null || (row.kind !== "link" && row.kind !== "sealed") || row.artifact === null) return false;
@@ -943,10 +949,13 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       this.db.prepare("DELETE FROM share_envelope WHERE id = ?").run(id);
       return true;
     });
-    return run.immediate();
+    const purged = run.immediate();
+    this.compactForErasure();
+    return purged;
   }
 
   purgeWorkspace(workspaceId: string, actorId: string): number {
+    this.db.pragma("secure_delete = ON");
     const run = this.db.transaction(() => {
       const rows = this.list(workspaceId);
       const now = Date.now();
@@ -959,7 +968,9 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       this.db.prepare("DELETE FROM share_envelope WHERE workspace_id = ?").run(workspaceId);
       return rows.length;
     });
-    return run.immediate();
+    const purged = run.immediate();
+    this.compactForErasure();
+    return purged;
   }
 
   grantMinted(input: {

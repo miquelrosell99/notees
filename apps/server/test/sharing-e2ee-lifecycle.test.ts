@@ -292,6 +292,8 @@ describe("source and workspace lifecycle", () => {
     });
     expect(purged.statusCode).toBe(204);
     expect(server.ctx.shareEnvelope.get(share.id)).toBeNull();
+    expect(readFileSync(join(server.dataDir, "relay.db")).includes(ARTIFACT)).toBe(false);
+    expect(readFileSync(join(server.dataDir, "relay.db-wal")).includes(ARTIFACT)).toBe(false);
     expect((await server.app.inject({ method: "GET", url: `/s/${share.token}` })).statusCode).toBe(404);
     const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: share.id });
     expect(events.map((event) => event.event)).toEqual(["purge", "mint"]);
