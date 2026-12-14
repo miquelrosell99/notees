@@ -17,7 +17,6 @@
  */
 
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
 import repl from "node:repl";
 import { format } from "node:util";
 import vm from "node:vm";
@@ -360,13 +359,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
       await local.push();
       return { classId, propertySchemaId, unbound: true };
     },
-    upload: async (filePath) => {
-      const bytes = readFileSync(filePath);
-      const form = new FormData();
-      form.append("file", new Blob([bytes]), basename(filePath));
-      const body = await client.postMultipart<{ assetId: string }>("/api/assets", form);
-      return body.assetId;
-    },
+    upload: async (filePath) => uploadAssetFile(client, local, filePath),
     // Mirrors `notees asset add` / `notees asset attach` — same shapes, same
     // idempotency story (see the command docs in cli.ts). Sequential by
     // design: scripts that need concurrency use pool() over upload().
@@ -380,7 +373,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
       const uploaded: Array<{ file: string; assetId: string }> = [];
       for (const file of files) {
         try {
-          uploaded.push({ file, assetId: await uploadAssetFile(client, file, objectId) });
+          uploaded.push({ file, assetId: await uploadAssetFile(client, local, file, objectId) });
         } catch (error) {
           failures.push({ file, error: error instanceof Error ? error.message : String(error) });
         }

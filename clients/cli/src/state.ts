@@ -15,12 +15,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import type { WorkspaceCustody } from "./recipient-custody.js";
+
 /** Stored credential from `notees auth login` (the state file is mode 0600). */
 export interface StoredCredential {
   kind: "apiKey" | "session";
   token: string;
   /** The api-keys row id — `notees auth logout` revokes it server-side. */
   keyId?: string;
+  /** Login session for the session-scoped account-identity routes. */
+  sessionToken?: string;
   email?: string;
   createdAt: string;
 }
@@ -48,6 +52,8 @@ export interface ServerState {
   credential?: StoredCredential;
   /** Cached master key (encrypted workspaces; written on first unlock). */
   masterKey?: CachedMasterKey;
+  /** Sealed custody records for offline reopens, keyed by workspace id. */
+  workspaceCustody?: Record<string, WorkspaceCustody>;
 }
 
 /**
@@ -244,10 +250,27 @@ export function clearCachedMasterKey(path: string, server: string): boolean {
     updateServerState(path, server, (current) => {
       const next = { ...current };
       delete next.masterKey;
+      delete next.workspaceCustody;
       return next;
     });
   }
   return had;
+}
+
+export function cachedWorkspaceCustody(path: string, server: string, workspaceId: string): WorkspaceCustody | undefined {
+  return loadState(path).servers[server]?.workspaceCustody?.[workspaceId];
+}
+
+export function storeCachedWorkspaceCustody(
+  path: string,
+  server: string,
+  workspaceId: string,
+  custody: WorkspaceCustody,
+): void {
+  updateServerState(path, server, (current) => ({
+    ...current,
+    workspaceCustody: { ...current.workspaceCustody, [workspaceId]: custody },
+  }));
 }
 
 export function profileDefaults(path: string, profile: string): ProfileDefaults {

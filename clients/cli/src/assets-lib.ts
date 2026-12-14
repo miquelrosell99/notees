@@ -6,7 +6,9 @@
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
+
+import { b64uEncode } from "@notees/protocol";
 
 import type { ApiClient } from "./client.js";
 import { CliError, EXIT } from "./exit-codes.js";
@@ -61,19 +63,62 @@ export async function assertObjectExists(local: LocalWorkspace, objectId: string
   await local.getObject(objectId);
 }
 
-/**
- * Upload one file's bytes (optionally attaching to a node) — returns the CAS
- * asset id. An unreadable file is a usage error, matching the CLI contract.
- */
-export async function uploadAssetFile(client: ApiClient, filePath: string, objectId?: string): Promise<string> {
+const EXTENSION_MIME: Record<string, string> = {
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+};
+
+function assetMimeType(bytes: Uint8Array, filePath: string): string | null {
+  const ascii = (offset: number, length: number): string => Buffer.from(bytes.slice(offset, offset + length)).toString("latin1");
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && ascii(1, 3) === "PNG") return "image/png";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return "image/webp";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE") return "audio/wav";
+  if (ascii(0, 5) === "%PDF-") return "application/pdf";
+  if (ascii(0, 4) === "PK\u0003\u0004" && ascii(30, 31) === "mimetypeapplication/epub+zip") {
+    return "application/epub+zip";
+  }
+  if (
+    ascii(0, 3) === "ID3" ||
+    (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] === 0xfb || bytes[1] === 0xf3 || bytes[1] === 0xf2))
+  ) {
+    return "audio/mpeg";
+  }
+  if (ascii(0, 4) === "OggS") return "audio/ogg";
+  if (ascii(0, 4) === "fLaC") return "audio/flac";
+  if (ascii(4, 4) === "ftyp") return "audio/mp4";
+  return EXTENSION_MIME[extname(filePath).toLowerCase()] ?? null;
+}
+
+/** Encrypt and upload one file under the workspace's current key epoch. */
+export async function uploadAssetFile(
+  client: ApiClient,
+  local: LocalWorkspace,
+  filePath: string,
+  objectId?: string,
+): Promise<string> {
   let bytes: Buffer;
   try {
     bytes = readFileSync(filePath);
   } catch (error) {
     throw new CliError(EXIT.usage, `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  const mimeType = assetMimeType(bytes, filePath);
+  if (mimeType === null) {
+    throw new CliError(
+      EXIT.domain,
+      "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
+    );
+  }
+  const sealed = await local.sealAsset(bytes);
   const form = new FormData();
-  form.append("file", new Blob([bytes]), basename(filePath));
+  form.append("file", new Blob([Buffer.from(sealed.blob)]), basename(filePath));
+  form.append("encrypted", "1");
+  form.append("mimeType", mimeType);
+  form.append("iv", b64uEncode(sealed.iv));
+  form.append("keyEpoch", String(sealed.keyEpoch));
   if (objectId !== undefined) form.append("objectId", objectId);
   const body = await client.postMultipart<{ assetId: string }>("/api/assets", form);
   return body.assetId;
