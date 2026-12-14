@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(cli): add recipient custody and shared-workspace onboarding.** `resolveKeyedCrypto` unwraps account identities and caller wraps into per-epoch keyrings with legacy epoch-0 dual-read, sealed offline custody, current-epoch writes, and mixed-epoch assets. New headless commands cover identity fingerprints, invitations, handoff, verified acceptance, member inspection, invite/revoke, and rotation. Login keeps the session token for identity routes without changing the mode-0600 state boundary.
+  - Verification: full CLI 354 tests + typecheck/build and built CLI smoke green, including a real two-account invite → handoff → editor sync → rotation flow with pre/post-rotation reads and asset downloads.
+  - Files: `clients/cli/src/{recipient-custody.ts,local-workspace.ts,workspace-sharing.ts,cli.ts,state.ts,assets-lib.ts,shell.ts}`, `clients/cli/test/{recipient-custody.test.ts,workspace-sharing.test.ts,cli.test.ts,workflow.test.ts,import-logseq-db.test.ts}`, `clients/cli/test/helpers/serve-harness.ts`, `clients/cli/README.md`, `CHANGELOG.md`.
+
 - **feat(server): coordinate isolated shared spaces and single mirror leadership.** Metadata-only shared-space records link one source root to an independent target workspace with source-owner authorization and active uniqueness. Bounded 30-second leader leases reject competing leaders, renew safely, and release on revocation; workspace deletion and shutdown clean up links, history, and leases. No titles, keys, plaintext, or mirror mappings reach this store.
   - Verification: shared-space 10 tests + OpenAPI coverage 5 tests + server typecheck green, including cross-workspace authZ, duplicates, lease conflicts/expiry, and cleanup.
   - Files: `apps/server/src/{app.ts,context.ts,openapi.ts,routes-auth.ts,routes-shared-spaces.ts,shared-spaces.ts}`, `apps/server/test/shared-spaces.test.ts`, `CHANGELOG.md`.

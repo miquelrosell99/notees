@@ -102,11 +102,12 @@ import {
 } from "@notees/query";
 
 import { ApiClient } from "./client.js";
-import { expandAssetInputs, fetchAssetInfo, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
+import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
 import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
 import { openLocalWorkspace, type KeySource, type LocalWorkspace } from "./local-workspace.js";
+import { ensureAccountIdentity } from "./recipient-custody.js";
 import {
   buildMarkdownBundle,
   collectClosure,
@@ -130,6 +131,17 @@ import { canPrompt, confirm, promptLine, promptSecret, stdinIsTty } from "./prom
 import { cachedMasterKey, clearCachedMasterKey, defaultConfigPath, defaultStatePath, profileDefaults, serverState, updateProfileDefaults, updateServerState, type StoredCredential } from "./state.js";
 import { formatTable, readStdin } from "./util.js";
 import { DEFAULT_WORKSPACE_ID, deriveUuid, uuidv7 } from "./uuid.js";
+import {
+  acceptWorkspaceInvitation,
+  authKeyShow,
+  handoffWorkspaceInvitation,
+  incomingInvitations,
+  inviteWorkspaceMember,
+  revokeWorkspaceInvitation,
+  rotateWorkspaceKey,
+  workspaceMembers,
+  type WorkspaceRole,
+} from "./workspace-sharing.js";
 import { parseZoteroRdf, type ZoteroItem, type ZoteroRdfParseResult } from "./zotero-rdf.js";
 
 export interface CliIo {
@@ -1924,24 +1936,7 @@ async function backlinks(ctx: CommandContext, id: string): Promise<void> {
 
 /** Upload bytes (optionally attaching to a node) — returns the CAS asset id, no output. */
 async function uploadAsset(ctx: CommandContext, filePath: string, objectId?: string): Promise<string> {
-  const assetId = await uploadAssetFile(ctx.client, await ctx.local(), filePath);
-  if (objectId !== undefined) {
-    const info = await fetchAssetInfo(ctx.client, assetId);
-    await submitEnvelope(
-      ctx,
-      "asset.attach",
-      {
-        objectId,
-        assetId: info.assetId,
-        hash: info.hash,
-        mimeType: info.mimeType,
-        size: info.size,
-        originalName: info.originalName,
-      },
-      [objectId, info.assetId],
-    );
-  }
-  return assetId;
+  return uploadAssetFile(ctx.client, await ctx.local(), filePath, objectId);
 }
 
 /**
@@ -2035,7 +2030,13 @@ async function assetAttach(ctx: CommandContext, assetId: string, options: { obje
   // rows without validating it — an attach to a dangling node id would
   // otherwise silently succeed and leave an orphan row).
   await assertObjectExists(await ctx.local(), options.object!);
-  const info = await fetchAssetInfo(ctx.client, assetId);
+  const info = await ctx.client.getJson<{
+    assetId: string;
+    hash: string;
+    mimeType: string;
+    size: number;
+    originalName: string;
+  }>(`/api/assets/${encodeURIComponent(assetId)}/info`);
   await submitEnvelope(
     ctx,
     "asset.attach",
@@ -2071,26 +2072,14 @@ async function assetList(ctx: CommandContext, options: { object?: string; limit?
   }
   const query = options.limit !== undefined ? `?limit=${encodeURIComponent(options.limit)}` : "";
   const body = await ctx.client.getJson<{
-    assets: Array<{ assetId: string; mimeType: string; size: number; originalName: string }>;
+    assets: Array<{ assetId: string; mimeType: string; size: number; originalName: string; objects: string[] }>;
     limit: number;
     total: number;
   }>(`/api/assets${query}`);
-  // Attached object ids come from the LOCAL keyed store's node_asset table
-  // (the zero-knowledge server holds no derived projection); --json keeps
-  // its additive `objects` field.
-  const local = await ctx.local();
-  const attachedStmt = local.store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
-  const withObjects = body.assets.map((asset) => ({
-    ...asset,
-    objects: (attachedStmt.all(asset.assetId) as Array<{ node_id: string }>).map((r) => r.node_id),
-  }));
   const listing =
     options.object !== undefined
-      ? (() => {
-          const filtered = withObjects.filter((asset) => asset.objects.includes(options.object!));
-          return { assets: filtered, limit: body.limit, total: filtered.length };
-        })()
-      : { ...body, assets: withObjects };
+      ? { assets: body.assets.filter((asset) => asset.objects.includes(options.object!)), limit: body.limit, total: body.assets.filter((asset) => asset.objects.includes(options.object!)).length }
+      : body;
   const human =
     listing.assets
       .map((asset) => `${asset.assetId}  ${asset.originalName} (${asset.mimeType}, ${asset.size} bytes)\n`)
@@ -2100,15 +2089,18 @@ async function assetList(ctx: CommandContext, options: { object?: string; limit?
 
 async function assetGet(ctx: CommandContext, id: string, options: { output?: string }): Promise<void> {
   const response = await ctx.client.getBytes(`/api/assets/${encodeURIComponent(id)}`);
-  const raw = new Uint8Array(await response.arrayBuffer());
+  const sealed = Buffer.from(await response.arrayBuffer());
   const iv = response.headers.get("x-notees-asset-iv");
+  const epochHeader = response.headers.get("x-notees-asset-key-epoch");
+  const keyEpoch = epochHeader === null ? 0 : Number.parseInt(epochHeader, 10);
+  if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) failUsage("the server returned an invalid asset key epoch");
   const bytes =
-    iv !== null
-      ? Buffer.from(await (await ctx.local()).requireCrypto().decryptAsset(b64uDecode(iv), raw))
-      : Buffer.from(raw);
+    iv === null
+      ? sealed
+      : Buffer.from(await (await ctx.local()).openAsset(sealed, b64uDecode(iv), keyEpoch));
   if (options.output !== undefined) {
     writeFileSync(options.output, bytes);
-    emit(ctx, `wrote ${bytes.length} bytes to ${options.output}\n`, { output: options.output, bytes: bytes.length });
+    emit(ctx, `wrote ${bytes.length} bytes to ${options.output}\n`, { output: options.output, bytes: bytes.length, ...(iv !== null ? { keyEpoch } : {}) });
     return;
   }
   ctx.io.stdout.write(bytes.toString("binary"));
@@ -5717,6 +5709,7 @@ async function authLogin(
     kind: "apiKey",
     token: created.token,
     keyId: created.apiKey.id,
+    sessionToken: login.token,
     email: login.user.email,
     createdAt: new Date().toISOString(),
   };
@@ -5738,6 +5731,7 @@ async function authLogin(
       salt: b64uEncode(salt),
       wrappedMaster: await wrapWorkspaceKey(machineKey, masterKey),
     });
+    await ensureAccountIdentity(keyClient, masterKey);
   } catch {
     // Custody is best-effort at login (a server without the custody surface,
     // a kdf-less account): the first keyed command names the unlock path.
@@ -5926,6 +5920,83 @@ async function authLock(ctx: CommandContext): Promise<void> {
       ? "cached master key cleared — the next keyed command needs NOTEES_EMAIL / NOTEES_PASSWORD again\n"
       : "no cached master key for this server+profile — nothing to clear\n",
     { cleared },
+  );
+}
+
+async function authEncryptionKey(ctx: CommandContext): Promise<void> {
+  const result = await authKeyShow(ctx.client, ctx.statePath, ctx.stateKey);
+  emit(
+    ctx,
+    `${result.fingerprint}\n${result.created ? "created" : "existing"} account encryption key for ${result.userId}\n`,
+    result,
+  );
+}
+
+async function addressedWorkspace(ctx: CommandContext, reference: string): Promise<{ client: ApiClient; id: string }> {
+  const client = new ApiClient({
+    server: ctx.client.server,
+    apiKey: ctx.client.apiKey,
+    workspace: reference,
+    statePath: ctx.statePath,
+    stateKey: ctx.stateKey,
+  });
+  const id = await client.workspaceId();
+  if (id === undefined) failUsage(`workspace "${reference}" did not resolve to an id`);
+  return { client, id };
+}
+
+async function workspaceInvitationList(ctx: CommandContext): Promise<void> {
+  const invitations = await incomingInvitations(ctx.client);
+  const rows = invitations.map((invitation) => [
+    invitation.id,
+    invitation.workspaceId,
+    invitation.role,
+    invitation.status,
+  ]);
+  emit(ctx, `${formatTable([["ID", "WORKSPACE", "ROLE", "STATUS"], ...rows])}\n`, { invitations });
+}
+
+async function workspaceInvitationAccept(ctx: CommandContext, invitationId: string): Promise<void> {
+  const result = await acceptWorkspaceInvitation(ctx.client, invitationId, ctx.statePath, ctx.stateKey);
+  emit(ctx, `accepted ${invitationId} for workspace ${result.workspaceId} (${result.role})\n`, result);
+}
+
+async function workspaceMemberList(ctx: CommandContext, reference: string): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, reference);
+  const members = await workspaceMembers(client, id);
+  const rows = members.map((member) => [member.email, member.role, member.userId]);
+  emit(ctx, `${formatTable([["EMAIL", "ROLE", "USER ID"], ...rows])}\n`, { workspaceId: id, members });
+}
+
+async function workspaceInvite(ctx: CommandContext, reference: string, email: string, role: WorkspaceRole): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, reference);
+  const invitation = await inviteWorkspaceMember(client, id, email, role);
+  emit(ctx, `${invitation.id}  ${invitation.status}\n`, { workspaceId: id, invitation });
+}
+
+async function workspaceHandoff(ctx: CommandContext, reference: string, invitationId: string): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, reference);
+  const result = await handoffWorkspaceInvitation(client, id, invitationId, ctx.statePath, ctx.stateKey);
+  emit(
+    ctx,
+    `handed off workspace epoch ${result.keyEpoch} to ${result.recipientId} (fingerprint ${result.fingerprint})\n`,
+    result,
+  );
+}
+
+async function workspaceRevoke(ctx: CommandContext, reference: string, invitationId: string): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, reference);
+  const result = await revokeWorkspaceInvitation(client, id, invitationId);
+  emit(ctx, `revoked ${invitationId}\n`, result);
+}
+
+async function workspaceRotate(ctx: CommandContext, reference: string): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, reference);
+  const result = await rotateWorkspaceKey(client, id, ctx.statePath, ctx.stateKey);
+  emit(
+    ctx,
+    `rotated workspace ${id} from epoch ${result.previousEpoch} to ${result.currentEpoch} for ${result.recipients} recipients\n`,
+    result,
   );
 }
 
@@ -6157,7 +6228,8 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   tag: { flags: "assign · unassign" },
   workflow: { flags: "list · enable <id> · disable <id>" },
   feature: { flags: "list · enable <feature> · disable <feature>" },
-  auth: { flags: "login · store --key-stdin · status" },
+  auth: { flags: "login · store --key-stdin · status · key show" },
+  workspace: { flags: "invitations · accept <id> · members · invite --role · handoff · rotate" },
   config: { flags: "set · get · list" },
   ops: { flags: "[opType]" },
   backlinks: { flags: "<id>" },
@@ -6767,6 +6839,58 @@ function buildProgram(): Command {
     .description("clear the cached master key (the password is required again on the next keyed command)")
     .action(async (_options: object, command: Command) => {
       await authLock(ctxOf(command, { allowMissingKey: true }));
+    });
+  const authKey = auth.command("key").description("account encryption identity for recipient key wraps");
+  authKey
+    .command("show")
+    .description("print this account's public-key fingerprint, creating its master-wrapped identity when missing")
+    .action(async (_options: object, command: Command) => {
+      await authEncryptionKey(ctxOf(command));
+    });
+
+  const workspace = program.command("workspace").description("shared-workspace membership and recipient key custody");
+  workspace
+    .command("invitations")
+    .description("list incoming shared-workspace invitations")
+    .action(async (_options: object, command: Command) => {
+      await workspaceInvitationList(ctxOf(command));
+    });
+  workspace
+    .command("accept <id>")
+    .description("verify an invitation's recipient wrap locally, then accept membership")
+    .action(async (id: string, _options: object, command: Command) => {
+      await workspaceInvitationAccept(ctxOf(command), id);
+    });
+  workspace
+    .command("members <workspace>")
+    .description("list workspace members and their reader/editor/owner roles")
+    .action(async (reference: string, _options: object, command: Command) => {
+      await workspaceMemberList(ctxOf(command), reference);
+    });
+  workspace
+    .command("invite <workspace> <email>")
+    .description("invite an account to a workspace")
+    .addOption(new Option("--role <role>", "recipient role").choices(["reader", "editor"]).default("reader"))
+    .action(async (reference: string, email: string, options: { role: WorkspaceRole }, command: Command) => {
+      await workspaceInvite(ctxOf(command), reference, email, options.role);
+    });
+  workspace
+    .command("handoff <workspace> <invitation>")
+    .description("wrap the current workspace key for the invitation recipient's verified public key")
+    .action(async (reference: string, invitation: string, _options: object, command: Command) => {
+      await workspaceHandoff(ctxOf(command), reference, invitation);
+    });
+  workspace
+    .command("revoke <workspace> <invitation>")
+    .description("revoke a pending workspace invitation")
+    .action(async (reference: string, invitation: string, _options: object, command: Command) => {
+      await workspaceRevoke(ctxOf(command), reference, invitation);
+    });
+  workspace
+    .command("rotate <workspace>")
+    .description("create the next workspace key epoch and wrap it for every current member")
+    .action(async (reference: string, _options: object, command: Command) => {
+      await workspaceRotate(ctxOf(command), reference);
     });
 
   const config = program

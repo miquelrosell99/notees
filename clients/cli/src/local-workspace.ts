@@ -19,7 +19,8 @@
  * invocations). An operator credential can never read a workspace key (403
  * by design) and a workspace whose key this credential cannot unwrap is
  * refused loudly; every workspace is keyed — E2EE is the only mode — and an
- * unkeyed (pre-E2EE legacy) workspace is refused outright, never served plaintext.
+ * unkeyed (pre-E2EE legacy) workspace is refused with the migrate-e2ee
+ * remediation, never served plaintext.
  *
  * The read projections below are the retired server content reads
  * (routes-objects.ts, commit) ported to run over the local derived
@@ -41,11 +42,15 @@ import {
   b64uDecode,
   b64uEncode,
   compareHlc,
+  decryptAssetBytes,
   deriveMachineKey,
+  encryptAssetBytes,
   importMasterKey,
   importWorkspaceKey,
   maxHlc,
   newEnvelope,
+  openWorkspaceKeyForRecipient,
+  unwrapAccountAgreementPrivateKey,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   type ContentAst,
@@ -67,10 +72,33 @@ import {
   type StoreBackend,
 } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
-import { HttpTransport, SyncEngine, SyncMeta, TransportError, keyCryptoProvider } from "@notees/sync";
+import {
+  HttpTransport,
+  SyncEngine,
+  SyncMeta,
+  TransportError,
+  keyCryptoProvider,
+  keyringCryptoProvider,
+  type EnvelopeCrypto,
+  type WorkspaceKeyring,
+} from "@notees/sync";
 
+import { ApiClient } from "./client.js";
 import { CliError, EXIT } from "./exit-codes.js";
-import { cachedMasterKey, storeCachedMasterKey } from "./state.js";
+import {
+  accountSessionClient,
+  fetchWorkspaceCustody,
+  readAccountIdentity,
+  recipientCustodyFromPage,
+  type WorkspaceCustody,
+  type WorkspaceKeyPage,
+} from "./recipient-custody.js";
+import {
+  cachedMasterKey,
+  cachedWorkspaceCustody,
+  storeCachedMasterKey,
+  storeCachedWorkspaceCustody,
+} from "./state.js";
 import { deriveUuid, uuidv7 } from "./uuid.js";
 
 /** The device identity stamped on CLI-authored envelopes. */
@@ -199,48 +227,60 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
   // guess). A NETWORK failure with an existing store + the best-effort
   // contract serves the last synced projection (offline-first); auth and
   // custody failures stay loud through the normal path.
-  let custody: Awaited<ReturnType<typeof probeCustody>>;
+  let custody: WorkspaceCustody | null = null;
+  let custodyOffline = false;
   try {
-    custody = await probeCustody(base, options.apiKey, options.workspaceId, fetchImpl);
+    const credentialClient = new ApiClient({ server: base, apiKey: options.apiKey, fetchImpl });
+    const identityClient =
+      options.statePath !== undefined && options.stateKey !== undefined
+        ? accountSessionClient(credentialClient, options.statePath, options.stateKey, fetchImpl)
+        : credentialClient;
+    custody = await probeCustody(base, options.apiKey, options.workspaceId, fetchImpl, identityClient);
   } catch (error) {
-    if (options.bestEffortSync === true && existsSync(join(options.storeDir, `${options.workspaceId}.db`)) && error instanceof CliError && error.exitCode === EXIT.network) {
-      // Serve offline below: custody stays unresolved and the bootstrap
-      // sync failure takes the best-effort branch (the engine is never
-      // constructed without the key).
-      custody = null as unknown as Awaited<ReturnType<typeof probeCustody>>;
-    } else {
-      throw error;
+    const offline =
+      options.bestEffortSync === true &&
+      existsSync(join(options.storeDir, `${options.workspaceId}.db`)) &&
+      error instanceof CliError &&
+      error.exitCode === EXIT.network;
+    if (!offline) throw error;
+    custodyOffline = true;
+    if (options.statePath !== undefined && options.stateKey !== undefined) {
+      custody = cachedWorkspaceCustody(options.statePath, options.stateKey, options.workspaceId) ?? null;
     }
   }
-  let crypto: ReturnType<typeof keyCryptoProvider> | undefined;
+  let crypto: CliCryptoProvider | undefined;
   let keySource: KeySource | null = null;
-  if (custody !== null && custody.keyed) {
-    if (custody.wrappedKey === undefined) {
-      throw new CliError(
-        EXIT.auth,
-        `workspace ${options.workspaceId} is encrypted and this credential cannot read its key ` +
-          "(workspace keys are user custody — sign in with `notees auth login` so the CLI holds a user credential)",
-      );
+  if (custody !== null) {
+    try {
+      const resolved = await resolveKeyedCrypto({
+        base,
+        apiKey: options.apiKey,
+        workspaceId: options.workspaceId,
+        custody,
+        fetchImpl,
+        ...(options.statePath !== undefined && options.stateKey !== undefined
+          ? { statePath: options.statePath, stateKey: options.stateKey }
+          : {}),
+      });
+      crypto = resolved.provider;
+      keySource = resolved.source;
+      if (options.statePath !== undefined && options.stateKey !== undefined) {
+        try {
+          storeCachedWorkspaceCustody(options.statePath, options.stateKey, options.workspaceId, custody);
+        } catch {
+          // The online custody record remains usable when its offline cache is read-only.
+        }
+      }
+    } catch (error) {
+      if (!custodyOffline || !existsSync(storePath)) throw error;
+      // A machine credential's wrap is server-held. With no cached master the
+      // existing store can still serve reads, but no engine is constructed.
     }
-    const resolved = await resolveKeyedCrypto({
-      base,
-      apiKey: options.apiKey,
-      workspaceId: options.workspaceId,
-      wrappedKey: custody.wrappedKey,
-      fetchImpl,
-      ...(options.statePath !== undefined && options.stateKey !== undefined
-        ? { statePath: options.statePath, stateKey: options.stateKey }
-        : {}),
-    });
-    crypto = resolved.provider;
-    keySource = resolved.source;
-  } else if (custody !== null) {
-    // E2EE is the only mode: an unkeyed workspace is a pre-E2EE legacy row —
-    // an unkeyed workspace is refused outright, never a plaintext session.
+  } else if (options.bestEffortSync !== true) {
     throw new CliError(
-      EXIT.domain,
-      `workspace ${options.workspaceId} shows no sealed snapshot — it predates E2EE; ` +
-        "plaintext sessions are unsupported (E2EE is the only mode)",
+      EXIT.auth,
+      `workspace ${options.workspaceId} is encrypted and this credential cannot read its key ` +
+        "(workspace keys are user custody — sign in with `notees auth login` so the CLI holds a user credential)",
     );
   }
 
@@ -277,95 +317,100 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
 /** How the envelope crypto for the workspace was resolved (surfaced by `notees auth unlock`). */
 export type KeySource = "cache" | "machine" | "password";
 
+type MasterKey = Awaited<ReturnType<typeof importMasterKey>>;
+type WorkspaceKey = Awaited<ReturnType<typeof importWorkspaceKey>>;
+
+export interface CliCryptoProvider extends EnvelopeCrypto {
+  readonly keyring: WorkspaceKeyring;
+  encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch: number }>;
+  decryptAsset(bytes: Uint8Array, iv: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
+}
+
+export interface ResolvedKeyedCrypto {
+  provider: CliCryptoProvider;
+  keyring: WorkspaceKeyring;
+  source: KeySource;
+}
+
 export interface ResolveKeyedCryptoOptions {
   base: string;
   apiKey: string;
   workspaceId: string;
-  wrappedKey: string;
+  wrappedKey?: string;
+  custody?: WorkspaceCustody;
   fetchImpl: typeof fetch;
   /** Both seams enable the master-key cache (state file, mode 0600). */
   statePath?: string;
   stateKey?: string;
 }
 
-/**
- * Resolve the envelope crypto for a keyed workspace. The CACHED master key
- * is tried first — a hit needs neither the password nor an /auth/unlock
- * round-trip; then MACHINE-KEY custody (a key minted with custody unwraps
- * the master key from its own token — no password, nothing cached); on miss
- * the password path re-derives the master key (/auth/unlock answers the KDF
- * record, the unwrap runs locally) and caches the raw bytes for later
- * invocations — the web client's persisted-custody parity (IndexedDB there,
- * the CLI state file here). A stale cache (rotated password, replaced key)
- * fails the unwrap locally and falls through, same as a failed machine
- * unwrap, to the password path, which overwrites the cache on success.
- */
-export async function resolveKeyedCrypto(
-  options: ResolveKeyedCryptoOptions,
-): Promise<{ provider: ReturnType<typeof keyCryptoProvider>; source: KeySource }> {
-  if (options.statePath !== undefined && options.stateKey !== undefined) {
-    const fromCache = await unlockFromCache(options.statePath, options.stateKey, options.wrappedKey);
-    if (fromCache !== undefined) return { provider: fromCache, source: "cache" };
-  }
-
-  // Machine-key custody: a key minted with custody opens the workspace with
-  // no password (the token itself unwraps the master key) — tried before the
-  // password path; a human key (404) or any failure falls through.
-  const fromMachine = await unlockFromMachineKey(options.base, options.apiKey, options.wrappedKey, options.fetchImpl);
-  if (fromMachine !== undefined) return { provider: fromMachine, source: "machine" };
-
-  const email = process.env.NOTEES_EMAIL;
-  const password = process.env.NOTEES_PASSWORD;
-  if (email === undefined || email.length === 0 || password === undefined || password.length === 0) {
-    throw new CliError(
-      EXIT.auth,
-      `workspace ${options.workspaceId} is encrypted — set NOTEES_EMAIL and NOTEES_PASSWORD so the CLI can ` +
-        "re-derive the master key and unwrap the workspace key " +
-        "(or unlock once with `notees auth unlock` to cache the master key; `notees auth lock` clears it)",
-    );
-  }
-  const kdfRecord = await fetchKdfRecord(options.base, options.apiKey, options.fetchImpl);
-  const { key, bytes } = await unwrapMasterKeyWithBytes(password, kdfRecord);
-  const provider = await workspaceCryptoFromMaster(key, options.wrappedKey);
-  if (options.statePath !== undefined && options.stateKey !== undefined) {
-    try {
-      storeCachedMasterKey(options.statePath, options.stateKey, b64uEncode(bytes));
-    } catch {
-      // Cache write is best-effort, same as the web client's custody store.
-    }
-  }
-  return { provider, source: "password" };
+export interface ResolveAccountMasterKeyOptions {
+  base: string;
+  apiKey: string;
+  fetchImpl: typeof fetch;
+  statePath?: string;
+  stateKey?: string;
 }
 
-/** Cache hit → the envelope crypto, or undefined (no cache / stale bytes). */
-async function unlockFromCache(
-  statePath: string,
-  stateKey: string,
-  wrappedKey: string,
-): Promise<ReturnType<typeof keyCryptoProvider> | undefined> {
+function keyForEpoch(keyring: WorkspaceKeyring, keyEpoch: number): WorkspaceKey {
+  const key = keyring.keys.get(keyEpoch) as WorkspaceKey | undefined;
+  if (key === undefined) throw new Error(`missing workspace key for epoch ${keyEpoch}`);
+  return key;
+}
+
+function providerFromKeyring(keyring: WorkspaceKeyring, legacy = false): CliCryptoProvider {
+  const provider = legacy ? keyCryptoProvider(keyForEpoch(keyring, 0)) : keyringCryptoProvider(keyring);
+  return {
+    ...provider,
+    keyring,
+    encryptAsset: async (bytes) => {
+      const keyEpoch = keyring.currentEpoch;
+      const sealed = await encryptAssetBytes(keyForEpoch(keyring, keyEpoch), bytes);
+      return { ...sealed, keyEpoch };
+    },
+    decryptAsset: (bytes, iv, keyEpoch = 0) => decryptAssetBytes(keyForEpoch(keyring, keyEpoch), iv, bytes),
+  };
+}
+
+async function legacyKeyFromMaster(masterKey: MasterKey, wrappedKey: string): Promise<WorkspaceKey> {
+  const workspaceKey = await unwrapWorkspaceKey(masterKey, wrappedKey);
+  const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", workspaceKey as never));
+  return importWorkspaceKey(raw);
+}
+
+export async function workspaceKeyringFromMaster(
+  masterKey: MasterKey,
+  custody: WorkspaceCustody,
+): Promise<WorkspaceKeyring> {
+  if (custody.kind === "legacy") {
+    return { currentEpoch: 0, keys: new Map([[0, await legacyKeyFromMaster(masterKey, custody.wrappedKey)]]) };
+  }
+  const privateKey = await unwrapAccountAgreementPrivateKey(masterKey, custody.account.wrappedPrivateJwk);
+  const keys = new Map<number, WorkspaceKey>();
+  for (const entry of custody.wraps) {
+    const key = await openWorkspaceKeyForRecipient(privateKey, entry.wrap, {
+      workspaceId: custody.workspaceId,
+      recipientId: custody.account.userId,
+      keyEpoch: entry.keyEpoch,
+    });
+    keys.set(entry.keyEpoch, key as WorkspaceKey);
+  }
+  if (custody.legacyWrappedKey !== undefined && !keys.has(0)) {
+    keys.set(0, await legacyKeyFromMaster(masterKey, custody.legacyWrappedKey));
+  }
+  if (!keys.has(custody.currentEpoch)) {
+    throw new Error(`missing workspace key for current epoch ${custody.currentEpoch}`);
+  }
+  return { currentEpoch: custody.currentEpoch, keys };
+}
+
+async function masterFromCache(statePath: string, stateKey: string): Promise<MasterKey | undefined> {
   const cached = cachedMasterKey(statePath, stateKey);
   if (cached === undefined) return undefined;
-  try {
-    const masterKey = await importMasterKey(b64uDecode(cached.bytes));
-    return await workspaceCryptoFromMaster(masterKey, wrappedKey);
-  } catch {
-    return undefined;
-  }
+  return importMasterKey(b64uDecode(cached.bytes));
 }
 
-/**
- * Machine-key custody (`GET /api-keys/self/custody`, the key authenticates
- * itself): the token derives the key that unwraps the stored master key,
- * which unwraps the workspace key — the key alone opens the workspace, no
- * password and nothing cached on disk. A human key (404) or any fetch/unwrap
- * failure returns undefined (the password path is the fallback).
- */
-async function unlockFromMachineKey(
-  base: string,
-  apiKey: string,
-  wrappedKey: string,
-  fetchImpl: typeof fetch,
-): Promise<ReturnType<typeof keyCryptoProvider> | undefined> {
+async function masterFromMachineKey(base: string, apiKey: string, fetchImpl: typeof fetch): Promise<MasterKey | undefined> {
   try {
     const response = await fetchImpl(`${base}/api/api-keys/self/custody`, {
       headers: { "x-api-key": apiKey },
@@ -374,28 +419,121 @@ async function unlockFromMachineKey(
     const body = (await response.json()) as { salt: string; wrappedMaster: string };
     const machineKey = await importMasterKey(deriveMachineKey(apiKey, b64uDecode(body.salt)));
     const unwrapped = await unwrapWorkspaceKey(machineKey, body.wrappedMaster);
-    // unwrapWorkspaceKey imports its result with workspace-key usages
-    // (encrypt/decrypt); the master must ALSO unwrap — re-import the raw
-    // bytes with the master usages (the recovery path never needs this: it
-    // only re-WRAPS the master).
     const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", unwrapped as never));
-    const masterKey = await importMasterKey(raw);
-    return await workspaceCryptoFromMaster(masterKey, wrappedKey);
+    return importMasterKey(raw);
   } catch {
     return undefined;
   }
 }
 
-/** Unwrap the workspace key with the master key and build the envelope crypto provider. */
-async function workspaceCryptoFromMaster(
-  masterKey: Parameters<typeof unwrapWorkspaceKey>[0],
-  wrappedKey: string,
-): Promise<ReturnType<typeof keyCryptoProvider>> {
-  const workspaceKey = await unwrapWorkspaceKey(masterKey, wrappedKey);
-  // CryptoKey stays opaque (skipLibCheck resolves the protocol's webcrypto
-  // types) — export to raw bytes for importWorkspaceKey inline.
-  const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", workspaceKey as never));
-  return keyCryptoProvider(await importWorkspaceKey(raw));
+function passwordFromEnv(workspaceId?: string): string {
+  const email = process.env.NOTEES_EMAIL;
+  const password = process.env.NOTEES_PASSWORD;
+  if (email === undefined || email.length === 0 || password === undefined || password.length === 0) {
+    const target = workspaceId === undefined ? "account encryption keys" : `workspace ${workspaceId}`;
+    throw new CliError(
+      EXIT.auth,
+      `${target} are encrypted — set NOTEES_EMAIL and NOTEES_PASSWORD so the CLI can re-derive the master key ` +
+        "(or unlock once with `notees auth unlock` to cache the master key; `notees auth lock` clears it)",
+    );
+  }
+  return password;
+}
+
+async function masterFromPassword(
+  options: ResolveAccountMasterKeyOptions,
+  workspaceId?: string,
+): Promise<{ key: MasterKey; bytes: Uint8Array }> {
+  const password = passwordFromEnv(workspaceId);
+  const kdfRecord = await fetchKdfRecord(options.base, options.apiKey, options.fetchImpl);
+  return unwrapMasterKeyWithBytes(password, kdfRecord);
+}
+
+export async function resolveAccountMasterKey(
+  options: ResolveAccountMasterKeyOptions,
+): Promise<{ key: MasterKey; source: KeySource }> {
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    try {
+      const key = await masterFromCache(options.statePath, options.stateKey);
+      if (key !== undefined) return { key, source: "cache" };
+    } catch {
+      // A malformed cache is a miss; machine and password custody remain available.
+    }
+  }
+  const machine = await masterFromMachineKey(options.base, options.apiKey, options.fetchImpl);
+  if (machine !== undefined) return { key: machine, source: "machine" };
+  const { key, bytes } = await masterFromPassword(options);
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    try {
+      storeCachedMasterKey(options.statePath, options.stateKey, b64uEncode(bytes));
+    } catch {
+      // Cache writes are best-effort.
+    }
+  }
+  return { key, source: "password" };
+}
+
+async function resolveCustody(options: ResolveKeyedCryptoOptions): Promise<WorkspaceCustody> {
+  if (options.custody !== undefined) return options.custody;
+  const client = new ApiClient({
+    server: options.base,
+    apiKey: options.apiKey,
+    fetchImpl: options.fetchImpl,
+  });
+  const identityClient =
+    options.statePath !== undefined && options.stateKey !== undefined
+      ? accountSessionClient(client, options.statePath, options.stateKey, options.fetchImpl)
+      : client;
+  try {
+    const recipient = await fetchWorkspaceCustody(client, options.workspaceId, identityClient);
+    if (recipient !== null) return recipient;
+  } catch (error) {
+    const status =
+      typeof error === "object" && error !== null && "details" in error
+        ? (error as { details?: unknown }).details
+        : undefined;
+    const missing =
+      typeof status === "object" && status !== null && "status" in status && status.status === 404;
+    if (!missing || options.wrappedKey === undefined) throw error;
+  }
+  if (options.wrappedKey === undefined) {
+    throw new CliError(EXIT.auth, `workspace ${options.workspaceId} has no key wrap readable by this credential`);
+  }
+  return { kind: "legacy", workspaceId: options.workspaceId, wrappedKey: options.wrappedKey };
+}
+
+export async function resolveKeyedCrypto(options: ResolveKeyedCryptoOptions): Promise<ResolvedKeyedCrypto> {
+  const custody = await resolveCustody(options);
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    try {
+      const master = await masterFromCache(options.statePath, options.stateKey);
+      if (master !== undefined) {
+        const keyring = await workspaceKeyringFromMaster(master, custody);
+        return { provider: providerFromKeyring(keyring, custody.kind === "legacy"), keyring, source: "cache" };
+      }
+    } catch {
+      // A stale cached master fails closed into the next custody arm.
+    }
+  }
+  const machine = await masterFromMachineKey(options.base, options.apiKey, options.fetchImpl);
+  if (machine !== undefined) {
+    try {
+      const keyring = await workspaceKeyringFromMaster(machine, custody);
+      return { provider: providerFromKeyring(keyring, custody.kind === "legacy"), keyring, source: "machine" };
+    } catch {
+      // A wrong machine wrap is a miss, never a plaintext fallback.
+    }
+  }
+  const { key, bytes } = await masterFromPassword(options, options.workspaceId);
+  const keyring = await workspaceKeyringFromMaster(key, custody);
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    try {
+      storeCachedMasterKey(options.statePath, options.stateKey, b64uEncode(bytes));
+    } catch {
+      // Cache writes are best-effort.
+    }
+  }
+  return { provider: providerFromKeyring(keyring, custody.kind === "legacy"), keyring, source: "password" };
 }
 
 /**
@@ -421,45 +559,50 @@ function mapSyncError(error: unknown, server: string): CliError {
   return new CliError(EXIT.domain, `sync failed: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-interface CustodyProbe {
-  keyed: boolean;
-  wrappedKey?: string;
-}
-
-/**
- * Custody detection, plus the wrapped key when this credential may read it.
- * A user credential answers the key endpoint 200 (wrapped key present) or
- * 404 ("no workspace key stored" — E2EE is the only mode, so the workspace
- * is keyed by definition and the custody error below names the unlock
- * path); an operator credential gets 403 by design — the relay snapshot
- * meta's `sealed` flag is the fallback signal (a sealed checkpoint only
- * exists when a keyed client produced it; an unsealed one is a pre-E2EE
- * legacy row and the open path refuses with the migrate-e2ee remediation).
- * The KDF record is NOT fetched here: it only exists for the password path
- * (an /auth/unlock round-trip wasted on every cache hit).
- */
 async function probeCustody(
   base: string,
   apiKey: string,
   workspaceId: string,
   fetchImpl: typeof fetch,
-): Promise<CustodyProbe> {
+  identityClient?: ApiClient,
+): Promise<WorkspaceCustody | null> {
   const headers = { "x-api-key": apiKey };
+  const client = new ApiClient({ server: base, apiKey, fetchImpl });
+  const recipientResponse = await fetchImpl(`${base}/api/workspaces/${encodeURIComponent(workspaceId)}/keys`, {
+    headers,
+  }).catch(() => null);
+  if (recipientResponse !== null && recipientResponse.ok) {
+    const page = (await recipientResponse.json()) as WorkspaceKeyPage;
+    const account = await readAccountIdentity(client, identityClient ?? client);
+    if (account === null) {
+      const wrappedKey = page.wrappedKey ?? page.legacyWrappedKey?.wrappedKey;
+      if (wrappedKey !== undefined) {
+        return { kind: "legacy", workspaceId, wrappedKey };
+      }
+      throw new CliError(
+        EXIT.auth,
+        "this account has no encryption identity — run `notees auth key show` before opening a shared workspace",
+      );
+    }
+    return recipientCustodyFromPage(workspaceId, page, account);
+  }
+  if (recipientResponse !== null && recipientResponse.status === 401) {
+    throw new CliError(EXIT.auth, "authentication failed — the server rejected this credential");
+  }
+  if (recipientResponse === null) throw new CliError(EXIT.network, `cannot reach server at ${base}`);
+
   const keyResponse = await fetchImpl(`${base}/api/workspaces/${encodeURIComponent(workspaceId)}/key`, {
     headers,
   }).catch(() => null);
   if (keyResponse !== null && keyResponse.ok) {
     const body = (await keyResponse.json()) as { wrappedKey: string };
-    return { keyed: true, wrappedKey: body.wrappedKey };
+    return { kind: "legacy", workspaceId, wrappedKey: body.wrappedKey };
   }
   if (keyResponse !== null && keyResponse.status === 401) {
-    // The credential itself is rejected — fail loud as auth (there is no
-    // keyless mode to fall back to).
     throw new CliError(EXIT.auth, "authentication failed — the server rejected this credential");
   }
-  if (keyResponse !== null && keyResponse.status === 403) {
-    // Operator (or anonymous) principal: keys are user custody. A sealed
-    // snapshot is the honest keyed signal available to this credential.
+  if (keyResponse === null) throw new CliError(EXIT.network, `cannot reach server at ${base}`);
+  if (recipientResponse.status === 403 || keyResponse.status === 403) {
     const statsResponse = await fetchImpl(
       `${base}/api/relay/v2/snapshot?workspaceId=${encodeURIComponent(workspaceId)}`,
       { headers },
@@ -468,17 +611,15 @@ async function probeCustody(
       statsResponse !== null && statsResponse.ok
         ? ((await statsResponse.json()) as { sealed?: boolean }).sealed === true
         : false;
-    return { keyed: sealed };
+    if (!sealed) {
+      throw new CliError(
+        EXIT.domain,
+        `workspace ${workspaceId} shows no sealed snapshot — it predates E2EE; ` +
+          "run scripts/migrate-e2ee.mts to key it (plaintext sessions are retired)",
+      );
+    }
   }
-  if (keyResponse === null) {
-    // The probe itself could not reach the server — network truth loud,
-    // not a silent keyless guess (there is no keyless mode).
-    throw new CliError(EXIT.network, `cannot reach server at ${base}`);
-  }
-  // Any other non-OK (404 "no workspace key stored" or unexpected): the
-  // workspace is keyed by definition (E2EE is the only mode); without a
-  // readable wrap the custody error below names the unlock path.
-  return { keyed: true };
+  throw new CliError(EXIT.auth, `workspace ${workspaceId} has no key wrap readable by this credential`);
 }
 
 /** /auth/unlock re-derives the kdf record for the account password. */
@@ -524,7 +665,7 @@ export class LocalWorkspace {
     readonly store: Store,
     private readonly transport: HttpTransport,
     private readonly clock: Clock,
-    private readonly crypto: ReturnType<typeof keyCryptoProvider> | undefined,
+    private readonly crypto: CliCryptoProvider | undefined,
   ) {}
 
   /** Engine bootstrap + one sync cycle (mirrors the web client's bootstrap). */
@@ -574,24 +715,18 @@ export class LocalWorkspace {
     }
   }
 
-  /** The workspace's E2EE provider (fails loud when custody is unresolved — e.g. the best-effort offline path). */
-  requireCrypto(): ReturnType<typeof keyCryptoProvider> {
-    if (this.crypto === undefined) {
-      throw new CliError(EXIT.auth, "workspace key unavailable — run `notees auth unlock` first");
-    }
-    return this.crypto;
-  }
-
   private engine_: SyncEngine | null = null;
   private get engine(): SyncEngine {
     if (this.engine_ === null) {
       // E2EE-only: the engine requires the envelope crypto — a session
       // without custody never reaches here (openLocalWorkspace resolves or
       // refuses loud).
-      const crypto = this.requireCrypto();
+      if (this.crypto === undefined) {
+        throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
+      }
       this.engine_ = new SyncEngine(this.store, this.transport, this.clock, {
         workspaceId: this.options.workspaceId,
-        crypto,
+        crypto: this.crypto,
         callbacks: {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log: locally-authored envelopes survive the
@@ -613,6 +748,16 @@ export class LocalWorkspace {
   /** Stable per-credential actor attribution (envelope actorId — a uuid). */
   private actorId(): string {
     return deriveUuid(`notees:actor:cli:${this.options.apiKey}:${this.options.workspaceId}`);
+  }
+
+  async sealAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch: number }> {
+    if (this.crypto === undefined) throw new CliError(EXIT.auth, "asset encryption requires an unlocked workspace key");
+    return this.crypto.encryptAsset(bytes);
+  }
+
+  async openAsset(bytes: Uint8Array, iv: Uint8Array, keyEpoch = 0): Promise<Uint8Array> {
+    if (this.crypto === undefined) throw new CliError(EXIT.auth, "asset decryption requires an unlocked workspace key");
+    return this.crypto.decryptAsset(bytes, iv, keyEpoch);
   }
 
   private storeIsEmpty(): boolean {

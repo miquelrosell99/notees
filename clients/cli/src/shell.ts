@@ -25,7 +25,7 @@ import { concatBundleMarkdown } from "@notees/export";
 import { describeOp, OP_CATALOG, type Envelope } from "@notees/protocol";
 
 import type { ApiClient } from "./client.js";
-import { expandAssetInputs, fetchAssetInfo, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
+import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
 import { CliError, EXIT } from "./exit-codes.js";
 import type { LocalWorkspace } from "./local-workspace.js";
 import { buildMarkdownBundle, fetchSchemaIndex } from "./markdown-export.js";
@@ -229,25 +229,6 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
     await local.push();
     return { savedCount: envelopes.length, savedIds: envelopes.map((envelope) => envelope.id) };
   };
-  const attachOne = async (assetId: string, objectId: string): Promise<{ assetId: string; objectId: string; attached: true }> => {
-    await assertObjectExists(local, objectId);
-    const info = await fetchAssetInfo(client, assetId);
-    await submitOps([
-      await makeOp(
-        "asset.attach",
-        {
-          objectId,
-          assetId: info.assetId,
-          hash: info.hash,
-          mimeType: info.mimeType,
-          size: info.size,
-          originalName: info.originalName,
-        },
-        [objectId, info.assetId],
-      ),
-    ]);
-    return { assetId: info.assetId, objectId, attached: true };
-  };
   return {
     api: client,
     get: async (id) => (await local.getObject(id)).object,
@@ -378,9 +359,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
       await local.push();
       return { classId, propertySchemaId, unbound: true };
     },
-    upload: async (filePath) => {
-      return uploadAssetFile(client, local, filePath);
-    },
+    upload: async (filePath) => uploadAssetFile(client, local, filePath),
     // Mirrors `notees asset add` / `notees asset attach` — same shapes, same
     // idempotency story (see the command docs in cli.ts). Sequential by
     // design: scripts that need concurrency use pool() over upload().
@@ -394,9 +373,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
       const uploaded: Array<{ file: string; assetId: string }> = [];
       for (const file of files) {
         try {
-          const assetId = await uploadAssetFile(client, local, file);
-          if (objectId !== undefined) await attachOne(assetId, objectId);
-          uploaded.push({ file, assetId });
+          uploaded.push({ file, assetId: await uploadAssetFile(client, local, file, objectId) });
         } catch (error) {
           failures.push({ file, error: error instanceof Error ? error.message : String(error) });
         }
@@ -409,7 +386,31 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
         ...(objectId !== undefined ? { objectId } : {}),
       };
     },
-    attachAsset: (assetId, objectId) => attachOne(assetId, objectId),
+    attachAsset: async (assetId, objectId) => {
+      await assertObjectExists(local, objectId);
+      const info = await client.getJson<{
+        assetId: string;
+        hash: string;
+        mimeType: string;
+        size: number;
+        originalName: string;
+      }>(`/api/assets/${encodeURIComponent(assetId)}/info`);
+      await submitOps([
+        await makeOp(
+          "asset.attach",
+          {
+            objectId,
+            assetId: info.assetId,
+            hash: info.hash,
+            mimeType: info.mimeType,
+            size: info.size,
+            originalName: info.originalName,
+          },
+          [objectId, info.assetId],
+        ),
+      ]);
+      return { assetId: info.assetId, objectId, attached: true };
+    },
     export: exportMarkdown,
     exportMd: exportMarkdown,
     makeOp,
@@ -473,7 +474,7 @@ async function probe(client: ApiClient): Promise<void> {
     );
   }
   try {
-    await client.getJson<unknown>("/api/operations?limit=1");
+    await client.getJson<unknown>("/api/property-schemas");
   } catch (error) {
     throw new CliError(
       error instanceof CliError ? error.exitCode : EXIT.auth,
