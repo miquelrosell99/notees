@@ -70,13 +70,17 @@ export async function publishSealedShare(
   };
 }
 
-async function defaultRender(client: ExportClient, nodeUuid: string): Promise<Uint8Array> {
-  // The sealed artifact must carry the WHOLE subtree — the render reads the
-  // fresh subtree surface (never the render cache, which drops folded /
-  // off-screen descendants the same way the clipboard copy did).
+export async function renderShareHtml(client: ExportClient, nodeUuid: string): Promise<Uint8Array> {
   const surface = await freshSubtreeSurface(client, [nodeUuid]);
-  const exported = await exportSubtreeFile(surface, nodeUuid, { format: "html" });
+  const exported = await exportSubtreeFile(surface, nodeUuid, {
+    format: "html",
+    refAccessGate: (id) => surface.subtreeNodeIds.has(id),
+  });
   return blobBytes(exported.blob);
+}
+
+async function defaultRender(client: ExportClient, nodeUuid: string): Promise<Uint8Array> {
+  return renderShareHtml(client, nodeUuid);
 }
 
 /**

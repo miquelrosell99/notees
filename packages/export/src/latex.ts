@@ -263,10 +263,12 @@ function renderBlock(block: ExportBlock): string {
         // (mirrors html.ts/docx.ts: blocks render, no nested outline).
         return renderBlocks(block.inlined.blocks);
       }
-      return block.link !== undefined
-        ? // Multi-file delivery: the [name](path) text convention.
-          `[${escapeLatex(block.link.name)}](${escapeLatex(block.link.path)})`
-        : `![[${block.nodeId}]]`;
+      return block.redactedLabel !== undefined
+        ? escapeLatex(block.redactedLabel)
+        : block.link !== undefined
+          ? // Multi-file delivery: the [name](path) text convention.
+            `[${escapeLatex(block.link.name)}](${escapeLatex(block.link.path)})`
+          : `![[${block.nodeId}]]`;
     case "query":
       return `\\begin{verbatim}\n${JSON.stringify(block.queryAst, null, 2)}\n\\end{verbatim}`;
     case "whiteboard":

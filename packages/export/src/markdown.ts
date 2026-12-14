@@ -401,10 +401,12 @@ function renderBlocksToLines(
         text =
           block.inlined !== null
             ? renderInlinedEmbed(block.inlined, options)
-            : block.link !== undefined
-              ? // Multi-file delivery: the target's exported file, linked.
-                `[${escapeLinkText(block.link.name)}](${renderHref(block.link.path)})`
-              : `![[${block.nodeId}]]`;
+            : block.redactedLabel !== undefined
+              ? block.redactedLabel
+              : block.link !== undefined
+                ? // Multi-file delivery: the target's exported file, linked.
+                  `[${escapeLinkText(block.link.name)}](${renderHref(block.link.path)})`
+                : `![[${block.nodeId}]]`;
         break;
       case "query":
         text = fenced("query", JSON.stringify(block.queryAst, null, 2));

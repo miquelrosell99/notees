@@ -11,8 +11,10 @@ import { b64uDecode, b64uEncode } from "@notees/protocol";
 
 import {
   publishSealedShare,
+  renderShareHtml,
   sealShareHtml,
 } from "../src/features/sharing/sealShare.js";
+import type { ExportClient } from "../src/features/export/exportSubtree.js";
 
 const SERVER = "https://notees.example.com";
 const HTML = new TextEncoder().encode("<html><body><h1>Quarterly plan</h1><p>secret body</p></body></html>");
@@ -38,6 +40,43 @@ describe("sealShareHtml", () => {
     const key = await crypto.subtle.importKey("raw", keyBytes as BufferSource, "AES-GCM", false, ["decrypt"]);
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, sealed as BufferSource);
     expect(new TextDecoder().decode(plain)).toBe(new TextDecoder().decode(HTML));
+  });
+});
+
+describe("renderShareHtml", () => {
+  it("redacts references outside the exported subtree instead of resolving them through the full client", async () => {
+    const rootId = "11111111-1111-4111-8111-111111111111";
+    const privateId = "22222222-2222-4222-8222-222222222222";
+    const root = {
+      id: rootId,
+      isClass: false,
+      isEmbedded: false,
+      parentId: null,
+      contentAst: [
+        { type: "text", text: "Shared root" },
+        { type: "mention", targetNodeId: privateId },
+        { type: "embed_ref", nodeId: privateId },
+      ],
+      classIds: [],
+    };
+    const client = {
+      getNode: (id: string) => (id === rootId ? root : undefined),
+      getNodeFresh: async (id: string) => (id === rootId ? root : undefined),
+      getChildren: () => [],
+      getChildrenFresh: () => [],
+      getEffectiveProperties: () => [],
+      getEffectivePropertiesFresh: () => [],
+      listPropertySchemas: () => [],
+      listPropertySchemasFresh: () => [],
+      effectiveClassColor: () => null,
+      effectiveClassIcons: () => new Map(),
+      effectiveClassParentlessBlock: () => false,
+      getDisplayName: (id: string) => (id === privateId ? "Private title" : null),
+    } as unknown as ExportClient;
+    const html = new TextDecoder().decode(await renderShareHtml(client, rootId));
+    expect(html).toContain("not shared");
+    expect(html).not.toContain("Private title");
+    expect(html).not.toContain(privateId);
   });
 });
 

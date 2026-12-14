@@ -387,10 +387,12 @@ function renderBlock(block: ExportBlock): string {
         // (mirrors the task spec: blocks render, no nested outline).
         return `<div class="embed">${renderBlocks(block.inlined.blocks)}</div>`;
       }
-      return block.link !== undefined
-        ? // Multi-file delivery: the target's exported file, linked.
-          `<p class="embed-ref"><a href="${escapeHtml(block.link.path)}">${escapeHtml(block.link.name)}</a></p>`
-        : `<p class="embed-ref">![[${block.nodeId}]]</p>`;
+      return block.redactedLabel !== undefined
+        ? `<p class="embed-ref">${escapeHtml(block.redactedLabel)}</p>`
+        : block.link !== undefined
+          ? // Multi-file delivery: the target's exported file, linked.
+            `<p class="embed-ref"><a href="${escapeHtml(block.link.path)}">${escapeHtml(block.link.name)}</a></p>`
+          : `<p class="embed-ref">![[${block.nodeId}]]</p>`;
     case "query":
       return `<pre class="query">${escapeHtml(JSON.stringify(block.queryAst, null, 2))}</pre>`;
     case "whiteboard":
