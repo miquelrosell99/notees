@@ -17,7 +17,8 @@ import { b64uEncode } from "@notees/protocol";
 
 import { blobBytes } from "../../core/workspace-client/asset-transport.js";
 import { exportSubtreeFile, freshSubtreeSurface, type ExportClient } from "../export/exportSubtree.js";
-import { createShare, putShareArtifact, resealShare, type ShareEntry } from "./shareApi.js";
+import { createShare, resealShare, type ShareEntry } from "./shareApi.js";
+import { encodeShareArtifact, shareArtifactAad, type ShareArtifactContext } from "./shareArtifact.js";
 
 export interface SealedShare {
   entry: ShareEntry;
@@ -31,11 +32,16 @@ export interface SealedShare {
 export async function sealShareHtml(
   html: Uint8Array,
   keyBytes: Uint8Array = crypto.getRandomValues(new Uint8Array(32)),
+  additionalData?: Uint8Array,
 ): Promise<{ artifact: string; keyBytes: Uint8Array }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await crypto.subtle.importKey("raw", keyBytes as BufferSource, "AES-GCM", false, ["encrypt"]);
   const sealed = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, html as BufferSource),
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv as BufferSource, ...(additionalData !== undefined ? { additionalData: additionalData as BufferSource } : {}) },
+      key,
+      html as BufferSource,
+    ),
   );
   // WebCrypto's seal is ct ‖ tag; the artifact layout is iv ‖ tag ‖ ct.
   const ct = sealed.slice(0, sealed.length - 16);
@@ -47,10 +53,29 @@ export async function sealShareHtml(
   return { artifact: b64uEncode(artifact), keyBytes };
 }
 
+export async function sealShareArtifact(
+  html: Uint8Array,
+  context: ShareArtifactContext,
+  keyBytes?: Uint8Array,
+): Promise<{ artifact: string; keyBytes: Uint8Array }> {
+  const sealed = await sealShareHtml(html, keyBytes, shareArtifactAad(context));
+  return { artifact: encodeShareArtifact(sealed.artifact, context), keyBytes: sealed.keyBytes };
+}
+
+export async function shareArtifactContext(client: ExportClient, nodeUuid: string): Promise<ShareArtifactContext> {
+  const root = await client.getNodeFresh(nodeUuid);
+  if (root === undefined || !root.isActive) throw new Error("Share root is missing or trashed.");
+  return {
+    workspaceId: root.workspaceId,
+    nodeId: nodeUuid,
+    sourceRevision: client.revision,
+    sealedAt: Date.now(),
+  };
+}
+
 /**
- * The full publish flow: mint the share, render + seal + attach the
- * artifact, return the `#key` link. `render` is injectable for tests (the
- * default renders the subtree through the export serializer).
+ * Render and seal locally before one atomic publish request, then return the
+ * `#key` link. `render` is injectable for tests.
  */
 export async function publishSealedShare(
   client: ExportClient,
@@ -58,11 +83,19 @@ export async function publishSealedShare(
   token: string,
   nodeUuid: string,
   render: (client: ExportClient, nodeUuid: string) => Promise<Uint8Array> = defaultRender,
+  policy: { expiresAt?: number; maxAccesses?: number } = {},
 ): Promise<SealedShare> {
-  const { share } = await createShare(serverUrl, token, nodeUuid);
   const html = await render(client, nodeUuid);
-  const { artifact, keyBytes } = await sealShareHtml(html);
-  await putShareArtifact(serverUrl, token, share.token, artifact);
+  const context = await shareArtifactContext(client, nodeUuid);
+  const { artifact, keyBytes } = await sealShareArtifact(html, context);
+  const { share } = await createShare(serverUrl, token, {
+    nodeId: nodeUuid,
+    artifact,
+    sourceRevision: context.sourceRevision,
+    sealedAt: context.sealedAt,
+    ...(policy.expiresAt !== undefined ? { expiresAt: policy.expiresAt } : {}),
+    ...(policy.maxAccesses !== undefined ? { maxAccesses: policy.maxAccesses } : {}),
+  });
   return {
     entry: share,
     url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}#${b64uEncode(keyBytes)}`,
@@ -71,6 +104,9 @@ export async function publishSealedShare(
 }
 
 export async function renderShareHtml(client: ExportClient, nodeUuid: string): Promise<Uint8Array> {
+  const root = await client.getNodeFresh(nodeUuid);
+  if (root === undefined || !root.isActive) throw new Error("Share root is missing or trashed.");
+  if (root.isClass) throw new Error("Classes are not shareable — share a page or a block.");
   const surface = await freshSubtreeSurface(client, [nodeUuid]);
   const exported = await exportSubtreeFile(surface, nodeUuid, {
     format: "html",
@@ -99,8 +135,9 @@ export async function resealLegacyShare(
   render: (client: ExportClient, nodeUuid: string) => Promise<Uint8Array> = defaultRender,
 ): Promise<{ url: string; replacementId: string }> {
   const html = await render(client, nodeUuid);
-  const { artifact, keyBytes } = await sealShareHtml(html);
-  const { share } = await resealShare(serverUrl, token, shareId, artifact);
+  const context = await shareArtifactContext(client, nodeUuid);
+  const { artifact, keyBytes } = await sealShareArtifact(html, context);
+  const { share } = await resealShare(serverUrl, token, shareId, artifact, undefined, context);
   return {
     url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}#${b64uEncode(keyBytes)}`,
     replacementId: share.id,

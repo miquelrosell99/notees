@@ -17,8 +17,9 @@ import { useState } from "react";
 import { Button } from "../../components/ui/kit/Button.js";
 import { type ExportClient } from "../export/exportSubtree.js";
 import { generateConfidentialPassphrase, sealConfidentialHtml } from "./confidentialCrypto.js";
-import { renderShareHtml } from "./sealShare.js";
+import { renderShareHtml, shareArtifactContext } from "./sealShare.js";
 import { copyToClipboard } from "../modals/clipboard.js";
+import { resolveSharePolicy, type SharePolicyDraft } from "./SharePolicyControls.js";
 import { createConfidentialShare } from "./shareApi.js";
 
 export function ConfidentialSection({
@@ -27,6 +28,7 @@ export function ConfidentialSection({
   nodeUuid,
   nodeName,
   client,
+  policy,
 }: {
   serverUrl: string;
   token: string;
@@ -34,6 +36,7 @@ export function ConfidentialSection({
   nodeName: string | undefined;
   /** The store client — renders the subtree. Absent in bare tests: disabled. */
   client: ExportClient | undefined;
+  policy: SharePolicyDraft;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState(generateConfidentialPassphrase);
@@ -53,7 +56,8 @@ export function ConfidentialSection({
       // the fresh subtree surface (never the render cache, which drops
       // folded / off-screen descendants the same way the clipboard did).
       const html = await renderShareHtml(client, nodeUuid);
-      const sealed = await sealConfidentialHtml(html, password);
+      const context = await shareArtifactContext(client, nodeUuid);
+      const sealed = await sealConfidentialHtml(html, password, undefined, context);
       await createConfidentialShare(serverUrl, token, {
         nodeId: nodeUuid,
         recipientEmail: email.trim(),
@@ -61,6 +65,9 @@ export function ConfidentialSection({
         artifact: sealed.artifact,
         salt: sealed.salt,
         kdf: sealed.kdf,
+        sourceRevision: context.sourceRevision,
+        sealedAt: context.sealedAt,
+        ...resolveSharePolicy(policy),
       });
       setDone(true);
       setLastPassword(password);

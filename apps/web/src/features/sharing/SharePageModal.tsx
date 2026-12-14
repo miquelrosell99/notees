@@ -32,7 +32,6 @@ import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import {
-  createShare,
   listUnifiedShares,
   revokeUnifiedShare,
   type UnifiedShareEntry,
@@ -40,6 +39,7 @@ import {
 import { GrantPeopleSection } from "./GrantPeopleSection.js";
 import { ConfidentialSection } from "./ConfidentialSection.js";
 import { publishSealedShare } from "./sealShare.js";
+import { resolveSharePolicy, SharePolicyControls, type SharePolicyDraft } from "./SharePolicyControls.js";
 import "./SharePageModal.css";
 
 export interface SharePageModalProps {
@@ -71,6 +71,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<SharePolicyDraft>({ expiresIn: "never", maxAccesses: "" });
 
   const refresh = useCallback(async () => {
     const { shares: list } = await listUnifiedShares(serverUrl, token, { kind: "link", nodeId: nodeUuid });
@@ -99,21 +100,13 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     setBusy(true);
     setError(null);
     try {
-      if (client !== undefined) {
-        // render + seal client-side; the server stores ciphertext
-        // only and the key travels in the link's #fragment.
-        const sealed = await publishSealedShare(client, serverUrl, token, nodeUuid);
-        if (sealed.entry.id != null) {
-          setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
-        }
-      } else {
-        const { share } = await createShare(serverUrl, token, nodeUuid);
-        if (share.id != null) {
-          setSessionUrls((prev) => ({
-            ...prev,
-            [share.id as string]: { url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}`, sealed: false },
-          }));
-        }
+      if (client === undefined) {
+        setError("Publishing needs the app client — open this dialog in the app.");
+        return;
+      }
+      const sealed = await publishSealedShare(client, serverUrl, token, nodeUuid, undefined, resolveSharePolicy(policy));
+      if (sealed.entry.id != null) {
+        setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
       }
       await refresh();
     } catch (err) {
@@ -172,6 +165,10 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
         revoked. A link's full URL is shown once, when it is created — older links stay listed
         and revocable, but cannot be re-copied (re-mint instead).
       </p>
+      {client === undefined && (
+        <p className="nt-share__hint">Publishing needs the app client — open this dialog in the app.</p>
+      )}
+      <SharePolicyControls value={policy} onChange={setPolicy} disabled={busy || client === undefined} />
 
       {loading ? (
         <div className="nt-share__loading">
@@ -182,8 +179,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           icon={<Icon path="mdi-share-variant" size={1.5} />}
           title="No share links yet"
           description="Create a link to publish a read-only copy of this page."
-          actionLabel="Create link"
-          onAction={() => void handleCreate()}
+          {...(client !== undefined ? { actionLabel: "Create link", onAction: () => void handleCreate() } : {})}
         />
       ) : (
         <ul className="nt-share__list">
@@ -244,14 +240,14 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
 
       {shares.length > 0 && liveShares.length > 0 && (
         <div className="nt-share__create">
-          <Button variant="primary" icon="mdi mdi-plus" disabled={busy} onClick={() => void handleCreate()}>
+          <Button variant="primary" icon="mdi mdi-plus" disabled={busy || client === undefined} onClick={() => void handleCreate()}>
             {busy ? "Creating…" : "Create another link"}
           </Button>
         </div>
       )}
       {shares.length > 0 && liveShares.length === 0 && !loading && (
         <div className="nt-share__create">
-          <Button variant="primary" icon="mdi mdi-plus" disabled={busy} onClick={() => void handleCreate()}>
+          <Button variant="primary" icon="mdi mdi-plus" disabled={busy || client === undefined} onClick={() => void handleCreate()}>
             {busy ? "Creating…" : "Create a new link"}
           </Button>
         </div>
@@ -270,6 +266,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           nodeUuid={nodeUuid}
           nodeName={nodeName}
           client={client}
+          policy={policy}
         />
       )}
 

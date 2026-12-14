@@ -1,14 +1,16 @@
 # Sharing
 
-Sharing a page mints a link, not a copy: the public view renders the page's *live* subtree at request time, and revocation or trashing the page ends it immediately. Public sharing is **read-only by design**: you mint an unguessable link, anyone holding it reads a static render of that one page — no account, no app, no write path. Sharing **with people** is the other half: per-node grants give a workspace member read or edit access to a node and its whole subtree (below). The HTTP endpoints are [api.md](../api.md)'s.
+Sharing a page publishes a **sealed snapshot**: your client renders the current subtree, encrypts it with a fresh key, and only then mints the link in one atomic request. Later edits never appear implicitly; **Refresh** renders the current subtree, mints a replacement link, and revokes its predecessor. Public sharing is **read-only by design**: anyone holding the unguessable link and its fragment key reads that one static document — no account, no app, no write path. Sharing **with people** is the other half: per-node grants give a workspace member read or edit access to a node and its whole subtree (below). The HTTP endpoints are [api.md](../api.md)'s.
 
 ## Create
 
-The node menu (context menu / page header / "…" button) → **Share…** → **Create link**. The modal shows the full URL with a **Copy** button; every link ever minted for the page lists there (newest first), each revocable on its own. **The link is the whole contract.** No viewer accounts, no permissions matrix — possession of the unguessable URL is the capability. The modal says so in one honest line ("Anyone with the link can read this page"), and the threat posture lives in the docs, not in scare chrome: no directory listing (unknown, revoked, and expired links answer the identical 404), optional expiry, immediate revocation.
+The node menu (context menu / page header / "…" button) → **Share…** → **Create link**. Expiry (24 hours, 7 days, 30 days, or never) and an optional positive maximum view count apply to both public and confidential snapshots. The modal shows the full URL with a **Copy** button; every link ever minted for the page lists there (newest first), each revocable on its own. **The link is the whole contract.** No viewer accounts, no permissions matrix — possession of the unguessable URL is the capability. The modal says so in one honest line ("Anyone with the link can read this page"), and the threat posture lives in the docs, not in scare chrome: no directory listing (unknown, revoked, and expired links answer the identical 404), optional expiry, immediate revocation.
 
 ## What the visitor gets
 
 `GET /s/<token>` answers one self-contained HTML document: the page title, its block tree as nested lists, its properties — the same hardened projection the HTML export uses ([exporting.md](exporting.md)). No JavaScript, no external resource, a strict content-security-policy, `no-store` caching, and no referrer leakage; the link carries no hint of your workspace or other pages. The viewer gets a document, not the app — no app chrome, no write surface of any kind; a strict CSP, `no-store`, and a no-referrer policy ride along so the link leaks nothing (not even back to itself).
+
+New artifacts carry a versioned envelope naming the workspace, root, client revision, and export time. Those fields are authenticated as AES-GCM associated data, so altering the snapshot's provenance fails decryption; older raw artifacts remain readable. The Shares hub shows the revision, export time, expiry, and view count.
 
 **References to nodes outside the shared subtree are redacted.** A mention, class link, or relation value pointing at anything that is not a descendant of the shared node renders as the neutral "not shared" label — never the target's title, never its raw uuid — in both render paths (the server render and the plan-08 sealed artifact, whose export passes the same gate). A link to a node inside the subtree (including standalone subpages, which the single-file render does not otherwise include) resolves normally. This closes the title-leak a shared page's link into a private node used to be.
 
@@ -35,7 +37,7 @@ Headless: `POST /api/confidential-shares {nodeId, recipientEmail, displayName, a
 
 ## Revoke and expiry
 
-Revocation is immediate: the next request on that link 404s. Trashing the page kills its links the same way. Minting may also set an `expiresAt` (API/CLI option) after which a link dies on its own.
+Revocation is immediate: the next request on that link 404s. Trashing or permanently deleting the share root revokes its public and confidential artifacts the same way; restoring a node never silently reactivates them. Expiry and an exhausted view limit produce the same indistinguishable 404 without incrementing the accepted-access count. **Delete copy** revokes the share and deletes its stored ciphertext while retaining the minimal audit history. Workspace deletion purges its shared artifacts. Previously downloaded plaintext is outside revocation, as with any E2EE sharing system.
 
 ## Calendar feeds — the same capability shape, one notch harder
 

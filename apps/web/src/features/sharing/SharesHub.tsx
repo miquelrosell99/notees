@@ -38,6 +38,7 @@ import {
   fetchShareAudit,
   fetchUnifiedInbox,
   listUnifiedShares,
+  purgeShareArtifact,
   revokeUnifiedShare,
   type ConfidentialShareEntry,
   type InboxGrantEntry,
@@ -114,6 +115,12 @@ export function SharesHub({
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }
 
+  function handlePurge(id: string): void {
+    purgeShareArtifact(serverUrl, credential, id)
+      .then(load)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  }
+
   /**
    * The sealed-only migration's owner action: re-render the live subtree,
    * seal a replacement artifact, and rotate the link (the legacy plaintext
@@ -184,9 +191,15 @@ export function SharesHub({
     if (entry.sealedAt !== null) {
       parts.push(`Snapshot exported ${relativeTime(new Date(entry.sealedAt).toISOString())}`);
     }
+    if (entry.sourceRevision !== undefined && entry.sourceRevision !== null) {
+      parts.push(`revision ${entry.sourceRevision}`);
+    }
     parts.push(`Created ${relativeTime(new Date(entry.createdAt).toISOString())}`);
     if (entry.expiresAt !== null) {
       parts.push(`Expires ${relativeTime(new Date(entry.expiresAt).toISOString())}`);
+    }
+    if (entry.maxAccesses !== undefined && entry.maxAccesses !== null) {
+      parts.push(`${entry.accessCount ?? 0}/${entry.maxAccesses} views`);
     }
     return parts.join(" · ");
   }
@@ -284,21 +297,33 @@ export function SharesHub({
                         {copiedId === entry.id ? "Copied" : "Copy"}
                       </Button>
                     )}
-                    {entry.kind === "link" && !entry.hasArtifact && (
+                    {entry.kind === "link" && (
                       <Button
                         variant="ghost"
                         size="sm"
-                        icon="mdi mdi-lock-plus-outline"
+                        icon={entry.hasArtifact ? "mdi mdi-refresh" : "mdi mdi-lock-plus-outline"}
                         disabled={resealingId !== null}
-                        title="Render and seal this page now, mint a replacement link, and revoke the plaintext one"
+                        title="Render the current subtree, mint a replacement link, and revoke this one"
                         onClick={() => void handleReseal(entry)}
                       >
-                        {resealingId === entry.id ? "Sealing…" : "Re-publish sealed"}
+                        {resealingId === entry.id ? "Sealing…" : entry.hasArtifact ? "Refresh" : "Re-publish sealed"}
                       </Button>
                     )}
                     <Button variant="ghost" size="sm" icon="mdi mdi-open-in-app" onClick={() => onOpenNode(entry.nodeId)}>
                       Open
                     </Button>
+                    {entry.hasArtifact && (
+                      <InlineConfirmButton
+                        variant="danger"
+                        size="sm"
+                        title="Delete the shared ciphertext"
+                        confirmTitle="Delete the shared copy now — the audit history is kept"
+                        cancelTitle="Keep the shared copy"
+                        onConfirm={() => handlePurge(entry.id)}
+                      >
+                        Delete copy
+                      </InlineConfirmButton>
+                    )}
                     <InlineConfirmButton
                       variant="danger"
                       size="sm"
