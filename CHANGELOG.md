@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(scripts): verify mixed-epoch E2EE logs independently.** `verify-e2ee-wire.mts` now unwraps the account identity and every recipient/epoch wrap through `/workspaces/:id/keys`, keeps the legacy singleton as epoch 0, selects each ciphertext's epoch, and fails explicitly for missing epoch keys. The live script test covers a legacy epoch-0 wrap plus a recipient epoch-1 wrap in one workspace, alongside plaintext detection, wrong-password refusal, and truncation.
+  - Verification: verify-e2ee-wire 5 end-to-end tests green, including mixed-epoch `VERIFY-E2EE-PASS` with 2/2 operations opened and schema-validated.
+  - Files: `scripts/verify-e2ee-wire.mts`, `apps/server/test/verify-e2ee-wire.test.ts`, `CHANGELOG.md`.
+
 - **feat(cli): add recipient custody and shared-workspace onboarding.** `resolveKeyedCrypto` unwraps account identities and caller wraps into per-epoch keyrings with legacy epoch-0 dual-read, sealed offline custody, current-epoch writes, and mixed-epoch assets. New headless commands cover identity fingerprints, invitations, handoff, verified acceptance, member inspection, invite/revoke, and rotation. Login keeps the session token for identity routes without changing the mode-0600 state boundary.
   - Verification: full CLI 354 tests + typecheck/build and built CLI smoke green, including a real two-account invite → handoff → editor sync → rotation flow with pre/post-rotation reads and asset downloads.
   - Files: `clients/cli/src/{recipient-custody.ts,local-workspace.ts,workspace-sharing.ts,cli.ts,state.ts,assets-lib.ts,shell.ts}`, `clients/cli/test/{recipient-custody.test.ts,workspace-sharing.test.ts,cli.test.ts,workflow.test.ts,import-logseq-db.test.ts}`, `clients/cli/test/helpers/serve-harness.ts`, `clients/cli/README.md`, `CHANGELOG.md`.

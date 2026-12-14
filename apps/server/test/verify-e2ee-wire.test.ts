@@ -24,11 +24,17 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  accountAgreementPublicKeyFingerprint,
   encryptEnvelope,
+  generateAccountAgreementKeyPair,
   generateWorkspaceKey,
   newEnvelope,
+  exportAccountAgreementPrivateKey,
+  exportAccountAgreementPublicKey,
   unwrapMasterKey,
+  wrapAccountAgreementPrivateKey,
   wrapWorkspaceKey,
+  wrapWorkspaceKeyForRecipient,
   type KdfRecord,
 } from "@notees/protocol";
 
@@ -45,6 +51,9 @@ let server: TestServer | null = null;
 let base = "";
 let sealedWorkspaceId = "";
 let leakyWorkspaceId = "";
+let ownerToken = "";
+let ownerMaster: Awaited<ReturnType<typeof unwrapMasterKey>> | null = null;
+let ownerUserId = "";
 
 // ASYNC spawn is load-bearing: the server under test listens IN THIS PROCESS,
 // and a synchronous execFileSync would block the event loop and deadlock the
@@ -96,6 +105,9 @@ beforeAll(async () => {
   // mint a workspace key, wrap it under the master — the exact bundle a
   // client would send.
   const master = await unwrapMasterKey(PASSWORD, kdf);
+  ownerToken = token;
+  ownerMaster = master;
+  ownerUserId = setup.json().user.id as string;
   const workspaceKey = await generateWorkspaceKey();
   const wrappedKey = await wrapWorkspaceKey(master, workspaceKey);
 
@@ -204,6 +216,88 @@ describe("verify-e2ee-wire (script)", () => {  it("the sealed workspace alone �
     expect(result.stdout).toContain("VERIFY-E2EE-FAIL");
     // The sealed workspace still reports its honest counts.
     expect(result.stdout).toContain("4 envelope(s), 4 decrypted+validated, 0 plaintext");
+  });
+
+  it("opens legacy epoch-0 and recipient epoch-1 ciphertext in one workspace", async () => {
+    const workspaceId = crypto.randomUUID();
+    const identity = await generateAccountAgreementKeyPair();
+    const publicJwk = await exportAccountAgreementPublicKey(identity.publicKey);
+    const privateJwk = await exportAccountAgreementPrivateKey(identity.privateKey);
+    const wrappedPrivateJwk = await wrapAccountAgreementPrivateKey(ownerMaster!, identity.privateKey);
+    const published = await server!.app.inject({
+      method: "POST",
+      url: "/api/auth/keys",
+      headers: { "content-type": "application/json", authorization: `Bearer ${ownerToken}` },
+      payload: { publicJwk, wrappedPrivateJwk, fingerprint: accountAgreementPublicKeyFingerprint(publicJwk) },
+    });
+    expect(published.statusCode).toBe(201);
+
+    const epochZeroKey = await generateWorkspaceKey();
+    const recipientWrap = await wrapWorkspaceKeyForRecipient(identity.publicKey, epochZeroKey, {
+      workspaceId,
+      recipientId: ownerUserId,
+      keyEpoch: 0,
+    });
+    const created = await server!.app.inject({
+      method: "POST",
+      url: "/api/workspaces",
+      headers: { "content-type": "application/json", authorization: `Bearer ${ownerToken}` },
+      payload: { id: workspaceId, name: "mixed epochs", wrappedKey: await wrapWorkspaceKey(ownerMaster!, epochZeroKey), recipientWrap },
+    });
+    expect(created.statusCode).toBe(201);
+    const epochZeroEnvelope = await encryptEnvelope(
+      epochZeroKey,
+      newEnvelope({
+        workspaceId,
+        actorId: "99999999-8888-4777-8666-555555555555",
+        deviceId: "verify-device",
+        client: "test",
+        hlc: { physical: 1_700_000_000_300, logical: 0 },
+        affectedNodeIds: [],
+        opType: "object.create",
+        payload: pagePayload("epoch zero"),
+      }),
+    );
+    expect((await ingest(server!, [epochZeroEnvelope])).statusCode).toBe(200);
+
+    const epochOneKey = await generateWorkspaceKey();
+    const epochOneWrap = await wrapWorkspaceKeyForRecipient(identity.publicKey, epochOneKey, {
+      workspaceId,
+      recipientId: ownerUserId,
+      keyEpoch: 1,
+    });
+    const rotated = await server!.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspaceId}/key-epochs`,
+      headers: { "content-type": "application/json", authorization: `Bearer ${ownerToken}` },
+      payload: {
+        expectedEpoch: 0,
+        newEpoch: 1,
+        wraps: [epochOneWrap],
+        removeUserIds: [],
+      },
+    });
+    expect(rotated.statusCode).toBe(200);
+    const epochOneEnvelope = await encryptEnvelope(
+      epochOneKey,
+      newEnvelope({
+        workspaceId,
+        actorId: "99999999-8888-4777-8666-555555555555",
+        deviceId: "verify-device",
+        client: "test",
+        hlc: { physical: 1_700_000_000_301, logical: 0 },
+        affectedNodeIds: [],
+        opType: "object.create",
+        payload: pagePayload("epoch one"),
+      }),
+      1,
+    );
+    expect((await ingest(server!, [epochOneEnvelope])).statusCode).toBe(200);
+
+    const result = await runScript(["--workspace", workspaceId, "--password-env", "NOTEES_VERIFY_TEST_PASSWORD"], PASSWORD);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("2 envelope(s), 2 decrypted+validated, 0 plaintext");
+    expect(result.stdout).toContain("VERIFY-E2EE-PASS");
   });
 
   it("a wrong password → refused at login, before any claim", async () => {

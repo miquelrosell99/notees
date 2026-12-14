@@ -13,9 +13,10 @@
  *      The master key is derived from the password alone (scrypt, params from
  *      the record) — the verifier inside unwrapMasterKey fail-fasts on a
  *      wrong password before anything else happens.
- *   2. GET /workspaces → per workspace: GET /workspaces/:id/key (user custody)
- *      → unwrap the workspace key under the master. A 404 means the workspace
- *      is UNSEALED — the script says so loudly instead of skipping it.
+ *   2. GET /workspaces → per workspace: GET /workspaces/:id/keys (recipient
+ *      custody) → unwrap the account identity and every recipient/epoch wrap;
+ *      the legacy singleton remains an epoch-0 fallback. A 404 means the
+ *      workspace is UNSEALED — the script says so loudly instead of skipping it.
  *   3. POST /relay/v2/catch-up pages the relay log: EVERY envelope payload
  *      must be the reserved {"$e": {iv, ct}} slot. Each one is decrypted with
  *      the workspace key (AAD binds ciphertext to its envelope id + workspace
@@ -55,10 +56,13 @@ import {
   envelopeSchema,
   isEncryptedPayload,
   payloadSchemaFor,
+  openWorkspaceKeyForRecipient,
+  unwrapAccountAgreementPrivateKey,
   unwrapMasterKey,
   unwrapWorkspaceKey,
   type Envelope,
   type KdfRecord,
+  type RecipientWorkspaceKeyWrap,
 } from "../packages/protocol/src/index.ts";
 
 // WebCrypto's CryptoKey is ambient in the DOM lib but not under @types/node
@@ -179,14 +183,14 @@ interface WorkspaceReport {
 async function verifyWorkspace(
   server: string,
   token: string,
-  workspaceKey: CryptoKey | null,
+  workspaceKeys: ReadonlyMap<number, CryptoKey>,
   entry: WorkspaceEntry,
   maxEnvelopes: number | null,
 ): Promise<WorkspaceReport> {
   const report: WorkspaceReport = {
     id: entry.id,
     name: entry.name ?? "Unnamed",
-    keyed: workspaceKey !== null,
+    keyed: workspaceKeys.size > 0,
     envelopes: 0,
     decrypted: 0,
     plaintext: 0,
@@ -214,7 +218,12 @@ async function verifyWorkspace(
         report.plaintext += 1;
         continue;
       }
-      if (workspaceKey === null) continue; // counted above; the unkeyed arm fails the run
+      const keyEpoch = envelope.keyEpoch ?? 0;
+      const workspaceKey = workspaceKeys.get(keyEpoch);
+      if (workspaceKey === undefined) {
+        report.failures.push(`${envelope.id}: missing workspace key for epoch ${keyEpoch}`);
+        continue;
+      }
       try {
         const opened = await decryptEnvelope(workspaceKey, envelope);
         const schema = payloadSchemaFor(opened.opType);
@@ -236,6 +245,44 @@ async function verifyWorkspace(
     afterSeq = page.nextAfterSeq;
   }
   return report;
+}
+
+interface WorkspaceKeysResponse {
+  currentEpoch: number;
+  wraps: RecipientWorkspaceKeyWrap[];
+  legacyWrappedKey?: { keyEpoch: 0; wrappedKey: string };
+}
+
+async function resolveWorkspaceKeys(
+  server: string,
+  token: string,
+  master: CryptoKey,
+  workspaceId: string,
+): Promise<Map<number, CryptoKey>> {
+  const keys = new Map<number, CryptoKey>();
+  try {
+    const row = await api<WorkspaceKeysResponse>(server, `/api/workspaces/${encodeURIComponent(workspaceId)}/keys`, token);
+    if (row.legacyWrappedKey !== undefined) {
+      keys.set(0, await unwrapWorkspaceKey(master, row.legacyWrappedKey.wrappedKey));
+    }
+    if (row.wraps.length > 0) {
+      const identity = await api<{ wrappedPrivateJwk: string }>(server, "/api/auth/keys", token);
+      const privateKey = await unwrapAccountAgreementPrivateKey(master, identity.wrappedPrivateJwk);
+      for (const wrap of row.wraps) {
+        const keyEpoch = wrap.keyEpoch;
+        keys.set(keyEpoch, await openWorkspaceKeyForRecipient(privateKey, wrap, {
+          workspaceId,
+          recipientId: wrap.recipientId,
+          keyEpoch,
+        }));
+      }
+    }
+  } catch (error) {
+    if ((error as Error & { status?: number }).status !== 404) throw error;
+    const legacy = await api<{ wrappedKey: string }>(server, `/api/workspaces/${encodeURIComponent(workspaceId)}/key`, token);
+    keys.set(0, await unwrapWorkspaceKey(master, legacy.wrappedKey));
+  }
+  return keys;
 }
 
 async function run(options: Options & { password: string }): Promise<number> {
@@ -268,14 +315,9 @@ async function run(options: Options & { password: string }): Promise<number> {
   let failed = false;
   const reports: WorkspaceReport[] = [];
   for (const entry of selected) {
-    let workspaceKey: CryptoKey | null = null;
+    let workspaceKeys = new Map<number, CryptoKey>();
     try {
-      const keyRow = await api<{ wrappedKey: string }>(
-        options.server,
-        `/api/workspaces/${encodeURIComponent(entry.id)}/key`,
-        login.token,
-      );
-      workspaceKey = await unwrapWorkspaceKey(master, keyRow.wrappedKey);
+      workspaceKeys = await resolveWorkspaceKeys(options.server, login.token, master, entry.id);
     } catch (error) {
       if ((error as Error & { status?: number }).status === 404) {
         console.log(`workspace ${entry.id} (${entry.name ?? "Unnamed"}): NO WRAPPED KEY — unsealed`);
@@ -286,7 +328,7 @@ async function run(options: Options & { password: string }): Promise<number> {
     const report = await verifyWorkspace(
       options.server,
       login.token,
-      workspaceKey,
+      workspaceKeys,
       entry,
       options.maxEnvelopes,
     );
