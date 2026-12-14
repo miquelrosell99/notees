@@ -200,6 +200,9 @@ describe("scoped API keys", () => {
     const { token } = await setupAndKey();
     const headers = { "x-api-key": token };
     const form = new FormData();
+    form.append("encrypted", "1");
+    form.append("mimeType", "image/png");
+    form.append("iv", "AQIDBAUGBwgJCgsM");
     form.append("file", new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]), "yes.png");
     const write = await server.app.inject({ method: "POST", url: "/api/assets", headers, payload: form });
     expect(write.statusCode).toBe(201);

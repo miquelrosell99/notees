@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { buildSystemSeedEnvelopes, chainNodeIds } from "@notees/domain";
-import { generateWorkspaceKey, newEnvelope, wrapWorkspaceKey } from "@notees/protocol";
+import { encryptEnvelope, generateWorkspaceKey, newEnvelope, wrapWorkspaceKey } from "@notees/protocol";
 import { buildServer } from "@notees/server";
 
 import { run, type CliIo } from "../src/cli.js";
@@ -96,7 +96,6 @@ async function boot(): Promise<Harness> {
       loginPerMinute: 1000,
       signupEnabled: false,
       shareReads: "envelope",
-      legacyShareCutoff: null,
       resolverTimeoutMs: 10_000,
       corsOrigins: [],
     },
@@ -153,7 +152,7 @@ async function boot(): Promise<Harness> {
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      payload: { envelopes },
+      payload: { envelopes: await Promise.all(envelopes.map((e) => encryptEnvelope(workspaceKey, e))) },
     });
     if (res.statusCode !== 200) throw new Error(`harness seed failed: HTTP ${res.statusCode}`);
   };

@@ -63,8 +63,8 @@ function stamp(opType: string, payload: Record<string, unknown>, affected: strin
 }
 
 /** Seed a standalone page (a tag candidate) with the given title. */
-function seedPage(id: string, title: string, extra: Record<string, unknown> = {}): void {
-  relay.append(
+async function seedPage(id: string, title: string, extra: Record<string, unknown> = {}): Promise<void> {
+  await relay.append(
     stamp(
       "object.create",
       {
@@ -80,13 +80,13 @@ function seedPage(id: string, title: string, extra: Record<string, unknown> = {}
   // carries no appearance keys).
   const { color } = extra;
   if (color !== undefined) {
-    relay.append(stamp("object.update", { objectId: id, color }, [id]));
+    await relay.append(stamp("object.update", { objectId: id, color }, [id]));
   }
 }
 
 /** Seed a class node with the given title. */
-function seedClass(id: string, title: string): void {
-  relay.append(stamp("class.create", { classId: id, contentAst: [{ type: "text", text: title }] }, [id]));
+async function seedClass(id: string, title: string): Promise<void> {
+  await relay.append(stamp("class.create", { classId: id, contentAst: [{ type: "text", text: title }] }, [id]));
 }
 
 beforeAll(() => {
@@ -124,8 +124,8 @@ async function runCli(io: Capture, ...args: string[]): Promise<number> {
 describe("tag assign/unassign", () => {
   it("assigns by page title: resolves through the local store, writes the OR-Set carrier", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "dispositivos médicos");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "dispositivos médicos");
 
     const code = await runCli(io, "tag", "assign", OBJECT_ID, "dispositivos médicos");
     expect(code).toBe(EXIT.ok);
@@ -143,8 +143,8 @@ describe("tag assign/unassign", () => {
 
   it("--json prints the objectId/tagId/tagName/tagIds machine shape", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "Regulation (EU) 2017-745 (MDR)");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "Regulation (EU) 2017-745 (MDR)");
 
     const code = await runCli(io, "--json", "tag", "assign", OBJECT_ID, "Regulation (EU) 2017-745 (MDR)");
     expect(code).toBe(EXIT.ok);
@@ -158,10 +158,10 @@ describe("tag assign/unassign", () => {
 
   it("unassigns by page title via the tag.unassign tombstone and renders an empty tag set as (none)", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "dispositivos médicos");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "dispositivos médicos");
     // The object already carries the tag (seeded membership).
-    relay.append(stamp("object.create", { objectId: OBJECT_ID, tagIds: [TAG_ID] }, [OBJECT_ID]));
+    await relay.append(stamp("object.create", { objectId: OBJECT_ID, tagIds: [TAG_ID] }, [OBJECT_ID]));
 
     const code = await runCli(io, "tag", "unassign", OBJECT_ID, "dispositivos médicos");
     expect(code).toBe(EXIT.ok);
@@ -174,8 +174,8 @@ describe("tag assign/unassign", () => {
 
   it("a tag uuid passes through verbatim — no title resolution", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "the tag page");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "the tag page");
 
     const code = await runCli(io, "tag", "assign", OBJECT_ID, TAG_ID);
     expect(code).toBe(EXIT.ok);
@@ -186,8 +186,8 @@ describe("tag assign/unassign", () => {
 
   it("title match is case-insensitive, like class assign", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "Dispositivos Médicos");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "Dispositivos Médicos");
 
     const code = await runCli(io, "tag", "assign", OBJECT_ID, "dispositivos médicos");
     expect(code).toBe(EXIT.ok);
@@ -195,8 +195,8 @@ describe("tag assign/unassign", () => {
 
   it("an unknown title is a usage error (exit 2)", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "something else");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "something else");
 
     const code = await runCli(io, "tag", "assign", OBJECT_ID, "no-such-page");
     expect(code).toBe(EXIT.usage);
@@ -205,9 +205,9 @@ describe("tag assign/unassign", () => {
 
   it("an ambiguous title is a usage error telling the caller to pass a page id", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "duplicate");
-    seedPage(TAG2_ID, "Duplicate");
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "duplicate");
+    await seedPage(TAG2_ID, "Duplicate");
 
     const code = await runCli(io, "tag", "assign", OBJECT_ID, "duplicate");
     expect(code).toBe(EXIT.usage);
@@ -216,16 +216,16 @@ describe("tag assign/unassign", () => {
 
   it("class nodes and embedded blocks never resolve as tags (a tag is a page)", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
+    await seedPage(OBJECT_ID, "the object");
     // Only a CLASS row carries the title → no page named.
-    seedClass(TAG_ID, "ghost");
+    await seedClass(TAG_ID, "ghost");
     const classOnly = await runCli(io, "tag", "assign", OBJECT_ID, "ghost");
     expect(classOnly).toBe(EXIT.usage);
     expect(io.stderrText).toContain('no page named "ghost"');
 
     // A class AND a page share the title → the page wins, single match.
     const io2 = new Capture();
-    seedPage(TAG2_ID, "shared");
+    await seedPage(TAG2_ID, "shared");
     const code = await runCli(io2, "tag", "assign", OBJECT_ID, "shared");
     expect(code).toBe(EXIT.ok);
     const batches = relay.batchBodies();
@@ -236,10 +236,10 @@ describe("tag assign/unassign", () => {
 describe("object get tag parity", () => {
   it("human output leads with resolved Classes:/Tags: lines, then the JSON dump", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "dispositivos médicos");
-    seedPage(TAG2_ID, "Regulation (EU) 2017-745 (MDR)", { color: "#aabbcc" });
-    relay.append(
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "dispositivos médicos");
+    await seedPage(TAG2_ID, "Regulation (EU) 2017-745 (MDR)", { color: "#aabbcc" });
+    await relay.append(
       stamp("class.create", { classId: "44444444-4444-7444-8444-444444444444", contentAst: [{ type: "text", text: "book" }] }, ["44444444-4444-7444-8444-444444444444"]),
       stamp("object.create", { objectId: OBJECT_ID, classIds: ["44444444-4444-7444-8444-444444444444"], tagIds: [TAG_ID, TAG2_ID] }, [OBJECT_ID]),
     );
@@ -253,7 +253,7 @@ describe("object get tag parity", () => {
 
   it("renders — when the membership is empty", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "plain");
+    await seedPage(OBJECT_ID, "plain");
 
     const code = await runCli(io, "object", "get", OBJECT_ID);
     expect(code).toBe(EXIT.ok);
@@ -262,9 +262,9 @@ describe("object get tag parity", () => {
 
   it("--json carries the resolved tags/tagIds from the local projection", async () => {
     const io = new Capture();
-    seedPage(OBJECT_ID, "the object");
-    seedPage(TAG_ID, "dispositivos médicos");
-    relay.append(stamp("object.create", { objectId: OBJECT_ID, tagIds: [TAG_ID] }, [OBJECT_ID]));
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "dispositivos médicos");
+    await relay.append(stamp("object.create", { objectId: OBJECT_ID, tagIds: [TAG_ID] }, [OBJECT_ID]));
 
     const code = await runCli(io, "--json", "object", "get", OBJECT_ID);
     expect(code).toBe(EXIT.ok);

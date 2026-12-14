@@ -36,6 +36,7 @@ import {
   type ClientNode,
   type EffectiveProperty,
 } from "../src/core/workspace-client/index.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000e1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000e2";
@@ -470,9 +471,9 @@ function seedEnvelope(
   });
 }
 
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       {
@@ -482,13 +483,13 @@ function seededRelay(): MemoryRelay {
       },
       [SYSTEM_CLASS_UUIDS.template],
     ),
-  ]);
+  ]));
   return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

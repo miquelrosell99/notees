@@ -38,11 +38,6 @@ import type {
   SyncStatusSnapshot,
 } from "@/core/workspace-client/index.js";
 import { excerptOf } from "@notees/domain";
-import {
-  readinessBannerSpec,
-  readinessProgressValue,
-  type ServerReadiness,
-} from "@/core/server-readiness.js";
 import { queueRowTitleFor } from "../../core/queue-detail.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
@@ -84,31 +79,6 @@ const formatElapsed = (ms: number): string => {
   const hours = Math.floor(minutes / 60);
   return `${hours} h ${minutes % 60} min elapsed`;
 };
-
-/** Live server-index rebuild bar: replay op counts, then the stats/search tail and drift audit. */
-function ServerRebuildProgress({ readiness }: { readiness: ServerReadiness }) {
-  const progress = readinessProgressValue(readiness);
-  const label =
-    readiness.phase === "indexing"
-      ? "Rebuilding server index · Building search and stats index…"
-      : readiness.phase === "verifying"
-        ? progress !== null
-          ? `Verifying server index · ${Math.round((progress.value / progress.max) * 100)}% · ${progress.value.toLocaleString()} of ${progress.max.toLocaleString()} ops`
-          : "Verifying server index…"
-        : progress !== null
-          ? `Rebuilding server index · ${Math.round((progress.value / progress.max) * 100)}% · ${progress.value.toLocaleString()} of ${progress.max.toLocaleString()} ops`
-          : "Rebuilding server index…";
-  return (
-    <div className="sync-details-rebuild">
-      <Progress value={progress?.value ?? 1} max={progress?.max ?? 1} label={label} />
-      {readiness.startedAt != null && (
-        <span className="sync-details-rebuild__elapsed">
-          {formatElapsed(Date.now() - readiness.startedAt)}
-        </span>
-      )}
-    </div>
-  );
-}
 
 const CONFLICT_LABELS: Record<string, string> = {
   move_move: "Concurrent moves",
@@ -407,8 +377,6 @@ export function SyncDetailsModal({
   syncProgress = null,
   isOpen,
   onClose,
-  serverReadiness = null,
-  serverRebuild = null,
   onOpenNode,
 }: {
   client: AnyClient;
@@ -417,10 +385,6 @@ export function SyncDetailsModal({
   syncProgress?: { applied: number; total: number } | null;
   isOpen: boolean;
   onClose: () => void;
-  /** Server projection readiness (the reindex-observability slice) — null = unknown. */
-  serverReadiness?: ServerReadiness | null;
-  /** The owner-initiated server rebuild action (absent = action hidden). */
-  serverRebuild?: { rebuilding: boolean; run: () => Promise<void> } | null;
   /** Open a queue row's node in the app (the hover-reveal arrow); the modal closes. */
   onOpenNode?: ((nodeId: string) => void) | undefined;
 }) {
@@ -442,28 +406,6 @@ export function SyncDetailsModal({
   const [tab, setTab] = useState<"queue" | "conflicts" | "quarantine">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
-  const [rebuildingIndex, setRebuildingIndex] = useState(false);
-  const [rebuildError, setRebuildError] = useState<string | null>(null);
-  // Covers the POST round-trip + the first fast poll before the controller's
-  // `rebuilding` flag lands; the controller clears it once /stats says ready.
-  const rebuildInFlight = rebuildingIndex || (serverRebuild?.rebuilding ?? false);
-
-  const rebuildServerIndex =
-    serverRebuild !== null
-      ? () => {
-          setRebuildingIndex(true);
-          setRebuildError(null);
-          void serverRebuild
-            .run()
-            .catch((error: unknown) => {
-              setRebuildError(error instanceof Error ? error.message : String(error));
-            })
-            .finally(() => {
-              setRebuildingIndex(false);
-            });
-        }
-      : null;
-
   const refreshActivity = useCallback(() => {
     Promise.resolve(client.conflictHistory())
       .then(setConflicts)
@@ -628,17 +570,6 @@ export function SyncDetailsModal({
       size="md"
       footer={
         <div className="sync-details__footer">
-          {rebuildServerIndex !== null && (
-            <Button
-              variant="ghost"
-              onClick={rebuildServerIndex}
-              loading={rebuildingIndex}
-              disabled={rebuildingIndex || resyncing}
-              title="Drops the server's derived projection; the next read rehydrates it from the log — the remedy for a wedged or poisoned server index (heavy on big logs)"
-            >
-              {rebuildingIndex ? "Rebuilding…" : "Rebuild server index"}
-            </Button>
-          )}
           <Button variant="primary" onClick={resync} loading={resyncing} disabled={resyncing}>
             {resyncing ? "Resyncing…" : "Resync now"}
           </Button>
@@ -648,45 +579,6 @@ export function SyncDetailsModal({
       <div className="sync-details">
         <SyncStatusHero snapshot={snapshot} syncProgress={syncProgress} resyncing={resyncing} />
 
-        {(() => {
-          const effectiveReadiness =
-            rebuildInFlight && (serverReadiness?.ready ?? true)
-              ? {
-                  ready: false as const,
-                  pending: serverReadiness?.pending ?? 0,
-                  diverged: false,
-                }
-              : serverReadiness;
-          return effectiveReadiness !== null && !effectiveReadiness.ready ? (
-            <>
-              {(() => {
-                const spec = readinessBannerSpec(effectiveReadiness);
-                return (
-                  <Banner
-                    tone={spec.tone}
-                    icon={spec.icon}
-                    progress={spec.progress}
-                    progressValue={spec.progressValue}
-                    className="sync-details__readiness-banner"
-                  >
-                    {spec.body}
-                  </Banner>
-                );
-              })()}
-              {!effectiveReadiness.diverged && (
-                <ServerRebuildProgress readiness={effectiveReadiness} />
-              )}
-            </>
-          ) : null;
-        })()}
-        {rebuildError !== null && (
-          <div className="sync-error-panel" role="alert">
-            <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />
-            <span className="sync-error-panel__body">
-              <span className="sync-error-panel__message">{rebuildError}</span>
-            </span>
-          </div>
-        )}
         {errorText !== null && (
           <div className="sync-error-panel" role="alert">
             <Icon path="mdi-alert-circle-outline" size={0.95} className="sync-error-panel__icon" />

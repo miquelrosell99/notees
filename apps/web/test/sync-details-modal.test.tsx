@@ -577,59 +577,6 @@ describe("SyncDetailsModal", () => {
     expect(screen.queryByText(/Receiving ·/)).toBeNull();
   });
 
-  it("renders live server-index rebuild progress (percent, op counts, elapsed) under the banner", () => {
-    render(
-      <SyncDetailsModal
-        client={makeClient()}
-        snapshot={SNAPSHOT}
-        isOpen
-        onClose={() => {}}
-        serverReadiness={{
-          ready: false,
-          pending: 0,
-          diverged: false,
-          phase: "replaying",
-          appliedSeq: 5_000,
-          targetSeq: 20_000,
-          startedAt: Date.now() - 65_000,
-        }}
-        serverRebuild={{ rebuilding: true, run: () => Promise.resolve() }}
-      />,
-    );
-    const bar = screen.getByRole("progressbar");
-    expect(bar.getAttribute("aria-valuenow")).toBe("5000");
-    expect(bar.getAttribute("aria-valuemax")).toBe("20000");
-    expect(
-      screen.getByText(
-        `Rebuilding server index · 25% · ${(5_000).toLocaleString()} of ${(20_000).toLocaleString()} ops`,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText(/1 min 5 s elapsed/)).toBeTruthy();
-    expect(document.querySelector(".sync-details__readiness-banner .banner__progress-fill")).not.toBeNull();
-  });
-
-  it("names the search/stats indexing pass while the server finishes its bulk tail", () => {
-    render(
-      <SyncDetailsModal
-        client={makeClient()}
-        snapshot={SNAPSHOT}
-        isOpen
-        onClose={() => {}}
-        serverReadiness={{
-          ready: false,
-          pending: 0,
-          diverged: false,
-          phase: "indexing",
-          appliedSeq: 20_000,
-          targetSeq: 20_000,
-          startedAt: Date.now() - 10_000,
-        }}
-        serverRebuild={{ rebuilding: true, run: () => Promise.resolve() }}
-      />,
-    );
-    expect(screen.getByText("Rebuilding server index · Building search and stats index…")).toBeTruthy();
-  });
-
   it("resync runs the full local rebuild through the client", async () => {
     const rebuildFromServer = vi.fn(() => Promise.resolve());
     render(

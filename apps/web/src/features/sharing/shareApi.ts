@@ -72,32 +72,6 @@ export function revokeUnifiedShare(
 }
 
 /**
- * The legacy-plaintext register (owner/admin): links still serving
- * server-rendered plaintext (the reseal candidates) plus the rows the
- * announced cutoff already revoked — reported, never silently deleted.
- */
-export interface LegacyPlaintextEntry {
-  id: string;
-  nodeId: string;
-  createdAt: number;
-  expiresAt: number | null;
-  revokedAt: number | null;
-  status: "pending-reseal" | "revoked-by-cutoff" | "revoked";
-}
-
-export function listLegacyPlaintext(
-  serverUrl: string,
-  token: string,
-): Promise<{ cutoffAt: number | null; shares: LegacyPlaintextEntry[] }> {
-  return request<{ cutoffAt: number | null; shares: LegacyPlaintextEntry[] }>(
-    serverUrl,
-    "/sharing/legacy-plaintext",
-    {},
-    token,
-  );
-}
-
-/**
  * Reseal a link: store the client-sealed replacement artifact, mint the
  * replacement link (the fresh token rides THIS response only), and revoke
  * the predecessor. The server never reseals content itself.

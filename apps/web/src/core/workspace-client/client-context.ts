@@ -12,11 +12,13 @@
  * infrastructure the former WorkspaceClientBase owned.
  */
 
-import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
 import {
   isListingAffectingEnvelope,
+  keyCryptoProvider,
   SyncEngine,
   type BatchChangeInfo,
+  type EnvelopeCrypto,
   type SyncConflict,
   type Transport,
 } from "@notees/sync";
@@ -69,11 +71,18 @@ export class ClientContext {
   readonly deviceId: string;
   readonly clientClaim: string | undefined;
   /**
-   * Raw 32-byte workspace key for the E2EE boundary, or null when keyless.
-   * Imported to a CryptoKey at bootstrap (the only SyncEngine construction
-   * site); never persisted.
+   * Raw 32-byte workspace key for the E2EE boundary (required — E2EE is the
+   * only mode). Imported to a CryptoKey at bootstrap (the only SyncEngine
+   * construction site); never persisted.
    */
-  readonly workspaceKey: Uint8Array | null;
+  readonly workspaceKey: Uint8Array;
+  private cryptoProvider: Promise<EnvelopeCrypto> | null = null;
+
+  /** The memoized E2EE provider for the main-thread boundaries (CAS asset sealing). */
+  envelopeCrypto(): Promise<EnvelopeCrypto> {
+    this.cryptoProvider ??= importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
+    return this.cryptoProvider;
+  }
   readonly userOnConflict: ((conflicts: SyncConflict[]) => void) | undefined;
   readonly userOnSyncError: ((error: Error) => void) | undefined;
   readonly userOnSyncPhase: ((phase: string, message: string) => void) | undefined;
@@ -176,7 +185,10 @@ export class ClientContext {
     this.actorId = options.actorId ?? DEFAULT_ACTOR_ID;
     this.deviceId = options.deviceId ?? "web";
     this.clientClaim = options.client;
-    this.workspaceKey = options.workspaceKey ?? null;
+      if (options.workspaceKey === undefined) {
+      throw new Error("WorkspaceClient requires workspaceKey — E2EE is the only mode");
+    }
+    this.workspaceKey = options.workspaceKey;
     this.userOnConflict = options.onConflict;
     this.userOnSyncError = options.onSyncError;
     this.userOnSyncPhase = options.onSyncPhase;

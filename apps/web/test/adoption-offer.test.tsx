@@ -327,7 +327,7 @@ describe("adoption offer with an API-key session", () => {
     expect(state.posts).toBe(0);
   });
 
-  it("listing unreachable → indeterminate open, NO offer (a miss is not positive knowledge)", async () => {
+  it("listing unreachable → LOCKED open, NO offer (a miss is not positive knowledge)", async () => {
     await sessionWithCustody();
     await clearCryptoCustody();
     const failing = adoptionServer();
@@ -341,7 +341,7 @@ describe("adoption offer with an API-key session", () => {
       label: "Field notes",
     });
 
-    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: false });
+    expect(resolution).toEqual({ key: undefined, locked: true, plaintext: false });
   });
 });
 

@@ -304,14 +304,16 @@ async function unwrapOrWrongMaster(master: MasterKeyHandle, wrapped: string): Pr
 }
 
 /**
- * The cached raw workspace key for a workspace, or null when keyless/locked/
- * not-yet-resolved. Memory-only, main-thread (the asset REST channel never
- * enters the worker, so both store modes resolve through here).
+ * The cached raw workspace key for a workspace (the in-memory server-path
+ * cache, falling back to device custody for offline/custody-restored opens),
+ * or null when locked. Main-thread (the asset REST channel never enters the
+ * worker, so both store modes resolve through here).
  */
 export async function getCachedWorkspaceKey(workspaceId: string): Promise<Uint8Array | null> {
   const cached = workspaceKeyCache.get(workspaceId);
-  if (cached === undefined) return null;
-  return exportWorkspaceKey(cached);
+  if (cached !== undefined) return exportWorkspaceKey(cached);
+  const deviceKey = await getDeviceWorkspaceKey(workspaceId);
+  return deviceKey === null ? null : exportWorkspaceKey(deviceKey);
 }
 
 /**

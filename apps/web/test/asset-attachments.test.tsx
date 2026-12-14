@@ -29,6 +29,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { PageView } from "../src/ui/PageView.js";
 import { registerResolveCoordinates } from "../src/features/sources/resolveCoordinates.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -73,9 +74,9 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, affected
   });
 }
 
-function seedRelay(): MemoryRelay {
+async function seedRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope("class.create", { classId: ASSET_CLASS, contentAst: [{ type: "text", text: "asset" }], icon: "mdiPaperclip" }, [ASSET_CLASS]),
     seedEnvelope("class.create", { classId: SOURCE_CLASS, contentAst: [{ type: "text", text: "source" }], icon: "mdiBookshelf" }, [SOURCE_CLASS]),
     seedEnvelope(
@@ -89,13 +90,13 @@ function seedRelay(): MemoryRelay {
       },
       [],
     ),
-  ]);
+  ]));
   return relay;
 }
 
 async function seedClient(options?: { rest?: boolean }): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seedRelay()),
+    transport: new MemoryTransport(await seedRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
     ...(options?.rest === true ? { serverUrl: SERVER, apiKey: API_KEY } : {}),

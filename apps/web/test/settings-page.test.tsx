@@ -207,29 +207,7 @@ describe("SettingsPage", () => {
   it("lists all ten sections in the nav", () => {
     renderPage();
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
-    expect(within(nav).getAllByRole("button")).toHaveLength(10);
-  });
-
-  it("the Calendars section lists subscriptions from the server and adds one", async () => {
-    const calls = stubFetch({
-      "/api/calendars?workspaceId=": () => ({
-        subscriptions: [
-          {
-            id: "sub-1",
-            url: "https://calendar.example.com/feed.ics",
-            name: "Team feed",
-            timezone: "Europe/Madrid",
-            refreshMinutes: 60,
-            lastFetchedAt: 1,
-            lastStatus: "ok — 2 new, 0 updated",
-          },
-        ],
-      }),
-    });
-    renderPage({ section: "calendars" });
-    expect(await screen.findByText("Team feed")).toBeInTheDocument();
-    expect(screen.getByText(/ok — 2 new/)).toBeInTheDocument();
-    expect(calls.some((call) => call.url.includes("/api/calendars"))).toBe(true);
+    expect(within(nav).getAllByRole("button")).toHaveLength(9);
   });
 
   it("the Tasks section renders the reminder rows (browser notifications honestly unsupported under jsdom)", () => {

@@ -233,13 +233,12 @@ export async function resolveWorkspaceKey(
   options: ConnectOptions,
 ): Promise<WorkspaceKeyResolution> {
   if (options.isOffline) {
-    // Device-local custody (Task 9): the offline workspace's key was
-    // generated at creation and lives in IndexedDB beside the master record.
-    // Locked is impossible — nothing to unwrap. Empty custody (persist
-    // failed at creation, or a pre-Task-9 workspace) opens keyless,
-    // indeterminate.
+    // Device-local custody: the offline workspace's key was generated at
+    // creation and lives in IndexedDB beside the master record. Nothing to
+    // unwrap, but empty custody (a lost device record) locks the open — a
+    // workspace never opens without its key.
     const restored = await getDeviceWorkspaceKey(workspaceId);
-    if (restored === null) return { key: undefined, locked: false, plaintext: false };
+    if (restored === null) return { key: undefined, locked: true, plaintext: false };
     return { key: await exportWorkspaceKey(restored), locked: false, plaintext: false };
   }
   const master = currentMasterKey();
@@ -290,8 +289,7 @@ export async function resolveWorkspaceKey(
       if (custody !== null) {
         return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
       }
-      const locked = !(error instanceof AuthRequestError);
-      return { key: undefined, locked, plaintext: false };
+      return { key: undefined, locked: true, plaintext: false };
     }
   }
   if (options.credentialType === "session") {
@@ -301,19 +299,17 @@ export async function resolveWorkspaceKey(
     try {
       wrapped = await fetchWorkspaceKey(url, credential, workspaceId);
     } catch (error) {
-      // Unreachable ≠ keyless: a network failure carries NO knowledge. Device
-      // custody may hold the workspace key from an earlier sealed open — the
-      // outage reopen stays SEALED; otherwise the outage fallback opens the
-      // local copy indeterminate (never locked, never plaintext) —
-      // local-first on an outage, no refusal and no false not-encrypted
-      // claim. An answered-then-refused HTTP error rethrows: the open cannot
-      // proceed anyway.
+      // Unreachable ≠ unencrypted: a network failure carries NO knowledge.
+      // Device custody may hold the workspace key from an earlier sealed open
+      // — the outage reopen stays SEALED; otherwise the open reports locked
+      // rather than degrading to an unkeyed store. An answered-then-refused
+      // HTTP error rethrows: the open cannot proceed anyway.
       if (error instanceof AuthRequestError) throw error;
       const custody = await getDeviceWorkspaceKey(workspaceId);
       if (custody !== null) {
         return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
       }
-      return { key: undefined, locked: false, plaintext: false };
+      return { key: undefined, locked: true, plaintext: false };
     }
     if (wrapped !== undefined) {
       // The server holds a wrap and this session has no master key in memory.
@@ -361,7 +357,7 @@ export async function resolveWorkspaceKey(
   }
   return {
     key: undefined,
-    locked: encrypted,
+    locked: listing === null || encrypted,
     plaintext: entry !== undefined && !encrypted,
   };
 }
@@ -421,7 +417,6 @@ export async function openStoreConnection(
   // loud the same way — Notees never opens unencrypted — and the caller
   // surfaces the key-this-workspace prompt instead.
   const resolution = await resolveWorkspaceKey(url, credential, workspaceId, options);
-  if (resolution.locked) throw new EncryptedWorkspaceLockedError(workspaceId);
   if (resolution.plaintext) {
     throw new PlaintextWorkspaceRefusedError(
       url,
@@ -431,20 +426,23 @@ export async function openStoreConnection(
       options.credentialType,
     );
   }
+  if (resolution.locked || resolution.key === undefined) {
+    throw new EncryptedWorkspaceLockedError(workspaceId);
+  }
   const workspaceKey = resolution.key;
   // Device custody (the outage-hole close): an online open that resolved a
   // key persists it device-side, so a later open WITHOUT server knowledge
   // (an outage, a reload whose master record is missing) restores the key
   // and opens SEALED — outage edits stay sealed in the outbox instead of
-  // going out plaintext on recovery. Warn-and-continue on failure: an
-  // un-persisted key degrades to the keyless outage fallback, never the
-  // open. (The offline arm's key came FROM custody — no rewrite needed.)
-  if (!options.isOffline && workspaceKey !== undefined) {
+  // going out unsealed on recovery. Warn-and-continue on failure: an
+  // un-persisted key locks a later outage open, never opens it unkeyed.
+  // (The offline arm's key came FROM custody — no rewrite needed.)
+  if (!options.isOffline) {
     try {
       await persistWorkspaceKeyForDevice(workspaceId, workspaceKey);
     } catch (error) {
       console.warn(
-        `[notees-web] workspace key for ${workspaceId} not persisted to device custody — an outage reopen will fall back keyless:`,
+        `[notees-web] workspace key for ${workspaceId} not persisted to device custody — an outage reopen will require unlock:`,
         error,
       );
     }
@@ -490,10 +488,7 @@ export async function openStoreConnection(
             offline: true,
             deviceId,
             spawnReader,
-            // Offline workspaces are keyed at rest (Task 9): the restored
-            // device-local key rides the init message exactly like the
-            // online path.
-            ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+            workspaceKey,
           }
         : {
             serverUrl: url,
@@ -503,7 +498,7 @@ export async function openStoreConnection(
             sqliteWasmUrl,
             deviceId,
             spawnReader,
-            ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+            workspaceKey,
             ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
             ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
           },
@@ -514,10 +509,7 @@ export async function openStoreConnection(
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
-          // Offline workspaces are keyed at rest (Task 9): the restored
-          // device-local key threads into the engine's crypto provider
-          // exactly like the online path.
-          ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+          workspaceKey,
         })
       : await WorkspaceClient.createHttp({
           serverUrl: url,
@@ -525,7 +517,7 @@ export async function openStoreConnection(
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
-          ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+          workspaceKey,
           ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
           ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
         });

@@ -40,6 +40,7 @@ import {
   CITEKEY_SAMPLE_ENTRY,
   DEFAULT_CITEKEY_PATTERN,
 } from "../src/features/sources/citekey.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000d2";
@@ -90,7 +91,7 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, physical
 const text = (s: string) => [{ type: "text", text: s }];
 
 /** The roster seed op stream (the store test's shapes, relay-held). */
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
   const envelopes: Envelope[] = [];
   let t = 1727200000000;
@@ -133,13 +134,13 @@ function seededRelay(): MemoryRelay {
       seedEnvelope("object.update", { objectId: SYSTEM_CLASS_UUIDS[name], active: false }, step()),
     );
   }
-  relay.ingest(envelopes);
+  relay.ingest(await sealTestEnvelopes(envelopes));
   return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

@@ -37,6 +37,7 @@ import {
 import { WorkerClient } from "../src/core/worker-client.js";
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { titleOf } from "../src/ui/dateDisplay.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000e1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000e2";
@@ -389,6 +390,7 @@ describe("deploySystemClass under the WorkerClient (cold render cache)", () => {
   async function seedWorkerClient(): Promise<{ inner: WorkspaceClient; client: WorkerClient }> {
     const inner = await seedClient();
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: WS,

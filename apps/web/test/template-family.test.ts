@@ -24,6 +24,7 @@ import {
   listClassTemplates,
   templatePropertyPresent,
 } from "../src/features/templates/templateFamily.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000f1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000f2";
@@ -59,9 +60,9 @@ function seedEnvelope(
 }
 
 /** A server-seeded workspace carries the template class from boot. */
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       {
@@ -71,13 +72,13 @@ function seededRelay(): MemoryRelay {
       },
       [SYSTEM_CLASS_UUIDS.template],
     ),
-  ]);
+  ]));
   return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

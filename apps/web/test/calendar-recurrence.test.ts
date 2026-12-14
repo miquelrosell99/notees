@@ -23,6 +23,7 @@ import {
   deleteOccurrence,
   editOccurrence,
 } from "../src/features/calendar/calendarRecurrence.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000e1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000e2";
@@ -59,15 +60,15 @@ function seedEnvelope(
 
 async function seedClient(): Promise<WorkspaceClient> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.event, contentAst: [{ type: "text", text: "event" }] },
       [SYSTEM_CLASS_UUIDS.event],
     ),
-  ]);
+  ]));
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

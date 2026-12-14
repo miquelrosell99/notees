@@ -28,6 +28,7 @@ import {
   repeatFactsOfNode,
 } from "../src/features/calendar/repeatProperty.js";
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000d2";
@@ -69,9 +70,9 @@ function seedEnvelope(
   });
 }
 
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }], icon: "mdiCheckboxMarkedCircleOutline" },
@@ -82,13 +83,13 @@ function seededRelay(): MemoryRelay {
       { classId: SYSTEM_CLASS_UUIDS.event, contentAst: [{ type: "text", text: "event" }] },
       [SYSTEM_CLASS_UUIDS.event],
     ),
-  ]);
+  ]));
   return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

@@ -249,7 +249,7 @@ describe("offline open restores the custody key (resolveWorkspaceKey offline arm
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("empty custody → keyless but NOT locked and NOT plaintext (indeterminate), no network", async () => {
+  it("empty custody → LOCKED (fail closed), never keyless, no network", async () => {
     const store = fakeStore();
     setWorkspaceKeyStoreForTests(store);
     const fetchMock = vi.fn(async () => {
@@ -263,7 +263,7 @@ describe("offline open restores the custody key (resolveWorkspaceKey offline arm
       label: "This device (offline)",
     });
 
-    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: false });
+    expect(resolution).toEqual({ key: undefined, locked: true, plaintext: false });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

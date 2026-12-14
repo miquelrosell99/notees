@@ -8,8 +8,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { importWorkspaceKey } from "@notees/protocol";
+
+import { clearCryptoCustody } from "../src/core/crypto-custody.js";
+import { setWorkspaceKeyStoreForTests } from "../src/core/master-key-storage.js";
 import { App } from "../src/ui/App.js";
 import { navFromPath, pathForNav } from "../src/ui/app/routing.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 // connect() boots the in-process sql.js store; emscripten takes its NODE
 // loader under jsdom (process is defined) and fs-opens the wasm path that
@@ -19,7 +24,18 @@ vi.mock("sql.js/dist/sql-wasm.wasm?url", () => ({
   default: `${process.cwd()}/node_modules/sql.js/dist/sql-wasm.wasm`,
 }));
 
+function seedWs1Custody(): void {
+  setWorkspaceKeyStoreForTests({
+    store: async () => {},
+    load: async (workspaceId) =>
+      workspaceId === "ws1" ? { key: await importWorkspaceKey(TEST_WORKSPACE_KEY_BYTES) } : null,
+    delete: async () => {},
+  });
+}
+
 afterEach(() => {
+  clearCryptoCustody();
+  setWorkspaceKeyStoreForTests(null);
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -349,6 +365,7 @@ describe("session resume", () => {
 
   it("an unreachable server keeps the credential and opens the remembered workspace locally", async () => {
     rememberSession();
+    seedWs1Custody();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -395,6 +412,7 @@ describe("session resume", () => {
 
   it("the switcher and manager fall back to the device-local registry when the server is down", async () => {
     rememberSession();
+    seedWs1Custody();
     // The device-local registry: both workspaces are remembered, but only
     // ws1 has a synced copy on this device.
     localStorage.setItem(

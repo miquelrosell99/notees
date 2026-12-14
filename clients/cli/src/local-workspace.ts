@@ -19,8 +19,7 @@
  * invocations). An operator credential can never read a workspace key (403
  * by design) and a workspace whose key this credential cannot unwrap is
  * refused loudly; every workspace is keyed — E2EE is the only mode — and an
- * unkeyed (pre-E2EE legacy) workspace is refused with the migrate-e2ee
- * remediation, never served plaintext.
+ * unkeyed (pre-E2EE legacy) workspace is refused outright, never served plaintext.
  *
  * The read projections below are the retired server content reads
  * (routes-objects.ts, commit) ported to run over the local derived
@@ -237,12 +236,11 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     keySource = resolved.source;
   } else if (custody !== null) {
     // E2EE is the only mode: an unkeyed workspace is a pre-E2EE legacy row —
-    // the mandatory remediation is the migrate-e2ee script, never a
-    // plaintext session.
+    // an unkeyed workspace is refused outright, never a plaintext session.
     throw new CliError(
       EXIT.domain,
       `workspace ${options.workspaceId} shows no sealed snapshot — it predates E2EE; ` +
-        "run scripts/migrate-e2ee.mts to key it (plaintext sessions are retired)",
+        "plaintext sessions are unsupported (E2EE is the only mode)",
     );
   }
 
@@ -576,18 +574,24 @@ export class LocalWorkspace {
     }
   }
 
+  /** The workspace's E2EE provider (fails loud when custody is unresolved — e.g. the best-effort offline path). */
+  requireCrypto(): ReturnType<typeof keyCryptoProvider> {
+    if (this.crypto === undefined) {
+      throw new CliError(EXIT.auth, "workspace key unavailable — run `notees auth unlock` first");
+    }
+    return this.crypto;
+  }
+
   private engine_: SyncEngine | null = null;
   private get engine(): SyncEngine {
     if (this.engine_ === null) {
       // E2EE-only: the engine requires the envelope crypto — a session
       // without custody never reaches here (openLocalWorkspace resolves or
       // refuses loud).
-      if (this.crypto === undefined) {
-        throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
-      }
+      const crypto = this.requireCrypto();
       this.engine_ = new SyncEngine(this.store, this.transport, this.clock, {
         workspaceId: this.options.workspaceId,
-        crypto: this.crypto,
+        crypto,
         callbacks: {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log: locally-authored envelopes survive the

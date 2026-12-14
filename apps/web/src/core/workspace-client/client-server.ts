@@ -283,7 +283,7 @@ export class WorkspaceClientServer {
    */
   async uploadAsset(file: Blob, filename: string): Promise<AssetUploadResult> {
     const { serverUrl, apiKey } = this.requireRest();
-    return sealAndUploadAsset(serverUrl, apiKey, this.ctx.workspaceId, file, filename);
+    return sealAndUploadAsset(serverUrl, apiKey, this.ctx.workspaceId, file, filename, await this.ctx.envelopeCrypto());
   }
 
   /**

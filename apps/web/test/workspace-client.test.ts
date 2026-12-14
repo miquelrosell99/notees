@@ -15,6 +15,7 @@ import { MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { classIconMap, nodeIcon } from "../src/ui/iconFor.js";
 import { withoutSeedPages } from "./seeded";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -524,8 +525,9 @@ describe("change notifications", () => {
 
   it("records semantic conflicts for the sync details modal", async () => {
     const ctx = makeContext();
+    const gate: ClientGate = { offline: false };
     const seen: import("@notees/sync").SyncConflict[] = [];
-    const client = await createClient(ctx, { onConflict: (c) => seen.push(...c) });
+    const client = await createClient(ctx, { gate, onConflict: (c) => seen.push(...c) });
     await client.bootstrapWorkspace(WS);
     expect(client.conflictHistory()).toEqual([]);
 
@@ -534,8 +536,10 @@ describe("change notifications", () => {
     await client.setProperty(nodeId, schemaId, "open", 0);
     await client.sync();
 
-    // Local unset stays UNACKNOWLEDGED; a concurrent remote set on the same
-    // (node, schema, idx) arrives over the realtime path.
+    // Local unset stays UNACKNOWLEDGED (offline gate holds its push); a
+    // concurrent remote set on the same (node, schema, idx) arrives over the
+    // realtime path.
+    gate.offline = true;
     await client.unsetProperty(nodeId, schemaId, 0);
     const remoteSet = newEnvelope({
       workspaceId: WS,
@@ -545,7 +549,7 @@ describe("change notifications", () => {
       opType: "property.set",
       payload: { objectId: nodeId, propertySchemaId: schemaId, value: "remote", idx: 0 },
     });
-    client.applyRemoteBatch([remoteSet], null);
+    client.applyRemoteBatch(await sealTestEnvelopes([remoteSet]), null);
     // The realtime drain awaits decryption (microtasks) — flush before the
     // synchronous conflict assertion.
     await tick();

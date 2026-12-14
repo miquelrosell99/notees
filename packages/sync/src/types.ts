@@ -38,7 +38,7 @@ export interface SnapshotMeta {
   hasSnapshot: boolean;
   restoreEpoch: number;
   upToSeq: number | null;
-  /** True when the blob is a SEALED image (a keyed client sealed it); false = a plaintext derived store (a keyless client upload, or the server's own snapshot built from its derived state). */
+  /** True when the blob is a SEALED image (E2EE is the only mode); E2EE clients refuse `sealed: false` loud. */
   sealed: boolean;
   /**
    * Oldest surviving envelope seq in the workspace log (null when the log is
@@ -232,13 +232,15 @@ export interface SnapshotUploadProgress {
 // --- E2EE boundary --------------------------------------------------------
 
 /**
- * E2EE boundary: encrypt at the push boundary, decrypt after
- * receive/before apply, seal snapshot blobs. The engine is key-agnostic —
- * the client owns custody and passes a provider (or null to disable).
+ * E2EE boundary (required): encrypt at the push boundary, decrypt after
+ * receive/before apply, seal snapshot blobs, and seal/open CAS asset bytes.
+ * The client owns custody and passes a provider.
  */
 export interface EnvelopeCrypto {
   encryptEnvelope(envelope: Envelope): Promise<Envelope>;
   decryptEnvelope(envelope: Envelope): Promise<Envelope>;
   encryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
   decryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
+  encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array }>;
+  decryptAsset(iv: Uint8Array, blob: Uint8Array): Promise<Uint8Array>;
 }

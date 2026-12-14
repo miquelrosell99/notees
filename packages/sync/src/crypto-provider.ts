@@ -4,7 +4,14 @@
  * engine only ever sees this provider interface.
  */
 
-import { decryptBytes, decryptEnvelope, encryptBytes, encryptEnvelope } from "@notees/protocol";
+import {
+  decryptAssetBytes,
+  decryptBytes,
+  decryptEnvelope,
+  encryptAssetBytes,
+  encryptBytes,
+  encryptEnvelope,
+} from "@notees/protocol";
 import type { EnvelopeCrypto } from "./types.js";
 
 // WebCrypto's CryptoKey is ambient in the DOM lib but not under @types/node 20
@@ -18,5 +25,7 @@ export function keyCryptoProvider(workspaceKey: CryptoKey): EnvelopeCrypto {
     decryptEnvelope: (envelope) => decryptEnvelope(workspaceKey, envelope),
     encryptSnapshot: (bytes) => encryptBytes(workspaceKey, bytes),
     decryptSnapshot: (bytes) => decryptBytes(workspaceKey, bytes),
+    encryptAsset: (bytes) => encryptAssetBytes(workspaceKey, bytes),
+    decryptAsset: (iv, blob) => decryptAssetBytes(workspaceKey, iv, blob),
   };
 }

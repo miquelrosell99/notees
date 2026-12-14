@@ -41,6 +41,7 @@ import {
   MEETING_FAMILY,
   meetingFamilyPresent,
 } from "../src/features/classview/meetingFamily.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000c1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000c2";
@@ -117,9 +118,9 @@ function classSeedEnvelopes(
 }
 
 /** The server-seed shape for the whole family (apps/server/src/seed.ts). */
-function serverSeededRelay(): MemoryRelay {
+async function serverSeededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     ...classSeedEnvelopes("event", EVENT_CLASS_ID, EVENT_FAMILY),
     ...classSeedEnvelopes("meeting", MEETING_CLASS_ID, MEETING_FAMILY),
     ...classSeedEnvelopes("birthday", BIRTHDAY_CLASS_ID, BIRTHDAY_FAMILY),
@@ -140,13 +141,13 @@ function serverSeededRelay(): MemoryRelay {
       { classId: BIRTHDAY_CLASS_ID, propertySchemaId: SYSTEM_PROPERTY_UUIDS.eventDate },
       [BIRTHDAY_CLASS_ID],
     ),
-  ]);
+  ]));
   return relay;
 }
 
 async function seedClient(relay: MemoryRelay = new MemoryRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });
@@ -243,7 +244,7 @@ describe("ensureMeetingFamily (event root + meeting subclass)", () => {
   });
 
   it("recognizes the server-seed shape and re-authors nothing (convergence by id)", async () => {
-    const client = await seedClient(serverSeededRelay());
+    const client = await seedClient(await serverSeededRelay());
     expect(await meetingFamilyPresent(client)).toBe(true);
 
     const schemas = client.listPropertySchemas().length;
@@ -403,7 +404,7 @@ describe("ensureBirthdayFamily (birthday extends event, for persons)", () => {
   });
 
   it("recognizes the server-seed shape and re-authors nothing", async () => {
-    const client = await seedClient(serverSeededRelay());
+    const client = await seedClient(await serverSeededRelay());
     expect(await birthdayFamilyPresent(client)).toBe(true);
 
     const schemas = client.listPropertySchemas().length;

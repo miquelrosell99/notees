@@ -9,8 +9,8 @@
  * asset metadata (never wire/op-log state) — `encryptAssetBytes` in
  * `@notees/protocol`.
  *
- * Keyless sessions are legal (mixed log): uploads without a key stay
- * plaintext; downloads of sealed assets without a key throw
+ * E2EE is the only mode: every upload seals under the workspace key (no
+ * plaintext fallback). Downloads of sealed assets without a key throw
  * `AssetSealedLockedError` so callers render the honest fallback chip,
  * never a corrupted render or a hard failure.
  */
@@ -19,11 +19,11 @@ import {
   b64uDecode,
   b64uEncode,
   decryptAssetBytes,
-  encryptAssetBytes,
   importWorkspaceKey,
 } from "@notees/protocol";
+import type { EnvelopeCrypto } from "@notees/sync";
 
-import { currentMasterKey, getCachedWorkspaceKey, readWorkspaceKey } from "../crypto-custody.js";
+import { getCachedWorkspaceKey } from "../crypto-custody.js";
 
 /** A sealed asset download with no key available: callers show the fallback. */
 export class AssetSealedLockedError extends Error {
@@ -35,36 +35,18 @@ export class AssetSealedLockedError extends Error {
 
 export interface SealedAssetUpload {
   bytes: Uint8Array;
-  /** Multipart declarations for the server's encrypted arm; null = plaintext. */
-  fields: { encrypted: string; mimeType: string; iv: string } | null;
+  /** Multipart declarations for the server's encrypted CAS arm (always sealed). */
+  fields: { encrypted: string; mimeType: string; iv: string };
 }
 
-/**
- * Encrypt at upload when the workspace key resolves — "resolves" READ-ONLY: a
- * keyed workspace seals its assets; a PLAINTEXT workspace (key route 404)
- * stays plaintext and is never auto-keyed as an upload side effect (keying
- * is deliberate: creation + the banner action). Key-resolution failure also
- * degrades to plaintext — a keyless upload is legal, a failed one must not
- * lose the user's file.
- */
-export async function sealAssetIfKeyed(
-  serverUrl: string,
-  token: string,
-  workspaceId: string,
+/** Seal asset bytes for upload under the workspace key (never falls back to plaintext). */
+export async function sealAssetBytes(
+  crypto: EnvelopeCrypto,
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<SealedAssetUpload> {
-  const master = currentMasterKey();
-  if (master === null) return { bytes, fields: null };
-  try {
-    const raw = await readWorkspaceKey(serverUrl, token, workspaceId, master);
-    if (raw === null) return { bytes, fields: null };
-    const key = await importWorkspaceKey(raw);
-    const { iv, blob } = await encryptAssetBytes(key, bytes);
-    return { bytes: blob, fields: { encrypted: "1", mimeType, iv: b64uEncode(iv) } };
-  } catch {
-    return { bytes, fields: null };
-  }
+  const { iv, blob } = await crypto.encryptAsset(bytes);
+  return { bytes: blob, fields: { encrypted: "1", mimeType, iv: b64uEncode(iv) } };
 }
 
 /**

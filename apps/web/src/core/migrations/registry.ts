@@ -1,18 +1,15 @@
 /**
  * migrations — the client-side content-migration registry (F3).
  *
- * A "content"-class migration plans against the object graph, so a keyed
- * workspace cannot run it server-side (the sealed prefix is invisible to a
- * server-side plan — the refusal the dev-ops contract names, scripts/lib/
- * scratch-store.ts). The remedy the refusal promises is this: the migration
+ * A "content"-class migration plans against the object graph, so it cannot
+ * run on the zero-knowledge server (E2EE is the only mode): the migration
  * runs INSIDE a keyed client, against the local UNSEALED derived store, and
  * commits through the client's normal write path — the sync engine seals
- * and pushes the ops like any write. No new crypto, no wire change.
+ * and pushes the ops like any write.
  *
- * Each migration's pure planning core lives in the sync repo at
- * `scripts/lib/migrations/<name>.ts` — NODE-DEP-FREE by contract, consumed
- * here through the vendor pin (the same vendor-relative idiom as
- * scripts/lib/map-query-ast-v1-v2.js). This module is the registry the
+ * Each migration's pure planning core lives at
+ * `scripts/lib/migrations/<name>.ts` — NODE-DEP-FREE by contract, imported
+ * directly by this workspace. This module is the registry the
  * surface lists by and the client domain runs through: registration is
  * per-core (Stage 2 wires only the proving pattern — meeting-date
  * retirement; further cores join by an entry here).
@@ -76,7 +73,7 @@ export interface MigrationDefinition<Plan> {
   toReport(plan: Plan): Omit<MigrationPlanReport, "id" | "title" | "description">;
 }
 
-/** The proving pattern: meeting-date retirement (the sync repo's core). */
+/** Meeting-date retirement. */
 const meetingDateRetirement: MigrationDefinition<RetirementPlan> = {
   id: "meeting-date-retirement",
   title: "Meeting-date retirement",

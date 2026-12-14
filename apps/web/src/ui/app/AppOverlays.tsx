@@ -10,11 +10,9 @@ import { useEffect, useState } from "react";
 
 import type { SyncStatusSnapshot } from "@/core/workspace-client/index.js";
 import { rememberWorkspaceName, rememberedWorkspaceList } from "@/core/workspace-registry.js";
-import { readinessBannerSpec, useServerReadinessController } from "@/core/server-readiness.js";
 import { STORAGE_KEYS, readStored } from "./storage.js";
 import type { AnyClient } from "./clients.js";
 import type { StoreMode } from "./storeMode.js";
-import { Banner } from "../../components/ui/kit/Banner.js";
 import { InProcessStoreBanner } from "../../components/ui/kit/InProcessStoreBanner.js";
 import { KeyedNoticeBanner } from "../../components/ui/kit/KeyedNoticeBanner.js";
 import { SyncDetailsModal } from "../../features/modals/SyncDetailsModal.js";
@@ -67,8 +65,6 @@ export function AppOverlays(props: AppOverlaysProps) {
     onOpenNode,
   } = props;
   const activeWorkspaceId = readStored(STORAGE_KEYS.workspaceId);
-  const serverReadiness = useServerReadinessController();
-  const readiness = serverReadiness?.readiness ?? null;
   // The post-keying notice only names the workspace it keying'd — a switch
   // must not carry it onto another workspace.
   const keyedNotice = keyedNoticeFor !== null && keyedNoticeFor === activeWorkspaceId;
@@ -76,34 +72,12 @@ export function AppOverlays(props: AppOverlaysProps) {
     <>
       {storeMode === "in-process" && <InProcessStoreBanner reason={storeReason} />}
       {keyedNotice && <KeyedNoticeBanner onDismiss={onDismissKeyedNotice} />}
-      {readiness !== null && !readiness.ready && (
-        (() => {
-          const spec = readinessBannerSpec(readiness);
-          return (
-            <Banner
-              className="nt-readiness-banner"
-              tone={spec.tone}
-              icon={spec.icon}
-              progress={spec.progress}
-              progressValue={spec.progressValue}
-            >
-              {spec.body}
-            </Banner>
-          );
-        })()
-      )}
       <SyncDetailsModal
         client={client}
         snapshot={syncStatus}
         syncProgress={syncProgress}
         isOpen={syncDetailsOpen}
         onClose={() => setSyncDetailsOpen(false)}
-        serverReadiness={readiness}
-        serverRebuild={
-          serverReadiness !== null
-            ? { rebuilding: serverReadiness.rebuilding, run: serverReadiness.rebuild }
-            : null
-        }
         onOpenNode={onOpenNode}
       />
       {adminSettingsOpen && (

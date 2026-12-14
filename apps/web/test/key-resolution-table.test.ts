@@ -57,24 +57,24 @@ interface Row {
 
 const ROWS: Row[] = [
   { name: "offline + custody hit → key restored (sealed open)", arm: "offline", server: "network-fail", custody: "hit", expect: { key: "yes", locked: false, plaintext: false } },
-  { name: "offline + custody miss → indeterminate", arm: "offline", server: "network-fail", custody: "miss", expect: { key: null, locked: false, plaintext: false } },
+  { name: "offline + custody miss → locked (fail closed)", arm: "offline", server: "network-fail", custody: "miss", expect: { key: null, locked: true, plaintext: false } },
   { name: "master + wrap 200 → key", arm: "session-master", server: "wrap-ok", custody: "miss", expect: { key: "yes", locked: false, plaintext: false } },
   { name: "master + wrong unwrap + custody hit → LOCKED (positive answer beats custody)", arm: "session-master", server: "wrap-wrong-master", custody: "hit", expect: { key: null, locked: true, plaintext: false } },
   { name: "master + network failure + custody hit → key restored", arm: "session-master", server: "network-fail", custody: "hit", expect: { key: "yes", locked: false, plaintext: false } },
   { name: "master + network failure + custody miss → locked (non-HTTP failure)", arm: "session-master", server: "network-fail", custody: "miss", expect: { key: null, locked: true, plaintext: false } },
-  { name: "master + HTTP error (non-404) + custody miss → indeterminate", arm: "session-master", server: "http-error", custody: "miss", expect: { key: null, locked: false, plaintext: false } },
+  { name: "master + HTTP error (non-404) + custody miss → locked", arm: "session-master", server: "http-error", custody: "miss", expect: { key: null, locked: true, plaintext: false } },
   { name: "master + 404 + custody + content → adoption offer", arm: "session-master", server: "404", custody: "hit", content: true, expect: "offer" },
   { name: "master + 404 + custody + empty → plaintext (open refusal)", arm: "session-master", server: "404", custody: "hit", content: false, expect: { key: null, locked: false, plaintext: true } },
   { name: "master + 404 + no custody → plaintext (open refusal)", arm: "session-master", server: "404", custody: "miss", expect: { key: null, locked: false, plaintext: true } },
   { name: "session + wrap 200 + custody hit → key restored (no unlock re-prompt)", arm: "session", server: "wrap-ok", custody: "hit", expect: { key: "yes", locked: false, plaintext: false } },
   { name: "session + wrap 200 + custody miss → LOCKED (the unlock modal's home)", arm: "session", server: "wrap-ok", custody: "miss", expect: { key: null, locked: true, plaintext: false } },
   { name: "session + network failure + custody hit → key restored", arm: "session", server: "network-fail", custody: "hit", expect: { key: "yes", locked: false, plaintext: false } },
-  { name: "session + network failure + custody miss → indeterminate (local-first outage)", arm: "session", server: "network-fail", custody: "miss", expect: { key: null, locked: false, plaintext: false } },
+  { name: "session + network failure + custody miss → locked (fail closed)", arm: "session", server: "network-fail", custody: "miss", expect: { key: null, locked: true, plaintext: false } },
   { name: "session + 404 → plaintext (open refusal)", arm: "session", server: "404", custody: "miss", expect: { key: null, locked: false, plaintext: true } },
   { name: "apikey + listing encrypted → LOCKED (no password path)", arm: "apikey", server: "listing-encrypted", custody: "hit", expect: { key: null, locked: true, plaintext: false } },
   { name: "apikey + listing plaintext → plaintext (open refusal)", arm: "apikey", server: "listing-plaintext", custody: "hit", expect: { key: null, locked: false, plaintext: true } },
   { name: "apikey + listing unknown + custody + content → adoption offer", arm: "apikey", server: "listing-unknown", custody: "hit", content: true, expect: "offer" },
-  { name: "apikey + listing unreachable → indeterminate (a miss is not knowledge)", arm: "apikey", server: "listing-unreachable", custody: "hit", expect: { key: null, locked: false, plaintext: false } },
+  { name: "apikey + listing unreachable → locked (a miss is not knowledge)", arm: "apikey", server: "listing-unreachable", custody: "hit", expect: { key: null, locked: true, plaintext: false } },
 ];
 
 let custodyWrites = 0;

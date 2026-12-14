@@ -23,11 +23,11 @@
 
 import { startTransition } from "react";
 
-import type { ContentAst, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import { importWorkspaceKey, type ContentAst, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
 import type { CompileOptions } from "@notees/query";
-import type { BlockSample } from "@notees/sync";
+import { keyCryptoProvider, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import type {
   ArchivedEntry,
   AssetInfo,
@@ -247,8 +247,8 @@ export interface WorkerClientOptions {
   sqliteWasmUrl?: string;
   /** Offline-first mode: no server, edits stay on the device. */
   offline?: boolean;
-  /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
-  workspaceKey?: Uint8Array;
+  /** Raw 32-byte workspace key (required — E2EE is the only mode). */
+  workspaceKey: Uint8Array;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
   /**
@@ -322,6 +322,9 @@ export class WorkerClient {
     onSyncProgress?: (applied: number, total: number) => void,
     workspaceKey?: Uint8Array,
   ) {
+    if (workspaceKey === undefined) {
+      throw new Error("WorkerClient requires workspaceKey — E2EE is the only mode");
+    }
     this.worker = worker;
     this.workspaceId = workspaceId;
     this.serverUrl = serverUrl;
@@ -356,7 +359,13 @@ export class WorkerClient {
   private lastStorageHealth: StorageHealth | null = null;
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
   /** The E2EE workspace key, forwarded to the read replica's init (sealed-snapshot restores). */
-  private readonly workspaceKey: Uint8Array | undefined;
+  private readonly workspaceKey: Uint8Array;
+  private cryptoProvider: Promise<EnvelopeCrypto> | null = null;
+
+  private envelopeCrypto(): Promise<EnvelopeCrypto> {
+    this.cryptoProvider ??= importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
+    return this.cryptoProvider;
+  }
 
   /** Spawn the worker, post init, and wait until the store is booted. */
   static async create(options: WorkerClientOptions): Promise<WorkerClient> {
@@ -384,7 +393,7 @@ export class WorkerClient {
       serverUrl: options.serverUrl,
       apiKey: options.apiKey,
       offline: options.offline === true,
-      ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      workspaceKey: options.workspaceKey,
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     };
     await client.call("init", [init], channel !== null ? [channel.port1] : []);
@@ -413,7 +422,7 @@ export class WorkerClient {
         apiKey: this.apiKey,
         workspaceId: this.workspaceId,
         offline: this.offline,
-        ...(this.workspaceKey !== undefined ? { workspaceKey: this.workspaceKey } : {}),
+        workspaceKey: this.workspaceKey,
       },
     ], [port]).catch((error: unknown) => {
       this.handleReaderFailure(
@@ -1507,7 +1516,7 @@ export class WorkerClient {
     // The REST channel never enters the worker — this runs on the main
     // thread, same as the in-process client (seal + POST ride the shared
     // transport recipe).
-    return sealAndUploadAsset(this.serverUrl, this.apiKey, this.workspaceId, file, filename);
+    return sealAndUploadAsset(this.serverUrl, this.apiKey, this.workspaceId, file, filename, await this.envelopeCrypto());
   }
 
   /** Record an uploaded asset on a node (asset.attach op, enqueued in the worker). */

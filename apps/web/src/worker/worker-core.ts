@@ -101,7 +101,7 @@ export interface WorkerInitMessage {
   apiKey: string;
   /** Offline-first mode: no server calls at all; edits stay on the device. */
   offline?: boolean;
-  /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+  /** Raw 32-byte workspace key (required in production — E2EE is the only mode). */
   workspaceKey?: Uint8Array;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
@@ -291,7 +291,7 @@ export interface WorkerCoreOptions {
    */
   serverUrl?: string;
   apiKey?: string;
-  /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+  /** Raw 32-byte workspace key (required in production — E2EE is the only mode). */
   workspaceKey?: Uint8Array;
   /** Persist debounce after mutations; defaults to 500 ms. */
   debounceMs?: number;

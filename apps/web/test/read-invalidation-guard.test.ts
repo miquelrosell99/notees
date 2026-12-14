@@ -18,6 +18,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { WorkerClient } from "../src/core/worker-client.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 /** Minimal fake Worker speaking the worker-core wire protocol; captures the
  *  method of every key in every multiRead batch (in request order). */
@@ -78,6 +79,7 @@ async function makeClient() {
     return null;
   });
   const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
     serverUrl: "http://localhost:8377",
     apiKey: "test-key",
     workspaceId: "<workspace-uuid>",

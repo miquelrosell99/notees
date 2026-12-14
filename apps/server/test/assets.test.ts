@@ -49,8 +49,29 @@ function multipartBody(bytes: Buffer, filename = "pixel.png", fields: Record<str
   };
 }
 
-async function upload(bytes: Buffer, filename?: string, fields?: Record<string, string>) {
-  const { payload, contentType } = multipartBody(bytes, filename, fields);
+const TEST_IV = "AQIDBAUGBwgJCgsM";
+
+function declaredMimeFor(filename: string): string {
+  const ext = filename.slice(filename.lastIndexOf(".")).toLowerCase();
+  const table: Record<string, string> = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".aac": "audio/aac",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".pdf": "application/pdf",
+  };
+  return table[ext] ?? "application/octet-stream";
+}
+
+async function upload(bytes: Buffer, filename = "pixel.png", fields?: Record<string, string>) {
+  const { payload, contentType } = multipartBody(bytes, filename, fields ?? {
+    encrypted: "1",
+    mimeType: declaredMimeFor(filename),
+    iv: TEST_IV,
+  });
   return server!.app.inject({
     method: "POST",
     url: "/api/assets",
@@ -135,64 +156,44 @@ describe("assets API", () => {
     expect(info.refs).toBe(2);
   });
 
-  it("rejects unknown magic bytes", async () => {
+  it("stores the declared mime + iv without sniffing (opaque ciphertext accepted)", async () => {
     server = await makeTestServer();
-    const res = await upload(Buffer.from("plain text, no magic here"), "notes.txt");
-    expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-  });
-
-  it("accepts an .aac (ADTS) file by audio extension fallback", async () => {
-    server = await makeTestServer();
-    const res = await upload(AAC, "2024-11-08-10-47-00.aac");
+    const res = await upload(OPAQUE, "2024-11-08-10-47-00.aac");
     expect(res.statusCode).toBe(201);
     const info = res.json();
     expect(info.mimeType).toBe("audio/aac");
-    expect(info.size).toBe(AAC.length);
+    expect(info.iv).toBe(TEST_IV);
+    expect(info.size).toBe(OPAQUE.length);
     expect(info.originalName).toBe("2024-11-08-10-47-00.aac");
   });
 
-  it("extension fallback is case-insensitive (.AAC)", async () => {
+  it("extension-derived declared mime is case-insensitive (.AAC)", async () => {
     server = await makeTestServer();
-    const res = await upload(AAC, "VOICE.AAC");
+    const res = await upload(OPAQUE, "VOICE.AAC");
     expect(res.statusCode).toBe(201);
     expect(res.json().mimeType).toBe("audio/aac");
   });
 
-  it("sniffing still wins over the extension fallback", async () => {
+  it("declared mime wins over the filename extension", async () => {
     server = await makeTestServer();
-    const res = await upload(PNG, "disguised.aac");
+    const res = await upload(OPAQUE, "voice.aac", { encrypted: "1", mimeType: "image/png", iv: TEST_IV });
     expect(res.statusCode).toBe(201);
     expect(res.json().mimeType).toBe("image/png");
   });
 
-  it("extension fallback covers .m4a/.ogg/.flac when sniffing is inconclusive", async () => {
-    server = await makeTestServer();
-    const cases: Array<[string, string]> = [
-      ["clip.m4a", "audio/mp4"],
-      ["clip.ogg", "audio/ogg"],
-      ["clip.flac", "audio/flac"],
-    ];
-    for (const [filename, mimeType] of cases) {
-      const res = await upload(OPAQUE, filename);
-      expect(res.statusCode, filename).toBe(201);
-      expect(res.json().mimeType, filename).toBe(mimeType);
-    }
-  });
-
-  it("extension-fallback audio rides the media size cap", async () => {
+  it("declared audio rides the media size cap", async () => {
     server = await makeTestServer({ maxMediaBytes: 8, maxDocumentBytes: 2048 });
     const res = await upload(AAC, "big.aac");
     expect(res.statusCode).toBe(422);
     expect(res.json().error.message).toContain("size cap");
   });
 
-  it("rejects an unknown-extension binary", async () => {
-    server = await makeTestServer();
-    const res = await upload(OPAQUE, "blob.bin");
+  it("declared documents ride the document size cap", async () => {
+    server = await makeTestServer({ maxMediaBytes: 8, maxDocumentBytes: 2048 });
+    const oversized = Buffer.concat([OPAQUE, Buffer.alloc(2100)]);
+    const res = await upload(oversized, "big.pdf");
     expect(res.statusCode).toBe(422);
-    expect(res.json().error.code).toBe("validation_failed");
-    expect(res.json().error.message).toContain("unsupported file type");
+    expect(res.json().error.message).toContain("document size cap");
   });
 
   it("enforces the media size cap", async () => {
@@ -337,19 +338,19 @@ describe("encrypted asset uploads", () => {
     expect(down.rawPayload.equals(sealed)).toBe(true);
   });
 
-  it("plaintext uploads still sniff and store iv null", async () => {
+  it("refuses undeclared plaintext uploads (422), even for valid image magic bytes", async () => {
     server = await makeTestServer();
-    const up = await upload(PNG, "photo.png");
-    expect(up.statusCode).toBe(201);
-    expect(up.json().mimeType).toBe("image/png");
-    expect(up.json().iv ?? null).toBeNull();
+    const up = await upload(PNG, "photo.png", {});
+    expect(up.statusCode).toBe(422);
+    expect(up.json().error.message).toContain("plaintext asset uploads are retired");
+  });
 
-    const meta = await server.app.inject({
-      method: "GET",
-      url: `/api/assets/${up.json().assetId}/info`,
-      headers: server.authHeaders,
-    });
-    expect(meta.json().iv ?? null).toBeNull();
+  it("refuses an encrypted declaration missing mimeType or iv", async () => {
+    server = await makeTestServer();
+    const noMime = await upload(PNG, "photo.png", { encrypted: "1", iv: TEST_IV });
+    expect(noMime.statusCode).toBe(422);
+    const noIv = await upload(PNG, "photo.png", { encrypted: "1", mimeType: "image/png" });
+    expect(noIv.statusCode).toBe(422);
   });
 
   it("rejects a declared-encrypted upload with a malformed iv", async () => {

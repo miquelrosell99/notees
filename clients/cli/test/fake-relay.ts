@@ -29,6 +29,7 @@
 import {
   decryptEnvelope,
   deriveMachineKey,
+  encryptEnvelope,
   importMasterKey,
   importWorkspaceKey,
   wrapWorkspaceKey,
@@ -73,8 +74,6 @@ export class FakeRelay {
   /** The envelope log — the workspace's whole authority. */
   private log: Envelope[] = [];
   /** Configurable coordination reads. */
-  features: Array<Record<string, unknown>> = [];
-  propertySchemas: Array<Record<string, unknown>> = [];
   /** Extra responders: first match on "METHOD /path/regex" wins, before the defaults. */
   responders: Array<{ method: string; pattern: RegExp; status: number; body: (url: URL) => unknown }> = [];
 
@@ -83,14 +82,15 @@ export class FakeRelay {
     this.calls.length = 0;
     this.bodies.length = 0;
     this.log = [];
-    this.features = [];
-    this.propertySchemas = [];
     this.responders = [];
   }
 
-  /** Seed graph state: append an envelope straight onto the log. */
-  append(...envelopes: Envelope[]): void {
-    this.log.push(...envelopes);
+  /** Seed graph state: seal plaintext test envelopes onto the log (the E2EE wire carries only $e). */
+  async append(...envelopes: Envelope[]): Promise<void> {
+    const key = await importWorkspaceKey(TEST_WORKSPACE_BYTES);
+    for (const envelope of envelopes) {
+      this.log.push(await encryptEnvelope(key, envelope));
+    }
   }
 
   /** The relay-batch request bodies captured so far ({envelopes: [...]} each),
@@ -171,6 +171,11 @@ export class FakeRelay {
     if (method === "POST" && url.pathname === "/api/relay/v2/batch") {
       const body = JSON.parse(String(init?.body ?? "{}")) as { envelopes?: Envelope[] };
       const envelopes = Array.isArray(body.envelopes) ? body.envelopes : [];
+      for (const envelope of envelopes) {
+        if (typeof envelope.payload !== "object" || envelope.payload === null || !("$e" in envelope.payload)) {
+          return this.json(errorBody("validation_failed", "E2EE wire requires a sealed $e payload"), 422);
+        }
+      }
       this.log.push(...envelopes);
       return this.json({ savedCount: envelopes.length, savedIds: envelopes.map((envelope) => envelope.id) });
     }
@@ -188,15 +193,6 @@ export class FakeRelay {
         }
       }
       return this.json({ envelopeCount: this.log.length, restoreEpoch: 0, maxHlc });
-    }
-    if (method === "GET" && url.pathname === "/api/classes") {
-      return this.json({ classes: [] });
-    }
-    if (method === "GET" && url.pathname === "/api/features") {
-      return this.json({ features: this.features });
-    }
-    if (method === "GET" && url.pathname === "/api/property-schemas") {
-      return this.json({ propertySchemas: this.propertySchemas });
     }
     return this.json(
       errorBody("unexpected", `mock relay: no responder for ${method} ${url.pathname}${url.search}`),

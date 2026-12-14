@@ -121,8 +121,8 @@ export class WorkspaceClient {
     apiKey: string;
     workspaceId: string;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
-    workspaceKey?: Uint8Array;
+    /** Raw 32-byte workspace key (required — E2EE is the only mode). */
+    workspaceKey: Uint8Array;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
@@ -138,7 +138,7 @@ export class WorkspaceClient {
       serverUrl: options.serverUrl,
       apiKey: options.apiKey,
       sqlJsConfig: options.sqlJsConfig,
-      ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      workspaceKey: options.workspaceKey,
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
@@ -157,8 +157,8 @@ export class WorkspaceClient {
     workspaceId: string;
     sqlJs?: SqlJsStatic;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
-    workspaceKey?: Uint8Array;
+    /** Raw 32-byte workspace key (required — E2EE is the only mode). */
+    workspaceKey: Uint8Array;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
   }): Promise<WorkspaceClient> {
@@ -166,7 +166,7 @@ export class WorkspaceClient {
       transport: new OfflineTransport(),
       ...(options.sqlJs !== undefined ? { sqlJs: options.sqlJs } : {}),
       ...(options.sqlJsConfig !== undefined ? { sqlJsConfig: options.sqlJsConfig } : {}),
-      ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      workspaceKey: options.workspaceKey,
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     });
   }

@@ -5,8 +5,10 @@ import { join } from "node:path";
 import {
   b64uEncode,
   deriveMachineKey,
+  encryptEnvelope,
   generateWorkspaceKey,
   importMasterKey,
+  type Envelope,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
@@ -182,7 +184,6 @@ export async function bootServer(): Promise<Harness> {
     loginPerMinute: 1000,
     signupEnabled: false,
     shareReads: "envelope",
-      legacyShareCutoff: null,
       resolverTimeoutMs: 10_000,
     corsOrigins: [],
   });
@@ -256,4 +257,26 @@ export async function openHarnessWorkspaceKey(
   if (keyRow.statusCode !== 200) throw new Error(`harness key read failed: HTTP ${keyRow.statusCode}`);
   const masterKey = await harnessMasterKey(app, authHeaders);
   return unwrapWorkspaceKey(masterKey, (keyRow.json() as { wrappedKey: string }).wrappedKey);
+}
+
+type HarnessApp = Awaited<ReturnType<typeof buildServer>>["app"];
+const workspaceKeys = new WeakMap<HarnessApp, Awaited<ReturnType<typeof generateWorkspaceKey>>>();
+
+/** Unwrap the default harness workspace's key (cached per app) and seal test envelopes for /batch. */
+export async function sealForHarness(app: HarnessApp, envelopes: Envelope[]): Promise<Envelope[]> {
+  let workspaceKey = workspaceKeys.get(app);
+  if (workspaceKey === undefined) {
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json" },
+      payload: { email: HARNESS_EMAIL, password: HARNESS_PASSWORD },
+    });
+    const authHeaders = { authorization: `Bearer ${login.json().token as string}` };
+    const masterKey = await harnessMasterKey(app, authHeaders);
+    const keyRes = await app.inject({ method: "GET", url: `/api/workspaces/${defaultWorkspaceId()}/key`, headers: authHeaders });
+    workspaceKey = await unwrapWorkspaceKey(masterKey, keyRes.json().wrappedKey as string);
+    workspaceKeys.set(app, workspaceKey);
+  }
+  return Promise.all(envelopes.map((envelope) => encryptEnvelope(workspaceKey, envelope)));
 }

@@ -17,6 +17,7 @@ import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
 import { cycleTaskState } from "../src/features/classview/taskCycle.js";
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000d2";
@@ -54,21 +55,21 @@ function seedEnvelope(
 }
 
 /** A real workspace is server-seeded: the task class node exists. */
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }], icon: "mdiCheckboxMarkedCircleOutline" },
       [SYSTEM_CLASS_UUIDS.task],
     ),
-  ]);
+  ]));
   return relay;
 }
 
-async function seedClient(relay: MemoryRelay = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(relay),
+    transport: new MemoryTransport(await relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });
@@ -236,13 +237,13 @@ describe("cycleTaskState", () => {
     // designed class sorts first by id and wins the find — also named
     // "task", so the outcome is equivalent.)
     const relay = new MemoryRelay();
-    relay.ingest([
+    relay.ingest(await sealTestEnvelopes([
       seedEnvelope(
         "class.create",
         { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "todo" }], icon: "mdiCheckboxMarkedCircleOutline" },
         [SYSTEM_CLASS_UUIDS.task],
       ),
-    ]);
+    ]));
     const client = await seedClient(relay);
     const liveTask = await client.createClass("task");
     // The scope law keeps the live-class preference

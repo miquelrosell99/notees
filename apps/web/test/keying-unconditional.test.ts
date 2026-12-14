@@ -17,8 +17,8 @@
  * password session uploads the EXISTING key's wrap under the master — a
  * publish, never a mint (see offline-keying.test.ts).
  *
- * Offline (Task 9): the open restores the device-local key from custody;
- * empty custody opens keyless (indeterminate), never locked.
+ * Offline: the open restores the device-local key from custody; empty
+ * custody locks the open (fail closed), never opens keyless.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -139,12 +139,7 @@ describe("keying is unconditional (no flag exists at all)", () => {
     }
   });
 
-  it("a key-route NETWORK failure (outage, no master in memory — the reload shape) resolves indeterminate — local-first fallback, never a plaintext refusal", async () => {
-    // NO master in memory: a reload restored the session but custody is
-    // memory-only — the session arm answers, and an outage carries no
-    // knowledge (the master arm is different: with a master present an
-    // uncertain failure defaults to LOCKED so a keyed workspace never
-    // degrades into plaintext writes).
+  it("a key-route NETWORK failure (outage, no master in memory — the reload shape) with empty custody resolves LOCKED, never a plaintext refusal", async () => {
     const fetchMock = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -156,11 +151,11 @@ describe("keying is unconditional (no flag exists at all)", () => {
       label: "Workspace",
     });
 
-    // Unreachable ≠ keyless: no refusal, no unlock — the local copy opens.
-    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: false });
+    // Unreachable + no custody key: fail closed (locked), never open keyless.
+    expect(resolution).toEqual({ key: undefined, locked: true, plaintext: false });
   });
 
-  it("offline + EMPTY custody → keyless (indeterminate), never locked, no network", async () => {
+  it("offline + EMPTY custody → LOCKED, never keyless, no network", async () => {
     await masterInMemory();
     const fetchMock = vi.fn(async () => {
       throw new Error("offline connect must not touch the network");
@@ -173,7 +168,7 @@ describe("keying is unconditional (no flag exists at all)", () => {
       label: "Workspace",
     });
 
-    expect(resolution).toEqual({ key: undefined, locked: false, plaintext: false });
+    expect(resolution).toEqual({ key: undefined, locked: true, plaintext: false });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

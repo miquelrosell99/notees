@@ -13,6 +13,7 @@ import { newEnvelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -45,11 +46,11 @@ describe("onSyncPhase pass-through", () => {
       },
       timestamp: "2026-09-24T12:00:00.000Z",
     });
-    await relay.ingest([seed]);
+    await relay.ingest(await sealTestEnvelopes([seed]));
 
     const phases: Array<[string, string]> = [];
     const client = await WorkspaceClient.create({
-      transport: new MemoryTransport(relay),
+      transport: new MemoryTransport(await relay),
       actorId: ACTOR,
       sqlJs: sqlModule,
       onSyncPhase: (phase, message) => phases.push([phase, message]),

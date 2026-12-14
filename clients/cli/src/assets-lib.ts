@@ -6,7 +6,9 @@
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
+
+import { b64uEncode } from "@notees/protocol";
 
 import type { ApiClient } from "./client.js";
 import { CliError, EXIT } from "./exit-codes.js";
@@ -61,20 +63,58 @@ export async function assertObjectExists(local: LocalWorkspace, objectId: string
   await local.getObject(objectId);
 }
 
+export interface UploadedAssetInfo {
+  assetId: string;
+  hash: string;
+  mimeType: string;
+  size: number;
+  originalName: string;
+}
+
+/** Fetch CAS asset metadata (used to author the sealed `asset.attach` op locally). */
+export async function fetchAssetInfo(client: ApiClient, assetId: string): Promise<UploadedAssetInfo> {
+  return client.getJson<UploadedAssetInfo>(`/api/assets/${encodeURIComponent(assetId)}/info`);
+}
+
+const MIME_BY_EXTENSION: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".pdf": "application/pdf",
+  ".epub": "application/epub+zip",
+  ".mp3": "audio/mpeg",
+  ".aac": "audio/aac",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
+  ".wav": "audio/wav",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+};
+
 /**
- * Upload one file's bytes (optionally attaching to a node) — returns the CAS
- * asset id. An unreadable file is a usage error, matching the CLI contract.
+ * Seal one file's bytes under the workspace key and upload to CAS — returns
+ * the asset id. Attaching to a node is a separate sealed `asset.attach` op
+ * authored by the keyed client (the zero-knowledge server never writes
+ * workspace envelopes). An unreadable file is a usage error, matching the
+ * CLI contract.
  */
-export async function uploadAssetFile(client: ApiClient, filePath: string, objectId?: string): Promise<string> {
+export async function uploadAssetFile(client: ApiClient, local: LocalWorkspace, filePath: string): Promise<string> {
   let bytes: Buffer;
   try {
     bytes = readFileSync(filePath);
   } catch (error) {
     throw new CliError(EXIT.usage, `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  const { iv, blob } = await local.requireCrypto().encryptAsset(new Uint8Array(bytes));
+  const mimeType = MIME_BY_EXTENSION[extname(filePath).toLowerCase()] ?? "application/octet-stream";
   const form = new FormData();
-  form.append("file", new Blob([bytes]), basename(filePath));
-  if (objectId !== undefined) form.append("objectId", objectId);
+  form.append("encrypted", "1");
+  form.append("mimeType", mimeType);
+  form.append("iv", b64uEncode(iv));
+  form.append("file", new Blob([Buffer.from(blob)]), basename(filePath));
   const body = await client.postMultipart<{ assetId: string }>("/api/assets", form);
   return body.assetId;
 }

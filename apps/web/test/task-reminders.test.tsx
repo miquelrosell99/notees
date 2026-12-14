@@ -41,6 +41,7 @@ import {
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
 import { scheduledIsoOf, timeOfValue } from "../src/features/calendar/calendarViewUtils.js";
 import { useTaskReminders } from "../src/ui/app/useTaskReminders.js";
+import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000e1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000e2";
@@ -287,9 +288,9 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, affected
   });
 }
 
-function seededRelay(): MemoryRelay {
+async function seededRelay(): Promise<MemoryRelay> {
   const relay = new MemoryRelay();
-  relay.ingest([
+  relay.ingest(await sealTestEnvelopes([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }] },
@@ -310,13 +311,13 @@ function seededRelay(): MemoryRelay {
       { classId: SYSTEM_CLASS_UUIDS.year, contentAst: [{ type: "text", text: "year" }] },
       [SYSTEM_CLASS_UUIDS.year],
     ),
-  ]);
+  ]));
   return relay;
 }
 
 async function seedClient(): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(seededRelay()),
+    transport: new MemoryTransport(await seededRelay()),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

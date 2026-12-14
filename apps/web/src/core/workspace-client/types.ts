@@ -977,9 +977,9 @@ export interface WorkspaceClientOptions {
   /** Defaults to a fixed local actor; pass a real user id when known. */
   actorId?: string;
   /**
-   * Raw 32-byte workspace key (E2EE). Present → the SyncEngine seals the
-   * wire and opens sealed snapshots; absent → plaintext passthrough
-   * (keyless/offline workspaces). Memory-only: the client never persists it.
+   * Raw 32-byte workspace key (required — E2EE is the only mode). The
+   * SyncEngine seals the wire and opens sealed snapshots under it; omitting
+   * it throws at construction. Memory-only: the client never persists it.
    */
   workspaceKey?: Uint8Array;
   deviceId?: string;

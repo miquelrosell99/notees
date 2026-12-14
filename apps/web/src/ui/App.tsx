@@ -72,7 +72,6 @@ import { ensureDerivedCitekeyTitleOverride } from "../features/sources/derivedCi
 // at app boot (a no-op read under the legacy authority — the default).
 ensureDerivedCitekeyTitleOverride();
 import { WorkspacesView } from "../features/workspaces/WorkspacesView.js";
-import { ServerReadinessProvider } from "@/core/server-readiness.js";
 import {
   SettingsPage,
   pathForSettingsSection,
@@ -1151,7 +1150,6 @@ export function App() {
   }
 
   return (
-    <ServerReadinessProvider serverUrl={serverUrl} credential={token} workspaceId={readStored(STORAGE_KEYS.workspaceId)}>
     <div className={sidebarOpen ? "nt-app nt-sidebar-open" : "nt-app"}>
       <a className="nt-skip-link" href="#nt-main-content">
         Skip to content
@@ -1318,7 +1316,5 @@ export function App() {
         onOpenNode={openPage}
       />
     </div>
-  );
-    </ServerReadinessProvider>
   );
 }

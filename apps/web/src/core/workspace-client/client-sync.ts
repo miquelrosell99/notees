@@ -60,13 +60,8 @@ export class WorkspaceClientSync {
     // envelopes already had their session — re-journaling replays would mint
     // phantom undo entries).
     this.ctx.undoJournal.clear();
-    // E2EE-only: the engine requires the workspace key — it seals the wire
-    // (encrypt at push, decrypt before apply) and seals/opens snapshots.
-    // There is no keyless engine (the keyless workspace flow is retired);
-    // reaching this without a key is a bug, not a mode.
-    if (this.ctx.workspaceKey === null) {
-      throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
-    }
+    // E2EE-only: the engine seals the wire (encrypt at push, decrypt before
+    // apply) and seals/opens snapshots under the workspace key.
     const crypto = keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey));
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,

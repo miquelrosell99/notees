@@ -10,6 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { WorkerClient } from "../src/core/worker-client.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 /** Minimal fake Worker speaking the worker-core wire protocol. A handler
  *  returning `{ __response: { result, ack? } }` shapes the full wire
@@ -64,6 +65,7 @@ async function makeClient(handler: (method: string, args: unknown[]) => unknown)
     apiKey: "test-key",
     workspaceId: "<workspace-uuid>",
     sqlWasmUrl: "/sql-wasm.wasm",
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
     spawn: () => fakeWorker(handler),
   });
 }
@@ -230,6 +232,7 @@ describe("incremental cache invalidation", () => {
       calls.set(method, (calls.get(method) ?? 0) + 1);
     });
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",
@@ -519,6 +522,7 @@ describe("WorkerClient read-replica routing", () => {
       return null;
     });
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",
@@ -551,6 +555,7 @@ describe("WorkerClient read-replica routing", () => {
     const writer = fakeWorkerWithPush(() => null);
     const reader = fakeWorkerWithPush(() => null);
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",
@@ -579,6 +584,7 @@ describe("WorkerClient read-replica routing", () => {
       return null;
     });
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",

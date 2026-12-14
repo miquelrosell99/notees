@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WorkerClient } from "../src/core/worker-client.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 interface FakeWorker {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -45,6 +46,7 @@ describe("WorkerClient syncProgress routing", () => {
     const worker = makeFakeWorker();
     const payloads: Array<[number, number]> = [];
     const client = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "https://notees.example.com",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",
@@ -70,6 +72,7 @@ describe("WorkerClient syncProgress routing", () => {
   it("without a listener, a syncProgress push is a quiet no-op (no throw, no RPC misrouting)", async () => {
     const worker = makeFakeWorker();
     await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "https://notees.example.com",
       apiKey: "test-key",
       workspaceId: "<workspace-uuid>",

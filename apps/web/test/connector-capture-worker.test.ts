@@ -27,6 +27,7 @@ import { WorkerClient } from "../src/core/worker-client.js";
 import { captureWebPage } from "../src/features/connector/captureWebPage.js";
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { WorkerCore } from "../src/worker/worker-core.js";
+import { TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -94,6 +95,7 @@ async function makeStore(): Promise<{ core: WorkerCore; calls: string[]; client:
   const calls: string[] = [];
   const client = async (): Promise<WorkerClient> => {
     const c = await WorkerClient.create({
+    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
       serverUrl: "http://localhost:8377",
       apiKey: "test-key",
       workspaceId: WS,

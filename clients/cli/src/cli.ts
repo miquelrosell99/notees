@@ -84,6 +84,7 @@ import {
 import {
   OP_CATALOG,
   WORKSPACE_FEATURES,
+  b64uDecode,
   b64uEncode,
   contentAstSchema,
   describeOp,
@@ -101,7 +102,7 @@ import {
 } from "@notees/query";
 
 import { ApiClient } from "./client.js";
-import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
+import { expandAssetInputs, fetchAssetInfo, uploadAssetFile, assertObjectExists } from "./assets-lib.js";
 import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
@@ -1923,7 +1924,24 @@ async function backlinks(ctx: CommandContext, id: string): Promise<void> {
 
 /** Upload bytes (optionally attaching to a node) — returns the CAS asset id, no output. */
 async function uploadAsset(ctx: CommandContext, filePath: string, objectId?: string): Promise<string> {
-  return uploadAssetFile(ctx.client, filePath, objectId);
+  const assetId = await uploadAssetFile(ctx.client, await ctx.local(), filePath);
+  if (objectId !== undefined) {
+    const info = await fetchAssetInfo(ctx.client, assetId);
+    await submitEnvelope(
+      ctx,
+      "asset.attach",
+      {
+        objectId,
+        assetId: info.assetId,
+        hash: info.hash,
+        mimeType: info.mimeType,
+        size: info.size,
+        originalName: info.originalName,
+      },
+      [objectId, info.assetId],
+    );
+  }
+  return assetId;
 }
 
 /**
@@ -2017,13 +2035,7 @@ async function assetAttach(ctx: CommandContext, assetId: string, options: { obje
   // rows without validating it — an attach to a dangling node id would
   // otherwise silently succeed and leave an orphan row).
   await assertObjectExists(await ctx.local(), options.object!);
-  const info = await ctx.client.getJson<{
-    assetId: string;
-    hash: string;
-    mimeType: string;
-    size: number;
-    originalName: string;
-  }>(`/api/assets/${encodeURIComponent(assetId)}/info`);
+  const info = await fetchAssetInfo(ctx.client, assetId);
   await submitEnvelope(
     ctx,
     "asset.attach",
@@ -2059,14 +2071,26 @@ async function assetList(ctx: CommandContext, options: { object?: string; limit?
   }
   const query = options.limit !== undefined ? `?limit=${encodeURIComponent(options.limit)}` : "";
   const body = await ctx.client.getJson<{
-    assets: Array<{ assetId: string; mimeType: string; size: number; originalName: string; objects: string[] }>;
+    assets: Array<{ assetId: string; mimeType: string; size: number; originalName: string }>;
     limit: number;
     total: number;
   }>(`/api/assets${query}`);
+  // Attached object ids come from the LOCAL keyed store's node_asset table
+  // (the zero-knowledge server holds no derived projection); --json keeps
+  // its additive `objects` field.
+  const local = await ctx.local();
+  const attachedStmt = local.store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
+  const withObjects = body.assets.map((asset) => ({
+    ...asset,
+    objects: (attachedStmt.all(asset.assetId) as Array<{ node_id: string }>).map((r) => r.node_id),
+  }));
   const listing =
     options.object !== undefined
-      ? { assets: body.assets.filter((asset) => asset.objects.includes(options.object!)), limit: body.limit, total: body.assets.filter((asset) => asset.objects.includes(options.object!)).length }
-      : body;
+      ? (() => {
+          const filtered = withObjects.filter((asset) => asset.objects.includes(options.object!));
+          return { assets: filtered, limit: body.limit, total: filtered.length };
+        })()
+      : { ...body, assets: withObjects };
   const human =
     listing.assets
       .map((asset) => `${asset.assetId}  ${asset.originalName} (${asset.mimeType}, ${asset.size} bytes)\n`)
@@ -2076,7 +2100,12 @@ async function assetList(ctx: CommandContext, options: { object?: string; limit?
 
 async function assetGet(ctx: CommandContext, id: string, options: { output?: string }): Promise<void> {
   const response = await ctx.client.getBytes(`/api/assets/${encodeURIComponent(id)}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const raw = new Uint8Array(await response.arrayBuffer());
+  const iv = response.headers.get("x-notees-asset-iv");
+  const bytes =
+    iv !== null
+      ? Buffer.from(await (await ctx.local()).requireCrypto().decryptAsset(b64uDecode(iv), raw))
+      : Buffer.from(raw);
   if (options.output !== undefined) {
     writeFileSync(options.output, bytes);
     emit(ctx, `wrote ${bytes.length} bytes to ${options.output}\n`, { output: options.output, bytes: bytes.length });

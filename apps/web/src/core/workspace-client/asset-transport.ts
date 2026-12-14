@@ -5,7 +5,9 @@
  * Pure fetch plumbing — no store, no client state.
  */
 
-import { openAssetIfSealed, sealAssetIfKeyed } from "./asset-crypto.js";
+import type { EnvelopeCrypto } from "@notees/sync";
+
+import { openAssetIfSealed, sealAssetBytes } from "./asset-crypto.js";
 import type { AssetUploadResult } from "./types.js";
 
 /**
@@ -104,9 +106,9 @@ export async function fetchAssetBlob(
 
 /**
  * The shared upload recipe both clients ride: seal the bytes at the CAS
- * boundary when the workspace is keyed (keyless stays plaintext),
- * then POST /api/assets. The REST channel never enters the worker — this
- * runs on the main thread in both modes.
+ * boundary under the workspace key (E2EE is the only mode), then POST
+ * /api/assets. The REST channel never enters the worker — this runs on the
+ * main thread in both modes.
  */
 export async function sealAndUploadAsset(
   serverUrl: string,
@@ -114,11 +116,10 @@ export async function sealAndUploadAsset(
   workspaceId: string,
   file: Blob,
   filename: string,
+  crypto: EnvelopeCrypto,
 ): Promise<AssetUploadResult> {
-  const sealed = await sealAssetIfKeyed(
-    serverUrl,
-    apiKey,
-    workspaceId,
+  const sealed = await sealAssetBytes(
+    crypto,
     await blobBytes(file),
     file.type || "application/octet-stream",
   );
@@ -128,7 +129,7 @@ export async function sealAndUploadAsset(
     workspaceId,
     new Blob([sealed.bytes as BlobPart]),
     filename,
-    sealed.fields ?? undefined,
+    sealed.fields,
   );
 }
 
