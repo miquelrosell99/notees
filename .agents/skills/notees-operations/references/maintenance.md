@@ -26,15 +26,15 @@ container, or replace `api_key.txt` (mode 0600) with the server stopped.
 Actor identity derives from the key — rotation changes the actor id for
 future API writes.
 
-## Snapshots + compaction
+## Snapshots + pruning
 
-`POST /api/relay/v2/compact {workspaceId, upToHlc, prune, dataBase64}` creates
-snapshots; `snapshots/<id>.db` files are optional accelerators — **retention
-is one per workspace**: every new snapshot prunes
-the workspace's older ones (rows + files) at save time, so manual cleanup is
-only needed for pre-ruling leftovers. After a log rewrite prefer patching
-snapshot bytes** (migrations.md step 5). Snapshot deletes are safe;
-`relay.db` deletion is data loss, full stop.
+Keyed clients upload sealed snapshots (`PUT /snapshot/data`); `POST
+/api/relay/v2/compact` is retired (404). **Retention is one per workspace**:
+every accepted `saveSnapshot` writes `sealed = 1` and prunes the workspace's
+older snapshots (rows + files) at save time. Once a log is pruned via
+`POST /api/admin/prune`, `snapshots/<id>.db` is load-bearing (pre-prune state
+cannot replay from seq 0) — never delete a pruned workspace's checkpoint, and
+keep `snapshots/` in every backup. `relay.db` deletion is data loss, full stop.
 
 ## Health of the law
 

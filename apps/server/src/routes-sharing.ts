@@ -17,9 +17,8 @@
  *           shares in one round-trip, item shapes identical to the legacy
  *           inbox routes (which stay as thin aliases during the transition).
  *
- * Read source: the envelope by default; NOTEES_SHARE_READS=legacy flips the
- * management list to the retained legacy tables (the rollback switch — dual
- * write stays active either way, so flipping back is zero-data-movement).
+ * Read source: the consolidated digest-only envelope (dual-write into the
+ * retained legacy tables stays active for coordination-DB rollback safety).
  *
  * The threat model (digest-only tokens, the honest write-guard boundary,
  * audit privacy) is docs/developers/sharing-threat-model.md.
@@ -32,7 +31,7 @@ import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { resolvePrincipal } from "./routes-auth.js";
 import { requireShareAdmin } from "./routes-shares.js";
-import { digestShareToken, type ShareEnvelopeRow, type ShareKind } from "./share-envelope.js";
+import type { ShareEnvelopeRow } from "./share-envelope.js";
 
 const listQuerySchema = z
   .object({
@@ -92,100 +91,13 @@ function unifiedShareView(row: ShareEnvelopeRow): Record<string, unknown> {
   };
 }
 
-/** The legacy-read rollback mapping: same view, values from the retained tables. */
-function legacyShareViews(
-  ctx: ServerContext,
-  filter: { kind?: ShareKind | undefined; nodeId?: string | undefined },
-): Array<Record<string, unknown>> {
-  const workspaceId = ctx.defaultWorkspace;
-  const views: Array<Record<string, unknown>> = [];
-  if (filter.kind === undefined || filter.kind === "link") {
-    for (const link of ctx.shares.list(workspaceId, filter.nodeId)) {
-      const envelope = ctx.shareEnvelope.findByToken(link.token);
-      views.push({
-        id: envelope?.id ?? `legacy:${digestShareToken(link.token)}`,
-        kind: "link",
-        nodeId: link.nodeId,
-        workspaceId: link.workspaceId,
-        capability: "read",
-        subjectUserId: null,
-        subjectEmail: null,
-        displayName: null,
-        createdBy: link.createdBy,
-        createdAt: link.createdAt,
-        expiresAt: link.expiresAt,
-        revokedAt: link.revokedAt,
-        hasArtifact: link.artifact !== null,
-        sealedAt: envelope?.sealedAt ?? null,
-        replacesId: null,
-      });
-    }
-  }
-  if (filter.kind === undefined || filter.kind === "grant") {
-    // The legacy management surface lists per node; the unified one lists the
-    // whole workspace — the legacy read walks the workspace's grant rows.
-    for (const grant of ctx.auth.listAllGrants()) {
-      if (grant.workspaceId !== workspaceId) continue;
-      if (filter.nodeId !== undefined && grant.nodeId !== filter.nodeId) continue;
-      views.push({
-        id: grant.id,
-        kind: "grant",
-        nodeId: grant.nodeId,
-        workspaceId: grant.workspaceId,
-        capability: grant.role,
-        subjectUserId: grant.granteeUserId,
-        subjectEmail: grant.granteeEmail,
-        displayName: null,
-        createdBy: grant.createdBy,
-        createdAt: grant.createdAt,
-        expiresAt: null,
-        revokedAt: grant.revokedAt,
-        hasArtifact: false,
-        sealedAt: null,
-        replacesId: null,
-      });
-    }
-  }
-  if (filter.kind === undefined || filter.kind === "sealed") {
-    for (const sealed of ctx.auth.listAllConfidentialShares()) {
-      if (sealed.workspaceId !== workspaceId) continue;
-      if (filter.nodeId !== undefined && sealed.nodeId !== filter.nodeId) continue;
-      views.push({
-        id: sealed.id,
-        kind: "sealed",
-        nodeId: sealed.nodeId,
-        workspaceId: sealed.workspaceId,
-        capability: "read",
-        subjectUserId: null,
-        subjectEmail: sealed.recipientEmail,
-        displayName: sealed.displayName,
-        createdBy: sealed.createdBy,
-        createdAt: sealed.createdAt,
-        expiresAt: null,
-        revokedAt: sealed.revokedAt,
-        hasArtifact: true,
-        sealedAt: sealed.createdAt,
-        replacesId: null,
-      });
-    }
-  }
-  views.sort((a, b) => (b.createdAt as number) - (a.createdAt as number));
-  return views;
-}
-
 /** Revoke by internal id, mirroring into the retained legacy table (rollback safety). */
 function revokeUnified(ctx: ServerContext, id: string, actorId: string | null): boolean {
-  if (id.startsWith("legacy:")) {
-    // A legacy-mode row whose envelope counterpart was missing: revoke the
-    // retained row directly (the sink carries it into the envelope).
-    const digest = id.slice("legacy:".length);
-    return ctx.shares.revokeByDigest(digest);
-  }
   const row = ctx.shareEnvelope.get(id);
   if (row === null) return false;
   const revoked = ctx.shareEnvelope.revoke(id, actorId);
   if (!revoked) return false;
-  // Mirror into the retained legacy table so legacy reads agree (rollback).
+  // Mirror into the retained legacy table so coordination state stays consistent.
   if (row.kind === "link" && row.tokenDigest !== null) {
     ctx.shares.revokeByDigest(row.tokenDigest);
   } else if (row.kind === "grant") {
@@ -202,9 +114,6 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
     const parsed = listQuerySchema.safeParse(request.query ?? {});
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid shares query");
-    }
-    if (ctx.config.shareReads === "legacy") {
-      return { shares: legacyShareViews(ctx, parsed.data) };
     }
     const rows = ctx.shareEnvelope.list(ctx.defaultWorkspace, parsed.data);
     return { shares: rows.map(unifiedShareView) };
@@ -280,29 +189,7 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
     };
   });
 
-  // --- the sealed-only migration (slice 3) ------------------------------------
-
-  /**
-   * The legacy-plaintext register (owner/admin): every link share still
-   * carrying NO artifact — the reseal candidates — plus the rows the
-   * announced cutoff already revoked, reported (never silently deleted).
-   * The sweep runs here so the owner's listing itself enforces the cutoff.
-   */
-  app.get("/sharing/legacy-plaintext", async (request) => {
-    requireShareAdmin(ctx, request);
-    const rows = ctx.shareEnvelope.legacyPlaintextLinks(ctx.defaultWorkspace);
-    return {
-      cutoffAt: null,
-      shares: rows.map((row) => ({
-        id: row.id,
-        nodeId: row.nodeId,
-        createdAt: row.createdAt,
-        expiresAt: row.expiresAt,
-        revokedAt: row.revokedAt,
-        status: row.revokedAt === null ? "pending-reseal" : "revoked",
-      })),
-    };
-  });
+  // --- client-side reseal -----------------------------------------------------
 
   /**
    * Reseal a link: the authorized owner CLIENT rendered the live subtree and

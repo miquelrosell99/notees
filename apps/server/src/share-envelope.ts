@@ -613,21 +613,6 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     return rows.map(toRow);
   }
 
-  /**
-   * Live LINK rows still carrying NO artifact — the legacy plaintext
-   * population the sealed-only migration reseals or cutoff-revokes.
-   */
-  legacyPlaintextLinks(workspaceId: string): ShareEnvelopeRow[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM share_envelope
-         WHERE workspace_id = ? AND kind = 'link' AND artifact IS NULL
-         ORDER BY created_at DESC`,
-      )
-      .all(workspaceId) as EnvelopeRaw[];
-    return rows.map(toRow);
-  }
-
   // --- lifecycle -------------------------------------------------------------
 
   /**

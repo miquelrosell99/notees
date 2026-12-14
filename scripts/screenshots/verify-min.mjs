@@ -70,12 +70,9 @@ const api = async (path) => {
 };
 
 // Server canary: /api/workspaces proves auth + liveness (a coordination read,
-// never key-gated). The content-read layer refuses unconditionally since the
-// E2EE-only removal: /api/classes answers 404 "workspace is encrypted" for
-// EVERY workspace — keying is the only mode — so the canary asserts that
-// sealed shape; a 200 here would mean the refusal broke (the plaintext-era
-// "keyless read ok" acceptance retires with the keyless world).
-// retired /api/search + /api/query; UI search runs client-side.
+// never key-gated). Server content routes are RETIRED under E2EE-only: every
+// /api/classes read answers 404 (route gone), never content — a 200 here
+// would mean a server content read leaked.
 // IDEMPOTENT ENVIRONMENT (the Odoo setUp shape): the harness CREATES the
 // disposable test workspace when absent instead of failing on a missing one —
 // every run starts from an ensured environment. Non-fatal by contract: the
@@ -97,14 +94,12 @@ const workspacesApi = await api("/api/workspaces");
 const listed = Array.isArray(workspacesApi) ? workspacesApi : (workspacesApi.workspaces ?? []);
 if (!listed.some((w) => w.id === WS)) throw new Error(`workspace ${WS} not listed by /api/workspaces`);
 const classesRes = await fetch(API + "/api/classes", { headers: { "x-api-key": KEY, "x-workspace-id": WS } });
-const classesBody = await classesRes.text().catch(() => "");
-// E2EE-only: the content read refuses for EVERY workspace — 404 + encrypted
-// is the only PASS shape; a 200 would mean plaintext content reads leaked.
-if (!(classesRes.status === 404 && /encrypted/i.test(classesBody))) {
-  throw new Error(`api /api/classes: ${classesRes.status} (expected 404 "workspace is encrypted" — content reads refuse unconditionally)`);
+// E2EE-only: server content routes are gone — 404 is the only PASS shape.
+if (classesRes.status !== 404) {
+  throw new Error(`api /api/classes: ${classesRes.status} (expected 404 — server content routes are retired)`);
 }
 const term = "20180900";
-console.log(`api canary: workspaces listed; /api/classes ${classesRes.status} (keyed — 404 gated, expected)`);
+console.log(`api canary: workspaces listed; /api/classes ${classesRes.status} (retired — 404, expected)`);
 
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch({ headless: true, args: ["--disable-dev-shm-usage"] });
@@ -179,18 +174,13 @@ const probe = setInterval(async () => {
     if (consoleErrors.length) { console.log("ERRORS: ", consoleErrors.slice(0, 6)); clearInterval(probe); }
   } catch {}
 }, 15_000);
-// Two boot modes: WITH a snapshot (the steady state — the relay self-heals
-// one after its one-time post-wipe replay, workspace-store.ts) a fresh
-// profile restores the image and catch-ups only the tail, passing this gate
-// in seconds. WITHOUT one (a workspace first touched after a wipe/rebuild
-// while the server is still mid-hydration, or under
-// SNAPSHOT_REBUILD_MIN_ENVELOPES) the whole log replays — minutes at live
-// scale. 600 s covers the slow mode with headroom; raise only when a
-// wipe-era run legitimately exceeds it.
-// THIRD mode (E2EE era): a keyless open of a SEALED workspace settles short
-// of 500 chars (locked banner + chrome, sealed content hidden) — the gate
-// also passes on the locked banner itself; the unlock flow below then drives
-// the real encrypted path to full content.
+// Boot modes: WITH a client-sealed snapshot (the steady state) a fresh
+// profile restores the sealed image and catches up only the tail, passing
+// this gate in seconds. WITHOUT one the whole log replays through the keyed
+// client — minutes at live scale. 600 s covers the slow mode with headroom.
+// A session resume without an unwrapped master key settles on the locked
+// banner — the gate also passes on the locked banner itself; the unlock flow
+// below then drives the real encrypted path to full content.
 await page.waitForFunction(
   () => document.body.innerText.length > 500 ||
     document.body.innerText.includes("This workspace is encrypted"),

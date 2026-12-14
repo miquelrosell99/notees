@@ -20,9 +20,10 @@ current wire version.
 
 ## Hard limits
 
-- **Store downgrade is unsupported** — a `derived/*.db` written by a newer
-  store schema is a hard error at boot. The way back is a **backup restore**
-  (`references/backups.md`), then re-deploy the older image.
+- **Client store downgrade is unsupported** — a client `derived/*.db` written
+  by a newer store schema is a hard error at open. Re-deploy the newer client
+  or wipe + re-sync the client store. For server data, the way back is a
+  **backup restore** (`references/backups.md`), then re-deploy the older image.
 - **Never re-tag.** A broken release is fixed by the next patch tag; same-day
   correction = next patch.
 - A breaking wire change requires the three-client lockstep to have shipped

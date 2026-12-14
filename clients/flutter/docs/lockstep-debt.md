@@ -6,17 +6,18 @@ removed when the corresponding lockstep slice ships. Newest first.
 
 ## 2026-11-03 — GTK asset-UI boundary follow-up (GTK repo owns its side)
 
-Plan 05's Flutter slice ships the full asset channel against the shipped
-server routes: `AssetRepository` posts `POST /api/assets` (declaring
-`encrypted`/`mimeType`/`iv` on the sealed arm, `objectId` for the attach)
-and downloads via `GET /api/assets/:id` with the `x-notees-asset-iv`
-header → /info IV resolution, opening sealed bytes through the custody
-cache's active workspace key. The GTK port has the matching transport
+Flutter ships the full asset channel against the zero-knowledge CAS routes:
+`AssetRepository` posts sealed bytes to `POST /api/assets` (always declaring
+`encrypted`/`mimeType`/`iv`; attach is a separate client-authored
+`asset.attach` via `SyncV2Service.attachUploadedAsset`) and downloads via
+`GET /api/assets/:id` with the `x-notees-asset-iv` header → /info IV
+resolution, opening sealed bytes through the custody cache's active workspace
+key. The GTK port has the matching transport
 (`NoteesClient.post_asset`/`get_asset`/`get_asset_info`) and the
 `seal_asset_if_keyed`/`open_asset_if_sealed` helpers, but no UI caller wires
 them into GTK's asset upload/download surfaces yet — that boundary slice is
-the GTK repo's own follow-up; this app tracks it here so the cross-client
-contract stays visible.
+GTK's own follow-up; this app tracks it here so the cross-client contract
+stays visible.
 
 ## 2026-11-05 — locked-skip cursor rewind (TS `firstSkippedSeq`) — RETIRED, never ported
 

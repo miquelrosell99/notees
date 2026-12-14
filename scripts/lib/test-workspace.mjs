@@ -113,7 +113,7 @@ export async function ensureTestWorkspace(options = {}) {
 
 /**
  * The campaign-start fresh template (Odoo's per-run database): DELETE total
- * (relay log, derived projection, snapshots, memberships) and re-mint under
+ * (relay log, sealed snapshots, CAS assets, memberships) and re-mint under
  * the same id with a fresh key. The destructive half — callers confirm.
  */
 export async function resetTestWorkspace(options = {}) {

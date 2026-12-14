@@ -170,8 +170,8 @@ display names) checks the sibling seed manifests in the same slice:
 - `notees-gtk` — `src/notees_gtk/core/protocol/features.py`
 - `notees-flutter` — `lib/core/constants/system.dart` +
   `lib/domain/services/local_workspace_seed.dart`
-- `notees-cli` — consumes `@notees/domain` via its pinned `vendor/notees`
-  submodule; no manifest of its own, converges on the submodule bump.
+- `clients/cli` — consumes `@notees/domain` directly in-tree; no separate
+  seed manifest of its own, converges with the workspace.
 
 A client that carries the touched slice is aligned in the same pass (own
 changelog + gate). A change received purely through the log (e.g. a

@@ -11,12 +11,14 @@ Production stack = two containers from `compose.yaml`:
 - `notees-web` — image `ghcr.io/miquelrosell99/notees-web`, host port 8378 (nginx :80), `depends_on: service_healthy` on sync
 
 Data layout under the bind-mounted data dir (canonical
-`docs/developers/deployment.md`): `relay.db` (**THE authority** — envelope
-log, snapshot/compaction metadata, asset index, restore_epoch),
-`api_key.txt` (mode 0600), `snapshots/<id>.db` (optional),
-`derived/<workspaceId>.db` (**cache — deletable, rehydrates from the log**),
-`workspaces/<ws>/assets/<hash[:4]>/<hash>` (CAS bytes).
-**`relay.db` + `workspaces/` + `api_key.txt` = the whole dataset.**
+`docs/developers/deployment.md`): `relay.db` (**THE authority** — sealed
+envelope log, snapshot metadata, asset index, coordination tables,
+restore_epoch), `api_key.txt` (mode 0600), `snapshots/<id>.db` (opaque
+client-sealed checkpoints — **load-bearing once a log is pruned**),
+`workspaces/<ws>/assets/<hash[:4]>/<hash>` (sealed CAS bytes).
+**There is NO `derived/` directory** — the server is zero-knowledge; derived
+SQLite stores live exclusively on keyed clients.
+**`relay.db` + `snapshots/` + `workspaces/` + `api_key.txt` = the whole dataset.**
 
 ## Non-negotiable laws
 
@@ -29,11 +31,12 @@ log, snapshot/compaction metadata, asset index, restore_epoch),
    policy, left alone; channels per `docs/developers/deployment.md`).
    Releases are published to ghcr per `docs/developers/deployment.md` for
    other users; never re-tag.
-3. **After any log-rewriting migration:** bump the restore epoch **and**
-   `docker compose restart notees-sync` — ingest alone does not reapply to the
-   running derived store (learned 2026-10-05, `migrations.md`).
-4. **Store downgrade is unsupported** — a derived DB newer than the code is a
-   hard error; the way back is a backup restore.
+3. **After any log-rewriting migration (on an offline replica):** bump the
+   restore epoch **and** `docker compose restart notees-sync` — clients wipe
+   and re-sync on the epoch change (`migrations.md`).
+4. **Client store downgrade is unsupported** — a client derived DB newer than
+   the client code is a hard error at open; the way back is a backup restore
+   or a fresh re-sync from the relay.
 5. **Never re-tag a release.** Same-day correction = next patch tag.
 6. **Fleet-agnostic artifacts** — never hardcode host names, IPs, or tailnet
    names; write `<host>`, `<tailnet>`, `<lan-ip>`, "the host". Real
@@ -66,19 +69,13 @@ repo root) → expect
 `NOTEES_API_KEY` (+`_FILE`), `NOTEES_ADMIN_PASSWORD` (+`_FILE`),
 `NOTEES_ADMIN_EMAIL`, `NOTEES_WORKSPACE`, `NOTEES_VERIFY_OUT`.
 
-**After a Path A migration** (`scripts/migrate-*.mts --apply` against the
-live data dir): prefer the live-stack path — `--apply --server
-http://localhost:8377` applies through `POST /api/admin/append` (operator
-key from `api_key.txt` beside `--data-dir`), the ONE write path, so the
-server's derived stores converge before the response — no restart, no
-cache wipe. A direct `RelayStorage.ingest` append (stopped/offline server)
-converges open handles via the server's self-heal sweep (20 s) or one
-`docker compose restart notees-sync` nudge. **Verify with
-`scripts/verify-migration.mts --device <DEVICE> [--all]`** — it asks the
-running server through `GET /api/admin/convergence`; never side-channel
-sqlite probes of `derived/*.db` — a live store may be served from a
-snapshot-restore temp file with a stub at the derived path, WAL state
-makes raw reads racy, and a hand-typed UUID with a missing group returns
-honest-looking nulls (learned 2026-11-02: a malformed probe literal
-manufactured a false "migration didn't apply" scare while every layer had
-actually converged).
+**Migrations run through a keyed client** (`docs/developers/migrations.md`):
+the server has no content routes, no derived DB, and no `/api/admin/append`
+or `/api/admin/convergence` endpoints. Missing seeds heal automatically via
+the opening keyed client's `planSeedSweep` reconcile; surgical Path A
+repairs (`scripts/repair-quarantined-node-refs.mts`,
+`scripts/migrate-inbox-title-keyed.mts`) ride the CLI's keyed
+`LocalWorkspace` (`submitEnvelope` → sealed `/api/relay/v2/batch`); Path B
+rewrites (`scripts/sweep-reference-ghosts-keyed.mts`) run on a stopped-stack
+replica and verify with a fresh keyed replay. Verify the wire seal with
+`scripts/verify-e2ee-wire.mts`.

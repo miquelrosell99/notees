@@ -71,11 +71,12 @@ checkpoint. Port both to this engine; Flutter needs the same pair.
 
 ### Server-side snapshot mint — RETIRED; client verified-rebuild self-heal — NOT yet ported
 
-The TS server's `ensureSnapshotAfterReplay` self-heal was DELETED with the
-E2EE-only removal: its premise was minting a plaintext snapshot image of a
-sealed log from the server's stripped derived store. No server-side mint is
-wanted (and `saveSnapshot` / `/compact` / `/clone` now refuse sealed
-workspaces outright).
+The TS server's `ensureSnapshotAfterReplay` self-heal AND the whole server
+derived store (`WorkspaceManager`, `derived/<workspaceId>.db`) were DELETED
+with the E2EE-only cutover: a zero-knowledge server never mints snapshots.
+`saveSnapshot` always writes `sealed = 1`, and `/compact`, `/clone`, and
+`mode=import` are retired (404 / 422). Clients refuse `sealed: false`
+snapshot meta loud rather than skipping into a replay.
 
 The TS **client** engine (`@notees/sync`) separately ships a client-side
 verified rebuild (`snapshotSelfHealBehindOps`, default 10,000, plus the

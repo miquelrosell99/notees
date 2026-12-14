@@ -114,10 +114,11 @@ detected (`detectConflicts`: `move_move`, `node_deleted`, `class_conflict`,
   OPFS via Web Worker); writes funnel through `enqueueLocal` → session-local
   **undo journal** (`src/core/undo-journal.ts` — in-memory per tab, inverses
   compose existing ops, never on the wire).
-- **CLI**: separate repo `notees-cli` (pinned `vendor/notees` submodule) —
-  user-scope skill `notees-cli` covers it.
-- **GTK / Flutter**: sibling repos; the **lockstep law** applies to any wire
-  change (see `references/development-workflow.md`).
+- **CLI**: in-tree at `clients/cli` (root pnpm workspace consuming
+  `packages/*` directly); the **lockstep law** applies to any wire change.
+- **GTK / Flutter**: in-tree at `clients/gtk` and `clients/flutter`; the
+  **lockstep law** applies to any wire change (see
+  `references/development-workflow.md`).
 
 ## Content + edges
 

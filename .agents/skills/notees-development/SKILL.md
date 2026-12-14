@@ -6,9 +6,11 @@ description: Develop the Notees monorepo — an op-log-authoritative object grap
 # Notees development
 
 Notees is one object graph whose only authority is an immutable operation log
-(envelope **v3**); every SQLite database (server, browser worker, CLI
-projections) is a derived, wipe-rebuildable projection of that log. This skill
-is the working contract for changing anything in this monorepo.
+(envelope **v3**, `$e`-sealed on the wire); every client SQLite database
+(browser worker, CLI, GTK, Flutter) is a derived, wipe-rebuildable projection
+of that log. The sync server is zero-knowledge (no derived workspace DB, no
+content routes). This skill is the working contract for changing anything in
+this monorepo.
 
 Canonical runbooks (person-facing, kept current in the same pass):
 `docs/developers/architecture.md` + `docs/developers/development.md` — follow
@@ -77,15 +79,14 @@ summary here.
    (E2EE shipped 2026-11 and keying is unconditional — no plaintext path).
    Never document, test, or build against designed-only items as if they
    existed.
-   **The E2EE tooling ruling** (2026-12-11): E2EE is the only mode — every
-   tool works through the sealed boundary or refuses NAMING the keyed route;
-   nothing keyless ships. Server-side tooling is metadata-level only by design
-   (the `auditDanglingRefs` walk and the keyless seed shim WERE the legacy
-   shape — both retired with the E2EE-only removal);
+   **E2EE-only tooling**: E2EE is the only mode — every tool works through a
+   keyed client or refuses loud. The server holds no derived DB and runs no
+   content tooling (the `auditDanglingRefs` walk, the keyless seed shim, the
+   plaintext `migrate-*` scripts, and `/api/admin/append` are all retired);
    content-level judgments ride a keyed client (the quarantine table the
-   synced projection carries, the keyed reconcile, and
-   `scripts/sweep-reference-ghosts-keyed.mts` — the V4 sweep's keyed arm).
-   Detail: `docs/developers/migrations.md` §1.A.
+   synced projection carries, the opening client's `planSeedSweep` reconcile,
+   and `scripts/sweep-reference-ghosts-keyed.mts`).
+   Detail: `docs/developers/migrations.md`.
 7. **Code wins over design docs** where they disagree — fix the doc in the
    same pass (freshness cues: `packages/protocol/WIRE.md` for the wire,
    `packages/store/src/schema.ts` for the derived schema).
@@ -104,41 +105,37 @@ summary here.
     extends edges, icons, display names) checks the sibling seed manifests in
     the same slice — GTK `src/notees_gtk/core/protocol/features.py`,
     Flutter `lib/core/constants/system.dart` +
-    `lib/domain/services/local_workspace_seed.dart`, the CLI via its pinned
-    `vendor/notees` submodule (no manifest of its own) — and aligns any
+    `lib/domain/services/local_workspace_seed.dart`, the CLI (consumes
+    `@notees/domain` directly in-tree) — and aligns any
     client that carries the touched slice. A change received purely through
     the log (e.g. a binding-row move) needs no client code, but the slice's
     changelog records that the check ran — never a silent "follow-up".
     Live workspaces converge through the **seed reconcile loop** (canonical:
     `docs/developers/migrations.md` "The seeding reconcile loop") — one pure
-    planner (`planSeedSweep`), executed on workspace open by whichever actor
-    holds the capability (server for keyless, the OPENING CLIENT for keyed —
-    the server must never write plaintext seeds into a sealed log, and a
-    partial classes/pages-only client sweep leaves schema/binding gaps).
+    planner (`planSeedSweep`), executed on workspace open by the OPENING
+    KEYED CLIENT (the server has no seed path and never writes envelopes).
     New seeds ride that loop so every existing workspace heals on its next
     open; a manifest addition with no reconcile arm is a latent divergence for
-    every pre-existing workspace. Migration scripts remain the surgical
-    headless/mass-repair arm (dry-run first); the sync server's keyless sweep
-    never touches keyed workspaces. Detail: `references/development-workflow.md`
-    (canonical: `docs/developers/development.md` §3).
+    every pre-existing workspace. Keyed migration scripts remain the surgical
+    headless/mass-repair arm (dry-run first). Detail:
+    `references/development-workflow.md` (canonical:
     `docs/developers/development.md` §3).
-   Detail: `references/development-workflow.md`.
 11. **E2EE is the only mode; content- and log-touching operations run
-    through the CLI keyed client.** (a) Keying is unconditional — there is
-    no supported non-E2EE workspace. Server-side tooling works through the
-    sealed boundary by design, metadata-level only (seq/cursor/readiness —
-    the envelope ids/HLCs the `auditDanglingRefs` walk judges), or refuses
-    NAMING the keyed-client route; a keyless content path never ships.
+    through a keyed client.** (a) Keying is unconditional — there is no
+    supported non-E2EE workspace, no keyless engine/session, and no plaintext
+    wire, snapshot, or CAS upload. Server-side surfaces are zero-knowledge
+    (sealed relay + coordination metadata) or refuse 404/422.
     (b) ANY operation that reads or rewrites content (Path A appends, Path B
     log rewrites, sweeps, repairs, seed reconciles, quarantine work) runs
-    through the CLI keyed client — custody via `resolveKeyedCrypto`
-    (cached master key → machine-key → password unlock), riding the
-    local-first session whose derived store carries plaintext. Reference
-    patterns: `scripts/repair-quarantined-node-refs.mts` (Path A),
-    `scripts/sweep-reference-ghosts-keyed.mts` (Path B). (c) The server's
-    own applyNow stays fail-loud — a live client write with a dangling ref
-    rejects to the author (quarantine + drain is the poison contract, not a
-    silent fix). Detail: `docs/developers/migrations.md` §1.A.
+    through a keyed client — in operator scripts, the CLI keyed session
+    (custody via `resolveKeyedCrypto`: cached master key → machine-key →
+    password unlock), riding the local-first session whose derived store
+    carries plaintext. Reference patterns:
+    `scripts/repair-quarantined-node-refs.mts` (Path A),
+    `scripts/sweep-reference-ghosts-keyed.mts` (Path B). (c) Keyed clients
+    fail loud on unapplicable writes — a live client write with a dangling ref
+    rejects/quarantines to the author (quarantine + drain is the poison
+    contract, not a silent fix). Detail: `docs/developers/migrations.md`.
 
 ## Gate before declaring done
 

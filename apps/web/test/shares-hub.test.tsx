@@ -117,7 +117,7 @@ describe("SharesHub", () => {
     expect(screen.getByText(/Snapshot exported/)).not.toBeNull();
   });
 
-  it("marks legacy plaintext links honestly", async () => {
+  it("marks links without a sealed artifact honestly", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
     vi.mocked(listUnifiedShares).mockResolvedValue({
@@ -125,11 +125,11 @@ describe("SharesHub", () => {
     });
     render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
 
-    expect(await screen.findByText(/Legacy plaintext link/)).not.toBeNull();
+    expect(await screen.findByText(/No sealed artifact \(404s\)/)).not.toBeNull();
     expect(screen.queryByText(/Snapshot exported/)).toBeNull();
   });
 
-  it("Re-publish sealed rotates a legacy plaintext link and shows the replacement URL once", async () => {
+  it("Re-publish sealed rotates an unsealed link and shows the replacement URL once", async () => {
     const client = await seedClient();
     const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
     const plaintext = share({ id: "s1", nodeId: alpha, hasArtifact: false, sealedAt: null });
@@ -148,8 +148,8 @@ describe("SharesHub", () => {
     // The replacement row shows the full #key URL once, with Copy.
     expect(await screen.findByText("http://server/s/newtoken#key")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Copy" })).not.toBeNull();
-    // The predecessor's plaintext marker is gone (the list refreshed).
-    expect(screen.queryByText(/Legacy plaintext link/)).toBeNull();
+    // The predecessor's unsealed marker is gone (the list refreshed).
+    expect(screen.queryByText(/No sealed artifact/)).toBeNull();
   });
 
   it("revoke confirms inline, then calls the unified API by id and refreshes", async () => {

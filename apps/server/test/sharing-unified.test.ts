@@ -10,8 +10,6 @@
  *  - the public route resolves tokens BY DIGEST against the envelope,
  *    revocation takes effect on the next request, expiry records its audit
  *    event exactly once, and artifact serves record access_ok;
- *  - NOTEES_SHARE_READS=legacy is the rollback switch: the unified surface
- *    keeps working off the retained tables while dual-write stays active;
  *  - the legacy routes keep their byte-compatible transition behavior
  *    (the management list still carries tokens there — the envelope surface
  *    is the digest-only one).
@@ -316,34 +314,6 @@ describe("the envelope-backed public route", () => {
     const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: envelopeRow.id });
     expect(events.filter((e) => e.event === "expire")).toHaveLength(1);
     expect(events.filter((e) => e.event === "access_denied")).toHaveLength(2);
-  });
-});
-
-describe("the legacy read rollback (NOTEES_SHARE_READS=legacy)", () => {
-  it("serves the unified surface from the retained tables while dual-write stays active", async () => {
-    server = await makeTestServer({ shareReads: "legacy" });
-    const nodeId = await createNode("Rollback");
-    const link = await mintLink(nodeId);
-
-    // The unified list works off the legacy tables.
-    const listed = await server.app.inject({ method: "GET", url: "/api/sharing/shares", headers: server.authHeaders });
-    expect(listed.statusCode).toBe(200);
-    expect(listed.json().shares).toHaveLength(1);
-    expect(listed.json().shares[0]).toMatchObject({ kind: "link", nodeId, hasArtifact: false });
-    expect(listed.body).not.toContain(link.token);
-
-    // The public route serves the sealed artifact.
-    await server.ctx.shares.putArtifact(link.token, Buffer.from("sealed").toString("base64url"));
-    const view = await server.app.inject({ method: "GET", url: `/s/${link.token}` });
-    expect(view.statusCode).toBe(200);
-
-    // Dual-write stayed active: the envelope mirrors the mint…
-    expect(server.ctx.shareEnvelope.findByToken(link.token)).not.toBeNull();
-    // …and a unified revoke still lands on both stores.
-    const id = listed.json().shares[0].id as string;
-    await server.app.inject({ method: "DELETE", url: `/api/sharing/shares/${id}`, headers: server.authHeaders });
-    expect((await server.app.inject({ method: "GET", url: `/s/${link.token}` })).statusCode).toBe(404);
-    expect(server.ctx.shareEnvelope.findByToken(link.token)!.revokedAt).not.toBeNull();
   });
 });
 

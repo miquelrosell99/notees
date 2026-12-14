@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-14
+
+- **feat(cli): E2EE-only CAS assets + sealed test harness (lockstep with the monorepo E2EE-only hard cutover).** `uploadAssetFile` (behind `notees asset add` and the shell's `upload()` / `addAssets()`) now seals file bytes with `LocalWorkspace.requireCrypto().encryptAsset` (new public custody seam; fails loud with `EXIT.auth` when custody is unresolved) and posts the required `encrypted=1` / `mimeType` / `iv` multipart fields — plaintext CAS uploads are retired server-side (422). `notees asset get` decrypts sealed downloads via the `x-notees-asset-iv` header (`requireCrypto().decryptAsset`). `notees asset list` populates `objects` + `--object` from the local store's `node_asset` table (the zero-knowledge server no longer tracks node attachments; `asset.attach` is authored client-side as a sealed op). The auth probe rides `GET /api/operations?limit=1` (the retired `/api/classes` + `/api/features` mocks are gone from `fake-relay.ts`, which now seals `append()` and rejects plaintext `/batch` with 422; `serve-harness.ts` seals directly-ingested fixtures). Test updated: the bulk per-item failure pin uses an unreadable file (ciphertext is no longer sniff-rejected).
+  - Verification: `pnpm --filter @notees/cli typecheck` clean; `pnpm --filter @notees/cli test` 19 files / 349 tests green against the rebuilt TS server.
+  - Files: `src/{assets-lib.ts,cli.ts,local-workspace.ts,shell.ts}`, `test/{cli.test.ts,fake-relay.ts,helpers/serve-harness.ts,import-logseq-db.test.ts,tag.test.ts,workflow.test.ts}`, `CHANGELOG.md`.
+
 ## 2026-12-11
 - **chore(release): cli-v4.6.14 — `notees update` reports step progress during download, verification, smoke-run, and install.** Human-mode runs print each phase to stderr (`Resolving latest cli-v* release from GitHub…`, `Downloading cli.mjs (<tag>)…`, `Verifying sha256 checksum (<size> MB)…`, `Smoke-testing staged bundle…`, `Installing to <path>…`) so a slow download or smoke run never looks hung; `--json` mode stays completely silent on stderr. `CLI_VERSION` 4.6.13 → 4.6.14.
   - Verification: `pnpm --filter @notees/cli typecheck` clean; 8 `update` pins green (incl. human stderr progress + silent `--json` stderr); full recursive build + standalone `--version` smoke → `4.6.14`.

@@ -8,18 +8,14 @@ embedded SQLite relay log and per-workspace derived databases. Companion docs:
 **Security posture.** The server carries accounts and sessions (the web app signs in;
 the initial setup creates the admin account), an operator API key for headless access,
 and per-user coordination state. Workspace content is end-to-end encrypted, and
-**workspace keying is unconditional**: `POST /workspaces` and the clone route always
-answer 422 `keying_required` without a `wrappedKey` bundle — the `NOTEES_REQUIRE_KEYED`
-env is retired (setting it is a no-op) and there is no plaintext-creation path; only
-Clients seal envelopes and snapshots
-under the workspace key before upload (the `{"$e": …}` envelope slot), and the server
-stores only the opaque wrapped key: server-side content reads answer 404 for every
-workspace, so the operator can never read content. History written before keying
-stays plaintext until the one-time `scripts/migrate-e2ee.mts` seals it in place —
-the operation log is immutable, and keying applies from a workspace's creation,
-never retroactively. Everything below was verified against
-`apps/server/src/config.ts`, `auth.ts`, `relay-storage.ts`, `assets.ts`, and
-`workspace-store.ts`.
+**E2EE is the only mode**: `POST /workspaces` always answers 422 `keying_required`
+without a `wrappedKey` bundle, and the server has **no derived workspace database and
+no content routes**. Clients seal envelopes, snapshots, and CAS assets under the
+workspace key before upload (the `{"$e": …}` envelope slot), and the server stores only
+ciphertext plus the opaque wrapped keys. Pre-E2EE plaintext logs and the plaintext
+history migrator (`scripts/migrate-e2ee.mts`) are retired — this codebase reads and
+writes sealed workspaces only. Everything below was verified against
+`apps/server/src/config.ts`, `auth.ts`, `relay-storage.ts`, and `assets.ts`.
 
 ## 1. Requirements
 
@@ -79,14 +75,12 @@ All server configuration is environment variables (`apps/server/src/config.ts`,
 | `NOTEES_LOG` | `true` | pino request logging; `false` disables |
 | `NOTEES_RELAY_BATCH_PER_MINUTE` | `30000` | Envelopes per workspace per minute accepted by the relay (429 past it) |
 | `NOTEES_GLOBAL_REQ_PER_MINUTE` | `10000` | Global fallback limit, requests/min/IP (WIRE.md) |
-| `NOTEES_MAX_MEDIA_BYTES` | `52428800` (50 MB) | Upload cap, media sniffed by magic bytes (jpeg/png/webp/audio) |
-| `NOTEES_MAX_DOCUMENT_BYTES` | `104857600` (100 MB) | Upload cap, documents (pdf/epub) |
+| `NOTEES_MAX_MEDIA_BYTES` | `52428800` (50 MB) | Sealed upload cap for media (by declared `mimeType`) |
+| `NOTEES_MAX_DOCUMENT_BYTES` | `104857600` (100 MB) | Sealed upload cap for documents (`application/pdf`, `application/epub+zip`) |
 | `NOTEES_CORS_ORIGIN` | — (desktop origins only) | Comma-separated browser origins allowed to call the API cross-origin (web client served from another origin/port). The Tauri desktop shell's webview origins (`http://tauri.localhost`, `tauri://localhost`) are ALWAYS allowed — fixed, unspoofable, header-auth — no config needed for the desktop app. `*` allows any origin — LAN-trusted deployments only. Beyond the desktop origins, absent → no CORS headers: same-origin and CLI clients unaffected, browsers denied |
 | `NOTEES_SIGNUP_ENABLED` | off | Open registration: `POST /api/auth/signup` creates non-admin accounts and the login screen shows "Create one". Accepts `1`/`true`/`yes`/`on`. Off → the route answers 404 and the client hides the link |
-| `NOTEES_SHARE_READS` | `envelope` | The share read source: `envelope` serves the unified share surface from the consolidated digest-only table; `legacy` is the rollback switch — reads come from the retained legacy tables while dual-write stays active, so flipping back is zero-data-movement |
-| `NOTEES_LEGACY_SHARE_CUTOFF` | — (none announced) | Epoch millis. Past it, link shares still serving server-rendered PLAINTEXT are revoked (never deleted) and listed to the owner at `GET /api/sharing/legacy-plaintext` — the sealed-only migration's enforcement arm. Resealing is client-side (`POST /api/sharing/shares/:id/reseal`); the server never reseals E2EE content |
 
-Workspace keying has **no** env row: `POST /workspaces` and the clone route always
+Workspace keying has **no** env row: `POST /workspaces` always
 require a `wrappedKey` bundle (422 `keying_required` before anything is minted — the
 retired `NOTEES_REQUIRE_KEYED` env is ignored in every spelling). Bundles are minted
 client-side in the browser's Web Crypto — a secure context: plain-http clients cannot
@@ -105,43 +99,26 @@ Everything the server owns lives under `NOTEES_DATA_DIR`:
 
 ```
 <NOTEES_DATA_DIR>/
-├── relay.db                          # THE authority: envelope log (seq-ordered),
-│                                     # snapshot/compaction metadata, asset index,
-│                                     # per-workspace restore_epoch
+├── relay.db                          # THE authority: sealed envelope log (seq-ordered),
+│                                     # snapshot metadata, asset index, coordination
+│                                     # tables (accounts, wrapped keys, shares/grants,
+│                                     # prefs, workflows), per-workspace restore_epoch
 ├── api_key.txt                       # bootstrap key, mode 0600
 ├── snapshots/
-│   └── <snapshotId>.db               # snapshot blobs: serialized derived-state
-│                                     # SQLite bytes (flat, keyed by the metadata
-│                                     # rows inside relay.db)
-├── derived/
-│   └── <workspaceId>.db              # per-workspace derived store (rebuildable
-│                                     # from relay.db by replay)
+│   └── <snapshotId>.db               # opaque client-sealed checkpoint blobs
+│                                     # (flat, keyed by the metadata rows in relay.db)
 └── workspaces/
     └── <workspaceId>/
         └── assets/
             └── <hash[:4]>/
-                └── <hash>            # CAS asset bytes, sha256-addressed
+                └── <hash>            # sealed CAS asset bytes, ciphertext-sha256-addressed
 ```
 
-Two properties fall out of the layout:
-
-- **`derived/` is a cache.** Deleting it changes nothing semantically — the server
-  rehydrates each workspace by replaying the log from seq 0 (skipping sealed `$e`
-  envelopes, which only keyed clients can open) on next access
-  (`apps/server/src/workspace-store.ts`). Never copy `derived/*.db` into `snapshots/`
-  or save it as a snapshot: `saveSnapshot` refuses plaintext writes on sealed
-  workspaces and stripped/empty projections.
-- **`relay.db` plus `workspaces/` is the whole dataset.** `snapshots/` is optional
-  acceleration; asset *metadata* (hashes, mime, names, refcounts) is rows in `relay.db`,
-  so asset files are integrity-checkable against it. Snapshot **retention is one
-  per workspace**: every accepted `saveSnapshot` (the `/compact`
-  and client-upload paths alike) prunes the workspace's older snapshots — rows
-  and files — because a snapshot is a FULL derived checkpoint and only the
-  newest is ever served. The prune runs ONLY after the incoming image passes
-  the sealed-lineage and sanity gates (`SnapshotGuardError` keeps the prior
-  checkpoint intact). Before that ruling the corpus accumulated unboundedly
-  (418 personal snapshots ≈ 49 GB); manual cleanup is only needed for
-  pre-ruling leftovers.
+There is **no `derived/` directory** — derived SQLite projections live exclusively on
+keyed clients. Snapshot **retention is one per workspace**: every accepted
+`saveSnapshot` (single PUT and multipart commit alike) writes `sealed = 1` and prunes
+the workspace's older snapshots — rows and files — after the new blob is written,
+because a checkpoint is a FULL derived image and only the newest is ever served.
 
 ## 5. The bootstrap key flow
 
@@ -165,29 +142,19 @@ is ignored while the env var is set.
 
 What ships today:
 
-- **Snapshot endpoint** — `POST /api/relay/v2/compact` with
-  `{"workspaceId", "upToHlc", "prune", "dataBase64"}` snapshots an UNKEYED workspace's
-  derived state up to an HLC and optionally prunes covered envelopes (non-empty
-  seed-parity-checked `dataBase64` required; sealed/E2EE workspaces refuse `409
-  e2ee_required` — upload a sealed checkpoint from a keyed client via `PUT
-  /snapshot/data` and prune via `POST /api/admin/prune`);
-  `GET /snapshot/data?workspaceId=…` downloads the blob; keyed clients upload
-  sealed checkpoints (`PUT /snapshot/data`, single or multipart part+commit).
-  `POST /api/workspaces/:id/clone` duplicates an UNKEYED legacy workspace server-side
-  (consistent online backup of the live derived store, `workspace_id` rewrite,
-  installed as the clone's derived file + snapshot); sealed/E2EE sources refuse `409
-  e2ee_required` — clone through a keyed client. `PUT /snapshot/data?mode=import` is
-  RETIRED (404): the server never installs a plaintext image. Cloned workspaces are
-  checkpoint-based: the target's log starts empty and the installed snapshot is
-  load-bearing for rebuilds, so `snapshots/` must be in the backup. Per-envelope
-  `POST /batch` remains the log-faithful path for history.
-- **File-level backup** — copy `relay.db` + `snapshots/` + `derived/` + `workspaces/`
-  while the server is stopped (simplest consistent option; SQLite file copies are safe
-  when idle). A log-faithful workspace rebuilds `derived/` by replaying `relay.db`, so
-  skipping `derived/` only costs a slower first boot — but an **imported/cloned**
-  workspace's log is empty by design: its content lives in the snapshot blob +
-  derived file, so `snapshots/` (and the `snapshot` table inside `relay.db`) must be
-  in the backup for those workspaces.
+- **Client-sealed checkpoints** — `POST /api/relay/v2/compact` and
+  `POST /api/workspaces/:id/clone` are retired (404), and `PUT /snapshot/data?mode=import`
+  is retired (422). Keyed clients upload sealed checkpoints (`PUT /snapshot/data`, single
+  or multipart part+commit); `GET /snapshot/data?workspaceId=…` downloads the blob; and
+  `POST /api/admin/prune` prunes log envelopes already covered by a sealed checkpoint.
+  Because pruning drops pre-checkpoint history, **`snapshots/` (and the `snapshot` table
+  inside `relay.db`) is load-bearing once a log is pruned** — never prune without a
+  verified sealed checkpoint, and never restore `relay.db` without its matching
+  `snapshots/`.
+- **File-level backup** — copy `relay.db` + `snapshots/` + `workspaces/` (there is no
+  `derived/` directory) while the server is stopped (simplest consistent option; SQLite
+  file copies are safe when idle). An unpruned log rebuilds any client's local store by
+  replaying `relay.db`; a pruned log restores from `snapshots/` + the surviving tail.
 - **restoreEpoch** — the resync contract for restores is implemented end-to-end:
   `RelayStorage.bumpRestoreEpoch` bumps the per-workspace counter and clients wipe +
   resync on change. Nothing calls it from an operator-facing surface today (no admin
@@ -268,41 +235,28 @@ whenever `relay.db` hygiene matters.
 - **No secrets in the log.** Envelopes carry actor/device/client provenance, not the key.
   `api_key.txt` is written `0600`; keep `NOTEES_DATA_DIR` permissions tight for the same
   reason.
-- **E2EE shipped (2026-11), keying unconditional.** Workspace keying is required at
-  creation (§3 — no env switch; the `NOTEES_REQUIRE_KEYED` hatch retired): clients seal
-  envelopes and
-  snapshots under the workspace key before upload, the server stores only the opaque
-  wrapped key, and server-side content reads answer 404 for every workspace — the
-  operator can never read content. History written before keying stays plaintext
-  (the log is immutable) until the one-time `scripts/migrate-e2ee.mts` seals it —
-  the mandatory remediation for pre-E2EE deployments. Still designed, not present:
-  JWT sessions and multi-user authorization.
+- **E2EE only.** Workspace keying is required at creation (§3 — no env switch): clients
+  seal envelopes, snapshots, and CAS assets under the workspace key before upload, the
+  server stores only ciphertext plus the opaque wrapped keys, and there are no server
+  content routes or derived workspace DB. Still designed, not present: JWT sessions.
 
 ### Verifying the seal
 
-Three checks, cheapest first — every one is read-only against a running stack.
-The full guide — including a one-command trustless verifier and a standalone
-manual decryption that runs no Notees code — lives in
-[docs/features/e2ee.md](../../features/e2ee.md); this is the operator's quick
-version.
+Two checks, both read-only against a running stack. The full guide — including a
+one-command trustless verifier and a standalone manual decryption that runs no Notees
+code — lives in [docs/features/e2ee.md](../../features/e2ee.md); this is the operator's
+quick version.
 
 1. **The operator can't read.** With the operator key, `GET /api/workspaces/<id>/key`
-   answers 403 (the key route is user custody), the surviving content reads
-   (`/resolve?name=`, `/classes`, `/properties/:id/values`) answer 404 for EVERY
-   workspace (unconditional since the E2EE-only removal), and no route returns
-   envelope payloads except the relay catch-up — where every payload is the
-   `{"$e": {iv, ct}}` slot, never plaintext.
-2. **The wire is sealed.** Page `GET /api/relay/v2/catch-up` with a workspace
-   credential and inspect `envelopes[].payload`: every workspace shows ONLY
-   the `$e` slot, from seq 1 (keying is unconditional at creation). History
-   written before keying shows plaintext payloads — the honest immutable-log
-   boundary, visible rather than hidden — until the one-time
-   `scripts/migrate-e2ee.mts` run seals it.
-3. **The deep pass.** `scripts/migrate-e2ee.mts --verify --data-dir <dir> --email
-   <you>` (account password; see `docs/developers/migrations.md`) decrypts and
-   strictly validates every sealed envelope and reopens every sealed asset in a
-   read-only pass — a green verify is the only "the seal is sound" signal that
-   covers the ciphertext itself, not just its shape.
+   answers 403 (the key route is user custody), every server content route
+   (`/classes`, `/objects…`, `/properties/:id/values`, `/search`) answers 404, and no
+   route returns envelope payloads except the relay catch-up — where every payload is
+   the `{"$e": {iv, ct}}` slot, never plaintext.
+2. **The wire is sealed.** Run `scripts/verify-e2ee-wire.mts` against the stack (see
+   `docs/features/e2ee.md`): it logs in, unwraps each workspace key from your password,
+   pages the whole log, and decrypts + schema-validates every envelope, failing on any
+   plaintext or undecryptable payload. Also confirm `POST /api/relay/v2/batch` rejects
+   a plaintext payload with 422 and `POST /api/assets` without `encrypted=1` with 422.
 
 ### Key-resolution decision table
 
@@ -315,26 +269,26 @@ material (a server wrap that unwrapped, or device custody); **(2)**
 `plaintext` is positive knowledge only (a key-route 404 or an API-key listing
 row reporting `encrypted: false`) — never a guess, so a network failure can
 never trigger the plaintext refusal; **(3)** custody restores never override
-a positive server answer; **(4)** the resolver never writes custody (persistence is the open's job).
+a positive server answer; **(4)** the resolver never writes custody (persistence is the open's job). Every `locked` row (or a missing key without `plaintext`) throws `EncryptedWorkspaceLockedError` at the open boundary — a workspace never opens without its key.
 
 | Credential arm | Server knowledge | Device custody | Resolution |
 |---|---|---|---|
 | offline | (no server) | hit | key restored — sealed open |
-| offline | (no server) | miss | indeterminate (keyless local open) |
+| offline | (no server) | miss | **locked** (fail closed) |
 | session + master | wrap 200, unwraps | — | key |
 | session + master | wrap present, unwrap fails | hit or miss | **locked** (fail loud — positive answer beats custody) |
 | session + master | network failure | hit | key restored (sealed outage reopen) |
-| session + master | network failure | miss | locked if the failure wasn't an HTTP error, else indeterminate |
-| session + master | key route 404 | — | keyless → adoption offer (device key + content) or plaintext → **open refusal** |
+| session + master | network failure / HTTP error | miss | **locked** |
+| session + master | key route 404 | — | adoption offer (device key + content) or plaintext → **open refusal** |
 | session, no master | wrap 200 | hit | key restored (no unlock re-prompt) |
 | session, no master | wrap 200 | miss | **locked** (the unlock modal's home) |
 | session, no master | network failure | hit | key restored |
-| session, no master | network failure | miss | indeterminate (local-first outage fallback) |
+| session, no master | network failure | miss | **locked** (fail closed) |
 | session, no master | key route 404 | — | plaintext → **open refusal** |
 | API key | listing: encrypted | hit or miss | **locked** (no password path) |
 | API key | listing: unencrypted | hit or miss | plaintext → **open refusal** |
 | API key | listing: unknown | hit + content | adoption offer (confirm needs a password session) |
-| API key | listing unreachable | — | indeterminate (a miss is not knowledge) |
+| API key | listing unreachable | — | **locked** (a miss is not knowledge) |
 
 Pinned across `keying-unconditional`, `device-key-custody`, `offline-keying`,
 `adoption-offer`, `key-workspace-modal`, and `unlock-flow` in `apps/web/test/`.
@@ -476,7 +430,7 @@ does not resolve container names.
 
 - Ports: `NOTEES_SYNC_HTTP` / `NOTEES_WEB_HTTP` (full `ip:port` per publish, defaults `0.0.0.0:8377` / `0.0.0.0:8378` — zero-config wildcard).
 - Data: bind mount `./config/notees/sync` → `/data` (relay.db, snapshots,
-  derived/, workspaces/, `api_key.txt`).
+  workspaces/, `api_key.txt`).
 - CORS: compose defaults `NOTEES_CORS_ORIGIN=*` (safe: header-based auth, no
   cookies); LAN/domain deployments can pin a comma-separated origin list via
   `.env`.

@@ -193,11 +193,12 @@ Recorded from the owner's answers after the portfolio landed:
   exception link), not an export tweak.
 - **Share old-path retirement — window running.** The unified sharing API
   landed 2026-12-02 with legacy tables/aliases dual-written and retained
-  for rollback. The retirement slice (drop aliases, then tables — its own
-  reversible migration) un-parks after a clean verification window:
-  `compareWithLegacy` empty across reboots, all clients on the unified
-  API, the pending-reseal register empty, and a fresh backup. Earliest
-  revisit: ~2026-12-30.
+  for coordination rollback; the plaintext read switch
+  (`NOTEES_SHARE_READS=legacy`) and `/api/sharing/legacy-plaintext` retired
+  2026-12-14 with the E2EE-only cutover. The table-drop slice (drop aliases,
+  then tables — its own reversible migration) un-parks after a clean
+  verification window: `compareWithLegacy` empty across reboots, all clients
+  on the unified API, and a fresh backup. Earliest revisit: ~2026-12-30.
 - **Node merge multi-value appends — unconditional, deliberately.** The
   merge planner appends every source multi-value element under fresh PG5
   element ids (a value both nodes carry lands twice); the golden vectors

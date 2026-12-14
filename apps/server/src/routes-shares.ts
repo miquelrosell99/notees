@@ -164,10 +164,9 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
  * The public share view. Unauthenticated GET-only by design (see module
  * header); the answer carries privacy-sane cache + content headers.
  *
- * Token lookup is BY DIGEST against the consolidated envelope
- * (NOTEES_SHARE_READS=legacy is the rollback switch back to the retained
- * table); a token the envelope does not know falls through to the legacy
- * table (the pre-backfill race). Liveness is re-evaluated per request —
+ * Token lookup is BY DIGEST against the consolidated envelope. Only
+ * client-sealed artifacts resolve — plaintext server-rendered shares are
+ * retired (E2EE is the only mode). Liveness is re-evaluated per request —
  * revocation is immediate. Artifact serves record access audit (the owner's
  * only window into capability use); revoked/expired hits record
  * access_denied, and the first observed expiry records `expire` once.
@@ -175,32 +174,15 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
 export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/s/:token", async (request, reply) => {
     const { token } = request.params as { token: string };
-    if (ctx.config.shareReads !== "legacy") {
-      const row = ctx.shareEnvelope.findByToken(token);
-      if (row !== null) {
-        return serveEnvelopeShare(ctx, row, reply);
-      }
-    }
-    const share = ctx.shares.get(token);
-    if (share === null || !shareIsLive(share) || share.artifact === null) {
-      // Plaintext server-rendered shares are RETIRED (E2EE is the only mode):
-      // only client-sealed artifacts resolve.
+    const row = ctx.shareEnvelope.findByToken(token);
+    if (row === null) {
       throw new AppError(404, "not_found", "share link not found");
     }
-    return reply
-      .header("content-type", "text/html; charset=utf-8")
-      .header("cache-control", "no-store")
-      .header("x-content-type-options", "nosniff")
-      .header("referrer-policy", "no-referrer")
-      .header(
-        "content-security-policy",
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-      )
-      .send(renderShareViewer(share.artifact));
+    return serveEnvelopeShare(ctx, row, reply);
   });
 }
 
-/** The envelope arm of the public view — byte-identical responses to the legacy arm. */
+/** The sealed-artifact public view. */
 async function serveEnvelopeShare(
   ctx: ServerContext,
   row: ShareEnvelopeRow,

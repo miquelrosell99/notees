@@ -44,12 +44,10 @@ documented op by op in [Offline & sync](offline-and-sync.md#what-the-relay-sees-
 
 Two honest boundaries:
 
-- **History written before keying stays readable to the server** — the log
-  is immutable, and keying applies from a workspace's creation, never
-  retroactively. For workspaces that predate mandatory keying, a one-time
-  migration (`scripts/migrate-e2ee.mts` in the developer docs) seals the
-  history in place; until it runs, the honest state is "new content sealed,
-  old content plaintext".
+- **History written before keying was retired.** Pre-E2EE plaintext logs and
+  the one-time plaintext history migrator (`scripts/migrate-e2ee.mts`) are
+  retired with the E2EE-only cutover: the relay accepts only `$e`-sealed
+  envelopes, and this codebase no longer reads pre-E2EE backups.
 - **Losing the password loses the content.** There is no backdoor: recovery
   codes (Settings → Account) are the only account-recovery path.
 
@@ -96,13 +94,15 @@ in a minute:
 
 - `GET /api/workspaces/<id>/key` with the operator API key answers **403** —
   key custody is per-user, the operator's own key is refused.
-- The legacy content routes (`/api/objects…`, `/api/properties/:id/values`)
-  answer **404** on a keyed workspace.
-- `POST /api/relay/v2/catch-up` with a workspace credential returns
-  envelopes whose `payload` is always the reserved `{"$e": {"iv": …, "ct":
-  …}}` slot — never a readable operation. (History written before keying
-  legitimately shows plaintext until the history migration runs; that is the
-  visible, honest boundary, not a hidden one.)
+- The server has **no content routes at all** (`/api/classes`,
+  `/api/objects…`, `/api/properties/:id/values`, `/api/search` all answer
+  **404**), and no derived workspace database on disk — only `relay.db`
+  (ciphertext envelopes + coordination rows), sealed snapshots, and sealed
+  CAS blobs.
+- `POST /api/relay/v2/batch` with a plaintext payload answers **422**, and
+  `POST /api/relay/v2/catch-up` returns envelopes whose `payload` is always
+  the reserved `{"$e": {"iv": …, "ct": …}}` slot — never a readable
+  operation.
 
 ### 3. The fully manual variant — no Notees code at all
 
@@ -158,17 +158,6 @@ the server stored ciphertext (it handed you bytes that only decrypt with a
 password-derived key), the seal is sound (AES-GCM rejects tampering — the
 ciphertext is bound to this envelope and this workspace), and the plaintext
 is well-formed (it's the JSON operation you wrote).
-
-### The deep pass
-
-The two checks above prove the *wire*. To prove every stored byte — all
-envelopes in the log, every snapshot, every asset — run the read-only deep
-verification from the developer docs: `scripts/migrate-e2ee.mts --verify`
-decrypts and strictly validates the whole relay log and reopens every sealed
-asset. It is the same script that seals pre-keying history, run in its
-read-only mode; a green `--verify` after a migration is the only "the seal
-is sound" signal that covers the ciphertext itself. See
-[Deployment → Verifying the seal](developers/deployment.md).
 
 ### Known-answer vectors
 

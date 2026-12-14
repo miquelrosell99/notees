@@ -15,10 +15,14 @@ surface is:
     engine's append-only run audit (workflow writes are owner/admin only).
   - The web UI sync dot → details modal with conflict history
     (bounded FIFO log, `docs/developers/deployment.md`).
+- **Relay metadata:** `GET /api/relay/v2/stats?workspaceId=…` reports pure
+  relay counts (`envelopeCount`, `snapshotCount`, `compactedOperationCount`,
+  `oldestSeq`, `prunedEnvelopeCount`, `maxHlc`, `restoreEpoch`,
+  `latestSnapshotHlc`) — there is no server projection readiness.
 - **Watch the growth:** `relay.db` (append-only log) and
-  `workspaces/*/assets/` (CAS) grow monotonically; compaction exists via
-  `POST /api/relay/v2/compact` — treat pruning as deliberate maintenance
-  (`references/maintenance.md`), not routine cleanup.
+  `workspaces/*/assets/` (CAS) grow monotonically; pruning rides
+  `POST /api/admin/prune` behind a client-sealed checkpoint — treat pruning
+  as deliberate maintenance (`references/maintenance.md`), not routine cleanup.
 
 If a real metrics/alerting stack is added, follow the `deployment-runbook`
 skill's monitoring section and record the setup here + in

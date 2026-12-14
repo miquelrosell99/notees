@@ -12,7 +12,7 @@ the share surface updates this page in the same pass.
 
 | Kind | Capability | Subject | Payload | Coverage |
 |------|-----------|---------|---------|----------|
-| `link` (public link) | read-only | none — possession of the URL is the capability | sealed artifact (fragment key never reaches the server) or a legacy server-rendered plaintext page | **snapshot** — the client exported and sealed a specific subtree revision; later children do NOT appear |
+| `link` (public link) | read-only | none — possession of the URL is the capability | sealed artifact only (fragment key never reaches the server; artifact-less links 404) | **snapshot** — the client exported and sealed a specific subtree revision; later children do NOT appear |
 | `grant` (member grant) | read or edit | a workspace user id, or a pending email | none — the grantee syncs the op log like any member | **dynamic** — the grant root's current descendant closure, derived at read time over parentage; later children are covered automatically |
 | `sealed` (confidential) | read-only | a recipient email (an account on this server) | password-sealed artifact (scrypt → AES-GCM; the password never reaches any route) | **snapshot** — same immutability as links |
 
@@ -84,14 +84,15 @@ op type, nothing in the semantic graph every client converges on.
 ### Malicious restricted members — the honest boundary
 
 - WRITE validation checks that `affectedNodeIds` is PRESENT, correctly
-  shaped, and inside the union of the writer's edit-grant closures (the
-  closure walk runs over the derived store's parentage). Empty declarations
-  are refused outright for restricted writers.
+  shaped, and every id names one of the writer's edit-grant root ids
+  directly (the zero-knowledge server holds no derived store and runs no
+  parentage walk; descendant coverage is derived on keyed clients). Empty
+  declarations are refused outright for restricted writers.
 - **This remains an honest-client declaration boundary.** The ids travel
   outside the seal so the check holds for sealed payloads, but required
   fields do not prove completeness: a modified client can under-declare
-  `affectedNodeIds` and write outside its grants. A sealed create's
-  brand-new id has no row yet, so its placement is client-trusted.
+  `affectedNodeIds` (or declare a grant root id while mutating other nodes)
+  and write outside its grants.
 - VIEW is client-side filtering and is NOT confidentiality against a member
   holding the workspace key — the op log is the sync boundary, so a
   restricted member can read everything the log carries.
@@ -115,16 +116,16 @@ op type, nothing in the semantic graph every client converges on.
   itself is re-served per request so a revocation is never masked by a
   cached shell.
 
-### Legacy plaintext
+### Artifact-less links (retired plaintext path)
 
-- Pre-consolidation `link` rows with no artifact are server-rendered
-  PLAINTEXT at request time: the server reads the derived store on every
-  view. These rows are the migration's target: authorized owner clients
-  reseal them into replacement artifacts (mint replacement + revoke the
-  legacy row); rows not resealed by the announced cutoff are REVOKED and
-  listed to the owner — never silently deleted, and the listing reports
-  them. The server never attempts to reseal content itself (for keyed
-  workspaces it cannot).
+- Server-rendered plaintext shares are retired: the server holds no derived
+  store, `GET /s/:token` resolves only through `share_envelope` and serves
+  only client-sealed artifacts, and artifact-less links answer the same 404
+  as unknown/revoked/expired tokens. The `NOTEES_SHARE_READS=legacy`
+  rollback switch and `GET /api/sharing/legacy-plaintext` are retired.
+  Authorized owner clients re-publish sealed replacements
+  (`POST /api/sharing/shares/:id/reseal`: mint replacement + revoke the
+  predecessor, audit-chained via `replaces_id`).
 
 ## Audit and privacy
 

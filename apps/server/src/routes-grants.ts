@@ -12,24 +12,22 @@
  *           can render a pending state).
  *
  * Threat & trust model (documented in docs/features/sharing.md): a grant
- * covers its root's WHOLE descendant closure — coverage is a read-time
- * derivation over the derived store's parentage, never a stored list, so
- * children created later are covered automatically. Grants target
- * workspace MEMBERS (role "member" = restricted, "owner" = full peer): the
- * op log is the sync boundary, so a grantee must hold the workspace key —
- * this is the proposal's trusted-circle v1. Confidential sharing for
- * non-members stays parked (user keypairs / shadow workspaces). Two
- * enforcement levels follow from that:
+ * covers its root's descendant closure — the keyed client derives that
+ * closure over its local store's parentage, so children created later are
+ * covered automatically. Grants target workspace MEMBERS (role "member" =
+ * restricted, "owner" = full peer): the op log is the sync boundary, so a
+ * grantee must hold the workspace key. Two enforcement levels follow:
  *
  *  - VIEW: the app shows a restricted member only her grant roots and
  *    closures (inbox + client-side filtering — a UX boundary, not
  *    confidentiality: she holds the key).
  *  - WRITE: `guardRestrictedWrite` (below, wired into the relay's two ingest
- *    paths) rejects envelopes whose affectedNodeIds step outside the
- *    writer's edit-grant closure — this holds even for SEALED payloads (the
- *    affected ids travel outside the seal), but it leans on clients
- *    declaring affectedNodeIds faithfully; a sealed create's brand-new id
- *    has no row yet and its placement is client-trusted (documented).
+ *    paths) requires every declared `affectedNodeId` to name one of the
+ *    writer's edit-grant root ids directly (the zero-knowledge server holds
+ *    no derived store and runs no parentage walk). This holds even for
+ *    SEALED payloads (the affected ids travel outside the seal), and leans
+ *    on clients declaring affectedNodeIds faithfully (best-effort routing
+ *    metadata, WIRE.md §4).
  */
 
 import type { FastifyInstance } from "fastify";

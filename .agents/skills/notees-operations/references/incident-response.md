@@ -15,15 +15,18 @@ Escalation discipline (when to roll back, postmortem) per the
 
 ## Known failure modes + fixes
 
-- **"Derived DB newer than code" hard error at boot** — an image rollback
-  crossed a store migration. Fix: restore a backup (`references/backups.md`)
-  or re-deploy the newer image. No downgrade path exists.
-- **Live API serves stale state after a log rewrite** — the restore epoch was
-  not bumped or the server was not restarted. Fix: `relay.bumpRestoreEpoch` +
-  `docker compose restart notees-sync` (migrations.md steps 6–7).
-- **Derived store corrupted / poisoned** — stop sync, delete the affected
-  `derived/<workspaceId>.db` (it is a cache), restart; it rehydrates from the
-  log (+ newest covering snapshot). Never touch `relay.db` for this.
+- **Client "Derived DB newer than code" hard error at open** — a client
+  rollback crossed a store migration. Fix: re-deploy the newer client or wipe
+  the client-local store and re-sync from the relay (if unpruned) / re-open
+  from the sealed checkpoint.
+- **Clients keep old state after a log rewrite** — the restore epoch was not
+  bumped on the offline replica. Fix: bump `restore_epoch` +
+  `docker compose restart notees-sync` (migrations.md).
+- **Client local store corrupted / poisoned** — use **Resync now** in the
+  client's Sync details (wipes the client-local projection and rebuilds from
+  the relay). If the relay log is pruned (`prunedEnvelopeCount > 0`), a
+  from-scratch rebuild refuses by design — restore the sealed checkpoint +
+  tail instead; never wipe `relay.db`.
 - **Clients out of sync after any of the above** — the restoreEpoch change
   triggers full client resync (`resyncFromEpochChange`); check the sync dot /
   conflict history modal.
@@ -32,10 +35,11 @@ Escalation discipline (when to roll back, postmortem) per the
   Rotation = set the new env var (actor id derives from the key).
 - **429 / ingest rejects** — rate limits: ≤30 k envelopes/min/workspace,
   10 k req/min/IP; relay batch ≤1000 envelopes/≤1 MB. Back off, chunk
-  smaller.
-- **Snapshot restore misbehaving** — a snapshot embedding a post-rewrite seq
-  is stale after a log rewrite; patch its bytes or delete it (forces a full
-  replay).
+  smaller. Plaintext envelopes 422 (`$e` required) and plaintext CAS uploads
+  422 (`encrypted=1` + `mimeType` + `iv` required) — update any old client.
+- **Snapshot restore misbehaving** — a `sealed: false` snapshot meta is
+  refused loud by E2EE clients; confirm clients hold the workspace key and
+  that `snapshots/<id>.db` matches the `snapshot` row in `relay.db`.
 
 ## Hard don'ts
 

@@ -174,7 +174,7 @@ export function SharesHub({
   function shareMeta(entry: UnifiedShareEntry): string {
     const parts: string[] = [];
     if (entry.kind === "link") {
-      parts.push(entry.hasArtifact ? "Sealed link" : "Legacy plaintext link");
+      parts.push(entry.hasArtifact ? "Sealed link" : "No sealed artifact (404s)");
     } else if (entry.kind === "grant") {
       parts.push(entry.capability === "edit" ? "Can edit" : "Can read");
       parts.push(entry.subjectEmail ?? entry.subjectUserId ?? "member");

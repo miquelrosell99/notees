@@ -1,16 +1,12 @@
 /**
- * Sealed-only migration tests — the consolidation's slice 3:
+ * Client-side reseal tests:
  *
- *  - GET /api/sharing/legacy-plaintext lists the reseal candidates (live
- *    links with NO artifact) with the announced cutoff, owner/admin gated;
  *  - POST /api/sharing/shares/:id/reseal mints the sealed replacement (a
  *    fresh token, returned once), revokes the predecessor immediately,
  *    chains them via replacesId, sets the snapshot export time, and mirrors
  *    BOTH sides into the retained legacy table (rollback safety);
- *  - the announced cutoff REVOKES un-resealed plaintext links (never
- *    deletes) — on the owner listing AND on a public hit — audits
- *    cutoff_revoke, leaves sealed links untouched, and reports the revoked
- *    rows to the owner;
+ *  - artifact-less links never resolve on `/s/:token` (404) — only
+ *    client-sealed ciphertext is ever served;
  *  - the server never reseals content itself: there is no server path that
  *    produces an artifact from store content (the reseal route only stores
  *    client-sealed ciphertext).
@@ -18,7 +14,6 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { hashPassword } from "../src/auth.js";
 import { closeTestServer, makeTestServer, pagePayload, seedSystem, testEnvelope, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
@@ -73,54 +68,6 @@ async function mintLink(nodeId: string, options: { sealed?: boolean } = {}): Pro
   return { token, id: server!.ctx.shareEnvelope.findByToken(token)!.id };
 }
 
-describe("GET /api/sharing/legacy-plaintext", () => {
-  it("lists exactly the live plaintext links with the announced cutoff; sealed links and other kinds stay out", async () => {
-    server = await makeTestServer();
-    const nodeId = await createNode("Register");
-    const plaintext = await mintLink(nodeId);
-    await mintLink(nodeId, { sealed: true });
-    await server.app.inject({
-      method: "POST",
-      url: "/api/grants",
-      headers: { ...json, ...server.authHeaders },
-      payload: { nodeId, granteeEmail: "g@example.com" },
-    });
-
-    const listed = await server.app.inject({
-      method: "GET",
-      url: "/api/sharing/legacy-plaintext",
-      headers: server.authHeaders,
-    });
-    expect(listed.statusCode).toBe(200);
-    expect(listed.json().cutoffAt).toBeNull();
-    const rows = listed.json().shares as Array<Record<string, unknown>>;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: plaintext.id, nodeId, status: "pending-reseal" });
-    // The register never leaks tokens.
-    expect(listed.body).not.toContain(plaintext.token);
-  });
-
-  it("is owner/admin gated", async () => {
-    server = await makeTestServer();
-    const member = server.ctx.auth.createUser({
-      email: "m@example.com",
-      passwordHash: await hashPassword("pw-123456"),
-    });
-    server.ctx.auth.addMember(server.ctx.defaultWorkspace, member.id, "member");
-    const memberToken = server.ctx.auth.createSession(member.id).token;
-    expect((await server.app.inject({ method: "GET", url: "/api/sharing/legacy-plaintext" })).statusCode).toBe(401);
-    expect(
-      (
-        await server.app.inject({
-          method: "GET",
-          url: "/api/sharing/legacy-plaintext",
-          headers: { authorization: `Bearer ${memberToken}` },
-        })
-      ).statusCode,
-    ).toBe(403);
-  });
-});
-
 describe("POST /api/sharing/shares/:id/reseal", () => {
   it("mints the sealed replacement, revokes the predecessor, chains them, and mirrors both into the legacy table", async () => {
     server = await makeTestServer();
@@ -159,16 +106,16 @@ describe("POST /api/sharing/shares/:id/reseal", () => {
     expect(legacyNew).toBeDefined();
     expect(legacyNew?.artifact).toBe(ARTIFACT);
 
-    // The register keeps REPORTING the predecessor (revoked, never silently
-    // dropped) — no longer as a reseal candidate.
-    const register = await server.app.inject({
+    // The unified management list keeps REPORTING the predecessor (revoked,
+    // never silently dropped) alongside the replacement.
+    const listed = await server.app.inject({
       method: "GET",
-      url: "/api/sharing/legacy-plaintext",
+      url: "/api/sharing/shares?kind=link",
       headers: server.authHeaders,
     });
-    const registerRows = register.json().shares as Array<Record<string, unknown>>;
-    expect(registerRows).toHaveLength(1);
-    expect(registerRows[0]).toMatchObject({ id: old.id, status: "revoked" });
+    const rows = listed.json().shares as Array<Record<string, unknown>>;
+    expect(rows.find((r) => r.id === old.id)).toMatchObject({ revokedAt: expect.any(Number) });
+    expect(rows.find((r) => r.id === replacement.id)).toMatchObject({ revokedAt: null });
   });
 
   it("fails loud: unknown/revoked/non-link ids 404, a missing artifact 422, anonymous 401", async () => {
@@ -234,23 +181,14 @@ describe("POST /api/sharing/shares/:id/reseal", () => {
   });
 });
 
-describe("artifact-less legacy links under E2EE-only", () => {
-  it("are listed for client reseal and never served server-side", async () => {
+describe("artifact-less links under E2EE-only", () => {
+  it("never serve server-side (404); only client-sealed artifacts resolve", async () => {
     server = await makeTestServer();
     const nodeId = await createNode("Legacy");
-    const plaintext = await mintLink(nodeId);
+    const unsealed = await mintLink(nodeId);
     const sealed = await mintLink(nodeId, { sealed: true });
 
-    const register = await server.app.inject({
-      method: "GET",
-      url: "/api/sharing/legacy-plaintext",
-      headers: server.authHeaders,
-    });
-    expect(register.json().cutoffAt).toBeNull();
-    const rows = register.json().shares as Array<Record<string, unknown>>;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: plaintext.id, status: "pending-reseal" });
     expect((await server.app.inject({ method: "GET", url: `/s/${sealed.token}` })).statusCode).toBe(200);
-    expect((await server.app.inject({ method: "GET", url: `/s/${plaintext.token}` })).statusCode).toBe(404);
+    expect((await server.app.inject({ method: "GET", url: `/s/${unsealed.token}` })).statusCode).toBe(404);
   });
 });

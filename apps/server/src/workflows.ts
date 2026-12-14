@@ -11,19 +11,18 @@
  * What is GONE (see the banner at the bottom of this file): the
  * post-ingest engine — trigger matching, criteria probes against the
  * derived store (a content read the slimmed server no longer serves),
- * action firing, the re-entrant depth-capped ingest. Rule *effects*, when
- * a client-side evaluator (recorded debt — the fallback ruling: no web
- * rule shapes exist to port) fires them, will be ordinary envelopes by a
- * client actor through the normal write path — no op type, no wire change.
+ * action firing, the re-entrant depth-capped ingest. Rule *effects* are
+ * ordinary envelopes authored by the web client's evaluator
+ * (`apps/web/src/core/workflow-evaluator.ts`) through the normal write path
+ * — no op type, no wire change.
  *
- * X (trigger, stored for the future evaluator) — existing op types:
- * object.create, property.set, plus the semantic "class.assign" (no such
- * wire op: membership add-wins rides a re-issued object.create carrying
- * classIds, op-catalog.ts).
+ * X (trigger) — existing op types: object.create, property.set, plus the
+ * semantic "class.assign" (no such wire op: membership add-wins rides a
+ * re-issued object.create carrying classIds, op-catalog.ts).
  *
  * Y (criteria) — the QueryAST (packages/protocol query-ast.ts), validated
- * at creation; evaluation compiles it against a LOCAL derived store
- * (client-side, when the evaluator lands). Criteria are pure node filters.
+ * at creation; the client evaluator compiles it against its LOCAL derived
+ * store. Criteria are pure node filters.
  */
 
 import { mkdirSync } from "node:fs";

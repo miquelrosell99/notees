@@ -26,7 +26,7 @@ const API = (process.env.NOTEES_API ?? "http://localhost:8377").replace(/\/$/, "
 console.log(`${DRY_RUN ? "[dry-run] " : ""}${FORCE ? "force-resetting" : "ensuring"} test workspace ${WS} on ${API}`);
 if (DRY_RUN) {
   console.log(FORCE
-    ? "plan: ensure -> DELETE /api/workspaces/:id (relay log, derived, snapshots, memberships)"
+    ? "plan: ensure -> DELETE /api/workspaces/:id (relay log, sealed snapshots, CAS assets, memberships)"
       + " -> POST /api/workspaces {id, wrappedKey: fresh bundle under the account master key}"
     : "plan: POST /api/workspaces {id, wrappedKey} when absent — a no-op when present");
   console.log("      -> first client open seeds the platform classes (keyed-empty path)");

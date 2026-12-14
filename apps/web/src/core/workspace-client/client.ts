@@ -687,6 +687,11 @@ export class WorkspaceClient {
     return this.writes.applyOps(ops, opts);
   }
 
+  /** Apply + enqueue an already-composed plaintext envelope (client-side import replay); the engine seals it at push. */
+  submitEnvelope(envelope: Envelope): void {
+    this.ctx.enqueueLocal(envelope);
+  }
+
   /**
    * The kanban board's drop gesture (the column value + the card's rank as
    * ONE undo batch — the batch lives inside the client so it survives the

@@ -1,20 +1,17 @@
 /**
- * notees-dump flow — the v1"Notees Dump" source adapted per: a
- * v2-produced export (a `.json` archive or a zip with `dump.json` +
- * optional `assets/`) is validated, rebuilt into a client-side derived
- * STORE IMAGE (a fresh sql.js @notees/store the archive's envelopes replay
- * into), and installed into a NEW envelope-empty workspace through the
- * invariant's sanctioned checkpoint path: `PUT /snapshot/data?mode=import`
- * (the server rewrites the baked workspace_id and installs the image as
- * the workspace's rebuild source).
+ * notees-dump flow — a Notees JSON export (a `.json` archive or a zip with
+ * `dump.json` + optional `assets/`) is validated, replayed against a scratch
+ * client-side store, and authored into a NEW keyed workspace as sealed
+ * envelopes through a side `WorkspaceClient` (the zero-knowledge server
+ * never installs plaintext images — `mode=import` is retired).
  *
- * The zip's asset BYTES are not restorable through the snapshot path (a
- * snapshot image is the derived node projection; CAS bytes travel the
- * asset endpoints, and re-keying them to their original ids is not
- * supported) — bundled assets are counted and reported, never faked.
+ * The zip's asset BYTES are not restorable through the envelope replay (CAS
+ * bytes travel the asset endpoints, and re-keying them to their original ids
+ * is not supported) — bundled assets are counted and reported, never faked.
  *
- * composeDumpEnvelopes is pure (assertable without a store); the sql.js
- * rebuild + REST install need a server, and fail loud otherwise.
+ * composeDumpEnvelopes is pure (assertable without a store); the scratch
+ * validation + keyed write need a server and an unlocked master key, and
+ * fail loud otherwise.
  */
 
 import { unzipSync } from "fflate";
@@ -32,7 +29,8 @@ import { Store } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 
 import { createWorkspace } from "@/core/auth-api.js";
-import { keyBundleForCreate } from "@/core/crypto-custody.js";
+import { currentMasterKey, ensureWorkspaceKey, keyBundleForCreate } from "@/core/crypto-custody.js";
+import { WorkspaceClient } from "@/core/workspace-client/index.js";
 
 export interface NoteesDumpArchive {
   archive: JsonArchive;
@@ -256,101 +254,105 @@ export interface ImportNoteesDumpOptions {
   bytes: Uint8Array;
 }
 
-// The image is built under placeholder identities — installImage rewrites
-// every baked workspace_id row to the target, so these only need to be
-// valid uuids for the envelope schema.
-const DUMP_IMPORT_WORKSPACE_ID = "00000000-0000-7000-8000-0000000000d1";
+// Fallback actor when /api/auth/me is unreachable after workspace creation.
 const DUMP_IMPORT_ACTOR = "00000000-0000-7000-8000-0000000000d2";
-const DUMP_IMPORT_DEVICE = "00000000-0000-7000-8000-0000000000d3";
 
 /**
- * Validate → create the workspace → replay the archive into a fresh sql.js
- * store → install the image through `PUT /snapshot/data?mode=import`.
- * Requires the sync server; every failure is loud.
+ * Validate → create the keyed workspace → replay + validate the archive in a
+ * scratch store → author the envelopes through a keyed side WorkspaceClient
+ * (sealed at push). Requires the sync server and an unlocked master key;
+ * every failure is loud.
  */
 export async function importNoteesDump(
   options: ImportNoteesDumpOptions,
 ): Promise<NoteesDumpResult> {
   const { archive, assetCount } = parseNoteesDump(options.fileName, options.bytes);
+  const baseUrl = options.serverUrl.replace(/\/$/, "");
+  const master = currentMasterKey();
+  if (master === null) {
+    throw new Error("Importing a Notees dump requires an unlocked master key (sign in with email + password)");
+  }
 
-  // Keyless (API-key session): null bundle → the create POSTs WITHOUT a
-  // wrappedKey and the server decides (422 keying_required hatch on / legacy
-  // 201 hatch off) — this flow's rejection carries the answer.
   const bundle = await keyBundleForCreate();
   const { id: workspaceId } = await createWorkspace(
-    options.serverUrl,
+    baseUrl,
     options.credential,
     options.name,
     bundle?.wrappedKey,
   );
+  const workspaceKey = await ensureWorkspaceKey(baseUrl, options.credential, workspaceId, master);
 
-  const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
-  const store = new Store(sqljsBackend(SQL));
+  let actorId = DUMP_IMPORT_ACTOR;
+  try {
+    const me = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${options.credential}` },
+    });
+    if (me.ok) {
+      const body = (await me.json()) as { id?: string; user?: { id?: string } };
+      actorId = body.user?.id ?? body.id ?? actorId;
+    }
+  } catch {
+    // Attribution fallback only — the import itself proceeds.
+  }
+
   const envelopes = composeDumpEnvelopes(archive, {
-    workspaceId: DUMP_IMPORT_WORKSPACE_ID,
-    actorId: DUMP_IMPORT_ACTOR,
-    deviceId: DUMP_IMPORT_DEVICE,
+    workspaceId,
+    actorId,
+    deviceId: `import-${crypto.randomUUID()}`,
     basePhysical: Date.now() - envelopesCount(archive),
   });
 
+  // Scratch-validate first: a value that no longer validates against the
+  // re-authored schema skips loudly; any structural failure aborts before
+  // the first write leaves the device.
+  const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
+  const scratch = new Store(sqljsBackend(SQL));
   const skippedValues: string[] = [];
-  for (const envelope of envelopes) {
-    try {
-      store.apply(envelope);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (envelope.opType === "property.set") {
-        // A value that no longer validates against the re-authored schema
-        // skips loudly; the node content itself is already in the image.
-        skippedValues.push(
-          `${String((envelope.payload as { objectId?: string }).objectId ?? "?")}: ${message}`,
-        );
-        continue;
-      }
-      store.close();
-      throw new Error(`Failed to rebuild the export: ${message}`);
-    }
-  }
-  const image = store.snapshot();
-  store.close();
-
-  const url =
-    `${options.serverUrl.replace(/\/$/, "")}/api/relay/v2/snapshot/data` +
-    `?workspaceId=${encodeURIComponent(workspaceId)}` +
-    `&physical=${Date.now()}&logical=0&mode=import`;
-  let response: Response;
+  const valid: Envelope[] = [];
   try {
-    response = await fetch(url, {
-      method: "PUT",
-      headers: {
-        "content-type": "application/octet-stream",
-        "x-api-key": options.credential,
-      },
-      // TS's DOM lib types BodyInit narrowly (Uint8Array<ArrayBuffer>); the
-      // runtime accepts any BufferSource — the snapshot bytes ride as-is.
-      body: image as unknown as BodyInit,
-    });
-  } catch (error) {
-    throw new Error(
-      `The sync server did not answer the snapshot install: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`;
-    try {
-      const body = (await response.json()) as { error?: { message?: string } };
-      if (body.error?.message) message = body.error.message;
-    } catch {
-      // Keep the HTTP status message.
+    for (const envelope of envelopes) {
+      try {
+        scratch.apply(envelope);
+        valid.push(envelope);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (envelope.opType === "property.set") {
+          skippedValues.push(
+            `${String((envelope.payload as { objectId?: string }).objectId ?? "?")}: ${message}`,
+          );
+          continue;
+        }
+        throw new Error(`Failed to rebuild the export: ${message}`);
+      }
     }
-    throw new Error(`Installing the imported workspace failed: ${message}`);
+  } finally {
+    scratch.close();
   }
-  const result = (await response.json()) as { nodeCount?: number };
+
+  const side = await WorkspaceClient.createHttp({
+    serverUrl: baseUrl,
+    apiKey: options.credential,
+    workspaceId,
+    workspaceKey,
+    sqlJsConfig: { locateFile: () => sqlWasmUrl },
+  });
+  try {
+    await side.bootstrapWorkspace(workspaceId);
+    const chunkSize = 200;
+    for (let start = 0; start < valid.length; start += chunkSize) {
+      for (const envelope of valid.slice(start, start + chunkSize)) {
+        side.submitEnvelope(envelope);
+      }
+      await side.push();
+    }
+  } finally {
+    side.close();
+  }
 
   return {
     workspaceId,
     name: options.name,
-    nodeCount: result.nodeCount ?? archive.nodes.length,
+    nodeCount: archive.nodes.length,
     assetCount,
     skippedValues,
   };

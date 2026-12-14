@@ -75,13 +75,6 @@ export interface ServerConfig {
    * the route answers 404.
    */
   wordAddinDir?: string;
-  /**
-   * The share read source (NOTEES_SHARE_READS): "envelope" (default) serves
-   * the unified share surface from the consolidated digest-only envelope;
-   * "legacy" is the rollback switch — reads come from the retained legacy
-   * tables while dual-write stays active, so flipping back is zero-data-movement.
-   */
-  shareReads: "envelope" | "legacy";
 }
 
 export function generateApiKey(): string {
@@ -187,6 +180,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig &
     ],
     resolverTimeoutMs: intFromEnv(env, "NOTEES_RESOLVER_TIMEOUT_MS", 10_000),
     wordAddinDir: env.NOTEES_WORD_ADDIN_DIR ?? "",
-    shareReads: env.NOTEES_SHARE_READS?.trim().toLowerCase() === "legacy" ? "legacy" : "envelope",
   };
 }
