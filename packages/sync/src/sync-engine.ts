@@ -1334,6 +1334,23 @@ const summaries = this.store.applyMany(ordered, {
   }
 
   /**
+   * Await quiescence of the realtime path: every buffered frame applied and
+   * any in-flight drain finished. `onRemoteBatch` drains in the background
+   * and decryption can outlast a macrotask under load — hosts and tests that
+   * need the applied state await this instead of sleeping a timer tick.
+   */
+  async whenRealtimeIdle(): Promise<void> {
+    for (;;) {
+      if (!this.pullInFlight && !this.wsDraining && this.wsBuffer.length > 0) {
+        await this.drainWsBuffer();
+        continue;
+      }
+      if (!this.wsDraining && this.wsBuffer.length === 0) return;
+      await yieldMacrotask();
+    }
+  }
+
+  /**
    * Wire the transport's realtime channel (subscribe), if it has one. Every
    * (re)connect sends a fresh `hello`, so a pull from the seq cursor covers
    * anything missed while the socket was down; `ack` frames acknowledge

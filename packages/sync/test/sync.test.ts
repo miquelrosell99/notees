@@ -46,9 +46,9 @@ const T0 = 1_727_200_000_000;
 const TEST_KEY = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
 const testCrypto = (): ReturnType<typeof keyCryptoProvider> => keyCryptoProvider(TEST_KEY);
 
-// The realtime drain awaits decryption (microtasks) — tests that drive
-// onRemoteBatch directly flush before asserting.
-const flushRealtime = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+// The realtime drain awaits decryption (which can outlast a macrotask on a
+// loaded host) — tests that drive onRemoteBatch directly await quiescence.
+const flushRealtime = (engine: SyncEngine): Promise<void> => engine.whenRealtimeIdle();
 
 /** Deterministic envelope factory (explicit HLC physical time per device op). */
 function makeEnvelope(
@@ -1035,7 +1035,7 @@ describe("catch-up replay idempotency", () => {
     const seqs = Object.fromEntries(envelopes.map((envelope, index) => [envelope.id, index + 1]));
     b.engine.onRemoteBatch(envelopes, seqs);
     b.engine.onRemoteBatch(envelopes, seqs);
-    await flushRealtime();
+    await flushRealtime(b.engine);
     expect(appliedRows()).toBe(5);
     expect(dumpDb(b.store)).toEqual(before);
     expect(b.engine.getCursorSeq()).toBe(5);
@@ -1174,7 +1174,7 @@ describe("conflict detection", () => {
       },
     );
 
-    await flushRealtime();
+    await flushRealtime(a.engine);
     expect(conflicts).toHaveLength(2);
     const byType = new Map(conflicts.map((conflict) => [conflict.conflictType, conflict]));
     expect(byType.get("property_conflict")).toMatchObject({
@@ -1740,7 +1740,7 @@ describe("batch change-info", () => {
       ],
       {},
     );
-    await flushRealtime();
+    await flushRealtime(engine);
     expect(infos.at(-1)?.source).toBe("remote");
     expect(infos.at(-1)!.info!.structural).toBe(false);
     expect(infos.at(-1)!.info!.affectedNodeIds).toContain(NODE);
@@ -1757,7 +1757,7 @@ describe("batch change-info", () => {
       ],
       {},
     );
-    await flushRealtime();
+    await flushRealtime(engine);
     expect(infos.at(-1)?.source).toBe("remote");
     expect(infos.at(-1)!.info!.structural).toBe(true);
     expect(infos.at(-1)!.info!.affectedNodeIds).toContain(NODE);
@@ -1768,6 +1768,36 @@ describe("batch change-info", () => {
       source: "pull",
       info: { affectedNodeIds: [], structural: false },
     });
+  });
+
+  it("whenRealtimeIdle waits for slow decryption before resolving (no setTimeout(0) race)", async () => {
+    const relay = new MemoryRelay();
+    const store = new Store();
+    const base = testCrypto();
+    const slowCrypto = {
+      ...base,
+      decryptEnvelope: async (envelope: Envelope): Promise<Envelope> => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return base.decryptEnvelope(envelope);
+      },
+    };
+    const applied: number[] = [];
+    const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock(DEVICE_A), {
+      crypto: slowCrypto,
+      workspaceId: WS,
+      callbacks: { onRemoteBatch: (count) => applied.push(count) },
+    });
+    for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
+    const wire = await base.encryptEnvelope(
+      makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "slow remote" }],
+      }),
+    );
+    engine.onRemoteBatch([wire], {});
+    await engine.whenRealtimeIdle();
+    expect(applied).toEqual([1]);
+    expect(titleOf(store, NODE)).toBe("slow remote");
   });
 });
 
