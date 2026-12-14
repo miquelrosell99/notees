@@ -65,10 +65,18 @@ class WorkspaceRepository {
   /// Creates a workspace; the creator becomes its owner. [name] is optional —
   /// the server accepts an unnamed workspace (the web client's create flow
   /// sends `{}` when the field is empty).
-  Future<Workspace> createWorkspace({String? name}) async {
+  Future<Workspace> createWorkspace({
+    String? name,
+    String? id,
+    Map<String, dynamic>? recipientWrap,
+  }) async {
     final response = await dio.post<Map<String, dynamic>>(
       '/workspaces',
-      data: name == null ? const <String, dynamic>{} : {'name': name},
+      data: {
+        'name': ?name,
+        'id': ?id,
+        'recipientWrap': ?recipientWrap,
+      },
     );
     return Workspace.fromJson(response.data!);
   }

@@ -521,6 +521,18 @@ class NodeCacheRepository {
     return rows.map((r) => r['uuid'] as String).toList();
   }
 
+  /// Inclusive ids for every requested root and its descendants, deduplicated
+  /// when roots overlap. Requested roots are retained even without a cache row,
+  /// matching the write-time subtree declaration.
+  Future<List<String>> subtreeUuidsFor(Iterable<String> uuids) async {
+    final roots = uuids.toList(growable: false);
+    final ids = <String>{...roots};
+    for (final uuid in roots) {
+      ids.addAll(await subtreeUuids(uuid));
+    }
+    return ids.toList()..sort();
+  }
+
   /// Trash retention metadata (lockstep with the TS reference's `trash`
   /// table): one row per soft-deleted ROOT. `object.restore` reads this to
   /// reactivate exactly the subtree that rode one trash event — a

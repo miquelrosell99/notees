@@ -238,6 +238,7 @@ class LocalAssetService {
   /// uploads.
   Future<List<String>> uploadPendingAssets(Dio dio) async {
     final errors = <String>[];
+    final keyring = await refreshActiveWorkspaceKeyring(dio);
     final seenHashes = <String>{};
     for (final asset in await store.listMetadata()) {
       // Content-addressed: one upload per distinct hash is enough.
@@ -263,6 +264,7 @@ class LocalAssetService {
           fields['encrypted'] = '1';
           fields['mimeType'] = asset.mimeType;
           fields['iv'] = b64uEncode(sealed.iv);
+          fields['keyEpoch'] = '${keyring?.currentEpoch ?? 0}';
         }
         final formData = FormData.fromMap(<String, dynamic>{
           'file': MultipartFile.fromBytes(
@@ -273,7 +275,7 @@ class LocalAssetService {
           ...fields,
         });
         await dio.post<Map<String, dynamic>>(
-          '/api/assets',
+          '/assets',
           data: formData,
         );
       } catch (e) {

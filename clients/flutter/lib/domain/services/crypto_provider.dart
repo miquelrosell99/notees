@@ -6,7 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import '../models/relay/operation_envelope.dart';
 import '../models/relay/payload_crypto.dart' as crypto;
 
-abstract interface class EnvelopeCrypto {
+abstract class EnvelopeCrypto {
   Future<OperationEnvelope> encryptEnvelope(OperationEnvelope envelope);
 
   Future<OperationEnvelope> decryptEnvelope(OperationEnvelope envelope);
@@ -14,12 +14,17 @@ abstract interface class EnvelopeCrypto {
   Future<void> encryptSnapshot(String sourcePath, String destinationPath);
 
   Future<void> decryptSnapshot(String sourcePath, String destinationPath);
+
+  Future<void> refresh() async {}
 }
 
 class KeyCryptoProvider implements EnvelopeCrypto {
   const KeyCryptoProvider(this.workspaceKey);
 
   final SecretKey workspaceKey;
+
+  @override
+  Future<void> refresh() async {}
 
   @override
   Future<OperationEnvelope> encryptEnvelope(OperationEnvelope envelope) =>
@@ -66,6 +71,9 @@ class KeyringCryptoProvider implements EnvelopeCrypto {
   const KeyringCryptoProvider(this.keyring);
 
   final WorkspaceKeyring keyring;
+
+  @override
+  Future<void> refresh() async {}
 
   @override
   Future<OperationEnvelope> encryptEnvelope(OperationEnvelope envelope) async {
@@ -120,4 +128,52 @@ Future<Uint8List> _readSnapshotHeader(String sourcePath) async {
   } finally {
     await raf.close();
   }
+}
+
+class RefreshingKeyringCryptoProvider implements EnvelopeCrypto {
+  RefreshingKeyringCryptoProvider(
+    WorkspaceKeyring initial,
+    this._resolver,
+  ) : _delegate = KeyringCryptoProvider(initial);
+
+  final Future<WorkspaceKeyring> Function() _resolver;
+  KeyringCryptoProvider _delegate;
+
+  @override
+  Future<void> refresh() async {
+    _delegate = KeyringCryptoProvider(await _resolver());
+  }
+
+  @override
+  Future<OperationEnvelope> encryptEnvelope(OperationEnvelope envelope) =>
+      _delegate.encryptEnvelope(envelope);
+
+  @override
+  Future<OperationEnvelope> decryptEnvelope(OperationEnvelope envelope) async {
+    try {
+      return await _delegate.decryptEnvelope(envelope);
+    } on StateError catch (error) {
+      if (!_missingEpoch(error)) rethrow;
+      await refresh();
+      return _delegate.decryptEnvelope(envelope);
+    }
+  }
+
+  @override
+  Future<void> encryptSnapshot(String sourcePath, String destinationPath) =>
+      _delegate.encryptSnapshot(sourcePath, destinationPath);
+
+  @override
+  Future<void> decryptSnapshot(String sourcePath, String destinationPath) async {
+    try {
+      await _delegate.decryptSnapshot(sourcePath, destinationPath);
+    } on StateError catch (error) {
+      if (!_missingEpoch(error)) rethrow;
+      await refresh();
+      await _delegate.decryptSnapshot(sourcePath, destinationPath);
+    }
+  }
+
+  bool _missingEpoch(StateError error) =>
+      error.message.startsWith('missing workspace key for epoch ');
 }

@@ -165,6 +165,28 @@ void main() {
     },
   );
 
+  test('refreshing provider adopts a new epoch on live envelope and snapshot reads',
+      () async {
+    final refreshing = RefreshingKeyringCryptoProvider(
+      WorkspaceKeyring(keys: {0: keys[0]!}, currentEpoch: 0),
+      () async => provider.keyring,
+    );
+    final plain = plainEnvelope();
+    final sealed = await provider.encryptEnvelope(plain);
+    expect((await refreshing.decryptEnvelope(sealed)).payload, plain.payload);
+
+    final tempDir = await Directory.systemTemp.createTemp('notees_epoch_refresh');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final source = '${tempDir.path}/source.db';
+    final sealedPath = '${tempDir.path}/sealed.db';
+    final opened = '${tempDir.path}/opened.db';
+    final bytes = Uint8List.fromList([4, 3, 2, 1]);
+    await File(source).writeAsBytes(bytes);
+    await provider.encryptSnapshot(source, sealedPath);
+    await refreshing.decryptSnapshot(sealedPath, opened);
+    expect(await File(opened).readAsBytes(), bytes);
+  });
+
   test(
     'missing epoch keys fail loudly and plaintext needs no current key',
     () async {
