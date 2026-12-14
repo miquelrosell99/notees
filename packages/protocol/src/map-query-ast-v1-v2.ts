@@ -1,6 +1,6 @@
 /**
- * Pure v1→v2 query-AST mapping — the mechanical half of the query-AST v2
- * migration (`scripts/migrate-query-ast-v2.mts` is the driver).
+ * Pure v1→v2 query-AST mapping — the device-side half of the query-AST v2
+ * convergence (consumed by the web client's load-time migrations).
  *
  * `mapQueryAstV1ToV2` walks a v1 AST (Group / Not / nested-query trees) and
  * returns its v2 image: every v1 condition variant lands on exactly one v2

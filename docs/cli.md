@@ -162,7 +162,7 @@ $ notees property delete Style --yes
 
 The same surface is scriptable: `notees shell` gains `unsetProperty`, `propertySchemas`, `propertySchema`, `createPropertySchema`, `updatePropertySchema`, `deletePropertySchema`, `setClassProperty`, and `unsetClassProperty` (`.help` in the REPL lists them).
 
-**6. Attach an asset.** Upload is content-sniffed (jpeg/png/webp/pdf/epub/audio); the id prints, and `--object` links it to a node:
+**6. Attach an asset.** The CLI seals the file client-side under the workspace key (declaring `encrypted=1`, its mime type, and the IV) before uploading to CAS; the id prints, and `--object` authors a sealed `asset.attach` op linking it to a node:
 
 ```console
 $ notees asset add ./kuhn.pdf --object 01a0dd78-cd48-73d5-87d6-8f650e8d7487
@@ -220,7 +220,7 @@ notees source resume <id>                    # Leyendo; clears the abandon date,
 notees source fetch-metadata <id>            # resolve the DOI/PMID and fill the empty fields (Notees-wins)
 ```
 
-KOReader feeds it two ways: the device syncs progress straight in (Progress sync → Custom sync server → `<server>/api/kosync`, credentials registered in Notees Settings), or a docsettings folder syncs offline:
+KOReader feeds it through a docsettings folder synced via the keyed CLI (the server-side `/api/kosync` endpoint is retired):
 
 ```bash
 notees import koreader /path/to/koreader-docsettings   # reading state + highlights (idempotent)

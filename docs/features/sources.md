@@ -61,7 +61,7 @@ An opt-in Sources-settings toggle ("Reading tracker") adds four properties to th
 
 - **Sources hub detail pane**: the seeded rows render through the shared metadata panel; the gesture row offers Mark read / Reading / Abandon (with an optional reason) with the dates' write semantics (fill-once primera, overwrite última, mirror abandon date).
 - **CLI**: `notees source mark-read|resume|abandon <id>` (`--reason` lands the note block), and `notees source fetch-metadata`'s sibling gestures.
-- **KOReader**: Notees is a kosync server — point the device's Progress sync → Custom sync server at `<server>/api/kosync` and register the credential in Notees (Settings); pushes mirror onto the tracker when the book's metadata title matches a source, and `notees import koreader <dir>` syncs a docsettings folder's reading state + highlights (idempotent quote blocks with the `KOReader ·` marker convention).
+- **KOReader**: `notees import koreader <dir>` syncs a docsettings folder's reading state + highlights through the keyed CLI (idempotent quote blocks with the `KOReader ·` marker convention). The server-side kosync endpoint (`/api/kosync`) is retired — the zero-knowledge server never matches book titles or writes plaintext progress.
 
 ## Export: .bib and CSL-JSON
 

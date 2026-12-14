@@ -1,5 +1,5 @@
 /**
- * The pure v1→v2 query-AST mapping (`scripts/lib/map-query-ast-v1-v2.ts`).
+ * The pure v1→v2 query-AST mapping (`packages/protocol/src/map-query-ast-v1-v2.ts`).
  *
  * Table-driven over EVERY v1 condition variant (the former 64-type flat
  * union — 63 concrete members, `name` is the identity map): each must land
@@ -11,12 +11,12 @@
 
 import { describe, expect, it } from "vitest";
 
-import { queryAstSchema } from "../dist/index.js";
 import {
   isQueryAstV1,
   mapQueryAstV1ToV2,
+  queryAstSchema,
   QueryAstV1MapError,
-} from "../../../scripts/lib/map-query-ast-v1-v2.js";
+} from "../dist/index.js";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";
 const ID_B = "22222222-2222-4222-8222-222222222222";

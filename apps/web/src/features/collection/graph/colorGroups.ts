@@ -30,7 +30,7 @@ import type { WorkspaceClient } from "@/core/workspace-client/index.js";
 import {
   isQueryAstV1,
   mapQueryAstV1ToV2,
-} from "@/core/map-query-ast-v1-v2.js";
+} from "@notees/protocol";
 
 export interface GraphColorGroup {
   id: string;
