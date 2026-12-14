@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
 
 import { hashPassword } from "../src/auth.js";
+import { renderShareViewer } from "../src/share-viewer.js";
 import { closeTestServer, makeTestServer, type TestServer } from "./helpers";
 
 let server: TestServer | null = null;
@@ -160,6 +162,40 @@ describe("the sealed public share view", () => {
     expect(view.body).toContain(ARTIFACT);
     expect(view.body).toContain('sandbox=""');
     expect(view.body).toContain("location.hash");
+  });
+
+  it("decrypts a versioned artifact through the standalone viewer", async () => {
+    const context = { workspaceId: "ws1", nodeId: crypto.randomUUID(), sourceRevision: 7, sealedAt: 123 };
+    const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+    const aad = new TextEncoder().encode(`notees-share-v2:${context.workspaceId}:${context.nodeId}:${context.sourceRevision}:${context.sealedAt}`);
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, new TextEncoder().encode("<h1>Shared secret</h1>")));
+    const raw = new Uint8Array(12 + sealed.length);
+    raw.set(iv, 0);
+    raw.set(sealed.slice(sealed.length - 16), 12);
+    raw.set(sealed.slice(0, sealed.length - 16), 28);
+    const artifact = JSON.stringify({ version: 2, ...context, data: Buffer.from(raw).toString("base64url") });
+    const script = renderShareViewer(artifact).match(/<script>([\s\S]*?)<\/script>/)![1]!;
+    const view = { style: { display: "" }, srcdoc: "" };
+    const err = { style: { display: "none" } };
+    const errmsg = { textContent: "" };
+    const document = {
+      title: "",
+      getElementById: (id: string) => (id === "view" ? view : id === "err" ? err : errmsg),
+    };
+    runInNewContext(script, {
+      document,
+      location: { hash: `#${Buffer.from(keyBytes).toString("base64url")}` },
+      crypto,
+      TextEncoder,
+      TextDecoder,
+      Uint8Array,
+      atob,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.srcdoc).toBe("<h1>Shared secret</h1>");
+    expect(err.style.display).toBe("none");
   });
 
   it("is GET-only and gives unknown tokens the same 404 as denied capabilities", async () => {
