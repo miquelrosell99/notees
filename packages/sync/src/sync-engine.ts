@@ -696,6 +696,9 @@ export class SyncEngine {
       await this.resyncFromEpochChange(meta.restoreEpoch);
       return;
     }
+    if (meta.hasSnapshot && meta.sealed !== true) {
+      throw new Error("relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
+    }
 
     // A pending verified rebuild normally skips the server snapshot so a
     // crash mid-heal resumes the contiguous replay instead of re-pinning at
@@ -721,42 +724,22 @@ export class SyncEngine {
       compareHlc(meta.hlc, this.receivedHlc) > 0;
     if (snapshotIsNewer) {
       const data = await this.transport.getSnapshotData();
-      if (meta.sealed !== true) {
-        // PLAINTEXT snapshot row (a legacy pre-E2EE upload — the server's
-        // own images were content-empty while claiming upToSeq = latest).
-        // Restoring it and jumping the cursor to upToSeq would blank the
-        // workspace (the live incident) — the empty-store trap. Skip the
-        // restore with a counted warning; the cursor stays put so the seq
-        // catch-up below replays the log from the durable cursor
-        // (post-epoch-wipe that is 0 — a full honest replay, minutes at log
-        // scale but never wrong).
-        console.warn(
-          `[notees-sync] server snapshot is plaintext for an encrypted workspace ` +
-            `(${data.byteLength} bytes) — replaying the log instead; the checkpoint ` +
-            "images a plaintext producer the sealed log cannot vouch for.",
-        );
-        // The HLC watermark marks this snapshot as seen (no re-download next
-        // cycle); the cursor stays put so catch-up replays the log.
-        this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
-        this.persistState();
-      } else {
-        // Declared-sealed: decrypt (a blob the key can't open throws the
-        // clear error).
-        const bytes = await this.decryptSnapshotOrThrow(data);
-        // Awaits staged (OPFS-VFS) restores; synchronous backends fall back
-        // inside restoreAsync.
-        await this.store.restoreAsync(bytes);
-        // The metadata HLC is the authoritative server-side watermark.
-        this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
-        this.cursorSeq = meta.upToSeq ?? 0;
-        // The restored image is UPSTREAM TRUST: its bytes may lag the
-        // watermark they claim (a poisoned checkpoint restores stale content
-        // with a current seq). Content stays unverified until the log is
-        // replayed locally (an epoch wipe, a fresh store) — the upload gate
-        // in maybeUploadSnapshot reads this.
-        this.verifiedSeq = 0;
-        this.persistState();
-      }
+      // Sealed checkpoint: decrypt (a blob the key can't open throws the
+      // clear error).
+      const bytes = await this.decryptSnapshotOrThrow(data);
+      // Awaits staged (OPFS-VFS) restores; synchronous backends fall back
+      // inside restoreAsync.
+      await this.store.restoreAsync(bytes);
+      // The metadata HLC is the authoritative server-side watermark.
+      this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
+      this.cursorSeq = meta.upToSeq ?? 0;
+      // The restored image is UPSTREAM TRUST: its bytes may lag the
+      // watermark they claim (a poisoned checkpoint restores stale content
+      // with a current seq). Content stays unverified until the log is
+      // replayed locally (an epoch wipe, a fresh store) — the upload gate
+      // in maybeUploadSnapshot reads this.
+      this.verifiedSeq = 0;
+      this.persistState();
     }
 
     // Page by seq cursor; each page applied in one store transaction before

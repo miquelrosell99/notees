@@ -6,9 +6,10 @@
  *  - `protocolVersion: 3` is mandatory (a missing version is rejected, and
  * only 3 is accepted — Revision 11);
  *  - first-class `deviceId` and optional `client` provenance claims;
- *  - `payload` is a plaintext object OR the encryption slot `{"$e": {iv, ct}}`
- *    (reserved for E2EE; defined since envelope v2 so E2EE never breaks
- *    the protocol);
+ *  - on the wire (`wireEnvelopeSchema`), `payload` is ALWAYS the sealed
+ *    encryption slot `{"$e": {iv, ct}}` — E2EE is the only mode; plaintext
+ *    payloads exist only inside a keyed client before sealing / after opening
+ *    (`envelopeSchema` covers both so local appliers and fixtures type-check);
  *  - `seq` is deliberately absent: server-assigned ordering never travels inside
  *    the envelope (it rides on catch-up frames / WS ops frames instead).
  *
@@ -62,6 +63,17 @@ export const envelopeSchema = z
   .strict();
 
 export type Envelope = z.infer<typeof envelopeSchema>;
+
+/**
+ * The relay wire boundary: every envelope crossing `/batch`, `/catch-up`, or
+ * the WebSocket carries a SEALED `$e` payload. Plaintext envelopes are
+ * rejected outright (fail loud, never relayed).
+ */
+export const wireEnvelopeSchema = envelopeSchema.extend({
+  payload: encryptedPayloadSchema,
+});
+
+export type WireEnvelope = z.infer<typeof wireEnvelopeSchema>;
 
 export interface NewEnvelopeInput {
   workspaceId: string;

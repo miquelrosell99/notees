@@ -7,7 +7,7 @@
  * (injected via `webSocketImpl`).
  */
 
-import type { Envelope, Hlc } from "@notees/protocol";
+import { encryptedPayloadSchema, type Envelope, type Hlc } from "@notees/protocol";
 
 import { TransportError } from "./errors.js";
 import type {
@@ -556,12 +556,15 @@ export class MemoryRelay {
   private snapshotCounter = 0;
   private readonly subscribers = new Set<RealtimeHandlers>();
 
-  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. */
+  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. Plaintext payloads are refused (E2EE-only wire). */
   ingest(envelopes: Envelope[]): SendBatchResult {
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     for (const envelope of envelopes) {
       if (this.seqById.has(envelope.id)) continue;
+      if (!encryptedPayloadSchema.safeParse(envelope.payload).success) {
+        throw new Error(`MemoryRelay: refusing plaintext envelope ${envelope.id} (${envelope.opType}) — E2EE wire requires $e`);
+      }
       const seq = this.nextSeq++;
       this.log.push({ envelope, seq });
       this.seqById.set(envelope.id, seq);
@@ -623,12 +626,13 @@ export class MemoryRelay {
     return this.snapshotBytes;
   }
 
-  /** PUT /snapshot/data: record a client-produced snapshot covering the whole log. */
-  putSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): void {
+  /** PUT /snapshot/data: record a client-produced SEALED snapshot covering the whole log (plaintext refused). */
+  putSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = true): void {
+    if (!sealed) throw new Error("MemoryRelay: refusing plaintext snapshot — E2EE checkpoints are always sealed");
     this.snapshotBytes = Buffer.from(bytes);
     this.snapshotHlc = hlc;
     this.snapshotUpToSeq = this.nextSeq - 1;
-    this.snapshotSealed = sealed;
+    this.snapshotSealed = true;
   }
 
   // --- multipart snapshot uploads (part + commit) -----------------------------------

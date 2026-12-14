@@ -409,9 +409,11 @@ export async function encryptEnvelope(workspaceKey: CryptoKey, envelope: Envelop
   return { ...envelope, payload: slot };
 }
 
-/** Open an envelope's payload; plaintext envelopes pass through unchanged. */
+/** Open a sealed wire envelope's payload; plaintext envelopes fail loud (E2EE is the only mode). */
 export async function decryptEnvelope(workspaceKey: CryptoKey, envelope: Envelope): Promise<Envelope> {
-  if (!isEncryptedPayload(envelope.payload)) return envelope;
+  if (!isEncryptedPayload(envelope.payload)) {
+    throw new Error(`refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire`);
+  }
   const payload = await decryptPayload(workspaceKey, envelopeAad(envelope), envelope.payload);
   return { ...envelope, payload };
 }

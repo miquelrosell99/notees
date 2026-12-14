@@ -182,10 +182,10 @@ describe("payload/envelope encryption", () => {
     expect(opened).toEqual(env);
   });
 
-  it("decryptEnvelope passes plaintext envelopes through unchanged", async () => {
+  it("decryptEnvelope refuses plaintext envelopes (E2EE-only wire)", async () => {
     const key = await importWorkspaceKey(KEY);
     const env = makeEnv(ENV_A.id, ENV_A.payload);
-    expect(await decryptEnvelope(key, env)).toBe(env);
+    await expect(decryptEnvelope(key, env)).rejects.toThrow(/refusing plaintext envelope/);
   });
 });
 

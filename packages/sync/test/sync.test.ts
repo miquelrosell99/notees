@@ -45,6 +45,11 @@ const T0 = 1_727_200_000_000;
 // on plaintext.
 const TEST_KEY = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
 const testCrypto = (): ReturnType<typeof keyCryptoProvider> => keyCryptoProvider(TEST_KEY);
+/** Seal plaintext test envelopes for direct MemoryRelay.ingest (the E2EE wire refuses plaintext). */
+const sealAll = (envelopes: Envelope[]): Promise<Envelope[]> => {
+  const crypto = testCrypto();
+  return Promise.all(envelopes.map((envelope) => crypto.encryptEnvelope(envelope)));
+};
 
 // The realtime drain awaits decryption (which can outlast a macrotask on a
 // loaded host) — tests that drive onRemoteBatch directly await quiescence.
@@ -1241,14 +1246,16 @@ describe("remote poison quarantine", () => {
     let nowMs = 100_000;
     // Historical log: base workspace, then a pre-Revision-11 class-parenting
     // move, then a normal op — exactly the live workspace's seq-52497 shape.
-    relay.ingest([
-      ...baseEnvelopes(DEVICE_A),
-      makeEnvelope(DEVICE_A, T0 + 60, "object.move", { objectId: CLASS_X, parentId: PARENT }),
-      makeEnvelope(DEVICE_A, T0 + 70, "object.update", {
-        objectId: NODE,
-        contentAst: [{ type: "text", text: "post-poison" }],
-      }),
-    ]);
+    relay.ingest(
+      await sealAll([
+        ...baseEnvelopes(DEVICE_A),
+        makeEnvelope(DEVICE_A, T0 + 60, "object.move", { objectId: CLASS_X, parentId: PARENT }),
+        makeEnvelope(DEVICE_A, T0 + 70, "object.update", {
+          objectId: NODE,
+          contentAst: [{ type: "text", text: "post-poison" }],
+        }),
+      ]),
+    );
 
     const errors: Error[] = [];
     const b = makeDevice(relay, DEVICE_B, () => nowMs, undefined, (e) => errors.push(e));
@@ -1599,7 +1606,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
 
   it("a restarted engine does not re-upload when the relay checkpoint sits below its own watermark", async () => {
     const relay = new MemoryRelay();
-    relay.ingest(baseEnvelopes(DEVICE_A));
+    relay.ingest(await sealAll(baseEnvelopes(DEVICE_A)));
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "notees-sync-wm-"));
     const dbPath = join(dir, "store.db");
     const uploads: Array<{ physical: number }> = [];
@@ -1627,7 +1634,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     // The relay's checkpoint is replaced by a LOWER-hlc image — a lagging
     // device's upload landing after ours, or a backup restore. Below our
     // watermark, so nothing this device holds is new to the world.
-    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 });
+    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 }, true);
 
     // Invocation 2 (a fresh engine — the CLI shape): no re-upload.
     {
@@ -1644,12 +1651,14 @@ describe("snapshot upload — the watermark survives restarts", () => {
 
     // …and once the device's own watermark moves past what it uploaded, the
     // upload resumes (the watermark gates, it does not deadbolt).
-    relay.ingest([
-      makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
-        objectId: NODE,
-        contentAst: [{ type: "text", text: "from another device" }],
-      }),
-    ]);
+    relay.ingest(
+      await sealAll([
+        makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
+          objectId: NODE,
+          contentAst: [{ type: "text", text: "from another device" }],
+        }),
+      ]),
+    );
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
@@ -1667,7 +1676,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
 
   it("a restore-epoch wipe resets the durable watermark — the wiped relay needs the upload again", async () => {
     const relay = new MemoryRelay();
-    relay.ingest(baseEnvelopes(DEVICE_A));
+    relay.ingest(await sealAll(baseEnvelopes(DEVICE_A)));
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "notees-sync-wm-"));
     const dbPath = join(dir, "store.db");
     const uploads: Array<{ physical: number }> = [];
@@ -1687,7 +1696,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     // Server restore/backup swap: epoch bump + fresh log (the snapshot is
     // dropped with it). Same engine state, but the relay forgets the image.
     relay.bumpRestoreEpoch({ clearLog: true });
-    relay.ingest(baseEnvelopes(DEVICE_B));
+    relay.ingest(await sealAll(baseEnvelopes(DEVICE_B)));
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
