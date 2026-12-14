@@ -12,15 +12,14 @@
  * infrastructure the former WorkspaceClientBase owned.
  */
 
-import { Clock, importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
 import {
   isListingAffectingEnvelope,
-  keyCryptoProvider,
   SyncEngine,
   type BatchChangeInfo,
-  type EnvelopeCrypto,
   type SyncConflict,
   type Transport,
+  type WorkspaceKeyring,
 } from "@notees/sync";
 import {
   Store,
@@ -51,6 +50,7 @@ import {
   type RecentChangeEntry,
   type SyncStatusSnapshot,
   type WorkspaceClientOptions,
+  type WorkspaceEpochKeyList,
 } from "./types.js";
 import type { SnapshotUploadProgress } from "@notees/sync";
 
@@ -71,18 +71,14 @@ export class ClientContext {
   readonly deviceId: string;
   readonly clientClaim: string | undefined;
   /**
-   * Raw 32-byte workspace key for the E2EE boundary (required — E2EE is the
-   * only mode). Imported to a CryptoKey at bootstrap (the only SyncEngine
-   * construction site); never persisted.
+   * Raw 32-byte workspace key for the E2EE boundary, or null when keyless.
+   * Imported to a CryptoKey at bootstrap (the only SyncEngine construction
+   * site); never persisted.
    */
-  readonly workspaceKey: Uint8Array;
-  private cryptoProvider: Promise<EnvelopeCrypto> | null = null;
-
-  /** The memoized E2EE provider for the main-thread boundaries (CAS asset sealing). */
-  envelopeCrypto(): Promise<EnvelopeCrypto> {
-    this.cryptoProvider ??= importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
-    return this.cryptoProvider;
-  }
+  readonly workspaceKey: Uint8Array | null;
+  readonly workspaceKeys: WorkspaceEpochKeyList | null;
+  readonly refreshWorkspaceKeys: (() => Promise<WorkspaceEpochKeyList>) | undefined;
+  keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null = null;
   readonly userOnConflict: ((conflicts: SyncConflict[]) => void) | undefined;
   readonly userOnSyncError: ((error: Error) => void) | undefined;
   readonly userOnSyncPhase: ((phase: string, message: string) => void) | undefined;
@@ -185,10 +181,9 @@ export class ClientContext {
     this.actorId = options.actorId ?? DEFAULT_ACTOR_ID;
     this.deviceId = options.deviceId ?? "web";
     this.clientClaim = options.client;
-      if (options.workspaceKey === undefined) {
-      throw new Error("WorkspaceClient requires workspaceKey — E2EE is the only mode");
-    }
-    this.workspaceKey = options.workspaceKey;
+    this.workspaceKey = options.workspaceKey ?? null;
+    this.workspaceKeys = options.workspaceKeys ?? null;
+    this.refreshWorkspaceKeys = options.refreshWorkspaceKeys;
     this.userOnConflict = options.onConflict;
     this.userOnSyncError = options.onSyncError;
     this.userOnSyncPhase = options.onSyncPhase;

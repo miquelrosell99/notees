@@ -14,11 +14,13 @@
  *
  * Bootstrap (the relay-snapshot path): the replica fetches the relay's
  * snapshot directly — the writer is never asked to serialize its store —
- * honoring the SAME restore contract as the engine (WIRE.md): only a sealed
- * image (`sealed = 1`) opens under the workspace key, and the fetch pins the
- * meta's snapshotId so the image and its watermark are the same snapshot.
- * The snapshot is upstream trust, exactly as the writer's own restore treats
- * it. After the restore the replica catches up
+ * honoring the SAME restore contract as the engine (WIRE.md): a keyed
+ * workspace restores ONLY a sealed image (a plaintext server image is
+ * content-empty while claiming the log tip — restoring it would blank the
+ * workspace), a keyless client skips sealed blobs (the magic-header check),
+ * and the fetch pins the meta's snapshotId so the image and its watermark
+ * are the same snapshot. The snapshot is upstream trust, exactly as the
+ * writer's own restore treats it. After the restore the replica catches up
  * from the snapshot's watermark through the relay's catch-up endpoint to
  * the live edge, THEN starts consuming the forwarded feed — channel
  * messages arriving during the bootstrap are buffered and drained in order
@@ -44,18 +46,19 @@
 
 import type { SqlJsStatic } from "sql.js";
 
-import { importWorkspaceKey, type Envelope } from "@notees/protocol";
+import { importWorkspaceKey, isEncryptedPayload, type Envelope } from "@notees/protocol";
 import { Store } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import {
   hasSqliteMagic,
   HttpTransport,
-  keyCryptoProvider,
+  keyringCryptoProvider,
   type EnvelopeCrypto,
   type Transport,
+  type WorkspaceKeyring,
 } from "@notees/sync";
 
-import { WorkspaceClient } from "../core/workspace-client/index.js";
+import { WorkspaceClient, type WorkspaceEpochKeyList } from "../core/workspace-client/index.js";
 
 import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
 import { NullTransport } from "./worker-core.js";
@@ -86,8 +89,9 @@ export interface ReaderCoreOptions {
   serverUrl?: string;
   apiKey?: string;
   workspaceId?: string;
-  /** Raw 32-byte workspace key (required — E2EE is the only mode). */
-  workspaceKey: Uint8Array;
+  /** Raw 32-byte workspace key (E2EE); absent → the keyless restore contract. */
+  workspaceKey?: Uint8Array;
+  workspaceKeys?: WorkspaceEpochKeyList;
   /** Offline-first mode: no relay calls at all — bootstrap from the writer's export. */
   offline?: boolean;
   /**
@@ -112,19 +116,26 @@ export class ReaderCore {
   private readonly readServer: ReadServer;
   private readonly port: MessagePort;
   private readonly options: ReaderCoreOptions;
-  private readonly crypto: EnvelopeCrypto;
+  private readonly crypto: EnvelopeCrypto | null;
+  private readonly keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null;
   private state: ReaderBootstrapState = "bootstrapping";
   /** Channel messages buffered while bootstrapping (drained in order at the live edge). */
   private pendingChannel: ReaderChannelMessage[] = [];
   /** Set when the writer-export fallback was requested (the "bootstrap" message is its payload). */
   private writerBootstrapRequested = false;
 
-  private constructor(options: ReaderCoreOptions, client: WorkspaceClient, crypto: EnvelopeCrypto) {
+  private constructor(
+    options: ReaderCoreOptions,
+    client: WorkspaceClient,
+    crypto: EnvelopeCrypto | null,
+    keyring: (WorkspaceKeyring & { keys: Map<number, CryptoKey> }) | null,
+  ) {
     this.client = client;
     this.readServer = new ReadServer(client);
     this.port = options.port;
     this.options = options;
     this.crypto = crypto;
+    this.keyring = keyring;
     this.port.onmessage = (event: MessageEvent<ReaderChannelMessage>) => {
       void this.handleChannelMessage(event.data).catch((error: unknown) => {
         // A replication failure must be loud: the main thread's fallback is
@@ -145,8 +156,17 @@ export class ReaderCore {
     // and the forwarded envelope stream. The NullTransport engine is never
     // started.
     const client = WorkspaceClient.wrap(store, { transport: new NullTransport() });
-    const crypto = keyCryptoProvider(await importWorkspaceKey(options.workspaceKey));
-    const core = new ReaderCore(options, client, crypto);
+    const initial = options.workspaceKeys ?? (options.workspaceKey !== undefined
+      ? { currentEpoch: 0, keys: [{ keyEpoch: 0, key: options.workspaceKey }] }
+      : null);
+    const keys = new Map<number, CryptoKey>();
+    if (initial !== null) {
+      for (const entry of initial.keys) keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+      if (!keys.has(initial.currentEpoch)) throw new Error(`Missing current workspace key epoch ${initial.currentEpoch}`);
+    }
+    const keyring = initial === null ? null : { currentEpoch: initial.currentEpoch, keys };
+    const crypto = keyring === null ? null : keyringCryptoProvider(keyring);
+    const core = new ReaderCore(options, client, crypto, keyring);
     if (options.manualBootstrap !== true) void core.bootstrap();
     return core;
   }
@@ -209,13 +229,26 @@ export class ReaderCore {
     const meta = await transport.getSnapshotMeta();
     let afterSeq = 0;
     if (meta.hasSnapshot) {
-      if (meta.sealed !== true) {
-        throw new Error("reader-core: relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
+      if (this.crypto !== null && meta.sealed !== true) {
+        // The empty-store trap (WIRE.md): a plaintext server image is
+        // content-empty for a keyed workspace while claiming the log tip —
+        // skip it and replay the log from seq 0.
+        console.warn(
+          "reader-core: skipping the plaintext snapshot for a keyed workspace; replaying the log",
+        );
+      } else {
+        const data = await transport.getSnapshotData(meta.snapshotId);
+        if (this.crypto === null && !hasSqliteMagic(data)) {
+          // Keyless client, sealed blob: nothing to open it with — replay.
+          console.warn("reader-core: skipping a sealed snapshot without a workspace key; replaying the log");
+        } else {
+          const bytes = this.crypto !== null && meta.sealed === true
+            ? await this.crypto.decryptSnapshot(data)
+            : data;
+          await this.client.store.restoreAsync(bytes);
+          afterSeq = meta.upToSeq ?? 0;
+        }
       }
-      const data = await transport.getSnapshotData(meta.snapshotId);
-      const bytes = await this.crypto.decryptSnapshot(data);
-      await this.client.store.restoreAsync(bytes);
-      afterSeq = meta.upToSeq ?? 0;
     }
     // Catch up to the live edge. ONLINE applies (no bulk window): the
     // replica's maintenance path stays identical to the writer's, so the
@@ -234,9 +267,22 @@ export class ReaderCore {
     }
   }
 
-  /** Open a catch-up page: every wire envelope is sealed under the workspace key. */
+  /**
+   * Open a catch-up page: decrypt under E2EE; keyless, sealed envelopes
+   * skip with a counted warning (the engine's locked semantic — a keyless
+   * replica of a keyed workspace converges on the plaintext subset instead
+   * of dying on the $e slot).
+   */
   private async openEnvelopes(envelopes: Envelope[]): Promise<Envelope[]> {
-    return Promise.all(envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)));
+    if (this.crypto !== null) {
+      return Promise.all(envelopes.map((envelope) => this.crypto!.decryptEnvelope(envelope)));
+    }
+    const plain = envelopes.filter((envelope) => !isEncryptedPayload(envelope.payload));
+    const skipped = envelopes.length - plain.length;
+    if (skipped > 0) {
+      console.warn(`reader-core: workspace key unavailable: skipped ${skipped} encrypted envelope(s)`);
+    }
+    return plain;
   }
 
   /**
@@ -376,9 +422,20 @@ export class ReaderCore {
     }
   }
 
+  private async updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    if (this.keyring === null) throw new Error("reader-core: cannot update keyless custody");
+    const keys = new Map<number, CryptoKey>();
+    for (const entry of list.keys) keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+    if (!keys.has(list.currentEpoch)) throw new Error(`Missing current workspace key epoch ${list.currentEpoch}`);
+    this.keyring.currentEpoch = list.currentEpoch;
+    this.keyring.keys.clear();
+    for (const [epoch, key] of keys) this.keyring.keys.set(epoch, key);
+  }
+
   /** Dispatch one read RPC (the shared handleMessage protocol). */
   async invoke(method: string, args: unknown[]): Promise<unknown> {
     if (method === "multiRead") return this.readServer.multiRead(args[0] as string[]);
+    if (method === "updateWorkspaceKeys") return this.updateWorkspaceKeys(args[0] as WorkspaceEpochKeyList);
     if (method === "writerBootstrapFailed") {
       this.writerBootstrapFailed(args[0] as string);
       return null;

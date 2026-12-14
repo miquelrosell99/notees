@@ -4,6 +4,11 @@
  * travels in the X-API-Key / Bearer slots the API key used to occupy).
  */
 
+import type {
+  AccountAgreementPublicJwk,
+  RecipientWorkspaceKeyWrap,
+} from "@notees/protocol";
+
 /**
  * An HTTP error response from the sync server's account API. Carries the
  * status so callers can tell "the server rejected this credential" (401/403 —
@@ -241,6 +246,97 @@ export function fetchMe(serverUrl: string, token: string): Promise<AccountUser> 
   return request<AccountUser>(serverUrl, "/auth/me", {}, token);
 }
 
+export interface AccountIdentityWire {
+  publicJwk: AccountAgreementPublicJwk;
+  wrappedPrivateKey: string;
+}
+
+export async function fetchAccountIdentity(
+  serverUrl: string,
+  token: string,
+): Promise<AccountIdentityWire | undefined> {
+  try {
+    return await request<AccountIdentityWire>(serverUrl, "/auth/keys", {}, token);
+  } catch (error) {
+    if (error instanceof AuthRequestError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+export function publishAccountIdentity(
+  serverUrl: string,
+  token: string,
+  identity: AccountIdentityWire,
+): Promise<AccountIdentityWire> {
+  return request<AccountIdentityWire>(
+    serverUrl,
+    "/auth/keys",
+    { method: "POST", body: JSON.stringify(identity) },
+    token,
+  );
+}
+
+export function fetchUserPublicKey(
+  serverUrl: string,
+  token: string,
+  userId: string,
+): Promise<{ publicJwk: AccountAgreementPublicJwk }> {
+  return request<{ publicJwk: AccountAgreementPublicJwk }>(
+    serverUrl,
+    `/users/${encodeURIComponent(userId)}/key`,
+    {},
+    token,
+  );
+}
+
+export interface WorkspaceRecipientWrapsWire {
+  workspaceId: string;
+  currentEpoch: number;
+  wraps: RecipientWorkspaceKeyWrap[];
+  legacyWrappedKey?: { keyEpoch: 0; wrappedKey: string };
+}
+
+/** Undefined means the relay predates recipient custody and needs the singleton fallback. */
+export async function fetchWorkspaceRecipientWraps(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<WorkspaceRecipientWrapsWire | undefined> {
+  try {
+    return await request<WorkspaceRecipientWrapsWire>(
+      serverUrl,
+      `/workspaces/${encodeURIComponent(workspaceId)}/keys`,
+      {},
+      token,
+    );
+  } catch (error) {
+    if (error instanceof AuthRequestError) {
+      if (error.status === 404) return undefined;
+      throw error;
+    }
+    return undefined;
+  }
+}
+
+export function rotateWorkspaceKeyEpoch(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  input: {
+    expectedEpoch: number;
+    newEpoch: number;
+    wraps: RecipientWorkspaceKeyWrap[];
+    removeUserIds: string[];
+  },
+): Promise<{ currentEpoch: number }> {
+  return request<{ currentEpoch: number }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/key-epochs`,
+    { method: "POST", body: JSON.stringify(input) },
+    token,
+  );
+}
+
 /**
  * GET /workspaces/:id/key — the workspace's wrapped E2EE key. Resolves
  * undefined when the workspace is keyless (404); any other failure throws
@@ -318,6 +414,7 @@ export function createWorkspace(
   name?: string,
   wrappedKey?: string,
   id?: string,
+  recipientWrap?: RecipientWorkspaceKeyWrap,
 ): Promise<{ id: string }> {
   return request<{ id: string }>(
     serverUrl,
@@ -328,6 +425,7 @@ export function createWorkspace(
         ...(id !== undefined ? { id } : {}),
         ...(name ? { name } : {}),
         ...(wrappedKey !== undefined ? { wrappedKey } : {}),
+        ...(recipientWrap !== undefined ? { recipientWrap } : {}),
       }),
     },
     token,

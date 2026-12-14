@@ -23,12 +23,9 @@ const workerScope = self as unknown as Worker;
 
 const ctx: WorkerContext = {
   core: null,
-  init: async ({ sqlWasmUrl, serverUrl, apiKey, workspaceId, workspaceKey, offline }, port) => {
+  init: async ({ sqlWasmUrl, serverUrl, apiKey, workspaceId, workspaceKey, workspaceKeys, offline }, port) => {
     if (port === undefined) {
       throw new Error("reader-worker: init requires the replication MessagePort");
-    }
-    if (workspaceKey === undefined) {
-      throw new Error("reader-worker: init requires workspaceKey — E2EE is the only mode");
     }
     const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl });
     ctx.core = await ReaderCore.create({
@@ -37,7 +34,8 @@ const ctx: WorkerContext = {
       serverUrl,
       apiKey,
       workspaceId,
-      workspaceKey,
+      ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+      ...(workspaceKeys !== undefined ? { workspaceKeys } : {}),
       ...(offline !== undefined ? { offline } : {}),
       onReady: () => workerScope.postMessage({ type: "readerReady" }),
       onFailed: (reason) => workerScope.postMessage({ type: "readerFailed", reason }),

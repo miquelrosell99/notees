@@ -1,0 +1,57 @@
+.workspace-sharing__own-identity,
+.workspace-sharing__invite-form,
+.workspace-sharing__verification,
+.workspace-sharing__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
+.workspace-sharing__own-identity {
+  justify-content: space-between;
+  margin-top: var(--spacing-3);
+}
+
+.workspace-sharing__invite-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.workspace-sharing__fingerprint-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-1);
+  margin-top: var(--spacing-2);
+}
+
+.workspace-sharing__fingerprint {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: var(--font-body-small);
+  font-family: var(--font-family-mono);
+  color: var(--md-sys-color-on-surface-variant);
+  user-select: all;
+}
+
+.workspace-sharing__invitation {
+  align-items: flex-start;
+}
+
+.workspace-sharing__member {
+  cursor: pointer;
+}
+
+.workspace-sharing__member input {
+  min-width: var(--button-min-height);
+  min-height: var(--button-min-height);
+}
+
+@media (width <= 480px) {
+  .workspace-sharing__invite-form {
+    grid-template-columns: 1fr;
+  }
+}

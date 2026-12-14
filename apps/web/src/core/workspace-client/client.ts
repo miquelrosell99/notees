@@ -36,7 +36,12 @@ import {
   type WorkflowOpStep,
 } from "@notees/domain";
 
-import type { ClientWriteOp, MoveBoardCardInput, WorkspaceClientOptions } from "./types.js";
+import type {
+  ClientWriteOp,
+  MoveBoardCardInput,
+  WorkspaceClientOptions,
+  WorkspaceEpochKeyList,
+} from "./types.js";
 import type { PrefsPatch } from "./prefs.js";
 import type {
   AssetUploadResult,
@@ -121,8 +126,10 @@ export class WorkspaceClient {
     apiKey: string;
     workspaceId: string;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (required — E2EE is the only mode). */
-    workspaceKey: Uint8Array;
+    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+    workspaceKey?: Uint8Array;
+    workspaceKeys?: WorkspaceEpochKeyList;
+    refreshWorkspaceKeys?: () => Promise<WorkspaceEpochKeyList>;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
@@ -138,7 +145,9 @@ export class WorkspaceClient {
       serverUrl: options.serverUrl,
       apiKey: options.apiKey,
       sqlJsConfig: options.sqlJsConfig,
-      workspaceKey: options.workspaceKey,
+      ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
+      ...(options.refreshWorkspaceKeys !== undefined ? { refreshWorkspaceKeys: options.refreshWorkspaceKeys } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
@@ -157,8 +166,9 @@ export class WorkspaceClient {
     workspaceId: string;
     sqlJs?: SqlJsStatic;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (required — E2EE is the only mode). */
-    workspaceKey: Uint8Array;
+    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+    workspaceKey?: Uint8Array;
+    workspaceKeys?: WorkspaceEpochKeyList;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
   }): Promise<WorkspaceClient> {
@@ -166,7 +176,8 @@ export class WorkspaceClient {
       transport: new OfflineTransport(),
       ...(options.sqlJs !== undefined ? { sqlJs: options.sqlJs } : {}),
       ...(options.sqlJsConfig !== undefined ? { sqlJsConfig: options.sqlJsConfig } : {}),
-      workspaceKey: options.workspaceKey,
+      ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     });
   }
@@ -202,6 +213,10 @@ export class WorkspaceClient {
 
   bootstrapWorkspace(workspaceId: string): Promise<void> {
     return this.syncDomain.bootstrapWorkspace(workspaceId);
+  }
+
+  updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    return this.syncDomain.updateWorkspaceKeys(list);
   }
 
   sync(): Promise<void> {
@@ -687,11 +702,6 @@ export class WorkspaceClient {
     return this.writes.applyOps(ops, opts);
   }
 
-  /** Apply + enqueue an already-composed plaintext envelope (client-side import replay); the engine seals it at push. */
-  submitEnvelope(envelope: Envelope): void {
-    this.ctx.enqueueLocal(envelope);
-  }
-
   /**
    * The kanban board's drop gesture (the column value + the card's rank as
    * ONE undo batch — the batch lives inside the client so it survives the
@@ -759,7 +769,7 @@ export class WorkspaceClient {
    * copy reads this).
    */
   isKeyedWorkspace(): boolean {
-    return this.ctx.workspaceKey !== null;
+    return this.ctx.workspaceKey !== null || this.ctx.workspaceKeys !== null;
   }
 
   /** The content-class migrations pending on THIS workspace (each core's `isPending` probe). */

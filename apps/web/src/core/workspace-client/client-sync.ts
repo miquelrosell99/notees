@@ -8,8 +8,8 @@
  */
 
 import { importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
-import { keyCryptoProvider } from "@notees/sync";
-import { SyncEngine, summarizeEnvelopes, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
+import { keyringCryptoProvider } from "@notees/sync";
+import { SyncEngine, summarizeEnvelopes, type BlockSample } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import {
@@ -26,6 +26,7 @@ import {
   type RecentChangeEntry,
   type SyncQueueItem,
   type SyncStatusSnapshot,
+  type WorkspaceEpochKeyList,
 } from "./types.js";
 import {
   undoVerbFor,
@@ -60,9 +61,19 @@ export class WorkspaceClientSync {
     // envelopes already had their session — re-journaling replays would mint
     // phantom undo entries).
     this.ctx.undoJournal.clear();
-    // E2EE-only: the engine seals the wire (encrypt at push, decrypt before
-    // apply) and seals/opens snapshots under the workspace key.
-    const crypto = keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey));
+    // E2EE-only: the engine requires the workspace key — it seals the wire
+    // (encrypt at push, decrypt before apply) and seals/opens snapshots.
+    // There is no keyless engine (the keyless workspace flow is retired);
+    // reaching this without a key is a bug, not a mode.
+    if (this.ctx.workspaceKey === null && this.ctx.workspaceKeys === null) {
+      throw new Error("SyncEngine requires the workspace key — E2EE is the only mode");
+    }
+    const initialKeys: WorkspaceEpochKeyList = this.ctx.workspaceKeys ?? {
+      currentEpoch: 0,
+      keys: [{ keyEpoch: 0, key: this.ctx.workspaceKey! }],
+    };
+    await this.updateWorkspaceKeys(initialKeys);
+    const crypto = keyringCryptoProvider(this.ctx.keyring!);
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
       // The web client auto-prunes the server log after each successful
@@ -314,13 +325,62 @@ export class WorkspaceClientSync {
     });
   }
 
+  /** Replace custody atomically; existing providers observe the same mutable keyring. */
+  async updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
+    if (!Number.isSafeInteger(list.currentEpoch) || list.currentEpoch < 0 || list.keys.length === 0) {
+      throw new Error("Workspace key update has no usable current epoch");
+    }
+    const keys = new Map<number, CryptoKey>();
+    for (const entry of list.keys) {
+      if (!Number.isSafeInteger(entry.keyEpoch) || entry.keyEpoch < 0 || keys.has(entry.keyEpoch)) {
+        throw new Error(`Invalid or duplicate workspace key epoch ${entry.keyEpoch}`);
+      }
+      keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+    }
+    if (!keys.has(list.currentEpoch)) throw new Error(`Missing current workspace key epoch ${list.currentEpoch}`);
+    if (this.ctx.keyring === null) {
+      this.ctx.keyring = { currentEpoch: list.currentEpoch, keys };
+      return;
+    }
+    this.ctx.keyring.currentEpoch = list.currentEpoch;
+    this.ctx.keyring.keys.clear();
+    for (const [epoch, key] of keys) this.ctx.keyring.keys.set(epoch, key);
+  }
+
+  private staleRefresh: Promise<void> | null = null;
+
+  private isStaleEpochError(error: unknown): boolean {
+    if (typeof error !== "object" || error === null) return false;
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === "string" ? candidate.code : "";
+    const message = typeof candidate.message === "string" ? candidate.message : "";
+    return /stale[_ -]?epoch|epoch[_ -]?stale/i.test(code) ||
+      /stale.{0,24}epoch|epoch.{0,24}stale|keyEpoch.*does not match current workspace epoch/i.test(message);
+  }
+
+  private async withStaleEpochRefresh<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!this.isStaleEpochError(error) || this.ctx.refreshWorkspaceKeys === undefined) throw error;
+      this.staleRefresh ??= (async () => {
+        const refreshed = await this.ctx.refreshWorkspaceKeys!();
+        await this.updateWorkspaceKeys(refreshed);
+      })().finally(() => {
+        this.staleRefresh = null;
+      });
+      await this.staleRefresh;
+      return operation();
+    }
+  }
+
   /**
    * One push+pull sync cycle against the relay. The engine's onPush/onPull/
    * status callbacks notify with change-info; no wrapper notify here (a
    * no-op cycle must not invalidate the read cache).
    */
   async sync(): Promise<void> {
-    await this.ctx.requireEngine().sync();
+    await this.withStaleEpochRefresh(() => this.ctx.requireEngine().sync());
   }
 
   /**
@@ -330,12 +390,12 @@ export class WorkspaceClientSync {
    * notify (an empty outbox changes nothing).
    */
   async push(): Promise<void> {
-    await this.ctx.requireEngine().push();
+    await this.withStaleEpochRefresh(() => this.ctx.requireEngine().push());
   }
 
   /** Pull now: snapshot shortcut when newer, then seq catch-up. */
   async pull(): Promise<void> {
-    await this.ctx.requireEngine().pull();
+    await this.withStaleEpochRefresh(() => this.ctx.requireEngine().pull());
   }
 
   /**
@@ -344,7 +404,7 @@ export class WorkspaceClientSync {
    * Cures a wedged pull cursor that a plain sync() retries forever.
    */
   async rebuildFromServer(): Promise<void> {
-    await this.ctx.requireEngine().rebuildFromServer();
+    await this.withStaleEpochRefresh(() => this.ctx.requireEngine().rebuildFromServer());
   }
 
   /** Requeue the outbox's quarantined ops and push (the Quarantine tab's Retry all). */

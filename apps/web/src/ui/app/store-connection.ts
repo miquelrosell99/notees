@@ -12,17 +12,30 @@
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import sqliteWasmUrl from "@sqlite.org/sqlite-wasm/sqlite3.wasm?url";
 
-import { exportWorkspaceKey, wrapWorkspaceKey } from "@notees/protocol";
+import { exportWorkspaceKey, wrapWorkspaceKey, type RecipientWorkspaceKeyWrap } from "@notees/protocol";
 
 import { WorkspaceClient } from "@/core/workspace-client/index.js";
 import {
   clearWorkspaceKeys,
   currentMasterKey,
   persistWorkspaceKeyForDevice,
-  readWorkspaceKey,
+  readWorkspaceKeyring,
+  recipientWrapForWorkspaceKey,
+  refreshWorkspaceKeyring,
+  WorkspaceHandoffRequiredError,
+  WorkspaceRecipientKeyError,
 } from "@/core/crypto-custody.js";
-import { AuthRequestError, createWorkspace, fetchWorkspaceKey, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
-import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
+import {
+  AuthRequestError,
+  createWorkspace,
+  fetchWorkspaceKey,
+  fetchWorkspaceRecipientWraps,
+  listWorkspaces,
+  storeWorkspaceKey,
+  type WorkspaceEntry,
+} from "@/core/auth-api.js";
+import { getDeviceWorkspaceKey, getDeviceWorkspaceKeyring } from "@/core/master-key-storage.js";
+import type { WorkspaceEpochKeyList } from "@/core/workspace-client/index.js";
 import { WorkerClient } from "@/core/worker-client.js";
 import { configureEditLeases } from "@/core/edit-leases.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
@@ -214,6 +227,8 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
 export interface WorkspaceKeyResolution {
   /** The raw 32-byte workspace key, when this open is sealed. */
   key: Uint8Array | undefined;
+  /** Present for rotated or mixed-epoch custody; singleton opens stay on the legacy field. */
+  keyring?: WorkspaceEpochKeyList;
   /** The workspace IS encrypted and this session cannot supply the key. */
   locked: boolean;
   /**
@@ -226,6 +241,27 @@ export interface WorkspaceKeyResolution {
   plaintext: boolean;
 }
 
+function resolvedEpochList(list: WorkspaceEpochKeyList): WorkspaceKeyResolution {
+  const current = list.keys.find((entry) => entry.keyEpoch === list.currentEpoch);
+  if (current === undefined) return { key: undefined, locked: true, plaintext: false };
+  return {
+    key: current.key,
+    ...(list.currentEpoch > 0 || list.keys.length > 1 ? { keyring: list } : {}),
+    locked: false,
+    plaintext: false,
+  };
+}
+
+async function resolvedDeviceKeyring(workspaceId: string): Promise<WorkspaceKeyResolution | null> {
+  const restored = await getDeviceWorkspaceKeyring(workspaceId);
+  if (restored.keys.size === 0) return null;
+  const keys: WorkspaceEpochKeyList = { currentEpoch: restored.currentEpoch, keys: [] };
+  for (const [keyEpoch, key] of restored.keys) {
+    keys.keys.push({ keyEpoch, key: await exportWorkspaceKey(key) });
+  }
+  return resolvedEpochList(keys);
+}
+
 export async function resolveWorkspaceKey(
   url: string,
   credential: string,
@@ -233,18 +269,19 @@ export async function resolveWorkspaceKey(
   options: ConnectOptions,
 ): Promise<WorkspaceKeyResolution> {
   if (options.isOffline) {
-    // Device-local custody: the offline workspace's key was generated at
-    // creation and lives in IndexedDB beside the master record. Nothing to
-    // unwrap, but empty custody (a lost device record) locks the open — a
-    // workspace never opens without its key.
-    const restored = await getDeviceWorkspaceKey(workspaceId);
-    if (restored === null) return { key: undefined, locked: true, plaintext: false };
-    return { key: await exportWorkspaceKey(restored), locked: false, plaintext: false };
+    // Device-local custody (Task 9): the offline workspace's key was
+    // generated at creation and lives in IndexedDB beside the master record.
+    // Locked is impossible — nothing to unwrap. Empty custody (persist
+    // failed at creation, or a pre-Task-9 workspace) opens keyless,
+    // indeterminate.
+    const restored = await resolvedDeviceKeyring(workspaceId);
+    return restored ?? { key: undefined, locked: false, plaintext: false };
   }
   const master = currentMasterKey();
   if (master !== null) {
     try {
-      const raw = await readWorkspaceKey(url, credential, workspaceId, master);
+      const list = await readWorkspaceKeyring(url, credential, workspaceId);
+      const raw = list?.keys.find((entry) => entry.keyEpoch === list.currentEpoch)?.key ?? null;
       // 404: the server holds no wrap. If THIS DEVICE created the workspace
       // offline, its content is sealed with the device-local key — the open
       // pauses on the F2 adoption offer when the local store has content
@@ -267,9 +304,14 @@ export async function resolveWorkspaceKey(
         }
         return { key: undefined, locked: false, plaintext: true };
       }
-      return { key: raw, locked: false, plaintext: false };
+      return list === null
+        ? { key: undefined, locked: false, plaintext: true }
+        : resolvedEpochList(list);
     } catch (error) {
       if (error instanceof AdoptionOfferError) throw error;
+      if (error instanceof WorkspaceHandoffRequiredError || error instanceof WorkspaceRecipientKeyError) {
+        return { key: undefined, locked: true, plaintext: false };
+      }
       console.warn(
         `[notees-web] workspace key unavailable for ${workspaceId}; refusing the open (fail loud):`,
         error instanceof Error ? error.message : String(error),
@@ -285,44 +327,35 @@ export async function resolveWorkspaceKey(
       // from an earlier sealed open — the outage reopen stays SEALED instead
       // of degrading to locked (a keyed workspace must never degrade into
       // plaintext writes, and custody lets it stay keyed without the server).
-      const custody = await getDeviceWorkspaceKey(workspaceId);
-      if (custody !== null) {
-        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
-      }
-      return { key: undefined, locked: true, plaintext: false };
+      const custody = await resolvedDeviceKeyring(workspaceId);
+      if (custody !== null) return custody;
+      const locked = !(error instanceof AuthRequestError);
+      return { key: undefined, locked, plaintext: false };
     }
   }
   if (options.credentialType === "session") {
-    // Distinguish "keyed but locked" from "keyless" for the unlock modal: the
-    // wrapped-key row needs only membership, not the master key.
-    let wrapped: string | undefined;
     try {
-      wrapped = await fetchWorkspaceKey(url, credential, workspaceId);
+      const recipient = await fetchWorkspaceRecipientWraps(url, credential, workspaceId);
+      const wrapped = recipient === undefined || (recipient.currentEpoch === 0 && recipient.wraps.length === 0)
+        ? await fetchWorkspaceKey(url, credential, workspaceId)
+        : "recipient-custody";
+      if (recipient !== undefined && recipient.currentEpoch > 0) {
+        const custody = await resolvedDeviceKeyring(workspaceId);
+        if (custody?.keyring !== undefined && custody.keyring.currentEpoch >= recipient.currentEpoch) return custody;
+        return { key: undefined, locked: true, plaintext: false };
+      }
+      if (wrapped !== undefined) {
+        const custody = await resolvedDeviceKeyring(workspaceId);
+        if (custody !== null) return custody;
+        return { key: undefined, locked: true, plaintext: false };
+      }
+      return { key: undefined, locked: false, plaintext: true };
     } catch (error) {
-      // Unreachable ≠ unencrypted: a network failure carries NO knowledge.
-      // Device custody may hold the workspace key from an earlier sealed open
-      // — the outage reopen stays SEALED; otherwise the open reports locked
-      // rather than degrading to an unkeyed store. An answered-then-refused
-      // HTTP error rethrows: the open cannot proceed anyway.
       if (error instanceof AuthRequestError) throw error;
-      const custody = await getDeviceWorkspaceKey(workspaceId);
-      if (custody !== null) {
-        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
-      }
-      return { key: undefined, locked: true, plaintext: false };
+      const custody = await resolvedDeviceKeyring(workspaceId);
+      if (custody !== null) return custody;
+      return { key: undefined, locked: false, plaintext: false };
     }
-    if (wrapped !== undefined) {
-      // The server holds a wrap and this session has no master key in memory.
-      // Device custody may hold the unwrapped key from an earlier open on
-      // THIS device — it opens sealed without the unlock re-prompt. Only a
-      // custody MISS reports locked (the unlock modal's home).
-      const custody = await getDeviceWorkspaceKey(workspaceId);
-      if (custody !== null) {
-        return { key: await exportWorkspaceKey(custody), locked: false, plaintext: false };
-      }
-      return { key: undefined, locked: true, plaintext: false };
-    }
-    return { key: undefined, locked: false, plaintext: true };
   }
   // API-key session: no password path and the key route is user custody (the
   // operator key gets 403) — the workspaces listing carries the encrypted
@@ -357,7 +390,7 @@ export async function resolveWorkspaceKey(
   }
   return {
     key: undefined,
-    locked: listing === null || encrypted,
+    locked: encrypted,
     plaintext: entry !== undefined && !encrypted,
   };
 }
@@ -385,8 +418,14 @@ export async function confirmWorkspaceAdoption(
     throw new Error("This workspace has no device-local key to publish.");
   }
   const wrapped = await wrapWorkspaceKey(master.key, deviceKey);
+  let recipientWrap: RecipientWorkspaceKeyWrap | undefined;
   try {
-    await createWorkspace(url, credential, name, wrapped, workspaceId);
+    recipientWrap = (await recipientWrapForWorkspaceKey(url, credential, workspaceId, deviceKey)).wrap;
+  } catch (error) {
+    if (!(error instanceof AuthRequestError) || (error.status !== 404 && error.status < 500)) throw error;
+  }
+  try {
+    await createWorkspace(url, credential, name, wrapped, workspaceId, recipientWrap);
   } catch (error) {
     if (error instanceof AuthRequestError && error.status === 409) {
       // Server-known-but-keyless: the create cannot adopt the id; publish the
@@ -417,6 +456,7 @@ export async function openStoreConnection(
   // loud the same way — Notees never opens unencrypted — and the caller
   // surfaces the key-this-workspace prompt instead.
   const resolution = await resolveWorkspaceKey(url, credential, workspaceId, options);
+  if (resolution.locked) throw new EncryptedWorkspaceLockedError(workspaceId);
   if (resolution.plaintext) {
     throw new PlaintextWorkspaceRefusedError(
       url,
@@ -426,23 +466,26 @@ export async function openStoreConnection(
       options.credentialType,
     );
   }
-  if (resolution.locked || resolution.key === undefined) {
-    throw new EncryptedWorkspaceLockedError(workspaceId);
-  }
   const workspaceKey = resolution.key;
   // Device custody (the outage-hole close): an online open that resolved a
   // key persists it device-side, so a later open WITHOUT server knowledge
   // (an outage, a reload whose master record is missing) restores the key
   // and opens SEALED — outage edits stay sealed in the outbox instead of
-  // going out unsealed on recovery. Warn-and-continue on failure: an
-  // un-persisted key locks a later outage open, never opens it unkeyed.
-  // (The offline arm's key came FROM custody — no rewrite needed.)
-  if (!options.isOffline) {
+  // going out plaintext on recovery. Warn-and-continue on failure: an
+  // un-persisted key degrades to the keyless outage fallback, never the
+  // open. (The offline arm's key came FROM custody — no rewrite needed.)
+  if (!options.isOffline && workspaceKey !== undefined) {
     try {
-      await persistWorkspaceKeyForDevice(workspaceId, workspaceKey);
+      if (resolution.keyring !== undefined) {
+        for (const entry of resolution.keyring.keys) {
+          await persistWorkspaceKeyForDevice(workspaceId, entry.key, entry.keyEpoch);
+        }
+      } else {
+        await persistWorkspaceKeyForDevice(workspaceId, workspaceKey);
+      }
     } catch (error) {
       console.warn(
-        `[notees-web] workspace key for ${workspaceId} not persisted to device custody — an outage reopen will require unlock:`,
+        `[notees-web] workspace key for ${workspaceId} not persisted to device custody — an outage reopen will fall back keyless:`,
         error,
       );
     }
@@ -488,7 +531,11 @@ export async function openStoreConnection(
             offline: true,
             deviceId,
             spawnReader,
-            workspaceKey,
+            // Offline workspaces are keyed at rest (Task 9): the restored
+            // device-local key rides the init message exactly like the
+            // online path.
+            ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+            ...(resolution.keyring !== undefined ? { workspaceKeys: resolution.keyring } : {}),
           }
         : {
             serverUrl: url,
@@ -498,7 +545,8 @@ export async function openStoreConnection(
             sqliteWasmUrl,
             deviceId,
             spawnReader,
-            workspaceKey,
+            ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+            ...(resolution.keyring !== undefined ? { workspaceKeys: resolution.keyring } : {}),
             ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
             ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
           },
@@ -509,7 +557,11 @@ export async function openStoreConnection(
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
-          workspaceKey,
+          // Offline workspaces are keyed at rest (Task 9): the restored
+          // device-local key threads into the engine's crypto provider
+          // exactly like the online path.
+          ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+          ...(resolution.keyring !== undefined ? { workspaceKeys: resolution.keyring } : {}),
         })
       : await WorkspaceClient.createHttp({
           serverUrl: url,
@@ -517,7 +569,9 @@ export async function openStoreConnection(
           workspaceId,
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
-          workspaceKey,
+          ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+          ...(resolution.keyring !== undefined ? { workspaceKeys: resolution.keyring } : {}),
+          refreshWorkspaceKeys: () => refreshWorkspaceKeyring(url, credential, workspaceId),
           ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
           ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
         });

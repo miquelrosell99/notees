@@ -972,6 +972,16 @@ export async function createAnnotation(
   return id;
 }
 
+export interface WorkspaceEpochKey {
+  keyEpoch: number;
+  key: Uint8Array;
+}
+
+export interface WorkspaceEpochKeyList {
+  currentEpoch: number;
+  keys: WorkspaceEpochKey[];
+}
+
 export interface WorkspaceClientOptions {
   transport: Transport;
   /** Defaults to a fixed local actor; pass a real user id when known. */
@@ -982,6 +992,10 @@ export interface WorkspaceClientOptions {
    * it throws at construction. Memory-only: the client never persists it.
    */
   workspaceKey?: Uint8Array;
+  /** Mixed-epoch custody; currentEpoch seals every new wire write. */
+  workspaceKeys?: WorkspaceEpochKeyList;
+  /** Refreshes recipient custody after a relay stale-epoch response. */
+  refreshWorkspaceKeys?: () => Promise<WorkspaceEpochKeyList>;
   deviceId?: string;
   client?: string;
   /**

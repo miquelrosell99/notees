@@ -39,6 +39,7 @@ import { MigrationsSection } from "../settings/MigrationsSection.js";
 import { WorkflowRulesSection } from "../settings/WorkflowRulesSection.js";
 import { WorkflowsSettingsSection } from "../workflows/WorkflowsSettingsSection.js";
 import { useDeviceSetting } from "../settings/deviceSettings.js";
+import { WorkspaceSharingSection } from "./WorkspaceSharingSection.js";
 
 import "../settings/settingsModal.css";
 
@@ -113,7 +114,7 @@ export interface WorkspaceSettingsModalProps {
   /** Called after a successful rename so the shell can update its label. */
   onRenamed?: ((name: string) => void) | undefined;
   /** The tab the modal opens on (the account popup's admin entry lands on plugins). */
-  initialTab?: "general" | "features" | "workflows" | "automation" | "plugins" | "shortcuts" | undefined;
+  initialTab?: "general" | "sharing" | "features" | "workflows" | "automation" | "plugins" | "shortcuts" | undefined;
   /**
    * The active workspace's client — powers the Features tab's live family
    * toggles. Only sections whose workspaceId matches the client's are
@@ -138,7 +139,7 @@ export function WorkspaceSettingsModal({
   client,
   onAddSource = undefined,
 }: WorkspaceSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<"general" | "features" | "workflows" | "automation" | "plugins" | "shortcuts">(initialTab);
+  const [activeTab, setActiveTab] = useState<"general" | "sharing" | "features" | "workflows" | "automation" | "plugins" | "shortcuts">(initialTab);
   const [dateFormat, setDateFormat] = useDeviceSetting<DateFormat>("dateFormat", "YYYY-MM-DD");
   const [showJournals, setShowJournals] = useDeviceSetting("sidebarShowJournals", true);
   const [showInbox, setShowInbox] = useDeviceSetting("sidebarShowInbox", true);
@@ -215,6 +216,7 @@ export function WorkspaceSettingsModal({
 
   const tabs = [
     { id: "general" as const, label: "General" },
+    { id: "sharing" as const, label: "Sharing" },
     { id: "features" as const, label: "Features" },
     { id: "workflows" as const, label: "Workflows" },
     { id: "automation" as const, label: "Automation" },
@@ -244,6 +246,16 @@ export function WorkspaceSettingsModal({
         </Tabs>
 
         <div className="settings-modal__content">
+          {activeTab === "sharing" && (
+            <WorkspaceSharingSection
+              serverUrl={serverUrl}
+              credential={credential}
+              workspaceId={workspaceId}
+              workspaceRole={workspaceRole}
+              client={clientMatches ? client : undefined}
+            />
+          )}
+
           {activeTab === "features" && (
             <div className="settings-section">
               <h3 className="settings-section__title">Features</h3>
