@@ -30,6 +30,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import {
   postponeTaskToTomorrow,
   setTaskDone,
@@ -45,7 +46,6 @@ import { repeatFactsOfNode } from "../src/features/calendar/repeatProperty.js";
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
 import { PROJECT_NONE_ID, taskProjectContexts } from "../src/features/classview/taskProjects.js";
 import { TASK_SECTIONS } from "../src/features/classview/taskSections.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000f1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000f2";
@@ -135,9 +135,8 @@ function seedEnvelope(
   });
 }
 
-async function seededRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
-  relay.ingest(await sealTestEnvelopes([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       { classId: SYSTEM_CLASS_UUIDS.task, contentAst: [{ type: "text", text: "task" }] },
@@ -163,8 +162,7 @@ async function seededRelay(): Promise<MemoryRelay> {
       { classId: SYSTEM_CLASS_UUIDS.project, contentAst: [{ type: "text", text: "project" }] },
       [SYSTEM_CLASS_UUIDS.project],
     ),
-  ]));
-  return relay;
+  ]);
 }
 
 async function seedClient(): Promise<WorkspaceClient> {

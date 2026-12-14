@@ -28,6 +28,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { eventRowsForDays } from "../src/features/calendar/calendarRows.js";
 import {
   BIRTHDAY_CLASS_ID,
@@ -41,7 +42,6 @@ import {
   MEETING_FAMILY,
   meetingFamilyPresent,
 } from "../src/features/classview/meetingFamily.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000c1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000c2";
@@ -118,9 +118,8 @@ function classSeedEnvelopes(
 }
 
 /** The server-seed shape for the whole family (apps/server/src/seed.ts). */
-async function serverSeededRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
-  relay.ingest(await sealTestEnvelopes([
+function serverSeededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     ...classSeedEnvelopes("event", EVENT_CLASS_ID, EVENT_FAMILY),
     ...classSeedEnvelopes("meeting", MEETING_CLASS_ID, MEETING_FAMILY),
     ...classSeedEnvelopes("birthday", BIRTHDAY_CLASS_ID, BIRTHDAY_FAMILY),
@@ -141,13 +140,12 @@ async function serverSeededRelay(): Promise<MemoryRelay> {
       { classId: BIRTHDAY_CLASS_ID, propertySchemaId: SYSTEM_PROPERTY_UUIDS.eventDate },
       [BIRTHDAY_CLASS_ID],
     ),
-  ]));
-  return relay;
+  ]);
 }
 
 async function seedClient(relay: MemoryRelay = new MemoryRelay()): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(await relay),
+    transport: new MemoryTransport(relay),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

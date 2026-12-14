@@ -86,10 +86,26 @@ function adoptionServer() {
     postStatus: 201,
     listing: [] as Array<{ id: string; name: string | null; encrypted?: boolean }>,
     listingFails: false,
+    accountIdentity: undefined as Record<string, unknown> | undefined,
   };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if (url.endsWith("/api/auth/me")) {
+      return Response.json({ id: "user-a", email: "a@example.com" });
+    }
+    if (url.endsWith("/api/auth/keys") && method === "GET") {
+      return state.accountIdentity === undefined
+        ? Response.json({ error: { message: "not found" } }, { status: 404 })
+        : Response.json(state.accountIdentity);
+    }
+    if (url.endsWith("/api/auth/keys") && method === "POST") {
+      state.accountIdentity = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Response.json(state.accountIdentity, { status: 201 });
+    }
+    if (url.endsWith(`/api/workspaces/${WS}/keys`) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       state.gets += 1;
       if (!state.hasWrap) {
