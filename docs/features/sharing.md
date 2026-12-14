@@ -29,6 +29,12 @@ Two enforcement levels, stated honestly:
 
 Grants are coordination state, not op-log state (the prefs/shares ruling), and manage like shares: the Share dialog lists them per node with per-grant Revoke; revocation drops the grant from the write-guard and every inbox immediately.
 
+## Workspace invitations and key epochs
+
+Workspace members no longer depend on one account's wrapped key. Each account has a P-256 agreement identity whose private half stays wrapped under the account master key. Owners see the recipient's public fingerprint before handoff and must verify it explicitly. An email with no registered account or identity stays **awaiting-key** until the owner can complete the cryptographic handoff; it never grants plaintext access by email matching alone.
+
+Workspace keys rotate by epoch. Every retained member receives a wrap for every epoch they may read, while removed members lose membership and later wraps immediately. Previously synced history and downloaded plaintext remain outside revocation. Editors can read and write without managing members or the workspace; readers cannot write or upload. Legacy single-wrap workspaces remain readable as epoch 0 and can be upgraded through the recipient-custody path.
+
 ## Confidential shares — password-sealed reads for non-members
 
 The Share dialog's **Confidential share** section is for someone with **no access to this workspace at all**: the subtree render is sealed client-side with a key derived from a **password you share out of band** (scrypt → AES-GCM — the Bitwarden-Send / Proton link-password pattern). The dialog generates a 130-bit unambiguous passphrase by default, with **Regenerate** and **Copy password** controls for separate delivery; a custom password remains possible. The server stores only the ciphertext and the KDF salt/params; **the password never reaches any route**, and the addressee needs nothing but an account matching the recipient email and the password — the **Shares hub's "Shared with me"** carries the row under a lock, and opening prompts for the password: decryption happens locally, GCM auth fails loudly on a wrong password (never a partial render), and the render rides a sandboxed iframe. This is the READ half of the proposal's parked §3.3 — honest limits: it is a point-in-time seal (live-link style freshness is the public link's job), and **edit** over confidential shares stays parked (the shadow-workspace bridge).
