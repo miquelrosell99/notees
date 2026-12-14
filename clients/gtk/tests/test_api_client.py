@@ -997,13 +997,12 @@ class TestPrefs:
 
 
 class TestAssets:
-    """The CAS asset channel (``/api/assets``) with the plan-05 encrypted-upload fields.
+    """The CAS asset channel (``/api/assets``) — E2EE-only declared-encrypted uploads.
 
-    Plaintext uploads keep today's shape (file part only; the server sniffs).
-    Encrypted uploads declare themselves (``encrypted``/``mimeType``/``iv``
-    multipart fields) and skip sniffing; the iv answers on the upload
-    response and on ``GET /assets/:id/info``. Downloaded bytes are whatever
-    CAS stores — openness is the crypto boundary's job, not the client's.
+    Uploads always carry ``encrypted``/``mimeType``/``iv`` multipart fields;
+    the iv answers on the upload response and on ``GET /assets/:id/info``.
+    Downloaded bytes are whatever CAS stores — openness is the crypto
+    boundary's job, not the client's.
     """
 
     UPLOAD_OK: dict[str, Any] = {
@@ -1024,20 +1023,6 @@ class TestAssets:
             for field in ("encrypted", "mimeType", "iv", "objectId", "file")
         }
 
-    def test_plaintext_upload_sends_the_file_part_only(self) -> None:
-        seen: dict[str, bool] = {}
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.update(self._multipart_fields(request))
-            return httpx.Response(201, json=self.UPLOAD_OK)
-
-        client, requests = _make_client(_router({("POST", "/api/assets"): handler}))
-        result = client.post_asset(b"\x89PNG", filename="cover.png")
-        assert seen == {"encrypted": False, "mimeType": False, "iv": False, "objectId": False, "file": True}
-        assert result.asset_id == self.UPLOAD_OK["assetId"]
-        assert result.iv is None
-        assert requests[0].method == "POST"
-
     def test_encrypted_upload_declares_itself(self) -> None:
         seen: dict[str, bool] = {}
         sealed_ok = {**self.UPLOAD_OK, "iv": "b64u-nonce"}
@@ -1048,35 +1033,39 @@ class TestAssets:
             assert b"b64u-nonce" in request.content
             return httpx.Response(201, json=sealed_ok)
 
-        client, _ = _make_client(_router({("POST", "/api/assets"): handler}))
+        client, requests = _make_client(_router({("POST", "/api/assets"): handler}))
         result = client.post_asset(
             b"tag-first blob", filename="cover.png", mime_type="image/png", iv="b64u-nonce"
         )
         assert seen == {"encrypted": True, "mimeType": True, "iv": True, "objectId": False, "file": True}
         assert result.iv == "b64u-nonce"
+        assert requests[0].method == "POST"
 
-    def test_encrypted_upload_requires_a_declared_mime_before_any_request(self) -> None:
+    def test_encrypted_upload_requires_a_declared_mime_and_iv_before_any_request(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             raise AssertionError("no request expected")
 
         client, requests = _make_client(httpx.MockTransport(handler))
         with pytest.raises(ValueError, match="mime_type"):
-            client.post_asset(b"blob", filename="cover.png", iv="b64u-nonce")
+            client.post_asset(b"blob", filename="cover.png", mime_type="", iv="b64u-nonce")
+        with pytest.raises(ValueError, match="iv"):
+            client.post_asset(b"blob", filename="cover.png", mime_type="image/png", iv="")
         assert requests == []
 
-    def test_object_id_and_workspace_header_pass_through(self) -> None:
+    def test_workspace_header_pass_through(self) -> None:
         seen: dict[str, object] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen["fields"] = self._multipart_fields(request)
             seen["workspace"] = request.headers.get("X-Workspace-Id")
-            return httpx.Response(201, json={**self.UPLOAD_OK, "objectId": ACTOR_ID})
+            return httpx.Response(201, json=self.UPLOAD_OK)
 
         client, _ = _make_client(_router({("POST", "/api/assets"): handler}))
-        result = client.post_asset(b"\x89PNG", filename="cover.png", object_id=ACTOR_ID, workspace_id=WORKSPACE_ID)
-        assert seen["fields"]["objectId"] is True
+        client.post_asset(
+            b"blob", filename="cover.png", mime_type="image/png", iv="b64u-nonce", workspace_id=WORKSPACE_ID
+        )
+        assert seen["fields"]["objectId"] is False
         assert seen["workspace"] == WORKSPACE_ID
-        assert result.object_id == ACTOR_ID
 
     def test_get_asset_returns_the_raw_stored_bytes(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -1136,34 +1125,6 @@ class TestAssets:
         assert opened == plaintext
         # Keyless download of a sealed asset: the honest-fallback signal (None), never a throw.
         assert open_asset_if_sealed(None, meta.iv, blob) is None
-
-
-def test_relay_stats_accepts_the_projection_readiness_fields() -> None:
-    """The reindex-observability slice: /stats now carries projectionReady et
-    al. — the strict RelayStats model must accept BOTH the new shape and the
-    legacy shape (older servers omit the fields), or every stats read on a
-    new server would fail parse."""
-    from notees_gtk.core.api.client import RelayStats
-    from notees_gtk.core.protocol.clock import Hlc
-
-    base = {
-        "envelopeCount": 10,
-        "snapshotCount": 0,
-        "compactedOperationCount": 0,
-        "maxHlc": {"physical": 1, "logical": 0},
-        "restoreEpoch": 0,
-        "latestSnapshotHlc": None,
-    }
-    legacy = RelayStats.model_validate(base)
-    assert legacy.projection_ready is None
-
-    new = RelayStats.model_validate(
-        {**base, "projectionReady": False, "projectionPending": 3, "projectionDiverged": False}
-    )
-    assert new.projection_ready is False
-    assert new.projection_pending == 3
-    assert new.projection_diverged is False
-    assert isinstance(new.max_hlc, Hlc)
 
 
 def test_snapshot_and_stats_accept_the_log_pruning_fields() -> None:

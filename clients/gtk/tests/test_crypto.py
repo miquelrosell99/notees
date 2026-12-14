@@ -93,10 +93,11 @@ def test_fixture_key_opens_both_envelopes_to_the_expected_plaintexts(
         assert opened.payload == EXPECTED_PAYLOADS[envelope.id]
 
 
-def test_decrypt_envelope_passes_plaintext_through(envelopes: list[RelayEnvelope]) -> None:
-    """The isEncryptedPayload gate: a plaintext envelope is returned unchanged."""
+def test_decrypt_envelope_refuses_plaintext(envelopes: list[RelayEnvelope]) -> None:
+    """E2EE-only wire: a plaintext envelope raises ValueError instead of passing through."""
     plain = envelopes[0].model_copy(update={"payload": {"objectId": "x"}})
-    assert decrypt_envelope(b"\x00" * 32, plain) is plain
+    with pytest.raises(ValueError, match="refusing plaintext envelope"):
+        decrypt_envelope(b"\x00" * 32, plain)
 
 
 def test_wrong_aad_fails(workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
@@ -369,10 +370,11 @@ class TestWorkspaceKeyCryptoProvider:
         assert "$e" in sealed.payload
         assert provider.decrypt_envelope(sealed).payload == EXPECTED_PAYLOADS[envelope.id]
 
-    def test_plaintext_envelope_passes_through(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+    def test_plaintext_envelope_refused(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
         provider = WorkspaceKeyCrypto(workspace_key)
         plain = envelopes[0].model_copy(update={"payload": {"objectId": "x"}})
-        assert provider.decrypt_envelope(plain) is plain
+        with pytest.raises(ValueError, match="refusing plaintext envelope"):
+            provider.decrypt_envelope(plain)
 
     def test_bytes_round_trip_and_wrong_key(self, workspace_key: bytes) -> None:
         provider = WorkspaceKeyCrypto(workspace_key)
@@ -440,10 +442,9 @@ class TestAssetBytes:
         opened = open_asset_if_sealed(workspace_key, iv, blob)
         assert opened == b"plain"
 
-    def test_seal_keyless_passthrough(self) -> None:
-        blob, iv = seal_asset_if_keyed(None, b"plain")
-        assert blob == b"plain"
-        assert iv is None
+    def test_seal_keyless_refused(self) -> None:
+        with pytest.raises(ValueError, match="workspace key required"):
+            seal_asset_if_keyed(None, b"plain")  # type: ignore[arg-type]
 
     def test_open_keyless_sealed_returns_none_never_throws(self) -> None:
         workspace_key = generate_workspace_key()

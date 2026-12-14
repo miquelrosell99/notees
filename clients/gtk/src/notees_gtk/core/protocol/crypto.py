@@ -373,13 +373,13 @@ def encrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnve
 
 
 def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
-    """Open an envelope's payload; plaintext envelopes pass through unchanged.
+    """Open an envelope's sealed ``$e `` payload (E2EE is the only wire mode).
 
-    Mirrors ``decryptEnvelope `` in the reference crypto.ts (the
-    ``isEncryptedPayload `` passthrough gate).
+    Mirrors ``decryptEnvelope `` in the reference crypto.ts: a plaintext
+    payload is refused loud — every wire envelope carries ``{"$e": ...} ``.
     """
     if "$e" not in envelope.payload:
-        return envelope
+        raise ValueError(f"refusing plaintext envelope {envelope.id} ({envelope.op_type}) on the E2EE wire")
     opened = decrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload["$e"])
     return envelope.model_copy(update={"payload": opened})
 
@@ -459,16 +459,15 @@ def decrypt_asset_bytes(workspace_key: bytes, iv: bytes, blob: bytes) -> bytes:
         raise ValueError("asset decryption failed: wrong key or tampered blob") from exc
 
 
-def seal_asset_if_keyed(workspace_key: bytes | None, data: bytes) -> tuple[bytes, str | None]:
-    """Encrypt-at-upload boundary (the ``sealAssetIfKeyed `` port).
+def seal_asset_if_keyed(workspace_key: bytes, data: bytes) -> tuple[bytes, str]:
+    """Encrypt-at-upload boundary (E2EE-only — the ``sealAssetBytes `` port).
 
-    Keyed ⇒ the sealed blob + b64u iv for the multipart ``iv `` field. Keyless
-    (a locked/API-key session with no workspace key) is legal: the bytes pass
-    through plaintext and the iv stays ``None `` — the server sniffs and stores
-    ``asset.iv NULL `` exactly as an unkeyed client always has.
+    Always seals under the workspace key and returns ``(tag ‖ ct blob, b64u iv) ``.
+    A missing key (``None ``) raises :class:`ValueError` — uploads never fall
+    back to plaintext.
     """
     if workspace_key is None:
-        return data, None
+        raise ValueError("workspace key required to seal asset uploads — E2EE is the only mode")
     sealed = encrypt_asset_bytes(workspace_key, data)
     return sealed.blob, b64u_encode(sealed.iv)
 

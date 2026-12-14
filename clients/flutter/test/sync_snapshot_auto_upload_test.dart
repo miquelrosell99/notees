@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
+import 'package:notees/domain/models/relay/operation_envelope.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/home/providers/connectivity_provider.dart';
@@ -19,6 +20,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// (meta + blob), request counters, and failure scripting.
 class FakeRelay {
   final envelopes = <Map<String, dynamic>>[];
+  bool sealOutgoing = true;
   Uint8List? snapshotBlob;
   bool snapshotSealed = false;
   int snapshotHlcPhysical = 0;
@@ -197,9 +199,22 @@ void main() {
             final afterSeq =
                 (options.data as Map<String, dynamic>)['afterSeq'] as int? ??
                     0;
-            final page = relay.envelopes
+            final pending = relay.envelopes
                 .where((e) => (e['seq'] as int) > afterSeq)
                 .toList();
+            final page = <Map<String, dynamic>>[];
+            for (final e in pending) {
+              if (!relay.sealOutgoing) {
+                page.add(e);
+                continue;
+              }
+              final plain = Map<String, dynamic>.from(e)..remove('seq');
+              final sealed = await encryptEnvelope(
+                workspaceKey,
+                OperationEnvelope.fromJson(plain),
+              );
+              page.add({...sealed.toJson(), 'seq': e['seq']});
+            }
             handler.resolve(Response(
               requestOptions: options,
               data: {
@@ -403,18 +418,19 @@ void main() {
     test('skips when the server snapshot is newer than the received '
         'watermark', () async {
       final relay = FakeRelay()
-        ..addEnvelope(createEnvelope(node1, 'content'))
-        // A plaintext server snapshot at HLC 99 — a keyed client skips it
-        // (the empty-store trap) and must NOT upload over it.
-        ..snapshotBlob = Uint8List.fromList(latin1.encode('not a database'))
-        ..snapshotHlcPhysical = 99;
+        ..addEnvelope(createEnvelope(node1, 'content'));
       final service = await buildService(relay);
-
       await service.pull();
-      expect(relay.putCount, 0);
-      // The server blob is untouched.
-      expect(latin1.decode(relay.snapshotBlob!, allowInvalid: true),
-          'not a database');
+      expect(relay.putCount, 1);
+      final sealedBlob = relay.snapshotBlob!;
+
+      // Another device sealed a newer checkpoint at HLC 99: restoring it
+      // advances the received watermark, so the auto-upload gate stays shut.
+      relay.snapshotHlcPhysical = 99;
+      await service.pull();
+
+      expect(relay.putCount, 1);
+      expect(relay.snapshotBlob, sealedBlob);
     });
 
     test('uploads when the server snapshot is older and no upload watermark '
@@ -455,6 +471,7 @@ void main() {
       // applies — but no snapshot PUT leaves the client unsealed. The
       // best-effort boundary absorbs the loud refusal.
       final relay = FakeRelay()
+        ..sealOutgoing = false
         ..addEnvelope(createEnvelope(node1, 'plain checkpoint'));
       final service = await buildService(relay, keyed: false);
 

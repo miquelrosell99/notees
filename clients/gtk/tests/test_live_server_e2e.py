@@ -29,13 +29,11 @@ The flow mirrors a two-device E2EE sync scenario:
 6. a fresh Device C re-pulls the whole log from seq 0 and must converge to the
    identical dump (replay determinism against the live server log).
 
-A second test exercises the server-stamped write surface alongside the keyed
-write path: a ``propertySchema.create`` authored through ``POST
-/api/property-schemas`` (server-stamped envelope, ``client: "api"``)
-converges into both keyed clients, while the ``class.property.set`` binding
-and ``property.set`` value ride the GTK engine's sealed write path (the
-server's stripped projection cannot see a sealed class) — converging into
-Device B's effective-properties read model.
+A second test exercises the keyed property write path end to end: the
+retired ``POST /api/property-schemas`` route refuses 404, while
+``propertySchema.create``, ``class.property.set``, and ``property.set`` ride
+the GTK engine's sealed write path and converge into Device B's
+effective-properties read model.
 """
 
 from __future__ import annotations
@@ -420,17 +418,13 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
 
 
 def test_live_property_writes_and_effective_defaults(server_url: str, device_factory: Any) -> None:
-    """Server-stamped schema writes + keyed binding/value writes on the real server.
+    """Client-authored schema + binding + value writes on the real server.
 
-    1. A property schema create through ``POST /api/property-schemas`` (a
-       server-stamped ``propertySchema.create`` envelope, ``client: "api"``,
-       the schema-level default riding it) converges into both keyed client
-       stores.
-    2. The server's ``POST /api/classes/:id/properties`` refuses 404 on a
-       sealed class (its ``class.create`` is sealed, so the server's stripped
-       projection cannot see it); the ``class.property.set`` binding and the
-       ``property.set`` value therefore ride the GTK engine's sealed write
-       path and land identically on every replica.
+    1. ``POST /api/property-schemas`` is retired (404): property schemas are
+       authored as sealed ``propertySchema.create`` envelopes through the
+       keyed client and converge into both keyed client stores.
+    2. The ``class.property.set`` binding and the ``property.set`` value ride
+       the same sealed write path and land identically on every replica.
     3. Device B's effective-properties read model shows the derived default
        for a classed node without an authored value, and the authored row
        (which shadows the default) tagged with the binding class; the
@@ -470,9 +464,16 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
     assert device_b.engine.pull().applied == 3
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
-    # --- 1: property schema create over the REST endpoint (server-stamped). ---
-    schema = device_a.client._post_json(
-        "/api/property-schemas",
+    # --- 1: property schema create authored client-side (REST route retired). ---
+    with pytest.raises(ApiError) as schema_rest:
+        device_a.client._post_json(
+            "/api/property-schemas",
+            {"propertySchemaId": PROPERTY_SCHEMA_PRIORITY, "name": "Priority", "type": "select"},
+        )
+    assert schema_rest.value.status == 404
+
+    device_a.produce(
+        "propertySchema.create",
         {
             "propertySchemaId": PROPERTY_SCHEMA_PRIORITY,
             "name": "Priority",
@@ -480,14 +481,10 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
             "options": [{"id": "low", "label": "low"}, {"id": "medium", "label": "medium"}],
             "defaultValue": "medium",
         },
-    )["propertySchema"]
-    assert schema["id"] == PROPERTY_SCHEMA_PRIORITY
-    assert schema["defaultValue"] == "medium"
-
-    # Both devices catch up the server-stamped envelope; the schema row
-    # converges byte-for-byte.
+    )
+    assert device_a.engine.push().sent == 1
     assert device_b.engine.pull().applied == 1
-    assert device_a.engine.pull().applied == 1  # A learns its own REST write via catch-up
+    assert device_a.engine.pull().applied == 0
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
     # --- 2: class binding + property value through the keyed write path. ---

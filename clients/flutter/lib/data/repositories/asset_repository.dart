@@ -72,27 +72,15 @@ class AssetRepository {
 
   final Dio dio;
 
-  /// Uploads [file] to CAS. When [existingNodeUuid] or [parentUuid] is
-  /// given, the upload is attached to that object server-side (the
-  /// `objectId` multipart field); both spell "attach to this node" — the
-  /// block itself is created by the node-creation path, not the upload.
+  /// Uploads [file]'s sealed bytes to CAS (`POST /api/assets`). Attaching to
+  /// a node is a separate sealed `asset.attach` op authored through
+  /// `SyncV2Service.attachUploadedAsset` — the zero-knowledge server never
+  /// writes workspace envelopes.
   ///
-  /// When the custody cache holds the active workspace's key, the bytes are
-  /// sealed first (fresh IV, blob = tag‖ct) and the upload declares itself
-  /// so the server stores the declared type instead of magic-byte sniffing.
   /// The key is a hard requirement — E2EE is the only mode; a keyless caller
   /// is the unreachable locked/local state and fails loud.
-  Future<Asset> uploadFile(
-    File file, {
-    String? parentUuid,
-    String? existingNodeUuid,
-  }) {
-    return uploadPath(
-      file.path,
-      parentUuid: parentUuid,
-      existingNodeUuid: existingNodeUuid,
-      sealKey: activeWorkspaceKey,
-    );
+  Future<Asset> uploadFile(File file) {
+    return uploadPath(file.path, sealKey: activeWorkspaceKey);
   }
 
   /// File-path variant of [uploadFile]: seals single-shot (GCM necessarily
@@ -101,19 +89,12 @@ class AssetRepository {
   /// capture-time values).
   Future<Asset> uploadPath(
     String path, {
-    String? parentUuid,
-    String? existingNodeUuid,
     String? mimeType,
     String? originalName,
     SecretKey? sealKey,
   }) async {
-    final objectId = existingNodeUuid ?? parentUuid;
     final mime = mimeType ?? LocalAssetService.mimeTypeForPath(path);
     final name = originalName ?? p.basename(path);
-    final fields = <String, dynamic>{
-      if (objectId != null) 'objectId': objectId,
-    };
-    late final MultipartFile part;
     if (sealKey == null) {
       // E2EE is the only mode: uploads always seal. A null key is the
       // unreachable locked/local state (custody refuses before any server
@@ -124,10 +105,12 @@ class AssetRepository {
     }
     final plain = await File(path).readAsBytes();
     final sealed = await encryptAssetBytes(sealKey, plain);
-    fields['encrypted'] = '1';
-    fields['mimeType'] = mime;
-    fields['iv'] = b64uEncode(sealed.iv);
-    part = MultipartFile.fromBytes(
+    final fields = <String, dynamic>{
+      'encrypted': '1',
+      'mimeType': mime,
+      'iv': b64uEncode(sealed.iv),
+    };
+    final part = MultipartFile.fromBytes(
       sealed.blob,
       filename: name,
       contentType: DioMediaType.parse(mime),

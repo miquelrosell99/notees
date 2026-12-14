@@ -186,14 +186,23 @@ class PendingAssetService {
           );
           continue;
         }
-        await AssetRepository(dio: dio).uploadPath(
+        final asset = await AssetRepository(dio: dio).uploadPath(
           row.localPath,
-          existingNodeUuid: row.nodeUuid,
-          parentUuid: row.nodeUuid == null ? row.parentUuid : null,
           mimeType: row.mime,
           originalName: row.originalName,
           sealKey: key,
         );
+        final sync = syncService;
+        if (sync != null && nodeUuid != null) {
+          await sync.attachUploadedAsset(
+            objectId: nodeUuid,
+            assetId: asset.assetId,
+            hash: asset.hash ?? '',
+            mimeType: asset.mimeType,
+            size: asset.sizeBytes,
+            originalName: asset.filename,
+          );
+        }
         await _repository.markDone(row.id);
         try {
           await File(row.localPath).delete();

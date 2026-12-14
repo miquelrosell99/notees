@@ -104,11 +104,10 @@ void main() {
       );
     });
 
-    test('plaintext envelopes pass through unchanged', () async {
+    test('plaintext envelopes refuse loud (E2EE-only wire)', () async {
       final raw = loadFixture('envelope-minimal.json');
       final envelope = OperationEnvelope.fromJson(raw);
-      final opened = await decryptEnvelope(key, envelope);
-      expect(identical(opened, envelope), isTrue);
+      expect(decryptEnvelope(key, envelope), throwsA(isA<FormatException>()));
     });
   });
 
@@ -357,6 +356,17 @@ void main() {
       expect(sealed.affectedNodeIds, plaintext.affectedNodeIds);
       final opened = await decryptEnvelope(workspaceKey, sealed);
       expect(opened.payload, plaintext.payload);
+    });
+
+    test('decryptEnvelope refuses a plaintext payload (E2EE-only wire)', () async {
+      final plaintext = fixtureEnvelopes()[0].copyWith(
+        payload: const {'objectId': '20000000-0000-4000-8000-000000000001'},
+      );
+      final workspaceKey = SecretKey(List<int>.filled(32, 1));
+      expect(
+        decryptEnvelope(workspaceKey, plaintext),
+        throwsA(isA<FormatException>()),
+      );
     });
 
     test('encryptBytes/decryptBytes round-trip; wrong key + tamper fail',

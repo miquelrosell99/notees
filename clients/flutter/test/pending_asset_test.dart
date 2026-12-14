@@ -209,7 +209,7 @@ void main() {
       final errors = await service.drain();
       expect(errors, isEmpty);
       expect(api.uploads, hasLength(2));
-      expect(api.uploads.first['objectId'], node1);
+      expect(api.uploads.first.containsKey('objectId'), isFalse);
       // Creation order, oldest first. Uploads seal: open the first body
       // with the harness key and check the capture's first byte.
       final opened = await decryptAssetBytes(
@@ -458,7 +458,13 @@ void main() {
                   .cast<List<int>>()) {}
               handler.resolve(Response(
                 requestOptions: options,
-                data: {'assetId': 'a1'},
+                data: {
+                  'assetId': '50000000-0000-4000-8000-0000000000a1',
+                  'hash': List.filled(64, 'a').join(),
+                  'mimeType': 'image/jpeg',
+                  'size': 128,
+                  'originalName': 'worker.jpg',
+                },
                 statusCode: 200,
               ));
               return;
@@ -517,6 +523,7 @@ void main() {
         dio: dio,
         clientId: device,
       );
+      syncService.workspaceKey = testWorkspaceKey;
       await syncService.setWorkspaceId(workspaceId);
       final pending = PendingAssetService(
         database: database,

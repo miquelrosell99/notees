@@ -571,11 +571,8 @@ void main() {
       expect(snapshotTempFiles(), isEmpty);
     });
 
-    test('a plaintext snapshot is declined for a keyless session too (the '
-        'trap is key-agnostic); the log replays', () async {
-      // The empty-store trap no longer depends on the key: every client
-      // declines a `sealed != true` image and replays the log. Staged
-      // directly (plaintext uploads retired with the keyless arms).
+    test('a plaintext (sealed=false) snapshot refuses loud for a keyless '
+        'session too — never restored and never replayed', () async {
       relay.snapshotBlob = Uint8List.fromList([1, 2, 3, 4]);
       relay.snapshotSealed = false;
       relay.snapshotUpToSeq = 5;
@@ -589,25 +586,15 @@ void main() {
       relay.nextSeq = 1;
 
       final service = await buildService(database, relay);
-      await service.pull();
+      await expectLater(service.pull(), throwsA(isA<SyncV2Exception>()));
 
-      expect((await service.cache.getByUuid(node1))!.displayName,
-          'legacy snapshot page');
-      // The cursor advanced over the REPLAY (seq 1), not the snapshot's
-      // upToSeq shortcut.
-      expect(await cursorSeq(database), 1);
+      expect(await service.cache.getByUuid(node1), isNull);
+      expect(await cursorSeq(database), 0);
       expect(snapshotTempFiles(), isEmpty);
     });
 
-    test('keyed: a PLAINTEXT server snapshot is skipped (the empty-store '
-        'trap); the log replays instead and the blob is not re-downloaded',
-        () async {
-      // A pre-E2EE device uploaded a plaintext snapshot (legacy workspace);
-      // the server now serves it to a keyed client (e.g. after the workspace
-      // was keyed on another device). Restoring the content-empty image and
-      // jumping the cursor to upToSeq would blank the workspace — the skip
-      // replays the log from the durable cursor instead. Staged directly
-      // (plaintext uploads retired with the keyless arms).
+    test('keyed: a plaintext (sealed=false) server snapshot refuses loud '
+        'without wiping local state or advancing the cursor', () async {
       relay.snapshotBlob = Uint8List.fromList([1, 2, 3, 4]);
       relay.snapshotSealed = false;
       relay.snapshotUpToSeq = 5;
@@ -622,20 +609,10 @@ void main() {
 
       final serviceB = await buildService(database, relay);
       serviceB.workspaceKey = workspaceKey;
-      await serviceB.pull();
+      await expectLater(serviceB.pull(), throwsA(isA<SyncV2Exception>()));
 
-      // The snapshot was skipped, the log replay covered the content, and
-      // the cursor advanced over the REPLAY (seq 1), not the snapshot's
-      // upToSeq shortcut.
-      expect((await serviceB.cache.getByUuid(node1))!.displayName,
-          'replayed page');
-      expect(await cursorSeq(database), 1);
-
-      // The watermark marked the snapshot seen: a second pull does not
-      // re-download the blob.
-      final getsAfterFirst = relay.snapshotDataGets;
-      await serviceB.pull();
-      expect(relay.snapshotDataGets, getsAfterFirst);
+      expect(await serviceB.cache.getByUuid(node1), isNull);
+      expect(await cursorSeq(database), 0);
       expect(snapshotTempFiles(), isEmpty);
     });
 

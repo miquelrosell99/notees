@@ -481,14 +481,18 @@ Future<Map<String, dynamic>> decryptPayload(
   return decoded;
 }
 
-/// Opens an envelope's payload; plaintext envelopes pass through unchanged
-/// (`decryptEnvelope` in crypto.ts). Every other field (id, HLC, …) is
-/// preserved.
+/// Opens an envelope's sealed `{"$e": ...}` payload (`decryptEnvelope` in
+/// crypto.ts). E2EE is the only wire mode: a plaintext payload throws
+/// [FormatException]. Every other field (id, HLC, …) is preserved.
 Future<OperationEnvelope> decryptEnvelope(
   SecretKey workspaceKey,
   OperationEnvelope envelope,
 ) async {
-  if (!envelope.payload.containsKey(r'$e')) return envelope;
+  if (!envelope.payload.containsKey(r'$e')) {
+    throw FormatException(
+      'refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire',
+    );
+  }
   final payload = await decryptPayload(
     workspaceKey,
     envelopeAad(envelope),

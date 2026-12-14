@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/relay_ws_client.dart';
+import 'package:notees/domain/models/relay/operation_envelope.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:path/path.dart' as p;
@@ -217,10 +218,17 @@ void main() {
       // record lands after the apply's derived projections) — waiting only
       // for the node row races the drain's tail against tearDown's DB
       // close under load.
+      final wsKey = SecretKey(Uint8List.fromList(List.filled(32, 0x42)));
+      final wsEnvelope = await encryptEnvelope(
+        wsKey,
+        OperationEnvelope.fromJson(
+          createEnvelopeJson('0192a000-0000-7000-8000-000000000001', node1),
+        ),
+      );
       ws.serverSends(jsonEncode({
         'type': 'ops',
         'wsProtocolVersion': 2,
-        'envelopes': [createEnvelopeJson('0192a000-0000-7000-8000-000000000001', node1)],
+        'envelopes': [wsEnvelope.toJson()],
         'seqs': {'0192a000-0000-7000-8000-000000000001': 9},
       }));
       await waitForAsync(
