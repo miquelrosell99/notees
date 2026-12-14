@@ -21,3 +21,4 @@ export * from "./citekey-migration.js";
 export * from "./display-template.js";
 export * from "./system-seed-envelopes.js";
 export * from "./seed-sweep.js";
+export * from "./shared-space-mirror.js";

@@ -530,3 +530,28 @@ rotation never rewrites historical ciphertext.
 Canonical mixed-epoch fixture: `fixtures/envelope-encrypted-mixed-epochs.json`.
 Recipient known-answer vector: `test-vectors/recipient-crypto.json`. Both are
 cross-client lockstep contracts.
+
+## Shared-space mirror conversion (NORMATIVE)
+
+An isolated shared space has its own workspace id, operation log, and E2EE key
+epochs. Mirrored nodes keep their ids; converted envelopes receive fresh ids
+because relay envelope ids are globally unique and ciphertext binds id +
+workspace. Conversion preserves actor/device/client attribution, HLC,
+timestamps, sibling order, and ordered affected-node ids. Durable source ↔
+target envelope mappings provide retry idempotency and reflection suppression.
+
+The shared root is detached in the shadow; reverse conversion never restores
+its source parent or anchors. New in-scope descendants join the mapping. Root
+escapes, out-of-scope moves, shadow lifecycle/support-definition writes,
+`trash.empty`, and unmapped assets fail loudly without a partial plan. Source
+deletion/restoration is authoritative in the initial collaboration model.
+
+Classes, schemas, and collections require an explicit support id set. References
+outside that scope become stable neutral placeholders; the keyed mirror's
+private mapping restores the original target on reverse conversion, and the
+placeholder/id never resolves to the private title. Query ASTs, whiteboard card
+keys, aliases, links, properties, qualifiers, and cover/banner/asset references
+follow the same rule. Assets require an explicit copied-id map and independent
+re-encryption. `packages/domain/src/shared-space-mirror.ts` is the pure
+conversion authority; live transports supply plaintext envelopes, durable state,
+and target encryption.
