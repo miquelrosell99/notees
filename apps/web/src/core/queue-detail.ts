@@ -97,6 +97,37 @@ function propertyValueText(
 const titledList = (titles: string[]): string =>
   titles.map((title) => `«${clip(title)}»`).join(", ");
 
+const CLASS_ACTION_LABELS: Record<string, (title: string) => string> = {
+  "class.create": (title) => `Create class «${title}»`,
+  "class.update": (title) => `Update «${title}» class`,
+  "class.property.set": (title) => `Update «${title}» class properties`,
+  "class.property.unset": (title) => `Update «${title}» class properties`,
+  "class.setExtends": (title) => `Update «${title}» class hierarchy`,
+};
+
+/**
+ * The queue row's bold headline. Class-schema ops (`class.property.set`,
+ * `class.create`, …) carry the CLASS node itself as `affectedNodeIds[0]`, so
+ * rendering the bare node title ("Task") reads like a task block rather than
+ * a schema edit — headline the operation + class instead, and flag that the
+ * action is already stated so the meta line doesn't repeat the verb. Other
+ * ops on a class node still get the «Class …» marker; content nodes keep
+ * their plain display title.
+ */
+export function queueRowTitleFor(
+  item: { opType: string; nodeId: string | null },
+  nodeTitle: (id: string) => string | null,
+  isClassNode: (id: string) => boolean,
+): { text: string | null; statesAction: boolean } {
+  if (item.nodeId === null) return { text: null, statesAction: false };
+  const raw = nodeTitle(item.nodeId);
+  const title = clip(raw ?? "Untitled");
+  const actionLabel = CLASS_ACTION_LABELS[item.opType];
+  if (actionLabel !== undefined) return { text: actionLabel(title), statesAction: true };
+  if (isClassNode(item.nodeId)) return { text: `Class «${title}»`, statesAction: false };
+  return { text: raw ?? "Untitled", statesAction: false };
+}
+
 /**
  * The detail line for one envelope ("Status → "Done"", `pinned "Location" on
  * «Meeting»`, `to «Inbox»`), or null when the op names nothing extra or a

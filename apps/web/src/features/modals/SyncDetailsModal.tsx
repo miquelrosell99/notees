@@ -42,6 +42,7 @@ import {
   readinessProgressValue,
   type ServerReadiness,
 } from "@/core/server-readiness.js";
+import { queueRowTitleFor } from "../../core/queue-detail.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
@@ -196,8 +197,10 @@ function AttemptsSegment({ attempts }: { attempts: number }) {
 
 interface QueueRowProps {
   item: SyncQueueItem;
-  /** The resolved node title — null when the op names no node / the row is gone. */
+  /** The resolved row headline — null when the op names no node / the row is gone. */
   title: string | null;
+  /** True when the headline already names the gesture (class-schema ops), so the meta line skips the verb. */
+  titleStatesAction?: boolean | undefined;
   /** Group header: member count (>1) + the expand chevron's state. */
   groupCount?: number | undefined;
   expanded?: boolean | undefined;
@@ -215,6 +218,7 @@ interface QueueRowProps {
 function QueueRow({
   item,
   title,
+  titleStatesAction = false,
   groupCount,
   expanded = false,
   onToggleGroup,
@@ -225,7 +229,7 @@ function QueueRow({
 }: QueueRowProps) {
   const segments: ReactNode[] = [];
   if (!child) {
-    if (title !== null) segments.push(item.verb);
+    if (title !== null && !titleStatesAction) segments.push(item.verb);
     if (item.detail !== null) segments.push(item.detail);
   }
   segments.push(formatAge(Date.now() - item.at));
@@ -449,10 +453,26 @@ export function SyncDetailsModal({
   // The Queue tab's list model: active rows grouped (op storms collapse),
   // the done feed kept row-per-row (history is not summarized away), and
   // errors shared by 2+ active rows hoisted into one panel above the list.
-  const rowTitle = (item: SyncQueueItem): string | null =>
-    item.nodeId !== null
-      ? (titleOf(client, item.nodeId, { read: "fallback", empty: "untitled" }) ?? "Untitled")
-      : null;
+  const renderRow = (
+    item: SyncQueueItem,
+    extra?: Partial<Pick<QueueRowProps, "groupCount" | "expanded" | "onToggleGroup" | "errorShared" | "child">>,
+  ) => {
+    const heading = queueRowTitleFor(
+      item,
+      (id) => titleOf(client, id, { read: "fallback", empty: "untitled" }),
+      (id) => client.getNode(id)?.isClass === true,
+    );
+    return (
+      <QueueRow
+        item={item}
+        title={heading.text}
+        titleStatesAction={heading.statesAction}
+        onOpenNode={onOpenNode}
+        onClose={onClose}
+        {...extra}
+      />
+    );
+  };
   const activeItems = queue.filter((item) => item.state !== "done");
   const doneItems = queue.filter((item) => item.state === "done");
   const activeGroups = groupQueueItems(activeItems);
@@ -704,35 +724,27 @@ export function SyncDetailsModal({
                     <ul className="sync-details-queue">
                       {activeGroups.map((group) =>
                         group.items.length === 1 ? (
-                          <QueueRow
-                            key={group.items[0]!.id}
-                            item={group.items[0]!}
-                            title={rowTitle(group.items[0]!)}
-                            errorShared={sharedErrorIds.has(group.items[0]!.id)}
-                            onOpenNode={onOpenNode}
-                            onClose={onClose}
-                          />
+                          <Fragment key={group.items[0]!.id}>
+                            {renderRow(group.items[0]!, {
+                              errorShared: sharedErrorIds.has(group.items[0]!.id),
+                            })}
+                          </Fragment>
                         ) : (
                           <Fragment key={group.key}>
-                            <QueueRow
-                              item={groupHeaderItem(group.items)}
-                              title={rowTitle(group.items[0]!)}
-                              groupCount={group.items.length}
-                              expanded={expandedGroups.has(group.key)}
-                              onToggleGroup={() => toggleGroup(group.key)}
-                              errorShared={group.items.some((item) => sharedErrorIds.has(item.id))}
-                              onOpenNode={onOpenNode}
-                              onClose={onClose}
-                            />
+                            {renderRow(groupHeaderItem(group.items), {
+                              groupCount: group.items.length,
+                              expanded: expandedGroups.has(group.key),
+                              onToggleGroup: () => toggleGroup(group.key),
+                              errorShared: group.items.some((item) => sharedErrorIds.has(item.id)),
+                            })}
                             {expandedGroups.has(group.key) &&
                               group.items.map((item) => (
-                                <QueueRow
-                                  key={item.id}
-                                  item={item}
-                                  title={rowTitle(item)}
-                                  child
-                                  errorShared={sharedErrorIds.has(item.id)}
-                                />
+                                <Fragment key={item.id}>
+                                  {renderRow(item, {
+                                    child: true,
+                                    errorShared: sharedErrorIds.has(item.id),
+                                  })}
+                                </Fragment>
                               ))}
                           </Fragment>
                         ),
@@ -747,13 +759,7 @@ export function SyncDetailsModal({
                     </div>
                     <ul className="sync-details-queue">
                       {doneItems.map((item) => (
-                        <QueueRow
-                          key={item.id}
-                          item={item}
-                          title={rowTitle(item)}
-                          onOpenNode={onOpenNode}
-                          onClose={onClose}
-                        />
+                        <Fragment key={item.id}>{renderRow(item)}</Fragment>
                       ))}
                     </ul>
                   </>
@@ -836,13 +842,7 @@ export function SyncDetailsModal({
                 )}
                 <ul className="sync-details-queue">
                   {quarantinedItems.map((item) => (
-                    <QueueRow
-                      key={item.id}
-                      item={item}
-                      title={rowTitle(item)}
-                      errorShared={false}
-                      onOpenNode={onOpenNode}
-                    />
+                    <Fragment key={item.id}>{renderRow(item)}</Fragment>
                   ))}
                 </ul>
               </div>

@@ -58,6 +58,7 @@ function makeClient(overrides: {
   requeueQuarantined?: () => Promise<void>;
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
+  nodes?: Record<string, { id: string; isClass: boolean; name: string }>;
 } = {}): AnyClient {
   const conflicts = overrides.conflicts ?? [];
   const queue = overrides.queue ?? [];
@@ -67,8 +68,8 @@ function makeClient(overrides: {
     rebuildFromServer: overrides.rebuildFromServer ?? (() => Promise.resolve()),
     requeueQuarantined: overrides.requeueQuarantined ?? (() => Promise.resolve()),
     subscribe: () => () => {},
-    getNode: () => undefined,
-    getDisplayName: (id: string) => `Node ${id}`,
+    getNode: (id: string) => overrides.nodes?.[id],
+    getDisplayName: (id: string) => overrides.nodes?.[id]?.name ?? `Node ${id}`,
     updateObject: overrides.updateObject ?? (() => Promise.resolve()),
     ...(overrides.storageHealth !== undefined
       ? { storageHealth: () => overrides.storageHealth }
@@ -534,7 +535,7 @@ describe("SyncDetailsModal — queue informativeness", () => {
       />,
     );
     // One row, naming the count — not two identical rows.
-    expect(await screen.findByText("Node n1")).toBeTruthy();
+    expect(await screen.findByText("Update «Node n1» class properties")).toBeTruthy();
     expect(screen.getByText(STORM_DETAIL)).toBeTruthy();
     expect(screen.getByText("× 2")).toBeTruthy();
     expect(screen.getAllByTitle("Outgoing (this device → relay)")).toHaveLength(1);
@@ -544,6 +545,38 @@ describe("SyncDetailsModal — queue informativeness", () => {
     expect(hide.getAttribute("aria-expanded")).toBe("true");
     // Header age + both member ages.
     expect(screen.getAllByText("just now")).toHaveLength(3);
+  });
+
+  it("class-schema rows headline the action + class instead of repeating the bare class name", async () => {
+    const classNode = {
+      id: "cls-task",
+      isClass: true,
+      contentAst: [{ type: "text", text: "Task" }],
+      classIds: [],
+      parentId: null,
+    };
+    const bindingDetail = 'bound “Location” on «Task»';
+    const queue = [
+      makeQueueItem({ id: "c1", nodeId: "cls-task", opType: "class.property.set", verb: "set class property", detail: bindingDetail, state: "in_flight", attempts: 10 }),
+      makeQueueItem({ id: "c2", nodeId: "cls-task", opType: "class.property.set", verb: "set class property", detail: bindingDetail, state: "in_flight", attempts: 10 }),
+      makeQueueItem({ id: "c3", nodeId: "cls-task", opType: "class.create", verb: "create class", state: "done", result: "pushed" }),
+    ];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue, nodes: { "cls-task": classNode } })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Update «Task» class properties")).toBeTruthy();
+    expect(screen.getByText("× 2")).toBeTruthy();
+    expect(screen.getByText("Create class «Task»")).toBeTruthy();
+    expect(screen.queryByText("Task")).toBeNull();
+    expect(screen.queryByText(/set class property ·/)).toBeNull();
+    expect(screen.queryByText(/create class ·/)).toBeNull();
+    const activeRow = screen.getByText("Update «Task» class properties").closest("li");
+    expect(activeRow?.textContent).toContain("bound “Location” on «Task» · just now · 10 attempts");
   });
 
   it("the tab badge counts items, not groups", async () => {
@@ -672,7 +705,9 @@ describe("SyncDetailsModal — queue informativeness", () => {
         onOpenNode={onOpenNode}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Open Node n1" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Update «Node n1» class properties" }),
+    );
     expect(onOpenNode).toHaveBeenCalledWith("n1");
     expect(onClose).toHaveBeenCalledTimes(1);
   });

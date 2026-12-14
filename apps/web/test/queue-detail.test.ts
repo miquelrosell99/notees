@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { newEnvelope, type Envelope } from "@notees/protocol";
 
-import { queueDetailFor } from "../src/core/queue-detail.js";
+import { queueDetailFor, queueRowTitleFor } from "../src/core/queue-detail.js";
 import type { UndoCaptureSource } from "../src/core/undo-journal.js";
 
 const SCHEMAS: Record<string, { name: string; type: string; options?: unknown }> = {
@@ -249,5 +249,38 @@ describe("queueDetailFor — fallback discipline", () => {
     expect(
       detail(envelope("property.set", { objectId: NODE.object1, propertySchemaId: SCHEMA.note, value: long })),
     ).toBe(`Note → “${"a".repeat(48)}…”`);
+  });
+});
+
+describe("queueRowTitleFor", () => {
+  const titles: Record<string, string> = { ...CLASSES, [NODE.object1]: "Buy milk" };
+  const nodeTitle = (id: string) => titles[id] ?? null;
+  const isClassNode = (id: string) => id in CLASSES;
+
+  it("headlines the action on the class instead of the bare class name", () => {
+    expect(
+      queueRowTitleFor({ opType: "class.property.set", nodeId: CLASS.meeting }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Update «Meeting» class properties", statesAction: true });
+    expect(
+      queueRowTitleFor({ opType: "class.property.unset", nodeId: CLASS.meeting }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Update «Meeting» class properties", statesAction: true });
+    expect(
+      queueRowTitleFor({ opType: "class.create", nodeId: CLASS.meeting }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Create class «Meeting»", statesAction: true });
+    expect(
+      queueRowTitleFor({ opType: "class.setExtends", nodeId: CLASS.meeting }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Update «Meeting» class hierarchy", statesAction: true });
+  });
+
+  it("marks other class-targeted edits as a class and leaves content blocks untouched", () => {
+    expect(
+      queueRowTitleFor({ opType: "object.update", nodeId: CLASS.meeting }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Class «Meeting»", statesAction: false });
+    expect(
+      queueRowTitleFor({ opType: "property.set", nodeId: NODE.object1 }, nodeTitle, isClassNode),
+    ).toEqual({ text: "Buy milk", statesAction: false });
+    expect(
+      queueRowTitleFor({ opType: "workspace.feature.set", nodeId: null }, nodeTitle, isClassNode),
+    ).toEqual({ text: null, statesAction: false });
   });
 });
