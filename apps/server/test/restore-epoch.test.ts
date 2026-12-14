@@ -30,9 +30,9 @@ describe("bumpRestoreEpoch", () => {
     const SNAP_A1 = "01920000-0000-7000-8000-0000000000f1";
     const SNAP_A2 = "01920000-0000-7000-8000-0000000000f2";
     const SNAP_B = "01920000-0000-7000-8000-0000000000f3";
-    relay.saveSnapshot(WS_A, SNAP_A1, { physical: 1, logical: 0 }, 10, Buffer.from("a"));
-    relay.saveSnapshot(WS_A, SNAP_A2, { physical: 2, logical: 0 }, 20, Buffer.from("b"));
-    relay.saveSnapshot(WS_B, SNAP_B, { physical: 3, logical: 0 }, 30, Buffer.from("c"));
+    relay.saveSnapshot(WS_A, SNAP_A1, { physical: 1, logical: 0 }, 10, Buffer.from("a"), true);
+    relay.saveSnapshot(WS_A, SNAP_A2, { physical: 2, logical: 0 }, 20, Buffer.from("b"), true);
+    relay.saveSnapshot(WS_B, SNAP_B, { physical: 3, logical: 0 }, 30, Buffer.from("c"), true);
     expect(relay.latestSnapshot(WS_A)?.id).toBe(SNAP_A2);
 
     expect(relay.bumpRestoreEpoch(WS_A)).toBe(1);

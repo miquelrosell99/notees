@@ -23,6 +23,7 @@ import {
   SyncEngine,
   TransportError,
   detectConflicts,
+  isServerLogComplete,
   type SyncConflict,
   type Transport,
 } from "../src/index.js";
@@ -769,6 +770,232 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     expect(resumedUploads).toBe(1);
     expect(relay.getSnapshotMeta().upToSeq).toBe(9);
     expect(titleOf(store, NODE)).toBe("Node");
+  });
+});
+
+describe("snapshot self-heal on a pruned relay log", () => {
+  const PRE_PRUNE = "0192a000-0000-7000-8000-0000000000d1";
+  const TAIL = "0192a000-0000-7000-8000-0000000000d2";
+
+  /**
+   * The incident shape: A uploads a sealed checkpoint covering the base +
+   * PRE_PRUNE node (seq 6), then appends the tail while its re-uploads ride
+   * out the throttle. The server prunes the log up to the checkpoint
+   * watermark — a from-seq-0 replay can no longer rebuild PRE_PRUNE.
+   */
+  async function prunedSnapshotSetup(tailCount: number, selfHealBehindOps?: number) {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    a.engine.enqueue(
+      makeEnvelope(DEVICE_A, T0 + 60, "object.create", {
+        objectId: PRE_PRUNE,
+        contentAst: [{ type: "text", text: "Pre-prune" }],
+      }),
+    );
+    await a.engine.syncOnce();
+    expect(relay.getSnapshotMeta().upToSeq).toBe(6);
+
+    for (let i = 0; i < tailCount; i++) {
+      a.engine.enqueue(
+        i === 0
+          ? makeEnvelope(DEVICE_A, T0 + 100, "object.create", {
+              objectId: TAIL,
+              contentAst: [{ type: "text", text: "Tail" }],
+            })
+          : makeEnvelope(DEVICE_A, T0 + 100 + i, "object.update", {
+              objectId: TAIL,
+              contentAst: [{ type: "text", text: `Tail ${i}` }],
+            }),
+      );
+    }
+    // Push the tail in batches without a pull: A's checkpoint stays at seq 6
+    // (inside the 6 h upload throttle), and 10k ops land in milliseconds.
+    nowMs += tailCount * 1_000;
+    await a.engine.push();
+    const tip = relay.envelopeCount;
+    expect(relay.getSnapshotMeta().upToSeq).toBe(6);
+    expect(relay.pruneUpToSeq(6)).toBe(6);
+    expect(relay.getSnapshotMeta()).toMatchObject({ oldestSeq: 7, prunedEnvelopeCount: 6 });
+
+    const store = new Store();
+    const resetSpy = vi.spyOn(store, "reset");
+    const transport = new MemoryTransport(relay);
+    const snapshotFetches = { count: 0 };
+    const realGetData = transport.getSnapshotData.bind(transport);
+    transport.getSnapshotData = async (snapshotId?: string) => {
+      snapshotFetches.count += 1;
+      return realGetData(snapshotId);
+    };
+    const phases: string[] = [];
+    const errors: Error[] = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      now: () => nowMs,
+      ...(selfHealBehindOps !== undefined ? { snapshotSelfHealBehindOps: selfHealBehindOps } : {}),
+      callbacks: {
+        onSyncPhase: (phase) => phases.push(phase),
+        onError: (error) => errors.push(error),
+      },
+    });
+    const uploads = { count: 0 };
+    const realUpload = transport.uploadSnapshot.bind(transport);
+    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+      uploads.count += 1;
+      return realUpload(bytes, hlc, sealed);
+    };
+    return {
+      relay,
+      store,
+      resetSpy,
+      engine,
+      phases,
+      errors,
+      snapshotFetches,
+      uploads,
+      tip,
+      advanceClock: (ms: number) => {
+        nowMs += ms;
+      },
+    };
+  }
+
+  it("restores a sealed snapshot >10,000 ops behind a pruned log, keeps pre-prune nodes, replays the tail, and never wipes", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Default self-heal threshold (10,000): the relay checkpoint trails the
+      // tip by 10,005 envelopes, well past the trigger.
+      const ctx = await prunedSnapshotSetup(10_005);
+      await ctx.engine.pull();
+      expect(ctx.engine.getCursorSeq()).toBe(ctx.tip);
+      expect(titleOf(ctx.store, PRE_PRUNE)).toBe("Pre-prune");
+      expect(titleOf(ctx.store, TAIL)).toBe("Tail 10004");
+
+      // Further cycles still never schedule or run the destructive rebuild.
+      ctx.advanceClock(60_000);
+      await ctx.engine.syncOnce();
+      expect(ctx.phases).not.toContain("rebuilding");
+      expect(ctx.resetSpy).not.toHaveBeenCalled();
+      expect(ctx.uploads.count).toBe(0);
+      expect(ctx.snapshotFetches.count).toBe(1);
+      expect(titleOf(ctx.store, PRE_PRUNE)).toBe("Pre-prune");
+      expect(ctx.errors).toHaveLength(1);
+      expect(ctx.errors[0]!.message).toContain("server log is pruned");
+      expect(ctx.errors[0]!.message).toContain("unpruned log");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(ctx.engine.getStatus()).toBe("idle");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("manual rebuildFromServer() refuses on a pruned log without wiping the restored snapshot", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const ctx = await prunedSnapshotSetup(4, 3);
+      await ctx.engine.pull();
+      expect(titleOf(ctx.store, PRE_PRUNE)).toBe("Pre-prune");
+
+      await expect(ctx.engine.rebuildFromServer()).rejects.toThrow(/server log is pruned/);
+      expect(ctx.resetSpy).not.toHaveBeenCalled();
+      expect(ctx.phases).not.toContain("rebuilding");
+      expect(titleOf(ctx.store, PRE_PRUNE)).toBe("Pre-prune");
+      expect(titleOf(ctx.store, TAIL)).toBe("Tail 3");
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("a persisted rebuildPending from a crashed heal clears on a pruned log and restores the sealed snapshot instead of replaying only the tail", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const ctx = await prunedSnapshotSetup(4, 3);
+      // Simulate a session that crashed mid-heal: rebuildPending persisted,
+      // cursor reset, store wiped — and the relay pruned before the resume.
+      const crashedStore = new Store();
+      crashedStore.database
+        .prepare("INSERT INTO app_meta (key, value) VALUES (?, ?)")
+        .run(
+          `sync:${WS}:state`,
+          JSON.stringify({
+            cursorSeq: 2,
+            verifiedSeq: 0,
+            receivedHlc: { physical: 0, logical: 0 },
+            restoreEpoch: 0,
+            rebuildPending: true,
+          }),
+        );
+      const errors: Error[] = [];
+      const resumed = new SyncEngine(crashedStore, new MemoryTransport(ctx.relay), new Clock(DEVICE_B), {
+        crypto: testCrypto(),
+        workspaceId: WS,
+        snapshotSelfHealBehindOps: 3,
+        callbacks: { onError: (error) => errors.push(error) },
+      });
+      await resumed.pull();
+      expect(titleOf(crashedStore, PRE_PRUNE)).toBe("Pre-prune");
+      expect(titleOf(crashedStore, TAIL)).toBe("Tail 3");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.message).toContain("server log is pruned");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("a server-wide seq offset with prunedEnvelopeCount: 0 is NOT treated as pruned — the self-heal still runs", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const a = makeDevice(relay, DEVICE_A, () => nowMs);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    for (let i = 0; i < 4; i++) {
+      nowMs += 60_000;
+      a.engine.enqueue(
+        makeEnvelope(DEVICE_A, T0 + 100 + i, "object.create", {
+          objectId: `0192a000-0000-7000-8000-00000000003${i}`,
+          contentAst: [{ type: "text", text: `Tail ${i}` }],
+        }),
+      );
+      await a.engine.syncOnce();
+    }
+
+    const transport = new MemoryTransport(relay);
+    const realMeta = transport.getSnapshotMeta.bind(transport);
+    transport.getSnapshotMeta = async () => ({ ...(await realMeta()), oldestSeq: 5_000, prunedEnvelopeCount: 0 });
+    const phases: string[] = [];
+    const engine = new SyncEngine(new Store(), transport, new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      now: () => nowMs,
+      snapshotSelfHealBehindOps: 3,
+      callbacks: { onSyncPhase: (phase) => phases.push(phase) },
+    });
+    await engine.pull();
+    nowMs += 60_000;
+    await engine.syncOnce();
+    expect(phases).toContain("rebuilding");
+    expect(relay.getSnapshotMeta().upToSeq).toBe(9);
+  });
+
+  it("isServerLogComplete honors optional/backward-compatible meta shapes", () => {
+    const base = {
+      snapshotId: "",
+      hlc: { physical: 0, logical: 0 },
+      hasSnapshot: false,
+      restoreEpoch: 0,
+      upToSeq: null,
+      sealed: true,
+    };
+    expect(isServerLogComplete(base)).toBe(true);
+    expect(isServerLogComplete({ ...base, oldestSeq: null })).toBe(true);
+    expect(isServerLogComplete({ ...base, oldestSeq: 1 })).toBe(true);
+    expect(isServerLogComplete({ ...base, oldestSeq: 42 })).toBe(false);
+    expect(isServerLogComplete({ ...base, oldestSeq: 42, prunedEnvelopeCount: 0 })).toBe(true);
+    expect(isServerLogComplete({ ...base, oldestSeq: 42, prunedEnvelopeCount: 3 })).toBe(false);
   });
 });
 

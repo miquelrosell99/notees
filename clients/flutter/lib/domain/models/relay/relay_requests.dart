@@ -99,6 +99,8 @@ class LatestSnapshotResponse {
     required this.restoreEpoch,
     this.upToSeq,
     this.sealed = false,
+    this.oldestSeq,
+    this.prunedEnvelopeCount,
   });
 
   final String? snapshotId;
@@ -116,6 +118,22 @@ class LatestSnapshotResponse {
   /// (a keyless client upload, or the server's own content-empty image).
   final bool sealed;
 
+  /// Oldest surviving envelope seq in the workspace log (null when empty).
+  /// Optional: older relays omit it. Envelope seqs are server-wide across
+  /// workspaces, so `oldestSeq > 1` alone does not mean this log was pruned.
+  final int? oldestSeq;
+
+  /// Envelopes pruned from this workspace's log. `0` (or null on an older
+  /// relay) means a from-scratch replay still rebuilds the whole graph;
+  /// `> 0` means any destructive `ignoreSnapshot` rebuild must refuse rather
+  /// than wipe a valid restored snapshot (TS `isServerLogComplete`).
+  final int? prunedEnvelopeCount;
+
+  /// Whether a from-seq-0 wipe rebuild can still rebuild the full graph.
+  bool get isServerLogComplete =>
+      prunedEnvelopeCount == 0 ||
+      (prunedEnvelopeCount == null && (oldestSeq == null || oldestSeq! <= 1));
+
   factory LatestSnapshotResponse.fromJson(Map<String, dynamic> json) =>
       LatestSnapshotResponse(
         snapshotId: json['snapshotId'] as String?,
@@ -124,5 +142,7 @@ class LatestSnapshotResponse {
         restoreEpoch: (json['restoreEpoch'] as num?)?.toInt() ?? 0,
         upToSeq: (json['upToSeq'] as num?)?.toInt(),
         sealed: json['sealed'] as bool? ?? false,
+        oldestSeq: (json['oldestSeq'] as num?)?.toInt(),
+        prunedEnvelopeCount: (json['prunedEnvelopeCount'] as num?)?.toInt(),
       );
 }

@@ -26,14 +26,24 @@ import type { Envelope, Hlc } from "@notees/protocol";
 type Db = InstanceType<typeof Database>;
 
 /**
- * The snapshot sanity gate (an old-device client
- * uploaded its EMPTY post-wipe store covering the log tip; saveSnapshot then
- * replaced the good checkpoint and every fresh client restored an empty
- * workspace). Snapshot bytes are a serialized derived store — this opens a
- * copy read-only and counts the node rows. Returns null when the bytes are
- * not a parseable store (non-SQLite magic, missing node table, open error).
+ * Thrown when a snapshot write would replace a sealed/E2EE checkpoint with a
+ * plaintext or stripped projection, or prune older snapshots for an image
+ * that fails the sanity gate. Routes map it to 409/422 without writing.
  */
-export function countSnapshotNodes(bytes: Buffer): number | null {
+export class SnapshotGuardError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+interface SnapshotProjectionProbe {
+  nodeCount: number;
+  userPropertySchemaCount: number;
+  propertyValueCount: number;
+}
+
+function probeSnapshotProjection(bytes: Buffer): SnapshotProjectionProbe | null {
   if (bytes.length < 16 || !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"))) {
     return null;
   }
@@ -43,8 +53,21 @@ export function countSnapshotNodes(bytes: Buffer): number | null {
     writeFileSync(file, bytes);
     const db = new Database(file, { readonly: true, fileMustExist: true });
     try {
-      const row = db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number };
-      return row.n;
+      const nodeCount = (db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
+      let userPropertySchemaCount = 0;
+      let propertyValueCount = 0;
+      try {
+        const seedSchemaIds = seedParityManifest().schemaIds;
+        const rows = db.prepare("SELECT id FROM property_schema").all() as Array<{ id: string }>;
+        const seedSet = new Set(seedSchemaIds);
+        userPropertySchemaCount = rows.filter((row) => !seedSet.has(row.id)).length;
+        propertyValueCount = (
+          db.prepare("SELECT COUNT(*) AS n FROM property_value").get() as { n: number }
+        ).n;
+      } catch {
+        // Older derived schemas without property tables still carry node rows.
+      }
+      return { nodeCount, userPropertySchemaCount, propertyValueCount };
     } finally {
       db.close();
     }
@@ -53,6 +76,18 @@ export function countSnapshotNodes(bytes: Buffer): number | null {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The snapshot sanity gate (an old-device client
+ * uploaded its EMPTY post-wipe store covering the log tip; saveSnapshot then
+ * replaced the good checkpoint and every fresh client restored an empty
+ * workspace). Snapshot bytes are a serialized derived store — this opens a
+ * copy read-only and counts the node rows. Returns null when the bytes are
+ * not a parseable store (non-SQLite magic, missing node table, open error).
+ */
+export function countSnapshotNodes(bytes: Buffer): number | null {
+  return probeSnapshotProjection(bytes)?.nodeCount ?? null;
 }
 
 /**
@@ -212,6 +247,18 @@ CREATE TABLE IF NOT EXISTS restore_epoch (
     epoch INTEGER NOT NULL DEFAULT 0
 );
 
+-- Per-workspace log baseline: envelope.seq is a server-wide AUTOINCREMENT
+-- shared by every workspace in relay.db, so MIN(seq) > 1 alone does NOT mean
+-- a workspace was pruned (an earlier workspace may hold the lower seqs).
+-- first_seq records this workspace's first envelope seq; pruned_count tracks
+-- envelopes removed by compaction/prune. Together they tell clients whether
+-- a from-scratch replay (ignoreSnapshot) can still rebuild the whole graph.
+CREATE TABLE IF NOT EXISTS workspace_log (
+    workspace_id TEXT PRIMARY KEY,
+    first_seq INTEGER NOT NULL,
+    pruned_count INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS snapshot (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
@@ -304,6 +351,10 @@ export interface RelayStats {
   envelopeCount: number;
   snapshotCount: number;
   compactedOperationCount: number;
+  /** Oldest surviving envelope seq for the workspace (null when its log is empty). */
+  oldestSeq: number | null;
+  /** Envelopes pruned from this workspace's log (> 0 means a from-scratch replay is incomplete). */
+  prunedEnvelopeCount: number;
   maxHlc: Hlc;
   restoreEpoch: number;
   latestSnapshotHlc: Hlc | null;
@@ -360,6 +411,11 @@ export class RelayStorage {
     if (!snapshotColumns.has("sealed")) {
       this.db.exec("ALTER TABLE snapshot ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0");
     }
+    // Backfill the first-seq baseline for workspaces that predate workspace_log.
+    this.db.exec(
+      `INSERT OR IGNORE INTO workspace_log (workspace_id, first_seq)
+       SELECT workspace_id, MIN(seq) FROM envelope GROUP BY workspace_id`,
+    );
     this.snapshotDir = snapshotDir;
     // Multipart-upload staging: wipe any stale part dirs left by a torn
     // upload (the commit never landed; the parts can never be addressed
@@ -382,6 +438,10 @@ export class RelayStorage {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const selectSeq = this.db.prepare("SELECT seq FROM envelope WHERE id = ?");
+    const recordFirstSeq = this.db.prepare(
+      `INSERT OR IGNORE INTO workspace_log (workspace_id, first_seq)
+       SELECT workspace_id, MIN(seq) FROM envelope WHERE workspace_id = ? GROUP BY workspace_id`,
+    );
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     const run = this.db.transaction(() => {
@@ -404,6 +464,9 @@ export class RelayStorage {
         const row = selectSeq.get(env.id) as { seq: number };
         savedIds.push(env.id);
         seqs[env.id] = row.seq;
+      }
+      for (const workspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
+        recordFirstSeq.run(workspaceId);
       }
     });
     run();
@@ -462,6 +525,67 @@ export class RelayStorage {
         .prepare("SELECT COUNT(*) AS n FROM envelope WHERE workspace_id = ?")
         .get(workspaceId) as { n: number }
     ).n;
+  }
+
+  /** Oldest surviving envelope seq for the workspace (null when its log is empty). */
+  oldestSeq(workspaceId: string): number | null {
+    const row = this.db
+      .prepare("SELECT MIN(seq) AS seq FROM envelope WHERE workspace_id = ?")
+      .get(workspaceId) as { seq: number | null };
+    return row.seq ?? null;
+  }
+
+  /**
+   * Envelopes pruned from this workspace's log. Combines the compaction
+   * ledger (`pruned = 1` segments) with head-gap detection against the
+   * workspace's recorded first_seq, so a direct-SQL head prune that bypassed
+   * compaction_segment is still reported. Zero means nothing was pruned.
+   */
+  prunedEnvelopeCount(workspaceId: string): number {
+    const state = this.db
+      .prepare("SELECT first_seq, pruned_count FROM workspace_log WHERE workspace_id = ?")
+      .get(workspaceId) as { first_seq: number; pruned_count: number } | undefined;
+    if (state === undefined) return 0;
+    const oldest = this.oldestSeq(workspaceId);
+    const headLoss = oldest === null ? 1 : Math.max(0, oldest - state.first_seq);
+    return Math.max(state.pruned_count, headLoss);
+  }
+
+  /** True when any surviving log envelope carries the E2EE `$e` payload slot. */
+  hasEncryptedEnvelopes(workspaceId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM envelope WHERE workspace_id = ? AND substr(payload, 1, 6) = '{"$e":' LIMIT 1`,
+        )
+        .get(workspaceId) !== undefined
+    );
+  }
+
+  private hasWorkspaceKey(workspaceId: string): boolean {
+    const table = this.db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workspace_key'")
+      .get();
+    if (table === undefined) return false;
+    return (
+      this.db.prepare("SELECT 1 FROM workspace_key WHERE workspace_id = ?").get(workspaceId) !==
+      undefined
+    );
+  }
+
+  /**
+   * True when the workspace is end-to-end encrypted (a custody key row, a
+   * sealed checkpoint, or sealed log envelopes). For such a workspace the
+   * server's derived projection skips `$e` envelopes and is NOT a faithful
+   * image of the workspace — imaging it as a plaintext snapshot strips the
+   * sealed graph.
+   */
+  isSealedWorkspace(workspaceId: string): boolean {
+    return (
+      this.hasWorkspaceKey(workspaceId) ||
+      this.latestSnapshot(workspaceId)?.sealed === 1 ||
+      this.hasEncryptedEnvelopes(workspaceId)
+    );
   }
 
   /** Every workspace id the relay log carries (the --all migrations' target set). */
@@ -542,6 +666,38 @@ export class RelayStorage {
     bytes: Buffer,
     sealed = false,
   ): void {
+    // Sanity + sealed-lineage gate BEFORE any file or row is touched: a
+    // rejected image must never prune the previous checkpoint.
+    if (bytes.length === 0) {
+      throw new SnapshotGuardError("refusing to save an empty snapshot image");
+    }
+    const previous = this.latestSnapshot(workspaceId);
+    if (!sealed && (previous?.sealed === 1 || this.isSealedWorkspace(workspaceId))) {
+      throw new SnapshotGuardError(
+        "refusing to overwrite a sealed snapshot on an end-to-end encrypted workspace with a plaintext (sealed=false) image — upload a fresh sealed checkpoint from a keyed client",
+      );
+    }
+    if (!sealed && previous !== null) {
+      const incoming = probeSnapshotProjection(bytes);
+      if (incoming === null || incoming.nodeCount === 0) {
+        throw new SnapshotGuardError(
+          `refusing to replace snapshot ${previous.id} (${previous.size} bytes) with an empty or unparseable plaintext projection — the previous checkpoint is kept`,
+        );
+      }
+      const previousBytes = this.readSnapshotData(previous.id);
+      const prior = previousBytes !== null ? probeSnapshotProjection(previousBytes) : null;
+      if (
+        prior !== null &&
+        prior.userPropertySchemaCount > 0 &&
+        incoming.userPropertySchemaCount === 0 &&
+        incoming.propertyValueCount === 0
+      ) {
+        throw new SnapshotGuardError(
+          `refusing to replace snapshot ${previous.id} (${prior.userPropertySchemaCount} user property schema(s)) with a zero-property projection — the previous checkpoint is kept`,
+        );
+      }
+    }
+
     const path = this.snapshotPath(snapshotId);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
@@ -556,14 +712,19 @@ export class RelayStorage {
     // workspace is ever served (latestSnapshot hydration); older ones are
     // pure waste (418 personal snapshots had piled up; nothing references
     // them — the log is the authority). Prune them at save time, in the same
-    // transaction, rows + files together.
+    // transaction, rows + files together — ONLY after the incoming image
+    // passed the sealed-lineage and sanity gates above.
     const stale = this.db
       .prepare("SELECT id FROM snapshot WHERE workspace_id = ? AND id != ?")
       .all(workspaceId, snapshotId) as Array<{ id: string }>;
     const dropRow = this.db.prepare("DELETE FROM snapshot WHERE id = ?");
     for (const row of stale) {
       dropRow.run(row.id);
-      unlinkSync(this.snapshotPath(row.id));
+      try {
+        unlinkSync(this.snapshotPath(row.id));
+      } catch {
+        // File already gone — the row was the last reference.
+      }
     }
   }
 
@@ -652,6 +813,11 @@ export class RelayStorage {
     prune: boolean,
     data: Buffer,
   ): CompactResult {
+    if (this.isSealedWorkspace(workspaceId)) {
+      throw new SnapshotGuardError(
+        "workspace is end-to-end encrypted — /compact cannot snapshot the server's stripped derived projection. Upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) and prune covered envelopes via POST /api/admin/prune",
+      );
+    }
     const covered = this.db
       .prepare(
         `SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS maxSeq FROM envelope
@@ -679,6 +845,7 @@ export class RelayStorage {
           new Date().toISOString(),
         );
       if (prune) {
+        this.recordPruned(workspaceId, covered.n);
         this.db
           .prepare(
             `DELETE FROM envelope
@@ -689,6 +856,17 @@ export class RelayStorage {
     });
     run();
     return { snapshotId, segmentId, operationCount: covered.n, upToSeq: covered.maxSeq };
+  }
+
+  private recordPruned(workspaceId: string, count: number): void {
+    if (count <= 0) return;
+    this.db
+      .prepare(
+        `INSERT INTO workspace_log (workspace_id, first_seq, pruned_count)
+         VALUES (?, COALESCE((SELECT MIN(seq) FROM envelope WHERE workspace_id = ?), 0), ?)
+         ON CONFLICT(workspace_id) DO UPDATE SET pruned_count = pruned_count + excluded.pruned_count`,
+      )
+      .run(workspaceId, workspaceId, count);
   }
 
   // --- operator prune (admin route) ------------------------------------------------
@@ -721,6 +899,7 @@ export class RelayStorage {
            VALUES (?, ?, ?, ?, ?, 1, ?)`,
         )
         .run(segmentId, workspaceId, cutoffPhysical, 0, covered.n, new Date().toISOString());
+      this.recordPruned(workspaceId, covered.n);
       this.db
         .prepare("DELETE FROM envelope WHERE workspace_id = ? AND seq <= ? AND physical < ?")
         .run(workspaceId, upToSeq, cutoffPhysical);
@@ -751,6 +930,8 @@ export class RelayStorage {
       envelopeCount: this.envelopeCount(workspaceId),
       snapshotCount: this.snapshotCount(workspaceId),
       compactedOperationCount: compacted,
+      oldestSeq: this.oldestSeq(workspaceId),
+      prunedEnvelopeCount: this.prunedEnvelopeCount(workspaceId),
       maxHlc: max,
       restoreEpoch: this.restoreEpoch(workspaceId),
       latestSnapshotHlc: snap ? { physical: snap.hlc_physical, logical: snap.hlc_logical } : null,
@@ -887,6 +1068,7 @@ export class RelayStorage {
         "compaction_segment",
         "asset",
         "restore_epoch",
+        "workspace_log",
       ]) {
         this.db.prepare(`DELETE FROM ${table} WHERE workspace_id = ?`).run(workspaceId);
       }

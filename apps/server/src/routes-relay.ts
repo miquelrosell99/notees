@@ -25,7 +25,13 @@ import type { Principal } from "./identity.js";
 import { resolvePrincipal, rethrowImageError } from "./routes-auth.js";
 import { guardRestrictedWrite } from "./routes-grants.js";
 import { RelayValidationError, validateRelayBatch } from "./validate.js";
-import { probeSnapshotSeedParity, seedParityOk, seedParitySummary } from "./relay-storage.js";
+import {
+  type CompactResult,
+  probeSnapshotSeedParity,
+  seedParityOk,
+  seedParitySummary,
+  SnapshotGuardError,
+} from "./relay-storage.js";
 
 const WS_PROTOCOL_VERSION = 2;
 
@@ -227,6 +233,11 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     requireCredential(ctx, request, workspaceId, "read");
     const snapshot = ctx.relay.latestSnapshot(workspaceId);
     const restoreEpoch = ctx.relay.restoreEpoch(workspaceId);
+    // Log-completeness metadata (additive, optional on SnapshotMeta): lets a
+    // client tell a full from-seq-1 log apart from a pruned one before any
+    // destructive ignoreSnapshot rebuild.
+    const oldestSeq = ctx.relay.oldestSeq(workspaceId);
+    const prunedEnvelopeCount = ctx.relay.prunedEnvelopeCount(workspaceId);
     if (snapshot === null) {
       return {
         snapshotId: "",
@@ -235,6 +246,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         restoreEpoch,
         upToSeq: null,
         sealed: false,
+        oldestSeq,
+        prunedEnvelopeCount,
       };
     }
     return {
@@ -244,6 +257,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       restoreEpoch,
       upToSeq: snapshot.up_to_seq,
       sealed: snapshot.sealed === 1,
+      oldestSeq,
+      prunedEnvelopeCount,
     };
   });
 
@@ -324,6 +339,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         );
       }
     }
+    if (body.length === 0) {
+      throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
+    }
     // The checkpoint is SEALED by construction — E2EE is the only mode, so
     // every upload is a keyed client's opaque blob (a corrupt sealed image
     // fails loudly at client restore; the server cannot and does not
@@ -333,7 +351,14 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // clone/install path).
     const snapshotId = uuidv7();
     const upToSeq = ctx.relay.latestSeq(workspaceId);
-    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
+    try {
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
+    } catch (error) {
+      if (error instanceof SnapshotGuardError) {
+        throw new AppError(409, "conflict", error.message);
+      }
+      throw error;
+    }
     reply.code(201);
     return {
       snapshotId,
@@ -400,12 +425,22 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       );
     }
     const body = Buffer.concat(ctx.relay.readSnapshotParts(upload, parts));
+    if (body.length === 0) {
+      throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
+    }
     // The committed checkpoint is SEALED by construction (E2EE is the only
     // mode) — the plaintext sanity/parity gates are retired with the
     // plaintext upload (see the single PUT).
     const snapshotId = uuidv7();
     const upToSeq = ctx.relay.latestSeq(workspaceId);
-    ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
+    try {
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true);
+    } catch (error) {
+      if (error instanceof SnapshotGuardError) {
+        throw new AppError(409, "conflict", error.message);
+      }
+      throw error;
+    }
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
     return {
@@ -423,45 +458,67 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     const { workspaceId, upToHlc, prune, dataBase64 } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
-    if (prune && dataBase64.length === 0) {
-      throw new AppError(422, "validation_failed", "prune: true requires non-empty dataBase64");
+    if (ctx.relay.isSealedWorkspace(workspaceId)) {
+      // The server's derived projection skips `$e` envelopes — imaging it
+      // would replace the sealed checkpoint with a stripped plaintext store
+      // (the sealed-snapshot data-loss vector). Only a keyed client holds
+      // the plaintext graph and can mint an honest checkpoint.
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — /compact cannot snapshot the server's stripped derived projection. " +
+          "Upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) " +
+          "and prune covered envelopes via POST /api/admin/prune.",
+      );
     }
-    let data: Buffer | null = null;
-    if (dataBase64.length > 0) {
-      data = Buffer.from(dataBase64, "base64");
-      if (data.length === 0) {
-        throw new AppError(422, "validation_failed", "dataBase64 did not decode to any bytes");
-      }
-      // Seed-parity gate on the prune baseline: pruning drops the log below
-      // the watermark, leaving this image as the ONLY source for the pruned
-      // envelopes — if it lacks the platform-fixed seed manifest, every seed
-      // entity below the watermark is gone for every fresh client (the
-      // incident: seed creates pruned, baseline never checked).
-      const parity = probeSnapshotSeedParity(data);
-      if (parity === null) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          "prune failed the sanity gate: dataBase64 is not a parseable derived store",
-        );
-      }
-      if (!seedParityOk(parity)) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          `prune failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
-            "refusing to prune against a seed-incomplete baseline (rebuild the baseline from a converged projection first)",
-        );
-      }
+    if (dataBase64.length === 0) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        "dataBase64 is required — /compact never stores an empty snapshot image",
+      );
     }
-    const result = ctx.relay.compact(
-      workspaceId,
-      uuidv7(), // segmentId
-      uuidv7(), // snapshotId
-      upToHlc,
-      prune,
-      data ?? Buffer.alloc(0),
-    );
+    const data = Buffer.from(dataBase64, "base64");
+    if (data.length === 0) {
+      throw new AppError(422, "validation_failed", "dataBase64 did not decode to any bytes");
+    }
+    // Seed-parity gate on the prune baseline: pruning drops the log below
+    // the watermark, leaving this image as the ONLY source for the pruned
+    // envelopes — if it lacks the platform-fixed seed manifest, every seed
+    // entity below the watermark is gone for every fresh client (the
+    // incident: seed creates pruned, baseline never checked).
+    const parity = probeSnapshotSeedParity(data);
+    if (parity === null) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        "prune failed the sanity gate: dataBase64 is not a parseable derived store",
+      );
+    }
+    if (!seedParityOk(parity)) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        `prune failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
+          "refusing to prune against a seed-incomplete baseline (rebuild the baseline from a converged projection first)",
+      );
+    }
+    let result: CompactResult;
+    try {
+      result = ctx.relay.compact(
+        workspaceId,
+        uuidv7(), // segmentId
+        uuidv7(), // snapshotId
+        upToHlc,
+        prune,
+        data,
+      );
+    } catch (error) {
+      if (error instanceof SnapshotGuardError) {
+        throw new AppError(409, "conflict", error.message);
+      }
+      throw error;
+    }
     return {
       snapshotId: result.snapshotId,
       segmentId: result.segmentId,

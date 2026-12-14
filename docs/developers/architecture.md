@@ -121,21 +121,27 @@ source, target in the subtree, source === target) fail loud before anything reac
 log. The web client applies the plan as one undo-journal batch.
 
 Server-side hydration (`apps/server/src/workspace-store.ts`): on first access of a
-workspace, restore the newest snapshot if it covers the log tail — a **sealed** snapshot
-never: the blob opens only under a workspace key, which the server's plaintext
-projection does not hold (restoring it threw `SQLITE_NOTADB` and 500'd every ingest;
-the sealed row stays a client-only checkpoint and the replay below rebuilds the
-plaintext prefix, skipping sealed envelopes by the sweep's rule) — then replay remaining
-envelopes in seq order, one at a time. An envelope that is schema-valid but not yet
+workspace, replay the log from seq 0 in seq order, one at a time. Snapshots are NEVER
+restored server-side (a sealed blob cannot open without the workspace key, and a
+plaintext snapshot is client-destined state), and the server never mints a snapshot
+from its own derived store: for an E2EE workspace that store skips `$e` envelopes and
+is a stripped prefix, not the workspace. An envelope that is schema-valid but not yet
 applicable (e.g. a create whose parent has not arrived) is *skipped* and retried on next
 boot — it never poisons the whole replay. A per-workspace promise queue serializes the
-ingest+apply pair across concurrent requests. After the replay, if the workspace's log
-has **no snapshot at all** (post-restore wipe, fresh relay), the server snapshots its own
-converged derived store once — `ensureSnapshotAfterReplay`: the log crosses
-`SNAPSHOT_REBUILD_MIN_ENVELOPES` (1,000) and `latestSnapshot` is null. Best-effort (a
-failed write never fails hydration) and once per wipe at most, so the next fresh client —
-and the next boot — restores instead of replaying the whole log. Snapshots stay an
-optimization, never authority: the log is untouched and remains the durability boundary.
+ingest+apply pair across concurrent requests. Snapshots stay an optimization, never
+authority: the log is untouched and remains the durability boundary.
+
+**Sealed-snapshot guards (`apps/server/src/relay-storage.ts`).** `RelayStorage` treats a
+workspace as sealed when it has a `workspace_key` row, a `sealed = 1` checkpoint, or any
+surviving `$e` envelope. `saveSnapshot` refuses (typed `SnapshotGuardError`) any
+`sealed = false` write on a sealed workspace or over a sealed checkpoint, any empty
+image, and any unparseable/zero-node/zero-user-property plaintext image replacing an
+existing checkpoint — BEFORE writing a file or pruning older snapshot rows+blobs.
+`POST /compact` and `POST /workspaces/:id/clone` refuse sealed workspaces up front with
+`409 e2ee_required` naming the keyed-client route (`PUT /snapshot/data` + `POST
+/api/admin/prune` for compaction; a keyed client for cloning, since the target's opaque
+`wrappedKey` may wrap a different workspace key). Only unkeyed legacy sources still use
+the plaintext image compact/clone paths.
 
 **The bulk replay window** (`Store.beginBulk()`/`endBulk()`, `store.ts`): a full
 wipe-rebuild replay (server hydration, the sync engine's epoch-change resync) wraps its
@@ -468,6 +474,21 @@ WIRE.md `GET /snapshot/data`), jumps its cursor to `upToSeq`, then catches up fr
 envelope-id dedupe makes the overlap harmless. Clients may also *upload* a snapshot when
 theirs is newer (best-effort; failure never fails sync).
 
+**Verified rebuild & pruned logs.** A restored image is upstream trust (`verifiedSeq`
+resets to 0), so the upload gate blocks re-uploading until content is locally verified.
+When the relay snapshot trails the log head by more than `snapshotSelfHealBehindOps`
+(default 10,000), `maybeScheduleVerifiedRebuild` schedules `runVerifiedRebuild` (and
+`rebuildFromServer()` exposes the same rebuild manually): park unsent ops, wipe the
+store, replay from seq 0 with `ignoreSnapshot: true`, requeue, and upload the fresh
+checkpoint. That wipe is ONLY safe when the relay log is complete from the workspace's
+beginning: `GET /snapshot` meta carries `oldestSeq` and `prunedEnvelopeCount`, and
+`isServerLogComplete(meta)` (`prunedEnvelopeCount === 0`, falling back to
+`oldestSeq <= 1`, or `true` on legacy relays omitting both) gates every rebuild BEFORE
+`store.reset()`. On a pruned log the automatic heal skips with a once-per-session
+`console.warn` + `onError` diagnostic, manual `rebuildFromServer()` rejects without
+touching the store, and a persisted `rebuildPending` flag clears so the pull restores
+the sealed checkpoint + tail instead of replaying only the post-prune tail.
+
 **restoreEpoch.** A per-workspace server counter; a change tells clients the server was
 restored/rebuilt: park un-synced ops, wipe local state, resync from seq 0, requeue parked,
 push+pull (`resyncFromEpochChange`). The epoch stays at 0 by contract, but the full
@@ -499,11 +520,11 @@ client hook surface; no WS *client* ships.
 
 - **Relay API** — prefix `/api/relay/v2` (`src/routes-relay.ts`), exactly per WIRE.md:
   `POST /batch`, `POST /catch-up`, `GET /snapshot`, `GET|PUT /snapshot/data`
-  (the PUT gains `?mode=import`: install an external image into an
-  envelope-empty workspace with a server-side `workspace_id` rewrite),
-  `POST /compact` (single-checkpoint snapshot+prune), `GET /stats`, WS
-  `/ws/:workspaceId`. Auth: `X-API-Key` header (or `Authorization: Bearer`), socket via
-  `?token=` or header; constant-time compare (`src/identity.ts`).
+  (PUT stores an opaque sealed checkpoint; `?mode=import` is retired with 404),
+  `POST /compact` (unkeyed workspaces only; sealed workspaces 409 `e2ee_required`),
+  `GET /stats`, WS `/ws/:workspaceId`. Auth: `X-API-Key` header (or `Authorization:
+  Bearer`), socket via single-use `?ticket=` or header; constant-time compare
+  (`src/identity.ts`).
 - **Coordination/assets API** — prefix `/api` with an API-key preHandler
   (`src/routes-objects.ts`, `src/assets.ts`): **plan 07 retired the content
   API** (node CRUD, `/search`, `/query`, backlinks, effective-properties,
@@ -521,10 +542,11 @@ client hook surface; no WS *client* ships.
   404 when disabled, advertised via `GET /server-info`'s `signupEnabled`),
   login/logout/me, workspaces CRUD (the export zip is CLIENT-side since
   plan 07 — built from the connected workspace's local store) +
-  **`POST /workspaces/:id/clone`** (owner-only snapshot-based clone: consistent
-  online backup of the live derived store, `workspace_id` rewrite, installed as the
-  clone's derived file + snapshot — checkpoint-based, the clone's log starts empty
-  and the snapshot is load-bearing), API-key management
+  **`POST /workspaces/:id/clone`** (owner-only snapshot-based clone of an UNKEYED
+  legacy source: consistent online backup of the live derived store, `workspace_id`
+  rewrite, installed as the clone's derived file + snapshot — checkpoint-based, the
+  clone's log starts empty and the snapshot is load-bearing; sealed/E2EE sources
+  refuse 409 `e2ee_required` before minting anything), API-key management
   (`GET/POST/DELETE /api-keys`, optional per-key scope sets),
   `GET /server-info`. Per-user prefs ride ONE opaque blob, always wrapped
   under the account master key (the unwrapped keyless read retired with the

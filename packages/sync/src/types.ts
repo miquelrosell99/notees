@@ -40,6 +40,18 @@ export interface SnapshotMeta {
   upToSeq: number | null;
   /** True when the blob is a SEALED image (a keyed client sealed it); false = a plaintext derived store (a keyless client upload, or the server's own snapshot built from its derived state). */
   sealed: boolean;
+  /**
+   * Oldest surviving envelope seq in the workspace log (null when the log is
+   * empty). Optional so older relays stay compatible.
+   */
+  oldestSeq?: number | null;
+  /**
+   * Envelopes pruned from this workspace's log. 0 (or an absent field on an
+   * older relay) means the log still replays from its beginning; > 0 means a
+   * from-scratch replay (`ignoreSnapshot: true`) cannot rebuild pre-prune
+   * state and MUST NOT wipe a valid restored snapshot.
+   */
+  prunedEnvelopeCount?: number;
 }
 
 export interface RealtimeHello {

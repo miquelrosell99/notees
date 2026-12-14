@@ -2,9 +2,11 @@
  * Snapshot-image clone & import —
  *
  *  - POST /api/workspaces/:id/clone: an owner-only snapshot-image clone into
- *    a FRESH envelope-empty workspace. The clone's relay log starts EMPTY;
- *    the installed snapshot row is load-bearing (a derived wipe rehydrates
- *    from the snapshot, not a log carrying only the import-time checkpoint).
+ *    a FRESH envelope-empty workspace, for UNKEYED legacy sources only. A
+ *    sealed/E2EE source (a workspace_key row, a sealed checkpoint, or sealed
+ *    `$e` log envelopes) refuses 409 e2ee_required BEFORE minting anything —
+ *    the server's derived store skips sealed envelopes, so imaging it would
+ *    install a stripped plaintext store.
  *  - PUT /api/relay/v2/snapshot/data?mode=import: RETIRED with the E2EE-only
  *    removal — the branch installed a PLAINTEXT image by construction,
  *    exactly what a sealed log's server cannot honestly accept. The refusal
@@ -56,6 +58,16 @@ async function createWorkspace(target: TestServer, token: string, name: string):
   });
   expect(res.statusCode).toBe(201);
   return res.json().id as string;
+}
+
+/** An unkeyed legacy workspace (no workspace_key row) — the only source the server's plaintext image clone still accepts. */
+async function createUnkeyedWorkspace(target: TestServer, token: string, name: string): Promise<string> {
+  const me = await target.app.inject({ method: "GET", url: "/api/auth/me", headers: sessionHeaders(token) });
+  expect(me.statusCode).toBe(200);
+  const userId = me.json().id as string;
+  const id = target.ctx.auth.createWorkspace({ name, createdBy: userId });
+  target.ctx.auth.addMember(id, userId, "owner");
+  return id;
 }
 
 async function cloneWorkspace(
@@ -112,10 +124,10 @@ function workspaceIdsInFile(file: string): Set<string> {
 }
 
 describe("POST /api/workspaces/:id/clone", () => {
-  it("clones a seeded workspace: same nodes, rewritten workspace ids, installed snapshot", async () => {
+  it("clones an unkeyed seeded workspace: same nodes, rewritten workspace ids, installed snapshot", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const sourceId = await createWorkspace(server, token, "source");
+    const sourceId = await createUnkeyedWorkspace(server, token, "source");
     const nodeIds = await seedPages(server, sourceId, 3);
 
     const clone = await cloneWorkspace(server, token, sourceId, "copy");
@@ -169,10 +181,10 @@ describe("POST /api/workspaces/:id/clone", () => {
     expect(meta.json()).toMatchObject({ hasSnapshot: true, upToSeq: 0 });
   });
 
-  it("clone of a clone works; a second clone of the same source refuses nothing", async () => {
+  it("a second clone of an unkeyed source succeeds; cloning the keyed first clone refuses 409", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const sourceId = await createWorkspace(server, token, "source");
+    const sourceId = await createUnkeyedWorkspace(server, token, "source");
     await seedPages(server, sourceId, 2);
 
     const first = await cloneWorkspace(server, token, sourceId, "first");
@@ -180,9 +192,12 @@ describe("POST /api/workspaces/:id/clone", () => {
     const firstId = first.json().id as string;
     const firstCount = first.json().nodeCount as number;
 
+    // Every clone is born keyed (wrappedKey is mandatory), so the clone of a
+    // clone is a sealed-workspace clone and refuses rather than imaging the
+    // stripped derived store.
     const second = await cloneWorkspace(server, token, firstId, "second");
-    expect(second.statusCode).toBe(201);
-    expect(second.json().nodeCount).toBe(firstCount);
+    expect(second.statusCode).toBe(409);
+    expect(second.json().error.code).toBe("e2ee_required");
 
     const third = await cloneWorkspace(server, token, sourceId, "third");
     expect(third.statusCode).toBe(201);
@@ -212,11 +227,73 @@ describe("POST /api/workspaces/:id/clone", () => {
   it("a source with no derived data fails loud with 422", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const emptyId = await createWorkspace(server, token, "empty");
+    const emptyId = await createUnkeyedWorkspace(server, token, "empty");
 
     const clone = await cloneWorkspace(server, token, emptyId, "copy");
     expect(clone.statusCode).toBe(422);
     expect(clone.json().error.code).toBe("validation_failed");
+  });
+
+  it("a sealed/E2EE source refuses 409 e2ee_required — no stripped plaintext image, no half workspace, sealed snapshot untouched", async () => {
+    server = await makeTestServer();
+    const token = await setupAdmin(server);
+    const sourceId = await createWorkspace(server, token, "sealed-source");
+    const nodeIds = await seedPages(server, sourceId, 3);
+    const sealedBytes = Buffer.from("sealed-client-checkpoint-opaque-bytes");
+    const put = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${sourceId}&physical=500&logical=0`,
+      headers: { ...sessionHeaders(token), "content-type": "application/octet-stream" },
+      payload: sealedBytes,
+    });
+    expect(put.statusCode).toBe(201);
+    const beforeList = await server.app.inject({ method: "GET", url: "/api/workspaces", headers: sessionHeaders(token) });
+
+    const clone = await cloneWorkspace(server, token, sourceId, "copy");
+    expect(clone.statusCode).toBe(409);
+    expect(clone.json().error.code).toBe("e2ee_required");
+    expect(clone.json().error.message).toContain("keyed client");
+
+    // Nothing was minted and the source's sealed checkpoint survived intact.
+    const afterList = await server.app.inject({ method: "GET", url: "/api/workspaces", headers: sessionHeaders(token) });
+    expect(afterList.json().workspaces).toEqual(beforeList.json().workspaces);
+    const meta = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${sourceId}`,
+      headers: sessionHeaders(token),
+    });
+    expect(meta.json()).toMatchObject({ snapshotId: put.json().snapshotId, sealed: true });
+    const data = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${sourceId}`,
+      headers: sessionHeaders(token),
+    });
+    expect(Buffer.from(data.rawPayload).equals(sealedBytes)).toBe(true);
+    const sourceStore = await server.ctx.workspaces.storeFor(sourceId);
+    for (const id of nodeIds) expect(sourceStore.getNode(id)).toBeDefined();
+  });
+
+  it("a source with sealed $e log envelopes (or a sealed checkpoint) and no custody row still refuses 409", async () => {
+    server = await makeTestServer();
+    const token = await setupAdmin(server);
+    const sealedLogId = await createUnkeyedWorkspace(server, token, "sealed-log");
+    await seedPages(server, sealedLogId, 1);
+    const sealedEnv = testEnvelope({
+      workspaceId: sealedLogId,
+      opType: "object.update",
+      payload: { $e: { iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
+    });
+    expect((await ingest(server, [sealedEnv])).statusCode).toBe(200);
+
+    const sealedSnapId = await createUnkeyedWorkspace(server, token, "sealed-snap");
+    await seedPages(server, sealedSnapId, 1);
+    server.ctx.relay.saveSnapshot(sealedSnapId, crypto.randomUUID(), { physical: 1, logical: 0 }, 1, Buffer.from("sealed"), true);
+
+    for (const sourceId of [sealedLogId, sealedSnapId]) {
+      const clone = await cloneWorkspace(server, token, sourceId, "copy");
+      expect(clone.statusCode).toBe(409);
+      expect(clone.json().error.code).toBe("e2ee_required");
+    }
   });
 });
 

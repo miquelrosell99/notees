@@ -56,6 +56,21 @@ export function hasSqliteMagic(bytes: Uint8Array): boolean {
   return true;
 }
 
+/**
+ * True when the relay log still holds every envelope from the workspace's
+ * beginning, so wiping the local store and replaying from seq 0 rebuilds the
+ * full graph. `prunedEnvelopeCount === 0` is authoritative when present
+ * (envelope seqs are server-wide across workspaces, so `oldestSeq > 1` alone
+ * does not imply pruning); a relay that only reports `oldestSeq` falls back
+ * to `oldestSeq <= 1`, and a legacy relay reporting neither is treated as
+ * unpruned (backward-compatible).
+ */
+export function isServerLogComplete(meta: SnapshotMeta): boolean {
+  if (typeof meta.prunedEnvelopeCount === "number") return meta.prunedEnvelopeCount === 0;
+  if (meta.oldestSeq !== undefined && meta.oldestSeq !== null) return meta.oldestSeq <= 1;
+  return true;
+}
+
 /** Backoff schedule: 5s, 15s, 1m, 5m, 30m; exhausted → quarantined. */
 const RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000, 1_800_000] as const;
 const DEFAULT_BATCH_SIZE = 100;
@@ -394,6 +409,13 @@ export class SyncEngine {
   private rebuildRequested = false;
   private rebuildAttempts = 0;
   /**
+   * Once-per-session latch for the pruned-log rebuild refusal: a restored
+   * sealed snapshot on a pruned relay stays valid (snapshot + tail replay),
+   * so skipping the destructive from-0 rebuild is reported once, never
+   * escalated to a sync error or repeated every cycle.
+   */
+  private prunedRebuildReported = false;
+  /**
    * The oversize-upload report latch: the relay answers an over-cap
    * snapshot PUT with 413, and unlike transient failures that never heals by
    * retrying, so it is surfaced ONCE per session (log + onError) instead of
@@ -642,13 +664,7 @@ export class SyncEngine {
   async pull(options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean } = {}): Promise<void> {
     this.pullInFlight = true;
     try {
-      // A pending verified rebuild must not restore the server snapshot: the
-      // restored image would discard the partial replay and re-pin
-      // verifiedSeq at 0 — a crash mid-heal would never complete.
-      await this.pullInternal({
-        ...options,
-        ignoreSnapshot: options.ignoreSnapshot === true || this.rebuildPending,
-      });
+      await this.pullInternal(options);
       // The resume completed the replay: content verified through the head,
       // the upload gate is open (this pull's own maybeUploadSnapshot already
       // saw it), the flag retires.
@@ -672,7 +688,6 @@ export class SyncEngine {
     skipSnapshotUpload?: boolean;
     replayingHistory?: boolean;
   }): Promise<void> {
-    const replaying = options.replayingHistory === true || this.rebuildPending;
     this.reportPhase("fetching-snapshot", "Fetching latest snapshot…");
     const meta = await this.transport.getSnapshotMeta();
 
@@ -682,11 +697,26 @@ export class SyncEngine {
       return;
     }
 
+    // A pending verified rebuild normally skips the server snapshot so a
+    // crash mid-heal resumes the contiguous replay instead of re-pinning at
+    // the restored watermark. On a PRUNED relay log that replay can never
+    // rebuild pre-prune state — keeping the flag would skip a healthy sealed
+    // checkpoint and leave only the post-prune tail. Drop the flag so the
+    // checkpoint restores below, and surface the non-destructive diagnostic.
+    if (this.rebuildPending && !isServerLogComplete(meta)) {
+      this.rebuildPending = false;
+      this.rebuildRequested = false;
+      this.persistState();
+      this.reportPrunedRebuildSkipped(meta);
+    }
+    const replaying = options.replayingHistory === true || this.rebuildPending;
+    const ignoreSnapshot = options.ignoreSnapshot === true || this.rebuildPending;
+
     // Snapshot shortcut: restore the blob only when newer than the watermark,
     // then catch up from the seq the snapshot covers (null → 0; envelope-id
     // dedupe protects the replay).
     const snapshotIsNewer =
-      !options.ignoreSnapshot &&
+      !ignoreSnapshot &&
       meta.hasSnapshot &&
       compareHlc(meta.hlc, this.receivedHlc) > 0;
     if (snapshotIsNewer) {
@@ -1047,12 +1077,16 @@ export class SyncEngine {
    */
   private maybeScheduleVerifiedRebuild(meta: SnapshotMeta): void {
     const behind = this.cursorSeq - (meta.upToSeq ?? 0);
-    const eligible =
+    const pastThreshold =
       this.snapshotSelfHealBehindOps > 0 &&
       behind > this.snapshotSelfHealBehindOps &&
       this.transport.uploadSnapshot !== undefined &&
       this.rebuildAttempts < 2;
-    if (eligible) {
+    if (pastThreshold && !isServerLogComplete(meta)) {
+      this.reportPrunedRebuildSkipped(meta);
+      return;
+    }
+    if (pastThreshold) {
       if (!this.rebuildRequested) {
         this.rebuildRequested = true;
         console.error(
@@ -1074,6 +1108,26 @@ export class SyncEngine {
     }
   }
 
+  private prunedRebuildError(meta: SnapshotMeta): Error {
+    const detail =
+      meta.prunedEnvelopeCount !== undefined
+        ? `${meta.prunedEnvelopeCount} pruned envelope(s), oldest surviving seq ${meta.oldestSeq ?? "none"}`
+        : `oldest surviving seq ${meta.oldestSeq ?? "none"}`;
+    return new Error(
+      `verified rebuild skipped: the server log is pruned (${detail}), so replaying from seq 0 ` +
+        "cannot rebuild pre-prune state. The local store and restored snapshot were left intact " +
+        "(snapshot + tail replay); a full-log rebuild requires an unpruned log.",
+    );
+  }
+
+  private reportPrunedRebuildSkipped(meta: SnapshotMeta): void {
+    if (this.prunedRebuildReported) return;
+    this.prunedRebuildReported = true;
+    const error = this.prunedRebuildError(meta);
+    console.warn(`[sync] ${error.message}`);
+    this.callbacks.onError?.(error);
+  }
+
   /**
    * The verified rebuild: park unsent ops, wipe the derived store, replay
    * the log from seq 0 with the snapshot shortcut disabled (the contiguous
@@ -1089,8 +1143,25 @@ export class SyncEngine {
    * replay (pull ignores the snapshot) instead of restoring the stale
    * checkpoint over the partial work.
    */
-  private async runVerifiedRebuild(): Promise<void> {
+  private async runVerifiedRebuild(manual = false): Promise<void> {
     this.rebuildRequested = false;
+    // Fail closed BEFORE the wipe: replaying a pruned relay log from seq 0
+    // cannot rebuild pre-prune state, so wiping a valid restored snapshot
+    // here would destroy the only complete copy of the pre-prune graph.
+    const meta = await this.transport.getSnapshotMeta();
+    if (meta.restoreEpoch === this.restoreEpoch && !isServerLogComplete(meta)) {
+      if (this.rebuildPending) {
+        // A crashed heal left the store partially replayed: clear the flag so
+        // the next pull restores the sealed checkpoint + tail instead of
+        // resuming a from-0 replay that can never converge on a pruned log.
+        this.rebuildPending = false;
+        this.persistState();
+      }
+      const error = this.prunedRebuildError(meta);
+      if (manual) throw error;
+      this.reportPrunedRebuildSkipped(meta);
+      return;
+    }
     this.rebuildAttempts += 1;
     this.reportPhase("rebuilding", "Rebuilding the local store to refresh the server snapshot…");
     const parked = this.outbox.parkUnsent();
@@ -1393,7 +1464,7 @@ const summaries = this.store.applyMany(ordered, {
     this.inFlightSync = (async (): Promise<void> => {
       this.setStatus("syncing");
       try {
-        await this.runVerifiedRebuild();
+        await this.runVerifiedRebuild(true);
         this.setStatus("idle", null);
       } catch (err) {
         const error = asError(err);

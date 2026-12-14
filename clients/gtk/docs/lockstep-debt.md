@@ -69,15 +69,26 @@ the stale image being served, re-restored right after every client wipe, so
 the documented repair (bump + restart) could never fix a poisoned
 checkpoint. Port both to this engine; Flutter needs the same pair.
 
-### Verified-rebuild self-heal — RETIRED before it ever ported
+### Server-side snapshot mint — RETIRED; client verified-rebuild self-heal — NOT yet ported
 
-The TS reference's `ensureSnapshotAfterReplay` self-heal (2026-12-01) was
-DELETED with the E2EE-only removal: its premise was minting a plaintext
-snapshot image of a sealed log — exactly the poisoned-snapshot class the
-removal eradicates (snapshots are client-destined checkpoints; the server
-never installs or mints one, and the derived projections that fed the heal
-skip sealed envelopes, so the heal rebuilt content-empty stores). No port
-is wanted; the upload gate above stands on its own (a keyed client with a
-verified cursor uploads; the relay snapshot's coverage watermark rides the
-log).
+The TS server's `ensureSnapshotAfterReplay` self-heal was DELETED with the
+E2EE-only removal: its premise was minting a plaintext snapshot image of a
+sealed log from the server's stripped derived store. No server-side mint is
+wanted (and `saveSnapshot` / `/compact` / `/clone` now refuse sealed
+workspaces outright).
+
+The TS **client** engine (`@notees/sync`) separately ships a client-side
+verified rebuild (`snapshotSelfHealBehindOps`, default 10,000, plus the
+manual `rebuildFromServer()`): when an upload-gated restored device faces a
+critically stale relay checkpoint on a COMPLETE log, it parks unsent ops,
+wipes the local store, replays from seq 0 (`ignoreSnapshot: true`), and
+uploads a fresh sealed checkpoint. Neither that heal nor `rebuildFromServer`
+is ported to GTK yet. When porting either, the relay's `GET /snapshot` meta
+now carries optional `oldestSeq` and `prunedEnvelopeCount` (accepted by GTK's
+`SnapshotMeta`/`RelayStats`): gate the wipe on `isServerLogComplete(meta)`
+(`prunedEnvelopeCount === 0`, falling back to `oldestSeq <= 1`, else `true`)
+so a pruned relay log NEVER wipes a valid restored sealed snapshot — skip
+with a non-destructive diagnostic and keep snapshot + tail replay, and clear
+any persisted `rebuildPending` flag on a pruned log. Flutter needs the same
+gate (`LatestSnapshotResponse.isServerLogComplete`).
 

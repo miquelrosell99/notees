@@ -627,9 +627,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["not_found", "forbidden"],
   }],
   ["post", "/api/workspaces/:id/clone", {
-    summary: "Clone a workspace from its derived snapshot image (owner-only; session required)",
+    summary: "Clone an unkeyed workspace from its derived snapshot image (owner-only; session required)",
     description:
-      "Creates a FRESH envelope-empty workspace and installs a consistent snapshot image of the source's derived store (every workspace_id row rewritten). The clone's relay log starts EMPTY — the history is not in the log; the installed snapshot row is load-bearing (a derived wipe rehydrates from the snapshot, not the log). The source must carry node rows (422 otherwise); a failure after the workspace row is created rolls the half workspace back best-effort.",
+      "Creates a FRESH envelope-empty workspace and installs a consistent snapshot image of the source's derived store (every workspace_id row rewritten). The clone's relay log starts EMPTY — the history is not in the log; the installed snapshot row is load-bearing (a derived wipe rehydrates from the snapshot, not the log). Sealed/E2EE source workspaces (a workspace_key row, a sealed snapshot, or sealed log envelopes) refuse 409 e2ee_required BEFORE creating anything — the server's derived store skips sealed envelopes, so cloning sealed content requires a keyed client. The source must carry node rows (422 otherwise); a failure after the workspace row is created rolls the half workspace back best-effort.",
     tags: ["Workspaces"],
     requestBody: {
       type: "object",
@@ -637,7 +637,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       properties: { name: { type: "string" } },
     },
     success: { status: 201, description: "the new workspace id, name, and node count" },
-    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict", "e2ee_required"],
   }],
   ["get", "/api/workspaces/:id/key", {
     summary: "The workspace's wrapped E2EE key (member-scoped; opaque to the server)",
@@ -1051,7 +1051,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed"],
   }],
   ["get", "/api/relay/v2/snapshot", {
-    summary: "Latest snapshot pointer for a workspace",
+    summary: "Latest snapshot pointer and log-completeness metadata for a workspace",
+    description:
+      "Returns {snapshotId, hlc, hasSnapshot, restoreEpoch, upToSeq, sealed, oldestSeq, prunedEnvelopeCount}. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -1110,7 +1112,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found"],
   }],
   ["post", "/api/relay/v2/compact", {
-    summary: "Snapshot the derived state up to an HLC and optionally prune covered envelopes",
+    summary: "Snapshot an unkeyed workspace's derived state up to an HLC and optionally prune covered envelopes",
+    description:
+      "Requires a non-empty dataBase64 derived-store image (seed-parity gated). Sealed/E2EE workspaces refuse 409 e2ee_required: the server's derived projection skips sealed envelopes, so upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) and prune via POST /api/admin/prune.",
     tags: ["Relay"],
     requestBody: {
       type: "object",
@@ -1128,12 +1132,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
         dataBase64: { type: "string", default: "" },
       },
     },
-    errors: ["validation_failed"],
+    errors: ["validation_failed", "conflict", "e2ee_required"],
   }],
   ["get", "/api/relay/v2/stats", {
-    summary: "Workspace relay stats (envelope/snapshot counts, max HLC, restore epoch, projection readiness)",
+    summary: "Workspace relay stats (envelope/snapshot counts, log-pruning metadata, max HLC, restore epoch, projection readiness)",
     description:
-      "Carries projectionReady/projectionPending/projectionDiverged plus live rebuild progress (projectionPhase: replaying | indexing | verifying | null, projectionAppliedSeq, projectionTargetSeq, projectionStartedAt). While projectionReady=false, content reads through the derived projection may be incomplete.",
+      "Carries oldestSeq (oldest surviving envelope seq, null when empty), prunedEnvelopeCount (> 0 when the log was pruned), compactedOperationCount, projectionReady/projectionPending/projectionDiverged plus live rebuild progress (projectionPhase: replaying | indexing | verifying | null, projectionAppliedSeq, projectionTargetSeq, projectionStartedAt). While projectionReady=false, content reads through the derived projection may be incomplete.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],

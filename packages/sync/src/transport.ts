@@ -546,6 +546,8 @@ interface RelayRow {
 export class MemoryRelay {
   private log: RelayRow[] = [];
   private readonly seqById = new Map<string, number>();
+  private nextSeq = 1;
+  private prunedCount = 0;
   private epoch = 0;
   private snapshotBytes: Buffer | null = null;
   private snapshotHlc: Hlc = { physical: 0, logical: 0 };
@@ -560,21 +562,29 @@ export class MemoryRelay {
     const seqs: Record<string, number> = {};
     for (const envelope of envelopes) {
       if (this.seqById.has(envelope.id)) continue;
-      const seq = this.log.length + 1;
+      const seq = this.nextSeq++;
       this.log.push({ envelope, seq });
       this.seqById.set(envelope.id, seq);
       savedIds.push(envelope.id);
       seqs[envelope.id] = seq;
     }
     if (savedIds.length > 0) {
-      const committed = savedIds.map(
-        (id) => this.log[this.seqById.get(id)! - 1]!.envelope,
-      );
+      const byId = new Map(this.log.map((row) => [row.envelope.id, row.envelope]));
+      const committed = savedIds.map((id) => byId.get(id)!);
       for (const subscriber of this.subscribers) {
         subscriber.onOps?.(committed, { ...seqs });
       }
     }
     return { savedCount: savedIds.length, savedIds };
+  }
+
+  /** Test support: prune envelopes with seq <= upToSeq (mirrors RelayStorage.pruneEnvelopes). */
+  pruneUpToSeq(upToSeq: number): number {
+    const before = this.log.length;
+    this.log = this.log.filter((row) => row.seq > upToSeq);
+    const pruned = before - this.log.length;
+    this.prunedCount += pruned;
+    return pruned;
   }
 
   /** POST /catch-up: exclusive lower bound, ascending seq, tail-covering cursor. */
@@ -599,6 +609,8 @@ export class MemoryRelay {
       restoreEpoch: this.epoch,
       upToSeq: this.snapshotUpToSeq,
       sealed: this.snapshotSealed,
+      oldestSeq: this.log[0]?.seq ?? null,
+      prunedEnvelopeCount: this.prunedCount,
     };
   }
 
@@ -615,7 +627,7 @@ export class MemoryRelay {
   putSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): void {
     this.snapshotBytes = Buffer.from(bytes);
     this.snapshotHlc = hlc;
-    this.snapshotUpToSeq = this.log.length;
+    this.snapshotUpToSeq = this.nextSeq - 1;
     this.snapshotSealed = sealed;
   }
 
@@ -664,6 +676,8 @@ export class MemoryRelay {
     if (options.clearLog) {
       this.log = [];
       this.seqById.clear();
+      this.nextSeq = 1;
+      this.prunedCount = 0;
     }
   }
 
@@ -689,7 +703,7 @@ export class MemoryRelay {
 
   /** Test support: replace an envelope's payload in place (tamper tests). */
   replacePayload(id: string, payload: unknown): void {
-    const row = this.log[this.seqById.get(id)! - 1];
+    const row = this.log.find((entry) => entry.envelope.id === id);
     if (row === undefined) throw new Error(`MemoryRelay: no envelope with id ${id}`);
     row.envelope = { ...row.envelope, payload: payload as Envelope["payload"] };
   }

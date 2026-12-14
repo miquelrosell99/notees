@@ -301,5 +301,52 @@ void main() {
       expect(response.upToSeq, isNull);
       expect(response.hasSnapshot, isFalse);
     });
+
+    test('parses optional log-pruning metadata and treats legacy/meta offsets as complete', () {
+      final legacy = LatestSnapshotResponse.fromJson({
+        'snapshotId': 'snap-1',
+        'hlc': {'physical': 100, 'logical': 0},
+        'hasSnapshot': true,
+        'restoreEpoch': 0,
+        'upToSeq': 512,
+      });
+      expect(legacy.oldestSeq, isNull);
+      expect(legacy.prunedEnvelopeCount, isNull);
+      expect(legacy.isServerLogComplete, isTrue);
+
+      final multiWorkspaceUnpruned = LatestSnapshotResponse.fromJson({
+        'snapshotId': 'snap-1',
+        'hlc': {'physical': 100, 'logical': 0},
+        'hasSnapshot': true,
+        'restoreEpoch': 0,
+        'upToSeq': 512,
+        'oldestSeq': 500,
+        'prunedEnvelopeCount': 0,
+      });
+      expect(multiWorkspaceUnpruned.oldestSeq, 500);
+      expect(multiWorkspaceUnpruned.prunedEnvelopeCount, 0);
+      expect(multiWorkspaceUnpruned.isServerLogComplete, isTrue);
+
+      final pruned = LatestSnapshotResponse.fromJson({
+        'snapshotId': 'snap-1',
+        'hlc': {'physical': 100, 'logical': 0},
+        'hasSnapshot': true,
+        'restoreEpoch': 0,
+        'upToSeq': 512,
+        'oldestSeq': 501,
+        'prunedEnvelopeCount': 500,
+      });
+      expect(pruned.isServerLogComplete, isFalse);
+
+      final oldestSeqOnly = LatestSnapshotResponse.fromJson({
+        'snapshotId': 'snap-1',
+        'hlc': {'physical': 100, 'logical': 0},
+        'hasSnapshot': true,
+        'restoreEpoch': 0,
+        'upToSeq': 512,
+        'oldestSeq': 501,
+      });
+      expect(oldestSeqOnly.isServerLogComplete, isFalse);
+    });
   });
 }

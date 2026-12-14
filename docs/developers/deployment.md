@@ -126,15 +126,20 @@ Everything the server owns lives under `NOTEES_DATA_DIR`:
 Two properties fall out of the layout:
 
 - **`derived/` is a cache.** Deleting it changes nothing semantically — the server
-  rehydrates each workspace from the log (snapshot fast path, then seq-ordered replay)
-  on next access (`apps/server/src/workspace-store.ts`).
+  rehydrates each workspace by replaying the log from seq 0 (skipping sealed `$e`
+  envelopes, which only keyed clients can open) on next access
+  (`apps/server/src/workspace-store.ts`). Never copy `derived/*.db` into `snapshots/`
+  or save it as a snapshot: `saveSnapshot` refuses plaintext writes on sealed
+  workspaces and stripped/empty projections.
 - **`relay.db` plus `workspaces/` is the whole dataset.** `snapshots/` is optional
   acceleration; asset *metadata* (hashes, mime, names, refcounts) is rows in `relay.db`,
   so asset files are integrity-checkable against it. Snapshot **retention is one
-  per workspace**: every `saveSnapshot` (the `/compact`
+  per workspace**: every accepted `saveSnapshot` (the `/compact`
   and client-upload paths alike) prunes the workspace's older snapshots — rows
   and files — because a snapshot is a FULL derived checkpoint and only the
-  newest is ever served. Before that ruling the corpus accumulated unboundedly
+  newest is ever served. The prune runs ONLY after the incoming image passes
+  the sealed-lineage and sanity gates (`SnapshotGuardError` keeps the prior
+  checkpoint intact). Before that ruling the corpus accumulated unboundedly
   (418 personal snapshots ≈ 49 GB); manual cleanup is only needed for
   pre-ruling leftovers.
 
@@ -161,19 +166,21 @@ is ignored while the env var is set.
 What ships today:
 
 - **Snapshot endpoint** — `POST /api/relay/v2/compact` with
-  `{"workspaceId", "upToHlc", "prune", "dataBase64"}` snapshots derived state up to an HLC
-  and optionally prunes covered envelopes (`prune: true` requires non-empty data);
-  `GET /snapshot/data?workspaceId=…` downloads the blob; clients may also upload
-  snapshots (`PUT /snapshot/data`). Snapshot bytes are a serialized derived-state SQLite
-  database — restorable as-is, and the server itself uses them as a hydrate fast path.
-  Two import surfaces ride the same bytes (owner/API-key):
-  `POST /api/workspaces/:id/clone` duplicates a workspace server-side (consistent
-  online backup of the live derived store, `workspace_id` rewrite in ~0.1 s at 125 MB,
-  installed as the clone's derived file + snapshot), and
-  `PUT /snapshot/data?mode=import` installs an external image into an envelope-empty
-  workspace (`scripts/import-snapshot.mjs` is the driver). Both are checkpoint-based:
-  the target's log starts empty and the installed snapshot is load-bearing for
-  rebuilds. Per-envelope `POST /batch` remains the log-faithful path for history.
+  `{"workspaceId", "upToHlc", "prune", "dataBase64"}` snapshots an UNKEYED workspace's
+  derived state up to an HLC and optionally prunes covered envelopes (non-empty
+  seed-parity-checked `dataBase64` required; sealed/E2EE workspaces refuse `409
+  e2ee_required` — upload a sealed checkpoint from a keyed client via `PUT
+  /snapshot/data` and prune via `POST /api/admin/prune`);
+  `GET /snapshot/data?workspaceId=…` downloads the blob; keyed clients upload
+  sealed checkpoints (`PUT /snapshot/data`, single or multipart part+commit).
+  `POST /api/workspaces/:id/clone` duplicates an UNKEYED legacy workspace server-side
+  (consistent online backup of the live derived store, `workspace_id` rewrite,
+  installed as the clone's derived file + snapshot); sealed/E2EE sources refuse `409
+  e2ee_required` — clone through a keyed client. `PUT /snapshot/data?mode=import` is
+  RETIRED (404): the server never installs a plaintext image. Cloned workspaces are
+  checkpoint-based: the target's log starts empty and the installed snapshot is
+  load-bearing for rebuilds, so `snapshots/` must be in the backup. Per-envelope
+  `POST /batch` remains the log-faithful path for history.
 - **File-level backup** — copy `relay.db` + `snapshots/` + `derived/` + `workspaces/`
   while the server is stopped (simplest consistent option; SQLite file copies are safe
   when idle). A log-faithful workspace rebuilds `derived/` by replaying `relay.db`, so

@@ -1164,3 +1164,48 @@ def test_relay_stats_accepts_the_projection_readiness_fields() -> None:
     assert new.projection_pending == 3
     assert new.projection_diverged is False
     assert isinstance(new.max_hlc, Hlc)
+
+
+def test_snapshot_and_stats_accept_the_log_pruning_fields() -> None:
+    """Log-pruning metadata (oldestSeq / prunedEnvelopeCount): the strict
+    extra="forbid" models must accept BOTH the legacy shape (fields omitted)
+    and the pruned/unpruned shapes a newer relay serves."""
+    from notees_gtk.core.api.client import RelayStats, SnapshotMeta
+
+    meta_base = {
+        "snapshotId": "snap-1",
+        "hlc": {"physical": 10, "logical": 0},
+        "hasSnapshot": True,
+        "restoreEpoch": 0,
+        "upToSeq": 100,
+        "sealed": True,
+    }
+    legacy_meta = SnapshotMeta.model_validate(meta_base)
+    assert legacy_meta.oldest_seq is None
+    assert legacy_meta.pruned_envelope_count is None
+
+    unpruned_meta = SnapshotMeta.model_validate({**meta_base, "oldestSeq": 500, "prunedEnvelopeCount": 0})
+    assert unpruned_meta.oldest_seq == 500
+    assert unpruned_meta.pruned_envelope_count == 0
+
+    pruned_meta = SnapshotMeta.model_validate(
+        {**meta_base, "snapshotId": "", "hasSnapshot": False, "upToSeq": None, "oldestSeq": None, "prunedEnvelopeCount": 100}
+    )
+    assert pruned_meta.oldest_seq is None
+    assert pruned_meta.pruned_envelope_count == 100
+
+    stats_base = {
+        "envelopeCount": 10,
+        "snapshotCount": 1,
+        "compactedOperationCount": 100,
+        "maxHlc": {"physical": 10, "logical": 0},
+        "restoreEpoch": 0,
+        "latestSnapshotHlc": {"physical": 10, "logical": 0},
+    }
+    legacy_stats = RelayStats.model_validate(stats_base)
+    assert legacy_stats.oldest_seq is None
+    assert legacy_stats.pruned_envelope_count is None
+
+    pruned_stats = RelayStats.model_validate({**stats_base, "oldestSeq": 101, "prunedEnvelopeCount": 100})
+    assert pruned_stats.oldest_seq == 101
+    assert pruned_stats.pruned_envelope_count == 100

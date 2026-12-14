@@ -257,10 +257,47 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
     expect(after).toEqual(before);
   });
 
-  it("a bundle → 201, the clone carries its OWN key row (the source's wrap is not reused)", async () => {
+  it("a bundle on a sealed/E2EE source → 409 e2ee_required BEFORE any clone is minted", async () => {
     server = await makeTestServer();
     const { token } = await setupUser();
     const sourceId = await keyedSourceWithPage(token);
+    const before = await listWorkspaceIds(token);
+
+    const response = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${sourceId}/clone`,
+      headers: sessionHeaders(token),
+      payload: { name: "copy", wrappedKey: "Y2xvbmU" },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe("e2ee_required");
+    expect(response.json().error.message).toContain("keyed client");
+    expect(await listWorkspaceIds(token)).toEqual(before);
+
+    const sourceKey = await server.app.inject({
+      method: "GET",
+      url: `/api/workspaces/${sourceId}/key`,
+      headers: sessionHeaders(token),
+    });
+    expect(sourceKey.statusCode).toBe(200);
+    expect(sourceKey.json()).toEqual({ wrappedKey: "c291cmNl" });
+  });
+
+  it("a bundle on an unkeyed legacy source → 201, the clone carries its OWN key row (the source has none)", async () => {
+    server = await makeTestServer();
+    const { token } = await setupUser();
+    const me = await server.app.inject({ method: "GET", url: "/api/auth/me", headers: sessionHeaders(token) });
+    const userId = me.json().id as string;
+    const sourceId = server.ctx.auth.createWorkspace({ name: "legacy-source", createdBy: userId });
+    server.ctx.auth.addMember(sourceId, userId, "owner");
+    await seedSystem(server, sourceId);
+    expect(
+      (
+        await ingest(server, [
+          testEnvelope({ workspaceId: sourceId, opType: "object.create", payload: pagePayload("cloned page") }),
+        ])
+      ).statusCode,
+    ).toBe(200);
 
     const response = await server.app.inject({
       method: "POST",
@@ -280,14 +317,13 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
     expect(cloneKey.statusCode).toBe(200);
     expect(cloneKey.json()).toEqual({ wrappedKey: "Y2xvbmU" });
 
-    // The source's custody row is untouched.
+    // The unkeyed source stays keyless — the clone's wrap is its own.
     const sourceKey = await server.app.inject({
       method: "GET",
       url: `/api/workspaces/${sourceId}/key`,
       headers: sessionHeaders(token),
     });
-    expect(sourceKey.statusCode).toBe(200);
-    expect(sourceKey.json()).toEqual({ wrappedKey: "c291cmNl" });
+    expect(sourceKey.statusCode).toBe(404);
   });
 });
 

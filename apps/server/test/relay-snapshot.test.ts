@@ -1,8 +1,9 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
 
 import { Store } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
@@ -11,6 +12,7 @@ import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import { closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, seedSystem, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
 import { buildServer } from "../src/index.js";
+import { SnapshotGuardError } from "../src/relay-storage.js";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -64,6 +66,8 @@ describe("snapshots", () => {
       restoreEpoch: 0,
       upToSeq: null,
       sealed: false,
+      oldestSeq: null,
+      prunedEnvelopeCount: 0,
     });
   });
 
@@ -553,6 +557,265 @@ describe("POST /compact", () => {
       })
     ).json();
     expect(stats.envelopeCount).toBe(1);
+    expect(stats.prunedEnvelopeCount).toBe(0);
+  });
+
+  it("prune:false without dataBase64 is rejected 422 — never writes an empty snapshot or prunes the previous one", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("keep") })]);
+    const firstId = crypto.randomUUID();
+    server.ctx.relay.saveSnapshot(
+      server.workspaceId,
+      firstId,
+      { physical: 100, logical: 2 },
+      1,
+      seededImageBytes(),
+      false,
+    );
+
+    const res = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/compact",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: {
+        workspaceId: server.workspaceId,
+        upToHlc: { physical: 9_999_999_999_999, logical: 0 },
+        prune: false,
+      },
+    });
+    expect(res.statusCode).toBe(422);
+    const meta = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(meta.json()).toMatchObject({ snapshotId: firstId, sealed: false });
+  });
+
+  it("a sealed workspace refuses 409 e2ee_required — neither a valid plaintext baseline nor prune:false can replace or prune the sealed checkpoint", async () => {
+    server = await makeTestServer();
+    await seedSystem(server, server.workspaceId);
+    await ingest(server, [
+      testEnvelope({
+        opType: "object.update",
+        payload: { $e: { iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
+      }),
+    ]);
+    const put = await putSnapshot(100, 2);
+    expect(put.statusCode).toBe(201);
+    const sealedId = put.json().snapshotId as string;
+
+    for (const prune of [true, false]) {
+      const res = await server.app.inject({
+        method: "POST",
+        url: "/api/relay/v2/compact",
+        headers: { "content-type": "application/json", ...server.authHeaders },
+        payload: {
+          workspaceId: server.workspaceId,
+          upToHlc: { physical: 9_999_999_999_999, logical: 0 },
+          prune,
+          dataBase64: seededImageBytes().toString("base64"),
+        },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("e2ee_required");
+      expect(res.json().error.message).toContain("PUT /api/relay/v2/snapshot/data");
+      expect(res.json().error.message).toContain("POST /api/admin/prune");
+    }
+
+    // The sealed checkpoint row + blob and the log both survived untouched.
+    const meta = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(meta.json()).toMatchObject({ snapshotId: sealedId, sealed: true, prunedEnvelopeCount: 0 });
+    expect(existsSync(join(server.dataDir, "snapshots", `${sealedId}.db`))).toBe(true);
+    const data = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}`,
+      headers: server.authHeaders,
+    });
+    expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
+    const stats = (
+      await server.app.inject({
+        method: "GET",
+        url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
+        headers: server.authHeaders,
+      })
+    ).json();
+    expect(stats.envelopeCount).toBeGreaterThan(0);
+    expect(stats.prunedEnvelopeCount).toBe(0);
+  });
+});
+
+describe("saveSnapshot — sealed-lineage and retention guards", () => {
+  function plaintextStoreBytes(userProperty: boolean): Buffer {
+    const store = Store.open(betterSqlite3Backend(":memory:"));
+    try {
+      for (const envelope of buildSystemSeedEnvelopes((opType, payload) =>
+        testEnvelope({ workspaceId: TEST_WORKSPACE, opType, payload }),
+      )) {
+        store.apply(envelope);
+      }
+      store.apply(testEnvelope({ opType: "object.create", payload: pagePayload("page") }));
+      if (userProperty) {
+        store.apply(
+          testEnvelope({
+            opType: "propertySchema.create",
+            payload: { propertySchemaId: crypto.randomUUID(), name: "custom-prop", type: "text" },
+          }),
+        );
+      }
+      return Buffer.from(store.snapshot());
+    } finally {
+      store.close();
+    }
+  }
+
+  it("refuses to overwrite a sealed snapshot with a plaintext image (no custody row required) and keeps the sealed blob", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+    const put = await putSnapshot(100, 2);
+    const sealedId = put.json().snapshotId as string;
+
+    expect(() =>
+      server!.ctx.relay.saveSnapshot(
+        server!.workspaceId,
+        crypto.randomUUID(),
+        { physical: 200, logical: 0 },
+        1,
+        plaintextStoreBytes(false),
+        false,
+      ),
+    ).toThrow(SnapshotGuardError);
+
+    expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.id).toBe(sealedId);
+    expect(existsSync(join(server.dataDir, "snapshots", `${sealedId}.db`))).toBe(true);
+    expect(server.ctx.relay.readSnapshotData(sealedId)?.equals(SNAPSHOT_BYTES)).toBe(true);
+  });
+
+  it("refuses any plaintext snapshot on a workspace carrying sealed $e envelopes, even before a sealed checkpoint exists", async () => {
+    server = await makeTestServer();
+    await ingest(server, [
+      testEnvelope({
+        opType: "object.create",
+        payload: { $e: { iv: "AAAAAAAAAAAAAAAA", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
+      }),
+    ]);
+    expect(() =>
+      server!.ctx.relay.saveSnapshot(
+        server!.workspaceId,
+        crypto.randomUUID(),
+        { physical: 200, logical: 0 },
+        1,
+        plaintextStoreBytes(true),
+        false,
+      ),
+    ).toThrow(SnapshotGuardError);
+    expect(server.ctx.relay.latestSnapshot(server.workspaceId)).toBeNull();
+  });
+
+  it("refuses an empty, unparseable, or zero-user-property plaintext projection replacing a populated checkpoint", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+    const good = plaintextStoreBytes(true);
+    const firstId = crypto.randomUUID();
+    server.ctx.relay.saveSnapshot(server.workspaceId, firstId, { physical: 100, logical: 0 }, 1, good, false);
+
+    for (const bad of [Buffer.alloc(0), Buffer.from("not-a-store"), plaintextStoreBytes(false)]) {
+      expect(() =>
+        server!.ctx.relay.saveSnapshot(
+          server!.workspaceId,
+          crypto.randomUUID(),
+          { physical: 200, logical: 0 },
+          1,
+          bad,
+          false,
+        ),
+      ).toThrow(SnapshotGuardError);
+      expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.id).toBe(firstId);
+      expect(server.ctx.relay.readSnapshotData(firstId)?.equals(good)).toBe(true);
+    }
+  });
+});
+
+describe("log-pruning metadata (GET /snapshot + GET /stats)", () => {
+  it("reports oldestSeq > 1 with prunedEnvelopeCount: 0 for an unpruned later workspace (seqs are server-wide)", async () => {
+    server = await makeTestServer();
+    const secondWorkspace = "22222222-3333-4444-8555-666666666666";
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("first-ws") })]);
+    await ingest(server, [
+      testEnvelope({ workspaceId: secondWorkspace, opType: "object.create", payload: pagePayload("second-ws") }),
+    ]);
+
+    const meta = await server.app.inject({
+      method: "GET",
+      url: `/api/relay/v2/snapshot?workspaceId=${secondWorkspace}`,
+      headers: server.authHeaders,
+    });
+    expect(meta.json().oldestSeq).toBeGreaterThan(1);
+    expect(meta.json().prunedEnvelopeCount).toBe(0);
+    const stats = (
+      await server.app.inject({
+        method: "GET",
+        url: `/api/relay/v2/stats?workspaceId=${secondWorkspace}`,
+        headers: server.authHeaders,
+      })
+    ).json();
+    expect(stats.oldestSeq).toBeGreaterThan(1);
+    expect(stats.prunedEnvelopeCount).toBe(0);
+  });
+
+  it("reports prunedEnvelopeCount > 0 after /api/admin/prune and after a direct-SQL head delete", async () => {
+    server = await makeTestServer();
+    const directWorkspace = "33333333-4444-4555-8666-777777777777";
+    for (let i = 0; i < 4; i += 1) {
+      await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload(`p${i}`) })]);
+      await ingest(server, [
+        testEnvelope({ workspaceId: directWorkspace, opType: "object.create", payload: pagePayload(`d${i}`) }),
+      ]);
+    }
+    expect((await putSnapshot(9_999_999_999_999, 0)).statusCode).toBe(201);
+
+    const prune = await server.app.inject({
+      method: "POST",
+      url: "/api/admin/prune",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { workspaceId: server.workspaceId, retentionDays: 0, vacuum: false },
+    });
+    expect(prune.statusCode).toBe(200);
+    expect(prune.json().prunedCount).toBe(4);
+
+    const prunedMeta = (
+      await server.app.inject({
+        method: "GET",
+        url: `/api/relay/v2/snapshot?workspaceId=${server.workspaceId}`,
+        headers: server.authHeaders,
+      })
+    ).json();
+    expect(prunedMeta.prunedEnvelopeCount).toBe(4);
+    expect(prunedMeta.oldestSeq).toBeNull();
+
+    // Direct-SQL head delete bypassing compaction_segment: the workspace_log
+    // first_seq baseline still catches the missing head envelopes.
+    const raw = new Database(join(server.dataDir, "relay.db"));
+    try {
+      raw
+        .prepare("DELETE FROM envelope WHERE workspace_id = ? AND seq <= (SELECT MIN(seq) + 1 FROM envelope WHERE workspace_id = ?)")
+        .run(directWorkspace, directWorkspace);
+    } finally {
+      raw.close();
+    }
+    const directStats = (
+      await server.app.inject({
+        method: "GET",
+        url: `/api/relay/v2/stats?workspaceId=${directWorkspace}`,
+        headers: server.authHeaders,
+      })
+    ).json();
+    expect(directStats.prunedEnvelopeCount).toBeGreaterThanOrEqual(2);
+    expect(directStats.oldestSeq).toBeGreaterThan(1);
   });
 });
 
@@ -569,6 +832,8 @@ describe("GET /stats", () => {
       envelopeCount: 0,
       snapshotCount: 0,
       compactedOperationCount: 0,
+      oldestSeq: null,
+      prunedEnvelopeCount: 0,
       maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
       latestSnapshotHlc: null,
@@ -593,6 +858,8 @@ describe("GET /stats", () => {
       envelopeCount: 0,
       snapshotCount: 0,
       compactedOperationCount: 0,
+      oldestSeq: null,
+      prunedEnvelopeCount: 0,
       maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
       latestSnapshotHlc: null,

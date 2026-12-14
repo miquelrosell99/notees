@@ -43,6 +43,7 @@ import { AppError } from "./errors.js";
 import { actorIdForUser, type Principal } from "./identity.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { parseApiScopes } from "./scopes.js";
+import { SnapshotGuardError } from "./relay-storage.js";
 import { WorkspaceImageError } from "./workspace-store.js";
 
 const emailSchema = z.string().trim().email();
@@ -363,6 +364,9 @@ export function rethrowImageError(error: unknown): never {
       error.status === 409 ? "conflict" : "validation_failed",
       error.message,
     );
+  }
+  if (error instanceof SnapshotGuardError) {
+    throw new AppError(409, "conflict", error.message);
   }
   throw error;
 }
@@ -897,6 +901,19 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
         422,
         "keying_required",
         "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)",
+      );
+    }
+    if (ctx.relay.isSealedWorkspace(sourceId)) {
+      // snapshotImage reads the server's derived DB, which skips `$e`
+      // envelopes — cloning it would install a stripped plaintext store and
+      // save it as a sealed=false snapshot. Nor can the server copy the
+      // source's sealed blob: the target's wrappedKey is opaque and may wrap
+      // a different workspace key. Only a keyed client can clone honestly.
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — the server cannot clone sealed content from its stripped derived projection. " +
+          "Clone through a keyed client (which decrypts with the source key and writes sealed envelopes / a sealed checkpoint under the new workspace key).",
       );
     }
     let bytes: Buffer;

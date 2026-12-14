@@ -104,10 +104,10 @@ export const ERROR_TAXONOMY: Readonly<
   // disabled (F2: an absent row means enabled, so only an explicit
   // disabled row answers this).
   feature_disabled: { status: 403, description: "the workspace's readItLater feature is disabled" },
-  // POST /api/capture/web-page: the workspace carries a workspace_key row —
-  // the server holds no plaintext channel into encrypted stores; the
-  // client captures through the tab relay instead.
-  e2ee_required: { status: 409, description: "workspace is end-to-end encrypted — capture through an open client" },
+  // Workspace is end-to-end encrypted and the server holds no plaintext
+  // channel: capture rides the tab relay; /compact and /clone refuse to
+  // image the stripped derived projection and name the keyed-client route.
+  e2ee_required: { status: 409, description: "workspace is end-to-end encrypted — use a keyed client (the server never images sealed stores)" },
   // POST /api/calendars: the subscription's timezone must be a real IANA
   // zone (the feed's times convert into it).
   invalid_timezone: { status: 422, description: "the calendar subscription's timezone is not a valid IANA zone" },

@@ -98,13 +98,16 @@ class SnapshotMeta(BaseModel):
     """Snapshot metadata from ``GET /api/relay/v2/snapshot `` (WIRE.md).
 
     Wire shape: ``snapshotId ``, ``hlc ``, ``hasSnapshot ``, ``restoreEpoch ``,
-    ``upToSeq `` (null when no snapshot exists), ``sealed ``. ``workspaceId ``
-    deliberately does not ride along — the client asked for exactly one
-    workspace. ``sealed `` declares what the blob IS: ``True `` = a sealed
-    image (a keyed client sealed it); ``False `` = a plaintext derived store
-    (a pre-E2EE legacy client upload, or the server's own self-heal snapshot)
-    — the restore contract in :meth:`SyncEngine.maybe_restore_snapshot` keys
-    off it.
+    ``upToSeq `` (null when no snapshot exists), ``sealed ``, plus the optional
+    log-pruning fields ``oldestSeq `` (null when the log is empty) and
+    ``prunedEnvelopeCount `` (> 0 means a from-scratch replay cannot rebuild
+    pre-prune state). ``workspaceId `` deliberately does not ride along — the
+    client asked for exactly one workspace. ``sealed `` declares what the blob
+    IS: ``True `` = a sealed image (a keyed client sealed it); ``False `` = a
+    plaintext derived store (a pre-E2EE legacy client upload, or the server's
+    own stripped projection) — the restore contract in
+    :meth:`SyncEngine.maybe_restore_snapshot` keys off it. Both shapes (older
+    servers omitting the pruning fields, newer servers carrying them) parse.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -115,6 +118,8 @@ class SnapshotMeta(BaseModel):
     restore_epoch: int
     up_to_seq: int | None
     sealed: bool = False
+    oldest_seq: int | None = None
+    pruned_envelope_count: int | None = None
 
 
 class SnapshotUploadResult(BaseModel):
@@ -131,9 +136,10 @@ class SnapshotUploadResult(BaseModel):
 class RelayStats(BaseModel):
     """Relay statistics from ``GET /api/relay/v2/stats `` (WIRE.md).
 
-    The projection-readiness fields (the reindex-observability slice) are
-    optional: servers predating the signal omit them, and the strict model
-    must accept BOTH shapes.
+    The projection-readiness fields (the reindex-observability slice) and the
+    log-pruning fields (``oldestSeq ``, ``prunedEnvelopeCount ``) are optional:
+    servers predating either signal omit them, and the strict model must
+    accept BOTH shapes.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
@@ -147,6 +153,8 @@ class RelayStats(BaseModel):
     projection_ready: bool | None = None
     projection_pending: int | None = None
     projection_diverged: bool | None = None
+    oldest_seq: int | None = None
+    pruned_envelope_count: int | None = None
 
 
 class AssetInfo(BaseModel):
