@@ -113,7 +113,7 @@ function operationFor(spec: InternalOperationSpec): JsonSchema {
       // reverse-domain or UUID) pass their own description via params.
       description:
         spec.params?.id ?? "UUIDv7 node/class/property-schema/workspace id (identity is always the uuid).",
-      schema: spec.params?.id !== undefined ? { type: "string" } : { type: "string", format: "uuid" },
+      schema: spec.params?.id !== undefined ? { type: "string" } : { description: "shared space UUID", format: "uuid" },
     });
   }
   for (const [name, param] of Object.entries(spec.params ?? {})) {
@@ -159,7 +159,7 @@ function operationFor(spec: InternalOperationSpec): JsonSchema {
 }
 
 /** uuid-shaped object id used across request bodies. */
-const objectIdField: JsonSchema = { type: "string", format: "uuid" };
+const objectIdField: JsonSchema = { description: "shared space UUID", format: "uuid" };
 
 const accountPublicJwkBody: JsonSchema = {
   type: "object",
@@ -542,7 +542,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["workspaceId", "envelopes"],
       properties: {
-        workspaceId: { type: "string", format: "uuid" },
+        workspaceId: { description: "shared space UUID", format: "uuid" },
         envelopes: { type: "array", items: { type: "object" }, description: "the migration's envelopes (1..10000), each validated through the envelope + payload schemas" },
       },
     },
@@ -679,7 +679,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       type: "object",
       additionalProperties: false,
       properties: {
-        id: { type: "string", format: "uuid" },
+        id: { description: "shared space UUID", format: "uuid" },
         name: { type: "string" },
         wrappedKey: { type: "string", description: "legacy creator epoch-0 wrap" },
         recipientWrap: recipientWrapBody,
@@ -866,7 +866,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
             additionalProperties: false,
             required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
             properties: {
-              nodeId: { type: "string", format: "uuid" },
+              nodeId: { description: "shared space UUID", format: "uuid" },
               deviceId: { type: "string" },
               acquiredAt: { type: "integer" },
               expiresAt: { type: "integer" },
@@ -915,7 +915,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
               additionalProperties: false,
               required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
               properties: {
-                nodeId: { type: "string", format: "uuid" },
+                nodeId: { description: "shared space UUID", format: "uuid" },
                 deviceId: { type: "string" },
                 acquiredAt: { type: "integer" },
                 expiresAt: { type: "integer" },
@@ -1340,7 +1340,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     tags: ["Relay"],
     requestBody: {
       type: "object",
-      properties: { workspaceId: { type: "string", format: "uuid" } },
+      properties: { workspaceId: { description: "shared space UUID", format: "uuid" } },
       required: ["workspaceId"],
       additionalProperties: false,
     },
@@ -1394,6 +1394,58 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found"],
   }],
 
+  // --- isolated shared spaces -------------------------------------------------
+  ["post", "/api/shared-spaces", {
+    summary: "Link a source subtree to an independently keyed shared workspace (owner only)",
+    description: "Creates a metadata-only shared-space record and never copies content or keys through the relay. The client performs keyed bootstrap and mirroring. Active roots and target workspaces are unique.",
+    tags: ["Shares"],
+    requestBody: {
+      type: "object", additionalProperties: false, required: ["sourceWorkspaceId", "rootNodeId", "sharedWorkspaceId"],
+      properties: { sourceWorkspaceId: { type: "string" }, rootNodeId: { type: "string" }, sharedWorkspaceId: { type: "string" } },
+    },
+    success: { status: 201, description: "{ space: metadata-only shared-space record }" },
+    errors: ["validation_failed", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces", {
+    summary: "List active shared spaces for a source workspace (owner only)",
+    description: "Returns metadata only: source/root/target ids, owner, and lifecycle timestamps. No titles, keys, plaintext, or mirror mappings.",
+    tags: ["Shares"],
+    query: { sourceWorkspaceId: { type: "string", description: "source workspace UUID" } },
+    success: { description: "{ spaces: metadata-only records }" },
+    errors: ["validation_failed", "forbidden"],
+  }],
+  ["delete", "/api/shared-spaces/:id", {
+    summary: "Revoke a shared-space link and its mirror leadership (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces/:id/state", {
+    summary: "Read a shared-space record and current leader (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ space, leader }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces/:id/history", {
+    summary: "Read bounded shared-space lifecycle history (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    query: { limit: { type: "integer", description: "maximum rows (bounded)" } },
+    success: { description: "{ events: metadata-only lifecycle history }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["post", "/api/shared-spaces/:id/leader/acquire", {
+    summary: "Acquire the single mirror-leader lease for a shared space (owner only)",
+    description: "A bounded 30-second lease rejects a different live leader; the same leader may acquire again. Leader state contains no content or mirror mappings.",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
+    success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
+  }],
+  ["post", "/api/shared-spaces/:id/leader/renew", {
+    summary: "Renew the caller's mirror-leader lease (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
+    success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
+  }],
+  ["delete", "/api/shared-spaces/:id/leader", {
+    summary: "Release the caller's mirror-leader lease (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
+  }],
+
   // --- shares (READ-ONLY public page shares; the write-collab variant stays parked) ----
   ["post", "/api/shares", {
     summary: "Atomically publish a sealed public read-only artifact (owner/admin only)",
@@ -1435,8 +1487,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["nodeId"],
       properties: {
-        nodeId: { type: "string", format: "uuid" },
-        granteeUserId: { type: "string", format: "uuid" },
+        nodeId: { description: "shared space UUID", format: "uuid" },
+        granteeUserId: { description: "shared space UUID", format: "uuid" },
         granteeEmail: { type: "string", format: "email" },
         role: { type: "string", enum: ["read", "edit"] },
       },
@@ -1476,7 +1528,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["workspaceId", "url"],
       properties: {
-        workspaceId: { type: "string", format: "uuid" },
+        workspaceId: { description: "shared space UUID", format: "uuid" },
         url: { type: "string", description: "the http(s) ICS feed URL" },
         name: { type: "string", description: "display name (default: the URL's hostname)" },
         timezone: { type: "string", description: "IANA zone the feed's times render in (default: the server's zone)" },
@@ -1513,7 +1565,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["workspaceId"],
       properties: {
-        workspaceId: { type: "string", format: "uuid" },
+        workspaceId: { description: "shared space UUID", format: "uuid" },
         name: { type: "string", description: "display name (default \"Notees calendar\") — becomes X-WR-CALNAME" },
         timezone: { type: "string", description: "IANA zone timed values serialize in (default: the server's zone)" },
         fromDate: { type: "string", description: "inclusive ISO day lower bound on the exported collection" },
@@ -1573,7 +1625,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["nodeId", "recipientEmail", "displayName", "artifact", "salt", "kdf"],
       properties: {
-        nodeId: { type: "string", format: "uuid" },
+        nodeId: { description: "shared space UUID", format: "uuid" },
         recipientEmail: { type: "string", format: "email" },
         displayName: { type: "string", maxLength: 200 },
         artifact: { type: "string" },

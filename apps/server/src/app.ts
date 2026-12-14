@@ -48,6 +48,7 @@ import { registerPublicShareRoute, registerShareRoutes } from "./routes-shares.j
 import { registerGrantRoutes } from "./routes-grants.js";
 import { registerConfidentialShareRoutes } from "./routes-confidential.js";
 import { registerSharingRoutes } from "./routes-sharing.js";
+import { registerSharedSpaceRoutes } from "./routes-shared-spaces.js";
 import { registerCustodyRoutes } from "./routes-custody.js";
 import { registerWorkflowRoutes } from "./routes-workflows.js";
 import { registerWordAddinRoutes } from "./word-addin.js";
@@ -265,6 +266,7 @@ export async function buildServer(
       registerGrantRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);
       registerSharingRoutes(api, ctx);
+      registerSharedSpaceRoutes(api, ctx, ctx.sharedSpaces);
       registerCalendarRoutes(api, ctx);
       registerCalendarFeedRoutes(api, ctx);
     },

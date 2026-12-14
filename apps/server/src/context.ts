@@ -23,6 +23,7 @@ import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 
 import { ShareEnvelopeStorage } from "./share-envelope.js";
+import { SharedSpaceStorage } from "./shared-spaces.js";
 import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
 import { CalendarFeedStorage } from "./calendar-feeds.js";
 import { EditLeaseStorage } from "./edit-leases.js";
@@ -50,6 +51,7 @@ export class ServerContext {
   readonly kosync: KosyncStorage;
   /** Digest-only share envelopes, transactional artifact claims, and audit. */
   readonly shareEnvelope: ShareEnvelopeStorage;
+  readonly sharedSpaces: SharedSpaceStorage;
   /** One-way iCal calendar subscriptions (server coordination — the shares ruling). */
   readonly calendars: CalendarSubscriptionStorage;
   /** Read-only public ICS calendar feeds (server coordination — digest-only
@@ -111,6 +113,7 @@ export class ServerContext {
       `${config.dataDir}/snapshots`,
     );
     this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
+    this.sharedSpaces = new SharedSpaceStorage(`${config.dataDir}/relay.db`);
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
     this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
@@ -264,6 +267,7 @@ export class ServerContext {
     await this.workspaces.close();
     this.plugins.close();
     this.shareEnvelope.close();
+    this.sharedSpaces.close();
     this.calendars.close();
     this.calendarFeeds.close();
     this.externalRefs.close();
