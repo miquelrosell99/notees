@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **feat(web,sharing): make publication atomic and manage the full snapshot lifecycle.** Public links now render and seal before a single mint request (no artifact-less intermediate link and no clientless plaintext fallback), with shareable-root checks and zero requests on render failure. Public and confidential snapshots share expiry / positive-view-cap controls; the hub displays view counts and source revisions, offers **Refresh** (reseal + rotate + revoke predecessor) for any link, and adds **Delete copy** to purge ciphertext while retaining audit. New version 2 artifacts authenticate workspace id, root id, source revision, and export time as AES-GCM associated data; legacy artifacts still open.
+  - Verification: web sharing suites 35 tests green, including atomic one-POST/no-PUT, render-failure no-request, policy validation, metadata-tamper rejection, revision/count rendering, and artifact purge; `@notees/web` typecheck + CSS token gate clean.
+  - Files: `apps/web/src/features/sharing/{shareApi.ts,sealShare.ts,shareArtifact.ts,confidentialCrypto.ts,ConfidentialSection.tsx,SharePageModal.tsx,SharePolicyControls.tsx,SharePageModal.css,SharesHub.tsx}`, `apps/web/test/{seal-share.test.ts,confidential-crypto.test.ts,share-modal.test.tsx,shares-hub.test.tsx}`, `docs/features/sharing.md`, `CHANGELOG.md`.
+
 - **feat(web): generate and copy strong passphrases for confidential shares.** The confidential-share form now starts with a 130-bit passphrase in unambiguous five-character groups, supports regeneration and custom passwords, and keeps the last successfully sealed password available through **Copy password** for separate delivery. The password still goes only through the local scrypt → AES-GCM path.
   - Verification: confidential crypto 5 tests + Share modal 11 tests green, including the generated-format and clipboard pins; `@notees/web` typecheck clean.
   - Files: `apps/web/src/features/sharing/{confidentialCrypto.ts,ConfidentialSection.tsx}`, `apps/web/test/{confidential-crypto.test.ts,share-modal.test.tsx}`, `docs/features/sharing.md`, `CHANGELOG.md`.

@@ -19,6 +19,7 @@ import {
   fetchShareAudit,
   fetchUnifiedInbox,
   listUnifiedShares,
+  purgeShareArtifact,
   revokeUnifiedShare,
   type UnifiedShareEntry,
 } from "../src/features/sharing/shareApi.js";
@@ -26,6 +27,7 @@ import { resealLegacyShare } from "../src/features/sharing/sealShare.js";
 
 vi.mock("../src/features/sharing/shareApi.js", () => ({
   listUnifiedShares: vi.fn(),
+  purgeShareArtifact: vi.fn(),
   revokeUnifiedShare: vi.fn(),
   fetchUnifiedInbox: vi.fn(),
   fetchShareAudit: vi.fn(),
@@ -53,6 +55,7 @@ const clients: WorkspaceClient[] = [];
 beforeEach(() => {
   vi.mocked(listUnifiedShares).mockReset();
   vi.mocked(revokeUnifiedShare).mockReset();
+  vi.mocked(purgeShareArtifact).mockReset();
   vi.mocked(fetchUnifiedInbox).mockReset();
   vi.mocked(resealLegacyShare).mockReset();
   vi.mocked(fetchShareAudit).mockReset();
@@ -103,7 +106,7 @@ describe("SharesHub", () => {
     const beta = await client.createObject({ isEmbedded: false, name: "Beta" });
     vi.mocked(listUnifiedShares).mockResolvedValue({
       shares: [
-        share({ id: "s1", nodeId: alpha }),
+        share({ id: "s1", nodeId: alpha, accessCount: 1, maxAccesses: 3, sourceRevision: 7 }),
         share({ id: "s2", nodeId: beta, revokedAt: 1_800_100_000_000 }),
       ],
     });
@@ -115,6 +118,8 @@ describe("SharesHub", () => {
     expect(within(screen.getByRole("tab", { name: /Shares/ })).getByText("1")).not.toBeNull();
     // The snapshot export time is visible (the artifact's coverage label).
     expect(screen.getByText(/Snapshot exported/)).not.toBeNull();
+    expect(screen.getByText(/1\/3 views/)).not.toBeNull();
+    expect(screen.getByText(/revision 7/)).not.toBeNull();
   });
 
   it("marks links without a sealed artifact honestly", async () => {
@@ -165,6 +170,20 @@ describe("SharesHub", () => {
       screen.getByRole("button", { name: "Revoke now — anyone holding the link or grant loses access immediately" }),
     );
     expect(vi.mocked(revokeUnifiedShare)).toHaveBeenCalledWith("http://server", "tok", "s1");
+    await act(async () => {});
+    expect(vi.mocked(listUnifiedShares).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("Delete copy purges ciphertext through the artifact endpoint and refreshes", async () => {
+    const client = await seedClient();
+    const alpha = await client.createObject({ isEmbedded: false, name: "Alpha" });
+    vi.mocked(listUnifiedShares).mockResolvedValue({ shares: [share({ id: "s1", nodeId: alpha })] });
+    vi.mocked(purgeShareArtifact).mockResolvedValue(undefined);
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete copy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete the shared copy now — the audit history is kept" }));
+    expect(vi.mocked(purgeShareArtifact)).toHaveBeenCalledWith("http://server", "tok", "s1");
     await act(async () => {});
     expect(vi.mocked(listUnifiedShares).mock.calls.length).toBeGreaterThanOrEqual(2);
   });

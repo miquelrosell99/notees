@@ -17,6 +17,7 @@ import { scrypt } from "@noble/hashes/scrypt";
 import { b64uDecode, b64uEncode } from "@notees/protocol";
 
 import { sealShareHtml } from "./sealShare.js";
+import { encodeShareArtifact, parseShareArtifact, shareArtifactAad, type ShareArtifactContext } from "./shareArtifact.js";
 
 /** The KDF record carried beside the artifact (the server stores it verbatim). */
 export interface ConfidentialKdf {
@@ -47,11 +48,16 @@ export async function sealConfidentialHtml(
   html: Uint8Array,
   password: string,
   kdf: ConfidentialKdf = CONFIDENTIAL_KDF,
+  context?: ShareArtifactContext,
 ): Promise<{ artifact: string; salt: string; kdf: ConfidentialKdf }> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const keyBytes = deriveKeyBytes(password, salt, kdf);
-  const { artifact } = await sealShareHtml(html, keyBytes);
-  return { artifact, salt: b64uEncode(salt), kdf };
+  const { artifact } = await sealShareHtml(html, keyBytes, context !== undefined ? shareArtifactAad(context) : undefined);
+  return {
+    artifact: context !== undefined ? encodeShareArtifact(artifact, context) : artifact,
+    salt: b64uEncode(salt),
+    kdf,
+  };
 }
 
 /**
@@ -65,7 +71,8 @@ export async function openConfidentialArtifact(
   salt: string,
   kdf: ConfidentialKdf,
 ): Promise<Uint8Array> {
-  const bytes = b64uDecode(artifact);
+  const envelope = parseShareArtifact(artifact);
+  const bytes = b64uDecode(envelope?.rawArtifact ?? artifact);
   const iv = bytes.slice(0, 12);
   const tag = bytes.slice(12, 28);
   const ct = bytes.slice(28);
@@ -76,6 +83,14 @@ export async function openConfidentialArtifact(
   const keyBytes = deriveKeyBytes(password, b64uDecode(salt), kdf);
   const key = await crypto.subtle.importKey("raw", keyBytes as BufferSource, "AES-GCM", false, ["decrypt"]);
   return new Uint8Array(
-    await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as BufferSource }, key, sealed as BufferSource),
+    await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: iv as BufferSource,
+        ...(envelope !== null ? { additionalData: shareArtifactAad(envelope.context) as BufferSource } : {}),
+      },
+      key,
+      sealed as BufferSource,
+    ),
   );
 }

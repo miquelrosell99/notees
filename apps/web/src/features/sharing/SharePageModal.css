@@ -7,6 +7,23 @@
   font-size: var(--font-size-base);
 }
 
+.nt-share__policy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+}
+
+.nt-share__policy-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: min(100%, 12em);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
 .nt-share__loading {
   display: flex;
   justify-content: center;

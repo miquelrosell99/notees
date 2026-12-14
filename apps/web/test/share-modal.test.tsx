@@ -51,6 +51,7 @@ const SEALED_URL = `${SERVER}/s/tok_sealed_000000000000000000000#AQIDBAUGBwgJCgs
 let clipboardText = "";
 vi.mock("../src/features/sharing/sealShare.js", () => ({
   renderShareHtml: vi.fn(async () => new TextEncoder().encode("<html><body>Shared</body></html>")),
+  shareArtifactContext: vi.fn(async () => ({ workspaceId: "ws1", nodeId: "page-1", sourceRevision: 1, sealedAt: 1 })),
   publishSealedShare: vi.fn(async () => ({
     entry: {
       id: "env-sealed-1",
@@ -87,28 +88,11 @@ const EXISTING: UnifiedShareEntry = {
   replacesId: null,
 };
 
-/** The mint response for a fresh link (the one surface that carries the token). */
-function mintResponse(id: string, token: string) {
-  return {
-    share: {
-      id,
-      token,
-      urlPath: `/s/${token}`,
-      nodeId: "page-1",
-      workspaceId: "ws1",
-      createdBy: null,
-      createdAt: 1_727_200_100_000,
-      expiresAt: null,
-      revokedAt: null,
-    },
-  };
-}
-
 function unifiedRow(id: string, overrides: Partial<UnifiedShareEntry> = {}): UnifiedShareEntry {
   return { ...EXISTING, id, ...overrides };
 }
 
-function renderModal() {
+function renderModal(options: { withClient?: boolean } = {}) {
   return render(
     <SharePageModal
       isOpen
@@ -117,6 +101,7 @@ function renderModal() {
       token="session-token"
       nodeUuid="page-1"
       nodeName="Quarterly plan"
+      {...(options.withClient === true ? { client: {} as never } : {})}
     />,
   );
 }
@@ -137,24 +122,12 @@ describe("SharePageModal", () => {
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 
-  it("creates a new link on demand, shows its URL once, and refreshes the list", async () => {
-    let shares: UnifiedShareEntry[] = [EXISTING];
-    const calls = stubFetch({
-      [LIST_SUFFIX]: () => ({ shares }),
-      "/api/shares": () => {
-        shares = [unifiedRow("env-fresh-1", { createdAt: 1_727_200_100_000 }), ...shares];
-        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
-      },
-    });
-
-    renderModal();
+  it("creates a sealed link on demand and shows its full fragment URL once", async () => {
+    stubFetch({ [LIST_SUFFIX]: () => ({ shares: [unifiedRow("env-sealed-1")] }) });
+    renderModal({ withClient: true });
     await screen.findByText(/Sealed snapshot/);
     fireEvent.click(screen.getByText("Create another link"));
-
-    await screen.findByText(`${SERVER}/s/tok_fresh_0000000000000000000000`);
-    const post = calls.find((c) => c.method === "POST");
-    expect(post?.url).toBe(`${SERVER}/api/shares`);
-    expect(JSON.parse(post!.body!)).toEqual({ nodeId: "page-1" });
+    await screen.findByText(SEALED_URL);
   });
 
   it("revokes through the inline confirm by envelope id and shows the row dimmed", async () => {
@@ -204,47 +177,28 @@ describe("SharePageModal", () => {
   it("copies a session-minted link through the clipboard seam and flips the button label", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...globalThis.navigator, clipboard: { writeText } });
-    let shares: UnifiedShareEntry[] = [];
-    stubFetch({
-      [LIST_SUFFIX]: () => ({ shares }),
-      "/api/shares": () => {
-        shares = [unifiedRow("env-fresh-1")];
-        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
-      },
-    });
+    stubFetch({ [LIST_SUFFIX]: () => ({ shares: [unifiedRow("env-sealed-1")] }) });
 
-    renderModal();
-    fireEvent.click(await screen.findByText("Create link"));
+    renderModal({ withClient: true });
+    fireEvent.click(await screen.findByText("Create another link"));
     fireEvent.click(await screen.findByText("Copy"));
 
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(`${SERVER}/s/tok_fresh_0000000000000000000000`),
-    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SEALED_URL));
     await screen.findByText("Copied");
   });
 
-  it("shows the empty state with a create action when no links exist", async () => {
-    let shares: UnifiedShareEntry[] = [];
+  it("shows the empty state with a sealed create action when no links exist", async () => {
+    let listCalls = 0;
     stubFetch({
-      [LIST_SUFFIX]: () => ({ shares }),
-      "/api/shares": () => {
-        shares = [unifiedRow("env-fresh-1")];
-        return mintResponse("env-fresh-1", "tok_fresh_0000000000000000000000");
+      [LIST_SUFFIX]: () => {
+        listCalls += 1;
+        return { shares: listCalls === 1 ? [] : [unifiedRow("env-sealed-1")] };
       },
     });
-
-    render(
-      <SharePageModal
-        isOpen
-        onClose={() => {}}
-        serverUrl={SERVER}
-        token="session-token"
-        nodeUuid="page-1"
-      />,
-    );
+    renderModal({ withClient: true });
 
     fireEvent.click(await screen.findByText("Create link"));
-    await screen.findByText(`${SERVER}/s/tok_fresh_0000000000000000000000`);
+    await screen.findByText(SEALED_URL);
   });
 });
 
