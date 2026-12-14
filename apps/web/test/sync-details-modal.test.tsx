@@ -1,8 +1,9 @@
 /**
  * SyncDetailsModal: the sync indicator's details surface. Renders
- * the status snapshot, the tabbed activity section (the Queue — live
- * outbox rows with direction flags and state chips, then done transfers —
- * with an active-depth count badge on its tab — plus the Conflicts
+ * the status snapshot, the tabbed activity section (the Queue — one
+ * continuous newest-first list of live outbox rows and done transfers,
+ * each with its direction flag and status pill, with hide/clear completed
+ * controls and an active-depth count badge on its tab — plus the Conflicts
  * history with its own count badge), and the
  * Resync action drives the full local rebuild (rebuildFromServer) through
  * the client.
@@ -56,6 +57,7 @@ function makeClient(overrides: {
   queue?: SyncQueueItem[];
   rebuildFromServer?: () => Promise<void>;
   requeueQuarantined?: () => Promise<void>;
+  clearCompletedSyncQueue?: () => Promise<void>;
   updateObject?: (id: string, fields: { contentAst?: unknown }) => Promise<void>;
   storageHealth?: { backend: "sqlite-wasm-opfs" | "sqljs-opfs"; durable: boolean; detail?: string } | null;
   nodes?: Record<
@@ -78,6 +80,7 @@ function makeClient(overrides: {
     syncQueue: overrides.syncQueueImpl ?? (() => Promise.resolve(queue)),
     rebuildFromServer: overrides.rebuildFromServer ?? (() => Promise.resolve()),
     requeueQuarantined: overrides.requeueQuarantined ?? (() => Promise.resolve()),
+    clearCompletedSyncQueue: overrides.clearCompletedSyncQueue ?? (() => Promise.resolve()),
     subscribe: () => () => {},
     getNode: (id: string) => overrides.nodes?.[id],
     getDisplayName: (id: string) => overrides.nodes?.[id]?.name ?? `Node ${id}`,
@@ -813,10 +816,12 @@ describe("SyncDetailsModal — queue informativeness", () => {
     expect(document.querySelector(".sync-details-queue-attempts--warning")?.textContent).toBe("3 attempts");
   });
 
-  it("active and done rows sit under their own section overlines", async () => {
+  it("merges active and done rows into one continuous newest-first list with status pills", async () => {
     const queue = [
-      stormRow("e1"),
-      makeQueueItem({ id: "e2", nodeId: "n2", state: "done", result: "pushed" }),
+      makeQueueItem({ id: "e1", nodeId: "n1", state: "pending", at: 1_000 }),
+      makeQueueItem({ id: "e2", nodeId: "n2", state: "done", result: "pushed", at: 3_000 }),
+      makeQueueItem({ id: "e3", nodeId: "n3", state: "in_flight", at: 2_000 }),
+      makeQueueItem({ id: "e4", nodeId: "n4", direction: "in", state: "done", result: "applied", at: 4_000 }),
     ];
     render(
       <SyncDetailsModal
@@ -826,12 +831,31 @@ describe("SyncDetailsModal — queue informativeness", () => {
         onClose={() => {}}
       />,
     );
-    expect(await screen.findByText("Waiting to send")).toBeTruthy();
-    expect(screen.getByText("Recent activity")).toBeTruthy();
+    expect(await screen.findByText("Node n4")).toBeTruthy();
+    expect(screen.queryByText("Waiting to send")).toBeNull();
+    expect(screen.queryByText("Recent activity")).toBeNull();
+    const lists = document.querySelectorAll("ul.sync-details-queue");
+    expect(lists).toHaveLength(1);
+    const rows = [...lists[0]!.querySelectorAll(":scope > li")];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Node n4"),
+      expect.stringContaining("Node n2"),
+      expect.stringContaining("Node n3"),
+      expect.stringContaining("Node n1"),
+    ]);
+    expect(rows.map((row) => row.querySelector(".badge")?.textContent)).toEqual([
+      "Applied",
+      "Pushed",
+      "Pushing…",
+      "Pending",
+    ]);
   });
 
-  it("a done-only queue shows just the Recent activity section", async () => {
-    const queue = [makeQueueItem({ id: "e1", nodeId: "n2", state: "done", result: "pushed" })];
+  it("Hide completed toggles done rows off and on while keeping active rows", async () => {
+    const queue = [
+      makeQueueItem({ id: "e1", nodeId: "n1", state: "pending", at: 2_000 }),
+      makeQueueItem({ id: "e2", nodeId: "n2", state: "done", result: "pushed", at: 1_000 }),
+    ];
     render(
       <SyncDetailsModal
         client={makeClient({ queue })}
@@ -840,8 +864,82 @@ describe("SyncDetailsModal — queue informativeness", () => {
         onClose={() => {}}
       />,
     );
-    expect(await screen.findByText("Recent activity")).toBeTruthy();
-    expect(screen.queryByText("Waiting to send")).toBeNull();
+    const toggle = await screen.findByRole("button", { name: "Hide completed" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("Node n2")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("Node n2")).toBeNull();
+    expect(screen.getByText("Node n1")).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("Node n2")).toBeTruthy();
+  });
+
+  it("hiding the last completed rows shows an honest empty state instead of a blank list", async () => {
+    const queue = [makeQueueItem({ id: "e1", nodeId: "n1", state: "done", result: "pushed" })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Hide completed" }));
+    expect(screen.getByText("Completed ops are hidden")).toBeTruthy();
+    expect(screen.queryByText("Node n1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show completed" }));
+    expect(await screen.findByText("Node n1")).toBeTruthy();
+  });
+
+  it("Clear completed drops the session's done rows, keeps active rows, and disables at zero", async () => {
+    let cleared = false;
+    const clearCompletedSyncQueue = vi.fn(async () => {
+      cleared = true;
+    });
+    const syncQueueImpl = vi.fn(async () =>
+      cleared
+        ? [makeQueueItem({ id: "e1", nodeId: "n1", state: "pending" })]
+        : [
+            makeQueueItem({ id: "e1", nodeId: "n1", state: "pending" }),
+            makeQueueItem({ id: "e2", nodeId: "n2", state: "done", result: "applied" }),
+          ],
+    );
+    render(
+      <SyncDetailsModal
+        client={makeClient({ syncQueueImpl, clearCompletedSyncQueue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    expect(await screen.findByText("Node n2")).toBeTruthy();
+    const clearButton = screen.getByRole("button", { name: "Clear completed" });
+    expect(clearButton.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(clearButton);
+    await waitFor(() => expect(clearCompletedSyncQueue).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Node n1")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Node n2")).toBeNull());
+    expect(screen.getByRole("button", { name: "Clear completed" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("a failed clear-completed call surfaces the error instead of dropping rows locally", async () => {
+    const clearCompletedSyncQueue = vi.fn(() => Promise.reject(new Error("worker unavailable")));
+    const queue = [makeQueueItem({ id: "e1", nodeId: "n1", state: "done", result: "pushed" })];
+    render(
+      <SyncDetailsModal
+        client={makeClient({ queue, clearCompletedSyncQueue })}
+        snapshot={SNAPSHOT}
+        isOpen
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Clear completed" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", "worker unavailable");
+    expect(screen.getByText("Node n1")).toBeTruthy();
   });
 
   it("the hover-reveal arrow opens the node and closes the modal", async () => {

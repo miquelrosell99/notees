@@ -125,7 +125,53 @@ describe("sync queue", () => {
     expect(row!.verb).toBe("create");
   });
 
-  it("a local resync (rebuildFromServer) does not flood Recent activity with historical replay entries", async () => {
+  it("orders active and done rows together newest-first, and clearCompletedSyncQueue drops only completed rows", async () => {
+    const relay = new MemoryRelay();
+    const gate: Gate = { offline: false };
+    const client = await createClient(relay, gate);
+    await client.bootstrapWorkspace(WS);
+    await client.sync();
+
+    gate.offline = true;
+    const olderId = await client.createObject({ isEmbedded: false, name: "Older pending" });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    const remoteNodeId = "0192a000-0000-7000-8000-0000000000c1";
+    const now = Date.now();
+    client.applyRemoteBatch([
+      newEnvelope({
+        workspaceId: WS,
+        actorId: ACTOR,
+        deviceId: "other-device",
+        hlc: { physical: now, logical: 0 },
+        opType: "object.create",
+        payload: {
+          objectId: remoteNodeId,
+          contentAst: [{ type: "text", text: "Remote done" }],
+          isEmbedded: false,
+        },
+        affectedNodeIds: [remoteNodeId],
+        timestamp: new Date(now).toISOString(),
+      }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const newerId = await client.createObject({ isEmbedded: false, name: "Newer pending" });
+
+    const queue = client.syncQueue();
+    expect(queue.map((item) => item.nodeId)).toEqual([newerId, remoteNodeId, olderId]);
+    expect(queue.map((item) => item.state)).toEqual([
+      expect.not.stringContaining("done"),
+      "done",
+      expect.not.stringContaining("done"),
+    ]);
+
+    client.clearCompletedSyncQueue();
+    const remaining = client.syncQueue();
+    expect(remaining).toHaveLength(2);
+    expect(remaining.every((item) => item.state !== "done")).toBe(true);
+    expect(remaining.map((item) => item.nodeId)).toEqual([newerId, olderId]);
+  });
+
+  it("a local resync (rebuildFromServer) does not flood the completed feed with historical replay entries", async () => {
     const relay = new MemoryRelay();
     const clientA = await createClient(relay);
     const clientB = await createClient(relay);

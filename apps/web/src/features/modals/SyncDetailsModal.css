@@ -112,20 +112,26 @@
 }
 
 /* The Queue tab's in-flight pull header moved to the top progress block;
-   the tab keeps the lists — hairline-separated rows, never boxed, grouped
-   under section overlines with a shared-error panel when a storm repeats
-   one failure. */
-.sync-details-queue-sections {
+   the tab keeps one continuous newest-first list — hairline-separated rows,
+   never boxed — under a compact filter/clear toolbar, with a shared-error
+   panel when a storm repeats one failure. */
+.sync-details-queue-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.sync-details-queue-section {
-  padding-block-start: var(--space-1);
-  color: var(--md-sys-color-on-surface-variant);
+.sync-details-queue-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sync-details-queue-clear-error {
+  margin: 0;
+  color: var(--md-sys-color-error);
   font-size: var(--font-size-sm);
-  font-weight: 600;
 }
 
 /* One panel per error shared by 2+ active rows: the storm's failure named

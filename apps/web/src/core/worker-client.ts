@@ -1696,6 +1696,11 @@ export class WorkerClient {
     return (await this.call("syncQueue", [])) as SyncQueueItem[];
   }
 
+  /** Clear the session done-feed (completed transfers) without touching live outbox rows. */
+  async clearCompletedSyncQueue(): Promise<void> {
+    await this.call("clearCompletedSyncQueue", []);
+  }
+
   /**
    * The worker's starvation instrumentation: the engine's measured
    * synchronous stretches (apply transactions, snapshot seals) plus the

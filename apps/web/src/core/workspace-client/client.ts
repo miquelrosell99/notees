@@ -244,6 +244,10 @@ export class WorkspaceClient {
     return this.syncDomain.syncQueue();
   }
 
+  clearCompletedSyncQueue() {
+    return this.syncDomain.clearCompletedSyncQueue();
+  }
+
   blockStats() {
     return this.syncDomain.blockStats();
   }

@@ -412,9 +412,10 @@ export class WorkspaceClientSync {
   }
 
   /**
-   * The sync queue for the details modal's Queue tab: live outbox rows
-   * (outgoing — pending first, then failed/quarantined) followed by the
-   * session done-feed (outgoing acks + incoming applies, newest first).
+   * The sync queue for the details modal's Queue tab: one continuous feed of
+   * live outbox rows (pending / in_flight / failed / quarantined) and the
+   * session done-feed (outgoing acks + incoming applies), ordered by `at`
+   * from most recent to least.
    */
   syncQueue(): SyncQueueItem[] {
     this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
@@ -427,7 +428,6 @@ export class WorkspaceClientSync {
     for (const id of this.ctx.pendingPriorValues.keys()) {
       if (!outboxIds.has(id)) this.ctx.pendingPriorValues.delete(id);
     }
-    const stateRank: Record<string, number> = { in_flight: 0, pending: 1, failed: 2, quarantined: 3 };
     const active: SyncQueueItem[] = (this.ctx.engine?.getOutboxEntries() ?? [])
       .filter((entry) => entry.state !== "acknowledged")
       .map((entry) => ({
@@ -444,8 +444,9 @@ export class WorkspaceClientSync {
         lastError: entry.lastError,
         nextRetryAt: entry.nextRetryAt,
         result: null,
-      }))
-      .sort((a, b) => (stateRank[a.state] ?? 9) - (stateRank[b.state] ?? 9) || a.at - b.at);
+      }));
+    // Reversed before the merge sort so same-millisecond appends keep their
+    // newest-first insertion order under the stable comparator.
     const done: SyncQueueItem[] = this.ctx.recentChangesLog
       .slice()
       .reverse()
@@ -464,7 +465,12 @@ export class WorkspaceClientSync {
         nextRetryAt: null,
         result: entry.direction === "local" ? "pushed" : "applied",
       }));
-    return [...active, ...done];
+    return [...active, ...done].sort((a, b) => b.at - a.at);
+  }
+
+  /** Drop the session's completed-transfer feed; live outbox rows stay untouched. */
+  clearCompletedSyncQueue(): void {
+    this.ctx.recentChangesLog.length = 0;
   }
 
   private changeCaptureSource: UndoCaptureSource | null = null;

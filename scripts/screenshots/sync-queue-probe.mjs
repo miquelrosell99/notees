@@ -40,6 +40,7 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const RELAY_DB = process.env.NOTEES_RELAY_DB ?? path.join(REPO_ROOT, "config/notees/sync/relay.db");
 const SHOT = process.env.NOTEES_SHOT_PATH ?? "/tmp/sync-queue-probe.jpg";
 const SHOT_EXPANDED = SHOT.replace(/(\.\w+)?$/, "-expanded$1");
+const SHOT_HIDDEN = SHOT.replace(/(\.\w+)?$/, "-hidden$1");
 const THEME = process.env.NOTEES_THEME ?? "dark";
 const [VW, VH] = (process.env.NOTEES_VIEWPORT ?? "1440x900")
   .split("x")
@@ -155,13 +156,6 @@ try {
     if (m.type() === "error") console.error("CONSOLE-ERR", m.text().slice(0, 200));
   });
 
-  // The failure injection: pushes die at the browser boundary, so every
-  // authored op sits in the outbox and retries — the exact dense/failing
-  // queue state this surface is built to explain. The transport base is
-  // /api/relay/v2 (the batch push lives at /api/relay/v2/batch); pulls and
-  // snapshot uploads are untouched — only the push batch route aborts.
-  await page.route("**/api/relay/v2/batch", (route) => route.abort());
-
   await page.goto(WEB, { waitUntil: "commit", timeout: 60_000 });
 
   // Keyed workspace on a fresh browser profile: the unlock modal asks for the
@@ -191,37 +185,48 @@ try {
     await sidebar.waitFor({ state: "visible", timeout: 15_000 });
   }
 
-  // Author the storm in a fresh page: one char per keystroke = one
-  // object.update envelope on the title node (the identical rows that must
-  // collapse into a single grouped row), then child creates (the detail
-  // lines naming the parent).
-  await page.keyboard.press("Control+k");
-  const paletteInput = page.getByRole("textbox");
-  await paletteInput.waitFor({ timeout: 15_000 });
-  await paletteInput.fill("New page");
-  await page.waitForTimeout(400);
-  await page.keyboard.press("Enter");
-  // The new page's title block takes focus.
-  await page.waitForTimeout(1500);
-  for (const char of "sync queue probe") {
-    await page.keyboard.type(char);
-    await page.waitForTimeout(120);
-  }
-  // Child creates — each lands as an object.create with a `under «parent»`
-  // detail line.
-  for (let i = 0; i < 3; i += 1) {
+  // First author a small page WITH the transport open so its push acks and
+  // lands on the completed feed ("Pushed") — the continuous list then shows
+  // live + completed rows together.
+  const authorPage = async (title) => {
+    await page.keyboard.press("Control+k");
+    const paletteInput = page.getByRole("textbox");
+    await paletteInput.waitFor({ timeout: 15_000 });
+    await paletteInput.fill(title);
+    await page.waitForTimeout(600);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(300);
-    await page.keyboard.type(`child ${i + 1}`);
-    await page.waitForTimeout(400);
-  }
+    await page.waitForTimeout(1800);
+    await page.keyboard.press("Enter");
+    for (const char of `${title} child 1`) {
+      await page.keyboard.type(char);
+      await page.waitForTimeout(90);
+    }
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(250);
+    for (const char of `${title} child 2`) {
+      await page.keyboard.type(char);
+      await page.waitForTimeout(90);
+    }
+  };
+
+  await authorPage("sync queue done");
+  await page.waitForTimeout(2_500);
+
+  // The failure injection: pushes now die at the browser boundary, so the
+  // storm ops sit in the outbox and retry. The transport base is
+  // /api/relay/v2 (the batch push lives at /api/relay/v2/batch); pulls and
+  // snapshot uploads are untouched — only the push batch route aborts.
+  await page.route("**/api/relay/v2/batch", (route) => route.abort());
+
+  await authorPage("sync queue probe");
   // Let the push cycle fail + retry so attempts climb and rows turn failed.
   await page.waitForTimeout(12_000);
 
   // Open the sync details modal: account popup → Sync entry.
   await page.getByRole("button", { name: "Account" }).click();
   await page.getByRole("menuitem", { name: /Sync/ }).click();
-  await page.getByText("Waiting to send").waitFor({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Hide completed" }).waitFor({ timeout: 15_000 });
+  await page.getByText("Pushed").first().waitFor({ timeout: 10_000 }).catch(() => {});
   await page.waitForTimeout(2500); // the modal's own refresh interval churns
   await page.screenshot({ path: SHOT, type: "jpeg", quality: 90 });
   console.log("shot:", SHOT);
@@ -233,9 +238,17 @@ try {
     await page.waitForTimeout(600);
     await page.screenshot({ path: SHOT_EXPANDED, type: "jpeg", quality: 90 });
     console.log("shot:", SHOT_EXPANDED);
+    await expander.click();
+    await page.waitForTimeout(300);
   } else {
     console.log("no grouped rows to expand — capture shows ungrouped state");
   }
+
+  // Toggle Hide completed: the done rows leave, the live rows stay.
+  await page.getByRole("button", { name: "Hide completed" }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: SHOT_HIDDEN, type: "jpeg", quality: 90 });
+  console.log("shot:", SHOT_HIDDEN);
 } finally {
   await browser.close();
   await auth.cleanup?.();

@@ -5,9 +5,10 @@
  * points at the Resync footer action (the full local rebuild: park unsent
  * ops, wipe the derived store, replay the log from seq 0, requeue), and
  * closes with a tabbed
- * activity section: the Queue (default — live outbox rows with their state
- * machine: pending / pushing / failed / quarantined, then the session's
- * completed transfers, direction-flagged; its tab carries a count badge for
+ * activity section: the Queue (default — one continuous newest-first list
+ * of live outbox rows and completed transfers, each direction-flagged with
+ * its state pill; a toolbar toggles hiding completed rows and clears the
+ * session's completed feed; its tab carries a count badge for
  * the ACTIVE depth — done rows don't count — warning-variant once anything
  * is failed or quarantined, absent at zero) and Conflicts — a CONDITIONAL
  * tab that only exists once the session has seen a semantic conflict (the
@@ -23,8 +24,7 @@
  * with a count + an expand chevron, a repeated-failure counter turns
  * warning at the third attempt, an error shared by 2+ rows hoists into one
  * panel instead of repeating per row, and a row's hover-reveal arrow opens
- * the node (the workspace-manager card idiom). Active rows sit under a
- * "Waiting to send" section, the done feed under "Recent activity".
+ * the node (the workspace-manager card idiom).
  */
 
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -45,6 +45,7 @@ import {
 import { queueRowTitleFor } from "../../core/queue-detail.js";
 import { Badge } from "../../components/ui/kit/Badge.js";
 import { Button } from "../../components/ui/kit/Button.js";
+import { Chip } from "../../components/ui/kit/Chip.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Progress } from "../../components/ui/kit/Progress.js";
@@ -392,6 +393,9 @@ export function SyncDetailsModal({
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [queueLoaded, setQueueLoaded] = useState(false);
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [hideCompleted, setHideCompleted] = useState(false);
+  const [clearingCompleted, setClearingCompleted] = useState(false);
+  const [clearCompletedError, setClearCompletedError] = useState<string | null>(null);
   const [tab, setTab] = useState<"queue" | "conflicts" | "quarantine">("queue");
   const [resyncing, setResyncing] = useState(false);
   const [resyncError, setResyncError] = useState<string | null>(null);
@@ -497,8 +501,9 @@ export function SyncDetailsModal({
   const errorText = resyncError ?? snapshot.error;
 
   // The Queue tab's list model: active rows grouped (op storms collapse),
-  // the done feed kept row-per-row (history is not summarized away), and
-  // errors shared by 2+ active rows hoisted into one panel above the list.
+  // the done feed kept row-per-row (history is not summarized away), merged
+  // into one newest-first list, and errors shared by 2+ active rows hoisted
+  // into one panel above the list.
   const renderRow = (
     item: SyncQueueItem,
     extra?: Partial<Pick<QueueRowProps, "groupCount" | "expanded" | "onToggleGroup" | "errorShared" | "child">>,
@@ -523,7 +528,30 @@ export function SyncDetailsModal({
   };
   const activeItems = queue.filter((item) => item.state !== "done");
   const doneItems = queue.filter((item) => item.state === "done");
-  const activeGroups = groupQueueItems(activeItems);
+  const clearCompleted = (): void => {
+    if (clearingCompleted || doneItems.length === 0) return;
+    setClearingCompleted(true);
+    setClearCompletedError(null);
+    Promise.resolve(client.clearCompletedSyncQueue())
+      .then(() => refreshActivity())
+      .catch((error: unknown) => {
+        setClearCompletedError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        setClearingCompleted(false);
+      });
+  };
+  const queueEntries = [
+    ...groupQueueItems(activeItems).map((group) => ({
+      key: group.items.length === 1 ? group.items[0]!.id : group.key,
+      item: group.items.length === 1 ? group.items[0]! : groupHeaderItem(group.items),
+      group: group.items.length > 1 ? group : null,
+    })),
+    ...doneItems.map((item) => ({ key: item.id, item, group: null })),
+  ].sort((a, b) => b.item.at - a.item.at);
+  const visibleEntries = hideCompleted
+    ? queueEntries.filter((entry) => entry.item.state !== "done")
+    : queueEntries;
   const sharedErrors: Array<{ error: string; count: number }> = [];
   const sharedErrorIds = new Set<string>();
   {
@@ -767,7 +795,30 @@ export function SyncDetailsModal({
                 />
               )
             ) : (
-              <div className="sync-details-queue-sections">
+              <div className="sync-details-queue-panel">
+                <div className="sync-details-queue-toolbar">
+                  <Chip
+                    icon={hideCompleted ? "mdi-eye-off-outline" : "mdi-eye-outline"}
+                    active={hideCompleted}
+                    onClick={() => setHideCompleted((hidden) => !hidden)}
+                  >
+                    Hide completed
+                  </Chip>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon="mdi-delete-sweep-outline"
+                    disabled={doneItems.length === 0 || clearingCompleted}
+                    onClick={clearCompleted}
+                  >
+                    {clearingCompleted ? "Clearing…" : "Clear completed"}
+                  </Button>
+                </div>
+                {clearCompletedError !== null && (
+                  <p className="sync-details-queue-clear-error" role="alert">
+                    {clearCompletedError}
+                  </p>
+                )}
                 {/* One panel per error shared by 2+ active rows — a retry
                     storm names its error ONCE, with the count, instead of
                     repeating the line under every row. */}
@@ -779,53 +830,44 @@ export function SyncDetailsModal({
                     </span>
                   </div>
                 ))}
-                {activeItems.length > 0 && (
-                  <>
-                    <div className="sync-details-queue-section" role="heading" aria-level={3}>
-                      Waiting to send
-                    </div>
-                    <ul className="sync-details-queue">
-                      {activeGroups.map((group) =>
-                        group.items.length === 1 ? (
-                          <Fragment key={group.items[0]!.id}>
-                            {renderRow(group.items[0]!, {
-                              errorShared: sharedErrorIds.has(group.items[0]!.id),
-                            })}
-                          </Fragment>
-                        ) : (
-                          <Fragment key={group.key}>
-                            {renderRow(groupHeaderItem(group.items), {
-                              groupCount: group.items.length,
-                              expanded: expandedGroups.has(group.key),
-                              onToggleGroup: () => toggleGroup(group.key),
-                              errorShared: group.items.some((item) => sharedErrorIds.has(item.id)),
-                            })}
-                            {expandedGroups.has(group.key) &&
-                              group.items.map((item) => (
-                                <Fragment key={item.id}>
-                                  {renderRow(item, {
-                                    child: true,
-                                    errorShared: sharedErrorIds.has(item.id),
-                                  })}
-                                </Fragment>
-                              ))}
-                          </Fragment>
-                        ),
-                      )}
-                    </ul>
-                  </>
-                )}
-                {doneItems.length > 0 && (
-                  <>
-                    <div className="sync-details-queue-section" role="heading" aria-level={3}>
-                      Recent activity
-                    </div>
-                    <ul className="sync-details-queue">
-                      {doneItems.map((item) => (
-                        <Fragment key={item.id}>{renderRow(item)}</Fragment>
-                      ))}
-                    </ul>
-                  </>
+                {visibleEntries.length === 0 ? (
+                  <EmptyState
+                    title="Completed ops are hidden"
+                    description="Every op in this session's queue has completed."
+                    actionLabel="Show completed"
+                    onAction={() => setHideCompleted(false)}
+                  />
+                ) : (
+                  <ul className="sync-details-queue">
+                    {visibleEntries.map(({ key, item, group }) =>
+                      group === null ? (
+                        <Fragment key={key}>
+                          {renderRow(item, {
+                            errorShared:
+                              item.state !== "done" && sharedErrorIds.has(item.id),
+                          })}
+                        </Fragment>
+                      ) : (
+                        <Fragment key={key}>
+                          {renderRow(item, {
+                            groupCount: group.items.length,
+                            expanded: expandedGroups.has(group.key),
+                            onToggleGroup: () => toggleGroup(group.key),
+                            errorShared: group.items.some((member) => sharedErrorIds.has(member.id)),
+                          })}
+                          {expandedGroups.has(group.key) &&
+                            group.items.map((member) => (
+                              <Fragment key={member.id}>
+                                {renderRow(member, {
+                                  child: true,
+                                  errorShared: sharedErrorIds.has(member.id),
+                                })}
+                              </Fragment>
+                            ))}
+                        </Fragment>
+                      ),
+                    )}
+                  </ul>
                 )}
               </div>
             )}

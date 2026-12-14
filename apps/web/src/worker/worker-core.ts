@@ -1237,6 +1237,8 @@ export class WorkerCore {
         return this.client.conflictHistory();
       case "syncQueue":
         return this.client.syncQueue();
+      case "clearCompletedSyncQueue":
+        return this.client.clearCompletedSyncQueue();
       case "blockStats":
         return this.blockStats();
       case "getPrefs":

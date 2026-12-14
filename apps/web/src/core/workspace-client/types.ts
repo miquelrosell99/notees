@@ -140,7 +140,7 @@ export interface SyncQueueItem {
   change?: QueueValueChange | null;
   /** Primary affected node, for the row's display name; null when the op names none. */
   nodeId: string | null;
-  /** Wall clock: authoring time for outgoing rows, completion time for done rows. */
+  /** Wall clock: authoring time for outgoing active rows, completion time for done rows. The queue sorts newest-first by this field. */
   at: number;
   attempts: number;
   lastError: string | null;
