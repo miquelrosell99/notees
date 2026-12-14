@@ -50,6 +50,7 @@ const LIST_SUFFIX = "/api/sharing/shares?kind=link&nodeId=page-1";
 const SEALED_URL = `${SERVER}/s/tok_sealed_000000000000000000000#AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA`;
 let clipboardText = "";
 vi.mock("../src/features/sharing/sealShare.js", () => ({
+  renderShareHtml: vi.fn(async () => new TextEncoder().encode("<html><body>Shared</body></html>")),
   publishSealedShare: vi.fn(async () => ({
     entry: {
       id: "env-sealed-1",
@@ -182,6 +183,22 @@ describe("SharePageModal", () => {
     expect(document.querySelector(".nt-share__row--revoked")).not.toBeNull();
     // A revoked row keeps its status on screen (history) with no live actions.
     expect(screen.queryByText("Revoke")).toBeNull();
+  });
+
+  it("generates a strong confidential password and copies it for separate delivery", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...globalThis.navigator, clipboard: { writeText } });
+    stubFetch({ [LIST_SUFFIX]: () => ({ shares: [] }) });
+    renderModal();
+
+    const input = await screen.findByLabelText("Confidential password");
+    const initial = (input as HTMLInputElement).value;
+    expect(initial).toMatch(/^([A-HJ-NP-Z2-9]{5}-){5}[A-HJ-NP-Z2-9]$/);
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    const regenerated = (input as HTMLInputElement).value;
+    expect(regenerated).not.toBe(initial);
+    fireEvent.click(screen.getByRole("button", { name: "Copy password" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(regenerated));
   });
 
   it("copies a session-minted link through the clipboard seam and flips the button label", async () => {
