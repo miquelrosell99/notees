@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 from pydantic.alias_generators import to_camel
 
 from notees_gtk.core.protocol.clock import Clock, Hlc
@@ -29,6 +29,7 @@ from notees_gtk.core.protocol.payloads import validate_payload
 
 __all__ = [
     "MAX_ENVELOPE_SIZE_BYTES",
+    "MAX_KEY_EPOCH",
     "PROTOCOL_VERSION",
     "WS_PROTOCOL_VERSION",
     "BatchRequest",
@@ -56,6 +57,9 @@ WS_PROTOCOL_VERSION = 2
 
 #: Maximum serialized payload size per envelope (WIRE.md).
 MAX_ENVELOPE_SIZE_BYTES = 1_000_000
+
+#: JavaScript's maximum safe integer, shared by envelope and snapshot epochs.
+MAX_KEY_EPOCH = 2**53 - 1
 
 #: Provenance claim shape from ``envelope.ts `` clientClaimSchema.
 _CLIENT_CLAIM_RE = re.compile(r"^[a-z][a-z0-9-]*(:[a-z0-9-]+)?$")
@@ -96,6 +100,7 @@ class RelayEnvelope(BaseModel):
     affected_node_ids: list[str] = Field(default_factory=list, max_length=10_000)
     op_type: str = Field(min_length=1)
     timestamp: datetime
+    key_epoch: int | None = Field(default=None, ge=0, le=MAX_KEY_EPOCH, strict=True)
     payload: dict[str, Any]
 
     @field_validator("protocol_version")
@@ -127,6 +132,13 @@ class RelayEnvelope(BaseModel):
             raise ValueError("timestamp must be timezone-aware")
         return value.astimezone(UTC)
 
+    @field_validator("key_epoch", mode="before")
+    @classmethod
+    def _reject_null_key_epoch(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("keyEpoch must be a nonnegative safe integer, not null")
+        return value
+
     @field_validator("payload")
     @classmethod
     def _validate_payload_shape(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -145,6 +157,14 @@ class RelayEnvelope(BaseModel):
         if not isinstance(slot["iv"], str) or not isinstance(slot["ct"], str):
             raise ValueError('encrypted payload "iv" and "ct" must be strings')
         return value
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_key_epoch(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        serialized: dict[str, Any] = handler(self)
+        if self.key_epoch is None:
+            serialized.pop("keyEpoch", None)
+            serialized.pop("key_epoch", None)
+        return serialized
 
     def known_op_type(self) -> bool:
         """Return whether ``op_type `` is in the producer registry.
@@ -306,6 +326,7 @@ def new_envelope(
     clock: Clock,
     client: str | None = "gtk",
     affected_node_ids: Sequence[str] = (),
+    key_epoch: int | None = None,
     now_ms: Callable[[], int] = _wall_clock_ms,
 ) -> RelayEnvelope:
     """Build a new outbound v3 envelope, stamping id, HLC, and timestamp.
@@ -324,6 +345,7 @@ def new_envelope(
         clock: Local HLC clock; advanced with ``now_ms() `` to stamp causality.
         client: Optional provenance claim (``"gtk" `` by default).
         affected_node_ids: Node ids the operation touches.
+        key_epoch: Optional encrypted-payload key epoch; absent means epoch 0.
         now_ms: Wall-clock milliseconds source for the HLC advance.
 
     Returns:
@@ -350,4 +372,6 @@ def new_envelope(
     }
     if client is not None:
         data["client"] = client
+    if key_epoch is not None:
+        data["keyEpoch"] = key_epoch
     return RelayEnvelope.model_validate(data)

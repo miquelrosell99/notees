@@ -35,7 +35,9 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,7 +45,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.models import MAX_KEY_EPOCH, RelayEnvelope
 
 __all__ = [
     "GCM_NONCE_BYTES",
@@ -55,6 +57,7 @@ __all__ = [
     "KdfRecord",
     "SealedAsset",
     "WorkspaceKeyCrypto",
+    "WorkspaceKeyringCrypto",
     "b64u_decode",
     "b64u_encode",
     "create_kdf_record",
@@ -62,17 +65,21 @@ __all__ = [
     "decrypt_bytes",
     "decrypt_envelope",
     "decrypt_payload",
+    "decrypt_snapshot_bytes",
     "encrypt_asset_bytes",
     "encrypt_bytes",
     "encrypt_envelope",
     "encrypt_payload",
+    "encrypt_snapshot_bytes",
     "envelope_aad",
+    "envelope_key_epoch",
     "generate_master_key",
     "generate_workspace_key",
     "key_verifier_of",
     "open_asset_if_sealed",
     "scrypt_key_bytes",
     "seal_asset_if_keyed",
+    "snapshot_key_epoch",
     "unwrap_master_key",
     "unwrap_workspace_key",
     "wrap_workspace_key",
@@ -363,13 +370,33 @@ def encrypt_payload(workspace_key: bytes, aad: str, payload: dict[str, Any]) -> 
     return {"$e": {"iv": b64u_encode(iv), "ct": b64u_encode(tag + ct)}}
 
 
-def encrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
-    """Seal an envelope's payload; every other field (id, HLC, …) is preserved.
+def _checked_key_epoch(key_epoch: Any) -> int:
+    if type(key_epoch) is not int or not 0 <= key_epoch <= MAX_KEY_EPOCH:
+        raise ValueError(f"keyEpoch must be a nonnegative safe integer: {key_epoch}")
+    return key_epoch
 
-    Mirrors ``encryptEnvelope `` in the reference crypto.ts.
+
+def envelope_key_epoch(envelope: RelayEnvelope) -> int:
+    """Return the envelope's key epoch, with absent metadata meaning epoch 0."""
+    if envelope.key_epoch is None:
+        return 0
+    return _checked_key_epoch(envelope.key_epoch)
+
+
+def encrypt_envelope(
+    workspace_key: bytes,
+    envelope: RelayEnvelope,
+    key_epoch: int | None = None,
+) -> RelayEnvelope:
+    """Seal an envelope's payload, optionally stamping its workspace key epoch.
+
+    Mirrors ``encryptEnvelope `` in the reference crypto.ts. Omitting the epoch
+    preserves the envelope's existing metadata and the legacy ciphertext form.
     """
     slot = encrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload)
-    return envelope.model_copy(update={"payload": slot})
+    if key_epoch is None:
+        return envelope.model_copy(update={"payload": slot})
+    return envelope.model_copy(update={"payload": slot, "key_epoch": _checked_key_epoch(key_epoch)})
 
 
 def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
@@ -380,6 +407,7 @@ def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnve
     """
     if "$e" not in envelope.payload:
         return envelope
+    envelope_key_epoch(envelope)
     opened = decrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload["$e"])
     return envelope.model_copy(update={"payload": opened})
 
@@ -406,6 +434,46 @@ def decrypt_bytes(workspace_key: bytes, data: bytes) -> bytes:
         return AESGCM(workspace_key).decrypt(iv, ct + tag, None)
     except InvalidTag as exc:
         raise ValueError("byte decryption failed: wrong key or tampered blob") from exc
+
+
+_SNAPSHOT_EPOCH_PREFIX = b"notees-key-epoch:"
+_SNAPSHOT_EPOCH_HEADER = re.compile(rb"notees-key-epoch:v1:(0|[1-9][0-9]*)\n")
+
+
+def _snapshot_epoch_header(data: bytes) -> tuple[int, int]:
+    if not data.startswith(_SNAPSHOT_EPOCH_PREFIX):
+        return 0, 0
+    newline = data.find(b"\n", len(_SNAPSHOT_EPOCH_PREFIX))
+    if newline < 0 or newline > 80:
+        raise ValueError("malformed snapshot key-epoch header")
+    match = _SNAPSHOT_EPOCH_HEADER.fullmatch(data[: newline + 1])
+    if match is None:
+        raise ValueError("unsupported snapshot key-epoch header")
+    key_epoch = int(match.group(1))
+    if key_epoch > MAX_KEY_EPOCH:
+        raise ValueError("snapshot keyEpoch exceeds the safe integer range")
+    return key_epoch, newline + 1
+
+
+def snapshot_key_epoch(data: bytes) -> int:
+    """Read a sealed snapshot's epoch; an unprefixed legacy seal is epoch 0."""
+    key_epoch, _offset = _snapshot_epoch_header(data)
+    return key_epoch
+
+
+def encrypt_snapshot_bytes(workspace_key: bytes, data: bytes, key_epoch: int) -> bytes:
+    """Seal snapshot bytes, prefixing nonzero epochs outside the legacy seal."""
+    checked_epoch = _checked_key_epoch(key_epoch)
+    sealed = encrypt_bytes(workspace_key, data)
+    if checked_epoch == 0:
+        return sealed
+    return f"notees-key-epoch:v1:{checked_epoch}\n".encode("ascii") + sealed
+
+
+def decrypt_snapshot_bytes(workspace_key: bytes, data: bytes) -> bytes:
+    """Open a legacy or epoch-prefixed snapshot without changing its AEAD inputs."""
+    _key_epoch, ciphertext_offset = _snapshot_epoch_header(data)
+    return decrypt_bytes(workspace_key, data[ciphertext_offset:])
 
 
 # --- CAS asset bytes (external IV, tag-first blob) ----------------------------
@@ -520,3 +588,45 @@ class WorkspaceKeyCrypto:
 
     def decrypt_bytes(self, data: bytes) -> bytes:
         return decrypt_bytes(self.workspace_key, data)
+
+
+@dataclass(frozen=True)
+class WorkspaceKeyringCrypto:
+    """Epoch-aware engine provider backed by independent workspace keys.
+
+    New envelopes and snapshots use ``current_epoch``; replay selects each
+    ciphertext's own epoch. The four-method surface is the existing sync
+    engine's ``EnvelopeCrypto`` protocol (``keyringCryptoProvider`` parity).
+    """
+
+    keys: Mapping[int, bytes]
+    current_epoch: int
+
+    def __post_init__(self) -> None:
+        _checked_key_epoch(self.current_epoch)
+        for key_epoch, key in self.keys.items():
+            _checked_key_epoch(key_epoch)
+            _check_key_bytes(f"workspace key for epoch {key_epoch}", key)
+
+    def _key_for_epoch(self, key_epoch: int) -> bytes:
+        checked_epoch = _checked_key_epoch(key_epoch)
+        try:
+            return self.keys[checked_epoch]
+        except KeyError as exc:
+            raise ValueError(f"missing workspace key for epoch {checked_epoch}") from exc
+
+    def encrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope:
+        key_epoch = self.current_epoch
+        return encrypt_envelope(self._key_for_epoch(key_epoch), envelope, key_epoch)
+
+    def decrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope:
+        if "$e" not in envelope.payload:
+            return envelope
+        return decrypt_envelope(self._key_for_epoch(envelope_key_epoch(envelope)), envelope)
+
+    def encrypt_bytes(self, data: bytes) -> bytes:
+        key_epoch = self.current_epoch
+        return encrypt_snapshot_bytes(self._key_for_epoch(key_epoch), data, key_epoch)
+
+    def decrypt_bytes(self, data: bytes) -> bytes:
+        return decrypt_snapshot_bytes(self._key_for_epoch(snapshot_key_epoch(data)), data)

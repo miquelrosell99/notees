@@ -22,7 +22,7 @@ import pytest
 
 from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.content import validate_content_ast
-from notees_gtk.core.protocol.crypto import b64u_decode, decrypt_envelope
+from notees_gtk.core.protocol.crypto import b64u_decode, decrypt_envelope, envelope_key_epoch
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.protocol.payloads import validate_payload
 from notees_gtk.data.errors import (
@@ -125,14 +125,20 @@ def load_fixture(name: str) -> list[dict[str, Any]]:
     envelopes = raw.get("envelopes") if isinstance(raw, dict) else None
     docs: list[dict[str, Any]] = envelopes if isinstance(envelopes, list) else [raw]
     crypto = raw.get("crypto") if isinstance(raw, dict) else None
-    if isinstance(crypto, dict) and isinstance(crypto.get("workspaceKey"), str):
-        key = b64u_decode(crypto["workspaceKey"])
-        docs = [
-            decrypt_envelope(key, RelayEnvelope.model_validate(item)).model_dump(
-                mode="json", by_alias=True, exclude_none=True
-            )
-            for item in docs
-        ]
+    if isinstance(crypto, dict) and (
+        isinstance(crypto.get("workspaceKey"), str) or isinstance(crypto.get("workspaceKeys"), dict)
+    ):
+        opened_docs = []
+        for item in docs:
+            envelope = RelayEnvelope.model_validate(item)
+            key_epoch = envelope_key_epoch(envelope)
+            encoded_key = crypto.get("workspaceKeys", {}).get(str(key_epoch))
+            if encoded_key is None and key_epoch == 0:
+                encoded_key = crypto.get("workspaceKey")
+            assert isinstance(encoded_key, str)
+            opened = decrypt_envelope(b64u_decode(encoded_key), envelope)
+            opened_docs.append(opened.model_dump(mode="json", by_alias=True, exclude_none=True))
+        docs = opened_docs
     return docs
 
 
@@ -1640,7 +1646,7 @@ class TestReplayIdempotence:
         before = raw(store, "SELECT id, content, class_ids, name FROM nodes ORDER BY id")
         assert [store.apply_remote(envelope) for envelope in envelopes] == [False] * len(envelopes)
         assert raw(store, "SELECT id, content, class_ids, name FROM nodes ORDER BY id") == before
-        assert raw(store, "SELECT COUNT(*) FROM relay_operations") == [(len(envelopes),)]
+        assert raw(store, "SELECT COUNT(*) FROM relay_operations") == [(len({envelope.id for envelope in envelopes}),)]
 
 
 class TestObjectListStyleFixture:
