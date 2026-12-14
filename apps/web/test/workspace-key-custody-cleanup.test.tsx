@@ -24,6 +24,7 @@ import {
 import {
   deleteDeviceWorkspaceKey,
   getDeviceWorkspaceKey,
+  getDeviceWorkspaceKeyring,
   persistDeviceWorkspaceKey,
   setWorkspaceKeyStoreForTests,
   type WorkspaceKeyRecord,
@@ -48,8 +49,16 @@ function fakeStore(): WorkspaceKeyStore & { records: Map<string, WorkspaceKeyRec
       const record = records.get(id);
       return record === undefined ? null : { id, ...record };
     },
+    async loadAll() {
+      return [...records].map(([id, record]) => ({ id, ...record }));
+    },
     async delete(id) {
       records.delete(id);
+    },
+    async deleteAll(workspaceId) {
+      for (const id of records.keys()) {
+        if (id === workspaceId || id.startsWith(`${workspaceId}:epoch:`)) records.delete(id);
+      }
     },
   };
 }
@@ -92,6 +101,24 @@ describe("deleteDeviceWorkspaceKey (workspace removal)", () => {
 
     expect(store.records.has(WS)).toBe(false);
     expect(store.records.has(OTHER_WS)).toBe(true);
+  });
+
+  it("restores mixed-epoch custody for offline history and deletes every epoch together", async () => {
+    const store = fakeStore();
+    setWorkspaceKeyStoreForTests(store);
+    const epochZero = await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32)));
+    const epochOne = await importWorkspaceKey(crypto.getRandomValues(new Uint8Array(32)));
+    await persistDeviceWorkspaceKey(WS, epochZero);
+    await persistDeviceWorkspaceKey(WS, epochOne, 1);
+
+    const ring = await getDeviceWorkspaceKeyring(WS);
+    expect(ring.currentEpoch).toBe(1);
+    expect(ring.keys.get(0)).toBe(epochZero);
+    expect(ring.keys.get(1)).toBe(epochOne);
+
+    await deleteDeviceWorkspaceKey(WS);
+    expect(store.records.size).toBe(0);
+    expect((await getDeviceWorkspaceKeyring(WS)).keys.size).toBe(0);
   });
 
   it("deleting a missing record resolves without throwing (fresh device / unkeyed workspace)", async () => {
