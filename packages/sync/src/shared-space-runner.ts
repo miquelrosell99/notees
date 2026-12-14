@@ -42,6 +42,7 @@ export interface SharedSpaceMirrorScope {
   sharedNodeIds: readonly string[];
   supportIds: SharedSpaceMirrorSupportIds;
   assetIds?: Readonly<Record<string, string>>;
+  assetMetadata?: SharedSpaceMirrorConfig["assetMetadata"];
   propertyValueTypes?: Readonly<Record<string, SharedSpacePropertyValueType>>;
 }
 
@@ -85,6 +86,7 @@ export interface SharedSpaceMirrorPersistedState {
   rejected: Record<string, SharedSpaceMirrorRejectedInput>;
   nextSequence: number;
   bootstrapped: boolean;
+  mode?: SharedSpaceMirrorMode;
 }
 
 /** save replaces the complete snapshot in one durable atomic commit. */
@@ -122,11 +124,12 @@ function initialScope(config: SharedSpaceMirrorConfig): SharedSpaceMirrorScope {
     sharedNodeIds: config.sharedNodeIds,
     supportIds: config.supportIds,
     ...(config.assetIds !== undefined ? { assetIds: config.assetIds } : {}),
+    ...(config.assetMetadata !== undefined ? { assetMetadata: config.assetMetadata } : {}),
     ...(config.propertyValueTypes !== undefined ? { propertyValueTypes: config.propertyValueTypes } : {}),
   });
 }
 
-function initialState(config: SharedSpaceMirrorConfig): SharedSpaceMirrorPersistedState {
+function initialState(config: SharedSpaceMirrorConfig, mode: SharedSpaceMirrorMode): SharedSpaceMirrorPersistedState {
   return {
     version: 1,
     mirror: createSharedSpaceMirrorState(),
@@ -137,6 +140,7 @@ function initialState(config: SharedSpaceMirrorConfig): SharedSpaceMirrorPersist
     rejected: {},
     nextSequence: 0,
     bootstrapped: false,
+    mode,
   };
 }
 
@@ -155,7 +159,7 @@ export class SharedSpaceMirrorRunner {
     if (persisted !== null && persisted.version !== 1) {
       throw new Error(`unsupported shared-space mirror runner state version ${String(persisted.version)}`);
     }
-    return new SharedSpaceMirrorRunner(options, persisted ?? initialState(options.config));
+    return new SharedSpaceMirrorRunner(options, persisted ?? initialState(options.config, options.mode ?? "read-write"));
   }
 
   private constructor(
@@ -163,7 +167,7 @@ export class SharedSpaceMirrorRunner {
     persisted: SharedSpaceMirrorPersistedState,
   ) {
     this.state = clone(persisted);
-    this.mode = options.mode ?? "read-write";
+    this.mode = options.mode ?? persisted.mode ?? "read";
   }
 
   getState(): SharedSpaceMirrorPersistedState {
@@ -284,6 +288,7 @@ export class SharedSpaceMirrorRunner {
       sharedNodeIds: this.state.scope.sharedNodeIds,
       supportIds: this.state.scope.supportIds,
       ...(this.state.scope.assetIds !== undefined ? { assetIds: this.state.scope.assetIds } : {}),
+      ...(this.state.scope.assetMetadata !== undefined ? { assetMetadata: this.state.scope.assetMetadata } : {}),
       ...(this.state.scope.propertyValueTypes !== undefined
         ? { propertyValueTypes: this.state.scope.propertyValueTypes }
         : {}),

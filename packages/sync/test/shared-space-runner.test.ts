@@ -151,6 +151,10 @@ function makeConfig(): SharedSpaceMirrorConfig {
       collectionIds: [ids.collection],
     },
     assetIds: { [ids.sourceAsset]: ids.sharedAsset },
+    assetMetadata: {
+      [ids.sourceAsset]: { hash: "a".repeat(64), size: 12 },
+      [ids.sharedAsset]: { hash: "b".repeat(64), size: 34 },
+    },
     allocateEnvelopeId: () => uuid(++allocated),
     placeholderId: (kind, sourceId) => {
       const key = `${kind}:${sourceId}`;
@@ -347,6 +351,15 @@ describe("shared-space bootstrap", () => {
     );
     expect(childCreate?.payload).toMatchObject({ classIds: [ids.class], tagIds: [ids.tag] });
     expect(envelopes.filter((envelope) => envelope.opType === "property.set")).toHaveLength(1);
+    const assetAttach = envelopes.find((envelope) => envelope.opType === "asset.attach");
+    expect(assetAttach?.payload).toEqual({
+      objectId: ids.child,
+      assetId: ids.sharedAsset,
+      hash: "b".repeat(64),
+      mimeType: "image/png",
+      size: 34,
+      originalName: "copied.png",
+    });
     const serialized = JSON.stringify(envelopes);
     expect(serialized).not.toContain(ids.sourceAsset);
     expect(serialized).not.toContain(ids.privateParent);

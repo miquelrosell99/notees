@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-14
 
+- **fix(domain,sync): bind copied-asset metadata and persist mirror policy.** Shared-space `asset.attach` conversion now substitutes the destination ciphertext hash and size in both directions and rejects missing metadata instead of retaining source CAS values. Runner scope persists that metadata atomically, and mirror mode rides durable state with read-only fallback for unknown legacy state.
+  - Verification: domain 20 tests + sync 83 tests and both typechecks green, including forward/reverse metadata substitution, missing-metadata failure, detach-without-metadata, and bootstrap destination metadata.
+  - Files: `packages/domain/{src/shared-space-mirror.ts,test/shared-space-mirror.test.ts}`, `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.
+
 - **test(web): seed in-memory relays through the production E2EE path.** The shared keyed-relay helper encrypts server-style seed envelopes at epoch 0 with the same fixed workspace key used by the client, replacing plaintext seeds rejected by the epoch keyring. Adoption fixtures now answer account-identity custody reads, and plaintext-refusal/offline assertions remain intact.
   - Verification: original failing suites 270 tests + additional seeded suites 12 tests + keying/plaintext-refusal group 39 tests green, sequentially with one worker.
   - Files: `apps/web/test/{keyed-relay.ts,setup.ts,*}` (keyed seed migration across the calendar, task, asset, source, adoption, and sync suites), `CHANGELOG.md`.
