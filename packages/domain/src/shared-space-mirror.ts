@@ -32,6 +32,8 @@ export interface SharedSpaceMirrorConfig {
   supportIds: SharedSpaceMirrorSupportIds;
   /** Source asset node id -> copied shared asset node id. */
   assetIds?: Readonly<Record<string, string>>;
+  /** Destination asset node id -> CAS metadata after encryption in the destination workspace. */
+  assetMetadata?: Readonly<Record<string, { hash: string; size: number }>>;
   /** Node/asset schemas whose references need remapping. Unlisted schemas are scalar and pass through verbatim. */
   propertyValueTypes?: Readonly<Record<string, SharedSpacePropertyValueType>>;
   allocateEnvelopeId: (input: Envelope, direction: SharedSpaceMirrorDirection) => string;
@@ -535,6 +537,27 @@ function mapCopiedAsset(ctx: ConversionContext, id: unknown): string {
   fail(ctx, "ASSET_NOT_COPIED", "asset attach/detach requires an injected copied-asset mapping");
 }
 
+function mapAssetAttach(ctx: ConversionContext, payload: Record<string, unknown>): Record<string, unknown> {
+  const objectId = mapOrdinaryObjectSubject(ctx, payload);
+  const inputAssetId = payload.assetId;
+  const assetId = mapCopiedAsset(ctx, inputAssetId);
+  const copied = ctx.forward
+    ? ctx.sourceAssetIds.has(inputAssetId as string)
+    : ctx.sharedAssetIds.has(inputAssetId as string);
+  if (!copied) return { ...payload, objectId, assetId };
+
+  const metadata = ctx.config.assetMetadata?.[assetId];
+  if (metadata?.hash === undefined || metadata.size === undefined) {
+    fail(
+      ctx,
+      "INVALID_STATE",
+      "copied asset attach requires destination hash and size metadata",
+      `config.assetMetadata.${assetId}`,
+    );
+  }
+  return { ...payload, objectId, assetId, hash: metadata.hash, size: metadata.size };
+}
+
 function mapObjectCreate(ctx: ConversionContext, payload: Record<string, unknown>): Record<string, unknown> {
   const objectId = payload.objectId as string;
   const isRoot = objectId === ctx.config.rootNodeId;
@@ -759,6 +782,7 @@ function mapPayload(ctx: ConversionContext): Record<string, unknown> {
         propertySchemaId: mapReference(ctx, "propertySchema", payload.propertySchemaId as string),
       };
     case "asset.attach":
+      return mapAssetAttach(ctx, payload);
     case "asset.detach":
       return {
         ...payload,

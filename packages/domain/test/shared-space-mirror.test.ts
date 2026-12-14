@@ -82,6 +82,10 @@ function harness(configOverrides: Partial<SharedSpaceMirrorConfig> = {}) {
       collectionIds: [ids.collection],
     },
     assetIds: { [ids.sourceAsset]: ids.sharedAsset },
+    assetMetadata: {
+      [ids.sourceAsset]: { hash: "a".repeat(64), size: 12 },
+      [ids.sharedAsset]: { hash: "b".repeat(64), size: 34 },
+    },
     propertyValueTypes: { [ids.schema]: "node" },
     allocateEnvelopeId: () => {
       allocations += 1;
@@ -643,7 +647,7 @@ describe("shared-space mirror conversion", () => {
     expect(reverse.envelope.payload).toEqual(input.payload);
   });
 
-  it("supports collections and copied asset attach/detach, with placeholders for out-of-scope members", () => {
+  it("supports collections and remaps copied asset ids and CAS metadata in both directions", () => {
     const { config } = harness();
     const add = envelope("collection.member.add", { collectionId: ids.collection, objectId: ids.privateNode });
     const forward = converted(planSourceToSharedSpace(add, config, createSharedSpaceMirrorState()));
@@ -666,16 +670,26 @@ describe("shared-space mirror conversion", () => {
       originalName: "image.png",
     });
     const attached = converted(planSourceToSharedSpace(attach, config, reverse.state));
-    expect((attached.envelope.payload as { assetId: string }).assetId).toBe(ids.sharedAsset);
-    const detached = converted(
+    expect(attached.envelope.payload).toEqual({
+      ...attach.payload,
+      assetId: ids.sharedAsset,
+      hash: "b".repeat(64),
+      size: 34,
+    });
+    const reverseAttached = converted(
       planSharedSpaceToSource(
-        envelope(
-          "asset.detach",
-          { objectId: ids.child, assetId: ids.sharedAsset },
-          "shared",
-        ),
+        envelope("asset.attach", attached.envelope.payload as Record<string, unknown>, "shared"),
         config,
         attached.state,
+      ),
+    );
+    expect(reverseAttached.envelope.payload).toEqual(attach.payload);
+
+    const detached = converted(
+      planSharedSpaceToSource(
+        envelope("asset.detach", { objectId: ids.child, assetId: ids.sharedAsset }, "shared"),
+        config,
+        reverseAttached.state,
       ),
     );
     expect((detached.envelope.payload as { assetId: string }).assetId).toBe(ids.sourceAsset);
@@ -688,6 +702,51 @@ describe("shared-space mirror conversion", () => {
         ),
       ).code,
     ).toBe("ASSET_NOT_COPIED");
+  });
+
+  it("rejects copied asset attaches without destination CAS metadata while detaches need only id mappings", () => {
+    const { config, allocations } = harness({ assetMetadata: {} });
+    const state = createSharedSpaceMirrorState();
+    const sourceAttach = envelope("asset.attach", {
+      objectId: ids.child,
+      assetId: ids.sourceAsset,
+      hash: "a".repeat(64),
+      mimeType: "image/png",
+      size: 12,
+      originalName: "image.png",
+    });
+    const forwardError = conversionError(() => planSourceToSharedSpace(sourceAttach, config, state));
+    expect(forwardError.code).toBe("INVALID_STATE");
+    expect(forwardError.path).toBe(`config.assetMetadata.${ids.sharedAsset}`);
+    expect(forwardError.message).toContain("destination hash and size");
+
+    const sharedAttach = envelope(
+      "asset.attach",
+      { ...sourceAttach.payload, assetId: ids.sharedAsset, hash: "b".repeat(64), size: 34 },
+      "shared",
+    );
+    const reverseError = conversionError(() => planSharedSpaceToSource(sharedAttach, config, state));
+    expect(reverseError.code).toBe("INVALID_STATE");
+    expect(reverseError.path).toBe(`config.assetMetadata.${ids.sourceAsset}`);
+    expect(allocations).toBe(0);
+    expect(state).toEqual(createSharedSpaceMirrorState());
+
+    const forwardDetach = converted(
+      planSourceToSharedSpace(
+        envelope("asset.detach", { objectId: ids.child, assetId: ids.sourceAsset }),
+        config,
+        state,
+      ),
+    );
+    expect(forwardDetach.envelope.payload).toEqual({ objectId: ids.child, assetId: ids.sharedAsset });
+    const reverseDetach = converted(
+      planSharedSpaceToSource(
+        envelope("asset.detach", forwardDetach.envelope.payload as Record<string, unknown>, "shared"),
+        config,
+        forwardDetach.state,
+      ),
+    );
+    expect(reverseDetach.envelope.payload).toEqual({ objectId: ids.child, assetId: ids.sourceAsset });
   });
 
   it("allows only source-authoritative delete/restore and rejects bulk or permanent shadow deletion", () => {
