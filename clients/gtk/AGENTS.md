@@ -94,10 +94,12 @@ AGENTS.md
 - Gate (blocking, mirrors `ci-gtk.yml`): `uv run pytest && uv run ruff check &&
   uv run mypy src`.
 - Arch package locally: `makepkg -si` from a clone.
-- Live end-to-end check: build the sync server in this monorepo
-  (`pnpm --filter @notees/server build` at the repo root) and point
-  `NOTEES_V2_ROOT` at it; `tests/test_live_server_e2e.py` self-skips when the
-  server build or node is absent.
+- Live end-to-end check: build the sync server + its package dists in this
+  monorepo (`pnpm --filter @notees/server... build` at the repo root — the
+  `...` builds the workspace deps' dists tsup resolves on a cold checkout).
+  `tests/test_live_server_e2e.py` locates the monorepo root automatically
+  (`NOTEES_V2_ROOT` overrides) and self-skips when the server build or node
+  is absent; `ci-gtk.yml` builds the server so CI always runs it.
 
 ## Invariants
 

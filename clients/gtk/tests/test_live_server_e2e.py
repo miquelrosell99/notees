@@ -1,37 +1,41 @@
-"""Live end-to-end test: the real Python client stack against the REAL server.
+"""Live end-to-end test: the real keyed Python client stack against the REAL server.
 
-This is the first cross-implementation contact over the wire: the GTK
-client's real ``NoteesClient`` + ``SyncEngine`` + ``LocalStore`` sync against
-the actual TypeScript server process (``apps/server/dist/server.js`` from the
-Notees monorepo) — HTTP batch/catch-up plus the WebSocket acceleration path.
+Cross-implementation contact over the wire: the GTK client's real
+``NoteesClient`` + keyed ``SyncEngine`` + ``LocalStore`` sync against the
+actual TypeScript server process (``apps/server/dist/server.js`` from the
+Notees monorepo) — sealed HTTP batch/catch-up, sealed snapshot upload, and
+the WebSocket acceleration path.
 
 Prerequisite (otherwise the module skips cleanly):
 
-    cd $NOTEES_V2_ROOT            # default /etc/periphery/stacks/notees/.worktrees/greenfield-m1/v2
-    pnpm --filter @notees/server build
+    pnpm --filter @notees/server... build   # at the monorepo root (NOTEES_V2_ROOT overrides)
 
-The flow mirrors a two-device sync scenario:
+The flow mirrors a two-device E2EE sync scenario:
 
 1. spawn the server on an ephemeral port with a fixed API key (fresh data dir);
 2. Device A locally applies + enqueues a small workspace (two classes with an
    extends edge, a page with two blocks — one carrying a mention token — and
-   a property value) and pushes it over HTTP;
-3. Device B catches up — B's store dump must equal A's for every derived table;
-4. the server's surviving read surface must agree with the client stores:
-   name→id resolution (``/api/resolve``), the class catalog (``/api/classes``),
-   and the operation feed (``/api/operations`` — the post-plan-07 content
-   audit: the log is the authority, so agents read content there) — three-way
-   equality on names, render state, parents, and classIds;
+   a property value) and pushes SEALED envelopes over HTTP;
+3. Device B catches up and decrypts — B's store dump must equal A's for every
+   derived table;
+4. server content reads (``/api/resolve``, ``/api/classes``,
+   ``/api/properties/:id/values``) refuse 404 — content reads are client-side
+   under E2EE, so names, children, and class membership are asserted on the
+   GTK mirror, while ``GET /api/operations`` audits the sealed wire log (no
+   plaintext payload leaks) and the keyed client decrypts it back to the
+   exact mention-token content;
 5. Device B subscribes over WS; Device A pushes another block — B must receive
    it through the live ops frame;
 6. a fresh Device C re-pulls the whole log from seq 0 and must converge to the
    identical dump (replay determinism against the live server log).
 
-A second test exercises the surviving server-stamped write surface end-to-end:
-a property schema create and a ``class.property.set`` binding authored through
-the server's REST endpoints (server-stamped envelopes, ``client: "api"``),
-plus a property value authored through the GTK engine's own write path —
-converging into Device B's effective-properties read model.
+A second test exercises the server-stamped write surface alongside the keyed
+write path: a ``propertySchema.create`` authored through ``POST
+/api/property-schemas`` (server-stamped envelope, ``client: "api"``)
+converges into both keyed clients, while the ``class.property.set`` binding
+and ``property.set`` value ride the GTK engine's sealed write path (the
+server's stripped projection cannot see a sealed class) — converging into
+Device B's effective-properties read model.
 """
 
 from __future__ import annotations
@@ -55,11 +59,12 @@ from conftest import wait_until
 from notees_gtk.core.api import NoteesClient
 from notees_gtk.core.api.errors import ApiError
 from notees_gtk.core.protocol.clock import Clock
-from notees_gtk.core.protocol.models import new_envelope
+from notees_gtk.core.protocol.crypto import WorkspaceKeyCrypto
+from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
 from notees_gtk.core.sync import SyncEngine
 from notees_gtk.data.store import LocalStore
 
-V2_ROOT = Path(os.environ.get("NOTEES_V2_ROOT", "/etc/periphery/stacks/notees/.worktrees/greenfield-m1/v2"))
+V2_ROOT = Path(os.environ.get("NOTEES_V2_ROOT") or Path(__file__).resolve().parents[3])
 SERVER_JS = V2_ROOT / "apps" / "server" / "dist" / "server.js"
 
 pytestmark = [
@@ -72,6 +77,8 @@ pytestmark = [
 #: Fixed API key (nk_ + 32 chars); the actor id is derived from it server-side.
 API_KEY = "nk_" + "k" * 32
 BASE_URL_SUFFIX = "notees:workspace:default"
+#: Fixed harness workspace key (the TS test-suite constant) — E2EE is the only mode.
+TEST_CRYPTO = WorkspaceKeyCrypto(bytes([0x42] * 32))
 
 
 def _derive_uuid(namespace: str) -> str:
@@ -215,7 +222,14 @@ def device_factory(server_url: str, tmp_path: Path) -> Iterator[Any]:
         client = NoteesClient(server_url, api_key=API_KEY)
         store = LocalStore(directory / "store.db")
         clock = Clock(device_id=f"{name}-device")
-        engine = SyncEngine(client, store, actor_id=ACTOR_ID, workspace_id=WORKSPACE_ID, clock=clock)
+        engine = SyncEngine(
+            client,
+            store,
+            actor_id=ACTOR_ID,
+            workspace_id=WORKSPACE_ID,
+            clock=clock,
+            crypto=TEST_CRYPTO,
+        )
         device = Device(name, client, store, engine, clock, f"{name}-device")
         devices.append(device)
         return device
@@ -334,48 +348,47 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
     assert block_one is not None and block_one.parent_id == PAGE_MAIN
     assert block_one.content_plain == "See Target Page for context."
 
-    # --- 4: the server's surviving read surface agrees — three-way equality.
-    # retired the object/search/query content reads; the surviving
-    # content probes are the name resolver, the class catalog, and the
-    # operation feed (the log is the authority — content is audited there).
-    # Name→id resolution against the server's derived FTS state:
-    resolved = device_a.client._get_json("/api/resolve", params={"name": "Live Page"})
-    assert resolved["id"] == PAGE_MAIN
-    assert resolved["isClass"] is False
-    assert resolved["isEmbedded"] is False
-    assert resolved["parentId"] is None
-    assert device_a.client._get_json("/api/resolve", params={"name": "Target Page"})["id"] == PAGE_TARGET
-    with pytest.raises(ApiError):  # a name nobody carries fails loud (404)
-        device_a.client._get_json("/api/resolve", params={"name": "No Such Page"})
-    # The class catalog: title-is-content names, extends edges, member counts.
-    classes = {entry["id"]: entry for entry in device_a.client._get_json("/api/classes")["classes"]}
-    assert classes[CLASS_SOURCE]["name"] == "Source"
-    assert classes[CLASS_ANNOTATED]["name"] == "Annotated"
-    assert classes[CLASS_ANNOTATED]["parentClassIds"] == [CLASS_SOURCE]
-    assert classes[CLASS_SOURCE]["memberCount"] == 1
-    # classIds OR-Set membership: PAGE_MAIN joined Source (Annotated has none).
-    source = device_a.client._get_json(f"/api/classes/{CLASS_SOURCE}")
-    assert {entry["id"] for entry in source["members"]} == {PAGE_MAIN}
-    assert source["class"]["name"] == "Source"  # registry name cache = content excerpt
-    annotated = device_a.client._get_json(f"/api/classes/{CLASS_ANNOTATED}")
-    assert annotated["class"]["name"] == "Annotated"
-    assert annotated["class"]["parentClassIds"] == [CLASS_SOURCE]
-    assert annotated["members"] == []
-    # The operation feed carries the block's create envelope with the mention
-    # token content intact — the surviving content audit route.
-    feed = device_a.client._get_json("/api/operations", params={"afterSeq": 0, "limit": 100})
+    # --- 4: E2EE read boundary — server content reads refuse 404 (content
+    # reads are client-side); the client mirror answers them, and the
+    # operation feed audits the SEALED wire log.
+    for path, params in [
+        ("/api/resolve", {"name": "Live Page"}),
+        ("/api/classes", None),
+        (f"/api/classes/{CLASS_SOURCE}", None),
+        (f"/api/properties/{PROPERTY_SCHEMA}/values", None),
+    ]:
+        with pytest.raises(ApiError) as refused:
+            device_a.client._get_json(path, params=params)
+        assert refused.value.status == 404
+        assert refused.value.code == "not_found"
+
+    # Client-side reads on the keyed mirror: page blocks, OR-Set class
+    # membership, and title-is-content.
+    assert [row.id for row in device_b.store.children(WORKSPACE_ID, PAGE_MAIN)] == [BLOCK_ONE, BLOCK_TWO]
+    assert [row.id for row in device_b.store.class_members(WORKSPACE_ID, CLASS_SOURCE)] == [PAGE_MAIN]
+    assert device_b.store.class_members(WORKSPACE_ID, CLASS_ANNOTATED) == []
+
+    # The operation feed carries only SEALED payloads on the wire; the keyed
+    # client opens the block's create envelope with the mention token intact.
+    feed = device_a.client._get_json(
+        "/api/operations",
+        params={"workspaceId": WORKSPACE_ID, "afterSeq": 0, "limit": 100},
+    )
     assert feed["hasMore"] is False
-    block_create = next(
+    for item in feed["operations"]:
+        assert set(item["payload"]) == {"$e"}
+    block_create_wire = next(
         item
         for item in feed["operations"]
-        if item["opType"] == "object.create" and item["payload"]["objectId"] == BLOCK_ONE
+        if item["opType"] == "object.create" and BLOCK_ONE in item["affectedNodeIds"]
     )
-    assert block_create["payload"]["contentAst"] == [
+    block_create = TEST_CRYPTO.decrypt_envelope(RelayEnvelope.model_validate(block_create_wire))
+    assert block_create.payload["contentAst"] == [
         {"type": "text", "text": "See "},
         {"type": "mention", "targetNodeId": PAGE_TARGET, "customLabel": "Target Page"},
         {"type": "text", "text": " for context."},
     ]
-    assert block_create["payload"]["parentId"] == PAGE_MAIN
+    assert block_create.payload["parentId"] == PAGE_MAIN
 
     # --- 5: realtime — B subscribes, A pushes a new block over HTTP. ---
     device_b.engine.start_realtime()
@@ -407,24 +420,21 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
 
 
 def test_live_property_writes_and_effective_defaults(server_url: str, device_factory: Any) -> None:
-    """The surviving server-stamped write surface against the real server.
-
-    The object write API is retired, so the server-stamped envelopes the
-    REST surface still
-    submits are the property-schema management routes and the class binding
-    route — while property VALUES ride the relay log (the one write path).
+    """Server-stamped schema writes + keyed binding/value writes on the real server.
 
     1. A property schema create through ``POST /api/property-schemas`` (a
        server-stamped ``propertySchema.create`` envelope, ``client: "api"``,
-       the schema-level default riding it) converges into both client stores.
-    2. A ``class.property.set`` binding through
-       ``POST /api/classes/:id/properties`` (server-stamped) converges; a
-       property value authored through the GTK engine's own write path
-       (local apply + push) lands identically on every replica (value +
-       metadata + row HLCs).
+       the schema-level default riding it) converges into both keyed client
+       stores.
+    2. The server's ``POST /api/classes/:id/properties`` refuses 404 on a
+       sealed class (its ``class.create`` is sealed, so the server's stripped
+       projection cannot see it); the ``class.property.set`` binding and the
+       ``property.set`` value therefore ride the GTK engine's sealed write
+       path and land identically on every replica.
     3. Device B's effective-properties read model shows the derived default
        for a classed node without an authored value, and the authored row
-       (which shadows the default) tagged with the binding class.
+       (which shadows the default) tagged with the binding class; the
+       server's ``/api/properties/:id/values`` content read refuses 404.
     """
     device_a = device_factory("device-a")
     device_a.produce(
@@ -468,8 +478,6 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
             "name": "Priority",
             "type": "select",
             "options": [{"id": "low", "label": "low"}, {"id": "medium", "label": "medium"}],
-            # The default is SCHEMA-level (one
-            # global default per property, the Logseq shape).
             "defaultValue": "medium",
         },
     )["propertySchema"]
@@ -482,19 +490,19 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
     assert device_a.engine.pull().applied == 1  # A learns its own REST write via catch-up
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
-    # --- 2: class binding + property value — one write path each. ---
-    # The binding carries ONLY the per-class mechanic (active — sequence
-    # retired) — the default rode the schema create above. Both land as
-    # server-stamped / engine-authored envelopes on the same log.
-    binding = device_a.client._post_json(
-        f"/api/classes/{CLASS_KIND}/properties",
-        {"propertySchemaId": PROPERTY_SCHEMA_PRIORITY, "active": True},
+    # --- 2: class binding + property value through the keyed write path. ---
+    with pytest.raises(ApiError) as sealed_binding:
+        device_a.client._post_json(
+            f"/api/classes/{CLASS_KIND}/properties",
+            {"propertySchemaId": PROPERTY_SCHEMA_PRIORITY, "active": True},
+        )
+    assert sealed_binding.value.status == 404
+
+    device_a.produce(
+        "class.property.set",
+        {"classId": CLASS_KIND, "propertySchemaId": PROPERTY_SCHEMA_PRIORITY, "active": True},
+        affected=(CLASS_KIND,),
     )
-    assert binding == {
-        "classId": CLASS_KIND,
-        "propertySchemaId": PROPERTY_SCHEMA_PRIORITY,
-        "binding": {"propertySchemaId": PROPERTY_SCHEMA_PRIORITY, "active": True, "pinned": False},
-    }
     device_a.produce(
         "property.set",
         {
@@ -506,11 +514,9 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
         },
         affected=(PAGE_PROPS,),
     )
-    assert device_a.engine.push().sent == 1
+    assert device_a.engine.push().sent == 2
     assert device_b.engine.pull().applied == 2
-    # A learns the REST binding via catch-up (its own pushed value rode the
-    # push ack — the cursor already advanced past it).
-    assert device_a.engine.pull().applied == 1
+    assert device_a.engine.pull().applied == 0
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
     authored_b = device_b.store.get_effective_properties(PAGE_PROPS)
@@ -519,38 +525,17 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
     ]
 
     # --- 3: the effective read model — derived default + authored shadow. ---
-    # Node WITHOUT an authored value reads the derived default (never
-    # materialized: no property_value row exists for it).
     defaults_b = device_b.store.get_effective_properties(PAGE_DEFAULTS)
     assert [(row.source, row.value, row.bound_by) for row in defaults_b] == [
         ("default", "medium", CLASS_KIND)
     ]
 
-    # The authored row still shadows the default on the other node.
     authored_after = device_b.store.get_effective_properties(PAGE_PROPS)
     assert [(row.source, row.bound_by) for row in authored_after] == [("authored", CLASS_KIND)]
 
-    # Server-side authored truth agrees through the surviving values route.
-    # NOTE THE GAP: the values read surfaces AUTHORED property_value rows
-    # only; the effective read model — derived defaults included — lives in
-    # the store's getEffectiveProperties, which has no REST exposure yet. So
-    # Defaults Page shows no values server-side while every client's effective
-    # read returns "medium".
-    values_server = device_a.client._get_json(f"/api/properties/{PROPERTY_SCHEMA_PRIORITY}/values")["values"]
-    # objectName is the registry cache column — NULL for relay-authored nodes
-    # (title-is-content: names derive from content, the cache is API-create
-    # bookkeeping only).
-    assert values_server == [
-        {
-            "objectId": PAGE_PROPS,
-            "objectName": None,
-            # PG5: each value row carries its element id — the deterministic
-            # positional id for a legacy positional write.
-            "elementId": f"{PAGE_PROPS}:{PROPERTY_SCHEMA_PRIORITY}:0",
-            "idx": 0,
-            "value": "high",
-        }
-    ]
+    with pytest.raises(ApiError) as values_refused:
+        device_a.client._get_json(f"/api/properties/{PROPERTY_SCHEMA_PRIORITY}/values")
+    assert values_refused.value.status == 404
 
 
 def test_live_login_and_workspace_listing(server_url: str) -> None:

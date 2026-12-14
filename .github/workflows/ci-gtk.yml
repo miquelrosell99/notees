@@ -37,6 +37,19 @@ jobs:
         with:
           ref: ${{ inputs.git-ref || github.ref }}
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@9.0.0 --activate
+
+      - name: Build the sync server (live e2e)
+        working-directory: ${{ github.workspace }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @notees/server... build
+
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
@@ -47,6 +60,8 @@ jobs:
         run: uv sync
 
       - name: Run tests
+        env:
+          NOTEES_V2_ROOT: ${{ github.workspace }}
         run: uv run pytest
 
       - name: Ruff check

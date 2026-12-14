@@ -62,8 +62,8 @@ and `WIRE.md` — read them before touching the wire. Releases & packaging
      (two OOM the dev host); `uv run pytest -n 2` under pressure.
    - Wire-level changes also run the live e2e module against a built sync server:
      ```sh
-     pnpm --filter @notees/server build   # at the monorepo root
-     NOTEES_V2_ROOT=<path-to-monorepo-checkout> uv run pytest tests/test_live_server_e2e.py
+     pnpm --filter @notees/server... build   # at the monorepo root (builds dep dists too)
+     uv run pytest tests/test_live_server_e2e.py   # NOTEES_V2_ROOT=<checkout> overrides the root
      ```
 7. Record + docs: `clients/gtk/CHANGELOG.md` entry + README/AGENTS updates.
    Not done until Flutter converges too.
