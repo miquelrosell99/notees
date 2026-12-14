@@ -39,6 +39,7 @@ import { registerPublicShareRoute, registerShareRoutes } from "./routes-shares.j
 import { registerGrantRoutes } from "./routes-grants.js";
 import { registerConfidentialShareRoutes } from "./routes-confidential.js";
 import { registerSharingRoutes } from "./routes-sharing.js";
+import { registerCustodyRoutes } from "./routes-custody.js";
 import { registerWorkflowRoutes } from "./routes-workflows.js";
 import { registerWordAddinRoutes } from "./word-addin.js";
 import { buildOpenApiDocument, documentedRoutes } from "./openapi.js";
@@ -91,7 +92,7 @@ export async function buildServer(
       // The sealed-asset IV rides asset downloads; browsers refuse to hand a
       // cross-origin client a non-exposed header (the web client reads it to
       // decrypt).
-      exposedHeaders: ["x-notees-asset-iv"],
+      exposedHeaders: ["x-notees-asset-iv", "x-notees-asset-key-epoch"],
     });
   }
 
@@ -185,6 +186,7 @@ export async function buildServer(
   await app.register(
     async (api) => {
       registerAuthRoutes(api, ctx);
+      registerCustodyRoutes(api, ctx);
       registerPrefsRoutes(api, ctx);
       registerSectionViewRoutes(api, ctx);
       registerEditLeaseRoutes(api, ctx);
@@ -193,9 +195,9 @@ export async function buildServer(
   );
 
   // The object/assets machine API: any authenticated principal (operator API
-  // key, account session, or per-user API key) — multi-account object
-  // authorization is the default workspace, claimed by the first account
-  // (see routes-auth /setup). Scoped API keys pass auth here
+  // key, account session, or per-user API key) — object/asset authorization
+  // uses X-Workspace-Id when present and otherwise the default workspace.
+  // Scoped API keys pass auth here
   // and are then checked against the route's scope from the OpenAPI table;
   // the relay surface rejects them outright.
   const routeScopes = buildRouteScopeMap(documentedRoutes());
@@ -204,7 +206,14 @@ export async function buildServer(
     if (resolved === null) {
       throw new AppError(401, "unauthenticated", "invalid or missing credentials");
     }
-    authorizeWorkspace(ctx, resolved.principal, ctx.defaultWorkspace, "write");
+    const requestedWorkspace = request.headers["x-workspace-id"];
+    if (requestedWorkspace !== undefined && (typeof requestedWorkspace !== "string" || !/^[0-9a-f-]{36}$/i.test(requestedWorkspace))) {
+      throw new AppError(422, "validation_failed", "X-Workspace-Id must be a workspace uuid");
+    }
+    const workspaceId = typeof requestedWorkspace === "string" ? requestedWorkspace : ctx.defaultWorkspace;
+    const assetRead = (request.method === "GET" || request.method === "HEAD") && request.url.startsWith("/api/assets");
+    const access = assetRead ? "read" : "write";
+    authorizeWorkspace(ctx, resolved.principal, workspaceId, access);
     enforceRouteScope(request, resolved.scopes, routeScopes);
   };
 

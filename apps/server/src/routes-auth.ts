@@ -43,6 +43,9 @@ import { AppError } from "./errors.js";
 import { actorIdForUser, type Principal } from "./identity.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { parseApiScopes } from "./scopes.js";
+import { SnapshotGuardError } from "./relay-storage.js";
+import { WorkspaceImageError } from "./workspace-store.js";
+import { validateRecipientWrap } from "./recipient-custody.js";
 
 const emailSchema = z.string().trim().email();
 const passwordSchema = z.string().min(8).max(256);
@@ -158,6 +161,7 @@ const createWorkspaceSchema = z
     id: z.string().uuid().optional(),
     name: z.string().trim().max(120).optional(),
     wrappedKey: z.string().min(1).max(4096).optional(),
+    recipientWrap: z.unknown().optional(),
   })
   .strict();
 
@@ -353,6 +357,21 @@ export const OPERATOR_IDENTITY = {
   avatarUrl: null,
   isAdmin: true,
 } as const;
+
+/** Maps a WorkspaceManager image refusal onto the error envelope; rethrows anything else. */
+export function rethrowImageError(error: unknown): never {
+  if (error instanceof WorkspaceImageError) {
+    throw new AppError(
+      error.status,
+      error.status === 409 ? "conflict" : "validation_failed",
+      error.message,
+    );
+  }
+  if (error instanceof SnapshotGuardError) {
+    throw new AppError(409, "conflict", error.message);
+  }
+  throw error;
+}
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/server-info", async () => ({
@@ -745,25 +764,32 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     const chosenId = parsed.data.id ?? null;
     // The keying gate precedes the mint: nothing is created to clean up.
     // Unconditional — keying is the only mode, there is no exemption.
-    if (parsed.data.wrappedKey === undefined) {
+    if (parsed.data.wrappedKey === undefined && parsed.data.recipientWrap === undefined) {
       throw new AppError(
         422,
         "keying_required",
-        "workspace keying is required — create the workspace with a wrappedKey bundle (sign in with your email and password to create one)",
+        "workspace keying is required — create the workspace with wrappedKey or an epoch-0 recipientWrap",
       );
     }
     if (chosenId !== null && ctx.auth.listAllWorkspaceIds().includes(chosenId)) {
       throw new AppError(409, "conflict", "a workspace with this id already exists");
     }
-    const id = ctx.auth.createWorkspace({
-      ...(parsed.data.id !== undefined ? { id: parsed.data.id } : {}),
+    const id = chosenId ?? uuidv7();
+    const recipientWrap = parsed.data.recipientWrap === undefined ? null : validateRecipientWrap(parsed.data.recipientWrap, {
+      workspaceId: id,
+      recipientId: principal.userId,
+      keyEpoch: 0,
+    });
+    ctx.auth.createWorkspace({
+      id,
       name: parsed.data.name ?? null,
       createdBy: principal.userId,
     });
     ctx.auth.addMember(id, principal.userId, "owner");
-    ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (parsed.data.wrappedKey !== undefined) ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (recipientWrap !== null) ctx.auth.installRecipientWrap(recipientWrap);
     reply.code(201);
-    return { id, name: parsed.data.name ?? null, role: "owner" };
+    return { id, name: parsed.data.name ?? null, role: "owner", currentKeyEpoch: 0, keyStatus: ctx.auth.workspaceKeyStatus(id) };
   });
 
   app.patch("/workspaces/:id", async (request) => {
@@ -802,7 +828,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       throw new AppError(403, "forbidden", "only the workspace owner can manage members");
     }
     const parsed = z
-      .object({ role: z.enum(["owner", "member"]) })
+      .object({ role: z.enum(["owner", "editor", "reader", "member"]) })
       .strict()
       .safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -814,12 +840,20 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (userId === principal.userId && parsed.data.role !== "owner") {
       throw new AppError(422, "validation_failed", "the owner cannot demote themselves");
     }
-    ctx.auth.setMemberRole(id, userId, parsed.data.role);
-    return { ok: true, role: parsed.data.role };
+    return ctx.workspaceWrites.runExclusive(id, () => {
+      const members = ctx.auth.listMembers(id);
+      const target = members.find((member) => member.userId === userId);
+      if (target === undefined) throw new AppError(404, "not_found", "no such workspace member");
+      if (target.role === "owner" && parsed.data.role !== "owner" && !members.some((member) => member.role === "owner" && member.userId !== userId)) {
+        throw new AppError(409, "conflict", "the last workspace owner cannot be demoted");
+      }
+      ctx.auth.setMemberRole(id, userId, parsed.data.role);
+      return { ok: true, role: parsed.data.role };
+    });
   });
 
-  // DELETE removes the workspace AND its data (relay log + sealed snapshots
-  // + coordination rows). Owner-only; the confirmation lives in the client.
+  // DELETE removes the workspace AND its data (relay log, snapshots, derived
+  // db). Owner-only; the confirmation lives in the client.
   app.delete("/workspaces/:id", async (request) => {
     const { principal } = requireAccount(ctx, request);
     const { id } = request.params as { id: string };
@@ -830,14 +864,123 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (role !== "owner") {
       throw new AppError(403, "forbidden", "only the workspace owner can delete it");
     }
-<<<<<<< HEAD
-=======
     ctx.shareEnvelope.purgeWorkspace(id, principal.userId);
     await ctx.workspaces.drop(id);
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
     ctx.relay.deleteWorkspaceData(id);
     ctx.auth.deleteWorkspace(id);
+    ctx.bus.closeWorkspace(id);
     return { ok: true };
+  });
+
+  // POST /workspaces/:id/clone — snapshot-image clone into a FRESH workspace:
+  // a consistent image of the source's derived store becomes the target's
+  // initial state (workspace_id rewritten; the source must carry node rows).
+  // The clone's relay log starts EMPTY — the snapshot row installed below is
+  // load-bearing: a derived wipe rehydrates from the snapshot, not a log
+  // that has nothing but the import-time checkpoint. Owner-only, same
+  // membership shape as DELETE; a failure after createWorkspace rolls the
+  // half workspace back best-effort.
+  app.post("/workspaces/:id/projection/rebuild", async (request) => {
+    const { principal } = requireAccount(ctx, request);
+    const { id } = request.params as { id: string };
+    const role = ctx.auth.membership(id, principal.userId);
+    if (role === null) {
+      throw new AppError(404, "not_found", "no such workspace");
+    }
+    if (role !== "owner") {
+      throw new AppError(403, "forbidden", "only the workspace owner can rebuild the projection");
+    }
+    // The derived projection is disposable (the log is the authority): drop
+    // it so the next touch rehydrates from the log — the owner-initiated
+    // remedy for a wedged/poisoned server index. Heavy on big logs (a full
+    // replay), so it is a deliberate action, never automatic.
+    await ctx.workspaces.rebuildProjection(id);
+    return { rebuilt: true, workspaceId: id };
+  });
+
+  app.post("/workspaces/:id/clone", async (request, reply) => {
+    const { principal } = requireAccount(ctx, request);
+    const { id: sourceId } = request.params as { id: string };
+    const role = ctx.auth.membership(sourceId, principal.userId);
+    if (role === null) {
+      throw new AppError(404, "not_found", "no such workspace");
+    }
+    if (role !== "owner") {
+      throw new AppError(403, "forbidden", "only the workspace owner can clone it");
+    }
+    const parsed = createWorkspaceSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid clone request");
+    }
+    // The keying gate precedes the mint (and the snapshot read): the clone
+    // may reuse NOTHING of the source's key — a fresh bundle or the 422.
+    // Unconditional — keying is the only mode, there is no exemption.
+    if (parsed.data.wrappedKey === undefined && parsed.data.recipientWrap === undefined) {
+      throw new AppError(
+        422,
+        "keying_required",
+        "workspace keying is required — create the workspace with wrappedKey or an epoch-0 recipientWrap",
+      );
+    }
+    if (ctx.auth.workspaceKeyStatus(sourceId) !== "missing" || ctx.relay.isSealedWorkspace(sourceId)) {
+      // snapshotImage reads the server's derived DB, which skips `$e`
+      // envelopes — cloning it would install a stripped plaintext store and
+      // save it as a sealed=false snapshot. Nor can the server copy the
+      // source's sealed blob: the target's wrappedKey is opaque and may wrap
+      // a different workspace key. Only a keyed client can clone honestly.
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — the server cannot clone sealed content from its stripped derived projection. " +
+          "Clone through a keyed client (which decrypts with the source key and writes sealed envelopes / a sealed checkpoint under the new workspace key).",
+      );
+    }
+    let bytes: Buffer;
+    try {
+      bytes = await ctx.workspaces.snapshotImage(sourceId);
+    } catch (error) {
+      rethrowImageError(error);
+    }
+    const name = parsed.data.name ?? null;
+    const id = uuidv7();
+    const recipientWrap = parsed.data.recipientWrap === undefined ? null : validateRecipientWrap(parsed.data.recipientWrap, {
+      workspaceId: id,
+      recipientId: principal.userId,
+      keyEpoch: 0,
+    });
+    ctx.auth.createWorkspace({ id, name, createdBy: principal.userId });
+    ctx.auth.addMember(id, principal.userId, "owner");
+    let nodeCount: number;
+    try {
+      ({ nodeCount } = ctx.workspaces.installImage(id, bytes));
+      ctx.relay.saveSnapshot(
+        id,
+        uuidv7(),
+        ctx.relay.maxHlc(sourceId),
+        ctx.relay.latestSeq(id),
+        bytes,
+      );
+    } catch (error) {
+      // Best-effort rollback — a failed clone must not leave a half workspace.
+      try {
+        await ctx.workspaces.drop(id);
+      } catch {
+        // Cleanup is best-effort.
+      }
+      try {
+        ctx.relay.deleteWorkspaceData(id);
+        ctx.auth.deleteWorkspace(id);
+      } catch {
+        // Cleanup is best-effort.
+      }
+      rethrowImageError(error);
+    }
+    // The install succeeded — now the custody row (never before: a failed
+    // clone's rollback does not touch workspace_key).
+    if (parsed.data.wrappedKey !== undefined) ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    if (recipientWrap !== null) ctx.auth.installRecipientWrap(recipientWrap);
+    reply.code(201);
+    return { id, name, nodeCount };
   });
 
   // GET/PUT /workspaces/:id/key — the E2EE custody surface. The server stores
@@ -875,8 +1018,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (resolved.principal.kind !== "user") {
       throw new AppError(403, "forbidden", "workspace keys are user custody; an API-key principal cannot write them");
     }
-    if (ctx.auth.membership(id, resolved.principal.userId) === null) {
+    const role = ctx.auth.membership(id, resolved.principal.userId);
+    if (role === null) {
       throw new AppError(403, "forbidden", "only a workspace member can store its key");
+    }
+    if (role !== "owner") {
+      throw new AppError(403, "forbidden", "only the workspace owner can store its legacy key");
     }
     const parsed = workspaceKeySchema.safeParse(request.body ?? {});
     if (!parsed.success) {

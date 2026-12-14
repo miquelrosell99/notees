@@ -1,27 +1,26 @@
 /**
- * Content-addressed asset storage (E2EE-only):
- *  - POST   /api/assets         multipart upload of client-sealed bytes;
- *                                  REQUIRES the declared-encrypted fields
- *                                  (`encrypted=1`, `mimeType`, b64u 12-byte
- *                                  `iv`) — plaintext uploads are refused (422);
- *                                  size caps (50MB media / 100MB documents);
- *                                  sha256 of the ciphertext; bytes at
- *                                  <dataDir>/workspaces/<ws>/assets/<hash[:4]>/<hash>.
+ * Content-addressed asset storage (a port of app/features/assets):
+ *  - POST   /api/assets         multipart upload; magic-byte sniffing
+ *                                  (jpeg/png/webp/pdf/epub/audio) with an
+ *                                  audio extension fallback (aac/m4a/ogg/flac)
+ *                                  when sniffing is inconclusive; size caps
+ *                                  (50MB media / 100MB documents, the original
+ *                                  caps); sha256; bytes at
+ *                                  <dataDir>/workspaces/<ws>/assets/<hash[:4]>/<hash>;
+ *                                  emits asset.attach when an objectId is given.
  *  - GET    /api/assets         workspace asset index, newest first (?limit=,
- *                                  default 100, max 1000).
- *  - GET    /api/assets/:id     auth; Range requests supported (206); sealed
- *                                  assets carry `x-notees-asset-iv`.
+ *                                  default 100, max 1000), with the object ids
+ *                                  each asset is attached to.
+ *  - GET    /api/assets/:id     auth; Range requests supported (206).
  *  - GET    /api/assets/:id/info
  *
- * The id in the API is an asset uuid; bytes are content-addressed by
- * ciphertext hash, so identical sealed uploads dedupe to one file
- * (`asset_ref` refcount). Attaching an asset to a node is a sealed
- * `asset.attach` op authored by the keyed client.
+ * The id in the API is an asset uuid; bytes are content-addressed by hash,
+ * so identical uploads dedupe to one file with multiple refs (asset_ref).
  */
 
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
 
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -29,6 +28,73 @@ import { uuidv7 } from "uuidv7";
 
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
+import { resolvePrincipal } from "./routes-auth.js";
+import { assertCurrentWriteEpoch, authorizeWorkspace } from "./routes-relay.js";
+
+interface SniffResult {
+  mimeType: string;
+  category: "media" | "document";
+}
+
+function matchesAt(bytes: Buffer, offset: number, signature: readonly number[]): boolean {
+  if (bytes.length < offset + signature.length) return false;
+  return signature.every((byte, index) => bytes[offset + index] === byte);
+}
+
+function ascii(bytes: Buffer, offset: number, length: number): string | null {
+  if (bytes.length < offset + length) return null;
+  return bytes.subarray(offset, offset + length).toString("latin1");
+}
+
+/** Magic-byte sniffing (app/features/assets/utils.py signature table). */
+export function sniffAssetType(bytes: Buffer): SniffResult | null {
+  if (matchesAt(bytes, 0, [0xff, 0xd8, 0xff])) return { mimeType: "image/jpeg", category: "media" };
+  if (matchesAt(bytes, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    return { mimeType: "image/png", category: "media" };
+  }
+  if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 4) === "WEBP") {
+    return { mimeType: "image/webp", category: "media" };
+  }
+  if (ascii(bytes, 0, 5) === "%PDF-") return { mimeType: "application/pdf", category: "document" };
+  // EPUB: ZIP container whose first entry is the OCF mimetype member.
+  if (matchesAt(bytes, 0, [0x50, 0x4b, 0x03, 0x04]) && ascii(bytes, 30, 31) === "mimetypeapplication/epub+zip") {
+    return { mimeType: "application/epub+zip", category: "document" };
+  }
+  if (ascii(bytes, 0, 3) === "ID3" || matchesAt(bytes, 0, [0xff, 0xfb]) || matchesAt(bytes, 0, [0xff, 0xf3]) || matchesAt(bytes, 0, [0xff, 0xf2])) {
+    return { mimeType: "audio/mpeg", category: "media" };
+  }
+  if (ascii(bytes, 0, 4) === "OggS") return { mimeType: "audio/ogg", category: "media" };
+  if (ascii(bytes, 0, 4) === "fLaC") return { mimeType: "audio/flac", category: "media" };
+  if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 4) === "WAVE") {
+    return { mimeType: "audio/wav", category: "media" };
+  }
+  if (ascii(bytes, 4, 4) === "ftyp") return { mimeType: "audio/mp4", category: "media" };
+  return null;
+}
+
+/**
+ * Audio extensions accepted when content sniffing is inconclusive. The
+ * allowlist advertises audio, but several real-world audio containers carry
+ * no magic bytes in their first frames (ADTS.aac — observed 
+ * rejecting a real voice memo) or only past byte offsets the sniffer does
+ * not reach. The extension is a hint of last resort: sniffing wins whenever
+ * it produces an answer, and genuinely unknown binaries still reject.
+ * All ride the media size cap.
+ */
+const AUDIO_EXTENSION_FALLBACK: Record<string, string> = {
+  ".aac": "audio/aac",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
+};
+
+export function resolveAssetType(bytes: Buffer, filename: string | undefined): SniffResult | null {
+  const sniffed = sniffAssetType(bytes);
+  if (sniffed !== null) return sniffed;
+  const mimeType = AUDIO_EXTENSION_FALLBACK[extname(filename ?? "").toLowerCase()];
+  if (mimeType !== undefined) return { mimeType, category: "media" };
+  return null;
+}
 
 /** b64u decoding an exact 12-byte nonce (the per-asset GCM IV). */
 function isB64uNonce(text: string): boolean {
@@ -40,7 +106,7 @@ function isB64uNonce(text: string): boolean {
   }
 }
 
-/** Cap category for a declared mime: documents vs media. */
+/** Cap category for a declared (or sniffed) mime: documents vs media. */
 function categoryForDeclared(mimeType: string): "media" | "document" {
   return mimeType === "application/pdf" || mimeType === "application/epub+zip" ? "document" : "media";
 }
@@ -55,6 +121,17 @@ function workspaceFor(ctx: ServerContext, request: FastifyRequest): string {
 
 function assetPath(ctx: ServerContext, workspaceId: string, hash: string): string {
   return join(ctx.config.dataDir, "workspaces", workspaceId, "assets", hash.slice(0, 4), hash);
+}
+
+/**
+ * Read CAS bytes for an asset hash (the workspace-zip export bundles them).
+ * Returns null when the bytes are absent — the export then skips the file
+ * and keeps the raw uuid reference in the Markdown.
+ */
+export function readAssetBytes(ctx: ServerContext, workspaceId: string, hash: string): Buffer | null {
+  const path = assetPath(ctx, workspaceId, hash);
+  if (!existsSync(path)) return null;
+  return readFileSync(path);
 }
 
 function parseRange(header: string | undefined, size: number): { start: number; end: number } | null | "invalid" {
@@ -88,8 +165,10 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     } catch {
       throw new AppError(422, "validation_failed", "upload exceeded the multipart size limit");
     }
-    // E2EE-only CAS: every upload MUST declare encryption via multipart
-    // fields (encrypted=1 / mimeType / iv). Plaintext uploads are refused.
+    // E2EE uploads: the client DECLARES encryption via multipart
+    // fields (encrypted / mimeType / iv) — sniffing is impossible over
+    // ciphertext, so the declared type is trusted ONLY on this arm; a
+    // plaintext client cannot smuggle a declared type past sniffing.
     const fields = file.fields as Record<string, unknown>;
     const textField = (name: string): string | null => {
       const field = fields[name];
@@ -97,56 +176,119 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         ? String((field as { value: unknown }).value)
         : null;
     };
-    if (textField("encrypted") !== "1") {
-      throw new AppError(422, "validation_failed", "plaintext asset uploads are retired — seal the bytes client-side and declare encrypted=1, mimeType, and iv");
+    const declaredEncrypted = textField("encrypted") !== null;
+    let mimeType: string;
+    let iv: string | null;
+    if (declaredEncrypted) {
+      const declaredMime = textField("mimeType");
+      if (declaredMime === null || declaredMime === "" || declaredMime.length > 200) {
+        throw new AppError(422, "validation_failed", "encrypted uploads must declare a mimeType");
+      }
+      const declaredIv = textField("iv");
+      if (declaredIv === null || !isB64uNonce(declaredIv)) {
+        throw new AppError(422, "validation_failed", "encrypted uploads must carry a b64u 12-byte iv");
+      }
+      mimeType = declaredMime;
+      iv = declaredIv;
+    } else {
+      const sniffed = resolveAssetType(bytes, file.filename);
+      if (sniffed === null) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
+        );
+      }
+      mimeType = sniffed.mimeType;
+      iv = null;
     }
-    const declaredMime = textField("mimeType");
-    if (declaredMime === null || declaredMime === "" || declaredMime.length > 200) {
-      throw new AppError(422, "validation_failed", "encrypted uploads must declare a mimeType");
-    }
-    const declaredIv = textField("iv");
-    if (declaredIv === null || !isB64uNonce(declaredIv)) {
-      throw new AppError(422, "validation_failed", "encrypted uploads must carry a b64u 12-byte iv");
-    }
-    const mimeType = declaredMime;
-    const iv = declaredIv;
-    const category = categoryForDeclared(mimeType);
-    const cap = category === "document" ? ctx.config.maxDocumentBytes : ctx.config.maxMediaBytes;
+    const sniffed = { mimeType, category: categoryForDeclared(mimeType) };
+    const cap = sniffed.category === "document" ? ctx.config.maxDocumentBytes : ctx.config.maxMediaBytes;
     if (bytes.length > cap) {
-      throw new AppError(422, "validation_failed", `file exceeds the ${category} size cap (${cap} bytes)`);
+      throw new AppError(422, "validation_failed", `file exceeds the ${sniffed.category} size cap (${cap} bytes)`);
     }
     const workspaceId = workspaceFor(ctx, request);
+    const rawEpoch = textField("keyEpoch");
+    const keyEpoch = rawEpoch === null ? 0 : Number(rawEpoch);
+    if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0 || (rawEpoch !== null && String(keyEpoch) !== rawEpoch)) {
+      throw new AppError(422, "validation_failed", "keyEpoch must be a nonnegative safe integer");
+    }
     const hash = createHash("sha256").update(bytes).digest("hex");
     const path = assetPath(ctx, workspaceId, hash);
-    if (!existsSync(path)) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, bytes);
-    }
     const assetId = uuidv7();
     const uploadedAt = new Date().toISOString();
-    ctx.relay.recordAsset({
-      assetId,
-      workspaceId,
-      hash,
-      mimeType,
-      size: bytes.length,
-      originalName: file.filename ?? assetId,
-      uploadedAt,
-      iv,
+    await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+      const resolved = resolvePrincipal(ctx, request);
+      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+      authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
+      assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
+      if (!existsSync(path)) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, bytes);
+      }
+      ctx.relay.recordAsset({
+        assetId,
+        workspaceId,
+        hash,
+        mimeType: sniffed.mimeType,
+        size: bytes.length,
+        originalName: file.filename ?? assetId,
+        uploadedAt,
+        iv,
+        keyEpoch,
+      });
     });
 
-    // Attaching an asset to a node is a SEALED `asset.attach` op authored by
-    // the keyed client after upload — the zero-knowledge server stores CAS
-    // bytes + metadata only and never writes workspace envelopes.
+    // Optional attach to an object: multipart text field "objectId".
+    const objectId = textField("objectId");
+    let attachedTo: string | null = null;
+    if (objectId !== null) {
+      if (!z.string().uuid().safeParse(objectId).success) {
+        throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
+      }
+      const resolved = resolvePrincipal(ctx, request);
+      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+      const { outcome } = await ctx.submit({
+        workspaceId,
+        principal: resolved.principal,
+        keyEpoch,
+        opType: "asset.attach",
+        payload: {
+          objectId,
+          assetId,
+          hash,
+          mimeType: sniffed.mimeType,
+          size: bytes.length,
+          originalName: file.filename ?? assetId,
+        },
+        affectedNodeIds: [objectId, assetId],
+        client: "api",
+      });
+      if (outcome.savedIds.length === 0) {
+        // Fail loud, never half-attach: the CAS bytes are already stored, but
+        // an unsaved attach envelope leaves the node without its node_asset
+        // row and the UI without bytes (observed: 801 of 1,351
+        // bulk uploads returned 201 with the attach silently unsaved). The
+        // objects route's empty-save
+        // analog answers 409; here the 500 says the write SHOULD have
+        // landed (its own taxonomy code — `internal` is the handler
+        // fallback only).
+        throw new AppError(500, "attach_failed", `asset.attach for ${assetId} was not saved to the log`);
+      }
+      attachedTo = objectId;
+    }
+
     reply.code(201);
     return {
       assetId,
       hash,
-      mimeType,
+      mimeType: sniffed.mimeType,
       size: bytes.length,
       originalName: file.filename ?? assetId,
       refs: ctx.relay.assetRefs(hash),
-      iv,
+      keyEpoch,
+      ...(iv !== null ? { iv } : {}),
+      ...(attachedTo !== null ? { objectId: attachedTo } : {}),
     };
   });
 
@@ -162,6 +304,11 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       limit = parsed;
     }
     const rows = ctx.relay.listAssets(workspaceId, limit);
+    // Attached object ids come from the derived node_asset projection (cheap:
+    // primary key on (node_id, asset_id)); an uploaded-but-unattached asset
+    // simply has none.
+    const store = await ctx.workspaces.storeFor(workspaceId);
+    const attached = store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
     return {
       assets: rows.map((row) => ({
         assetId: row.assetId,
@@ -170,7 +317,9 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         size: row.size,
         originalName: row.originalName,
         uploadedAt: row.uploadedAt,
+        keyEpoch: row.keyEpoch,
         refs: ctx.relay.assetRefs(row.hash),
+        objects: (attached.all(row.assetId) as { node_id: string }[]).map((r) => r.node_id),
       })),
       limit,
       total: ctx.relay.assetCount(workspaceId),
@@ -181,7 +330,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     const { id } = request.params as { id: string };
     const workspaceId = workspaceFor(ctx, request);
     const asset = /^[0-9a-f]{64}$/.test(id) ? null : ctx.relay.assetById(id);
-    if (!/^[0-9a-f]{64}$/.test(id) && asset === null) {
+    if (!/^[0-9a-f]{64}$/.test(id) && (asset === null || asset.workspaceId !== workspaceId)) {
       throw new AppError(404, "not_found", `asset ${id} does not exist`);
     }
     const hash = asset !== null ? asset.hash : id;
@@ -196,6 +345,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(416, "validation_failed", `range is not satisfiable for ${size}-byte asset`);
     }
     reply.header("accept-ranges", "bytes").header("content-type", mimeType);
+    if (asset !== null) reply.header("x-notees-asset-key-epoch", String(asset.keyEpoch));
     if (asset?.iv != null) {
       // The sealed asset's external IV rides the download itself so clients
       // decrypt without a separate /info round-trip (canonical metadata
@@ -215,8 +365,9 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
 
   app.get("/assets/:id/info", async (request) => {
     const { id } = request.params as { id: string };
+    const workspaceId = workspaceFor(ctx, request);
     const asset = ctx.relay.assetById(id);
-    if (asset === null) {
+    if (asset === null || asset.workspaceId !== workspaceId) {
       throw new AppError(404, "not_found", `asset ${id} does not exist`);
     }
     return {
@@ -225,6 +376,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       mimeType: asset.mimeType,
       size: asset.size,
       originalName: asset.originalName,
+      keyEpoch: asset.keyEpoch,
       refs: ctx.relay.assetRefs(asset.hash),
       ...(asset.iv !== null ? { iv: asset.iv } : {}),
     };

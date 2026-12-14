@@ -24,8 +24,11 @@ import { promisify } from "node:util";
 
 import Database from "better-sqlite3";
 import { uuidv7 } from "uuidv7";
+import type { AccountAgreementPublicJwk, RecipientWorkspaceKeyWrap } from "@notees/protocol";
 
 import type { ShareDualWriteSink } from "./share-envelope.js";
+import { parseStoredWrap, type AccountKeys } from "./recipient-custody.js";
+import { AppError } from "./errors.js";
 
 const scrypt = promisify(scryptCb) as unknown as (
   password: string,
@@ -110,8 +113,38 @@ export interface WorkspaceListEntry {
   createdAt: number;
   envelopeCount: number;
   latestSeq: number;
-  /** A workspace_key row exists — the workspace is client-encrypted. */
   encrypted: boolean;
+  currentKeyEpoch: number;
+  keyStatus: "recipient" | "legacy" | "missing";
+}
+
+export type WorkspaceMemberRole = "owner" | "editor" | "reader" | "member";
+export type InvitationStatus = "awaiting-key" | "pending" | "accepted" | "declined" | "revoked";
+
+export interface WorkspaceMemberEntry {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  role: string;
+  createdAt: number;
+}
+
+export interface WorkspaceInvitation {
+  id: string;
+  workspaceId: string;
+  email: string;
+  recipientUserId: string | null;
+  role: WorkspaceMemberRole;
+  status: InvitationStatus;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredWorkspaceInvitation extends WorkspaceInvitation {
+  recipientPublicJwk: AccountAgreementPublicJwk | null;
+  recipientFingerprint: string | null;
+  wrap: RecipientWorkspaceKeyWrap | null;
 }
 
 /**
@@ -290,6 +323,42 @@ CREATE TABLE IF NOT EXISTS workspace_key (
     wrapped_key TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS account_identity (
+    user_id TEXT PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+    public_jwk TEXT NOT NULL,
+    wrapped_private_jwk TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspace_recipient_key (
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    key_epoch INTEGER NOT NULL,
+    wrap_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, user_id, key_epoch)
+);
+CREATE INDEX IF NOT EXISTS idx_recipient_key_user ON workspace_recipient_key (user_id, workspace_id);
+
+CREATE TABLE IF NOT EXISTS workspace_invitation (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    email TEXT NOT NULL COLLATE NOCASE,
+    recipient_user_id TEXT REFERENCES "user"(id) ON DELETE CASCADE,
+    recipient_public_jwk TEXT,
+    recipient_fingerprint TEXT,
+    role TEXT NOT NULL,
+    status TEXT NOT NULL,
+    wrap_json TEXT,
+    created_by TEXT NOT NULL REFERENCES "user"(id),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invitation_workspace ON workspace_invitation (workspace_id, status);
+CREATE INDEX IF NOT EXISTS idx_invitation_recipient ON workspace_invitation (recipient_user_id, status);
+CREATE INDEX IF NOT EXISTS idx_invitation_email ON workspace_invitation (email, status);
 
 -- Account recovery codes: the OPAQUE wraps only. id = b64u(SHA256(plaintext
 -- code)) — the plaintext code never reaches this table; recoveryKey =
@@ -485,6 +554,38 @@ function toApiKeyRow(raw: ApiKeyRaw): ApiKeyRow {
 
 type Db = Database.Database;
 
+interface InvitationRaw {
+  id: string;
+  workspace_id: string;
+  email: string;
+  recipient_user_id: string | null;
+  recipient_public_jwk: string | null;
+  recipient_fingerprint: string | null;
+  role: WorkspaceMemberRole;
+  status: InvitationStatus;
+  wrap_json: string | null;
+  created_by: string;
+  created_at: number;
+  updated_at: number;
+}
+
+function toInvitation(row: InvitationRaw): StoredWorkspaceInvitation {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    email: row.email,
+    recipientUserId: row.recipient_user_id,
+    role: row.role,
+    status: row.status,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    recipientPublicJwk: row.recipient_public_jwk === null ? null : JSON.parse(row.recipient_public_jwk) as AccountAgreementPublicJwk,
+    recipientFingerprint: row.recipient_fingerprint,
+    wrap: row.wrap_json === null ? null : parseStoredWrap(row.wrap_json),
+  };
+}
+
 /** JSON id-list column → string[]; a malformed cell degrades to [] (never throws). */
 function parseIdList(raw: string | null | undefined): string[] {
   if (!raw) return [];
@@ -549,6 +650,9 @@ export class AuthStorage {
     );
     if (!workspaceColumns.has("read_later_collection_id")) {
       this.db.exec("ALTER TABLE workspace ADD COLUMN read_later_collection_id TEXT");
+    }
+    if (!workspaceColumns.has("current_key_epoch")) {
+      this.db.exec("ALTER TABLE workspace ADD COLUMN current_key_epoch INTEGER NOT NULL DEFAULT 0");
     }
     const prefColumns = new Set(
       (this.db.pragma("table_info(user_prefs)") as { name: string }[]).map((c) => c.name),
@@ -1034,10 +1138,8 @@ export class AuthStorage {
     }));
   }
 
-  /** The restricted-membership predicate (role "member" — everything but "owner"). */
   isRestrictedMember(workspaceId: string, userId: string): boolean {
-    const role = this.membership(workspaceId, userId);
-    return role !== null && role !== "owner";
+    return this.membership(workspaceId, userId) === "member";
   }
 
   /** Every grant row across workspaces (revoked included) — the envelope backfill's source. */
@@ -1095,7 +1197,9 @@ export class AuthStorage {
     return rows.map((row) => ({
       ...row,
       createdAt: row.created_at,
-      encrypted: this.getWorkspaceKey(row.id) !== undefined,
+      encrypted: this.workspaceKeyStatus(row.id) !== "missing",
+      currentKeyEpoch: this.currentKeyEpoch(row.id),
+      keyStatus: this.workspaceKeyStatus(row.id),
       ...stats(row.id),
     }));
   }
@@ -1120,7 +1224,9 @@ export class AuthStorage {
       name: row.name,
       role: "operator",
       createdAt: row.created_at,
-      encrypted: this.getWorkspaceKey(row.id) !== undefined,
+      encrypted: this.workspaceKeyStatus(row.id) !== "missing",
+      currentKeyEpoch: this.currentKeyEpoch(row.id),
+      keyStatus: this.workspaceKeyStatus(row.id),
       ...stats(row.id),
     }));
   }
@@ -1364,6 +1470,9 @@ export class AuthStorage {
   deleteWorkspace(workspaceId: string): void {
     const run = this.db.transaction(() => {
       this.db.prepare("DELETE FROM node_grant WHERE workspace_id = ?").run(workspaceId);
+      this.db.prepare("DELETE FROM workspace_invitation WHERE workspace_id = ?").run(workspaceId);
+      this.db.prepare("DELETE FROM workspace_recipient_key WHERE workspace_id = ?").run(workspaceId);
+      this.db.prepare("DELETE FROM workspace_key WHERE workspace_id = ?").run(workspaceId);
       this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ?").run(workspaceId);
       this.db.prepare("DELETE FROM workspace WHERE id = ?").run(workspaceId);
     });
@@ -1429,6 +1538,280 @@ export class AuthStorage {
            updated_at = excluded.updated_at`,
       )
       .run(workspaceId, wrappedKey, Date.now());
+  }
+
+  getAccountKeys(userId: string): AccountKeys | null {
+    const row = this.db
+      .prepare("SELECT public_jwk, wrapped_private_jwk, fingerprint FROM account_identity WHERE user_id = ?")
+      .get(userId) as { public_jwk: string; wrapped_private_jwk: string; fingerprint: string } | undefined;
+    if (row === undefined) return null;
+    return {
+      publicJwk: JSON.parse(row.public_jwk) as AccountAgreementPublicJwk,
+      wrappedPrivateJwk: row.wrapped_private_jwk,
+      fingerprint: row.fingerprint,
+    };
+  }
+
+  putAccountKeys(userId: string, keys: AccountKeys): "created" | "unchanged" {
+    const existing = this.getAccountKeys(userId);
+    if (existing !== null) {
+      if (JSON.stringify(existing) !== JSON.stringify(keys)) {
+        throw new AppError(409, "conflict", "account agreement keys are immutable once installed");
+      }
+      return "unchanged";
+    }
+    this.db
+      .prepare(
+        `INSERT INTO account_identity (user_id, public_jwk, wrapped_private_jwk, fingerprint, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(userId, JSON.stringify(keys.publicJwk), keys.wrappedPrivateJwk, keys.fingerprint, Date.now());
+    return "created";
+  }
+
+  currentKeyEpoch(workspaceId: string): number {
+    const row = this.db
+      .prepare("SELECT current_key_epoch FROM workspace WHERE id = ?")
+      .get(workspaceId) as { current_key_epoch: number } | undefined;
+    return row?.current_key_epoch ?? 0;
+  }
+
+  installRecipientWrap(wrap: RecipientWorkspaceKeyWrap): void {
+    this.db
+      .prepare(
+        `INSERT INTO workspace_recipient_key (workspace_id, user_id, key_epoch, wrap_json, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (workspace_id, user_id, key_epoch) DO UPDATE SET wrap_json = excluded.wrap_json`,
+      )
+      .run(wrap.workspaceId, wrap.recipientId, wrap.keyEpoch, JSON.stringify(wrap), Date.now());
+  }
+
+  recipientWraps(workspaceId: string, userId: string): RecipientWorkspaceKeyWrap[] {
+    const rows = this.db
+      .prepare(
+        `SELECT wrap_json FROM workspace_recipient_key
+         WHERE workspace_id = ? AND user_id = ? ORDER BY key_epoch ASC`,
+      )
+      .all(workspaceId, userId) as Array<{ wrap_json: string }>;
+    return rows.map((row) => parseStoredWrap(row.wrap_json));
+  }
+
+  legacyWrapForCreator(workspaceId: string, userId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT k.wrapped_key FROM workspace_key k JOIN workspace w ON w.id = k.workspace_id
+         WHERE k.workspace_id = ? AND w.created_by = ?`,
+      )
+      .get(workspaceId, userId) as { wrapped_key: string } | undefined;
+    return row?.wrapped_key;
+  }
+
+  workspaceKeyStatus(workspaceId: string): "recipient" | "legacy" | "missing" {
+    const recipient = this.db
+      .prepare("SELECT 1 AS found FROM workspace_recipient_key WHERE workspace_id = ? LIMIT 1")
+      .get(workspaceId);
+    if (recipient !== undefined) return "recipient";
+    return this.getWorkspaceKey(workspaceId) === undefined ? "missing" : "legacy";
+  }
+
+  listMembers(workspaceId: string): WorkspaceMemberEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.user_id, u.email, u.display_name, m.role, m.created_at
+         FROM workspace_member m JOIN "user" u ON u.id = m.user_id
+         WHERE m.workspace_id = ? ORDER BY m.created_at ASC, u.email ASC`,
+      )
+      .all(workspaceId) as Array<{
+      user_id: string;
+      email: string;
+      display_name: string | null;
+      role: string;
+      created_at: number;
+    }>;
+    return rows.map((row) => ({
+      userId: row.user_id,
+      email: row.email,
+      displayName: row.display_name,
+      role: row.role,
+      createdAt: row.created_at,
+    }));
+  }
+
+  removeMember(workspaceId: string, userId: string): void {
+    const run = this.db.transaction(() => {
+      const members = this.listMembers(workspaceId);
+      if (!members.some((member) => member.userId === userId)) {
+        throw new AppError(404, "not_found", "no such workspace member");
+      }
+      if (
+        members.some((member) => member.userId === userId && member.role === "owner") &&
+        !members.some((member) => member.role === "owner" && member.userId !== userId)
+      ) {
+        throw new AppError(409, "conflict", "the last workspace owner cannot be removed");
+      }
+      this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?").run(workspaceId, userId);
+      this.db.prepare("DELETE FROM workspace_recipient_key WHERE workspace_id = ? AND user_id = ?").run(workspaceId, userId);
+    });
+    run.immediate();
+  }
+
+  createInvitation(input: {
+    workspaceId: string;
+    email: string;
+    recipientUserId: string | null;
+    recipientPublicJwk: AccountAgreementPublicJwk | null;
+    recipientFingerprint: string | null;
+    role: WorkspaceMemberRole;
+    wrap: RecipientWorkspaceKeyWrap | null;
+    createdBy: string;
+  }): StoredWorkspaceInvitation {
+    const id = uuidv7();
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO workspace_invitation
+           (id, workspace_id, email, recipient_user_id, recipient_public_jwk, recipient_fingerprint,
+            role, status, wrap_json, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.workspaceId,
+        input.email.trim(),
+        input.recipientUserId,
+        input.recipientPublicJwk === null ? null : JSON.stringify(input.recipientPublicJwk),
+        input.recipientFingerprint,
+        input.role,
+        input.wrap === null ? "awaiting-key" : "pending",
+        input.wrap === null ? null : JSON.stringify(input.wrap),
+        input.createdBy,
+        now,
+        now,
+      );
+    return this.invitation(id)!;
+  }
+
+  invitation(id: string): StoredWorkspaceInvitation | null {
+    const row = this.db.prepare("SELECT * FROM workspace_invitation WHERE id = ?").get(id) as InvitationRaw | undefined;
+    return row === undefined ? null : toInvitation(row);
+  }
+
+  listOutgoingInvitations(workspaceId: string): StoredWorkspaceInvitation[] {
+    const rows = this.db
+      .prepare("SELECT * FROM workspace_invitation WHERE workspace_id = ? ORDER BY created_at DESC")
+      .all(workspaceId) as InvitationRaw[];
+    return rows.map(toInvitation);
+  }
+
+  listIncomingInvitations(userId: string): StoredWorkspaceInvitation[] {
+    const rows = this.db
+      .prepare(
+        `SELECT i.* FROM workspace_invitation i JOIN "user" u ON u.id = ?
+         WHERE (i.recipient_user_id = u.id OR i.email = u.email COLLATE NOCASE)
+         ORDER BY i.created_at DESC`,
+      )
+      .all(userId) as InvitationRaw[];
+    return rows.map(toInvitation);
+  }
+
+  updateInvitationWrap(invitationId: string, input: {
+    recipientUserId: string;
+    recipientPublicJwk: AccountAgreementPublicJwk;
+    recipientFingerprint: string;
+    wrap: RecipientWorkspaceKeyWrap;
+  }): StoredWorkspaceInvitation {
+    const result = this.db
+      .prepare(
+        `UPDATE workspace_invitation SET recipient_user_id = ?, recipient_public_jwk = ?,
+           recipient_fingerprint = ?, wrap_json = ?, status = 'pending', updated_at = ?
+         WHERE id = ? AND status IN ('awaiting-key', 'pending')`,
+      )
+      .run(
+        input.recipientUserId,
+        JSON.stringify(input.recipientPublicJwk),
+        input.recipientFingerprint,
+        JSON.stringify(input.wrap),
+        Date.now(),
+        invitationId,
+      );
+    if (result.changes === 0) throw new AppError(409, "conflict", "invitation is no longer awaiting acceptance");
+    return this.invitation(invitationId)!;
+  }
+
+  setInvitationStatus(invitationId: string, status: "declined" | "revoked"): StoredWorkspaceInvitation {
+    const result = this.db
+      .prepare(
+        `UPDATE workspace_invitation SET status = ?, updated_at = ?
+         WHERE id = ? AND status IN ('awaiting-key', 'pending')`,
+      )
+      .run(status, Date.now(), invitationId);
+    if (result.changes === 0) throw new AppError(409, "conflict", "invitation is no longer active");
+    return this.invitation(invitationId)!;
+  }
+
+  acceptInvitation(invitationId: string, userId: string): StoredWorkspaceInvitation {
+    const run = this.db.transaction(() => {
+      const invitation = this.invitation(invitationId);
+      if (invitation === null) throw new AppError(404, "not_found", "no such invitation");
+      if (invitation.status !== "pending" || invitation.wrap === null || invitation.recipientUserId !== userId) {
+        throw new AppError(409, "conflict", "invitation has no usable recipient wrap");
+      }
+      if (this.membership(invitation.workspaceId, userId) !== null) {
+        throw new AppError(409, "conflict", "account is already a workspace member");
+      }
+      if (invitation.wrap.keyEpoch !== this.currentKeyEpoch(invitation.workspaceId)) {
+        throw new AppError(409, "conflict", "invitation wrap is for a stale key epoch; ask the owner for a new handoff");
+      }
+      this.addMember(invitation.workspaceId, userId, invitation.role);
+      this.installRecipientWrap(invitation.wrap);
+      this.db
+        .prepare("UPDATE workspace_invitation SET status = 'accepted', updated_at = ? WHERE id = ?")
+        .run(Date.now(), invitationId);
+    });
+    run.immediate();
+    return this.invitation(invitationId)!;
+  }
+
+  rotateKeyEpoch(input: {
+    workspaceId: string;
+    expectedEpoch: number;
+    newEpoch: number;
+    wraps: RecipientWorkspaceKeyWrap[];
+    removeUserIds: string[];
+  }): void {
+    const run = this.db.transaction(() => {
+      const current = this.currentKeyEpoch(input.workspaceId);
+      if (current !== input.expectedEpoch || input.newEpoch <= current) {
+        throw new AppError(409, "conflict", "key epoch rotation is stale or not monotonic");
+      }
+      const members = this.listMembers(input.workspaceId);
+      const memberIds = new Set(members.map((member) => member.userId));
+      const removed = new Set(input.removeUserIds);
+      if (removed.size !== input.removeUserIds.length || [...removed].some((id) => !memberIds.has(id))) {
+        throw new AppError(422, "validation_failed", "removeUserIds must name each existing member at most once");
+      }
+      const retained = members.filter((member) => !removed.has(member.userId));
+      if (!retained.some((member) => member.role === "owner")) {
+        throw new AppError(409, "conflict", "key epoch rotation must retain at least one workspace owner");
+      }
+      const wrappedIds = new Set(input.wraps.map((wrap) => wrap.recipientId));
+      if (
+        wrappedIds.size !== input.wraps.length ||
+        wrappedIds.size !== retained.length ||
+        retained.some((member) => !wrappedIds.has(member.userId))
+      ) {
+        throw new AppError(422, "validation_failed", "wraps must cover every retained member exactly once");
+      }
+      for (const wrap of input.wraps) this.installRecipientWrap(wrap);
+      for (const userId of removed) {
+        this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?").run(input.workspaceId, userId);
+        this.db.prepare("DELETE FROM workspace_recipient_key WHERE workspace_id = ? AND user_id = ?").run(input.workspaceId, userId);
+      }
+      this.db
+        .prepare("UPDATE workspace SET current_key_epoch = ? WHERE id = ?")
+        .run(input.newEpoch, input.workspaceId);
+    });
+    run.immediate();
   }
 
   // --- per-user UI prefs (favorites/recents — server-side UI state) ---

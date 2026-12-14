@@ -18,14 +18,20 @@ import { uuidv7 } from "uuidv7";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { WebSocket } from "ws";
 
-import type { Envelope } from "@notees/protocol";
+import { snapshotKeyEpoch, type Envelope } from "@notees/protocol";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./identity.js";
-import { resolvePrincipal } from "./routes-auth.js";
+import { resolvePrincipal, rethrowImageError } from "./routes-auth.js";
 import { guardRestrictedWrite } from "./routes-grants.js";
 import { RelayValidationError, validateRelayBatch } from "./validate.js";
-import { SnapshotGuardError } from "./relay-storage.js";
+import {
+  type CompactResult,
+  probeSnapshotSeedParity,
+  seedParityOk,
+  seedParitySummary,
+  SnapshotGuardError,
+} from "./relay-storage.js";
 
 const WS_PROTOCOL_VERSION = 2;
 
@@ -34,6 +40,18 @@ const catchUpBodySchema = z
     workspaceId: z.string().uuid(),
     afterSeq: z.number().int().nonnegative().default(0),
     limit: z.number().int().default(1000),
+  })
+  .strict();
+
+const compactBodySchema = z
+  .object({
+    workspaceId: z.string().uuid(),
+    upToHlc: z.object({
+      physical: z.number().int().nonnegative(),
+      logical: z.number().int().nonnegative(),
+    }),
+    prune: z.boolean().default(false),
+    dataBase64: z.string().default(""),
   })
   .strict();
 
@@ -49,6 +67,7 @@ const snapshotPutQuerySchema = z.object({
   workspaceId: z.string().uuid(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
+  keyEpoch: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 const snapshotPartPutQuerySchema = z.object({
@@ -66,6 +85,7 @@ const snapshotCommitQuerySchema = z.object({
   parts: z.coerce.number().int().positive(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
+  keyEpoch: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
 /** Whether an encoding header (Accept-Encoding / Content-Encoding) carries a gzip token. */
@@ -125,7 +145,13 @@ export function authorizeWorkspace(
   access: "read" | "write",
 ): void {
   if (principal.kind === "apikey") return;
-  if (ctx.auth.membership(workspaceId, principal.userId) !== null) return;
+  const role = ctx.auth.membership(workspaceId, principal.userId);
+  if (role !== null) {
+    if (access === "write" && role === "reader") {
+      throw new AppError(403, "forbidden", "readers cannot write workspace content");
+    }
+    return;
+  }
   if (access === "write" && !ctx.auth.hasAnyMembership(workspaceId)) {
     // First account to write to an unclaimed workspace adopts it — this is
     // also how a migrated workspace (data present, no membership rows yet)
@@ -145,6 +171,26 @@ export function authorizeWorkspace(
       ? "this workspace belongs to another account"
       : "you are not a member of this workspace",
   );
+}
+
+export function assertCurrentWriteEpoch(ctx: ServerContext, workspaceId: string, keyEpoch: number): void {
+  const currentEpoch = ctx.auth.currentKeyEpoch(workspaceId);
+  if (keyEpoch !== currentEpoch) {
+    throw new AppError(409, "conflict", `write keyEpoch ${keyEpoch} does not match current workspace epoch ${currentEpoch}`);
+  }
+}
+
+function checkedSnapshotEpoch(body: Buffer, declared: number | undefined): number {
+  let embedded: number;
+  try {
+    embedded = snapshotKeyEpoch(body);
+  } catch (error) {
+    throw new AppError(422, "validation_failed", error instanceof Error ? error.message : "invalid snapshot epoch header");
+  }
+  if (declared !== undefined && declared !== embedded) {
+    throw new AppError(422, "validation_failed", "declared keyEpoch does not match the snapshot epoch header");
+  }
+  return embedded;
 }
 
 /**
@@ -184,7 +230,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       );
     }
     recordActorClaims(ctx, principal, envelopes);
-    const { savedIds } = await ctx.ingestBatch(envelopes);
+    const { savedIds } = await ctx.ingestBatch(envelopes, principal);
     return { savedCount: savedIds.length, savedIds };
   });
 
@@ -228,6 +274,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         restoreEpoch,
         upToSeq: null,
         sealed: false,
+        keyEpoch: 0,
         oldestSeq,
         prunedEnvelopeCount,
       };
@@ -239,6 +286,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       restoreEpoch,
       upToSeq: snapshot.up_to_seq,
       sealed: snapshot.sealed === 1,
+      keyEpoch: snapshot.key_epoch,
       oldestSeq,
       prunedEnvelopeCount,
     };
@@ -283,8 +331,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId, physical and logical query parameters required");
     }
-    const { workspaceId, physical, logical } = parsed.data;
-    requireCredential(ctx, request, workspaceId, "write");
+    const { workspaceId, physical, logical, keyEpoch: declaredEpoch } = parsed.data;
+    const principal = requireCredential(ctx, request, workspaceId, "write");
     if ("mode" in (request.query as Record<string, unknown>)) {
       // mode=import is RETIRED with the E2EE-only removal: the branch
       // installed a PLAINTEXT derived image by construction — exactly what a
@@ -332,21 +380,26 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // for the server-side PLAINTEXT images (the compact prune baseline, the
     // clone/install path).
     const snapshotId = uuidv7();
-    const upToSeq = ctx.relay.latestSeq(workspaceId);
-    try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body);
-    } catch (error) {
-      if (error instanceof SnapshotGuardError) {
-        throw new AppError(422, "validation_failed", error.message);
+    const keyEpoch = checkedSnapshotEpoch(body, declaredEpoch);
+    const upToSeq = await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+      authorizeWorkspace(ctx, principal, workspaceId, "write");
+      assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
+      const currentSeq = ctx.relay.latestSeq(workspaceId);
+      try {
+        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, currentSeq, body, true, keyEpoch);
+      } catch (error) {
+        if (error instanceof SnapshotGuardError) throw new AppError(409, "conflict", error.message);
+        throw error;
       }
-      throw error;
-    }
+      return currentSeq;
+    });
     reply.code(201);
     return {
       snapshotId,
       workspaceId,
       upToHlc: { physical, logical },
       upToSeq,
+      keyEpoch,
     };
   });
 
@@ -393,8 +446,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", "workspaceId, upload, parts, physical and logical query parameters required");
     }
-    const { workspaceId, upload, parts, physical, logical } = parsed.data;
-    requireCredential(ctx, request, workspaceId, "write");
+    const { workspaceId, upload, parts, physical, logical, keyEpoch: declaredEpoch } = parsed.data;
+    const principal = requireCredential(ctx, request, workspaceId, "write");
     const stored = ctx.relay.listSnapshotPartIndexes(upload);
     if (stored.length === 0) {
       throw new AppError(404, "not_found", `no parts staged for upload ${upload}`);
@@ -414,15 +467,19 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // mode) — the plaintext sanity/parity gates are retired with the
     // plaintext upload (see the single PUT).
     const snapshotId = uuidv7();
-    const upToSeq = ctx.relay.latestSeq(workspaceId);
-    try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body);
-    } catch (error) {
-      if (error instanceof SnapshotGuardError) {
-        throw new AppError(422, "validation_failed", error.message);
+    const keyEpoch = checkedSnapshotEpoch(body, declaredEpoch);
+    const upToSeq = await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+      authorizeWorkspace(ctx, principal, workspaceId, "write");
+      assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
+      const currentSeq = ctx.relay.latestSeq(workspaceId);
+      try {
+        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, currentSeq, body, true, keyEpoch);
+      } catch (error) {
+        if (error instanceof SnapshotGuardError) throw new AppError(409, "conflict", error.message);
+        throw error;
       }
-      throw error;
-    }
+      return currentSeq;
+    });
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
     return {
@@ -430,6 +487,88 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       workspaceId,
       upToHlc: { physical, logical },
       upToSeq,
+      keyEpoch,
+    };
+  });
+
+  app.post("/compact", async (request) => {
+    const parsed = compactBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid compact request");
+    }
+    const { workspaceId, upToHlc, prune, dataBase64 } = parsed.data;
+    const principal = requireCredential(ctx, request, workspaceId, "write");
+    if (ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId)) {
+      // The server's derived projection skips `$e` envelopes — imaging it
+      // would replace the sealed checkpoint with a stripped plaintext store
+      // (the sealed-snapshot data-loss vector). Only a keyed client holds
+      // the plaintext graph and can mint an honest checkpoint.
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — /compact cannot snapshot the server's stripped derived projection. " +
+          "Upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) " +
+          "and prune covered envelopes via POST /api/admin/prune.",
+      );
+    }
+    if (dataBase64.length === 0) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        "dataBase64 is required — /compact never stores an empty snapshot image",
+      );
+    }
+    const data = Buffer.from(dataBase64, "base64");
+    if (data.length === 0) {
+      throw new AppError(422, "validation_failed", "dataBase64 did not decode to any bytes");
+    }
+    // Seed-parity gate on the prune baseline: pruning drops the log below
+    // the watermark, leaving this image as the ONLY source for the pruned
+    // envelopes — if it lacks the platform-fixed seed manifest, every seed
+    // entity below the watermark is gone for every fresh client (the
+    // incident: seed creates pruned, baseline never checked).
+    const parity = probeSnapshotSeedParity(data);
+    if (parity === null) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        "prune failed the sanity gate: dataBase64 is not a parseable derived store",
+      );
+    }
+    if (!seedParityOk(parity)) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        `prune failed the seed-parity gate: ${seedParitySummary(parity)} — ` +
+          "refusing to prune against a seed-incomplete baseline (rebuild the baseline from a converged projection first)",
+      );
+    }
+    let result: CompactResult;
+    try {
+      result = await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+        authorizeWorkspace(ctx, principal, workspaceId, "write");
+        assertCurrentWriteEpoch(ctx, workspaceId, 0);
+        return ctx.relay.compact(
+          workspaceId,
+          uuidv7(),
+          uuidv7(),
+          upToHlc,
+          prune,
+          data,
+        );
+      });
+    } catch (error) {
+      if (error instanceof SnapshotGuardError) {
+        throw new AppError(409, "conflict", error.message);
+      }
+      throw error;
+    }
+    return {
+      snapshotId: result.snapshotId,
+      segmentId: result.segmentId,
+      workspaceId,
+      upToHlc,
+      operationCount: result.operationCount,
     };
   });
 
@@ -439,10 +578,31 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", "workspaceId (uuid) query parameter required");
     }
     requireCredential(ctx, request, parsed.data.workspaceId, "read");
-    // Pure relay metadata (log counts, oldestSeq, prunedEnvelopeCount, HLC,
-    // restoreEpoch, latestSnapshotHlc): the server holds NO derived workspace
-    // projection, so there is no server-side content-index readiness to report.
-    return ctx.relay.stats(parsed.data.workspaceId);
+    // The projection-readiness signal (the reindex-observability slice): the
+    // server answers content queries from a derived projection that is
+    // UNTRUSTWORTHY while it rehydrates (post-boot replay inside the bulk
+    // window defers derived maintenance to the end — mid-rebuild reads
+    // silently miss rows). Surface it so clients can warn instead of
+    // silently returning incomplete results.
+    const convergence = ctx.workspaces.convergence(parsed.data.workspaceId);
+    const stats = ctx.relay.stats(parsed.data.workspaceId);
+    return {
+      ...stats,
+      // Readiness collapses to hydration: the drift audit (created entities
+      // missing from the projection) still latches `diverged`, reported on
+      // its own flag — seed-parity has no server-side arm anymore (sealed
+      // logs are opaque; the client reconcile owns seed convergence).
+      projectionReady: convergence.hydrated,
+      projectionPending: convergence.pending,
+      projectionDiverged: convergence.diverged,
+      // Live rebuild progress: while projectionReady is false, phase names
+      // the hydration stage and appliedSeq/targetSeq measure it against the
+      // log watermark captured when the pass began.
+      projectionPhase: convergence.hydration?.phase ?? null,
+      projectionAppliedSeq: convergence.hydration?.seq ?? convergence.lastSeq,
+      projectionTargetSeq: convergence.hydration?.targetSeq ?? convergence.latestSeq,
+      projectionStartedAt: convergence.hydration?.startedAt ?? null,
+    };
   });
 
   /**
@@ -504,6 +664,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       principal =
         (request as WsUpgradeRequest).wsPrincipal ??
         requireCredential(ctx, request, workspaceId, "read");
+      authorizeWorkspace(ctx, principal, workspaceId, "read");
     } catch {
       ws.close(1002, "unauthorized");
       return;
@@ -516,8 +677,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       wsProtocolVersion: WS_PROTOCOL_VERSION,
       restoreEpoch: ctx.relay.restoreEpoch(workspaceId),
       latestSeq: ctx.relay.latestSeq(workspaceId),
+      keyEpoch: ctx.auth.currentKeyEpoch(workspaceId),
     });
-    ctx.bus.subscribe(workspaceId, ws);
+    ctx.bus.subscribe(workspaceId, ws, principal);
 
     ws.on("message", (raw: Buffer | string) => {
       let frame: unknown;
@@ -584,7 +746,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
           );
         }
         recordActorClaims(ctx, principal, envelopes);
-        const { savedIds } = await ctx.ingestBatch(envelopes);
+        const { savedIds } = await ctx.ingestBatch(envelopes, principal);
         send({ type: "ack", savedIds });
       } catch (error) {
         send({
