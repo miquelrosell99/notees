@@ -76,40 +76,19 @@ function grantView(row: {
 }
 
 /**
- * Whether `nodeId` sits inside ANY of the grant roots' descendant closures
- * — an ancestor walk over the derived store's parentage. Ids with NO row
- * yet (a create's brand-new id) read as inside: placement of a not-yet-
- * materialized node is client-trusted under the trusted-circle ruling.
- */
-export function withinGrantClosure(
-  store: { getNode(id: string): { parent_id: string | null } | undefined },
-  grantRoots: ReadonlySet<string>,
-  nodeId: string,
-): boolean {
-  let cursor: string | null = nodeId;
-  const seen = new Set<string>();
-  while (cursor !== null && !seen.has(cursor)) {
-    if (grantRoots.has(cursor)) return true;
-    seen.add(cursor);
-    const row = store.getNode(cursor);
-    if (row === undefined) return true;
-    cursor = row.parent_id;
-  }
-  return false;
-}
-
-/**
  * The write-guard's decision for one restricted writer and one batch:
- * every affected node id across every envelope must sit inside the union
- * of her EDIT-grant closures. True when nothing is restricted (callers
- * short-circuit before this).
+ * every declared affectedNodeId must name one of her EDIT-grant roots.
+ * The server holds NO derived store (E2EE is the only mode), so descendant
+ * closures are evaluated client-side over the decrypted mirror; the relay
+ * checks client-declared routing metadata (`affectedNodeIds`, best-effort
+ * per WIRE.md §4) against the grant roots.
  */
-export async function restrictedWriteAllowed(
+export function restrictedWriteAllowed(
   ctx: ServerContext,
   userId: string,
   workspaceId: string,
   affectedNodeIds: readonly string[],
-): Promise<boolean> {
+): boolean {
   const roots = new Set(
     ctx.auth
       .liveGrantsForUser(workspaceId, userId)
@@ -117,8 +96,7 @@ export async function restrictedWriteAllowed(
       .map((grant) => grant.nodeId),
   );
   if (roots.size === 0) return false;
-  const store = await ctx.workspaces.storeFor(workspaceId);
-  return affectedNodeIds.every((id) => withinGrantClosure(store, roots, id));
+  return affectedNodeIds.every((id) => roots.has(id));
 }
 
 /**
@@ -142,7 +120,7 @@ export async function guardRestrictedWrite(
       "restricted members must declare affectedNodeIds on every envelope",
     );
   }
-  if (!(await restrictedWriteAllowed(ctx, principal.userId, workspaceId, affectedNodeIds))) {
+  if (!restrictedWriteAllowed(ctx, principal.userId, workspaceId, affectedNodeIds)) {
     throw new AppError(
       403,
       "forbidden",
@@ -159,14 +137,8 @@ export function registerGrantRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid grant request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    const store = await ctx.workspaces.storeFor(workspaceId);
-    const row = store.getNode(parsed.data.nodeId);
-    if (row === undefined || row.is_active !== 1) {
-      throw new AppError(404, "not_found", `object ${parsed.data.nodeId} does not exist`);
-    }
-    if (row.is_class === 1) {
-      throw new AppError(422, "validation_failed", "classes are not grantable — grant a page or a block");
-    }
+    // Node existence / class checks are client-side (the server holds no
+    // derived store); the client-declared nodeId is trusted routing metadata.
     // Resolve the grantee: an explicit user id must name an account; an
     // email may stay pending until someone registers with it.
     let granteeUserId: string | undefined;

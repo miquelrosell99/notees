@@ -33,7 +33,6 @@ import { z } from "zod";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { resolvePrincipal, type ResolvedRequest } from "./routes-auth.js";
-import { renderSharedNode } from "./share-render.js";
 import { renderShareViewer } from "./share-viewer.js";
 import { envelopeIsLive, type ShareEnvelopeRow } from "./share-envelope.js";
 import type { ShareRow } from "./shares.js";
@@ -110,14 +109,8 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid share request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    const store = await ctx.workspaces.storeFor(workspaceId);
-    const row = store.getNode(parsed.data.nodeId);
-    if (row === undefined || row.is_active !== 1) {
-      throw new AppError(404, "not_found", `object ${parsed.data.nodeId} does not exist`);
-    }
-    if (row.is_class === 1) {
-      throw new AppError(422, "validation_failed", "classes are not shareable — share a page or a block");
-    }
+    // Node existence / class checks are client-side (the server holds no
+    // derived store); the client-declared nodeId is trusted routing metadata.
     const createdBy = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
     const share = ctx.shares.create({
       workspaceId,
@@ -187,46 +180,13 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       if (row !== null) {
         return serveEnvelopeShare(ctx, row, reply);
       }
-      // Fall through: the legacy table still answers for anything the
-      // envelope lacks (a mint that predates the boot backfill).
     }
     const share = ctx.shares.get(token);
-    if (share === null || !shareIsLive(share)) {
+    if (share === null || !shareIsLive(share) || share.artifact === null) {
+      // Plaintext server-rendered shares are RETIRED (E2EE is the only mode):
+      // only client-sealed artifacts resolve.
       throw new AppError(404, "not_found", "share link not found");
     }
-    if (share.artifact !== null) {
-      // the sealed artifact is self-contained — serve the viewer
-      // (it decrypts locally with the link's #fragment key). No store touch:
-      // the artifact outlives the source node's liveness.
-      return reply
-        .header("content-type", "text/html; charset=utf-8")
-        .header("cache-control", "no-store")
-        .header("x-content-type-options", "nosniff")
-        .header("referrer-policy", "no-referrer")
-        .header(
-          "content-security-policy",
-          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-        )
-        .send(renderShareViewer(share.artifact));
-    }
-    const store = await ctx.workspaces.storeFor(share.workspaceId);
-    const row = store.getNode(share.nodeId);
-    if (row === undefined || row.is_active !== 1) {
-      // The page was trashed/permanently deleted — the share dies with it.
-      throw new AppError(404, "not_found", "share link not found");
-    }
-    // The announced legacy-plaintext cutoff: past it, a plaintext link is
-    // revoked (never deleted) on its next hit — the sealed-only migration.
-    const cutoff = ctx.config.legacyShareCutoff;
-    if (cutoff !== null && Date.now() >= cutoff) {
-      const envelopeRow = ctx.shareEnvelope.findByToken(token);
-      if (envelopeRow !== null) {
-        ctx.shareEnvelope.revoke(envelopeRow.id, null, "cutoff_revoke");
-      }
-      ctx.shares.revoke(token);
-      throw new AppError(404, "not_found", "share link not found");
-    }
-    const html = renderSharedNode(store, row);
     return reply
       .header("content-type", "text/html; charset=utf-8")
       .header("cache-control", "no-store")
@@ -234,9 +194,9 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       .header("referrer-policy", "no-referrer")
       .header(
         "content-security-policy",
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       )
-      .send(html);
+      .send(renderShareViewer(share.artifact));
   });
 }
 
@@ -288,29 +248,6 @@ async function serveEnvelopeShare(
       )
       .send(renderShareViewer(row.artifact));
   }
-  // The legacy plaintext arm (retiring — the sealed-only migration reseals
-  // or cutoff-revokes these rows): the server renders the live subtree.
-  // Past the announced cutoff the row is REVOKED (never deleted) on this hit.
-  const cutoff = ctx.config.legacyShareCutoff;
-  if (cutoff !== null && now >= cutoff) {
-    ctx.shareEnvelope.revoke(row.id, null, "cutoff_revoke");
-    if (row.tokenDigest !== null) ctx.shares.revokeByDigest(row.tokenDigest);
-    throw new AppError(404, "not_found", "share link not found");
-  }
-  const store = await ctx.workspaces.storeFor(row.workspaceId);
-  const node = store.getNode(row.nodeId);
-  if (node === undefined || node.is_active !== 1) {
-    throw new AppError(404, "not_found", "share link not found");
-  }
-  const html = renderSharedNode(store, node);
-  return reply
-    .header("content-type", "text/html; charset=utf-8")
-    .header("cache-control", "no-store")
-    .header("x-content-type-options", "nosniff")
-    .header("referrer-policy", "no-referrer")
-    .header(
-      "content-security-policy",
-      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-    )
-    .send(html);
+  // Artifact-less legacy plaintext links are RETIRED (E2EE is the only mode).
+  throw new AppError(404, "not_found", "share link not found");
 }

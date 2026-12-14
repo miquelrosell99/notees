@@ -41,7 +41,6 @@ import {
 } from "@notees/protocol";
 import { compile, type CompiledQuery } from "@notees/query";
 
-import type { EnvelopeFactory } from "./envelope-factory.js";
 
 // --- vocabulary & caps ----------------------------------------------------------
 

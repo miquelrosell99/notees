@@ -134,19 +134,10 @@ export class ResolveCache {
 // --- the route entry ------------------------------------------------------------
 
 /**
- * THE PREF GATE: the workspace's `sources` feature-row settings; absent row
- * or absent key means ALLOWED (default ON — the web settings UI owns the
- * toggle in task 5). Exported because the PDF flow must run the gate BEFORE
- * its own outbound fetch (?url= mode) — a hard-off resolver never touches
- * the network.
+ * The `sources.resolverEnabled` toggle is sealed workspace state (`$e` in
+ * the log): the zero-knowledge relay cannot read it, so the client enforces
+ * the toggle BEFORE calling `/api/resolve` or `/api/resolve/pdf`.
  */
-export async function assertResolverEnabled(ctx: ServerContext, workspaceId: string): Promise<void> {
-  const store = await ctx.workspaces.storeFor(workspaceId);
-  const settings = store.getFeatureRow(workspaceId, "sources")?.settings;
-  if (settings?.resolverEnabled === false) {
-    throw new AppError(403, "resolver_disabled", "the metadata resolver is disabled (sources settings)");
-  }
-}
 
 /**
  * Resolve one metadata identifier to the unified record. Exactly one of
@@ -188,8 +179,6 @@ export async function resolveSourceMetadata(
     );
   }
   const [kind, raw] = present[0]!;
-
-  await assertResolverEnabled(ctx, workspaceId);
 
   const key = `${kind}:${normalizeIdentifier(kind, raw)}`;
   const cached = ctx.resolverCache.get(key);
@@ -412,9 +401,6 @@ export async function resolvePdfSource(
   workspaceId: string,
   input: { bytes?: Buffer | undefined; url?: string | undefined },
 ): Promise<PdfResolveResult> {
-  // The gate runs before ANY egress: a hard-off resolver never fetches the PDF.
-  await assertResolverEnabled(ctx, workspaceId);
-
   let bytes: Buffer;
   let sourceUrl: string | undefined;
   if (input.bytes !== undefined) {

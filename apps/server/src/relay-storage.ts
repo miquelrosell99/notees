@@ -1,226 +1,34 @@
 /**
  * Relay envelope log on SQLite (better-sqlite3, one file per server:
- * <dataDir>/relay.db) — the port of app/relay/storage.py.
+ * <dataDir>/relay.db).
  *
- *  - envelope table: one row per accepted envelope. `seq` is the
+ *  - envelope table: one row per accepted SEALED envelope. `seq` is the
  *    server-assigned ordering authority (INTEGER PRIMARY KEY AUTOINCREMENT);
  *    `id` is UNIQUE so INSERT OR IGNORE makes ingest idempotent (retry-safe).
  *    device_id/client are persisted alongside the spec'd columns so
  *    catch-up can return byte-faithful envelopes.
  *  - restore_epoch: per-workspace counter; a change tells clients to wipe
- *    local state and resync (backup restores bump it — today it stays at 0,
- *    the contract is implemented and tested).
- *  - snapshot rows + blob files under <dataDir>/snapshots/<ws>/<id>.db
- *    (serialized derived-state SQLite bytes from @notees/store).
- *  - compaction_segment rows: prune bookkeeping per WIRE.md POST /compact.
+ *    local state and resync (backup restores bump it).
+ *  - snapshot rows + blob files under <dataDir>/snapshots/<ws>/<id>.db:
+ *    opaque SEALED client checkpoints (the server never opens or probes them).
+ *  - compaction_segment rows: prune bookkeeping for POST /api/admin/prune.
+ *  - workspace_log: per-workspace first_seq + pruned_count baseline (seqs are
+ *    server-wide across workspaces) powering oldestSeq / prunedEnvelopeCount.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import Database from "better-sqlite3";
-import { seedParityManifest } from "@notees/domain";
 import type { Envelope, Hlc } from "@notees/protocol";
 
 type Db = InstanceType<typeof Database>;
 
-/**
- * Thrown when a snapshot write would replace a sealed/E2EE checkpoint with a
- * plaintext or stripped projection, or prune older snapshots for an image
- * that fails the sanity gate. Routes map it to 409/422 without writing.
- */
+/** Thrown when a snapshot write is refused (empty image). */
 export class SnapshotGuardError extends Error {
   constructor(message: string) {
     super(message);
     this.name = new.target.name;
-  }
-}
-
-interface SnapshotProjectionProbe {
-  nodeCount: number;
-  userPropertySchemaCount: number;
-  propertyValueCount: number;
-}
-
-function probeSnapshotProjection(bytes: Buffer): SnapshotProjectionProbe | null {
-  if (bytes.length < 16 || !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"))) {
-    return null;
-  }
-  const dir = mkdtempSync(join(tmpdir(), "notees-snapshot-gate-"));
-  const file = join(dir, "probe.db");
-  try {
-    writeFileSync(file, bytes);
-    const db = new Database(file, { readonly: true, fileMustExist: true });
-    try {
-      const nodeCount = (db.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
-      let userPropertySchemaCount = 0;
-      let propertyValueCount = 0;
-      try {
-        const seedSchemaIds = seedParityManifest().schemaIds;
-        const rows = db.prepare("SELECT id FROM property_schema").all() as Array<{ id: string }>;
-        const seedSet = new Set(seedSchemaIds);
-        userPropertySchemaCount = rows.filter((row) => !seedSet.has(row.id)).length;
-        propertyValueCount = (
-          db.prepare("SELECT COUNT(*) AS n FROM property_value").get() as { n: number }
-        ).n;
-      } catch {
-        // Older derived schemas without property tables still carry node rows.
-      }
-      return { nodeCount, userPropertySchemaCount, propertyValueCount };
-    } finally {
-      db.close();
-    }
-  } catch {
-    return null;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-/**
- * The snapshot sanity gate (an old-device client
- * uploaded its EMPTY post-wipe store covering the log tip; saveSnapshot then
- * replaced the good checkpoint and every fresh client restored an empty
- * workspace). Snapshot bytes are a serialized derived store — this opens a
- * copy read-only and counts the node rows. Returns null when the bytes are
- * not a parseable store (non-SQLite magic, missing node table, open error).
- */
-export function countSnapshotNodes(bytes: Buffer): number | null {
-  return probeSnapshotProjection(bytes)?.nodeCount ?? null;
-}
-
-/**
- * The seed-parity probe (the seed-convergence hardening): a
- * snapshot/restore baseline MUST carry the platform-fixed seed manifest —
- * every seeded class node, system page, property schema, extends edge, and
- * binding row. A workspace whose log lost the seed envelopes (a prune below
- * the snapshot watermark, a poisoned upload lineage) passes the node-count
- * gate while being unrecoverable for every fresh client — the divergence
- * this probe refuses to let spread. Derived stores at any schema version
- * probe fail-closed: a missing table reads as missing rows.
- */
-export interface SeedParityReport {
-  /** Seed-manifest relations absent from the probed state. */
-  missingClassIds: string[];
-  missingPageIds: string[];
-  missingSchemaIds: string[];
-  missingExtendsPairs: number;
-  missingBindingRows: number;
-}
-
-/** The minimal open-database surface the probe needs (any SQLite backend). */
-export type SeedParityDb = {
-  prepare(sql: string): { all(...args: unknown[]): unknown[] };
-};
-
-/** The expected-id chunks against one open database (shared by all gates). */
-export function seedParityMissing(db: SeedParityDb): SeedParityReport {
-  const manifest = seedParityManifest();
-  const presentIds = (table: string, ids: string[]): Set<string> => {
-    const found = new Set<string>();
-    for (let i = 0; i < ids.length; i += 200) {
-      const chunk = ids.slice(i, i + 200);
-      const placeholders = chunk.map(() => "?").join(", ");
-      let rows: unknown[];
-      try {
-        rows = db.prepare(`SELECT id FROM ${table} WHERE id IN (${placeholders})`).all(...chunk);
-      } catch (error) {
-        // A missing TABLE reads as missing rows (fail closed — old-schema
-        // probe inputs); anything else (a closed/corrupt handle) is a real
-        // error and must not masquerade as a parity violation.
-        if (error instanceof Error && /no such table/i.test(error.message)) {
-          rows = [];
-        } else {
-          throw error;
-        }
-      }
-      for (const row of rows as Array<{ id: string }>) found.add(row.id);
-    }
-    return found;
-  };
-  const classPresent = presentIds("node", manifest.classIds);
-  const pagePresent = presentIds("node", manifest.pageIds);
-  const schemaPresent = presentIds("property_schema", manifest.schemaIds);
-  const pairSet = (table: string, a: string, b: string): Set<string> => {
-    let rows: unknown[];
-    try {
-      rows = db.prepare(`SELECT ${a} AS a, ${b} AS b FROM ${table}`).all();
-    } catch (error) {
-      if (error instanceof Error && /no such table/i.test(error.message)) {
-        rows = [];
-      } else {
-        throw error;
-      }
-    }
-    return new Set((rows as Array<{ a: string; b: string }>).map((r) => `${r.a}|${r.b}`));
-  };
-  const extendsPresent = pairSet("class_extends", "class_id", "parent_class_id");
-  const bindingsPresent = pairSet("class_property", "class_id", "property_schema_id");
-  return {
-    missingClassIds: manifest.classIds.filter((id) => !classPresent.has(id)),
-    missingPageIds: manifest.pageIds.filter((id) => !pagePresent.has(id)),
-    missingSchemaIds: manifest.schemaIds.filter((id) => !schemaPresent.has(id)),
-    missingExtendsPairs: manifest.extendsPairs.filter(
-      (p) => !extendsPresent.has(`${p.childId}|${p.parentId}`),
-    ).length,
-    missingBindingRows: manifest.bindingPairs.filter(
-      (p) => !bindingsPresent.has(`${p.classId}|${p.schemaId}`),
-    ).length,
-  };
-}
-
-/** True when the report carries no missing seed relation. */
-export function seedParityOk(report: SeedParityReport): boolean {
-  return (
-    report.missingClassIds.length === 0 &&
-    report.missingPageIds.length === 0 &&
-    report.missingSchemaIds.length === 0 &&
-    report.missingExtendsPairs === 0 &&
-    report.missingBindingRows === 0
-  );
-}
-
-/** A compact, human-facing summary of the first violations (gate error text). */
-export function seedParitySummary(report: SeedParityReport): string {
-  const parts: string[] = [];
-  if (report.missingClassIds.length > 0) {
-    parts.push(`${report.missingClassIds.length} seeded class node(s) missing (e.g. ${report.missingClassIds.slice(0, 3).join(", ")})`);
-  }
-  if (report.missingPageIds.length > 0) {
-    parts.push(`${report.missingPageIds.length} system page(s) missing`);
-  }
-  if (report.missingSchemaIds.length > 0) {
-    parts.push(`${report.missingSchemaIds.length} property schema(s) missing`);
-  }
-  if (report.missingExtendsPairs > 0) parts.push(`${report.missingExtendsPairs} extends edge(s) missing`);
-  if (report.missingBindingRows > 0) parts.push(`${report.missingBindingRows} binding row(s) missing`);
-  return parts.join("; ");
-}
-
-/**
- * Open an uploaded image read-only and probe its seed parity (the snapshot
- * upload/prune/install gate). Returns null when the bytes are not a
- * parseable derived store.
- */
-export function probeSnapshotSeedParity(bytes: Buffer): SeedParityReport | null {
-  if (bytes.length < 16 || !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\0"))) {
-    return null;
-  }
-  const dir = mkdtempSync(join(tmpdir(), "notees-seed-parity-gate-"));
-  const file = join(dir, "probe.db");
-  try {
-    writeFileSync(file, bytes);
-    const db = new Database(file, { readonly: true, fileMustExist: true });
-    try {
-      return seedParityMissing(db);
-    } finally {
-      db.close();
-    }
-  } catch {
-    return null;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -358,13 +166,6 @@ export interface RelayStats {
   maxHlc: Hlc;
   restoreEpoch: number;
   latestSnapshotHlc: Hlc | null;
-}
-
-export interface CompactResult {
-  snapshotId: string;
-  segmentId: string;
-  operationCount: number;
-  upToSeq: number;
 }
 
 export function storedToEnvelope(row: StoredEnvelope): Envelope {
@@ -551,44 +352,7 @@ export class RelayStorage {
     return Math.max(state.pruned_count, headLoss);
   }
 
-  /** True when any surviving log envelope carries the E2EE `$e` payload slot. */
-  hasEncryptedEnvelopes(workspaceId: string): boolean {
-    return (
-      this.db
-        .prepare(
-          `SELECT 1 FROM envelope WHERE workspace_id = ? AND substr(payload, 1, 6) = '{"$e":' LIMIT 1`,
-        )
-        .get(workspaceId) !== undefined
-    );
-  }
-
-  private hasWorkspaceKey(workspaceId: string): boolean {
-    const table = this.db
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workspace_key'")
-      .get();
-    if (table === undefined) return false;
-    return (
-      this.db.prepare("SELECT 1 FROM workspace_key WHERE workspace_id = ?").get(workspaceId) !==
-      undefined
-    );
-  }
-
-  /**
-   * True when the workspace is end-to-end encrypted (a custody key row, a
-   * sealed checkpoint, or sealed log envelopes). For such a workspace the
-   * server's derived projection skips `$e` envelopes and is NOT a faithful
-   * image of the workspace — imaging it as a plaintext snapshot strips the
-   * sealed graph.
-   */
-  isSealedWorkspace(workspaceId: string): boolean {
-    return (
-      this.hasWorkspaceKey(workspaceId) ||
-      this.latestSnapshot(workspaceId)?.sealed === 1 ||
-      this.hasEncryptedEnvelopes(workspaceId)
-    );
-  }
-
-  /** Every workspace id the relay log carries (the --all migrations' target set). */
+  /** Every workspace id the relay log carries. */
   listWorkspaceIds(): string[] {
     const rows = this.db
       .prepare("SELECT DISTINCT workspace_id FROM envelope ORDER BY workspace_id")
@@ -664,38 +428,9 @@ export class RelayStorage {
     hlc: Hlc,
     upToSeq: number,
     bytes: Buffer,
-    sealed = false,
   ): void {
-    // Sanity + sealed-lineage gate BEFORE any file or row is touched: a
-    // rejected image must never prune the previous checkpoint.
     if (bytes.length === 0) {
       throw new SnapshotGuardError("refusing to save an empty snapshot image");
-    }
-    const previous = this.latestSnapshot(workspaceId);
-    if (!sealed && (previous?.sealed === 1 || this.isSealedWorkspace(workspaceId))) {
-      throw new SnapshotGuardError(
-        "refusing to overwrite a sealed snapshot on an end-to-end encrypted workspace with a plaintext (sealed=false) image — upload a fresh sealed checkpoint from a keyed client",
-      );
-    }
-    if (!sealed && previous !== null) {
-      const incoming = probeSnapshotProjection(bytes);
-      if (incoming === null || incoming.nodeCount === 0) {
-        throw new SnapshotGuardError(
-          `refusing to replace snapshot ${previous.id} (${previous.size} bytes) with an empty or unparseable plaintext projection — the previous checkpoint is kept`,
-        );
-      }
-      const previousBytes = this.readSnapshotData(previous.id);
-      const prior = previousBytes !== null ? probeSnapshotProjection(previousBytes) : null;
-      if (
-        prior !== null &&
-        prior.userPropertySchemaCount > 0 &&
-        incoming.userPropertySchemaCount === 0 &&
-        incoming.propertyValueCount === 0
-      ) {
-        throw new SnapshotGuardError(
-          `refusing to replace snapshot ${previous.id} (${prior.userPropertySchemaCount} user property schema(s)) with a zero-property projection — the previous checkpoint is kept`,
-        );
-      }
     }
 
     const path = this.snapshotPath(snapshotId);
@@ -704,9 +439,9 @@ export class RelayStorage {
     this.db
       .prepare(
         `INSERT INTO snapshot (id, workspace_id, hlc_physical, hlc_logical, up_to_seq, size, sealed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
       )
-      .run(snapshotId, workspaceId, hlc.physical, hlc.logical, upToSeq, bytes.length, sealed ? 1 : 0, new Date().toISOString());
+      .run(snapshotId, workspaceId, hlc.physical, hlc.logical, upToSeq, bytes.length, new Date().toISOString());
     // Snapshot retention:
     // a snapshot is a FULL derived checkpoint and only the newest per
     // workspace is ever served (latestSnapshot hydration); older ones are
@@ -796,66 +531,6 @@ export class RelayStorage {
 
   deleteSnapshotParts(uploadId: string): void {
     rmSync(join(this.partsDir, uploadId), { recursive: true, force: true });
-  }
-
-  // --- compact -------------------------------------------------------------------
-
-  /**
-   * Snapshot the derived state up to an HLC and optionally prune the covered
-   * envelopes from the log (prune requires the snapshot bytes, WIRE.md).
-   * Envelopes are covered when their HLC <= upToHlc.
-   */
-  compact(
-    workspaceId: string,
-    segmentId: string,
-    snapshotId: string,
-    upToHlc: Hlc,
-    prune: boolean,
-    data: Buffer,
-  ): CompactResult {
-    if (this.isSealedWorkspace(workspaceId)) {
-      throw new SnapshotGuardError(
-        "workspace is end-to-end encrypted — /compact cannot snapshot the server's stripped derived projection. Upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) and prune covered envelopes via POST /api/admin/prune",
-      );
-    }
-    const covered = this.db
-      .prepare(
-        `SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS maxSeq FROM envelope
-         WHERE workspace_id = ? AND (physical < ? OR (physical = ? AND logical <= ?))`,
-      )
-      .get(workspaceId, upToHlc.physical, upToHlc.physical, upToHlc.logical) as {
-      n: number;
-      maxSeq: number;
-    };
-    const run = this.db.transaction(() => {
-      this.saveSnapshot(workspaceId, snapshotId, upToHlc, covered.maxSeq, data);
-      this.db
-        .prepare(
-          `INSERT INTO compaction_segment
-             (id, workspace_id, up_to_hlc_physical, up_to_hlc_logical, operation_count, pruned, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          segmentId,
-          workspaceId,
-          upToHlc.physical,
-          upToHlc.logical,
-          covered.n,
-          prune ? 1 : 0,
-          new Date().toISOString(),
-        );
-      if (prune) {
-        this.recordPruned(workspaceId, covered.n);
-        this.db
-          .prepare(
-            `DELETE FROM envelope
-             WHERE workspace_id = ? AND (physical < ? OR (physical = ? AND logical <= ?))`,
-          )
-          .run(workspaceId, upToHlc.physical, upToHlc.physical, upToHlc.logical);
-      }
-    });
-    run();
-    return { snapshotId, segmentId, operationCount: covered.n, upToSeq: covered.maxSeq };
   }
 
   private recordPruned(workspaceId: string, count: number): void {

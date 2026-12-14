@@ -66,14 +66,8 @@ export function registerConfidentialShareRoutes(app: FastifyInstance, ctx: Serve
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid confidential share request");
     }
     const workspaceId = ctx.defaultWorkspace;
-    const store = await ctx.workspaces.storeFor(workspaceId);
-    const row = store.getNode(parsed.data.nodeId);
-    if (row === undefined || row.is_active !== 1) {
-      throw new AppError(404, "not_found", `object ${parsed.data.nodeId} does not exist`);
-    }
-    if (row.is_class === 1) {
-      throw new AppError(422, "validation_failed", "classes are not shareable — share a page or a block");
-    }
+    // Node existence / class checks are client-side (the server holds no
+    // derived store); the sealed artifact + client-declared nodeId are trusted.
     const createdBy = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
     const share = ctx.auth.createConfidentialShare({
       workspaceId,

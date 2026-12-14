@@ -196,28 +196,6 @@ function revokeUnified(ctx: ServerContext, id: string, actorId: string | null): 
   return true;
 }
 
-/**
- * The sealed-only migration's enforcement arm: past the announced cutoff,
- * every live link still serving server-rendered PLAINTEXT is REVOKED (never
- * deleted) — in the envelope AND the retained legacy table — with a
- * `cutoff_revoke` audit event. Lazy (runs on the owner listing and on each
- * public plaintext hit) so no background sweeper decides content access.
- * Returns the number revoked.
- */
-export function sweepLegacyPlaintextCutoff(ctx: ServerContext): number {
-  const cutoff = ctx.config.legacyShareCutoff;
-  if (cutoff === null || Date.now() < cutoff) return 0;
-  let revoked = 0;
-  for (const row of ctx.shareEnvelope.legacyPlaintextLinks(ctx.defaultWorkspace)) {
-    if (row.revokedAt !== null) continue;
-    if (ctx.shareEnvelope.revoke(row.id, null, "cutoff_revoke")) {
-      revoked += 1;
-      if (row.tokenDigest !== null) ctx.shares.revokeByDigest(row.tokenDigest);
-    }
-  }
-  return revoked;
-}
-
 export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/sharing/shares", async (request) => {
     requireShareAdmin(ctx, request);
@@ -312,23 +290,16 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
    */
   app.get("/sharing/legacy-plaintext", async (request) => {
     requireShareAdmin(ctx, request);
-    sweepLegacyPlaintextCutoff(ctx);
     const rows = ctx.shareEnvelope.legacyPlaintextLinks(ctx.defaultWorkspace);
     return {
-      /** The announced cutoff (epoch millis), or null when none is set. */
-      cutoffAt: ctx.config.legacyShareCutoff,
+      cutoffAt: null,
       shares: rows.map((row) => ({
         id: row.id,
         nodeId: row.nodeId,
         createdAt: row.createdAt,
         expiresAt: row.expiresAt,
         revokedAt: row.revokedAt,
-        status:
-          row.revokedAt === null
-            ? "pending-reseal"
-            : ctx.shareEnvelope.hasEvent(row.id, "cutoff_revoke")
-              ? "revoked-by-cutoff"
-              : "revoked",
+        status: row.revokedAt === null ? "pending-reseal" : "revoked",
       })),
     };
   });

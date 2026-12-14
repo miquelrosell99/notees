@@ -225,41 +225,9 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       iv,
     });
 
-    // Optional attach to an object: multipart text field "objectId".
-    const objectId = textField("objectId");
-    let attachedTo: string | null = null;
-    if (objectId !== null) {
-      if (!z.string().uuid().safeParse(objectId).success) {
-        throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
-      }
-      const { outcome } = await ctx.submit({
-        workspaceId,
-        opType: "asset.attach",
-        payload: {
-          objectId,
-          assetId,
-          hash,
-          mimeType: sniffed.mimeType,
-          size: bytes.length,
-          originalName: file.filename ?? assetId,
-        },
-        affectedNodeIds: [objectId, assetId],
-        client: "api",
-      });
-      if (outcome.savedIds.length === 0) {
-        // Fail loud, never half-attach: the CAS bytes are already stored, but
-        // an unsaved attach envelope leaves the node without its node_asset
-        // row and the UI without bytes (observed: 801 of 1,351
-        // bulk uploads returned 201 with the attach silently unsaved). The
-        // objects route's empty-save
-        // analog answers 409; here the 500 says the write SHOULD have
-        // landed (its own taxonomy code — `internal` is the handler
-        // fallback only).
-        throw new AppError(500, "attach_failed", `asset.attach for ${assetId} was not saved to the log`);
-      }
-      attachedTo = objectId;
-    }
-
+    // Attaching an asset to a node is a SEALED `asset.attach` op authored by
+    // the keyed client after upload — the zero-knowledge server stores CAS
+    // bytes + metadata only and never writes workspace envelopes.
     reply.code(201);
     return {
       assetId,
@@ -269,7 +237,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       originalName: file.filename ?? assetId,
       refs: ctx.relay.assetRefs(hash),
       ...(iv !== null ? { iv } : {}),
-      ...(attachedTo !== null ? { objectId: attachedTo } : {}),
     };
   });
 
@@ -285,11 +252,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       limit = parsed;
     }
     const rows = ctx.relay.listAssets(workspaceId, limit);
-    // Attached object ids come from the derived node_asset projection (cheap:
-    // primary key on (node_id, asset_id)); an uploaded-but-unattached asset
-    // simply has none.
-    const store = await ctx.workspaces.storeFor(workspaceId);
-    const attached = store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
     return {
       assets: rows.map((row) => ({
         assetId: row.assetId,
@@ -299,7 +261,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         originalName: row.originalName,
         uploadedAt: row.uploadedAt,
         refs: ctx.relay.assetRefs(row.hash),
-        objects: (attached.all(row.assetId) as { node_id: string }[]).map((r) => r.node_id),
       })),
       limit,
       total: ctx.relay.assetCount(workspaceId),

@@ -1,15 +1,12 @@
 /**
- * Relay-ingest validation (WIRE.md): full envelope schema check plus the
- * op-registry payload shapes. The E2EE slot ({"$e": …}) passes through
- * unvalidated by design — payloads are opaque to the relay except that slot.
+ * Relay-ingest validation (WIRE.md): every envelope on the E2EE wire MUST
+ * carry the sealed `{"$e": {iv, ct}}` payload slot — plaintext payloads are
+ * rejected outright. Payload contents are opaque to the zero-knowledge
+ * relay; semantic validation runs on keyed clients before sealing and after
+ * opening.
  */
 
-import {
-  envelopeSchema,
-  isEncryptedPayload,
-  payloadSchemaFor,
-  type Envelope,
-} from "@notees/protocol";
+import { wireEnvelopeSchema, type Envelope } from "@notees/protocol";
 
 export const MAX_BATCH_ENVELOPES = 1000;
 export const MAX_PAYLOAD_BYTES = 1_000_000;
@@ -21,28 +18,17 @@ export class RelayValidationError extends Error {
   }
 }
 
-/** Validate one envelope for relay ingest (shape + plaintext payload). */
+/** Validate one wire envelope for relay ingest (sealed `$e` payload required). */
 export function validateRelayEnvelope(input: unknown): Envelope {
-  const parsed = envelopeSchema.safeParse(input);
+  const parsed = wireEnvelopeSchema.safeParse(input);
   if (!parsed.success) {
-    throw new RelayValidationError(`invalid envelope: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
+    throw new RelayValidationError(
+      `invalid envelope (E2EE wire requires a sealed $e payload): ${parsed.error.issues[0]?.message ?? parsed.error.message}`,
+    );
   }
   const env = parsed.data;
-  if (!isEncryptedPayload(env.payload)) {
-    const schema = payloadSchemaFor(env.opType);
-    if (schema === undefined) {
-      throw new RelayValidationError(`unknown opType: ${env.opType}`);
-    }
-    const payload = schema.safeParse(env.payload);
-    if (!payload.success) {
-      throw new RelayValidationError(
-        `invalid ${env.opType} payload: ${payload.error.issues[0]?.message ?? payload.error.message}`,
-      );
-    }
-    if (JSON.stringify(env.payload).length > MAX_PAYLOAD_BYTES) {
-      throw new RelayValidationError(`payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
-    }
-    return { ...env, payload: payload.data as Envelope["payload"] };
+  if (JSON.stringify(env.payload).length > MAX_PAYLOAD_BYTES) {
+    throw new RelayValidationError(`payload exceeds ${MAX_PAYLOAD_BYTES} bytes`);
   }
   return env;
 }
