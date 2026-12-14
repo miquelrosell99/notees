@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInNewContext } from "node:vm";
 
 import { hashPassword } from "../src/auth.js";
@@ -193,8 +193,7 @@ describe("the sealed public share view", () => {
       Uint8Array,
       atob,
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(view.srcdoc).toBe("<h1>Shared secret</h1>");
+    await vi.waitFor(() => expect(view.srcdoc).toBe("<h1>Shared secret</h1>"), { timeout: 1_000 });
     expect(err.style.display).toBe("none");
   });
 
