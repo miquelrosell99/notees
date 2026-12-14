@@ -13,7 +13,7 @@ import {
 
 export type SharedSpaceMirrorDirection = "source-to-shared" | "shared-to-source";
 export type SharedSpaceReferenceKind = "node" | "class" | "propertySchema" | "collection" | "asset";
-export type SharedSpacePropertyValueType = "node" | "asset";
+export type SharedSpacePropertyValueType = "scalar" | "node" | "asset";
 
 export interface SharedSpaceMirrorSupportIds {
   classIds: readonly string[];
@@ -27,10 +27,12 @@ export interface SharedSpaceMirrorConfig {
   rootNodeId: string;
   /** The root and every initially mirrored descendant. Node ids are preserved. */
   sharedNodeIds: readonly string[];
+  /** Authoritative source-side id set used to reject reverse-create capture of private nodes. */
+  sourceNodeIds: readonly string[] | (() => readonly string[]);
   supportIds: SharedSpaceMirrorSupportIds;
   /** Source asset node id -> copied shared asset node id. */
   assetIds?: Readonly<Record<string, string>>;
-  /** Enables legacy bare-UUID property values and asset-valued nodeId records. */
+  /** Node/asset schemas whose references need remapping. Unlisted schemas are scalar and pass through verbatim. */
   propertyValueTypes?: Readonly<Record<string, SharedSpacePropertyValueType>>;
   allocateEnvelopeId: (input: Envelope, direction: SharedSpaceMirrorDirection) => string;
   /** Must return the same neutral, globally unique UUID for the same kind and source id. */
@@ -167,6 +169,7 @@ interface ConversionContext {
   state: SharedSpaceMirrorState;
   draft: SharedSpaceMirrorState;
   sharedNodeIds: Set<string>;
+  sourceNodeIds: ReadonlySet<string>;
   classIds: Set<string>;
   propertySchemaIds: Set<string>;
   collectionIds: Set<string>;
@@ -321,7 +324,15 @@ function mapReferenceArray(
 }
 
 function propertyValueType(ctx: ConversionContext, schemaId: string): SharedSpacePropertyValueType {
-  return ctx.config.propertyValueTypes?.[schemaId] ?? "node";
+  const declared = ctx.config.propertyValueTypes?.[schemaId];
+  if (declared !== undefined) return declared;
+  if (!ctx.forward) {
+    const owner = ctx.draft.references.byPlaceholder[schemaId];
+    if (owner?.kind === "propertySchema") {
+      return ctx.config.propertyValueTypes?.[owner.sourceId] ?? "scalar";
+    }
+  }
+  return "scalar";
 }
 
 function mapPropertyValue(
@@ -330,6 +341,7 @@ function mapPropertyValue(
   kind: SharedSpacePropertyValueType,
   legacyBareUuid: boolean,
 ): unknown {
+  if (kind === "scalar") return value;
   if (typeof value === "string") {
     return legacyBareUuid && isUuid(value) ? mapReference(ctx, kind, value) : value;
   }
@@ -528,6 +540,9 @@ function mapObjectCreate(ctx: ConversionContext, payload: Record<string, unknown
   const isRoot = objectId === ctx.config.rootNodeId;
   const isSupport = ctx.classIds.has(objectId) || ctx.collectionIds.has(objectId);
   const known = ctx.sharedNodeIds.has(objectId) || isSupport;
+  if (!ctx.forward && !known && ctx.sourceNodeIds.has(objectId)) {
+    fail(ctx, "OP_ID_COLLISION", "reverse create would capture an existing private source node", "payload.objectId");
+  }
   rejectSupportWrite(ctx, objectId);
   if (!known && !isRoot) {
     requireSharedParent(ctx, payload.parentId, "payload.parentId");
@@ -624,6 +639,16 @@ function mapSupportSchema(ctx: ConversionContext, payload: Record<string, unknow
   return schemaId;
 }
 
+function mapExtendsParents(ctx: ConversionContext, value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  for (const id of value) {
+    if (typeof id !== "string" || !ctx.classIds.has(id)) {
+      fail(ctx, "OUT_OF_SCOPE", "extends parents must be included as support class definitions", "payload.parentClassIds");
+    }
+  }
+  return [...value];
+}
+
 function mapPayload(ctx: ConversionContext): Record<string, unknown> {
   const payload = ctx.input.payload as Record<string, unknown>;
   const reverseSupportWrite = () => {
@@ -679,7 +704,7 @@ function mapPayload(ctx: ConversionContext): Record<string, unknown> {
       return {
         ...payload,
         classId: mapSupportClass(ctx, payload),
-        parentClassIds: mapReferenceArray(ctx, payload.parentClassIds, "class"),
+        parentClassIds: mapExtendsParents(ctx, payload.parentClassIds),
       };
     case "class.property.set":
     case "class.property.unset":
@@ -833,6 +858,7 @@ export function planSharedSpaceMirror(
     state,
     draft: cloneState(state),
     sharedNodeIds: new Set([...config.sharedNodeIds, config.rootNodeId, ...state.createdNodeIds]),
+    sourceNodeIds: new Set(typeof config.sourceNodeIds === "function" ? config.sourceNodeIds() : config.sourceNodeIds),
     classIds: new Set(config.supportIds.classIds),
     propertySchemaIds: new Set(config.supportIds.propertySchemaIds),
     collectionIds: new Set(config.supportIds.collectionIds),

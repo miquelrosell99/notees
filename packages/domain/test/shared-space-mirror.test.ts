@@ -29,6 +29,7 @@ const ids = {
   privateNodeB: uuid(21),
   privateDate: uuid(22),
   class: uuid(30),
+  supportClass: uuid(32),
   privateClass: uuid(31),
   schema: uuid(40),
   privateSchema: uuid(41),
@@ -74,8 +75,9 @@ function harness(configOverrides: Partial<SharedSpaceMirrorConfig> = {}) {
     sharedWorkspaceId: ids.sharedWorkspace,
     rootNodeId: ids.root,
     sharedNodeIds: [ids.root, ids.child, ids.sibling],
+    sourceNodeIds: Object.values(ids),
     supportIds: {
-      classIds: [ids.class],
+      classIds: [ids.class, ids.supportClass],
       propertySchemaIds: [ids.schema],
       collectionIds: [ids.collection],
     },
@@ -259,6 +261,22 @@ describe("shared-space mirror conversion", () => {
     expect(allocations).toBe(calls);
   });
 
+  it("rejects a reverse create whose id already belongs to a private source node", () => {
+    const { config, allocations } = harness();
+    const before = createSharedSpaceMirrorState();
+    const error = conversionError(() =>
+      planSharedSpaceToSource(
+        envelope("object.create", { objectId: ids.privateNode, parentId: ids.root, contentAst: [{ type: "text", text: "capture" }] }, "shared"),
+        config,
+        before,
+      ),
+    );
+    expect(error.code).toBe("OP_ID_COLLISION");
+    expect(error.path).toBe("payload.objectId");
+    expect(allocations).toBe(0);
+    expect(before.createdNodeIds).toEqual([]);
+  });
+
   it("redacts and restores every content and node-field reference without leaking source ids", () => {
     const { config } = harness();
     const contentAst = [
@@ -407,6 +425,32 @@ describe("shared-space mirror conversion", () => {
     expect(legacyReverse.envelope.payload).toEqual(legacy.payload);
   });
 
+  it("passes UUID-valued scalar properties and select defaults through verbatim", () => {
+    const { config } = harness({ propertyValueTypes: {} });
+    const schema = envelope("propertySchema.create", {
+      propertySchemaId: ids.schema,
+      name: "Scalar choice",
+      type: "select",
+      multi: false,
+      options: [{ id: ids.privateNode, label: "Existing option" }],
+      defaultValue: ids.privateNode,
+    });
+    const created = converted(planSourceToSharedSpace(schema, config, createSharedSpaceMirrorState()));
+    expect(created.envelope.payload).toMatchObject({
+      options: [{ id: ids.privateNode, label: "Existing option" }],
+      defaultValue: ids.privateNode,
+    });
+
+    const property = envelope("property.set", {
+      objectId: ids.child,
+      propertySchemaId: ids.schema,
+      value: ids.privateNode,
+      idx: 0,
+    });
+    const forward = converted(planSourceToSharedSpace(property, config, created.state));
+    expect(forward.envelope.payload).toMatchObject({ value: ids.privateNode });
+  });
+
   it("supports the property lifecycle and preserves non-reference element identity", () => {
     const { config } = harness();
     let state = createSharedSpaceMirrorState();
@@ -433,7 +477,7 @@ describe("shared-space mirror conversion", () => {
     const definitions = [
       envelope("class.create", { classId: ids.class, contentAst: [{ type: "text", text: "Class" }] }),
       envelope("class.update", { classId: ids.class, description: "definition" }),
-      envelope("class.setExtends", { classId: ids.class, parentClassIds: [ids.privateClass] }),
+      envelope("class.setExtends", { classId: ids.class, parentClassIds: [ids.supportClass] }),
       envelope("class.property.set", {
         classId: ids.class,
         propertySchemaId: ids.schema,
@@ -478,6 +522,20 @@ describe("shared-space mirror conversion", () => {
     }
   });
 
+  it("rejects an extends parent that is not a real support class", () => {
+    const { config, allocations } = harness();
+    const error = conversionError(() =>
+      planSourceToSharedSpace(
+        envelope("class.setExtends", { classId: ids.class, parentClassIds: [ids.privateClass] }),
+        config,
+        createSharedSpaceMirrorState(),
+      ),
+    );
+    expect(error.code).toBe("OUT_OF_SCOPE");
+    expect(error.path).toBe("payload.parentClassIds");
+    expect(allocations).toBe(0);
+  });
+
   it("rejects shadow edits to collection support definitions and unlisted support ids", () => {
     const { config } = harness();
     const state = createSharedSpaceMirrorState();
@@ -511,7 +569,7 @@ describe("shared-space mirror conversion", () => {
   });
 
   it("remaps recursive QueryAST references, aggregations, and whiteboard card keys", () => {
-    const { config } = harness();
+    const { config } = harness({ propertyValueTypes: { [ids.privateSchema]: "node" } });
     const queryAst = {
       version: 2,
       scope: { type: "subtree", pageId: ids.privateNode },

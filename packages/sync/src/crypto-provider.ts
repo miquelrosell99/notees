@@ -53,7 +53,7 @@ export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto
       return encryptEnvelope(keyForEpoch(keyring, keyEpoch), envelope, keyEpoch);
     },
     decryptEnvelope: async (envelope) => {
-      if (!isEncryptedPayload(envelope.payload)) return envelope;
+      if (!isEncryptedPayload(envelope.payload)) throw new Error("plaintext envelopes are not accepted");
       const keyEpoch = envelopeKeyEpoch(envelope);
       return decryptEnvelope(keyForEpoch(keyring, keyEpoch), envelope);
     },

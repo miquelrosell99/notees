@@ -144,6 +144,7 @@ function makeConfig(): SharedSpaceMirrorConfig {
     sharedWorkspaceId: ids.sharedWorkspace,
     rootNodeId: ids.root,
     sharedNodeIds: [ids.root, ids.child],
+    sourceNodeIds: [ids.root, ids.child, ids.privateParent, ids.outside],
     supportIds: {
       classIds: [ids.class, ids.tag],
       propertySchemaIds: [ids.schema],

@@ -68,6 +68,16 @@ function decodeCanonicalBytes(value: string, length: number, field: string): Uin
   return bytes;
 }
 
+function decodeCanonicalBase64(value: string, field: string): Uint8Array {
+  try {
+    const bytes = b64uDecode(value);
+    if (b64uEncode(bytes) !== value) throw new Error("noncanonical");
+    return bytes;
+  } catch {
+    throw new Error(`${field} must be canonical base64url`);
+  }
+}
+
 function canonicalPublicJwk(jwk: AccountAgreementPublicJwk): AccountAgreementPublicJwk {
   if (jwk.kty !== "EC" || jwk.crv !== "P-256") {
     throw new Error("agreement public key must be an EC P-256 JWK");
@@ -161,7 +171,7 @@ export async function wrapAccountAgreementPrivateKey(
 }
 
 export function unwrapAccountAgreementPrivateKey(masterKey: CryptoKey, wrapped: string): Promise<CryptoKey> {
-  const { iv, sealed } = ivTagCtToSealed(b64uDecode(wrapped));
+  const { iv, sealed } = ivTagCtToSealed(decodeCanonicalBase64(wrapped, "account private wrap"));
   return crypto.subtle.unwrapKey(
     "jwk",
     sealed as BufferSource,
@@ -246,6 +256,7 @@ function validateWrap(wrap: RecipientWorkspaceKeyWrap): void {
   if (typeof wrap.sealedKey !== "string" || wrap.sealedKey.length === 0) {
     throw new Error("recipient wrap sealedKey must be nonempty base64url");
   }
+  decodeCanonicalBase64(wrap.sealedKey, "recipient wrap sealedKey");
 }
 
 export async function wrapWorkspaceKeyForRecipient(
