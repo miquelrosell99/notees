@@ -28,7 +28,7 @@ Confidential shares are read-only point-in-time snapshots. Publishing newer cont
 
 ## Shared spaces — live collaboration in an isolated workspace
 
-A shared space mirrors one source subtree into a **separate target workspace with its own operation log, workspace key, key epochs, memberships, and sealed assets**. The source owner creates the target and the shared-space link. Invited collaborators join the target workspace only: they receive a recipient wrap for the target key, not source membership, the source key, or access to the source log. This is the confidential live-editing path.
+A shared space mirrors one source subtree into a **separate target workspace with its own operation log, workspace key, key epochs, memberships, and sealed assets**. Creating the link requires ownership of both source and target workspaces; the client can create that target during the flow. Invited collaborators join the target workspace only: they receive recipient wraps for every retained target epoch, not source membership, the source key, or access to the source log. This is the confidential live-editing path.
 
 ### Bootstrap and mirroring
 
@@ -39,7 +39,7 @@ A keyed client builds the initial authored projection of the root and its descen
 - An authoritative `sourceNodeIds` check prevents a target-side create from capturing an existing private source node. New descendants must remain beneath the shared root.
 - References inside the shared scope stay intact. References outside it become stable neutral placeholders; the leader's private mapping restores the original reference on reverse conversion without exposing the private title to target members.
 - Node-, class-, schema-, collection-, alias-, query-, whiteboard-, property-, and asset references are remapped where required. Scalar values, including UUID-shaped text, pass through unchanged.
-- Assets are decrypted by the keyed leader and uploaded again under the target workspace's encryption, with copied-asset ids and durable source ↔ target mappings. The relay never performs this conversion.
+- Assets are decrypted by the keyed leader and uploaded again under the target workspace's encryption, with copied-asset ids and durable source ↔ target mappings. Destination `assetMetadata` records each copy's post-encryption hash and size in the runner scope so mirrored attachments never reuse source CAS metadata. The relay never performs this conversion.
 - Deletion and restoration are source-authoritative. Class, schema, and collection support definitions are also source-authoritative; target-side lifecycle and support-definition writes are not converted back to the source.
 
 The mirror uses existing protocol operations. Opaque `contentDeltaB64`, `trash.empty`, unsupported operations, root escapes, unknown reverse references, and unmapped assets fail conversion loudly. Rejected inputs are recorded durably for inspection and retry; a rejected conversion produces no partial output envelope.
@@ -48,15 +48,15 @@ The mirror uses existing protocol operations. Opaque `contentDeltaB64`, `trash.e
 
 A shared space created in **`read` mode** mirrors source changes to the target while a leader runs but suppresses target-to-source conversion. **`read-write` mode** enables both directions. Mirror mode is separate from workspace permission: an editor can still write the target locally in `read` mode, although those edits do not propagate to the source. For server-enforced read-only publication, invite recipients as **readers**.
 
-Target **editors** can read and write target content and upload sealed assets. **Readers** cannot write envelopes or upload assets. Target owners manage the target's members and key epochs. A restricted **member** can instead be limited by per-node grants, subject to the trusted-client boundary described below.
+Target **editors** can read and write target content and upload sealed assets. **Readers** cannot write envelopes or upload assets. Keyed workspaces reject plaintext envelopes and asset uploads without `encrypted=1`. Target owners manage the target's members and key epochs. A restricted **member** can instead be limited by per-node grants, subject to the trusted-client boundary described below.
 
 Public and confidential snapshots have no editing path. Live editing belongs to the target workspace's membership and role checks, not to a public link or password-sealed artifact.
 
 ### Leader, offline work, and convergence
 
-Shared-space coordination and its mirror-leader lease require source-owner authority. One leader at a time holds the lease, which expires after at most 30 seconds unless renewed; a different live leader cannot acquire it. The lease serializes conversion, not ordinary editing.
+Either the source or target owner can manage shared-space coordination and its mirror-leader lease. One leader at a time holds the lease, which expires after at most 30 seconds unless renewed; a different live leader cannot acquire it. The lease serializes conversion, not ordinary editing.
 
-The leader durably stores its cursors, envelope/reference/asset mappings, incoming and outgoing queues, rejected inputs, and bootstrap state. A converted envelope is accepted into the target's durable local outbox before relay delivery. After a restart or disconnect, catch-up and queued submissions resume from that state without reusing envelope ids. Offline edits therefore converge after the relevant clients and a mirror leader reconnect, using the normal LWW and OR-set operation semantics. This is eventual convergence, not a sequence-CRDT coediting guarantee.
+The leader durably stores its cursors, envelope/reference/asset mappings, destination asset metadata, incoming and outgoing queues, rejected inputs, bootstrap state, and initial mirror mode. An explicit mode option overrides the persisted mode on a later open; state without a mode is read-only. A converted envelope is accepted into the target's durable local outbox before relay delivery. After a restart or disconnect, catch-up and queued submissions resume from that state without reusing envelope ids. Offline edits therefore converge after the relevant clients and a mirror leader reconnect, using the normal LWW and OR-set operation semantics. This is eventual convergence, not a sequence-CRDT coediting guarantee.
 
 Revoking a shared space clears its leader lease and prevents further leader acquisition. It does not delete the target log or target membership, and it cannot erase content already synchronized or downloaded. Remove target members and rotate the target key epoch separately when forward access must change.
 
@@ -64,9 +64,9 @@ Headless operation is available through `notees workspace share create <source> 
 
 ## Workspace invitations and key epochs
 
-Each account has a P-256 agreement identity whose private half is wrapped under the account master key. Workspace invitations name a recipient email and a reader, editor, or restricted-member role. The handoff exposes the recipient public fingerprint for verification and carries a workspace-key wrap created with ephemeral P-256 ECDH, HKDF-SHA256, and AES-256-GCM.
+Each account has a P-256 agreement identity whose private half is wrapped under the account master key. Workspace invitations name a recipient email and a reader, editor, or restricted-member role. The handoff exposes the recipient public fingerprint for verification and carries `wraps[]`: one workspace-key wrap per retained epoch, each created with ephemeral P-256 ECDH, HKDF-SHA256, and AES-256-GCM. Every invitation response carries the array.
 
-An invitation whose recipient has no registered account or agreement identity remains **awaiting-key**. Acceptance requires the matching account and a usable wrap for the workspace's current epoch; email matching alone grants no key access.
+An invitation whose recipient has no registered account or agreement identity remains **awaiting-key**. Acceptance requires the matching account and a complete set covering every retained epoch exactly once, including the current epoch; email matching alone grants no key access. If a pending invitation no longer has complete coverage, the owner must provide a fresh handoff before it can be accepted.
 
 Workspace keys rotate by monotonically increasing epoch. Rotation installs exactly one new-epoch wrap for every retained member and can remove members atomically. Retained members keep earlier wraps needed to read mixed-epoch history; new writes must use the current epoch. Removed members lose membership and stored wraps, receive no later wraps, and have their live subscriptions closed. Revocation is forward-only: previously synchronized ciphertext, downloaded plaintext, and content a former member already decrypted remain outside revocation.
 

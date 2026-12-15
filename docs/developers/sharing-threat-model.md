@@ -72,14 +72,19 @@ wrap's shape and declared context but cannot open it. These wraps are opaque
 ciphertext custody records, not plaintext keys.
 
 Invitations name reader, editor, or restricted-member access. A recipient
-without a registered account or agreement identity remains `awaiting-key`; acceptance
-requires the matching account, a current-epoch wrap, and an atomic membership +
-wrap installation. An invitation to a shared space names its target workspace,
-so acceptance grants no source membership or source wrap.
+without a registered account or agreement identity remains `awaiting-key`.
+Invitation requests and responses use `wraps[]`; a complete handoff covers every
+retained epoch exactly once, including the current epoch. Acceptance revalidates
+that coverage and atomically installs membership plus the whole set. An
+incomplete pending invitation requires a fresh handoff. An invitation to a
+shared space names its target workspace, so acceptance grants no source
+membership or source wrap.
 
 Every workspace key epoch has an independent random 256-bit key. Envelopes and
 sealed snapshots select their own epoch for replay; new writes and asset
-uploads must declare the current epoch. Rotation is monotonic and requires
+uploads must declare the current epoch. Keyed workspaces reject plaintext
+envelopes and asset uploads without `encrypted=1` with `409 e2ee_required`.
+Rotation is monotonic and requires
 exactly one new-epoch wrap per retained member. It can remove members
 atomically, deletes their stored wraps, and closes their live subscriptions.
 Retained members keep earlier wraps needed for mixed-epoch history. Removed
@@ -90,8 +95,9 @@ not recoverable.
 
 A shared space links a source workspace/root to a different target workspace.
 The target has its own operation log, random key epochs, memberships,
-snapshots, and sealed CAS assets. The source owner creates and manages the
-link; collaborators are invited to the target. The shared-space flow never
+snapshots, and sealed CAS assets. Creation requires ownership of both sides;
+either source or target owner can subsequently manage or revoke the link.
+Collaborators are invited to the target. The shared-space flow never
 adds them to the source or hands them a source-key wrap. Source-log
 confidentiality therefore rests on ordinary workspace membership and E2EE key
 isolation, not UI filtering.
@@ -136,7 +142,9 @@ keyed sessions own decryption on input and encryption on submission.
   attachment, asset, and support cases that cannot be mapped safely fail loud.
 - The leader downloads sealed source assets, decrypts them locally, and uploads
   independently sealed copies to the target with copied asset ids and durable
-  mappings. The relay never sees plaintext asset bytes or the mapping.
+  mappings. Destination-keyed `assetMetadata` persists each copy's post-encryption
+  hash and size in runner scope and rewrites copied attachments; missing metadata
+  fails loudly. The relay never sees plaintext asset bytes, mappings, or metadata.
 
 The converter supports the existing object, class, property, asset, and
 collection operation families enumerated by
@@ -148,16 +156,18 @@ retry after their cause is fixed.
 
 ### Leader, durability, and offline convergence
 
-Shared-space management and leader operations require the source owner (or an
-administrative/operator principal). One mirror leader holds a lease with a
-bounded 30-second TTL. A different live leader conflicts; only the current
-leader can renew, and release is restricted to that leader. The lease
-serializes conversion and is unrelated to advisory per-node edit leases.
+Shared-space management and leader operations require either the source or
+target owner (or an administrative/operator principal). One mirror leader holds
+a lease with a bounded 30-second TTL. A different live leader conflicts; only
+the current leader can renew, and release is restricted to that leader. The
+lease serializes conversion and is unrelated to advisory per-node edit leases.
 
 `packages/sync/src/shared-space-runner.ts` persists bootstrap state, cursors,
-scope, envelope/reference/asset mappings, incoming and outgoing queues, and
-rejected inputs through one atomic durable-store interface. Converted output
-is submitted to the target's durable local outbox before the runner advances
+scope (including destination asset metadata), envelope/reference/asset mappings,
+incoming and outgoing queues, rejected inputs, and the initial mirror mode
+through one atomic durable-store interface. Explicit mode options override
+persisted mode on later opens; mode-less legacy state is read-only. Converted
+output is submitted to the target's durable local outbox before the runner advances
 its queue. Sessions flush their own encrypted transport and retries. Catch-up
 must be repeatable until its next cursor is committed.
 

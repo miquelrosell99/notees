@@ -474,6 +474,16 @@ WIRE.md `GET /snapshot/data`), jumps its cursor to `upToSeq`, then catches up fr
 envelope-id dedupe makes the overlap harmless. Clients may also *upload* a snapshot when
 theirs is newer (best-effort; failure never fails sync).
 
+**Checkpoint upload coverage and binding.** Single PUT, multipart part, and
+multipart commit all require the producer-covered `upToSeq`. The relay validates
+it under the workspace write lock: above the current log tip is 422, and a
+checkpoint older than the current snapshot is 409 and cannot displace it.
+Multipart's first part binds the upload id to workspace, authenticated principal,
+and watermark. Later-part mismatches are 403; commit workspace/principal
+mismatches are 403 and watermark mismatch is 422. Unknown uploads are 404 and
+part-count mismatches 422. Successful commits delete the staged parts. These
+checks bound declared coverage without inspecting the sealed image.
+
 **Verified rebuild & pruned logs.** A restored image is upstream trust (`verifiedSeq`
 resets to 0), so the upload gate blocks re-uploading until content is locally verified.
 When the relay snapshot trails the log head by more than `snapshotSelfHealBehindOps`
@@ -522,12 +532,16 @@ HLC, timestamps, order, and ordered affected-node ids; checks new reverse create
 against the authoritative full `sourceNodeIds` set; remaps typed references to
 shared ids or stable neutral placeholders; and keeps deletion/restoration and
 support definitions source-authoritative. Referenced assets are decrypted and
-independently re-encrypted by the keyed client under copied ids. Unsupported
-operations, opaque `contentDeltaB64`, `trash.empty`, root escapes, unknown reverse
-references, and unmapped assets reject without a partial plan and remain
-available for explicit retry. One source-owner-managed leader lease (30-second
-maximum TTL) serializes active conversion. Offline edits converge after clients
-and a leader reconnect under the normal LWW/OR-set rules.
+independently re-encrypted by the keyed client under copied ids; destination-keyed
+`assetMetadata` persists their post-encryption hash/size in runner scope and
+rewrites copied attachments. Unsupported operations, opaque `contentDeltaB64`,
+`trash.empty`, root escapes, unknown reverse references, and unmapped assets
+reject without a partial plan and remain available for explicit retry. The
+initial mirror mode is persisted; explicit options then override persisted mode,
+and mode-less legacy state is read-only. Link creation requires the caller to own
+both workspaces; either owner can manage/revoke the link and its 30-second leader lease.
+Offline edits converge after clients and a leader reconnect under the normal
+LWW/OR-set rules.
 
 **WebSocket acceleration.** `/ws/{workspaceId}` (framing version 2, versioned
 independently of the envelope `protocolVersion`): server sends `hello` (restoreEpoch,
@@ -546,8 +560,11 @@ client hook surface; no WS *client* ships.
 
 - **Relay API** — prefix `/api/relay/v2` (`src/routes-relay.ts`), exactly per WIRE.md:
   `POST /batch`, `POST /catch-up`, `GET /snapshot`, `GET|PUT /snapshot/data`
-  (PUT stores an opaque sealed checkpoint; `?mode=import` is retired with 404),
-  `POST /compact` (unkeyed workspaces only; sealed workspaces 409 `e2ee_required`),
+  (single/part/commit require producer-covered `upToSeq`; stale checkpoints cannot
+  displace newer ones, multipart binds workspace/principal/watermark, and
+  `?mode=import` is retired with 404). Keyed workspaces reject plaintext
+  envelopes with 409 `e2ee_required`. `POST /compact` is unkeyed-only
+  (sealed workspaces 409 `e2ee_required`),
   `GET /stats`, WS `/ws/:workspaceId`. Auth: `X-API-Key` header (or `Authorization:
   Bearer`), socket via single-use `?ticket=` or header; constant-time compare
   (`src/identity.ts`).
@@ -563,7 +580,9 @@ client hook surface; no WS *client* ships.
   `GET /properties/:id/values`, and the metadata resolver (`GET /resolve`,
   `POST /resolve/pdf`); asset upload/download/info with magic-byte sniffing
   (jpeg/png/webp/pdf/epub/audio), size caps (50MB media / 100MB documents), and Range
-  requests. Auth/account routes (`src/routes-auth.ts`, same `/api` prefix): setup
+  requests. Keyed workspaces require `encrypted=1` asset uploads and reject
+  plaintext `objectId` attachment with 409 `e2ee_required`; keyed clients author
+  `asset.attach` themselves. Auth/account routes (`src/routes-auth.ts`, same `/api` prefix): setup
   (first account only), env-gated signup (`NOTEES_SIGNUP_ENABLED`, default off —
   404 when disabled, advertised via `GET /server-info`'s `signupEnabled`),
   login/logout/me, workspaces CRUD (the export zip is CLIENT-side since
@@ -630,9 +649,12 @@ client hook surface; no WS *client* ships.
   public tokens are digest-only and fragment keys/passwords never reach a
   route. Account agreement identities are P-256, with private JWKs wrapped by
   the account master key and workspace keys wrapped per recipient and epoch.
-  Invitations install target membership + a current-epoch wrap atomically;
-  monotonic rotation covers every retained member and supports forward-only
-  removal. Readers cannot write envelopes or upload assets; editors can.
+  Invitations install target membership + `wraps[]` covering every retained
+  epoch exactly once; acceptance revalidates the complete set, and incomplete
+  pending invitations require a fresh handoff. Monotonic rotation covers every
+  retained member and supports forward-only removal. Keyed workspaces reject
+  plaintext envelopes and non-`encrypted=1` asset uploads with
+  `409 e2ee_required`. Readers cannot write envelopes or upload assets; editors can.
   Restricted-member grants retain their honest-client `affectedNodeIds` write
   boundary and are not confidential isolation.
   `shared-spaces.ts` stores only source/root/target ids, ownership,
