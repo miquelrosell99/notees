@@ -1,6 +1,8 @@
 /**
  * SharePageModal — create / list / revoke a page's READ-ONLY public share
- * links over the unified digest-only API.
+ * links over the unified digest-only API, or create an independently keyed
+ * live shared space for this subtree with source-to-shared or bidirectional
+ * mirroring.
  *
  * Anyone holding a link gets a static, read-only render of the page (the
  * server's `GET /s/<token>` — no app, no account, no write path); revocation
@@ -39,6 +41,8 @@ import {
 import { GrantPeopleSection } from "./GrantPeopleSection.js";
 import { ConfidentialSection } from "./ConfidentialSection.js";
 import { publishSealedShare } from "./sealShare.js";
+import { LiveSharedSpaceSection } from "./LiveSharedSpaceSection.js";
+import type { AnyClient } from "@/ui/app/clients.js";
 import { resolveSharePolicy, SharePolicyControls, type SharePolicyDraft } from "./SharePolicyControls.js";
 import "./SharePageModal.css";
 
@@ -54,7 +58,7 @@ export interface SharePageModalProps {
    * The store client — present in the app chrome, absent in bare tests.
    * When present, new links publish SEALED (key-in-fragment) artifacts.
    */
-  client?: import("../export/exportSubtree.js").ExportClient | undefined;
+  client?: AnyClient | undefined;
 }
 
 function statusLabel(entry: UnifiedShareEntry): string {
@@ -252,6 +256,13 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           </Button>
         </div>
       )}
+
+      <LiveSharedSpaceSection
+        serverUrl={serverUrl}
+        credential={token}
+        rootNodeId={nodeUuid}
+        client={client}
+      />
 
       {/* The people half: per-node read/edit grants (trusted-circle v1).
           Rides the same modal; its own loading/error state. */}

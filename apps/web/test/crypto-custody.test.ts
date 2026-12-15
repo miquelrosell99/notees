@@ -389,7 +389,7 @@ describe("readWorkspaceKey (the read-only open path)", () => {
 
 describe("recipient identity and epoch custody", () => {
   it("keeps two accounts' master keys and public identities distinct", async () => {
-    const identities = new Map<string, { publicJwk: AccountAgreementPublicJwk; wrappedPrivateKey: string }>();
+    const identities = new Map<string, { publicJwk: AccountAgreementPublicJwk; wrappedPrivateJwk: string }>();
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -401,7 +401,7 @@ describe("recipient identity and epoch custody", () => {
           : Response.json(identity);
       }
       if (url.endsWith("/api/auth/keys") && method === "POST") {
-        const identity = JSON.parse(String(init!.body)) as { publicJwk: AccountAgreementPublicJwk; wrappedPrivateKey: string };
+        const identity = JSON.parse(String(init!.body)) as { publicJwk: AccountAgreementPublicJwk; wrappedPrivateJwk: string };
         identities.set(token, identity);
         return Response.json(identity, { status: 201 });
       }
@@ -425,7 +425,7 @@ describe("recipient identity and epoch custody", () => {
 
   it("refuses a wrap issued to another recipient instead of falling back to the singleton key", async () => {
     setWorkspaceKeyStoreForTests(memoryWorkspaceKeys());
-    const identities = new Map<string, { publicJwk: AccountAgreementPublicJwk; wrappedPrivateKey: string }>();
+    const identities = new Map<string, { publicJwk: AccountAgreementPublicJwk; wrappedPrivateJwk: string }>();
     const firstMaster = await generateMasterKey();
     await deriveMasterKey(PASSWORD, await createKdfRecord(firstMaster, PASSWORD));
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -439,7 +439,7 @@ describe("recipient identity and epoch custody", () => {
           : Response.json(identity);
       }
       if (url.endsWith("/api/auth/keys") && method === "POST") {
-        const identity = JSON.parse(String(init!.body)) as { publicJwk: AccountAgreementPublicJwk; wrappedPrivateKey: string };
+        const identity = JSON.parse(String(init!.body)) as { publicJwk: AccountAgreementPublicJwk; wrappedPrivateJwk: string };
         identities.set(token, identity);
         return Response.json(identity, { status: 201 });
       }
@@ -506,7 +506,7 @@ describe("recipient identity and epoch custody", () => {
     await persistDeviceWorkspaceKey(WS, await generateWorkspaceKey(), 0);
     const other = await generateAccountAgreementKeyPair();
     const otherPublicJwk = await exportAccountAgreementPublicKey(other.publicKey);
-    let accountIdentity: { publicJwk: AccountAgreementPublicJwk; wrappedPrivateKey: string } | undefined;
+    let accountIdentity: { publicJwk: AccountAgreementPublicJwk; wrappedPrivateJwk: string } | undefined;
     let body: {
       expectedEpoch: number;
       newEpoch: number;

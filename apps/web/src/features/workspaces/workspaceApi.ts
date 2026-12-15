@@ -84,6 +84,7 @@ export interface WorkspaceInvitation {
   recipientUserId?: string | null;
   inviterPublicJwk?: AccountAgreementPublicJwk;
   recipientPublicJwk?: AccountAgreementPublicJwk;
+  wraps?: RecipientWorkspaceKeyWrap[];
   createdAt: number;
 }
 
@@ -124,7 +125,7 @@ export function createWorkspaceInvitation(
   serverUrl: string,
   token: string,
   workspaceId: string,
-  input: { email: string; role: WorkspaceAccessRole },
+  input: { email: string; role: WorkspaceAccessRole; wraps?: RecipientWorkspaceKeyWrap[] },
 ): Promise<{ invitation: WorkspaceInvitation }> {
   return request<{ invitation: WorkspaceInvitation }>(
     serverUrl,
@@ -146,12 +147,12 @@ export function handoffWorkspaceInvitation(
   token: string,
   workspaceId: string,
   invitationId: string,
-  wrap: RecipientWorkspaceKeyWrap,
+  wraps: RecipientWorkspaceKeyWrap[],
 ): Promise<{ invitation: WorkspaceInvitation }> {
   return request<{ invitation: WorkspaceInvitation }>(
     serverUrl,
     `/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}`,
-    { method: "PATCH", body: JSON.stringify({ wrap }) },
+    { method: "PATCH", body: JSON.stringify({ wraps }) },
     token,
   );
 }

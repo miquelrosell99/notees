@@ -42,13 +42,21 @@
 
 import type { SqlJsStatic } from "sql.js";
 
-import type { ContentAst, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import type { ContentAst, Envelope, OpPayload, WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { CompileOptions } from "@notees/query";
 
 import { Store, validateEnvelope, type StoreBackend } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
-import type { CatchUpResponse, SendBatchResult, SnapshotMeta, SyncConflict, Transport } from "@notees/sync";
+import type {
+  CatchUpResponse,
+  SendBatchResult,
+  SharedSpaceMirrorCursor,
+  SharedSpaceMirrorPersistedState,
+  SnapshotMeta,
+  SyncConflict,
+  Transport,
+} from "@notees/sync";
 import type { BlockSample } from "@notees/sync";
 
 import {
@@ -80,6 +88,10 @@ import {
   type WorkspaceEpochKeyList,
 } from "../core/workspace-client/index.js";
 import type { OpfsStore } from "./opfs.js";
+import type {
+  SharedSpaceAuthoredProjection,
+  SharedSpaceCreationRecord,
+} from "../core/workspace-client/client-shared-space.js";
 import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
 
 // The read-method set lives in read-dispatch.ts (shared with the read
@@ -313,6 +325,7 @@ export interface WorkerCoreOptions {
   onNotify?: (change: ChangeNotification) => void;
   onConflict?: (conflicts: SyncConflict[]) => void;
   onSyncError?: (error: Error) => void;
+  onSharedSpaceEnvelope?: (envelope: Envelope) => void;
   /**
    * Engine sync-phase messages — NOT consumed by the core; forwarded to the
    * wrapped WorkspaceClient (the store-worker entry postMessages them to the
@@ -345,6 +358,7 @@ export class WorkerCore {
   private readonly setTimer: typeof setTimeout;
   private readonly clearTimer: typeof clearTimeout;
   private readonly onNotify: ((change: ChangeNotification) => void) | undefined;
+  private readonly onSharedSpaceEnvelope: ((envelope: Envelope) => void) | undefined;
   private readonly notifyDebounceMs: number;
   private readonly readServer: ReadServer;
   private readonly readerPort: MessagePort | undefined;
@@ -377,6 +391,7 @@ export class WorkerCore {
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
     this.notifyDebounceMs = options.notifyDebounceMs ?? DEFAULT_NOTIFY_DEBOUNCE_MS;
     this.onNotify = options.onNotify;
+    this.onSharedSpaceEnvelope = options.onSharedSpaceEnvelope;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
     this.readServer = new ReadServer(client);
@@ -681,6 +696,9 @@ export class WorkerCore {
       // deterministic for "save & close".
       this.persistNow(true);
       await this.saveChain;
+    }
+    if (this.dirty) {
+      throw this.lastPersistError ?? new Error("workspace persistence failed after retry");
     }
     this.flushPendingNotify();
   }
@@ -1227,6 +1245,51 @@ export class WorkerCore {
         return this.client.runMigration(args[0] as string);
       case "updateWorkspaceKeys":
         return this.client.updateWorkspaceKeys(args[0] as WorkspaceEpochKeyList);
+      case "sharedSpaceLatestSeq":
+        return this.client.sharedSpaceLatestSeq();
+      case "sharedSpaceCatchUp":
+        return this.client.sharedSpaceCatchUp(args[0] as SharedSpaceMirrorCursor);
+      case "submitSharedSpaceEnvelope":
+        try {
+          return await this.client.submitSharedSpaceEnvelope(args[0] as Envelope);
+        } catch (error) {
+          this.schedulePersist();
+          await this.flush();
+          throw error;
+        }
+      case "setSharedSpaceEnvelopeListener":
+        this.client.setSharedSpaceEnvelopeListener(
+          args[0] === true && this.onSharedSpaceEnvelope !== undefined
+            ? (envelope) => this.onSharedSpaceEnvelope!(envelope)
+            : null,
+        );
+        return null;
+      case "listNodeIdsFresh":
+        return this.client.listNodeIdsFresh();
+      case "loadSharedSpaceMirrorState":
+        return this.client.loadSharedSpaceMirrorState(args[0] as string);
+      case "saveSharedSpaceMirrorState":
+        await this.client.saveSharedSpaceMirrorState(
+          args[0] as string,
+          args[1] as SharedSpaceMirrorPersistedState,
+        );
+        this.schedulePersist();
+        await this.flush();
+        return null;
+      case "loadSharedSpaceCreation":
+        return this.client.loadSharedSpaceCreation(args[0] as string);
+      case "saveSharedSpaceCreation":
+        await this.client.saveSharedSpaceCreation(args[0] as string, args[1] as SharedSpaceCreationRecord);
+        this.schedulePersist();
+        await this.flush();
+        return null;
+      case "deleteSharedSpaceCreation":
+        await this.client.deleteSharedSpaceCreation(args[0] as string);
+        this.schedulePersist();
+        await this.flush();
+        return null;
+      case "sharedSpaceAuthoredProjection":
+        return this.client.sharedSpaceAuthoredProjection(args[0] as string) as Promise<SharedSpaceAuthoredProjection>;
       case "syncOnce":
         return this.syncOnce();
       case "push":

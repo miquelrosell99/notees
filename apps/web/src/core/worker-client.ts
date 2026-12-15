@@ -23,11 +23,15 @@
 
 import { startTransition } from "react";
 
-import type { ContentAst, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import type { ContentAst, Envelope, OpPayload, WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
 import type { CompileOptions } from "@notees/query";
-import type { BlockSample } from "@notees/sync";
+import type {
+  BlockSample,
+  SharedSpaceMirrorCursor,
+  SharedSpaceMirrorPersistedState,
+} from "@notees/sync";
 import type {
   ArchivedEntry,
   AssetInfo,
@@ -76,6 +80,10 @@ import { pullServerPrefs, pushServerPrefs } from "./workspace-client/prefs-rest.
 import { primeGrantAccess } from "./grant-access.js";
 import { refreshWorkspaceKeyring } from "./crypto-custody.js";
 import type { StorageHealth } from "../worker/storage-probe.js";
+import type {
+  SharedSpaceAuthoredProjection,
+  SharedSpaceCreationRecord,
+} from "./workspace-client/client-shared-space.js";
 import {
   readDevicePrefList,
   readDevicePrefScalar,
@@ -299,6 +307,7 @@ export class WorkerClient {
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
   >();
   private readonly listeners = new Set<(change: ChangeNotification) => void>();
+  private sharedSpaceEnvelopeListener: ((envelope: Envelope) => void) | null = null;
   private readonly cache = new Map<string, unknown>();
   /**
    * Read-cache convergence, dirty-set style: every seeded key (and every
@@ -520,7 +529,12 @@ export class WorkerClient {
       | (ChangeNotification & { type: "changed" })
       | { type: "syncPhase"; phase: string; message: string }
       | { type: "syncProgress"; applied: number; total: number }
+      | { type: "sharedSpaceEnvelope"; envelope: Envelope }
       | ({ type: "storageHealth" } & StorageHealth);
+    if ("type" in message && message.type === "sharedSpaceEnvelope") {
+      this.sharedSpaceEnvelopeListener?.(message.envelope);
+      return;
+    }
     if ("type" in message && message.type === "changed") {
       this.handleChanged(message);
       return;
@@ -1650,6 +1664,54 @@ export class WorkerClient {
     this.workspaceKeys = list;
   }
 
+  sharedSpaceLatestSeq(): Promise<number> {
+    return this.call("sharedSpaceLatestSeq", []) as Promise<number>;
+  }
+
+  sharedSpaceCatchUp(afterCursor: SharedSpaceMirrorCursor) {
+    return this.call("sharedSpaceCatchUp", [afterCursor]) as Promise<{
+      envelopes: Envelope[];
+      nextCursor: SharedSpaceMirrorCursor;
+    }>;
+  }
+
+  async submitSharedSpaceEnvelope(envelope: Envelope): Promise<void> {
+    await this.call("submitSharedSpaceEnvelope", [envelope]);
+  }
+
+  async setSharedSpaceEnvelopeListener(listener: ((envelope: Envelope) => void) | null): Promise<void> {
+    this.sharedSpaceEnvelopeListener = listener;
+    await this.call("setSharedSpaceEnvelopeListener", [listener !== null]);
+  }
+
+  async listNodeIdsFresh(): Promise<string[]> {
+    return (await this.call("listNodeIdsFresh", [])) as string[];
+  }
+
+  async loadSharedSpaceMirrorState(sharedSpaceId: string): Promise<SharedSpaceMirrorPersistedState | null> {
+    return (await this.call("loadSharedSpaceMirrorState", [sharedSpaceId])) as SharedSpaceMirrorPersistedState | null;
+  }
+
+  async saveSharedSpaceMirrorState(sharedSpaceId: string, state: SharedSpaceMirrorPersistedState): Promise<void> {
+    await this.call("saveSharedSpaceMirrorState", [sharedSpaceId, state]);
+  }
+
+  async sharedSpaceAuthoredProjection(rootNodeId: string): Promise<SharedSpaceAuthoredProjection> {
+    return (await this.call("sharedSpaceAuthoredProjection", [rootNodeId])) as SharedSpaceAuthoredProjection;
+  }
+
+  async loadSharedSpaceCreation(creationId: string): Promise<SharedSpaceCreationRecord | null> {
+    return (await this.call("loadSharedSpaceCreation", [creationId])) as SharedSpaceCreationRecord | null;
+  }
+
+  async saveSharedSpaceCreation(creationId: string, record: SharedSpaceCreationRecord): Promise<void> {
+    await this.call("saveSharedSpaceCreation", [creationId, record]);
+  }
+
+  async deleteSharedSpaceCreation(creationId: string): Promise<void> {
+    await this.call("deleteSharedSpaceCreation", [creationId]);
+  }
+
   /** No-op when the worker already booted this workspace (init bootstraps it). */
   async bootstrapWorkspace(workspaceId: string): Promise<void> {
     await this.call("bootstrapWorkspace", [workspaceId]);
@@ -1910,6 +1972,7 @@ export class WorkerClient {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.sharedSpaceEnvelopeListener = null;
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.flushOnHidden);
     }

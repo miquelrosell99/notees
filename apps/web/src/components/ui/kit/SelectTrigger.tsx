@@ -87,7 +87,7 @@ const CONTENT_CLASSES: Record<SelectTriggerSize, string> = {
  * this file; SelectTrigger composes it as a plain button (variant ghost).
  */
 const triggerButtonVariants = cva(
-  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-button border font-sans font-medium select-none transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-button border font-sans font-medium select-none transition-colors duration-short ease-standard active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:shrink-0',
   {
     variants: {
       variant: {
@@ -181,7 +181,7 @@ export function SelectTrigger({
         data-invalid={ariaInvalid || undefined}
         onClick={disabled ? undefined : onClick}
         className={cn(
-          'select-trigger h-auto w-full cursor-pointer rounded-input border-outline-variant bg-surface font-normal text-on-surface',
+          'select-trigger h-auto min-h-touch w-full cursor-pointer rounded-input border-outline-variant bg-surface font-normal text-on-surface',
           'active:scale-100 hover:bg-surface',
           'transition-[border-color,box-shadow] duration-short ease-standard',
           CONTENT_CLASSES[size],

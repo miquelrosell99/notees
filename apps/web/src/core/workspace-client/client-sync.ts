@@ -137,6 +137,7 @@ export class WorkspaceClientSync {
         // cleared so the log holds only the unpushed backlog.
         onEnqueued: (envelope) => {
           this.ctx.store.recordLocalEnvelope(envelope);
+          this.ctx.sharedSpaceEnvelopeListener?.(envelope);
           // Stash the display summary for the ack handler — the outbox
           // deletes acknowledged entries, so this map is what names the
           // done-feed row. Backlog replays record too (they ack this
@@ -158,6 +159,7 @@ export class WorkspaceClientSync {
           }
         },
         onAcknowledged: (ids) => {
+          for (const listener of this.ctx.sharedSpaceAcknowledgementListeners) listener(ids);
           this.ctx.store.markLocalEnvelopesPushed(ids);
           this.ctx.store.prunePushedLocalEnvelopes();
           // Done-feed (OUT): the push landed. Summaries not in the map

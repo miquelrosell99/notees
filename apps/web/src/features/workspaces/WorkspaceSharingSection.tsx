@@ -21,6 +21,7 @@ import type { AnyClient } from "@/ui/app/clients.js";
 import { Badge } from "@/components/ui/kit/Badge.js";
 import { Button } from "@/components/ui/kit/Button.js";
 import { ConfirmationModal } from "@/components/ui/kit/ConfirmationModal.js";
+import { Dropdown, type DropdownOption } from "@/components/ui/kit/Dropdown.js";
 import { Input } from "@/components/ui/kit/Input.js";
 import {
   acceptWorkspaceInvitation,
@@ -35,6 +36,11 @@ import {
   type WorkspaceMember,
 } from "./workspaceApi.js";
 import "./WorkspaceSharingSection.css";
+
+const ROLE_OPTIONS: DropdownOption<WorkspaceAccessRole>[] = [
+  { value: "reader", label: "Reader" },
+  { value: "editor", label: "Editor" },
+];
 
 interface FingerprintValue {
   fingerprint: string;
@@ -195,27 +201,30 @@ export function WorkspaceSharingSection({
     const trimmed = email.trim();
     if (trimmed === "") return;
     await run("invite", async () => {
-      await createWorkspaceInvitation(serverUrl, credential, workspaceId, { email: trimmed, role });
+      const invitation = await createWorkspaceInvitation(serverUrl, credential, workspaceId, { email: trimmed, role });
       setEmail("");
-      setNotice("Invitation created. Key handoff stays pending until the recipient publishes an identity.");
+      setNotice(invitation.invitation.recipientUserId !== null
+        ? "Invitation created. Hand off the key when you're ready."
+        : "Invitation created. Key handoff stays pending until the recipient publishes an identity.");
     });
   }
 
   async function handoff(invitation: WorkspaceInvitation): Promise<void> {
     if (!invitation.recipientUserId || keyring === null) return;
     await run(`handoff-${invitation.id}`, async () => {
-      const current = keyring.keys.find((entry) => entry.keyEpoch === keyring.currentEpoch);
-      if (current === undefined) throw new Error("The current workspace key is unavailable.");
-      const workspaceKey = await importWorkspaceKey(current.key);
-      const { wrap } = await recipientWrapForWorkspaceKey(
-        serverUrl,
-        credential,
-        workspaceId,
-        workspaceKey,
-        keyring.currentEpoch,
-        invitation.recipientUserId!,
-      );
-      await handoffWorkspaceInvitation(serverUrl, credential, workspaceId, invitation.id, wrap);
+      const wraps = await Promise.all(keyring.keys.map(async (entry) => {
+        const workspaceKey = await importWorkspaceKey(entry.key);
+        const { wrap } = await recipientWrapForWorkspaceKey(
+          serverUrl,
+          credential,
+          workspaceId,
+          workspaceKey,
+          entry.keyEpoch,
+          invitation.recipientUserId!,
+        );
+        return wrap;
+      }));
+      await handoffWorkspaceInvitation(serverUrl, credential, workspaceId, invitation.id, wraps);
       setNotice(`Epoch ${keyring.currentEpoch} key handed off to ${invitation.email}.`);
     });
   }
@@ -268,7 +277,7 @@ export function WorkspaceSharingSection({
             {verified[userId] ? "Verified" : "Unverified"}
           </Badge>
           {!verified[userId] && (
-            <Button size="sm" variant="outline" onClick={() => verify(userId)}>
+            <Button size="sm" variant="outline" aria-label={`Verify ${label.toLowerCase()}`} onClick={() => verify(userId)}>
               Verify fingerprint
             </Button>
           )}
@@ -345,15 +354,14 @@ export function WorkspaceSharingSection({
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
-            <select
-              className="settings-item__select"
-              aria-label="Access role"
+            <Dropdown
+              ariaLabel="Access role"
+              options={ROLE_OPTIONS}
               value={role}
-              onChange={(event) => setRole(event.target.value as WorkspaceAccessRole)}
-            >
-              <option value="reader">Reader</option>
-              <option value="editor">Editor</option>
-            </select>
+              onChange={(next) => {
+                if (next !== null) setRole(next);
+              }}
+            />
             <Button variant="primary" loading={busy === "invite"} disabled={email.trim() === ""} onClick={() => void invite()}>
               Invite
             </Button>

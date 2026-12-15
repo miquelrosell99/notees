@@ -16,6 +16,7 @@ import { newEnvelope, type ContentAst, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { sealSeedEnvelopes } from "./keyed-relay.js";
 import type { OpfsStore } from "../src/worker/opfs.js";
 import {
   WorkerCore,
@@ -25,7 +26,6 @@ import {
   type WorkerRequestMessage,
   type WorkerResponseMessage,
 } from "../src/worker/worker-core.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -239,7 +239,9 @@ describe("worker wire protocol: realtime cases", () => {
     // Another device commits over the shared relay; the ops frame applies
     // inside the worker through the engine's realtime path.
     const deviceB = new MemoryTransport(relay);
-    await deviceB.sendBatch(await sealTestEnvelopes([makeEnvelope("device-b", T0 + 10, "0192a000-0000-7000-8000-0000000000c1", "From B")]));
+    await deviceB.sendBatch(await sealSeedEnvelopes([
+      makeEnvelope("device-b", T0 + 10, "0192a000-0000-7000-8000-0000000000c1", "From B"),
+    ]));
     // The realtime drain awaits decryption — flush before the read.
     await new Promise((resolve) => setTimeout(resolve, 20));
 

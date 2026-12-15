@@ -104,6 +104,8 @@ export class ClientContext {
   workflowEvaluator: WorkflowEvaluator | null = null;
   /** Combined teardown for the wired realtime channel + status subscription. */
   realtimeStop: (() => void) | null = null;
+  sharedSpaceEnvelopeListener: ((envelope: Envelope) => void) | null = null;
+  readonly sharedSpaceAcknowledgementListeners = new Set<(ids: string[]) => void>();
   closed = false;
   /** Per-session monotonic counter; see ChangeNotification. */
   revision = 0;

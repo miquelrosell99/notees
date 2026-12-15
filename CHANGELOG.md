@@ -9,6 +9,14 @@ predating this file.
 
 ## 2026-12-15
 
+- **fix(web): make sharing surfaces accessible and compact-safe.** Confidential-share inputs wrap instead of collapsing, the storage warning stays below modal layers, primary and dropdown focus rings have visible offsets, dropdowns meet the touch floor, compact settings tabs expose scrolling, fingerprint actions have distinct accessible names, and invitation notices follow the recipient's actual identity state. Workspace access roles now use the kit Dropdown.
+  - Verification: sharing/settings 43 tests + web typecheck and CSS token gate clean; real Chromium recapture at 1440/768/390, including Open target and confirmed Revoke.
+  - Files: `apps/web/src/components/ui/kit/{Button.tsx,SelectTrigger.tsx,Banner.css,Tabs.css}`, `apps/web/src/features/{sharing/SharePageModal.css,workspaces/WorkspaceSharingSection.tsx}`, `apps/web/test/settings-modals.test.tsx`, `CHANGELOG.md`.
+
+- **feat(web): ship crash-safe isolated live shared spaces.** The Share dialog creates independently keyed target workspaces, mirrors bootstrap and live edits/assets in both directions, and provides Reader/Editor modes, Open target, confirmed Revoke, and honest leader/offline states. Durable cursor/scope/mode state survives interrupted creation and reconnects; per-copy checkpoints, specific relay acknowledgements, epoch-aware asset reads, transport-aware lease renewal, and OPFS failure propagation prevent loss or duplication. Invitation handoff carries every retained epoch.
+  - Verification: eight real relay integration scenarios + focused worker/reader/custody/sharing suites and UI controls green; web typecheck/build and CSS gate clean; six rendered empty/populated captures at 1440/768/390 inspected.
+  - Files: `apps/web/src/core/{shared-space-runtime.ts,open-workspace-request.ts,worker-client.ts,workspace-client/*}`, `apps/web/src/features/{sharing/*,workspaces/*}`, `apps/web/src/{ui/*,worker/*}`, affected web tests/config, `AGENTS.md`, `docs/{features/sharing.md,developers/sharing-threat-model.md}`, `packages/protocol/SCHEMA.md`, `CHANGELOG.md`.
+
 - **fix(sync): checkpoint mirror scope without re-entering the flush queue.** `SharedSpaceMirrorRunner.checkpointScope` persists incremental resolver progress while the runner already owns the flush, allowing live asset copies to become durable before conversion instead of deadlocking on an exclusive `refreshScope` call.
   - Verification: shared-space runner 12 tests + sync typecheck green, including a resolver that checkpoints during an active flush.
   - Files: `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.

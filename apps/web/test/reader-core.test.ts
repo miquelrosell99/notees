@@ -9,16 +9,15 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { encryptBytes, newEnvelope, importWorkspaceKey, type Envelope } from "@notees/protocol";
+import { newEnvelope, importWorkspaceKey, type Envelope } from "@notees/protocol";
 import { Store, validateEnvelope } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
-import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { keyCryptoProvider, MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { ReaderCore } from "../src/worker/reader-core.js";
 import { READ_UNCHANGED } from "../src/core/workspace-client/read-revisions.js";
 import { WorkerCore, type WorkerCoreOptions } from "../src/worker/worker-core.js";
-import { sealTestEnvelopes, TEST_WORKSPACE_KEY_BYTES } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -72,7 +71,6 @@ async function createRig(readerOptions: Partial<Parameters<typeof ReaderCore.cre
   const reader = await ReaderCore.create({
     SQL: sqlModule,
     port: channel.port2,
-    workspaceKey: TEST_WORKSPACE_KEY_BYTES,
     // The channel-driven tests bootstrap via the writer-export message; the
     // relay path has its own pins below.
     manualBootstrap: true,
@@ -180,14 +178,12 @@ describe("ReaderCore relay bootstrap", () => {
     const pageB = "0192a000-0000-7000-8000-0000000000a2";
     // Envelope A lands, then a snapshot covering it, then envelope B — the
     // snapshot restores A, catch-up applies B.
-    await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]));
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
     const imageStore = Store.open(sqljsBackend(sqlModule));
     imageStore.applyMany([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
-    const key = await importWorkspaceKey(TEST_WORKSPACE_KEY_BYTES);
-    const sealedImage = await encryptBytes(key, imageStore.snapshot());
-    await transport.uploadSnapshot(sealedImage, { physical: T0 + 10, logical: 0 }, true);
+    await transport.uploadSnapshot(imageStore.snapshot(), { physical: T0 + 10, logical: 0 }, 1);
     imageStore.close();
-    await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 20, pageB, "Tail page")]));
+    await transport.sendBatch([createPageEnvelope(T0 + 20, pageB, "Tail page")]);
 
     const rig = await createRig({ transport, manualBootstrap: false });
     await vi.waitFor(() => expect(rig.ready()).toBe(true));
@@ -199,38 +195,25 @@ describe("ReaderCore relay bootstrap", () => {
     expect(hitsB.map((h) => h.id)).toContain(pageB);
   });
 
-  it("refuses a plaintext (sealed=false) snapshot meta loud and falls back to the writer export", async () => {
+  it("a keyed reader SKIPS a plaintext snapshot (the empty-store trap) and replays the log", async () => {
     const relay = new MemoryRelay();
     const transport = new MemoryTransport(relay);
-    transport.getSnapshotMeta = async () => ({
-      snapshotId: "plain-snap",
-      hlc: { physical: T0 + 10, logical: 0 },
-      hasSnapshot: true,
-      restoreEpoch: 0,
-      upToSeq: 1,
-      sealed: false,
-    });
+    const keyBytes = new Uint8Array(32).fill(7);
+    const crypto = keyCryptoProvider(await importWorkspaceKey(keyBytes));
+    const pageA = "0192a000-0000-7000-8000-0000000000b1";
+    const plain = createPageEnvelope(T0 + 10, pageA, "Sealed page");
+    await transport.sendBatch([await crypto.encryptEnvelope(plain)]);
+    // A PLAINTEXT image on the relay — content-empty for a keyed workspace.
+    // Restoring it would blank the workspace; the reader must skip it.
+    await transport.uploadSnapshot(new Uint8Array([1, 2, 3, 4]), { physical: T0 + 10, logical: 0 }, 0, false);
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      let needWriter = false;
-      const rig = await createRig({
-        transport,
-        manualBootstrap: false,
-        onNeedWriterBootstrap: () => {
-          needWriter = true;
-        },
-      });
-      await vi.waitFor(() => expect(needWriter).toBe(true));
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining("relay bootstrap unavailable"),
-        expect.stringContaining("refusing to restore or skip"),
-      );
-      const pageId = await rig.writer.createObject({ isEmbedded: false, name: "Writer page" });
-      await rig.writer.exportForReader();
+      const rig = await createRig({ transport, workspaceKey: keyBytes, manualBootstrap: false });
       await vi.waitFor(() => expect(rig.ready()).toBe(true));
-      const hits = (await rig.reader.invoke("search", ["Writer", null])) as Array<{ id: string }>;
-      expect(hits.map((h) => h.id)).toContain(pageId);
+      const hits = (await rig.reader.invoke("search", ["Sealed", null])) as Array<{ id: string }>;
+      expect(hits.map((h) => h.id)).toContain(pageA);
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("skipping the plaintext snapshot"));
     } finally {
       warnSpy.mockRestore();
     }
@@ -240,7 +223,7 @@ describe("ReaderCore relay bootstrap", () => {
     const relay = new MemoryRelay();
     const transport = new MemoryTransport(relay);
     const pageA = "0192a000-0000-7000-8000-0000000000c1";
-    await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 10, pageA, "Relay page")]));
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Relay page")]);
 
     // Gate the catch-up so the bootstrap stays in flight while the channel
     // delivers a forwarded envelope.
@@ -351,7 +334,7 @@ describe("ReaderCore flow control", () => {
     const relay = new MemoryRelay();
     const transport = new MemoryTransport(relay);
     const pageA = "0192a000-0000-7000-8000-0000000000d1";
-    await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 10, pageA, "Relay page")]));
+    await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Relay page")]);
     const rig = await createRig({ transport, manualBootstrap: false });
     await vi.waitFor(() => expect(rig.ready()).toBe(true));
 

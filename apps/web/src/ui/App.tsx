@@ -57,6 +57,7 @@ import {
 } from "@/core/crypto-custody.js";
 import { assertKeyContinuity } from "@/core/key-continuity.js";
 import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
+import { OPEN_WORKSPACE_EVENT, type OpenWorkspaceRequest } from "@/core/open-workspace-request.js";
 
 import { titleOfNode } from "./dateDisplay.js";
 import { parentlessBlockResolverOf } from "./renderStateLabel.js";
@@ -457,6 +458,19 @@ export function App() {
     connectTo,
     handleWorkOffline,
   } = boot;
+  useEffect(() => {
+    const open = (event: Event): void => {
+      const request = (event as CustomEvent<OpenWorkspaceRequest>).detail;
+      setSelectedPageId(null);
+      void connect(serverUrl, token, request.workspaceId, {
+        isOffline: false,
+        credentialType: sessionSignedIn ? "session" : "apikey",
+        label: request.name,
+      });
+    };
+    window.addEventListener(OPEN_WORKSPACE_EVENT, open);
+    return () => window.removeEventListener(OPEN_WORKSPACE_EVENT, open);
+  }, [serverUrl, token, sessionSignedIn, connect]);
   /**
    * Shares: the coordinates the Share… surface needs. Absent in
    * offline mode (there is no server to mint against) — the menu item and

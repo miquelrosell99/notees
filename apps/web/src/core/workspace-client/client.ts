@@ -23,7 +23,12 @@
 
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { HttpTransport, OfflineTransport } from "@notees/sync";
+import {
+  HttpTransport,
+  OfflineTransport,
+  type SharedSpaceMirrorCursor,
+  type SharedSpaceMirrorPersistedState,
+} from "@notees/sync";
 import type { CompileOptions } from "@notees/query";
 import type { ContentAst, Envelope, OpPayload } from "@notees/protocol";import { Store, type GraphOptions } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
@@ -66,6 +71,11 @@ import { WorkspaceClientUndo, buildUndoCaptureSource } from "./client-undo.js";
 import { WorkspaceClientWrites } from "./client-writes.js";
 import { WorkspaceClientDates } from "./client-dates.js";
 import { WorkspaceClientMigrations } from "./client-migrations.js";
+import {
+  WorkspaceClientSharedSpaces,
+  type SharedSpaceAuthoredProjection,
+  type SharedSpaceCreationRecord,
+} from "./client-shared-space.js";
 import type { MigrationPlanReport } from "../migrations/registry.js";
 import {
   applyWorkflowStep,
@@ -86,6 +96,7 @@ export class WorkspaceClient {
   private readonly writes: WorkspaceClientWrites;
   private readonly dates: WorkspaceClientDates;
   private readonly migrations: WorkspaceClientMigrations;
+  private readonly sharedSpaces: WorkspaceClientSharedSpaces;
 
   readonly store: Store;
 
@@ -101,6 +112,7 @@ export class WorkspaceClient {
     this.writes = new WorkspaceClientWrites(this.ctx, this.reads, this.readsProps);
     this.dates = new WorkspaceClientDates(this.reads, this.readsProps, this.writes);
     this.migrations = new WorkspaceClientMigrations(this.ctx);
+    this.sharedSpaces = new WorkspaceClientSharedSpaces(this.ctx);
   }
 
   /** Open a Store over the sql.js backend and wrap it in a client. */
@@ -125,6 +137,7 @@ export class WorkspaceClient {
     serverUrl: string;
     apiKey: string;
     workspaceId: string;
+    sqlJs?: SqlJsStatic;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
     workspaceKey?: Uint8Array;
@@ -144,6 +157,7 @@ export class WorkspaceClient {
       transport,
       serverUrl: options.serverUrl,
       apiKey: options.apiKey,
+      ...(options.sqlJs !== undefined ? { sqlJs: options.sqlJs } : {}),
       sqlJsConfig: options.sqlJsConfig,
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
       ...(options.workspaceKeys !== undefined ? { workspaceKeys: options.workspaceKeys } : {}),
@@ -217,6 +231,50 @@ export class WorkspaceClient {
 
   updateWorkspaceKeys(list: WorkspaceEpochKeyList): Promise<void> {
     return this.syncDomain.updateWorkspaceKeys(list);
+  }
+
+  sharedSpaceLatestSeq(): Promise<number> {
+    return this.sharedSpaces.latestSeq();
+  }
+
+  sharedSpaceCatchUp(afterCursor: SharedSpaceMirrorCursor) {
+    return this.sharedSpaces.catchUp(afterCursor);
+  }
+
+  submitSharedSpaceEnvelope(envelope: Envelope): Promise<void> {
+    return this.sharedSpaces.submit(envelope);
+  }
+
+  setSharedSpaceEnvelopeListener(listener: ((envelope: Envelope) => void) | null): void {
+    this.sharedSpaces.setLocalEnvelopeListener(listener);
+  }
+
+  listNodeIdsFresh(): Promise<string[]> {
+    return Promise.resolve(this.sharedSpaces.listNodeIds());
+  }
+
+  loadSharedSpaceMirrorState(sharedSpaceId: string): Promise<SharedSpaceMirrorPersistedState | null> {
+    return Promise.resolve(this.sharedSpaces.loadRunnerState(sharedSpaceId));
+  }
+
+  saveSharedSpaceMirrorState(sharedSpaceId: string, state: SharedSpaceMirrorPersistedState): Promise<void> {
+    return Promise.resolve(this.sharedSpaces.saveRunnerState(sharedSpaceId, state));
+  }
+
+  sharedSpaceAuthoredProjection(rootNodeId: string): Promise<SharedSpaceAuthoredProjection> {
+    return Promise.resolve(this.sharedSpaces.authoredProjection(rootNodeId));
+  }
+
+  loadSharedSpaceCreation(creationId: string): Promise<SharedSpaceCreationRecord | null> {
+    return Promise.resolve(this.sharedSpaces.loadCreation(creationId));
+  }
+
+  saveSharedSpaceCreation(creationId: string, record: SharedSpaceCreationRecord): Promise<void> {
+    return Promise.resolve(this.sharedSpaces.saveCreation(creationId, record));
+  }
+
+  deleteSharedSpaceCreation(creationId: string): Promise<void> {
+    return Promise.resolve(this.sharedSpaces.deleteCreation(creationId));
   }
 
   sync(): Promise<void> {

@@ -13,9 +13,9 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { sealSeedEnvelopes } from "./keyed-relay.js";
 import { classIconMap, nodeIcon } from "../src/ui/iconFor.js";
 import { withoutSeedPages } from "./seeded";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -570,9 +570,8 @@ describe("change notifications", () => {
     await client.setProperty(nodeId, schemaId, "open", 0);
     await client.sync();
 
-    // Local unset stays UNACKNOWLEDGED (offline gate holds its push); a
-    // concurrent remote set on the same (node, schema, idx) arrives over the
-    // realtime path.
+    // Local unset stays UNACKNOWLEDGED; a concurrent remote set on the same
+    // (node, schema, idx) arrives over the realtime path.
     gate.offline = true;
     await client.unsetProperty(nodeId, schemaId, 0);
     const remoteSet = newEnvelope({
@@ -583,7 +582,7 @@ describe("change notifications", () => {
       opType: "property.set",
       payload: { objectId: nodeId, propertySchemaId: schemaId, value: "remote", idx: 0 },
     });
-    client.applyRemoteBatch(await sealTestEnvelopes([remoteSet]), null);
+    client.applyRemoteBatch(await sealSeedEnvelopes([remoteSet]), null);
     // The realtime drain awaits decryption (microtasks) — flush before the
     // synchronous conflict assertion.
     await tick();

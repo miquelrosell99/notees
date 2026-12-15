@@ -28,7 +28,7 @@ Confidential shares are read-only point-in-time snapshots. Publishing newer cont
 
 ## Shared spaces — live collaboration in an isolated workspace
 
-A shared space mirrors one source subtree into a **separate target workspace with its own operation log, workspace key, key epochs, memberships, and sealed assets**. Creating the link requires ownership of both source and target workspaces; the client can create that target during the flow. Invited collaborators join the target workspace only: they receive recipient wraps for every retained target epoch, not source membership, the source key, or access to the source log. This is the confidential live-editing path.
+A shared space mirrors one source subtree into a **separate target workspace with its own operation log, workspace key, key epochs, memberships, and sealed assets**. From the source page's **Share… → Live shared space**, choose Reader or Editor and **Create shared space**. Creating the link requires ownership of both source and target workspaces; the client can create that target during the flow. Invited collaborators join the target workspace only: they receive recipient wraps for every retained target epoch, not source membership, the source key, or access to the source log. This is the confidential live-editing path. **Open target** switches to the shared workspace; confirmed **Revoke** stops mirroring without deleting the target.
 
 ### Bootstrap and mirroring
 
@@ -36,7 +36,7 @@ A keyed client builds the initial authored projection of the root and its descen
 
 - Mirrored node ids are preserved. The shared root is detached in the target; its source parent and sibling anchors are not exposed.
 - Every converted operation receives a **fresh envelope id**. Durable source ↔ target envelope mappings make retries idempotent and suppress reflections, while actor/device/client attribution, HLC, timestamps, and ordered affected-node ids are preserved.
-- An authoritative `sourceNodeIds` check prevents a target-side create from capturing an existing private source node. New descendants must remain beneath the shared root.
+- An authoritative `sourceNodeIds` check prevents a target-side create from capturing an existing private source node. New descendants must remain beneath the shared root. Moving an existing unshared node into the root is rejected without creating a partial subtree or blocking later valid edits; moves of already mirrored nodes remain supported.
 - References inside the shared scope stay intact. References outside it become stable neutral placeholders; the leader's private mapping restores the original reference on reverse conversion without exposing the private title to target members.
 - Node-, class-, schema-, collection-, alias-, query-, whiteboard-, property-, and asset references are remapped where required. Scalar values, including UUID-shaped text, pass through unchanged.
 - Assets are decrypted by the keyed leader and uploaded again under the target workspace's encryption, with copied-asset ids and durable source ↔ target mappings. Destination `assetMetadata` records each copy's post-encryption hash and size in the runner scope so mirrored attachments never reuse source CAS metadata. The relay never performs this conversion.
@@ -54,9 +54,9 @@ Public and confidential snapshots have no editing path. Live editing belongs to 
 
 ### Leader, offline work, and convergence
 
-Either the source or target owner can manage shared-space coordination and its mirror-leader lease. One leader at a time holds the lease, which expires after at most 30 seconds unless renewed; a different live leader cannot acquire it. The lease serializes conversion, not ordinary editing.
+Either the source or target owner can manage or revoke shared-space coordination. Only the source owner can acquire, renew, or release its mirror-leader lease. One leader at a time holds the lease, which expires after at most 30 seconds unless renewed; a different live leader cannot acquire it. The lease serializes conversion, not ordinary editing.
 
-The leader durably stores its cursors, envelope/reference/asset mappings, destination asset metadata, incoming and outgoing queues, rejected inputs, bootstrap state, and initial mirror mode. An explicit mode option overrides the persisted mode on a later open; state without a mode is read-only. A converted envelope is accepted into the target's durable local outbox before relay delivery. After a restart or disconnect, catch-up and queued submissions resume from that state without reusing envelope ids. Offline edits therefore converge after the relevant clients and a mirror leader reconnect, using the normal LWW and OR-set operation semantics. This is eventual convergence, not a sequence-CRDT coediting guarantee.
+The leader durably stores its cursors, envelope/reference/asset mappings, destination asset metadata, incoming and outgoing queues, rejected inputs, bootstrap state, and initial mirror mode. An explicit mode option overrides the persisted mode on a later open; state without a mode is read-only. A converted envelope is accepted into the target's durable local outbox or acknowledged by the relay before the runner advances its queue. After a restart or disconnect, catch-up and queued submissions resume from that state without reusing envelope ids. Offline edits therefore converge after the relevant clients and a mirror leader reconnect, using the normal LWW and OR-set operation semantics. This is eventual convergence, not a sequence-CRDT coediting guarantee.
 
 Revoking a shared space clears its leader lease and prevents further leader acquisition. It does not delete the target log or target membership, and it cannot erase content already synchronized or downloaded. Remove target members and rotate the target key epoch separately when forward access must change.
 

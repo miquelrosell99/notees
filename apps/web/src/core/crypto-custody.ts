@@ -239,21 +239,29 @@ export async function ensureAccountIdentity(
     if (existing === undefined) {
       const pair = await generateAccountAgreementKeyPair();
       publicJwk = await exportAccountAgreementPublicKey(pair.publicKey);
-      const wrappedPrivateKey = await wrapAccountAgreementPrivateKey(master.key, pair.privateKey);
+      const wrappedPrivateJwk = await wrapAccountAgreementPrivateKey(master.key, pair.privateKey);
       try {
-        await publishAccountIdentity(serverUrl, token, { publicJwk, wrappedPrivateKey });
+        await publishAccountIdentity(serverUrl, token, {
+          publicJwk,
+          wrappedPrivateJwk,
+          fingerprint: accountAgreementPublicKeyFingerprint(publicJwk),
+        });
         privateKey = pair.privateKey;
       } catch (error) {
         if (!(error instanceof AuthRequestError) || error.status !== 409) throw error;
         existing = await fetchAccountIdentity(serverUrl, token);
         if (existing === undefined) throw new Error("The account identity disappeared after a publication race.");
-        privateKey = await unwrapAccountAgreementPrivateKey(master.key, existing.wrappedPrivateKey);
+        const wrapped = existing.wrappedPrivateJwk ?? existing.wrappedPrivateKey;
+        if (wrapped === undefined) throw new Error("The account identity response has no wrapped private key.");
+        privateKey = await unwrapAccountAgreementPrivateKey(master.key, wrapped);
         publicJwk = existing.publicJwk;
       }
     } else {
       publicJwk = existing.publicJwk;
       try {
-        privateKey = await unwrapAccountAgreementPrivateKey(master.key, existing.wrappedPrivateKey);
+        const wrapped = existing.wrappedPrivateJwk ?? existing.wrappedPrivateKey;
+        if (wrapped === undefined) throw new Error("The account identity response has no wrapped private key.");
+        privateKey = await unwrapAccountAgreementPrivateKey(master.key, wrapped);
       } catch {
         throw new Error("The account identity private key does not open under this account master key.");
       }
@@ -530,7 +538,7 @@ function assertKeyingAvailable(): void {
 export async function keyBundleForCreate(
   serverUrl?: string,
   token?: string,
-): Promise<{ wrappedKey: string; id?: string; recipientWrap?: RecipientWorkspaceKeyWrap } | null> {
+): Promise<{ wrappedKey: string; workspaceKey: Uint8Array; id?: string; recipientWrap?: RecipientWorkspaceKeyWrap } | null> {
   const master = currentMasterKey();
   if (master === null) return null;
   // Minting needs Web Crypto: outside a secure context (plain-http LAN) the
@@ -551,6 +559,7 @@ export async function keyBundleForCreate(
   }
   return {
     wrappedKey: await wrapWorkspaceKey(master.key, workspaceKey),
+    workspaceKey: await exportWorkspaceKey(workspaceKey),
     ...(id !== undefined ? { id } : {}),
     ...(recipientWrap !== undefined ? { recipientWrap } : {}),
   };
