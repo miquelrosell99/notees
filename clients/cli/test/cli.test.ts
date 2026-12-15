@@ -4862,14 +4862,8 @@ describe("object restore + trash listing", () => {
 describe("object property set/delete", () => {
   it("sets a typed value by schema name, shows it, unsets it", async () => {
     const h = harness;
-    const schemaId = "00000000-0000-0000-0001-0000000000f1";
-    const created = await h.app.inject({
-      method: "POST",
-      url: "/api/property-schemas",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      payload: { propertySchemaId: schemaId, name: "cliProbeRating", type: "number", multi: false },
-    });
-    expect(created.statusCode).toBe(201);
+    expect(await h.runCli("--json", "property", "create", "cliProbeRating", "--type", "number")).toBe(EXIT.ok);
+    const schemaId = JSON.parse(h.io.stdoutText).propertySchema.id as string;
 
     const page = await h.createPage("property-probe", []);
     expect(await h.runCli("--json", "object", "property", "set", page, "cliProbeRating", "42")).toBe(EXIT.ok);

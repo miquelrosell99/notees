@@ -157,11 +157,11 @@ describe("two-account shared workspace onboarding", () => {
     const invitation = JSON.parse(invited.stdoutText).invitation as { id: string; status: string };
     expect(invitation.status).toBe("awaiting-key");
     const incomingBefore = await cli("recipient", undefined, "--json", "workspace", "invitations");
-    expect(JSON.parse(incomingBefore.stdoutText).invitations[0].wrap).toBeNull();
+    expect(JSON.parse(incomingBefore.stdoutText).invitations[0].wraps).toEqual([]);
 
     await cli("owner", workspaceId, "workspace", "handoff", workspaceId, invitation.id);
     const incoming = await cli("recipient", undefined, "--json", "workspace", "invitations");
-    expect(JSON.parse(incoming.stdoutText).invitations[0].wrap.recipientId).toBe(recipientSetup.body.user.id);
+    expect(JSON.parse(incoming.stdoutText).invitations[0].wraps[0].recipientId).toBe(recipientSetup.body.user.id);
     const accepted = await cli("recipient", undefined, "--json", "workspace", "accept", invitation.id);
     expect(JSON.parse(accepted.stdoutText)).toMatchObject({ accepted: true, workspaceId, role: "editor" });
     const members = await cli("recipient", workspaceId, "--json", "workspace", "members", workspaceId);

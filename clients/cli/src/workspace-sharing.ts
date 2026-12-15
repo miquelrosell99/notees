@@ -28,6 +28,7 @@ export interface WorkspaceInvitation {
   role: string;
   status: string;
   wrap?: RecipientWorkspaceKeyWrap | null;
+  wraps?: RecipientWorkspaceKeyWrap[];
   createdBy?: string;
   createdAt?: number;
   updatedAt?: number;
@@ -76,7 +77,8 @@ export async function acceptWorkspaceInvitation(
 ): Promise<{ invitationId: string; workspaceId: string; role: string; accepted: true }> {
   const invitation = (await incomingInvitations(client)).find((entry) => entry.id === invitationId);
   if (invitation === undefined) throw new CliError(EXIT.domain, `incoming invitation ${invitationId} was not found`);
-  if (invitation.wrap === null || invitation.wrap === undefined || invitation.recipientUserId === null) {
+  const wraps = invitation.wraps ?? (invitation.wrap !== null && invitation.wrap !== undefined ? [invitation.wrap] : []);
+  if (wraps.length === 0 || invitation.recipientUserId === null) {
     throw new CliError(EXIT.domain, `invitation ${invitationId} has no recipient key handoff yet`);
   }
   const master = await resolveAccountMasterKey(masterOptions(client, statePath, stateKey));
@@ -85,13 +87,12 @@ export async function acceptWorkspaceInvitation(
     master.key,
     accountSessionClient(client, statePath, stateKey),
   );
-  const wrap = invitation.wrap;
-  const keyEpoch = wrap.keyEpoch;
+  const currentEpoch = Math.max(...wraps.map((wrap) => wrap.keyEpoch));
   await workspaceKeyringFromMaster(master.key, {
     kind: "recipient",
     workspaceId: invitation.workspaceId,
-    currentEpoch: keyEpoch,
-    wraps: [{ keyEpoch, wrap }],
+    currentEpoch,
+    wraps: wraps.map((wrap) => ({ keyEpoch: wrap.keyEpoch, wrap })),
     account: identity,
   });
   await client.postJson(`/api/invitations/${encodeURIComponent(invitationId)}/accept`, {});
@@ -162,16 +163,19 @@ export async function handoffWorkspaceInvitation(
   const recipient = await recipientPublicKey(client, invitation);
   const resolved = await resolveKeyedCrypto(keyedOptions(client, workspaceId, statePath, stateKey));
   const keyEpoch = resolved.keyring.currentEpoch;
-  const workspaceKey = resolved.keyring.keys.get(keyEpoch);
-  if (workspaceKey === undefined) throw new CliError(EXIT.auth, `missing workspace key for current epoch ${keyEpoch}`);
-  const wrap = await wrapWorkspaceKeyForRecipient(
-    await importAccountAgreementPublicKey(recipient.publicJwk),
-    workspaceKey,
-    { workspaceId, recipientId: invitation.recipientUserId, keyEpoch },
+  const agreementKey = await importAccountAgreementPublicKey(recipient.publicJwk);
+  const wraps = await Promise.all(
+    [...resolved.keyring.keys.entries()].map(async ([epoch, workspaceKey]) =>
+      wrapWorkspaceKeyForRecipient(agreementKey, workspaceKey, {
+        workspaceId,
+        recipientId: invitation.recipientUserId!,
+        keyEpoch: epoch,
+      }),
+    ),
   );
   await client.patchJson(
     `/api/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}`,
-    { wrap },
+    { wraps },
   );
   return {
     invitationId,

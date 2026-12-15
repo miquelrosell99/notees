@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, encryptEnvelope, newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_PROPERTY_UUIDS, planWorkflowToggle } from "@notees/domain";
 
 import { run, type CliIo } from "../src/cli.js";
@@ -422,13 +422,13 @@ describe("workflow/feature help surface", () => {
 import { buildServer, defaultWorkspaceId } from "@notees/server";
 
 import { ApiClient } from "../src/client.js";
-import { keyWorkspaceForHarness } from "./helpers/serve-harness.js";
+import { keyWorkspaceForHarness, openHarnessWorkspaceKey } from "./helpers/serve-harness.js";
 
 const E2E_API_KEY = `nk_${"w".repeat(32)}`;
 
 describe("e2e: workflow + feature against the vendored server", () => {
   let baseUrl = "";
-  let app: { close: () => Promise<void> };
+  let app: Awaited<ReturnType<typeof buildServer>>["app"];
   let io: Capture;
   let client: ApiClient;
   let e2eStateDir = "";
@@ -540,10 +540,11 @@ describe("e2e: workflow + feature against the vendored server", () => {
       opType: "workspace.feature.set",
       payload: { feature: "sources", enabled: true, settings: { citekeyPattern: "{{author}}{{year}}" } },
     });
+    const workspaceKey = await openHarnessWorkspaceKey(app, defaultWorkspaceId());
     const seedRes = await fetch(`${baseUrl}/api/relay/v2/batch`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": E2E_API_KEY },
-      body: JSON.stringify({ envelopes: [seed] }),
+      body: JSON.stringify({ envelopes: [await encryptEnvelope(workspaceKey, seed)] }),
     });
     expect(seedRes.status).toBe(200);
 

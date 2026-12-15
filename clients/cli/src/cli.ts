@@ -109,6 +109,10 @@ import { CliError, EXIT } from "./exit-codes.js";
 import { openLocalWorkspace, type KeySource, type LocalWorkspace } from "./local-workspace.js";
 import { ensureAccountIdentity } from "./recipient-custody.js";
 import {
+  createSharedSpace,
+  openSharedSpaceById,
+} from "./shared-space-runtime.js";
+import {
   buildMarkdownBundle,
   collectClosure,
   fetchSchemaIndex,
@@ -2061,7 +2065,7 @@ async function assetAttach(ctx: CommandContext, assetId: string, options: { obje
  * `notees asset list [--object <id>] [--limit n]` — the workspace asset
  * index (GET /api/assets, newest first; server-capped at 1000 per page).
  * `--object` filters client-side to the assets attached to that node (the
- * index carries each asset's attached object ids).
+ * local node_asset projection carries the sealed log's attached object ids).
  */
 async function assetList(ctx: CommandContext, options: { object?: string; limit?: string }): Promise<void> {
   if (options.limit !== undefined) {
@@ -2076,10 +2080,16 @@ async function assetList(ctx: CommandContext, options: { object?: string; limit?
     limit: number;
     total: number;
   }>(`/api/assets${query}`);
+  const local = await ctx.local();
+  const attached = local.store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
+  const assets = body.assets.map((asset) => ({
+    ...asset,
+    objects: (attached.all(asset.assetId) as Array<{ node_id: string }>).map((row) => row.node_id),
+  }));
   const listing =
     options.object !== undefined
-      ? { assets: body.assets.filter((asset) => asset.objects.includes(options.object!)), limit: body.limit, total: body.assets.filter((asset) => asset.objects.includes(options.object!)).length }
-      : body;
+      ? { assets: assets.filter((asset) => asset.objects.includes(options.object!)), limit: body.limit, total: assets.filter((asset) => asset.objects.includes(options.object!)).length }
+      : { ...body, assets };
   const human =
     listing.assets
       .map((asset) => `${asset.assetId}  ${asset.originalName} (${asset.mimeType}, ${asset.size} bytes)\n`)
@@ -6000,6 +6010,74 @@ async function workspaceRotate(ctx: CommandContext, reference: string): Promise<
   );
 }
 
+function sharedSpaceError(ctx: CommandContext, sharedSpaceId: string, error: Error): void {
+  ctx.io.stderr.write(`notees: shared space ${sharedSpaceId}: ${error.message}\n`);
+}
+
+async function workspaceShareCreate(
+  ctx: CommandContext,
+  sourceReference: string,
+  rootNodeId: string,
+  options: { name?: string; mode?: "read" | "read-write" },
+): Promise<void> {
+  const { client, id } = await addressedWorkspace(ctx, sourceReference);
+  const result = await createSharedSpace({
+    client,
+    statePath: ctx.statePath,
+    stateKey: ctx.stateKey,
+    storeDir: join(dirname(ctx.statePath), "stores"),
+    sourceWorkspaceId: id,
+    rootNodeId,
+    ...(options.name !== undefined ? { name: options.name } : {}),
+    ...(options.mode !== undefined ? { mode: options.mode } : {}),
+    onError: (error) => sharedSpaceError(ctx, "create", error),
+  });
+  emit(
+    ctx,
+    `${result.sharedSpaceId}  source=${result.sourceWorkspaceId} target=${result.sharedWorkspaceId} root=${result.rootNodeId} mode=${result.mode}\n` +
+      `${result.rejected.length} rejected input(s)\n`,
+    result,
+  );
+}
+
+async function workspaceShareRun(ctx: CommandContext, sharedSpaceId: string, options: { once?: boolean }): Promise<void> {
+  const controller = await openSharedSpaceById({
+    client: ctx.client,
+    statePath: ctx.statePath,
+    stateKey: ctx.stateKey,
+    storeDir: join(dirname(ctx.statePath), "stores"),
+    sharedSpaceId,
+    onError: (error) => sharedSpaceError(ctx, sharedSpaceId, error),
+  });
+  const close = async (): Promise<void> => {
+    await controller.close({ release: true, flush: options.once === true });
+    emit(
+      ctx,
+      `${sharedSpaceId} stopped — ${controller.rejected.length} rejected input(s)\n`,
+      { sharedSpaceId, leaderId: controller.leaderId, rejected: controller.rejected, state: controller.state },
+    );
+  };
+  try {
+    await controller.start();
+    if (options.once === true) {
+      await controller.flush();
+      await close();
+      return;
+    }
+    ctx.io.stderr.write(`notees: shared space ${sharedSpaceId} mirror leader ${controller.leaderId} running; Ctrl-C stops and releases the lease\n`);
+    await new Promise<void>((resolve, reject) => {
+      const shutdown = (): void => {
+        void close().then(resolve, reject);
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+    });
+  } catch (error) {
+    await controller.close({ release: true, flush: false });
+    throw error;
+  }
+}
+
 // --- config --------------------------------------------------------------------
 
 interface ConfigContext {
@@ -6229,7 +6307,7 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   workflow: { flags: "list · enable <id> · disable <id>" },
   feature: { flags: "list · enable <feature> · disable <feature>" },
   auth: { flags: "login · store --key-stdin · status · key show" },
-  workspace: { flags: "invitations · accept <id> · members · invite --role · handoff · rotate" },
+  workspace: { flags: "invitations · accept <id> · members · invite --role · handoff · rotate · share create/run" },
   config: { flags: "set · get · list" },
   ops: { flags: "[opType]" },
   backlinks: { flags: "<id>" },
@@ -6891,6 +6969,22 @@ function buildProgram(): Command {
     .description("create the next workspace key epoch and wrap it for every current member")
     .action(async (reference: string, _options: object, command: Command) => {
       await workspaceRotate(ctxOf(command), reference);
+    });
+  const sharedSpace = workspace.command("share").description("isolated shared-space creation and live mirroring");
+  sharedSpace
+    .command("create <source> <root>")
+    .description("create an independently keyed target, link it, copy assets, and bootstrap the authored subtree")
+    .option("--name <name>", "target workspace name")
+    .addOption(new Option("--mode <mode>", "mirror direction").choices(["read-write", "read"]).default("read-write"))
+    .action(async (source: string, root: string, options: { name?: string; mode: "read" | "read-write" }, command: Command) => {
+      await workspaceShareCreate(ctxOf(command), source, root, options);
+    });
+  sharedSpace
+    .command("run <shared-space>")
+    .description("acquire the mirror leader lease and run live bidirectional sync (source-only in read mode)")
+    .option("--once", "flush recovered work once, release the lease, and exit", false)
+    .action(async (id: string, options: { once?: boolean }, command: Command) => {
+      await workspaceShareRun(ctxOf(command), id, options);
     });
 
   const config = program

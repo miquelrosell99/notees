@@ -194,8 +194,13 @@ export class ApiClient {
     return (await response.json()) as T;
   }
 
-  async deleteJson<T>(path: string): Promise<T> {
-    const response = await this.request(path, { method: "DELETE" });
+  async deleteJson<T>(path: string, body?: unknown): Promise<T> {
+    const response = await this.request(path, {
+      method: "DELETE",
+      ...(body !== undefined
+        ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
+        : {}),
+    });
     return (await response.json()) as T;
   }
 
