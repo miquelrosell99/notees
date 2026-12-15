@@ -88,26 +88,27 @@ export interface Transport {
    * older — idempotent replay covers the overlap).
    */
   getSnapshotData(snapshotId?: string): Promise<Uint8Array>;
-  /** PUT /snapshot/data (best-effort client-produced snapshot). `sealed` declares the blob is a sealed image (the engine's crypto branch is the only sealer) — the relay stores the flag on the snapshot row and serves it in GET /snapshot meta. */
-  uploadSnapshot?(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void>;
+  /** PUT /snapshot/data (best-effort client-produced snapshot). `upToSeq` is the server-sequence cursor covered by the image; `sealed` declares the blob is a sealed image (the engine's crypto branch is the only sealer). */
+  uploadSnapshot?(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed?: boolean): Promise<void>;
   /**
    * PUT /snapshot/data/part — one chunk of a multipart snapshot upload
-   * (index-addressed under the upload id). Parts are committed with
-   * `commitSnapshot`. Optional — engines fall back to the single PUT.
+   * (index-addressed under the upload id). Every part declares the image's
+   * covered server-sequence cursor. Parts are committed with `commitSnapshot`.
+   * Optional — engines fall back to the single PUT.
    */
-  uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number): Promise<void>;
+  uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number, upToSeq: number): Promise<void>;
   /**
    * POST /snapshot/data/commit — concatenate the parts of a multipart
-   * upload, run the relay's sanity gate, and store the checkpoint. `sealed`
+   * upload and store the checkpoint at the declared covered cursor. `sealed`
    * is stored on the snapshot row like the single PUT's flag.
    */
-  commitSnapshot?(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void>;
+  commitSnapshot?(uploadId: string, parts: number, hlc: Hlc, upToSeq: number, sealed: boolean): Promise<void>;
   /**
    * Streaming variant: the image is read lazily (OPFS-VFS clients avoid
    * materializing it in the WASM/JS heap). Optional — engines fall back to
    * `uploadSnapshot`.
    */
-  uploadSnapshotStream?(hlc: Hlc, open: () => ReadableStream<Uint8Array>): Promise<void>;
+  uploadSnapshotStream?(hlc: Hlc, upToSeq: number, open: () => ReadableStream<Uint8Array>): Promise<void>;
   /**
    * POST /api/admin/prune — the operator/owner log prune: deletes envelopes
    * a stored snapshot already covers, keeping a retention tail (days) so
@@ -115,19 +116,6 @@ export interface Transport {
    * absence (or failure) as "no auto-prune", never as a sync error.
    */
   pruneLog?(retentionDays: number): Promise<void>;
-  /**
-   * PUT /snapshot/data/part — one chunk of a multipart snapshot upload
-   * (index-addressed under the upload id). Parts are stored verbatim and
-   * committed with `commitSnapshot`. Optional — engines fall back to the
-   * single PUT.
-   */
-  uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number): Promise<void>;
-  /**
-   * POST /snapshot/data/commit — concatenate the parts of a multipart
-   * upload, run the relay's sanity gate, and store the checkpoint. `sealed`
-   * is stored on the snapshot row like the single PUT's flag.
-   */
-  commitSnapshot?(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void>;
   /** Optional realtime channel (WIRE.md); HttpTransport implements it over WebSocket. */
   subscribe?(handlers: RealtimeHandlers): () => void;
 }

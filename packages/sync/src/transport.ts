@@ -7,7 +7,7 @@
  * (injected via `webSocketImpl`).
  */
 
-import { encryptedPayloadSchema, type Envelope, type Hlc } from "@notees/protocol";
+import type { Envelope, Hlc } from "@notees/protocol";
 
 import { TransportError } from "./errors.js";
 import type {
@@ -164,10 +164,12 @@ export class HttpTransport implements Transport {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): Promise<void> {    const params = new URLSearchParams({
+  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed = false): Promise<void> {
+    const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       physical: String(hlc.physical),
       logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
     });
     if (sealed) params.set("sealed", "1");
     // Transfer-only gzip (no wire change): when CompressionStream exists
@@ -219,11 +221,12 @@ export class HttpTransport implements Transport {
    * upload is chunked (no Content-Length); the relay reads the body the same
    * either way.
    */
-  async uploadSnapshotStream(hlc: Hlc, open: () => ReadableStream<Uint8Array>): Promise<void> {
+  async uploadSnapshotStream(hlc: Hlc, upToSeq: number, open: () => ReadableStream<Uint8Array>): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       physical: String(hlc.physical),
       logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
     });
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
     let body = open();
@@ -246,11 +249,12 @@ export class HttpTransport implements Transport {
    * gzip transfer encoding like uploadSnapshot (the relay gunzips before
    * storing, so parts reassemble the original bytes exactly).
    */
-  async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number): Promise<void> {
+  async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number, upToSeq: number): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upload: uploadId,
       index: String(index),
+      upToSeq: String(upToSeq),
     });
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
     let body: NonNullable<RequestInit["body"]> = bytes as unknown as NonNullable<
@@ -272,13 +276,14 @@ export class HttpTransport implements Transport {
    * run the relay's sanity gate, and store the checkpoint. The 201 body
    * mirrors the single PUT.
    */
-  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void> {
+  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, upToSeq: number, sealed: boolean): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upload: uploadId,
       parts: String(parts),
       physical: String(hlc.physical),
       logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
     });
     if (sealed) params.set("sealed", "1");
     await this.request(`/snapshot/data/commit?${params.toString()}`, { method: "POST" });
@@ -556,15 +561,12 @@ export class MemoryRelay {
   private snapshotCounter = 0;
   private readonly subscribers = new Set<RealtimeHandlers>();
 
-  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. Plaintext payloads are refused (E2EE-only wire). */
+  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. */
   ingest(envelopes: Envelope[]): SendBatchResult {
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     for (const envelope of envelopes) {
       if (this.seqById.has(envelope.id)) continue;
-      if (!encryptedPayloadSchema.safeParse(envelope.payload).success) {
-        throw new Error(`MemoryRelay: refusing plaintext envelope ${envelope.id} (${envelope.opType}) — E2EE wire requires $e`);
-      }
       const seq = this.nextSeq++;
       this.log.push({ envelope, seq });
       this.seqById.set(envelope.id, seq);
@@ -626,41 +628,69 @@ export class MemoryRelay {
     return this.snapshotBytes;
   }
 
-  /** PUT /snapshot/data: record a client-produced SEALED snapshot covering the whole log (plaintext refused). */
-  putSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = true): void {
-    if (!sealed) throw new Error("MemoryRelay: refusing plaintext snapshot — E2EE checkpoints are always sealed");
+  private assertSnapshotWatermark(upToSeq: number): void {
+    if (!Number.isSafeInteger(upToSeq) || upToSeq < 0 || upToSeq > this.latestSeq) {
+      throw new TransportError(
+        "validation_failed",
+        `snapshot upToSeq ${upToSeq} exceeds the workspace log watermark ${this.latestSeq}`,
+        422,
+      );
+    }
+  }
+
+  /** PUT /snapshot/data: record the exact server-sequence cursor covered by the producer's image. */
+  putSnapshot(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed = false): void {
+    this.assertSnapshotWatermark(upToSeq);
     this.snapshotBytes = Buffer.from(bytes);
     this.snapshotHlc = hlc;
-    this.snapshotUpToSeq = this.nextSeq - 1;
-    this.snapshotSealed = true;
+    this.snapshotUpToSeq = upToSeq;
+    this.snapshotSealed = sealed;
   }
 
   // --- multipart snapshot uploads (part + commit) -----------------------------------
 
-  private readonly snapshotParts = new Map<string, Map<number, Buffer>>();
+  private readonly snapshotParts = new Map<
+    string,
+    { upToSeq: number; parts: Map<number, Buffer> }
+  >();
 
-  /** PUT /snapshot/data/part: store one chunk under the upload id (duplicate index fails loud, mirroring the relay's 422). */
-  putSnapshotPart(uploadId: string, index: number, bytes: Uint8Array): void {
-    let parts = this.snapshotParts.get(uploadId);
-    if (parts === undefined) {
-      parts = new Map();
-      this.snapshotParts.set(uploadId, parts);
+  /** PUT /snapshot/data/part: store one chunk and its declared image watermark. */
+  putSnapshotPart(uploadId: string, index: number, bytes: Uint8Array, upToSeq: number): void {
+    this.assertSnapshotWatermark(upToSeq);
+    let staged = this.snapshotParts.get(uploadId);
+    if (staged === undefined) {
+      staged = { upToSeq, parts: new Map() };
+      this.snapshotParts.set(uploadId, staged);
     }
-    if (parts.has(index)) throw new Error(`duplicate snapshot part ${index} for upload ${uploadId}`);
-    parts.set(index, Buffer.from(bytes));
+    if (staged.upToSeq !== upToSeq) {
+      throw new Error(`snapshot part watermark mismatch for upload ${uploadId}`);
+    }
+    if (staged.parts.has(index)) throw new Error(`duplicate snapshot part ${index} for upload ${uploadId}`);
+    staged.parts.set(index, Buffer.from(bytes));
   }
 
   snapshotPartIndexes(uploadId: string): number[] {
-    return [...(this.snapshotParts.get(uploadId)?.keys() ?? [])].sort((a, b) => a - b);
+    return [...(this.snapshotParts.get(uploadId)?.parts.keys() ?? [])].sort((a, b) => a - b);
   }
 
-  /** POST /snapshot/data/commit: concatenate parts 0..count-1 in order; missing parts fail loud. */
-  commitSnapshotParts(uploadId: string, count: number): Buffer {
-    const parts = this.snapshotParts.get(uploadId);
-    if (parts === undefined) throw new Error(`unknown upload ${uploadId}`);
+  snapshotPartWatermarks(uploadId: string): Array<{ index: number; upToSeq: number }> {
+    const staged = this.snapshotParts.get(uploadId);
+    if (staged === undefined) return [];
+    return [...staged.parts.keys()]
+      .sort((a, b) => a - b)
+      .map((index) => ({ index, upToSeq: staged.upToSeq }));
+  }
+
+  /** POST /snapshot/data/commit: verify the declared binding and concatenate parts in order. */
+  commitSnapshotParts(uploadId: string, count: number, upToSeq: number): Buffer {
+    const staged = this.snapshotParts.get(uploadId);
+    if (staged === undefined) throw new Error(`unknown upload ${uploadId}`);
+    if (staged.upToSeq !== upToSeq) {
+      throw new Error(`snapshot commit upToSeq does not match the upload's first part`);
+    }
     const chunks: Buffer[] = [];
     for (let index = 0; index < count; index += 1) {
-      const chunk = parts.get(index);
+      const chunk = staged.parts.get(index);
       if (chunk === undefined) throw new Error(`missing snapshot part ${index} for upload ${uploadId}`);
       chunks.push(chunk);
     }
@@ -691,6 +721,10 @@ export class MemoryRelay {
 
   get envelopeCount(): number {
     return this.log.length;
+  }
+
+  get latestSeq(): number {
+    return this.nextSeq - 1;
   }
 
   // --- test support (read-only views + tamper hook for E2EE tests) ----------------
@@ -749,16 +783,16 @@ export class MemoryTransport implements Transport {
     return this.relay.getSnapshotData(snapshotId);
   }
 
-  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void> {
-    this.relay.putSnapshot(bytes, hlc, sealed);
+  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed?: boolean): Promise<void> {
+    this.relay.putSnapshot(bytes, hlc, upToSeq, sealed);
   }
 
-  async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number): Promise<void> {
-    this.relay.putSnapshotPart(uploadId, index, bytes);
+  async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number, upToSeq: number): Promise<void> {
+    this.relay.putSnapshotPart(uploadId, index, bytes, upToSeq);
   }
 
-  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void> {
-    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts), hlc, sealed);
+  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, upToSeq: number, sealed: boolean): Promise<void> {
+    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts, upToSeq), hlc, upToSeq, sealed);
   }
 
   subscribe(handlers: RealtimeHandlers): () => void {

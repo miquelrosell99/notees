@@ -47,10 +47,11 @@ describe("HttpTransport.uploadSnapshot — gzip Content-Encoding", () => {
   it("sends Content-Encoding: gzip and a body that gunzips to the original bytes when CompressionStream exists", async () => {
     const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
     const transport = makeTransport(stubFetch(captured));
-    await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 });
+    await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 }, 17);
 
     expect(captured.method).toBe("PUT");
     expect(captured.url).toContain("/api/relay/v2/snapshot/data?workspaceId=");
+    expect(new URL(captured.url).searchParams.get("upToSeq")).toBe("17");
     expect(captured.headers.get("content-type")).toBe("application/octet-stream");
     expect(captured.headers.get("content-encoding")).toBe("gzip");
     const sent = new Uint8Array(captured.body as ArrayBuffer);
@@ -64,7 +65,7 @@ describe("HttpTransport.uploadSnapshot — gzip Content-Encoding", () => {
     try {
       const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
       const transport = makeTransport(stubFetch(captured));
-      await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 });
+      await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 }, 17);
 
       expect(captured.headers.get("content-encoding")).toBeNull();
       expect(new Uint8Array(captured.body as ArrayBuffer)).toEqual(originalBytes);
@@ -82,12 +83,13 @@ describe("HttpTransport.uploadSnapshotStream — lazy streaming gzip", () => {
   it("pipes the source through CompressionStream with duplex half; the captured body gunzips to the original", async () => {
     const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
     const transport = makeTransport(stubFetch(captured));
-    await transport.uploadSnapshotStream({ physical: 100, logical: 2 }, () =>
+    await transport.uploadSnapshotStream({ physical: 100, logical: 2 }, 17, () =>
       new Blob([originalBytes]).stream(),
     );
 
     expect(captured.method).toBe("PUT");
     expect(captured.url).toContain("/api/relay/v2/snapshot/data?workspaceId=");
+    expect(new URL(captured.url).searchParams.get("upToSeq")).toBe("17");
     expect(captured.headers.get("content-encoding")).toBe("gzip");
     expect(captured.duplex).toBe("half");
     const stream = captured.body as ReadableStream<Uint8Array>;
@@ -99,5 +101,31 @@ describe("HttpTransport.uploadSnapshotStream — lazy streaming gzip", () => {
       chunks.push(value);
     }
     expect(gunzipSync(Buffer.concat(chunks.map((c) => Buffer.from(c)))).equals(Buffer.from(originalBytes))).toBe(true);
+  });
+});
+
+describe("HttpTransport multipart snapshot watermarks", () => {
+  it("declares the producer-covered cursor on every part and on commit", async () => {
+    const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
+    const transport = makeTransport(stubFetch(captured));
+    const uploadId = "0192a000-0000-7000-8000-000000000099";
+    const hlc = { physical: 100, logical: 2 };
+
+    await transport.uploadSnapshotPart(originalBytes, uploadId, 0, 23);
+    expect(captured.method).toBe("PUT");
+    let query = new URL(captured.url).searchParams;
+    expect(captured.url).toContain("/api/relay/v2/snapshot/data/part?");
+    expect(query.get("upload")).toBe(uploadId);
+    expect(query.get("index")).toBe("0");
+    expect(query.get("upToSeq")).toBe("23");
+
+    await transport.commitSnapshot(uploadId, 1, hlc, 23, true);
+    expect(captured.method).toBe("POST");
+    query = new URL(captured.url).searchParams;
+    expect(captured.url).toContain("/api/relay/v2/snapshot/data/commit?");
+    expect(query.get("upload")).toBe(uploadId);
+    expect(query.get("parts")).toBe("1");
+    expect(query.get("upToSeq")).toBe("23");
+    expect(query.get("sealed")).toBe("1");
   });
 });

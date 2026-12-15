@@ -45,11 +45,6 @@ const T0 = 1_727_200_000_000;
 // on plaintext.
 const TEST_KEY = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
 const testCrypto = (): ReturnType<typeof keyCryptoProvider> => keyCryptoProvider(TEST_KEY);
-/** Seal plaintext test envelopes for direct MemoryRelay.ingest (the E2EE wire refuses plaintext). */
-const sealAll = (envelopes: Envelope[]): Promise<Envelope[]> => {
-  const crypto = testCrypto();
-  return Promise.all(envelopes.map((envelope) => crypto.encryptEnvelope(envelope)));
-};
 
 // The realtime drain awaits decryption (which can outlast a macrotask on a
 // loaded host) — tests that drive onRemoteBatch directly await quiescence.
@@ -555,9 +550,9 @@ describe("snapshot upload — the content-verification gate", () => {
     const b = makeDevice(relay, DEVICE_B, () => nowMs);
     let bUploads = 0;
     const realUpload = b.transport.uploadSnapshot.bind(b.transport);
-    b.transport.uploadSnapshot = async (bytes, hlc) => {
+    b.transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       bUploads += 1;
-      return realUpload(bytes, hlc);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     await b.engine.pull();
     expect(b.engine.getCursorSeq()).toBe(5);
@@ -627,9 +622,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     });
     let uploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return { relay, a, store, transport, engine, phases, uploads: () => uploads, advanceClock: (ms: number) => { nowMs += ms; } };
   }
@@ -761,9 +756,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     transport.catchUp = realCatchUp;
     let resumedUploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       resumedUploads += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     const resumed = new SyncEngine(store, transport, new Clock(DEVICE_B), {
     crypto: testCrypto(),
@@ -855,9 +850,9 @@ describe("snapshot self-heal on a pruned relay log", () => {
     });
     const uploads = { count: 0 };
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads.count += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return {
       relay,
@@ -1246,16 +1241,14 @@ describe("remote poison quarantine", () => {
     let nowMs = 100_000;
     // Historical log: base workspace, then a pre-Revision-11 class-parenting
     // move, then a normal op — exactly the live workspace's seq-52497 shape.
-    relay.ingest(
-      await sealAll([
-        ...baseEnvelopes(DEVICE_A),
-        makeEnvelope(DEVICE_A, T0 + 60, "object.move", { objectId: CLASS_X, parentId: PARENT }),
-        makeEnvelope(DEVICE_A, T0 + 70, "object.update", {
-          objectId: NODE,
-          contentAst: [{ type: "text", text: "post-poison" }],
-        }),
-      ]),
-    );
+    relay.ingest([
+      ...baseEnvelopes(DEVICE_A),
+      makeEnvelope(DEVICE_A, T0 + 60, "object.move", { objectId: CLASS_X, parentId: PARENT }),
+      makeEnvelope(DEVICE_A, T0 + 70, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "post-poison" }],
+      }),
+    ]);
 
     const errors: Error[] = [];
     const b = makeDevice(relay, DEVICE_B, () => nowMs, undefined, (e) => errors.push(e));
@@ -1283,9 +1276,9 @@ describe("snapshot upload — the pre-flight size guard", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1336,9 +1329,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1402,9 +1395,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1504,11 +1497,11 @@ describe("snapshot upload — the 413 honesty", () => {
     // size cliff. Shadow the transport method the way a capped server answers.
     let failWith413 = true;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       if (failWith413) {
         throw new TransportError("entity_too_large", "Request body is too large", 413);
       }
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
 
     for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
@@ -1597,16 +1590,16 @@ describe("snapshot upload — the watermark survives restarts", () => {
   function countingTransport(relay: MemoryRelay, uploads: Array<{ physical: number }>) {
     const transport = new MemoryTransport(relay);
     const realUpload = transport.uploadSnapshot!.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads.push(hlc);
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return transport;
   }
 
   it("a restarted engine does not re-upload when the relay checkpoint sits below its own watermark", async () => {
     const relay = new MemoryRelay();
-    relay.ingest(await sealAll(baseEnvelopes(DEVICE_A)));
+    relay.ingest(baseEnvelopes(DEVICE_A));
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "notees-sync-wm-"));
     const dbPath = join(dir, "store.db");
     const uploads: Array<{ physical: number }> = [];
@@ -1634,7 +1627,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     // The relay's checkpoint is replaced by a LOWER-hlc image — a lagging
     // device's upload landing after ours, or a backup restore. Below our
     // watermark, so nothing this device holds is new to the world.
-    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 }, true);
+    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 }, relay.latestSeq);
 
     // Invocation 2 (a fresh engine — the CLI shape): no re-upload.
     {
@@ -1651,14 +1644,12 @@ describe("snapshot upload — the watermark survives restarts", () => {
 
     // …and once the device's own watermark moves past what it uploaded, the
     // upload resumes (the watermark gates, it does not deadbolt).
-    relay.ingest(
-      await sealAll([
-        makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
-          objectId: NODE,
-          contentAst: [{ type: "text", text: "from another device" }],
-        }),
-      ]),
-    );
+    relay.ingest([
+      makeEnvelope(DEVICE_B, T0 + 60, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: "from another device" }],
+      }),
+    ]);
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {
@@ -1676,7 +1667,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
 
   it("a restore-epoch wipe resets the durable watermark — the wiped relay needs the upload again", async () => {
     const relay = new MemoryRelay();
-    relay.ingest(await sealAll(baseEnvelopes(DEVICE_A)));
+    relay.ingest(baseEnvelopes(DEVICE_A));
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "notees-sync-wm-"));
     const dbPath = join(dir, "store.db");
     const uploads: Array<{ physical: number }> = [];
@@ -1696,7 +1687,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     // Server restore/backup swap: epoch bump + fresh log (the snapshot is
     // dropped with it). Same engine state, but the relay forgets the image.
     relay.bumpRestoreEpoch({ clearLog: true });
-    relay.ingest(await sealAll(baseEnvelopes(DEVICE_B)));
+    relay.ingest(baseEnvelopes(DEVICE_B));
     {
       const store = new Store(dbPath);
       const engine = new SyncEngine(store, countingTransport(relay, uploads), new Clock(DEVICE_A), {

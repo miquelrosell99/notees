@@ -259,6 +259,16 @@ export class SharedSpaceStorage {
     return rows.map(toRecord);
   }
 
+  listTarget(sharedWorkspaceId: string): SharedSpaceRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM shared_space WHERE shared_workspace_id = ?
+         ORDER BY created_at ASC, id ASC`,
+      )
+      .all(sharedWorkspaceId) as SharedSpaceRaw[];
+    return rows.map(toRecord);
+  }
+
   revoke(id: string, actorUserId: string | null, now: number = Date.now()): SharedSpaceRecord {
     const run = this.db.transaction(() => {
       const raw = this.requireRaw(id);

@@ -7,6 +7,12 @@ recent related work. Anything before 2026-10-06 lives in git history: the
 retired implementation plan and design stack are recoverable from commits
 predating this file.
 
+## 2026-12-15
+
+- **fix(server,sync): close snapshot, recipient-history, and shared-space security gaps.** Snapshot uploads now declare and persist the producer-covered `upToSeq` through single, streaming, and multipart paths; multipart uploads bind workspace, principal, and watermark, and stale checkpoints cannot displace newer ones. Invitations hand off every retained epoch and install the complete set atomically, so post-rotation members can replay history. Shared-space links require source and target ownership and support target-side discovery/revocation. Keyed workspaces reject plaintext envelopes and unsealed asset writes.
+  - Verification: complete server 675 tests + typecheck; sync 88 tests + build/typecheck, including concurrent relay growth during sealing/upload, cross-workspace multipart refusal, complete invitation epochs, and plaintext-write rejection.
+  - Files: `apps/server/src/{assets.ts,auth.ts,context.ts,openapi.ts,recipient-custody.ts,relay-storage.ts,routes-custody.ts,routes-relay.ts,routes-shared-spaces.ts,shared-spaces.ts}`, affected server tests, `packages/sync/{src/{sync-engine.ts,transport.ts,types.ts},test/*}`, `CHANGELOG.md`.
+
 ## 2026-12-14
 
 - **fix(sync): persist initial mirror mode before the first edit.** Opening a new runner now saves its complete initial state immediately, so reopening before any conversion cannot lose reader-only policy. Regression coverage reopens both persisted-reader and unknown-mode state and proves neither performs reverse conversion.

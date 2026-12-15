@@ -101,10 +101,10 @@ async function invite(owner: Account, workspaceId: string, recipient: Account, k
     method: "POST",
     url: `/api/workspaces/${workspaceId}/invitations`,
     headers: headers(owner),
-    payload: { email: recipient.email, role, wrap },
+    payload: { email: recipient.email, role, wraps: [wrap] },
   });
   expect(response.statusCode).toBe(201);
-  return response.json().invitation as { id: string; status: string; wrap: RecipientWorkspaceKeyWrap };
+  return response.json().invitation as { id: string; status: string; wraps: RecipientWorkspaceKeyWrap[] };
 }
 
 async function accept(account: Account, invitationId: string) {
@@ -191,7 +191,7 @@ describe("recipient account identity and workspace custody", () => {
       method: "POST",
       url: `/api/workspaces/${workspace.id}/invitations`,
       headers: headers(owner),
-      payload: { email: outsider.email, role: "reader", wrap: wrongWrap },
+      payload: { email: outsider.email, role: "reader", wraps: [wrongWrap] },
     });
     expect(refused.statusCode).toBe(422);
     expect(ctxMembership(workspace.id, outsider.userId)).toBeNull();
@@ -209,7 +209,7 @@ describe("recipient account identity and workspace custody", () => {
     });
     expect(created.statusCode).toBe(201);
     const invitation = created.json().invitation;
-    expect(invitation).toMatchObject({ status: "awaiting-key", recipientUserId: null, wrap: null });
+    expect(invitation).toMatchObject({ status: "awaiting-key", recipientUserId: null, wraps: [] });
 
     const recipient = await createAccount("later@example.com");
     const incoming = await server.app.inject({ method: "GET", url: "/api/invitations/incoming", headers: headers(recipient) });
@@ -222,7 +222,7 @@ describe("recipient account identity and workspace custody", () => {
       method: "PATCH",
       url: `/api/workspaces/${workspace.id}/invitations/${invitation.id}`,
       headers: headers(owner),
-      payload: { wrap },
+      payload: { wraps: [wrap] },
     });
     expect(handoff.statusCode).toBe(200);
     expect(handoff.json().invitation).toMatchObject({ status: "pending", recipientUserId: recipient.userId });
@@ -243,6 +243,11 @@ describe("recipient account identity and workspace custody", () => {
 
     expect((await ingest(reader, [sealedEnvelope(workspace.id)])).statusCode).toBe(403);
     expect((await ingest(editor, [sealedEnvelope(workspace.id)])).statusCode).toBe(200);
+    const plaintext = testEnvelope({ workspaceId: workspace.id, opType: "object.create", payload: { objectId: crypto.randomUUID(), isEmbedded: false } });
+    const plaintextRefusal = await ingest(editor, [plaintext]);
+    expect(plaintextRefusal.statusCode).toBe(409);
+    expect(plaintextRefusal.json().error.code).toBe("e2ee_required");
+    expect(server.ctx.relay.hasEnvelope(plaintext.id)).toBe(false);
     const readerManage = await server.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/invitations`,
@@ -259,6 +264,9 @@ describe("recipient account identity and workspace custody", () => {
     const asset = await uploadAsset(reader, workspace.id, 0);
     expect(asset.statusCode).toBe(403);
     expect((await uploadAsset(editor, workspace.id, 0)).statusCode).toBe(201);
+    const plaintextAsset = await uploadAsset(editor, workspace.id, 0, "0");
+    expect(plaintextAsset.statusCode).toBe(409);
+    expect(plaintextAsset.json().error.code).toBe("e2ee_required");
   });
 
   it("rotates to independent epoch keys, closes removed sockets, and rejects mixed or stale writes", async () => {
@@ -343,6 +351,80 @@ describe("recipient account identity and workspace custody", () => {
     ownerSocket.terminate();
   });
 
+  it("installs every retained epoch for post-rotation invitations and rejects invalid wrap sets atomically", async () => {
+    server = await makeTestServer({ signupEnabled: true });
+    const owner = await createAccount("owner@example.com", true);
+    const editor = await createAccount("editor@example.com");
+    const newcomer = await createAccount("newcomer@example.com");
+    const workspace = await createWorkspace(owner);
+    const editorInvite = await invite(owner, workspace.id, editor, workspace.key, "editor");
+    await accept(editor, editorInvite.id);
+    const nextKey = await workspaceKey();
+    const rotated = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/key-epochs`,
+      headers: headers(owner),
+      payload: {
+        expectedEpoch: 0,
+        newEpoch: 1,
+        wraps: [await recipientWrap(workspace.id, owner, nextKey, 1), await recipientWrap(workspace.id, editor, nextKey, 1)],
+        removeUserIds: [],
+      },
+    });
+    expect(rotated.statusCode).toBe(200);
+
+    const oldWrap = await recipientWrap(workspace.id, newcomer, workspace.key, 0);
+    const currentWrap = await recipientWrap(workspace.id, newcomer, nextKey, 1);
+    const created = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: headers(owner),
+      payload: { email: newcomer.email, role: "reader", wraps: [currentWrap, oldWrap] },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().invitation.wraps.map((wrap: RecipientWorkspaceKeyWrap) => wrap.keyEpoch)).toEqual([0, 1]);
+    expect(created.json().invitation.wrap).toBeUndefined();
+    expect((await accept(newcomer, created.json().invitation.id)).statusCode).toBe(200);
+    const installed = await server.app.inject({ method: "GET", url: `/api/workspaces/${workspace.id}/keys`, headers: headers(newcomer) });
+    expect(installed.json().wraps.map((wrap: RecipientWorkspaceKeyWrap) => wrap.keyEpoch)).toEqual([0, 1]);
+    for (const [index, expectedKey] of [workspace.key, nextKey].entries()) {
+      const opened = await openWrap(newcomer, installed.json().wraps[index]);
+      expect(Buffer.from(await exportWorkspaceKey(opened)).equals(Buffer.from(await exportWorkspaceKey(expectedKey)))).toBe(true);
+    }
+
+    const invalid = await createAccount("invalid@example.com");
+    const validOld = await recipientWrap(workspace.id, invalid, workspace.key, 0);
+    const validCurrent = await recipientWrap(workspace.id, invalid, nextKey, 1);
+    const wrongRecipientOld = await recipientWrap(workspace.id, newcomer, workspace.key, 0);
+    const wrongRecipientCurrent = await recipientWrap(workspace.id, newcomer, nextKey, 1);
+    const wrongWorkspace = crypto.randomUUID();
+    const wrongWorkspaceOld = await recipientWrap(wrongWorkspace, invalid, workspace.key, 0);
+    const wrongWorkspaceCurrent = await recipientWrap(wrongWorkspace, invalid, nextKey, 1);
+    const cases: Array<{ wraps: RecipientWorkspaceKeyWrap[]; status: number }> = [
+      { wraps: [validOld, validOld, validCurrent], status: 422 },
+      { wraps: [validOld], status: 409 },
+      { wraps: [wrongRecipientOld, wrongRecipientCurrent], status: 422 },
+      { wraps: [wrongWorkspaceOld, wrongWorkspaceCurrent], status: 422 },
+    ];
+    for (const testCase of cases) {
+      const invitation = server.ctx.auth.createInvitation({
+        workspaceId: workspace.id,
+        email: invalid.email,
+        recipientUserId: invalid.userId,
+        recipientPublicJwk: invalid.publicJwk,
+        recipientFingerprint: invalid.fingerprint,
+        role: "reader",
+        wraps: testCase.wraps,
+        createdBy: owner.userId,
+      });
+      const accepted = await accept(invalid, invitation.id);
+      expect(accepted.statusCode).toBe(testCase.status);
+      expect(ctxMembership(workspace.id, invalid.userId)).toBeNull();
+      expect(server.ctx.auth.recipientWraps(workspace.id, invalid.userId)).toEqual([]);
+      expect(server.ctx.auth.invitation(invitation.id)?.status).toBe("pending");
+    }
+  });
+
   it("refuses incomplete rotations and preserves the last owner", async () => {
     server = await makeTestServer({ signupEnabled: true });
     const owner = await createAccount("owner@example.com", true);
@@ -425,18 +507,19 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 }
 
 async function putSnapshot(account: Account, workspaceId: string, body: Buffer, keyEpoch: number) {
+  const upToSeq = server!.ctx.relay.latestSeq(workspaceId);
   return server!.app.inject({
     method: "PUT",
-    url: `/api/relay/v2/snapshot/data?workspaceId=${workspaceId}&physical=1&logical=0&keyEpoch=${keyEpoch}`,
+    url: `/api/relay/v2/snapshot/data?workspaceId=${workspaceId}&physical=1&logical=0&upToSeq=${upToSeq}&keyEpoch=${keyEpoch}`,
     headers: { ...headers(account), "content-type": "application/octet-stream" },
     payload: body,
   });
 }
 
-async function uploadAsset(account: Account, workspaceId: string, keyEpoch: number) {
+async function uploadAsset(account: Account, workspaceId: string, keyEpoch: number, encrypted = "1") {
   const boundary = "----recipientcustody";
   const payload = Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="encrypted"\r\n\r\n1\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="encrypted"\r\n\r\n${encrypted}\r\n`),
     Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="mimeType"\r\n\r\nimage/png\r\n`),
     Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="iv"\r\n\r\nAAECAwQFBgcICQoL\r\n`),
     Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="keyEpoch"\r\n\r\n${keyEpoch}\r\n`),

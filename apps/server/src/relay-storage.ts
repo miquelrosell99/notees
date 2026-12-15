@@ -339,6 +339,19 @@ export interface SnapshotRow {
   created_at: string;
 }
 
+export interface SnapshotUploadBinding {
+  workspaceId: string;
+  principalId: string;
+  upToSeq: number;
+}
+
+export class SnapshotUploadError extends Error {
+  constructor(readonly code: "duplicate_part" | "binding_mismatch", message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
 export interface IngestResult {
   savedIds: string[];
   /** envelope id → server-assigned seq (saved envelopes only). */
@@ -394,6 +407,7 @@ export class RelayStorage {
   private readonly snapshotDir: string;
   /** Staging area for multipart snapshot uploads (snapshot-parts/<upload>/<index>). */
   private readonly partsDir: string;
+  private readonly snapshotUploads = new Map<string, SnapshotUploadBinding>();
 
   constructor(dbPath: string, snapshotDir: string, partsDir?: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
@@ -692,6 +706,11 @@ export class RelayStorage {
       throw new SnapshotGuardError("refusing to save an empty snapshot image");
     }
     const previous = this.latestSnapshot(workspaceId);
+    if (previous !== null && upToSeq < previous.up_to_seq) {
+      throw new SnapshotGuardError(
+        `refusing to replace snapshot ${previous.id} at sequence ${previous.up_to_seq} with an older checkpoint at sequence ${upToSeq}`,
+      );
+    }
     if (!sealed && (previous?.sealed === 1 || this.isSealedWorkspace(workspaceId))) {
       throw new SnapshotGuardError(
         "refusing to overwrite a sealed snapshot on an end-to-end encrypted workspace with a plaintext (sealed=false) image — upload a fresh sealed checkpoint from a keyed client",
@@ -780,15 +799,40 @@ export class RelayStorage {
 
   // --- multipart snapshot uploads (part + commit, WIRE.md) ------------------------
 
+  snapshotUploadBinding(uploadId: string): SnapshotUploadBinding | null {
+    return this.snapshotUploads.get(uploadId) ?? null;
+  }
+
   /**
-   * PUT /snapshot/data/part: stage one chunk under the upload id. The
-   * 'wx' flag makes a duplicate index fail loud (EEXIST) — a committed
-   * window must never be silently overwritten.
+   * PUT /snapshot/data/part: stage one chunk under the upload id. The first
+   * part binds the upload to its producer; later parts must repeat that exact
+   * binding. The 'wx' flag makes a duplicate index fail loud (EEXIST).
    */
-  saveSnapshotPart(uploadId: string, index: number, bytes: Buffer): void {
+  saveSnapshotPart(uploadId: string, binding: SnapshotUploadBinding, index: number, bytes: Buffer): void {
+    const existing = this.snapshotUploads.get(uploadId);
+    if (
+      existing !== undefined &&
+      (existing.workspaceId !== binding.workspaceId ||
+        existing.principalId !== binding.principalId ||
+        existing.upToSeq !== binding.upToSeq)
+    ) {
+      throw new SnapshotUploadError("binding_mismatch", "snapshot upload binding does not match its first part");
+    }
+    if (existing === undefined) this.snapshotUploads.set(uploadId, binding);
     const dir = join(this.partsDir, uploadId);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, String(index)), bytes, { flag: "wx" });
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, String(index)), bytes, { flag: "wx" });
+    } catch (error) {
+      if (existing === undefined) {
+        this.snapshotUploads.delete(uploadId);
+        rmSync(dir, { recursive: true, force: true });
+      }
+      if ((error as { code?: string }).code === "EEXIST") {
+        throw new SnapshotUploadError("duplicate_part", `duplicate snapshot part ${index} for upload ${uploadId}`);
+      }
+      throw error;
+    }
   }
 
   /** The staged part indexes for an upload (empty when unknown/torn). */
@@ -815,6 +859,7 @@ export class RelayStorage {
   }
 
   deleteSnapshotParts(uploadId: string): void {
+    this.snapshotUploads.delete(uploadId);
     rmSync(join(this.partsDir, uploadId), { recursive: true, force: true });
   }
 

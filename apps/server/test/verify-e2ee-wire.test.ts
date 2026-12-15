@@ -162,8 +162,8 @@ beforeAll(async () => {
   // The leaky workspace: keyed at creation like any workspace, but ONE
   // plaintext envelope sits in its log — the violation class the verifier
   // exists to catch (pre-migration history that migrate-e2ee.mts has not
-  // sealed yet). The server is a dumb log; it stores what clients send, so
-  // staging this needs no seam.
+  // sealed yet). Stage that historical row directly: new HTTP plaintext
+  // ingest is refused on a keyed workspace.
   const leakyKey = await generateWorkspaceKey();
   const leakyWrapped = await wrapWorkspaceKey(master, leakyKey);
   const leaky = await server.app.inject({
@@ -174,19 +174,18 @@ beforeAll(async () => {
   });
   expect(leaky.statusCode).toBe(201);
   leakyWorkspaceId = (leaky.json() as { id: string }).id;
-  // Staged directly in relay.db (the live /batch wire refuses plaintext).
-  server.ctx.relay.ingest([
-    newEnvelope({
-      workspaceId: leakyWorkspaceId,
-      actorId: "99999999-8888-4777-8666-555555555555",
-      deviceId: "verify-device",
-      client: "test",
-      hlc: { physical: 1_700_000_000_200, logical: 0 },
-      affectedNodeIds: [],
-      opType: "object.create",
-      payload: pagePayload("exposed"),
-    }),
-  ]);
+  const leakyEnvelope = newEnvelope({
+    workspaceId: leakyWorkspaceId,
+    actorId: "99999999-8888-4777-8666-555555555555",
+    deviceId: "verify-device",
+    client: "test",
+    hlc: { physical: 1_700_000_000_200, logical: 0 },
+    affectedNodeIds: [],
+    opType: "object.create",
+    payload: pagePayload("exposed"),
+  });
+  server.ctx.relay.ingest([leakyEnvelope]);
+  expect(server.ctx.relay.hasEnvelope(leakyEnvelope.id)).toBe(true);
 }, 120_000);
 
 afterAll(async () => {

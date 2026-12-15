@@ -341,7 +341,7 @@ describe("shared-space routes", () => {
       method: "POST",
       url: "/api/shared-spaces",
       headers: asUser(owner.token),
-      payload: createBody(sourceWorkspaceId, randomUUID()),
+      payload: createBody(sourceWorkspaceId, createWorkspace(harness.ctx, owner.id)),
     });
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json().error.code).toBe("conflict");
@@ -390,6 +390,48 @@ describe("shared-space routes", () => {
     await createRouteSpace(harness, owner.token, sourceWorkspaceId, sharedWorkspaceId);
   });
 
+  it("requires target ownership at creation and lets the target owner discover and revoke the link", async () => {
+    const harness = await makeRoutes();
+    const sourceOwner = createUser(harness.ctx, "source-owner-target-check@example.com");
+    const targetOwner = createUser(harness.ctx, "target-owner@example.com");
+    const sourceWorkspaceId = createWorkspace(harness.ctx, sourceOwner.id);
+    const sharedWorkspaceId = createWorkspace(harness.ctx, targetOwner.id);
+
+    const sourceOnly = await harness.app.inject({
+      method: "POST",
+      url: "/api/shared-spaces",
+      headers: asUser(sourceOwner.token),
+      payload: createBody(sourceWorkspaceId, sharedWorkspaceId),
+    });
+    expect(sourceOnly.statusCode).toBe(404);
+    expect(harness.storage.list(sourceWorkspaceId)).toEqual([]);
+
+    harness.ctx.auth.addMember(sharedWorkspaceId, sourceOwner.id, "owner");
+    const created = await createRouteSpace(harness, sourceOwner.token, sourceWorkspaceId, sharedWorkspaceId);
+    harness.ctx.auth.removeMember(sharedWorkspaceId, sourceOwner.id);
+
+    const targetList = await harness.app.inject({
+      method: "GET",
+      url: `/api/shared-spaces?sharedWorkspaceId=${sharedWorkspaceId}`,
+      headers: asUser(targetOwner.token),
+    });
+    expect(targetList.statusCode).toBe(200);
+    expect(targetList.json().sharedSpaces).toEqual([created]);
+    const targetState = await harness.app.inject({
+      method: "GET",
+      url: `/api/shared-spaces/${created.id}/state`,
+      headers: asUser(targetOwner.token),
+    });
+    expect(targetState.statusCode).toBe(200);
+    const revoked = await harness.app.inject({
+      method: "DELETE",
+      url: `/api/shared-spaces/${created.id}`,
+      headers: asUser(targetOwner.token),
+    });
+    expect(revoked.statusCode).toBe(200);
+    expect(revoked.json().sharedSpace.revokedAt).toBe(T0);
+  });
+
   it("authorizes against the source workspace rather than default-workspace ownership", async () => {
     const harness = await makeRoutes();
     const defaultOwner = createUser(harness.ctx, "default-owner@example.com");
@@ -420,7 +462,7 @@ describe("shared-space routes", () => {
       harness,
       sourceOwner.token,
       sourceWorkspaceId,
-      randomUUID(),
+      createWorkspace(harness.ctx, sourceOwner.id),
       ROOT_A,
     );
     const adminSpace = await createRouteSpace(
@@ -461,7 +503,7 @@ describe("shared-space routes", () => {
     const harness = await makeRoutes(1_000);
     const owner = createUser(harness.ctx, "lease-owner@example.com");
     const sourceWorkspaceId = createWorkspace(harness.ctx, owner.id);
-    const space = await createRouteSpace(harness, owner.token, sourceWorkspaceId, randomUUID());
+    const space = await createRouteSpace(harness, owner.token, sourceWorkspaceId, createWorkspace(harness.ctx, owner.id));
     const leaderUrl = `/api/shared-spaces/${space.id}/leader`;
 
     const acquire = await harness.app.inject({
@@ -593,7 +635,7 @@ describe("shared-space routes", () => {
     });
     expect(badUuid.statusCode).toBe(422);
 
-    const space = await createRouteSpace(harness, owner.token, sourceWorkspaceId, randomUUID());
+    const space = await createRouteSpace(harness, owner.token, sourceWorkspaceId, createWorkspace(harness.ctx, owner.id));
     const badLeader = await harness.app.inject({
       method: "POST",
       url: `/api/shared-spaces/${space.id}/leader/acquire`,

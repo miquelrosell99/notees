@@ -31,6 +31,8 @@ import {
   seedParityOk,
   seedParitySummary,
   SnapshotGuardError,
+  SnapshotUploadError,
+  type SnapshotUploadBinding,
 } from "./relay-storage.js";
 
 const WS_PROTOCOL_VERSION = 2;
@@ -67,6 +69,7 @@ const snapshotPutQuerySchema = z.object({
   workspaceId: z.string().uuid(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
+  upToSeq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   keyEpoch: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
@@ -76,6 +79,7 @@ const snapshotPartPutQuerySchema = z.object({
   upload: z.string().uuid(),
   /** Zero-based part index; each index stages exactly once (duplicates 422). */
   index: z.coerce.number().int().nonnegative(),
+  upToSeq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 
 const snapshotCommitQuerySchema = z.object({
@@ -85,6 +89,7 @@ const snapshotCommitQuerySchema = z.object({
   parts: z.coerce.number().int().positive(),
   physical: z.coerce.number().int().nonnegative(),
   logical: z.coerce.number().int().nonnegative(),
+  upToSeq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   keyEpoch: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
@@ -191,6 +196,35 @@ function checkedSnapshotEpoch(body: Buffer, declared: number | undefined): numbe
     throw new AppError(422, "validation_failed", "declared keyEpoch does not match the snapshot epoch header");
   }
   return embedded;
+}
+
+function snapshotPrincipalId(principal: Principal): string {
+  return principal.kind === "user" ? `user:${principal.userId}` : `apikey:${principal.actorId}`;
+}
+
+function assertSnapshotWatermark(currentSeq: number, upToSeq: number): void {
+  if (upToSeq > currentSeq) {
+    throw new AppError(
+      422,
+      "validation_failed",
+      `snapshot upToSeq ${upToSeq} exceeds the workspace log watermark ${currentSeq}`,
+    );
+  }
+}
+
+function requireSnapshotUploadBinding(
+  ctx: ServerContext,
+  upload: string,
+  expected: SnapshotUploadBinding,
+): void {
+  const binding = ctx.relay.snapshotUploadBinding(upload);
+  if (binding === null) throw new AppError(404, "not_found", `no parts staged for upload ${upload}`);
+  if (binding.workspaceId !== expected.workspaceId || binding.principalId !== expected.principalId) {
+    throw new AppError(403, "forbidden", "snapshot upload belongs to another workspace or principal");
+  }
+  if (binding.upToSeq !== expected.upToSeq) {
+    throw new AppError(422, "validation_failed", "snapshot commit upToSeq does not match the upload's first part");
+  }
 }
 
 /**
@@ -329,9 +363,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   app.put("/snapshot/data", { bodyLimit: SNAPSHOT_PUT_BODY_LIMIT }, async (request, reply) => {
     const parsed = snapshotPutQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      throw new AppError(422, "validation_failed", "workspaceId, physical and logical query parameters required");
+      throw new AppError(422, "validation_failed", "workspaceId, physical, logical and upToSeq query parameters required");
     }
-    const { workspaceId, physical, logical, keyEpoch: declaredEpoch } = parsed.data;
+    const { workspaceId, physical, logical, upToSeq, keyEpoch: declaredEpoch } = parsed.data;
     const principal = requireCredential(ctx, request, workspaceId, "write");
     if ("mode" in (request.query as Record<string, unknown>)) {
       // mode=import is RETIRED with the E2EE-only removal: the branch
@@ -381,17 +415,16 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // clone/install path).
     const snapshotId = uuidv7();
     const keyEpoch = checkedSnapshotEpoch(body, declaredEpoch);
-    const upToSeq = await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+    await ctx.workspaceWrites.runExclusive(workspaceId, () => {
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
-      const currentSeq = ctx.relay.latestSeq(workspaceId);
+      assertSnapshotWatermark(ctx.relay.latestSeq(workspaceId), upToSeq);
       try {
-        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, currentSeq, body, true, keyEpoch);
+        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true, keyEpoch);
       } catch (error) {
         if (error instanceof SnapshotGuardError) throw new AppError(409, "conflict", error.message);
         throw error;
       }
-      return currentSeq;
     });
     reply.code(201);
     return {
@@ -406,10 +439,10 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   app.put("/snapshot/data/part", async (request, reply) => {
     const parsed = snapshotPartPutQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      throw new AppError(422, "validation_failed", "workspaceId (uuid), upload (uuid) and index (int) query parameters required");
+      throw new AppError(422, "validation_failed", "workspaceId (uuid), upload (uuid), index (int) and upToSeq (int) query parameters required");
     }
-    const { workspaceId, upload, index } = parsed.data;
-    requireCredential(ctx, request, workspaceId, "write");
+    const { workspaceId, upload, index, upToSeq } = parsed.data;
+    const principal = requireCredential(ctx, request, workspaceId, "write");
     const rawBody = request.body;
     if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
       throw new AppError(422, "validation_failed", "snapshot part must be a non-empty binary body");
@@ -429,13 +462,15 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       }
     }
     try {
-      ctx.relay.saveSnapshotPart(upload, index, body);
-    } catch {
-      throw new AppError(
-        422,
-        "validation_failed",
-        `duplicate snapshot part ${index} for upload ${upload}`,
-      );
+      ctx.relay.saveSnapshotPart(upload, { workspaceId, principalId: snapshotPrincipalId(principal), upToSeq }, index, body);
+    } catch (error) {
+      if (error instanceof SnapshotUploadError && error.code === "binding_mismatch") {
+        throw new AppError(403, "forbidden", "snapshot upload belongs to another workspace, principal, or watermark");
+      }
+      if (error instanceof SnapshotUploadError && error.code === "duplicate_part") {
+        throw new AppError(422, "validation_failed", error.message);
+      }
+      throw error;
     }
     reply.code(201);
     return { upload, index };
@@ -444,10 +479,11 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   app.post("/snapshot/data/commit", async (request, reply) => {
     const parsed = snapshotCommitQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      throw new AppError(422, "validation_failed", "workspaceId, upload, parts, physical and logical query parameters required");
+      throw new AppError(422, "validation_failed", "workspaceId, upload, parts, physical, logical and upToSeq query parameters required");
     }
-    const { workspaceId, upload, parts, physical, logical, keyEpoch: declaredEpoch } = parsed.data;
+    const { workspaceId, upload, parts, physical, logical, upToSeq, keyEpoch: declaredEpoch } = parsed.data;
     const principal = requireCredential(ctx, request, workspaceId, "write");
+    requireSnapshotUploadBinding(ctx, upload, { workspaceId, principalId: snapshotPrincipalId(principal), upToSeq });
     const stored = ctx.relay.listSnapshotPartIndexes(upload);
     if (stored.length === 0) {
       throw new AppError(404, "not_found", `no parts staged for upload ${upload}`);
@@ -468,17 +504,16 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // plaintext upload (see the single PUT).
     const snapshotId = uuidv7();
     const keyEpoch = checkedSnapshotEpoch(body, declaredEpoch);
-    const upToSeq = await ctx.workspaceWrites.runExclusive(workspaceId, () => {
+    await ctx.workspaceWrites.runExclusive(workspaceId, () => {
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
-      const currentSeq = ctx.relay.latestSeq(workspaceId);
+      assertSnapshotWatermark(ctx.relay.latestSeq(workspaceId), upToSeq);
       try {
-        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, currentSeq, body, true, keyEpoch);
+        ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body, true, keyEpoch);
       } catch (error) {
         if (error instanceof SnapshotGuardError) throw new AppError(409, "conflict", error.message);
         throw error;
       }
-      return currentSeq;
     });
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);

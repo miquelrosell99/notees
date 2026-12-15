@@ -353,6 +353,29 @@ describe("encrypted asset uploads", () => {
     expect(noIv.statusCode).toBe(422);
   });
 
+  it("requires encrypted=1 in a keyed workspace and rejects plaintext declarations without storing an asset", async () => {
+    server = await makeTestServer();
+    server.ctx.auth.putWorkspaceKey(server.ctx.defaultWorkspace, "opaque-wrap");
+    for (const fields of [
+      {},
+      { encrypted: "0", mimeType: "image/png", iv: "AQIDBAUGBwgJCgsM" },
+      { encrypted: "yes", mimeType: "image/png", iv: "AQIDBAUGBwgJCgsM" },
+    ]) {
+      const refused = await upload(PNG, "photo.png", fields);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error.code).toBe("e2ee_required");
+    }
+    expect(server.ctx.relay.assetCount(server.ctx.defaultWorkspace)).toBe(0);
+
+    const sealed = await upload(Buffer.from("sealed"), "cover.bin", {
+      encrypted: "1",
+      mimeType: "image/png",
+      iv: "AQIDBAUGBwgJCgsM",
+    });
+    expect(sealed.statusCode).toBe(201);
+    expect(sealed.json().iv).toBe("AQIDBAUGBwgJCgsM");
+  });
+
   it("rejects a declared-encrypted upload with a malformed iv", async () => {
     server = await makeTestServer();
     const sealed = Buffer.concat([Buffer.alloc(16, 0), Buffer.from("x")]);
