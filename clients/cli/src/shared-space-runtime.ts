@@ -28,7 +28,7 @@ import {
   resolveAccountMasterKey,
   type LocalWorkspace,
 } from "./local-workspace.js";
-import { accountSessionClient } from "./recipient-custody.js";
+import { accountSessionClient } from "./account-session.js";
 import { SharedSpaceIdCodec } from "./shared-space-id-codec.js";
 import {
   applyCopiedAssetMetadata,

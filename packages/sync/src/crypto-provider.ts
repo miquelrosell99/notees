@@ -117,8 +117,12 @@ export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto
     },
     encryptSnapshot: (bytes) => encryptBytes(requireEpochKey(keyring, keyring.activeEpoch), bytes),
     decryptSnapshot: (bytes, keyEpoch) => decryptSnapshotWithKeyring(keyring, bytes, keyEpoch),
-    encryptAsset: (bytes) => encryptAssetBytes(requireEpochKey(keyring, keyring.activeEpoch), bytes),
-    decryptAsset: (iv, blob) => decryptAssetBytes(requireEpochKey(keyring, keyring.activeEpoch), iv, blob),
+    encryptAsset: async (bytes) => ({
+      ...(await encryptAssetBytes(requireEpochKey(keyring, keyring.activeEpoch), bytes)),
+      keyEpoch: keyring.activeEpoch,
+    }),
+    decryptAsset: (iv, blob, keyEpoch) =>
+      decryptAssetBytes(requireEpochKey(keyring, keyEpoch ?? keyring.activeEpoch), iv, blob),
     writeCapabilityFor: (keyId) => keyring.writeCapabilities?.get(keyId),
   };
 }

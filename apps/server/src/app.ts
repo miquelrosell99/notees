@@ -41,7 +41,6 @@ import { registerGrantRoutes, registerSubtreeKeyRoutes } from "./routes-grants.j
 import { registerConfidentialShareRoutes } from "./routes-confidential.js";
 import { registerSharingRoutes } from "./routes-sharing.js";
 import { registerSharedSpaceRoutes } from "./routes-shared-spaces.js";
-import { registerCustodyRoutes } from "./routes-custody.js";
 import { registerWorkflowRoutes } from "./routes-workflows.js";
 import { registerWordAddinRoutes } from "./word-addin.js";
 import { buildOpenApiDocument, documentedRoutes } from "./openapi.js";
@@ -254,7 +253,6 @@ export async function buildServer(
       registerConfidentialShareRoutes(api, ctx);
       registerSharingRoutes(api, ctx);
       registerSharedSpaceRoutes(api, ctx, ctx.sharedSpaces);
-      registerCustodyRoutes(api, ctx);
     },
     { prefix: "/api" },
   );

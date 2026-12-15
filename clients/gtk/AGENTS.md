@@ -46,15 +46,13 @@ AGENTS.md
   model (`query_ast.py` — the `query` content token's grammar), content grammar,
   deterministic date-node ids, the RR5 recurrence grammar (`recurrence.py` —
   the `packages/domain/src/recurrence.ts` port), HLC clock, feature map, E2EE
-  payload/snapshot crypto with key epochs, and P-256 account identities +
-  per-recipient workspace-key wraps (`recipient_crypto.py`). No GTK imports.
+  payload/snapshot/asset crypto with key epochs, and X25519 account
+  key-distribution keypairs + AES-256-GCM sealed epoch wraps. No GTK imports.
 - `src/notees_gtk/core/api/` — synchronous REST client (`/api/relay/v2` +
-  login/2FA + recipient custody/invitations), typed error taxonomy, threaded
-  WebSocket client (WS framing v2).
-- `src/notees_gtk/core/recipient_custody.py` — lazy account identity
-  publication/read, caller-wrap opening by epoch, legacy singleton dual-read,
-  verified invitation acceptance, rotation, and the refreshing keyring used by
-  sync/snapshots/assets. Removed members fail closed on refresh.
+  login + X25519 account keypair / member keyring / rotation routes), typed
+  error taxonomy, threaded WebSocket client (WS framing v2).
+- `src/notees_gtk/core/sharing.py` — headless X25519 keypair provisioning,
+  all-epoch member invites, and key rotation / remove-and-rotate helpers.
 - `src/notees_gtk/core/sync/` — the two-way sync engine (outbox drain,
   catch-up pull, realtime WS acceleration, op-id dedupe).
 - `src/notees_gtk/core/query/` — the query-AST v2 surface (the
@@ -73,8 +71,8 @@ AGENTS.md
   cursor, mirrored node table, and the appliers (row-LWW, OR-Set membership,
   extends closure, property wire semantics). No GTK imports.
 - `src/notees_gtk/ui/` — GTK4/libadwaita chrome (window, tree, editor,
-  page view, worker, sharing dialog with public fingerprints + explicit
-  verification and incoming invitation acceptance); `ast_render.py` is the pure token-stream → view-record
+  page view, worker, `sharing_dialog.py` for X25519 member invites, key
+  rotation, and remove-and-rotate); `ast_render.py` is the pure token-stream → view-record
   renderer and stays headless-testable; the query-token section
   (`query_section.py` + the headless `query_run.py` controller) renders the
   token's AST as a live section and opens the condition builder

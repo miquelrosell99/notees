@@ -143,6 +143,9 @@ export interface ShareEnvelopeRow {
   maxAccesses: number | null;
   legacySource: string | null;
   legacyId: string | null;
+  mode: "snapshot" | "live";
+  keyId: string | null;
+  artifactSeq: number | null;
 }
 
 export interface ShareAuditRow {
@@ -179,6 +182,9 @@ interface EnvelopeRaw {
   max_accesses: number | null;
   legacy_source: string | null;
   legacy_id: string | null;
+  mode: "snapshot" | "live";
+  key_id: string | null;
+  artifact_seq: number | null;
 }
 
 function toRow(raw: EnvelopeRaw): ShareEnvelopeRow {
@@ -205,6 +211,9 @@ function toRow(raw: EnvelopeRaw): ShareEnvelopeRow {
     maxAccesses: raw.max_accesses,
     legacySource: raw.legacy_source,
     legacyId: raw.legacy_id,
+    mode: raw.mode ?? "snapshot",
+    keyId: raw.key_id ?? null,
+    artifactSeq: raw.artifact_seq ?? null,
   };
 }
 
@@ -301,6 +310,9 @@ interface InsertInput {
   maxAccesses?: number | null;
   legacySource?: string | null;
   legacyId?: string | null;
+  mode?: "snapshot" | "live";
+  keyId?: string | null;
+  artifactSeq?: number | null;
 }
 
 export class ShareEnvelopeStorage implements ShareDualWriteSink {
@@ -347,6 +359,15 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     }
     if (!columns.has("max_accesses")) {
       this.db.exec("ALTER TABLE share_envelope ADD COLUMN max_accesses INTEGER CHECK (max_accesses IS NULL OR max_accesses > 0)");
+    }
+    if (!columns.has("mode")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN mode TEXT NOT NULL DEFAULT 'snapshot'");
+    }
+    if (!columns.has("key_id")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN key_id TEXT");
+    }
+    if (!columns.has("artifact_seq")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN artifact_seq INTEGER");
     }
   }
 
@@ -562,6 +583,9 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     artifact: string;
     sealedAt?: number | undefined;
     actorId?: string | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
+    artifactSeq?: number | null;
   }): { row: ShareEnvelopeRow; token: string } {
     const token = randomBytes(24).toString("base64url");
     const run = this.db.transaction(() => {
@@ -577,6 +601,9 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
         createdBy: input.createdBy,
         expiresAt: input.expiresAt,
         maxAccesses: input.maxAccesses,
+        mode: input.mode ?? "snapshot",
+        keyId: input.keyId ?? null,
+        artifactSeq: input.artifactSeq ?? null,
       });
       this.recordAudit({
         shareId: row.id,
@@ -677,8 +704,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
           subject_user_id, subject_email, token_digest,
           artifact, artifact_salt, artifact_kdf, display_name,
           sealed_at, replaces_id, created_by, created_at, expires_at, revoked_at,
-          access_count, max_accesses, legacy_source, legacy_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          access_count, max_accesses, legacy_source, legacy_id, mode, key_id, artifact_seq
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         input.id,
         input.kind,
@@ -702,6 +729,9 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
         input.maxAccesses ?? null,
         input.legacySource ?? null,
         input.legacyId ?? null,
+        input.mode ?? "snapshot",
+        input.keyId ?? null,
+        input.artifactSeq ?? null,
       );
     return result.changes > 0;
   }
@@ -759,6 +789,9 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
         createdBy: input.actorId,
         expiresAt: input.expiresAt ?? old.expiresAt,
         maxAccesses: input.maxAccesses ?? old.maxAccesses,
+        mode: old.mode,
+        keyId: old.keyId,
+        artifactSeq: old.mode === "live" ? Date.now() : null,
       });
       const revoked = this.db
         .prepare("UPDATE share_envelope SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
@@ -844,10 +877,15 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
   }
 
   claimPublicArtifact(token: string): string | null {
+    return this.claimPublicLink(token)?.artifact ?? null;
+  }
+
+  claimPublicLink(token: string): { row: ShareEnvelopeRow; artifact: string } | null {
     const run = this.db.transaction(() => {
       const row = this.findByToken(token);
       if (row === null || row.kind !== "link") return null;
-      return this.claimRow(row.id, null)?.artifact ?? null;
+      const claimed = this.claimRow(row.id, null);
+      return claimed?.artifact == null ? null : { row: claimed, artifact: claimed.artifact };
     });
     return run.immediate();
   }

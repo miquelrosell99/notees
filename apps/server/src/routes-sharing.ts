@@ -80,6 +80,22 @@ export function registerSharingRoutes(app: FastifyInstance, ctx: ServerContext):
     return { shares: rows.map(unifiedShareView) };
   });
 
+  // Keyed clients call this right after authoring `object.delete` / `trash.empty`:
+  // under envelope v4 the relay cannot read sealed opType/affectedNodeIds itself.
+  app.post("/sharing/revoke-deleted", async (request) => {
+    const resolved = requireShareAdmin(ctx, request);
+    const parsed = z
+      .object({ nodeIds: z.array(z.string().uuid()).min(1).max(10_000) })
+      .strict()
+      .safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", "nodeIds (1..10000 uuids) required");
+    }
+    const actorId = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
+    const revoked = ctx.shareEnvelope.revokeDeletedNodes(ctx.defaultWorkspace, parsed.data.nodeIds, actorId);
+    return { revoked };
+  });
+
   app.delete("/sharing/shares/:id", async (request) => {
     const resolved = requireShareAdmin(ctx, request);
     const { id } = request.params as { id: string };

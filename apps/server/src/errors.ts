@@ -16,6 +16,7 @@ export type ErrorCode =
   | "scope_denied"
   | "validation_failed"
   | "keying_required"
+  | "keypair_required"
   | "e2ee_required"
   | "not_found"
   | "rate_limited"
@@ -74,6 +75,7 @@ export const ERROR_TAXONOMY: Readonly<
   },
   // Workspace creation refuses to mint without client key custody.
   keying_required: { status: 422, description: "workspace creation requires a wrappedKey bundle (keying is mandatory)" },
+  keypair_required: { status: 422, description: "the invitee has not generated an account key-distribution keypair yet" },
   e2ee_required: { status: 409, description: "the workspace requires sealed client-authored content" },
   not_found: { status: 404, description: "the addressed object/class/asset/workspace/snapshot does not exist" },
   rate_limited: { status: 429, description: "a fixed-window limiter refused the call (global IP, relay batch, login)" },

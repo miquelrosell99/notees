@@ -385,6 +385,15 @@ export function envelopeAad(envelope: {
   return `${envelope.id}.${envelope.workspaceId}.${envelope.keyEpoch ?? 0}.${envelope.keyId ?? ""}`;
 }
 
+/** Validated workspace key epoch of an envelope (absent = epoch 0). */
+export function envelopeKeyEpoch(envelope: Pick<Envelope, "keyEpoch">): number {
+  const epoch = envelope.keyEpoch ?? 0;
+  if (!Number.isSafeInteger(epoch) || epoch < 0) {
+    throw new Error(`keyEpoch must be a nonnegative safe integer: ${epoch}`);
+  }
+  return epoch;
+}
+
 export const PADDING_BUCKET_SIZES = [256, 1024, 4096, 16384] as const;
 
 /**

@@ -127,7 +127,13 @@ export function authorizeWorkspace(
   access: "read" | "write",
 ): void {
   if (principal.kind === "apikey") return;
-  if (ctx.auth.membership(workspaceId, principal.userId) !== null) return;
+  const role = ctx.auth.membership(workspaceId, principal.userId);
+  if (role !== null) {
+    if (access === "write" && role === "reader") {
+      throw new AppError(403, "forbidden", "readers cannot write workspace content");
+    }
+    return;
+  }
   if (access === "write" && !ctx.auth.hasAnyMembership(workspaceId)) {
     // First account to write to an unclaimed workspace adopts it — this is
     // also how a migrated workspace (data present, no membership rows yet)
@@ -147,6 +153,22 @@ export function authorizeWorkspace(
       ? "this workspace belongs to another account"
       : "you are not a member of this workspace",
   );
+}
+
+/**
+ * Refuse writes stamped with an epoch AHEAD of the workspace's active epoch.
+ * Historical epochs (`keyEpoch <= activeEpoch`) stay valid: an outbox backlog
+ * authored before a rotation legitimately pushes older-epoch envelopes.
+ */
+export function assertCurrentWriteEpoch(ctx: ServerContext, workspaceId: string, keyEpoch: number): void {
+  const active = ctx.auth.getActiveKeyEpoch(workspaceId);
+  if (keyEpoch > active) {
+    throw new AppError(
+      409,
+      "conflict",
+      `write keyEpoch ${keyEpoch} is ahead of current workspace epoch ${active}`,
+    );
+  }
 }
 
 /**
@@ -182,9 +204,10 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       const workspaceEnvelopes = envelopes.filter((env) => env.workspaceId === workspaceId);
       await guardRestrictedWrite(ctx, principal, workspaceId, workspaceEnvelopes, writeCapability ?? null);
+      for (const env of workspaceEnvelopes) assertCurrentWriteEpoch(ctx, workspaceId, env.keyEpoch);
     }
     recordActorClaims(ctx, principal, request);
-    const { savedIds } = await ctx.ingestBatch(envelopes);
+    const { savedIds } = await ctx.ingestBatch(envelopes, principal);
     return { savedCount: savedIds.length, savedIds };
   });
 
@@ -514,7 +537,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       restoreEpoch: ctx.relay.restoreEpoch(workspaceId),
       latestSeq: ctx.relay.latestSeq(workspaceId),
     });
-    ctx.bus.subscribe(workspaceId, ws);
+    ctx.bus.subscribe(workspaceId, ws, principal);
 
     ws.on("message", (raw: Buffer | string) => {
       let frame: unknown;
@@ -577,16 +600,12 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       try {
         for (const envWorkspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
           authorizeWorkspace(ctx, principal, envWorkspaceId, "write");
-          await guardRestrictedWrite(
-            ctx,
-            principal,
-            envWorkspaceId,
-            envelopes.filter((env) => env.workspaceId === envWorkspaceId),
-            writeCapability,
-          );
+          const scoped = envelopes.filter((env) => env.workspaceId === envWorkspaceId);
+          await guardRestrictedWrite(ctx, principal, envWorkspaceId, scoped, writeCapability);
+          for (const env of scoped) assertCurrentWriteEpoch(ctx, envWorkspaceId, env.keyEpoch);
         }
         recordActorClaims(ctx, principal, request);
-        const { savedIds } = await ctx.ingestBatch(envelopes);
+        const { savedIds } = await ctx.ingestBatch(envelopes, principal);
         send({ type: "ack", savedIds });
       } catch (error) {
         send({

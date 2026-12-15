@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS asset (
     uploaded_at TEXT NOT NULL,
     -- E2EE: b64u of the per-asset random 12-byte GCM nonce for
     -- sealed blobs (tag ‖ ct). NULL = plaintext asset — behaves as today.
-    iv TEXT
+    iv TEXT,
+    key_epoch INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_asset_hash ON asset (hash);
 
@@ -204,6 +205,9 @@ export class RelayStorage {
     );
     if (!assetColumns.has("iv")) {
       this.db.exec("ALTER TABLE asset ADD COLUMN iv TEXT");
+    }
+    if (!assetColumns.has("key_epoch")) {
+      this.db.exec("ALTER TABLE asset ADD COLUMN key_epoch INTEGER NOT NULL DEFAULT 0");
     }
     // Backfill the first-seq baseline for workspaces that predate workspace_log.
     this.db.exec(
@@ -610,6 +614,15 @@ export class RelayStorage {
 
   // --- asset index (CAS bookkeeping) -------------------------------------------------
 
+  /** True once the workspace holds v4 sealed envelopes or a sealed checkpoint. */
+  isSealedWorkspace(workspaceId: string): boolean {
+    const row = this.db
+      .prepare("SELECT 1 AS found FROM envelope WHERE workspace_id = ? AND protocol_version = 4 LIMIT 1")
+      .get(workspaceId);
+    if (row !== undefined) return true;
+    return this.latestSnapshot(workspaceId)?.sealed === 1;
+  }
+
   recordAsset(asset: {
     assetId: string;
     workspaceId: string;
@@ -620,12 +633,13 @@ export class RelayStorage {
     uploadedAt: string;
     /** b64u 12-byte GCM nonce for sealed blobs; null = plaintext. */
     iv?: string | null;
+    keyEpoch?: number;
   }): void {
     const run = this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO asset (asset_id, workspace_id, hash, mime_type, size, original_name, uploaded_at, iv)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO asset (asset_id, workspace_id, hash, mime_type, size, original_name, uploaded_at, iv, key_epoch)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           asset.assetId,
@@ -636,6 +650,7 @@ export class RelayStorage {
           asset.originalName,
           asset.uploadedAt,
           asset.iv ?? null,
+          asset.keyEpoch ?? 0,
         );
       this.db
         .prepare(
@@ -656,6 +671,7 @@ export class RelayStorage {
         size: number;
         originalName: string;
         iv: string | null;
+        keyEpoch: number;
       }
     | null {
     const row = this.db
@@ -670,6 +686,7 @@ export class RelayStorage {
       size: row.size as number,
       iv: (row.iv as string | null | undefined) ?? null,
       originalName: row.original_name as string,
+      keyEpoch: (row.key_epoch as number | undefined) ?? 0,
     };
   }
 
@@ -687,10 +704,11 @@ export class RelayStorage {
     size: number;
     originalName: string;
     uploadedAt: string;
+    keyEpoch: number;
   }> {
     const rows = this.db
       .prepare(
-        `SELECT asset_id, hash, mime_type, size, original_name, uploaded_at
+        `SELECT asset_id, hash, mime_type, size, original_name, uploaded_at, key_epoch
          FROM asset WHERE workspace_id = ? ORDER BY uploaded_at DESC, asset_id DESC LIMIT ?`,
       )
       .all(workspaceId, limit) as Record<string, unknown>[];
@@ -701,6 +719,7 @@ export class RelayStorage {
       size: row.size as number,
       originalName: row.original_name as string,
       uploadedAt: row.uploaded_at as string,
+      keyEpoch: (row.key_epoch as number | undefined) ?? 0,
     }));
   }
 

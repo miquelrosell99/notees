@@ -11,7 +11,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { isEncryptedPayload, type Envelope } from "@notees/protocol";
+import { isEncryptedPayload, type WireEnvelope } from "@notees/protocol";
 
 import type { ServerConfig } from "./config.js";
 import { actorIdForKey, defaultWorkspaceId, type Principal } from "./identity.js";
@@ -119,7 +119,7 @@ export class ServerContext {
     });
   }
 
-  assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: Envelope[]): void {
+  assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: WireEnvelope[]): void {
     if (this.auth.workspaceKeyStatus(workspaceId) === "missing" && !this.relay.isSealedWorkspace(workspaceId)) return;
     if (envelopes.some((envelope) => !isEncryptedPayload(envelope.payload))) {
       throw new AppError(
@@ -130,16 +130,15 @@ export class ServerContext {
     }
   }
 
-  private assertCurrentEnvelopeEpochs(workspaceId: string, envelopes: Envelope[]): void {
-    const currentEpoch = this.auth.currentKeyEpoch(workspaceId);
+  private assertCurrentEnvelopeEpochs(workspaceId: string, envelopes: WireEnvelope[]): void {
+    const currentEpoch = this.auth.getActiveKeyEpoch(workspaceId);
     for (const envelope of envelopes) {
       if (!isEncryptedPayload(envelope.payload)) continue;
-      const keyEpoch = envelope.keyEpoch ?? 0;
-      if (keyEpoch !== currentEpoch || (currentEpoch > 0 && envelope.keyEpoch === undefined)) {
+      if (envelope.keyEpoch > currentEpoch) {
         throw new AppError(
           409,
           "conflict",
-          `sealed envelope keyEpoch ${envelope.keyEpoch ?? "absent"} does not match current workspace epoch ${currentEpoch}`,
+          `sealed envelope keyEpoch ${envelope.keyEpoch} is ahead of current workspace epoch ${currentEpoch}`,
         );
       }
     }
@@ -153,8 +152,8 @@ export class ServerContext {
   }
 
   /** Persist and fan out sealed envelopes under per-workspace write serialization. */
-  async ingestBatch(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
-    const groups = new Map<string, Envelope[]>();
+  async ingestBatch(envelopes: WireEnvelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
+    const groups = new Map<string, WireEnvelope[]>();
     for (const env of envelopes) {
       const group = groups.get(env.workspaceId);
       if (group !== undefined) group.push(env);
@@ -192,10 +191,9 @@ export class ServerContext {
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
         const committed = fresh.filter((env) => committedById.has(env.id));
-        const deletedNodeIds = committed
-          .filter((env) => env.opType === "object.delete" || env.opType === "trash.empty")
-          .flatMap((env) => env.affectedNodeIds);
-        if (deletedNodeIds.length > 0) this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
+        // Envelope v4 seals opType + affectedNodeIds inside $e: the blind relay
+        // cannot inspect delete ops to auto-revoke shares — keyed clients
+        // revoke affected shares through the management API on delete.
         this.bus.broadcast(
           workspaceId,
           JSON.stringify({

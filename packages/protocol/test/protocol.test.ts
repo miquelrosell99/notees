@@ -52,7 +52,7 @@ function loadFixtures(): FixtureFile[] {
 describe("canonical fixtures (SCHEMA.md gate)", () => {
   const fixtures = loadFixtures();
 
-  it("has exactly the fifty-eight required fixtures", () => {
+  it("has exactly the fifty-nine required fixtures", () => {
     const names = fixtures.map((f) => f.name).sort();
     expect(names).toEqual([
       "card-review.json",
@@ -71,6 +71,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       "class-unassign.json",
       "code-block.json",
       "embed-ref-view.json",
+      "envelope-encrypted-mixed-epochs.json",
       "envelope-encrypted.json",
       "envelope-minimal.json",
       "external-ref.json",
@@ -133,10 +134,13 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
             // v4 wire stubs seal opType + metadata + payload inside $e: open with
             // the fixture's public test key, then validate the flat envelope and
             // its op payload (the lockstep contract for GTK/Flutter replay).
-            const cryptoBlock = (fixture as { crypto?: { workspaceKey: string } }).crypto;
+            const cryptoBlock = (fixture as { crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> } }).crypto;
             expect(cryptoBlock, `${fixture.name} carries its workspace key`).toBeDefined();
-            const key = await importWorkspaceKey(b64uDecode(cryptoBlock!.workspaceKey));
-            const opened = await decryptEnvelope(key, wireEnvelopeSchema.parse(raw));
+            const wire = wireEnvelopeSchema.parse(raw);
+            const encodedKey = cryptoBlock!.workspaceKeys?.[String(wire.keyEpoch)] ?? cryptoBlock!.workspaceKey;
+            expect(encodedKey, `${fixture.name} carries a key for epoch ${wire.keyEpoch}`).toBeDefined();
+            const key = await importWorkspaceKey(b64uDecode(encodedKey!));
+            const opened = await decryptEnvelope(key, wire);
             expect(envelopeSchema.safeParse(opened).success).toBe(true);
             expect(KNOWN_OP_TYPES).toContain(opened.opType);
             const schema = payloadSchemaFor(opened.opType);

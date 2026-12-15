@@ -73,7 +73,7 @@ class IndependentSession implements SharedSpaceMirrorSession {
     const page = this.relay.catchUp(cursor, 1000);
     return {
       envelopes: await Promise.all(
-        (page.envelopes as Envelope[]).map((envelope) => this.crypto.decryptEnvelope(envelope)),
+        page.envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)),
       ),
       nextCursor: page.nextAfterSeq ?? afterCursor,
     };

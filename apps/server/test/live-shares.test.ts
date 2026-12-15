@@ -46,18 +46,7 @@ async function setupLiveShare(srv: TestServer) {
   });
   expect(mint.statusCode).toBe(200);
 
-  const create = await srv.app.inject({
-    method: "POST",
-    url: "/api/shares",
-    headers: { authorization: `Bearer ${token}` },
-    payload: { nodeId: rootId, mode: "live", keyId },
-  });
-  expect(create.statusCode).toBe(201);
-  const share = create.json().share as { token: string; id: string; mode: string; keyId: string };
-  expect(share.mode).toBe("live");
-  expect(share.keyId).toBe(keyId);
-
-  // Seal the initial live bundle at seq 0 (no ops yet).
+  // Seal the initial live bundle at seq 0 (no ops yet) and mint atomically.
   const bundle = {
     v: 1,
     rootNodeId: rootId,
@@ -65,13 +54,16 @@ async function setupLiveShare(srv: TestServer) {
     nodes: [{ id: rootId, parentId: null, contentAst: [{ type: "text", text: "Live root" }], isEmbedded: false, isActive: true }],
   };
   const sealedBundle = await encryptBytes(subtreeKey, new TextEncoder().encode(JSON.stringify(bundle)));
-  const attach = await srv.app.inject({
-    method: "PUT",
-    url: `/api/shares/${share.token}/artifact`,
+  const create = await srv.app.inject({
+    method: "POST",
+    url: "/api/shares",
     headers: { authorization: `Bearer ${token}` },
-    payload: { ciphertext: b64uEncode(sealedBundle), upToSeq: 0 },
+    payload: { nodeId: rootId, mode: "live", keyId, artifact: b64uEncode(sealedBundle) },
   });
-  expect(attach.statusCode).toBe(204);
+  expect(create.statusCode).toBe(201);
+  const share = create.json().share as { token: string; id: string; mode: string; keyId: string };
+  expect(share.mode).toBe("live");
+  expect(share.keyId).toBe(keyId);
   return { token, userId, ws, rootId, subtreeBytes, keyId, subtreeKey, share };
 }
 
@@ -183,7 +175,7 @@ describe("live E2EE share links", () => {
     // Revoking the link kills the stream and 404s catch-up immediately.
     const revoke = await server.app.inject({
       method: "DELETE",
-      url: `/api/shares/${share.token}`,
+      url: `/api/sharing/shares/${share.id}`,
       headers: server.authHeaders,
     });
     expect(revoke.statusCode).toBe(200);

@@ -182,7 +182,8 @@ export class ApiClient {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    return (await response.json()) as T;
+    const text = await response.text();
+    return (text === "" ? undefined : JSON.parse(text)) as T;
   }
 
   async patchJson<T>(path: string, body: unknown): Promise<T> {

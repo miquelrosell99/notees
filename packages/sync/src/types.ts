@@ -219,8 +219,8 @@ export interface EnvelopeCrypto {
   decryptEnvelope(envelope: WireEnvelope): Promise<Envelope>;
   encryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
   decryptSnapshot(bytes: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
-  encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array }>;
-  decryptAsset(iv: Uint8Array, blob: Uint8Array): Promise<Uint8Array>;
+  encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch?: number }>;
+  decryptAsset(iv: Uint8Array, blob: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
   /** Bearer write-capability token for a subtree keyId (restricted writers). */
   writeCapabilityFor?(keyId: string): string | undefined;
 }

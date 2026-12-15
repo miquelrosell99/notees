@@ -10,10 +10,12 @@ import { z } from "zod";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { resolvePrincipal, type ResolvedRequest } from "./routes-auth.js";
-import type { ShareEnvelopeRow } from "./share-envelope.js";
+import { envelopeIsLive, type ShareEnvelopeRow } from "./share-envelope.js";
 import { renderShareViewer } from "./share-viewer.js";
+import { renderLiveShareViewer } from "./live-share-viewer.js";
 
 export const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
+const LIVE_HEARTBEAT_MS = 15_000;
 
 interface ArtifactRevision {
   sourceRevision: number;
@@ -68,16 +70,28 @@ const createBodySchema = z
     sealedAt: shareSealedAtSchema.optional(),
     expiresAt: shareExpirySchema.optional(),
     maxAccesses: shareMaxAccessesSchema.optional(),
+    mode: z.enum(["snapshot", "live"]).default("snapshot"),
+    keyId: z.string().regex(/^[A-Za-z0-9_-]{32}$/).optional(),
   })
   .strict()
   .refine((body) => body.expiresAt === undefined || body.expiresAt > Date.now(), {
     message: "expiresAt must be in the future",
+  })
+  .refine((body) => body.mode !== "live" || body.keyId !== undefined, {
+    message: "mode 'live' requires the subtree keyId",
   })
   .refine((body) => artifactRevisionMatches(body, body.artifact), {
     message: "sourceRevision and sealedAt must match the sealed artifact envelope",
   });
 
 const listQuerySchema = z.object({ nodeId: z.string().uuid().optional() }).strict();
+
+const liveCatchUpSchema = z
+  .object({
+    afterSeq: z.number().int().nonnegative().default(0),
+    limit: z.number().int().min(1).max(1000).default(1000),
+  })
+  .strict();
 
 export function requireShareAdmin(ctx: ServerContext, request: FastifyRequest): ResolvedRequest {
   const resolved = resolvePrincipal(ctx, request);
@@ -110,6 +124,8 @@ export function shareEnvelopeView(row: ShareEnvelopeRow, token?: string): Record
     replacesId: row.replacesId,
     accessCount: row.accessCount,
     maxAccesses: row.maxAccesses,
+    mode: row.mode,
+    keyId: row.keyId,
   };
 }
 
@@ -119,6 +135,16 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
     const parsed = createBodySchema.safeParse(request.body);
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid share request");
+    }
+    if (parsed.data.mode === "live") {
+      const grant = ctx.auth.getSubtreeKeyGrant(ctx.defaultWorkspace, parsed.data.keyId!);
+      if (grant === null || grant.revokedAt !== null || grant.rootNodeId !== parsed.data.nodeId) {
+        throw new AppError(
+          422,
+          "validation_failed",
+          "a live share requires an active subtree key grant bound to this nodeId — register the subtree key first",
+        );
+      }
     }
     const actorId = actorForShare(ctx, resolved);
     const { row, token } = ctx.shareEnvelope.mintLink({
@@ -130,6 +156,9 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
       artifact: parsed.data.artifact,
       sealedAt: parsed.data.sealedAt,
       actorId,
+      mode: parsed.data.mode,
+      ...(parsed.data.keyId !== undefined ? { keyId: parsed.data.keyId } : {}),
+      ...(parsed.data.mode === "live" ? { artifactSeq: ctx.relay.latestSeq(ctx.defaultWorkspace) } : {}),
     });
     reply.code(201);
     return { share: shareEnvelopeView(row, token) };
@@ -146,11 +175,29 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 }
 
+function requireLiveShare(ctx: ServerContext, token: string): ShareEnvelopeRow {
+  const row = ctx.shareEnvelope.findByToken(token);
+  if (
+    row === null ||
+    row.kind !== "link" ||
+    row.mode !== "live" ||
+    row.keyId === null ||
+    !envelopeIsLive(row)
+  ) {
+    throw new AppError(404, "not_found", "share link not found");
+  }
+  return row;
+}
+
 export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/s/:token", async (request, reply) => {
     const { token } = request.params as { token: string };
-    const artifact = ctx.shareEnvelope.claimPublicArtifact(token);
-    if (artifact === null) {
+    const claimed = ctx.shareEnvelope.claimPublicLink(token);
+    if (claimed === null) {
+      throw new AppError(404, "not_found", "share link not found");
+    }
+    const { row, artifact } = claimed;
+    if (row.mode === "live" && row.keyId === null) {
       throw new AppError(404, "not_found", "share link not found");
     }
     return reply
@@ -160,8 +207,93 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
       .header("referrer-policy", "no-referrer")
       .header(
         "content-security-policy",
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       )
-      .send(renderShareViewer(artifact));
+      .send(
+        row.mode === "live"
+          ? renderLiveShareViewer({
+              token,
+              workspaceId: row.workspaceId,
+              keyId: row.keyId!,
+              artifact,
+              artifactSeq: row.artifactSeq ?? 0,
+            })
+          : renderShareViewer(artifact),
+      );
+  });
+
+  // Public live-link catch-up: serves ONLY envelopes stamped with the share's
+  // subtree keyId — workspace-epoch envelopes never leave the relay here.
+  app.post("/api/shares/:token/catch-up", async (request) => {
+    const { token } = request.params as { token: string };
+    const row = requireLiveShare(ctx, token);
+    const parsed = liveCatchUpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", "invalid live catch-up request");
+    }
+    const page = ctx.relay.catchUpByKeyId(row.workspaceId, row.keyId!, parsed.data.afterSeq, parsed.data.limit);
+    return { ...page, latestSeq: ctx.relay.latestSeq(row.workspaceId) };
+  });
+
+  // Read-only Server-Sent Events stream of this subtree key's live envelopes.
+  // Revocation/expiry is re-checked on every frame and every heartbeat.
+  app.get("/api/shares/:token/events", async (request, reply) => {
+    const { token } = request.params as { token: string };
+    const row = requireLiveShare(ctx, token);
+    const keyId = row.keyId!;
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    reply.raw.write(": connected\n\n");
+
+    const isOpen = (): boolean => reply.raw.writable && !reply.raw.destroyed;
+    const close = (): void => {
+      unsubscribe();
+      clearInterval(heartbeat);
+      if (!reply.raw.destroyed) reply.raw.end();
+    };
+    const unsubscribe = ctx.bus.onBroadcast(row.workspaceId, (message) => {
+      if (!envelopeIsLive(ctx.shareEnvelope.get(row.id) ?? row)) {
+        close();
+        return;
+      }
+      try {
+        const frame = JSON.parse(message) as {
+          type?: string;
+          envelopes?: Array<{ id: string; keyId?: string }>;
+          seqs?: Record<string, number>;
+        };
+        if (frame.type !== "ops" || !Array.isArray(frame.envelopes)) return;
+        const scoped = frame.envelopes.filter((env) => env.keyId === keyId);
+        if (scoped.length === 0) return;
+        const seqs: Record<string, number> = {};
+        for (const env of scoped) {
+          const seq = frame.seqs?.[env.id];
+          if (typeof seq === "number") seqs[env.id] = seq;
+        }
+        if (isOpen()) {
+          reply.raw.write(`event: ops\ndata: ${JSON.stringify({ envelopes: scoped, seqs })}\n\n`);
+        }
+      } catch {
+        // A malformed bus frame never tears down the stream.
+      }
+    });
+    const heartbeat = setInterval(() => {
+      const current = ctx.shareEnvelope.get(row.id);
+      if (current === null || !envelopeIsLive(current)) {
+        if (isOpen()) reply.raw.write("event: revoked\ndata: {}\n\n");
+        close();
+        return;
+      }
+      if (isOpen()) reply.raw.write(": ping\n\n");
+    }, LIVE_HEARTBEAT_MS);
+    heartbeat.unref?.();
+    request.raw.on("close", close);
   });
 }

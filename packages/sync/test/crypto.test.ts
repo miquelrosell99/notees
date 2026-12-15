@@ -312,7 +312,7 @@ describe("E2EE sync boundary", () => {
       writeCapabilities: new Map([[keyId, token]]),
     });
     const batches: Array<{ keyIds: Array<string | undefined>; capability: string | null }> = [];
-    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/batch")) {
         const body = JSON.parse(String(init?.body)) as { envelopes: Array<{ keyId?: string }> };

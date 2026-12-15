@@ -905,10 +905,10 @@ describe("fixture convergence (property-wire batch)", () => {
       }
       const opened: Record<string, unknown>[] = [];
       for (const env of envelopes) {
-        const parsed = envelopeSchema.parse(env);
-        const key = keys.get(parsed.keyEpoch ?? 0);
-        if (key === undefined) throw new Error(`fixture has no workspace key for epoch ${parsed.keyEpoch ?? 0}`);
-        opened.push(await decryptEnvelope(key, parsed));
+        const wire = wireEnvelopeSchema.parse(env);
+        const key = keys.get(wire.keyEpoch);
+        if (key === undefined) throw new Error(`fixture has no workspace key for epoch ${wire.keyEpoch}`);
+        opened.push(await decryptEnvelope(key, wire));
       }
       return opened;
     }

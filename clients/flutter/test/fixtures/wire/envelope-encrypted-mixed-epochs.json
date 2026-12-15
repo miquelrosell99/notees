@@ -1,8 +1,7 @@
 {
-  "comment": "Mixed-epoch E2EE fixture: absent keyEpoch selects workspaceKeys[0], while the second envelope explicitly selects epoch 1. Payload bytes, AAD = envelope.id.envelope.workspaceId, and the tag-first $e layout are identical across epochs. Companion clients select the key before decrypting and then validate and apply each plaintext payload.",
+  "comment": "Mixed-epoch E2EE fixture (envelope v4): each sealed stub selects its workspace key by clear keyEpoch (0 and 1); AAD binds id.workspaceId.keyEpoch.keyId. Companion clients select the epoch key before opening and schema-validating the inner record.",
   "crypto": {
-    "version": 2,
-    "aad": "envelope.id.envelope.workspaceId",
+    "version": 4,
     "workspaceKeys": {
       "0": "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo",
       "1": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI"
@@ -11,46 +10,25 @@
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-0000000001a1",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "hlc": {
-        "physical": 1727200000000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-0000000000fc"
-      ],
-      "opType": "object.create",
-      "timestamp": "2024-09-24T17:46:40.000Z",
+      "keyEpoch": 0,
       "payload": {
         "$e": {
-          "iv": "FO6CtBoEWNh065w4",
-          "ct": "jqZIHrMS4v8XMswdZ2N9q1-QfVBWxgqPoDxR743Ccxl8JnkAIA4ijZsRrupqYlRTJQw5-q8NH6ZIp0Sc5Vji4_HVlFo1LBvQFk7Ox0LJ6lUYQm73dOlp166qkIYS6rliwbOkD3P_qV9kFgKOf_w5XJK54JiI9Er5UV-du4tREBF0FYifjbU045Y1Z19B2QDUxsC2xSCyRKqblfgngr07c_hntQ"
+          "iv": "Cb96BAWVTW6Z_nFX",
+          "ct": "X13zd6x6MHD_BbuzGWDSSodfVviKoonkW5iDKy29OWdJBfISkxgn3MuLf8j23w1oylWwfUe8aXXAo62dTnhNxUkVP8W7SwU2DH7sWbQRw1_vg9-y40GkztiKit3buDmeeS_X7SMv_TP2zyXcvVxHC9aaHAb0dXsmM1e2Tn9cFqn4YqPwWNqt3iXUR9pDteybOnB4mb4jzvimB_xO-IgvfADHe1kJU2kvafoJ2xmtdDQxaQz2czNggaD_pBQhiaBfOdW-dhAZsyQs7A_bWRElJwOU-BcbAdZ-Sur0hZu4cOeV3NS_7_sUK8GvtMLBzGWEf30RlLFYuWDUC9Aa5BInRCZJE5bQXSOtOthydls9RYzfJBM4ZMkumZNRZGBF0TQ11cka4hWhvh8Jo75e6m2UJFaIUroyBsK1CZb7gc4nC472Orb-8afk_tnp0_LYORYgA5Zcup8j2PKA9PfDNfrIjCxPcTcmdT3m1ZVnoVVKTP7qGwPv95WW"
         }
       }
     },
     {
       "id": "0192a000-0000-7000-8000-0000000001a2",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "hlc": {
-        "physical": 1727200002000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-0000000000fc"
-      ],
-      "opType": "object.update",
-      "timestamp": "2024-09-24T17:46:42.000Z",
       "keyEpoch": 1,
       "payload": {
         "$e": {
-          "iv": "uUUuXWyhkChx6Fyv",
-          "ct": "B1mB-1N7xlTttjzinJpGyuhOlSLCvOBsueqXdy4Hc6QHzl_lzTzfju29081N--l6vD6p9ffiwvTfwXKcXluFoI1tnzHuc2hTbgo_BcKR7tUt"
+          "iv": "cxirInpAoJ0oNj2j",
+          "ct": "EjHUstYT9N2o0xHSv7SWShZrNb0IdiQP-8fI81Vze2Ao4S3cEeo08KEXnAm8agC23NdocoBR_oYvSoEMNpb_6zEFH_d7Xg_aIXHppKv2aAXXYeG5o5fyi0cNH74WYRqD0lK1KbYAY6s5oupzhmH3d9P9lX8a16E24v8DXSTdX2LsqMJUAJC9eQwDmqd7kpKHJxOg4c4ln-ip6AnfxIt9vHR6hgrCVkX1f9UJLfaXEoBI-8jcMk35q_pxjpBj0CL7KP_8n34NPRFzHCG0BIei-UiE8-pc5EQ2qpNMoMNvj80RZlQ1s2xt0_YtolDHnd3ZuUyLc9RVq1u6mZsz0knFIxTvPG0ULmb4GmytmQr0E8qvGivZLiYxJ3B5JJN6Z-0kAKWELAP2JTK_odyOfukEFzcm9QGJswW01p-_sHwkYzoVJgg7wu0GQASSAJ44tC6KJEzWmVJgQrnzBtJ5MNG_qWmevzB7n3PCVolGVZ5NjePQwUAHyEA"
         }
       }
     }

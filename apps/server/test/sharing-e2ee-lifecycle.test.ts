@@ -217,7 +217,7 @@ describe("transactional artifact claims", () => {
 });
 
 describe("source and workspace lifecycle", () => {
-  it("revokes public and sealed shares from outer delete metadata once, without reading the sealed payload", async () => {
+  it("revokes public and sealed shares via the keyed-client revoke-deleted call (v4 seals opType + affectedNodeIds)", async () => {
     server = await makeTestServer();
     const nodeId = crypto.randomUUID();
     const link = (await mintLink(nodeId)).json().share;
@@ -228,19 +228,33 @@ describe("source and workspace lifecycle", () => {
       payload: confidentialBody(nodeId),
     });
     const sealedId = confidential.json().share.id as string;
-    const deletion = {
-      ...testEnvelope({
-        workspaceId: server.ctx.defaultWorkspace,
-        opType: "object.delete",
-        payload: { $e: { iv: "aXY", ct: "Y2lwaGVydGV4dA" } },
-      }),
-      affectedNodeIds: [nodeId],
-    };
+    const deletion = testEnvelope({
+      workspaceId: server.ctx.defaultWorkspace,
+      opType: "object.delete",
+      payload: { objectId: nodeId },
+    });
+    deletion.affectedNodeIds = [nodeId];
 
     expect((await ingest(server, [deletion])).statusCode).toBe(200);
+    // The blind relay cannot read the sealed opType/affectedNodeIds — shares stay live
+    // until the keyed client (which authored the delete) calls revoke-deleted.
+    expect(server.ctx.shareEnvelope.get(link.id)!.revokedAt).toBeNull();
+    const revoke = await server.app.inject({
+      method: "POST",
+      url: "/api/sharing/revoke-deleted",
+      headers: { ...json, ...server.authHeaders },
+      payload: { nodeIds: [nodeId] },
+    });
+    expect(revoke.statusCode).toBe(200);
+    expect(revoke.json().revoked).toBe(2);
     expect(server.ctx.shareEnvelope.get(link.id)!.revokedAt).not.toBeNull();
     expect(server.ctx.shareEnvelope.get(sealedId)!.revokedAt).not.toBeNull();
-    expect((await ingest(server, [deletion])).statusCode).toBe(200);
+    await server.app.inject({
+      method: "POST",
+      url: "/api/sharing/revoke-deleted",
+      headers: { ...json, ...server.authHeaders },
+      payload: { nodeIds: [nodeId] },
+    });
 
     for (const id of [link.id, sealedId]) {
       const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: id });
@@ -249,23 +263,33 @@ describe("source and workspace lifecycle", () => {
     expect((await server.app.inject({ method: "GET", url: `/s/${link.token}` })).statusCode).toBe(404);
   });
 
-  it("applies the same revocation to trash.empty using the pre-empty subtree ids", async () => {
+  it("applies the same client-driven revocation to trash.empty using the pre-empty subtree ids", async () => {
     server = await makeTestServer();
     const nodeId = crypto.randomUUID();
     const link = (await mintLink(nodeId)).json().share;
-    const emptied = {
-      ...testEnvelope({
-        workspaceId: server.ctx.defaultWorkspace,
-        opType: "trash.empty",
-        payload: { $e: { iv: "aXY", ct: "Y2lwaGVydGV4dA" } },
-      }),
-      affectedNodeIds: [nodeId],
-    };
+    const emptied = testEnvelope({
+      workspaceId: server.ctx.defaultWorkspace,
+      opType: "trash.empty",
+      payload: {},
+    });
+    emptied.affectedNodeIds = [nodeId];
 
     expect((await ingest(server, [emptied])).statusCode).toBe(200);
+    const revoke = await server.app.inject({
+      method: "POST",
+      url: "/api/sharing/revoke-deleted",
+      headers: { ...json, ...server.authHeaders },
+      payload: { nodeIds: [nodeId] },
+    });
+    expect(revoke.statusCode).toBe(200);
     expect(server.ctx.shareEnvelope.get(link.id)!.revokedAt).not.toBeNull();
     expect((await server.app.inject({ method: "GET", url: `/s/${link.token}` })).statusCode).toBe(404);
-    expect((await ingest(server, [emptied])).statusCode).toBe(200);
+    await server.app.inject({
+      method: "POST",
+      url: "/api/sharing/revoke-deleted",
+      headers: { ...json, ...server.authHeaders },
+      payload: { nodeIds: [nodeId] },
+    });
     expect(server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: link.id }).filter((event) => event.event === "revoke")).toHaveLength(1);
   });
 
