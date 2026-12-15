@@ -17,28 +17,18 @@ export interface PersistedSyncState {
   receivedHlc: Hlc;
   restoreEpoch: number;
   /**
-   * The lowest server seq skipped while locked (a realtime `$e` frame with no
-   * crypto provider). Non-null ⇒ the durable cursor was advanced past sealed
-   * frames this session could not read; installing a key rewinds the cursor
-   * to re-fetch them. Null/absent = nothing skipped.
+   * The server `upToSeq` watermark at the last snapshot this device uploaded
+   * to the relay. Persisted so a short-lived client (CLI-style — a fresh
+   * engine every invocation) does not re-upload the whole projection after
+   * every restart whenever the relay's checkpoint is older than the log.
+   * Null/absent = nothing uploaded yet this epoch (an epoch bump resets it).
    */
-  firstSkippedSeq?: number | null;
-  /**
-   * The receivedHlc watermark at the last snapshot this device uploaded to
-   * the relay. Persisted so a short-lived client (CLI-style — a fresh engine
-   * every invocation) does not re-upload the whole projection after every
-   * restart whenever the relay's checkpoint carries a lower hlc than this
-   * device's watermark (a lagging device's compaction/upload, a backup
-   * restore): within one session uploadedSnapshotHlc already gates the
-   * re-upload, and restarts must not weaken that. Null/absent = nothing
-   * uploaded yet this epoch (an epoch bump resets it).
-   */
-  uploadedSnapshotHlc?: Hlc | null;
+  uploadedSnapshotSeq?: number | null;
   /**
    * Wall-clock ms (engine clock) of the last successful snapshot upload — the
    * durable anchor of the min-interval upload throttle. Null/absent = nothing
    * uploaded yet this epoch (an epoch bump resets it, same as
-   * uploadedSnapshotHlc: the wiped relay needs the re-upload promptly).
+   * uploadedSnapshotSeq: the wiped relay needs the re-upload promptly).
    */
   lastSnapshotUploadAt?: number | null;
   /**

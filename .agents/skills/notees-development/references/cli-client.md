@@ -36,7 +36,7 @@ and the monorepo root's `docs/developers/development.md`.
 5. **Docs are part of the change.** Same-pass updates to `clients/cli/README.md`
    (commands, flags, behavior) and command help text.
 6. **No legacy version names.** Live wire/format identifiers (`/api/relay/v2`,
-   envelope v3, `notees-json-archive` v1, `v2.0.0-mN` tags) stay exact; no
+   envelope v4, `notees-json-archive` v1, `v2.0.0-mN` tags) stay exact; no
    narrative v1/v2 qualifiers or M1–M5 milestone labels.
 7. **`--json` is the stable machine surface.** The JSON output shape is
    additive-only; human-readable text may change freely. Exit codes follow

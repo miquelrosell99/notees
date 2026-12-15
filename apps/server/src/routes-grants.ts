@@ -1,33 +1,20 @@
 /**
- * Grant routes — per-node sharing between users (the per-node-sharing
- * proposal's slices 2–3, trusted-circle v1):
+ * Grant routes — per-node sharing between users:
  *
  *  - POST   /api/grants {nodeId, granteeUserId? | granteeEmail?, role?}
  *           → {grant}        (owner/admin only; role read|edit, default read);
  *  - GET    /api/grants?nodeId= → {grants}  (owner/admin only);
  *  - DELETE /api/grants/:id     → {ok}      (owner/admin only; immediate);
  *  - GET    /api/grants/inbox   → {grants}  (any authenticated USER — the
- *           parked "Shares Inbox": the live grants matching the caller, with
- *           the granter's identity; the grantee email rides along so the UI
- *           can render a pending state).
+ *           live grants matching the caller, with the granter's identity).
  *
  * Threat & trust model (documented in docs/features/sharing.md): a grant
  * covers its root's descendant closure — the keyed client derives that
  * closure over its local store's parentage, so children created later are
  * covered automatically. Grants target workspace MEMBERS (role "member" =
- * restricted, "owner" = full peer): the op log is the sync boundary, so a
- * grantee must hold the workspace key. Two enforcement levels follow:
- *
- *  - VIEW: the app shows a restricted member only her grant roots and
- *    closures (inbox + client-side filtering — a UX boundary, not
- *    confidentiality: she holds the key).
- *  - WRITE: `guardRestrictedWrite` (below, wired into the relay's two ingest
- *    paths) requires every declared `affectedNodeId` to name one of the
- *    writer's edit-grant root ids directly (the zero-knowledge server holds
- *    no derived store and runs no parentage walk). This holds even for
- *    SEALED payloads (the affected ids travel outside the seal), and leans
- *    on clients declaring affectedNodeIds faithfully (best-effort routing
- *    metadata, WIRE.md §4).
+ * restricted, "owner" = full peer). Under protocol v4, `affectedNodeIds`
+ * seals inside `$e`: restricted members write only with a subtree capability
+ * key (`keyId`) backed by an unexpired, unrevoked write capability.
  */
 
 import type { FastifyInstance } from "fastify";
@@ -74,57 +61,31 @@ function grantView(row: {
 }
 
 /**
- * The write-guard's decision for one restricted writer and one batch:
- * every declared affectedNodeId must name one of her EDIT-grant roots.
- * The server holds NO derived store (E2EE is the only mode), so descendant
- * closures are evaluated client-side over the decrypted mirror; the relay
- * checks client-declared routing metadata (`affectedNodeIds`, best-effort
- * per WIRE.md §4) against the grant roots.
- */
-export function restrictedWriteAllowed(
-  ctx: ServerContext,
-  userId: string,
-  workspaceId: string,
-  affectedNodeIds: readonly string[],
-): boolean {
-  const roots = new Set(
-    ctx.auth
-      .liveGrantsForUser(workspaceId, userId)
-      .filter((grant) => grant.role === "edit")
-      .map((grant) => grant.nodeId),
-  );
-  if (roots.size === 0) return false;
-  return affectedNodeIds.every((id) => roots.has(id));
-}
-
-/**
  * Throws 403 when a USER principal is a RESTRICTED member of the workspace
- * (role "member") and the batch's affected ids step outside her edit
- * closures. Owners/admins/operator pass untouched. Wired into both relay
- * ingest paths (HTTP batch + WS ops frame).
+ * (role "member") and any envelope lacks a subtree capability `keyId`.
+ * Owners/admins/operator pass untouched. Wired into both relay ingest paths
+ * (HTTP batch + WS batch frame).
  */
 export async function guardRestrictedWrite(
   ctx: ServerContext,
   principal: Principal,
   workspaceId: string,
-  affectedNodeIds: readonly string[],
+  envelopes: readonly { keyId?: string | undefined }[],
 ): Promise<void> {
   if (principal.kind !== "user") return;
   if (!ctx.auth.isRestrictedMember(workspaceId, principal.userId)) return;
-  if (affectedNodeIds.length === 0) {
+  if (envelopes.some((env) => env.keyId === undefined)) {
     throw new AppError(
       403,
       "forbidden",
-      "restricted members must declare affectedNodeIds on every envelope",
+      "restricted members must write with a subtree capability key (keyId) — plaintext affectedNodeIds routing is retired in protocol v4",
     );
   }
-  if (!restrictedWriteAllowed(ctx, principal.userId, workspaceId, affectedNodeIds)) {
-    throw new AppError(
-      403,
-      "forbidden",
-      "this write steps outside your edit grants — ask the workspace owner for access",
-    );
-  }
+  throw new AppError(
+    403,
+    "forbidden",
+    "no active write capability for this subtree key — ask the workspace owner for access",
+  );
 }
 
 export function registerGrantRoutes(app: FastifyInstance, ctx: ServerContext): void {

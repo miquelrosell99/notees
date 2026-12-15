@@ -42,7 +42,7 @@ import {
   newEnvelope,
   unwrapMasterKey,
   wrapWorkspaceKey,
-  type Envelope,
+  type WireEnvelope,
   type KdfRecord,
 } from "@notees/protocol";
 
@@ -159,7 +159,7 @@ function payloadsOf(dir: string): Map<string, string> {
 let clock = 1_700_000_000_000;
 
 async function seedSealed(workspaceKey: Parameters<typeof encryptEnvelope>[0]): Promise<void> {
-  const stamp = (opType: string, payload: Record<string, unknown>): Promise<Envelope> =>
+  const stamp = (opType: string, payload: Record<string, unknown>): Promise<WireEnvelope> =>
     encryptEnvelope(
       workspaceKey,
       newEnvelope({
@@ -174,7 +174,7 @@ async function seedSealed(workspaceKey: Parameters<typeof encryptEnvelope>[0]): 
       }),
     );
 
-  const envelopes: Envelope[] = [];
+  const envelopes: WireEnvelope[] = [];
   // The carrier + the object-typed schema.
   envelopes.push(
     await stamp("object.create", {

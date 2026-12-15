@@ -18,7 +18,7 @@ import { uuidv7 } from "uuidv7";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { WebSocket } from "ws";
 
-import type { Envelope } from "@notees/protocol";
+import type { WireEnvelope } from "@notees/protocol";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./identity.js";
@@ -47,8 +47,10 @@ const snapshotDataQuerySchema = z.object({
 
 const snapshotPutQuerySchema = z.object({
   workspaceId: z.string().uuid(),
-  physical: z.coerce.number().int().nonnegative(),
-  logical: z.coerce.number().int().nonnegative(),
+  /** Server seq the sealed checkpoint covers (must not exceed the relay's latestSeq). */
+  upToSeq: z.coerce.number().int().nonnegative(),
+  /** Keyring epoch the checkpoint was sealed under (default 0). */
+  keyEpoch: z.coerce.number().int().nonnegative().default(0),
 });
 
 const snapshotPartPutQuerySchema = z.object({
@@ -64,8 +66,8 @@ const snapshotCommitQuerySchema = z.object({
   upload: z.string().uuid(),
   /** The number of parts the client claims; must match the staged indexes exactly. */
   parts: z.coerce.number().int().positive(),
-  physical: z.coerce.number().int().nonnegative(),
-  logical: z.coerce.number().int().nonnegative(),
+  upToSeq: z.coerce.number().int().nonnegative(),
+  keyEpoch: z.coerce.number().int().nonnegative().default(0),
 });
 
 /** Whether an encoding header (Accept-Encoding / Content-Encoding) carries a gzip token. */
@@ -148,23 +150,24 @@ export function authorizeWorkspace(
 }
 
 /**
- * Actor → user attribution: for USER principals, every envelope's actorId is
- * claimed for that user at first authenticated ingest (the operator key and
- * scoped keys record nothing — their writes read as the server actor or are
- * rejected upstream). Feeds `GET /actors`, the client-side "created/edited
- * by" name resolution.
+ * Actor → user attribution: protocol v4 seals per-envelope actorIds inside
+ * `$e`, so a USER principal optionally attributes its OWN device actor via
+ * the `X-Actor-Id` header at authenticated ingest (first claim wins). The
+ * operator key and scoped keys record nothing. Feeds `GET /actors`.
  */
-function recordActorClaims(ctx: ServerContext, principal: Principal, envelopes: Envelope[]): void {
+function recordActorClaims(ctx: ServerContext, principal: Principal, request: FastifyRequest): void {
   if (principal.kind !== "user") return;
-  for (const env of envelopes) {
-    ctx.auth.recordActorClaim(env.actorId, principal.userId);
+  const header = request.headers["x-actor-id"];
+  const parsed = z.string().uuid().safeParse(Array.isArray(header) ? header[0] : header);
+  if (parsed.success) {
+    ctx.auth.recordActorClaim(parsed.data, principal.userId);
   }
 }
 
 export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.post("/batch", async (request) => {
     const principal = requireCredential(ctx, request);
-    let envelopes: Envelope[];
+    let envelopes: WireEnvelope[];
     try {
       envelopes = validateRelayBatch(request.body);
     } catch (error) {
@@ -176,14 +179,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     for (const workspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       const workspaceEnvelopes = envelopes.filter((env) => env.workspaceId === workspaceId);
-      await guardRestrictedWrite(
-        ctx,
-        principal,
-        workspaceId,
-        workspaceEnvelopes.flatMap((env) => env.affectedNodeIds),
-      );
+      await guardRestrictedWrite(ctx, principal, workspaceId, workspaceEnvelopes);
     }
-    recordActorClaims(ctx, principal, envelopes);
+    recordActorClaims(ctx, principal, request);
     const { savedIds } = await ctx.ingestBatch(envelopes);
     return { savedCount: savedIds.length, savedIds };
   });
@@ -223,10 +221,10 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (snapshot === null) {
       return {
         snapshotId: "",
-        hlc: { physical: 0, logical: 0 },
         hasSnapshot: false,
         restoreEpoch,
         upToSeq: null,
+        keyEpoch: 0,
         sealed: false,
         oldestSeq,
         prunedEnvelopeCount,
@@ -234,10 +232,10 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     return {
       snapshotId: snapshot.id,
-      hlc: { physical: snapshot.hlc_physical, logical: snapshot.hlc_logical },
       hasSnapshot: true,
       restoreEpoch,
       upToSeq: snapshot.up_to_seq,
+      keyEpoch: snapshot.key_epoch,
       sealed: snapshot.sealed === 1,
       oldestSeq,
       prunedEnvelopeCount,
@@ -281,9 +279,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   app.put("/snapshot/data", { bodyLimit: SNAPSHOT_PUT_BODY_LIMIT }, async (request, reply) => {
     const parsed = snapshotPutQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      throw new AppError(422, "validation_failed", "workspaceId, physical and logical query parameters required");
+      throw new AppError(422, "validation_failed", "workspaceId and upToSeq query parameters required");
     }
-    const { workspaceId, physical, logical } = parsed.data;
+    const { workspaceId, upToSeq, keyEpoch } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
     if ("mode" in (request.query as Record<string, unknown>)) {
       // mode=import is RETIRED with the E2EE-only removal: the branch
@@ -324,17 +322,20 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (body.length === 0) {
       throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
     }
-    // The checkpoint is SEALED by construction — E2EE is the only mode, so
-    // every upload is a keyed client's opaque blob (a corrupt sealed image
-    // fails loudly at client restore; the server cannot and does not
-    // inspect it). The sanity/seed-parity gates that judged PLAINTEXT
-    // checkpoints died with the plaintext upload; the parity probe survives
-    // for the server-side PLAINTEXT images (the compact prune baseline, the
-    // clone/install path).
+    // The checkpoint is SEALED by construction — the server stores opaque
+    // bytes and checks only that the declared watermark does not run ahead
+    // of the relay's log.
+    const latestSeq = ctx.relay.latestSeq(workspaceId);
+    if (upToSeq > latestSeq) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        `snapshot upToSeq ${upToSeq} exceeds the relay's latest seq ${latestSeq}`,
+      );
+    }
     const snapshotId = uuidv7();
-    const upToSeq = ctx.relay.latestSeq(workspaceId);
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body);
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body);
     } catch (error) {
       if (error instanceof SnapshotGuardError) {
         throw new AppError(422, "validation_failed", error.message);
@@ -342,12 +343,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw error;
     }
     reply.code(201);
-    return {
-      snapshotId,
-      workspaceId,
-      upToHlc: { physical, logical },
-      upToSeq,
-    };
+    return { snapshotId, workspaceId, upToSeq, keyEpoch };
   });
 
   app.put("/snapshot/data/part", async (request, reply) => {
@@ -391,9 +387,9 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
   app.post("/snapshot/data/commit", async (request, reply) => {
     const parsed = snapshotCommitQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      throw new AppError(422, "validation_failed", "workspaceId, upload, parts, physical and logical query parameters required");
+      throw new AppError(422, "validation_failed", "workspaceId, upload, parts and upToSeq query parameters required");
     }
-    const { workspaceId, upload, parts, physical, logical } = parsed.data;
+    const { workspaceId, upload, parts, upToSeq, keyEpoch } = parsed.data;
     requireCredential(ctx, request, workspaceId, "write");
     const stored = ctx.relay.listSnapshotPartIndexes(upload);
     if (stored.length === 0) {
@@ -410,13 +406,17 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (body.length === 0) {
       throw new AppError(422, "validation_failed", "snapshot data must be a non-empty image");
     }
-    // The committed checkpoint is SEALED by construction (E2EE is the only
-    // mode) — the plaintext sanity/parity gates are retired with the
-    // plaintext upload (see the single PUT).
+    const latestSeq = ctx.relay.latestSeq(workspaceId);
+    if (upToSeq > latestSeq) {
+      throw new AppError(
+        422,
+        "validation_failed",
+        `snapshot upToSeq ${upToSeq} exceeds the relay's latest seq ${latestSeq}`,
+      );
+    }
     const snapshotId = uuidv7();
-    const upToSeq = ctx.relay.latestSeq(workspaceId);
     try {
-      ctx.relay.saveSnapshot(workspaceId, snapshotId, { physical, logical }, upToSeq, body);
+      ctx.relay.saveSnapshot(workspaceId, snapshotId, keyEpoch, upToSeq, body);
     } catch (error) {
       if (error instanceof SnapshotGuardError) {
         throw new AppError(422, "validation_failed", error.message);
@@ -425,12 +425,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     }
     ctx.relay.deleteSnapshotParts(upload);
     reply.code(201);
-    return {
-      snapshotId,
-      workspaceId,
-      upToHlc: { physical, logical },
-      upToSeq,
-    };
+    return { snapshotId, workspaceId, upToSeq, keyEpoch };
   });
 
   app.get("/stats", async (request) => {
@@ -439,8 +434,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", "workspaceId (uuid) query parameter required");
     }
     requireCredential(ctx, request, parsed.data.workspaceId, "read");
-    // Pure relay metadata (log counts, oldestSeq, prunedEnvelopeCount, HLC,
-    // restoreEpoch, latestSnapshotHlc): the server holds NO derived workspace
+    // Pure relay metadata (log counts, oldestSeq/latestSeq, prunedEnvelopeCount,
+    // restoreEpoch, latestSnapshotSeq/keyEpoch): the server holds NO derived workspace
     // projection, so there is no server-side content-index readiness to report.
     return ctx.relay.stats(parsed.data.workspaceId);
   });
@@ -561,7 +556,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     });
 
     async function handleSocketBatch(rawEnvelopes: unknown): Promise<void> {
-      let envelopes: Envelope[];
+      let envelopes: WireEnvelope[];
       try {
         envelopes = validateRelayBatch({ envelopes: rawEnvelopes });
       } catch (error) {
@@ -578,12 +573,10 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
             ctx,
             principal,
             envWorkspaceId,
-            envelopes
-              .filter((env) => env.workspaceId === envWorkspaceId)
-              .flatMap((env) => env.affectedNodeIds),
+            envelopes.filter((env) => env.workspaceId === envWorkspaceId),
           );
         }
-        recordActorClaims(ctx, principal, envelopes);
+        recordActorClaims(ctx, principal, request);
         const { savedIds } = await ctx.ingestBatch(envelopes);
         send({ type: "ack", savedIds });
       } catch (error) {

@@ -7,7 +7,7 @@
  * (injected via `webSocketImpl`).
  */
 
-import { encryptedPayloadSchema, type Envelope, type Hlc } from "@notees/protocol";
+import { wireEnvelopeSchema, type WireEnvelope } from "@notees/protocol";
 
 import { TransportError } from "./errors.js";
 import type {
@@ -125,10 +125,14 @@ export class HttpTransport implements Transport {
     }
   }
 
-  async sendBatch(envelopes: Envelope[]): Promise<SendBatchResult> {
+  async sendBatch(envelopes: WireEnvelope[], options?: { actorId?: string }): Promise<SendBatchResult> {
+    const actorId = options?.actorId ?? "";
     const response = await this.request("/batch", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(actorId !== "" ? { "X-Actor-Id": actorId } : {}),
+      },
       body: JSON.stringify({ envelopes }),
     });
     const data = (await response.json()) as Partial<SendBatchResult>;
@@ -164,12 +168,12 @@ export class HttpTransport implements Transport {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = false): Promise<void> {    const params = new URLSearchParams({
+  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0): Promise<void> {
+    const params = new URLSearchParams({
       workspaceId: this.workspaceId,
-      physical: String(hlc.physical),
-      logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
+      keyEpoch: String(keyEpoch),
     });
-    if (sealed) params.set("sealed", "1");
     // Transfer-only gzip (no wire change): when CompressionStream exists
     // (browsers, Node 18+) the body crosses gzipped — the server's 512 MiB
     // body cap and the engine's SNAPSHOT_UPLOAD_BODY_LIMIT then bound the
@@ -219,11 +223,11 @@ export class HttpTransport implements Transport {
    * upload is chunked (no Content-Length); the relay reads the body the same
    * either way.
    */
-  async uploadSnapshotStream(hlc: Hlc, open: () => ReadableStream<Uint8Array>): Promise<void> {
+  async uploadSnapshotStream(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
-      physical: String(hlc.physical),
-      logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
+      keyEpoch: String(keyEpoch),
     });
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
     let body = open();
@@ -272,15 +276,14 @@ export class HttpTransport implements Transport {
    * run the relay's sanity gate, and store the checkpoint. The 201 body
    * mirrors the single PUT.
    */
-  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void> {
+  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0): Promise<void> {
     const params = new URLSearchParams({
       workspaceId: this.workspaceId,
       upload: uploadId,
       parts: String(parts),
-      physical: String(hlc.physical),
-      logical: String(hlc.logical),
+      upToSeq: String(upToSeq),
+      keyEpoch: String(keyEpoch),
     });
-    if (sealed) params.set("sealed", "1");
     await this.request(`/snapshot/data/commit?${params.toString()}`, { method: "POST" });
   }
 
@@ -398,9 +401,17 @@ export class HttpTransport implements Transport {
           );
           return;
         }
-        const envelopes = Array.isArray(frame["envelopes"])
-          ? (frame["envelopes"] as Envelope[])
-          : [];
+        let envelopes: WireEnvelope[];
+        try {
+          envelopes = Array.isArray(frame["envelopes"])
+            ? frame["envelopes"].map((entry) => wireEnvelopeSchema.parse(entry))
+            : [];
+        } catch (err) {
+          failLoud(
+            `relay sent an invalid v4 ops frame (sealed envelopes required): ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
         const seqs =
           typeof frame["seqs"] === "object" && frame["seqs"] !== null
             ? (frame["seqs"] as Record<string, number>)
@@ -532,7 +543,7 @@ export class OfflineTransport implements Transport {
 // --- in-process fake relay -------------------------------------------------------
 
 interface RelayRow {
-  envelope: Envelope;
+  envelope: WireEnvelope;
   seq: number;
 }
 
@@ -550,21 +561,19 @@ export class MemoryRelay {
   private prunedCount = 0;
   private epoch = 0;
   private snapshotBytes: Buffer | null = null;
-  private snapshotHlc: Hlc = { physical: 0, logical: 0 };
+  private snapshotKeyEpoch = 0;
   private snapshotUpToSeq: number | null = null;
   private snapshotSealed = false;
   private snapshotCounter = 0;
   private readonly subscribers = new Set<RealtimeHandlers>();
 
-  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. Plaintext payloads are refused (E2EE-only wire). */
-  ingest(envelopes: Envelope[]): SendBatchResult {
+  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. Plaintext/v3 envelopes are refused. */
+  ingest(envelopes: WireEnvelope[]): SendBatchResult {
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
-    for (const envelope of envelopes) {
+    for (const candidate of envelopes) {
+      const envelope = wireEnvelopeSchema.parse(candidate);
       if (this.seqById.has(envelope.id)) continue;
-      if (!encryptedPayloadSchema.safeParse(envelope.payload).success) {
-        throw new Error(`MemoryRelay: refusing plaintext envelope ${envelope.id} (${envelope.opType}) — E2EE wire requires $e`);
-      }
       const seq = this.nextSeq++;
       this.log.push({ envelope, seq });
       this.seqById.set(envelope.id, seq);
@@ -607,10 +616,10 @@ export class MemoryRelay {
     this.snapshotCounter += 1;
     return {
       snapshotId: this.snapshotBytes !== null ? `mem-snap-${this.snapshotCounter}` : "",
-      hlc: this.snapshotHlc,
       hasSnapshot: this.snapshotBytes !== null,
       restoreEpoch: this.epoch,
       upToSeq: this.snapshotUpToSeq,
+      keyEpoch: this.snapshotKeyEpoch,
       sealed: this.snapshotSealed,
       oldestSeq: this.log[0]?.seq ?? null,
       prunedEnvelopeCount: this.prunedCount,
@@ -626,12 +635,12 @@ export class MemoryRelay {
     return this.snapshotBytes;
   }
 
-  /** PUT /snapshot/data: record a client-produced SEALED snapshot covering the whole log (plaintext refused). */
-  putSnapshot(bytes: Uint8Array, hlc: Hlc, sealed = true): void {
-    if (!sealed) throw new Error("MemoryRelay: refusing plaintext snapshot — E2EE checkpoints are always sealed");
+  /** PUT /snapshot/data: record a client-produced SEALED snapshot covering `upToSeq` under `keyEpoch`. */
+  putSnapshot(bytes: Uint8Array, upToSeq = this.nextSeq - 1, keyEpoch = 0): void {
+    if (bytes.length === 0) throw new Error("MemoryRelay: refusing empty snapshot");
     this.snapshotBytes = Buffer.from(bytes);
-    this.snapshotHlc = hlc;
-    this.snapshotUpToSeq = this.nextSeq - 1;
+    this.snapshotUpToSeq = upToSeq;
+    this.snapshotKeyEpoch = keyEpoch;
     this.snapshotSealed = true;
   }
 
@@ -696,7 +705,7 @@ export class MemoryRelay {
   // --- test support (read-only views + tamper hook for E2EE tests) ----------------
 
   /** Test support: every logged envelope, in seq order (what the wire holds). */
-  envelopes(): Envelope[] {
+  envelopes(): WireEnvelope[] {
     return this.log.map((row) => row.envelope);
   }
 
@@ -709,7 +718,7 @@ export class MemoryRelay {
   replacePayload(id: string, payload: unknown): void {
     const row = this.log.find((entry) => entry.envelope.id === id);
     if (row === undefined) throw new Error(`MemoryRelay: no envelope with id ${id}`);
-    row.envelope = { ...row.envelope, payload: payload as Envelope["payload"] };
+    row.envelope = wireEnvelopeSchema.parse({ ...row.envelope, payload });
   }
 
   subscribe(handlers: RealtimeHandlers): () => void {
@@ -721,7 +730,7 @@ export class MemoryRelay {
 export interface MemoryTransportOptions {
   /** Test hook: throw from sendBatch to simulate outages (transport-level). */
   hooks?: {
-    beforeSendBatch?: (envelopes: Envelope[]) => void | Promise<void>;
+    beforeSendBatch?: (envelopes: WireEnvelope[]) => void | Promise<void>;
   };
 }
 
@@ -732,7 +741,7 @@ export class MemoryTransport implements Transport {
     private readonly options: MemoryTransportOptions = {},
   ) {}
 
-  async sendBatch(envelopes: Envelope[]): Promise<SendBatchResult> {
+  async sendBatch(envelopes: WireEnvelope[]): Promise<SendBatchResult> {
     await this.options.hooks?.beforeSendBatch?.(envelopes);
     return this.relay.ingest(envelopes);
   }
@@ -749,16 +758,16 @@ export class MemoryTransport implements Transport {
     return this.relay.getSnapshotData(snapshotId);
   }
 
-  async uploadSnapshot(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void> {
-    this.relay.putSnapshot(bytes, hlc, sealed);
+  async uploadSnapshot(bytes: Uint8Array, upToSeq: number, keyEpoch = 0): Promise<void> {
+    this.relay.putSnapshot(bytes, upToSeq, keyEpoch);
   }
 
   async uploadSnapshotPart(bytes: Uint8Array, uploadId: string, index: number): Promise<void> {
     this.relay.putSnapshotPart(uploadId, index, bytes);
   }
 
-  async commitSnapshot(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void> {
-    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts), hlc, sealed);
+  async commitSnapshot(uploadId: string, parts: number, upToSeq: number, keyEpoch = 0): Promise<void> {
+    this.relay.putSnapshot(this.relay.commitSnapshotParts(uploadId, parts), upToSeq, keyEpoch);
   }
 
   subscribe(handlers: RealtimeHandlers): () => void {

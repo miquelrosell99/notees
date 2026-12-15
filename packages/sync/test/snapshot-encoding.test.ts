@@ -47,10 +47,13 @@ describe("HttpTransport.uploadSnapshot — gzip Content-Encoding", () => {
   it("sends Content-Encoding: gzip and a body that gunzips to the original bytes when CompressionStream exists", async () => {
     const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
     const transport = makeTransport(stubFetch(captured));
-    await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 });
+    await transport.uploadSnapshot(originalBytes, 100, 3);
 
     expect(captured.method).toBe("PUT");
     expect(captured.url).toContain("/api/relay/v2/snapshot/data?workspaceId=");
+    expect(captured.url).toContain("upToSeq=100");
+    expect(captured.url).toContain("keyEpoch=3");
+    expect(captured.url).not.toContain("physical=");
     expect(captured.headers.get("content-type")).toBe("application/octet-stream");
     expect(captured.headers.get("content-encoding")).toBe("gzip");
     const sent = new Uint8Array(captured.body as ArrayBuffer);
@@ -64,7 +67,7 @@ describe("HttpTransport.uploadSnapshot — gzip Content-Encoding", () => {
     try {
       const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
       const transport = makeTransport(stubFetch(captured));
-      await transport.uploadSnapshot(originalBytes, { physical: 100, logical: 2 });
+      await transport.uploadSnapshot(originalBytes, 100, 0);
 
       expect(captured.headers.get("content-encoding")).toBeNull();
       expect(new Uint8Array(captured.body as ArrayBuffer)).toEqual(originalBytes);
@@ -82,7 +85,7 @@ describe("HttpTransport.uploadSnapshotStream — lazy streaming gzip", () => {
   it("pipes the source through CompressionStream with duplex half; the captured body gunzips to the original", async () => {
     const captured: CapturedRequest = { url: "", method: "", headers: new Headers(), body: null };
     const transport = makeTransport(stubFetch(captured));
-    await transport.uploadSnapshotStream({ physical: 100, logical: 2 }, () =>
+    await transport.uploadSnapshotStream(100, 0, () =>
       new Blob([originalBytes]).stream(),
     );
 

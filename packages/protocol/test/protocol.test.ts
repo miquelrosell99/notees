@@ -16,6 +16,7 @@ import {
   payloadSchemaFor,
   PROTOCOL_VERSION,
   trashEmptyPayload,
+  wireEnvelopeSchema,
 } from "../src/index.js";
 import { b64uDecode, decryptEnvelope, importWorkspaceKey } from "../src/crypto.js";
 
@@ -118,26 +119,32 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
   for (const fixture of fixtures) {
     describe(fixture.name, () => {
       for (const [i, raw] of fixture.envelopes.entries()) {
-        it(`envelope ${i} matches the v3 envelope schema`, () => {
-          const parsed = envelopeSchema.safeParse(raw);
+        it(`envelope ${i} matches the v4 ${isEncryptedPayload(raw.payload) ? "wire" : "envelope"} schema`, () => {
+          const parsed = isEncryptedPayload(raw.payload)
+            ? wireEnvelopeSchema.safeParse(raw)
+            : envelopeSchema.safeParse(raw);
           expect(parsed.success, JSON.stringify(parsed.error?.issues, null, 2)).toBe(true);
         });
 
         it(`envelope ${i} has a known opType and a valid payload`, async () => {
-          const opType = raw.opType as string;
-          expect(KNOWN_OP_TYPES).toContain(opType);
-          const schema = payloadSchemaFor(opType);
-          expect(schema).toBeDefined();
           if (isEncryptedPayload(raw.payload)) {
-            // E2EE payloads are opaque on the wire: assert the slot shape, then prove
-            // the fixture's key opens a payload that DOES satisfy the op schema
-            // (the lockstep contract for GTK/Flutter decrypt-and-replay).
+            // v4 wire stubs seal opType + metadata + payload inside $e: open with
+            // the fixture's public test key, then validate the flat envelope and
+            // its op payload (the lockstep contract for GTK/Flutter replay).
             const cryptoBlock = (fixture as { crypto?: { workspaceKey: string } }).crypto;
             expect(cryptoBlock, `${fixture.name} carries its workspace key`).toBeDefined();
             const key = await importWorkspaceKey(b64uDecode(cryptoBlock!.workspaceKey));
-            const opened = await decryptEnvelope(key, envelopeSchema.parse(raw));
+            const opened = await decryptEnvelope(key, wireEnvelopeSchema.parse(raw));
+            expect(envelopeSchema.safeParse(opened).success).toBe(true);
+            expect(KNOWN_OP_TYPES).toContain(opened.opType);
+            const schema = payloadSchemaFor(opened.opType);
+            expect(schema).toBeDefined();
             expect(schema!.safeParse(opened.payload).success, JSON.stringify(schema!.safeParse(opened.payload).error?.issues, null, 2)).toBe(true);
           } else {
+            const opType = raw.opType as string;
+            expect(KNOWN_OP_TYPES).toContain(opType);
+            const schema = payloadSchemaFor(opType);
+            expect(schema).toBeDefined();
             const parsed = schema!.safeParse(raw.payload);
             expect(parsed.success, JSON.stringify(parsed.error?.issues, null, 2)).toBe(true);
           }
@@ -1264,7 +1271,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
   });
 });
 
-describe("envelope v3", () => {
+describe("envelope v4", () => {
   it("rejects a missing protocolVersion", () => {
     const raw = {
       id: "0192a000-0000-7000-8000-0000000000ff",
@@ -1280,10 +1287,10 @@ describe("envelope v3", () => {
     expect(envelopeSchema.safeParse(raw).success).toBe(false);
   });
 
-  it("rejects the retired protocolVersion 2", () => {
+  it("rejects the retired protocolVersion 3 on local and wire schemas", () => {
     const raw = {
       id: "0192a000-0000-7000-8000-0000000000ff",
-      protocolVersion: 2,
+      protocolVersion: 3,
       workspaceId: "0192a000-0000-7000-8000-000000000001",
       actorId: "0192a000-0000-7000-8000-000000000002",
       deviceId: "dev",
@@ -1294,6 +1301,14 @@ describe("envelope v3", () => {
       payload: {},
     };
     expect(envelopeSchema.safeParse(raw).success).toBe(false);
+    expect(
+      wireEnvelopeSchema.safeParse({
+        id: raw.id,
+        protocolVersion: 3,
+        workspaceId: raw.workspaceId,
+        payload: { $e: { iv: "aa", ct: "bb" } },
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects the retired nodeType key on object.create and object.update (no wire compat)", () => {
@@ -1312,17 +1327,25 @@ describe("envelope v3", () => {
     expect(updateParsed.success).toBe(false);
   });
 
-  it("accepts the encryption slot without interpreting it", () => {
-    const env = newEnvelope({
+  it("wireEnvelopeSchema accepts the $e slot; local envelopeSchema rejects it", () => {
+    const wire = {
+      id: "0192a000-0000-7000-8000-0000000000ff",
+      protocolVersion: PROTOCOL_VERSION,
       workspaceId: "0192a000-0000-7000-8000-000000000001",
-      actorId: "0192a000-0000-7000-8000-000000000002",
-      deviceId: "dev",
-      hlc: { physical: 1, logical: 0 },
-      opType: "object.create",
+      keyEpoch: 0,
       payload: { $e: { iv: "aa", ct: "bb" } },
-    });
-    expect(env.protocolVersion).toBe(PROTOCOL_VERSION);
-    expect(envelopeSchema.safeParse(env).success).toBe(true);
+    };
+    expect(wireEnvelopeSchema.safeParse(wire).success).toBe(true);
+    expect(
+      envelopeSchema.safeParse({
+        ...wire,
+        actorId: "0192a000-0000-7000-8000-000000000002",
+        deviceId: "dev",
+        hlc: { physical: 1, logical: 0 },
+        opType: "object.create",
+        timestamp: "2026-09-24T12:00:00.000Z",
+      }).success,
+    ).toBe(false);
   });
 
   it("stamps uuidv7 ids and provenance claims", () => {

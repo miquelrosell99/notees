@@ -1,52 +1,45 @@
 {
-  "comment": "Encrypted-payload fixture (E2EE core): payloads carry the $e slot; `crypto.workspaceKey` (b64u 32 bytes, public test key) opens them. AAD = `${envelope.id}.${envelope.workspaceId}`. GTK/Flutter ports must replay this byte-identical: decrypt each envelope, apply the plaintext payloads. Decrypted payloads MUST validate against payloadSchemaFor(opType) — the gate asserts it. Slot layout: `iv` is the base64url of the 12-byte GCM nonce; `ct` is the base64url of `tag(16) || ct` (tag FIRST — unlike wrapped keys, which are `iv || tag || ct`); the plaintext payload is the UTF-8 JSON of the payload object; the GCM additional authenticated data (AAD) is `${envelope.id}.${envelope.workspaceId}`.",
+  "comment": "Encrypted-envelope fixture (protocol v4): ONLY routing metadata { id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } } travels in clear; actorId, deviceId, client, hlc, timestamp, opType, affectedNodeIds, and the op payload seal inside the inner JSON. `crypto.workspaceKey` (b64u 32 bytes, public test key) opens them. AAD = `${envelope.id}.${envelope.workspaceId}.${keyEpoch}.${keyId ?? \"\"}`. Slot layout: `iv` = b64u 12-byte GCM nonce; `ct` = b64u `tag(16) || ct` (tag FIRST); inner plaintext = compact UTF-8 JSON of the inner record. Envelope 2 carries `pad` rounded up to a 1024-byte bucket (`crypto.paddingBucket: 1024`). Decrypted flat envelopes MUST validate against envelopeSchema + payloadSchemaFor(opType); GTK/Flutter ports must decrypt and replay byte-identically.",
   "crypto": {
-    "version": 1,
-    "aad": "envelope.id.envelope.workspaceId",
+    "version": 2,
+    "aad": "envelope.id.envelope.workspaceId.envelope.keyEpoch.envelope.keyId?",
+    "paddingBucket": 1024,
     "workspaceKey": "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo"
   },
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-0000000000fa",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "hlc": {
-        "physical": 1727200000000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-0000000000fc"
-      ],
-      "opType": "object.create",
-      "timestamp": "2024-09-24T17:46:40.000Z",
+      "keyEpoch": 0,
       "payload": {
         "$e": {
           "iv": "ROcM668mMTSrQxYd",
-          "ct": "bP-gdwI59wOnY3kwZe9EPn-Kxi0FpMnX0Af9oimkTtNULdjLqk2L84lYSmoDSBcKr8QeZhP_Mr4dbO2eIJkOjSfDBW70zZyMleQHIn0BkGBpzWRm_4mh5_hZexwPlyMNNZ_Z1RfgLe16e9_tBhJpUAnztngcE0wNvmgDSyJLTbZS8WooH7sdOCKqKozrFJ1GSRzsCzod1TNxwqGXGornt8N8Eg"
+          "ct": "dIH0t4neJcVv6HUWSpBhpX-KyCwbrtjq_UHlujulRtgHfNjLt1CL84lFUG0DSAofp8Qeew7_Mr4dbO2eIJkO2WbNCyjy1JublcMXQTRXxj9Bwmt244-tpqdWYxgHl25RNceexQ-hNfVEN8z3BhF0Vgy_8itVUAtI6XhDGnUeX_s_8WotA5kZOSaibNO_S4sCXBnyC2VL1zJgk-j8TMn3ubURVvigvePUOmvBXDf1eDvd66QeLOvOKe1LTAFd06J_w1WLPOWkb8DS4zjMt4C9ufLu9-x0WL2g5IwQ3fHLCm2z_0sYPznYeTBUB0k-n3t_5kdKpZr8fqoUyrMMeFSvKDyplM1xWTxYCnUjsB_EUgUiB5pCA0FwTSOW8-rDHrGrQBTzhUbYriVU4H9xHCcVzRhNpAYBeBMPBijBRtm2DM_eRpdOML1C1pUS7z0SYN4wID7_YqnOAuvWsSoE0oMtDJriO69145Xj_NU3pGJ3-_CcgOD2ylsg0uE7iyu4i__sKhjTv336EjYztU66j8wd_9U6SVUvJR7bpt47-CI40c88bU8mbQr-6Q"
         }
       }
     },
     {
       "id": "0192a000-0000-7000-8000-0000000000fb",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "hlc": {
-        "physical": 1727200001000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-0000000000fc"
-      ],
-      "opType": "object.update",
-      "timestamp": "2024-09-24T17:46:41.000Z",
+      "keyEpoch": 0,
       "payload": {
         "$e": {
           "iv": "C-HlOV1-slbg48m_",
-          "ct": "jNZLW56oVErRdc2nHMV9aEakk_glwJ0gcigQ2SHZTDBIdMIKr8leKhbzZn-g2yvrAyyQunjo4fVO07gJ1YdLYPfPLluFiV7PCDF5QYH7XyPB"
+          "ct": "pzlrEh8Fj5vi54_snGVRMEaknfk7yowdX24IwTPYRDsbJcIKstReKhbufHig2zb-CyyQp2Xo4fVO07gJ1YdLNLbBIB2JnFjCT0I_AdS2QGTPvhZb3fdcX1WlBQCiThCfTcf9R8Ayw2z_76i3aT3W1_Xom7DDLsi8sZIDZcNG7Yw02IF-jbIcbBsG4rNat53OMA1iIAI_oNq5iGjyXfhg7EbL8vF48neFMg0yUz1VXdqIQ3-1FWdBIWmQ9Cry2jRR5HvzTjEhOE5mzo_QBaGCnR989bRyTiKpxVDNdXh_MVH_0SsfKzjw6luBtHgHIsx_SRRGwzEtSYDr5Rrj7_xOLydZWg1F48R0LzaNMieB2Ep3FGpHZIVZODmnuuUc8oE_1GqFwQweXfeIUhgGZVFNMFMHdbSCJGglk8sQB9mWEDh4m3xXBEBW6SNpsrPI0FGD9qXZo510"
+        }
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-0000000000fc",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "payload": {
+        "$e": {
+          "iv": "AAECAwQFBgcICQoL",
+          "ct": "SNGGOOU8kEu6HZkyHXh3_DaDTAZKrMyFahb3zIoWbDrre-dLcNxDIswBjZg0EOoiDwxETu1jYh7VaZxXwh5PlyzbcroyI0ijqddoiTnYZokTz0wt3gzL9KIX8FhDhkoFos95HeukT26cuhKsbvvFevdU3lqaelhEgYxj_oLQ1F86jGVSPiMh27xIUfdVAx4iu9-2Vov0-_wsfG8V8TNo_SO1OpcDCZO2m_F7gY9OUOpzEdLz2a6C3SuRS7Uiy6_GUsKM0osQhMJJksWh_ljYWsvmdN5vCmKSxzne3brnWBW7ECfyUQQ8v2y21JlhXXOymuWkVcAzntagZO61gp6LfAQnVWhPLS9dLl-aeBhSL6tmFzWYLA9nMrzgC-kiP2UMDB8Xoit_oB2LO7jHuZxeGYYm-Eco4TUNj83SJhbUr7jy1yWjP6fBm8dt0J0Y9CLQbI0TNpoWKZmLeBp2fFkThvdpYEgI6LjcwJ2c7ytGpZLo15HktsCXcBj02uw6zU41M86uElmm0_qrEqzYn-vLeCpUA1bUQ6LA8Lv4dYN6HvkZb5znp7onPPqzDHvWp55ZQsyac14OzbSyHVIbTLaJlRnukyWgWBZKjRERgusjRXHzNzNzlLeR_s91mJ6jplNhxuyHwcg9retj6meb9_18hFBccWrAdYUXC9iyS0uORAWgrPA-8T_4mk1ml5tyWqAXERDgJfhjP2dNnW0e8IePMMIK4bfZEqgqTrPGasQWQrsxd5NBeAxOyx6hN_yymjAaQCNBYdjha6gU8ZxtJ7stBENuJpKj9K34XPOfgj4ogSunNSjK3wYYiNGp4EB5GhldBk2WC1Pd8AsRt7M00B75yoWCbuU-EMuhDOs__OBmTrNUIrru54NWHL9WF_p2ehQXn-NsCJMXWwX-Lv7-fE_6CLi10kY_0gATg5ZLyqWXJZ_sTHyt1Lc81fh1UVlGa7yol8ewWcnKYeUartgyysxNjWrMLT45h6IwxO5xLI-oQPqYiMQ0yS5RuvyO0yesm6wW3_-JTR0Zoh_DJm198O30vfwQWAcKj12Ugac9SdALbrx05ebB2oiTxGFhMZWJbI1JICDv-DuAWbzAzP5iDN502XZYNL_d_Ly8hyFry2mVzYIbz2pohPCuRVKUKDN-pICNZybcp61SvWnXpc1asVCzMsRqSWf7HNxiqt3JTCe0AuDFK4jnlQDfHS8gk_SClA2IuBs6wBh8bHGBcsSN2oL51Zg2e3Vh_MANzWTwkPymdNLRLEKyuLmZc8UytONEKY6aIaReaNo_dniRdBzjny5oj67Mene_bsLjtjVu5hT7YkJdL0H_6oUC1f1oKIvmh0q-oZ09ROQvKqPn6XsPjbiGn1hKBdOjTsxcbOF-ImtDZA"
         }
       }
     }

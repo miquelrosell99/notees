@@ -827,9 +827,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
 
   // --- capture ---------------------------------------------------------------------------
   ["post", "/api/relay/v2/batch", {
-    summary: "Ingest a batch of envelopes (idempotent by envelope id)",
+    summary: "Ingest a batch of v4 sealed envelopes (idempotent by envelope id)",
     description:
-      "Scoped API keys are rejected on the whole relay surface with 403 scope_denied — scoped keys are object-API credentials.",
+      "Every envelope is a protocol-v4 wire stub { id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e: { iv, ct } } } — actor, device, HLC, opType, affectedNodeIds, and payload all seal inside $e. A user principal may send X-Actor-Id to claim its own device actor (GET /api/actors); restricted members (role \"member\") must carry a subtree capability keyId. Scoped API keys are rejected on the whole relay surface with 403 scope_denied.",
     tags: ["Relay"],
     requestBody: { type: "object", additionalProperties: true, required: ["envelopes"], properties: { envelopes: { type: "array", items: { type: "object", additionalProperties: true } } } },
     errors: ["validation_failed", "scope_denied"],
@@ -852,7 +852,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/relay/v2/snapshot", {
     summary: "Latest snapshot pointer and log-completeness metadata for a workspace",
     description:
-      "Returns {snapshotId, hlc, hasSnapshot, restoreEpoch, upToSeq, sealed, oldestSeq, prunedEnvelopeCount}. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
+      "Returns {snapshotId, hasSnapshot, restoreEpoch, upToSeq, keyEpoch, sealed, oldestSeq, prunedEnvelopeCount}. upToSeq is the server seq watermark the sealed checkpoint covers and keyEpoch names the keyring epoch it was sealed under. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -872,12 +872,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["put", "/api/relay/v2/snapshot/data", {
     summary: "Publish a sealed snapshot checkpoint (raw body)",
     description:
-      "Publishes a client-produced checkpoint. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. The retired mode=import (a plaintext derived-image install) refuses with 404 and delegates to the client-side sealed import flows — the server never installs a plaintext image. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before the store — the 512 MiB route cap bounds the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
+      "Publishes a client-produced checkpoint. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. upToSeq must not exceed the relay's latest seq (422). The retired mode=import (a plaintext derived-image install) refuses with 404 and delegates to the client-side sealed import flows. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before the store — the 512 MiB route cap bounds the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
-      physical: { description: "HLC physical component", type: "integer", required: true },
-      logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "server seq watermark the checkpoint covers", type: "integer", required: true },
+      keyEpoch: { description: "keyring epoch the checkpoint was sealed under (default 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id" },
     errors: ["validation_failed", "not_found"],
@@ -904,16 +904,16 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       upload: { description: "multipart upload id (uuid)", type: "string", required: true },
       parts: { description: "number of parts (must match the staged indexes exactly)", type: "integer", required: true },
-      physical: { description: "HLC physical component", type: "integer", required: true },
-      logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "server seq watermark the checkpoint covers", type: "integer", required: true },
+      keyEpoch: { description: "keyring epoch the checkpoint was sealed under (default 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
     errors: ["validation_failed", "not_found"],
   }],
   ["get", "/api/relay/v2/stats", {
-    summary: "Workspace relay stats (envelope/snapshot counts, log-pruning metadata, max HLC, restore epoch, projection readiness)",
+    summary: "Workspace relay stats (envelope/snapshot counts, seq watermarks, log-pruning metadata, restore epoch)",
     description:
-      "Pure relay metadata: envelopeCount, snapshotCount, compactedOperationCount, oldestSeq (oldest surviving envelope seq, null when empty), prunedEnvelopeCount (> 0 when the log was pruned), maxHlc, restoreEpoch, latestSnapshotHlc. The server holds no derived workspace projection (E2EE is the only mode), so no projection* readiness fields are reported.",
+      "Pure relay metadata: envelopeCount, snapshotCount, compactedOperationCount, oldestSeq (oldest surviving envelope seq, null when empty), latestSeq (newest server seq, 0 when empty), prunedEnvelopeCount (> 0 when the log was pruned), restoreEpoch, latestSnapshotSeq, latestSnapshotKeyEpoch. The server holds no derived workspace projection (E2EE is the only mode), so no HLC or projection* fields are reported.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -1039,7 +1039,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/grants", {
     summary: "Grant a user read/edit access to a node's whole subtree (owner/admin only)",
     description:
-      "The per-node-sharing trusted-circle v1 grant: coverage is the grant root's descendant closure, derived at read time over parentage — children created later are covered automatically. The grantee must hold a membership on the workspace (role \"member\" = restricted, write-guarded to her edit closures via the relay's affectedNodeIds check; role \"owner\" = full peer) — the op log is the sync boundary, so per-node grants ride membership, not replace it. Pass exactly one of granteeUserId (an existing account) or granteeEmail (a PENDING grant that starts matching the moment an account with that email exists — no invite tokens). Role read|edit, read by default. Confidential sharing for non-members stays parked (user keypairs / shadow workspaces).",
+      "The per-node-sharing grant: coverage is the grant root's descendant closure, derived at read time over parentage — children created later are covered automatically. The grantee must hold a membership on the workspace (role \"member\" = restricted, write-guarded to subtree capability keys; role \"owner\" = full peer) — the op log is the sync boundary, so per-node grants ride membership, not replace it. Pass exactly one of granteeUserId (an existing account) or granteeEmail (a PENDING grant that starts matching the moment an account with that email exists — no invite tokens). Role read|edit, read by default.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1080,7 +1080,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["put", "/api/workspaces/:id/members/:userId", {
     summary: "Set a member's role — \"owner\" full peer | \"member\" RESTRICTED (owner-only)",
     description:
-      "The trusted-circle seam behind per-node grants: the owner demotes a family/team account to \"member\", after which the relay's write-guard limits its ingest to the edit-grant closures (affectedNodeIds outside the closures → 403, holds for sealed payloads since the ids ride outside the seal; a sealed create's brand-new id is client-trusted by design). The owner cannot demote themselves; non-members get 404 (existence not revealed).",
+      "The seam behind per-node grants: the owner demotes a family/team account to \"member\", after which the relay's write-guard refuses unscoped ingest (403) — protocol v4 seals affectedNodeIds inside $e, so restricted writers must present a subtree capability keyId. The owner cannot demote themselves; non-members get 404 (existence not revealed).",
     tags: ["Account"],
     params: {
       id: { description: "the workspace uuid" },

@@ -25,6 +25,7 @@ import {
 } from "../src/worker/worker-core.js";
 import { READ_UNCHANGED } from "../src/core/workspace-client/read-revisions.js";
 import { SEED_INBOX_ID, withoutSeedPages } from "./seeded";
+import { sealTestEnvelopes, TEST_WORKSPACE_KEY_BYTES } from "./seal";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -74,6 +75,7 @@ function createTestContext(
         fileName: `${init.workspaceId}.db`,
         workspaceId: init.workspaceId,
         transport: new MemoryTransport(new MemoryRelay()),
+        workspaceKey: TEST_WORKSPACE_KEY_BYTES,
         // Forward the REST config like the real store-worker entry does
         // (per-user prefs calls need it in the client).
         ...(options.serverUrl !== undefined ? { serverUrl: options.serverUrl } : {}),
@@ -428,9 +430,10 @@ describe("write-through ack (read-your-writes)", () => {
         opType: "object.update",
         payload: { objectId: pageId, contentAst: [{ type: "text", text: "remote" }] },
       });
-      const applied = await send(ctx, "applyBatch", [[remote]], 3);
+      const applied = await send(ctx, "applyBatch", [await sealTestEnvelopes([remote])], 3);
       expect(applied.error).toBeUndefined();
       expect(applied.ack).toBeUndefined();
+      await ctx.core!.whenRealtimeIdle?.();
       await vi.advanceTimersByTimeAsync(50);
       expect(emitted).toHaveLength(1);
     } finally {

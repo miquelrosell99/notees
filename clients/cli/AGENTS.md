@@ -7,7 +7,7 @@ since the server retired its content API (plan 07): the CLI syncs a
 workspace through the `@notees/sync` engine into a per-workspace
 derived SQLite store (the `@notees/store` package, better-sqlite3 backend,
 one file under `<state-dir>/stores/<workspace-id>.db`), serves every content
-read from that store, and pushes writes as protocol-v3 envelopes through the
+read from that store, and pushes writes as protocol-v4 sealed envelopes through the
 engine's outbox. Since the ADR-002 reunification this CLI is a **workspace
 project of the Notees monorepo** (`clients/cli`, Node 22 or 26, pnpm 9,
 TypeScript, vitest): it consumes the monorepo's TypeScript packages
@@ -131,7 +131,7 @@ operations.)
 - **No client-side shape checks on credentials** — the client sends the
   credential verbatim and maps the server's 401.
 - **No-legacy-version-names**: live version identifiers (`/api/relay/v2`,
-  envelope v3, the `notees-json-archive` v1 envelope, `v2.0.0-mN` git tags)
+  envelope v4, the `notees-json-archive` v1 envelope, `v2.0.0-mN` git tags)
   are wire/format facts and stay exact — never use v1/v2 as prose qualifiers
   for history, and no milestone labels (M1–M5).
 - **Fleet-agnostic artifacts**: never hardcode host names, IPs, or tailnet

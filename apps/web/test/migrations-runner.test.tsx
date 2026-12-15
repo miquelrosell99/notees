@@ -17,7 +17,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-import { isEncryptedPayload, newEnvelope } from "@notees/protocol";
+import { decryptEnvelope, importWorkspaceKey, isEncryptedPayload, newEnvelope } from "@notees/protocol";
 import { chainNodeIds, SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -180,14 +180,20 @@ describe("the client-side migrations runner (F3)", () => {
     // level metadata; the payloads ride sealed — nothing about the wire's
     // migration-specific content is readable, which is the point).
     const migrationEnvelopes = relay.envelopes().slice(watermark);
-    expect(migrationEnvelopes.map((envelope) => envelope.opType)).toEqual([
+    for (const envelope of migrationEnvelopes) {
+      expect(isEncryptedPayload(envelope.payload)).toBe(true);
+      expect(JSON.stringify(envelope)).not.toContain(ACTOR);
+      expect(JSON.stringify(envelope)).not.toContain(DEVICE);
+    }
+    const key = await importWorkspaceKey(KEY);
+    const opened = await Promise.all(migrationEnvelopes.map((envelope) => decryptEnvelope(key, envelope)));
+    expect(opened.map((envelope) => envelope.opType)).toEqual([
       "property.set",
       "property.unset",
       "class.property.unset",
       "propertySchema.delete",
     ]);
-    for (const envelope of migrationEnvelopes) {
-      expect(isEncryptedPayload(envelope.payload)).toBe(true);
+    for (const envelope of opened) {
       expect(envelope.actorId).toBe(ACTOR);
       expect(envelope.deviceId).toBe(DEVICE);
       expect(envelope.actorId).not.toBe(MIGRATION_IDENTITY.actorId);

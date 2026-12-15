@@ -67,8 +67,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: ServerContext): v
         "refusing to prune: no stored snapshot covers this workspace — upload a restore point first",
       );
     }
-    const cutoffPhysical = Date.now() - retentionDays * 86_400_000;
-    const result = ctx.relay.pruneEnvelopes(workspaceId, uuidv7(), snapshot.up_to_seq, cutoffPhysical);
+    const cutoffReceivedAt = Date.now() - retentionDays * 86_400_000;
+    const result = ctx.relay.pruneEnvelopes(workspaceId, uuidv7(), snapshot.up_to_seq, cutoffReceivedAt);
     const vacuumed = vacuum && result.prunedCount > 0;
     if (vacuumed) {
       ctx.relay.vacuum();

@@ -6,13 +6,14 @@ digest. The normative model/wire spec is `packages/protocol/SCHEMA.md` (+ `WIRE.
 ## The model in one paragraph
 
 Append-only op log = sole authority. Envelopes are versioned, zod-strict,
-camelCase JSON: `protocolVersion: 3` (mandatory), `id` (UUIDv7), `workspaceId`,
-`actorId`, `deviceId`, optional `client` (`web` | `cli` | `agent:<id>`), `hlc`,
-`affectedNodeIds`, `opType`, `timestamp`, `payload`. `seq` deliberately does
-NOT exist in envelopes — the server's `relay.db` `envelope` table assigns it
-(`INTEGER PRIMARY KEY AUTOINCREMENT`, the only ordering authority,
-`INSERT OR IGNORE` ingest). HLC lives in `packages/protocol/src/hlc.ts`;
-`compareHlc` orders `(physical, logical)`.
+camelCase JSON (`protocolVersion: 4`, mandatory). On the wire only the stub is
+clear: `{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } }`;
+`actorId`, `deviceId`, optional `client`, `hlc`, `timestamp`, `opType`,
+`affectedNodeIds`, and `payload` seal inside `$e` (AAD `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ""}`).
+`seq` deliberately does NOT exist in envelopes — the server's `relay.db`
+`envelope` table assigns it (`INTEGER PRIMARY KEY AUTOINCREMENT`, the only
+ordering authority, `INSERT OR IGNORE` ingest). HLC lives in
+`packages/protocol/src/hlc.ts`; `compareHlc` orders `(physical, logical)`.
 
 16 op types in `packages/protocol/src/op-types.ts`
 (`object.*`, `class.*`, `propertySchema.*`, `property.*`, `asset.*`,

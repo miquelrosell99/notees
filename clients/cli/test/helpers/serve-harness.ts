@@ -9,6 +9,7 @@ import {
   generateWorkspaceKey,
   importMasterKey,
   type Envelope,
+  type WireEnvelope,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
@@ -262,7 +263,7 @@ type HarnessApp = Awaited<ReturnType<typeof buildServer>>["app"];
 const workspaceKeys = new WeakMap<HarnessApp, Awaited<ReturnType<typeof generateWorkspaceKey>>>();
 
 /** Unwrap the default harness workspace's key (cached per app) and seal test envelopes for /batch. */
-export async function sealForHarness(app: HarnessApp, envelopes: Envelope[]): Promise<Envelope[]> {
+export async function sealForHarness(app: HarnessApp, envelopes: Envelope[]): Promise<WireEnvelope[]> {
   let workspaceKey = workspaceKeys.get(app);
   if (workspaceKey === undefined) {
     const login = await app.inject({

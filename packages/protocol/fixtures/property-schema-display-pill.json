@@ -3,7 +3,7 @@
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-000006000010",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -25,7 +25,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000006000020",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -60,7 +60,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000006000030",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -79,7 +79,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000006000040",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -101,7 +101,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000006000050",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",

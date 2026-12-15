@@ -38,5 +38,49 @@
       "masterBytesB64u": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
       "fp": "vYsEWPlGcMLuKKu-rBKR1P6D0Rl_ZS5VBMCF4iGkXZM"
     }
+  ],
+  "envelopeV4": [
+    {
+      "name": "v4 subtree-scoped epoch-2 envelope (unpadded)",
+      "keyB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "aad": "0192a000-0000-7000-8000-0000000000f1.0192a000-0000-7000-8000-000000000001.2.subtree-key-id-vector-0001",
+      "stub": {
+        "id": "0192a000-0000-7000-8000-0000000000f1",
+        "workspaceId": "0192a000-0000-7000-8000-000000000001",
+        "keyEpoch": 2,
+        "keyId": "subtree-key-id-vector-0001"
+      },
+      "innerJson": "{\"actorId\":\"99999999-8888-4777-8666-555555555555\",\"deviceId\":\"vector-device\",\"client\":\"cli\",\"hlc\":{\"physical\":1700000000010,\"logical\":1},\"timestamp\":\"2023-11-14T22:13:20.010Z\",\"opType\":\"object.update\",\"affectedNodeIds\":[\"0192a000-0000-7000-8000-0000000000aa\"],\"payload\":{\"objectId\":\"0192a000-0000-7000-8000-0000000000aa\",\"contentAst\":[{\"type\":\"text\",\"text\":\"Scoped edit\"}]}}",
+      "slot": {
+        "iv": "AQIDBAUGBwgJCgsM",
+        "ct": "CCyh2OJAFYsY9eMswqSgrX7IO7aY-4LPKIBZZSkq0xF7etjHulVo_ZlyzROpgVv9stKt8luA2aqFmY_Q8O7NaLzabYSx718SUzRo71UjQmkUCWRRkpU4liJx1VjXGmDLtFVeXMAT3KMW_7QnApZMQLX8F1_PLHcWnLXwSYnMKfuotBfo4UmhXkMcweqe_UJTaQRjycjjRU3GijaVmLvDNaWWTLPk5DlSoQJArF9VayOmWAezIgYfcKTmv6uPPJ0LAL1u6_2gMvzjLKNNpTXb7k92q_rjT0P4t1tCr87gN96BTFB3ZyuH24Ww6q41lnNwsSbXUjgfhwZ7IEv5SNA4FL7983O6nLX8zU93FlWYtjn1QGODq25HgJDPQodIdByE08nHl7X8dooYLTMCUJxRnbWhJTzZpOuAZ4-5oq5JNWTniH3DZm8gLXG3_GaSlDDOwZG4l0A84cTJ6WnrKhfbE1hPCUbIWhsCa7g1_lUW7ChKxTCOKtEob_55MgbFya6roXyUJP2u"
+      }
+    },
+    {
+      "name": "v4 epoch-0 envelope padded to a 256-byte bucket",
+      "keyB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "aad": "0192a000-0000-7000-8000-0000000000f2.0192a000-0000-7000-8000-000000000001.0.",
+      "paddingBucket": 256,
+      "stub": {
+        "id": "0192a000-0000-7000-8000-0000000000f2",
+        "workspaceId": "0192a000-0000-7000-8000-000000000001",
+        "keyEpoch": 0
+      },
+      "innerJson": "{\"actorId\":\"99999999-8888-4777-8666-555555555555\",\"deviceId\":\"vector-device\",\"hlc\":{\"physical\":1700000000000,\"logical\":0},\"timestamp\":\"2023-11-14T22:13:20.000Z\",\"opType\":\"object.create\",\"affectedNodeIds\":[],\"payload\":{\"objectId\":\"0192a000-0000-7000-8000-0000000000bb\",\"contentAst\":[{\"type\":\"text\",\"text\":\"Hi\"}]}}",
+      "paddedInnerJson": "{\"actorId\":\"99999999-8888-4777-8666-555555555555\",\"deviceId\":\"vector-device\",\"hlc\":{\"physical\":1700000000000,\"logical\":0},\"timestamp\":\"2023-11-14T22:13:20.000Z\",\"opType\":\"object.create\",\"affectedNodeIds\":[],\"payload\":{\"objectId\":\"0192a000-0000-7000-8000-0000000000bb\",\"contentAst\":[{\"type\":\"text\",\"text\":\"Hi\"}]},\"pad\":\"KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio\"}",
+      "slot": {
+        "iv": "DAsKCQgHBgUEAwIB",
+        "ct": "v5AzcB3RYg6vxdGudMEKS2ezgjtaJ6I0nzxp0uyHgM7yJmV-Wxz0uMRCvytyQmJ5biz7-TemsxHEh9_1JGi5eOt8VkQvHVYuVlNmzwW3r0-olFXlBtktKu5dQNHTSNTLaV5xjVk_ixy6PmsoyTNp6c-Ke5RHKjtNPRrMoCPhaXguGnfmW8VlPjMg8QgkhpoP3b00-96WVU6Pa5mR7ufZ3o29fyYFaiudiT_XEW2mtdF_1CevYiXkbxodPyXqEl5X_vRG694a0-RgmIadNwWaaCg81QyY7Nw02z7bls8ZwwWi2AnVHz9TGcvbxTgIvK2xDLXA8g7VOrp1BXePyldSAh2apUBOeXerFYRc4pYppqAjeHeQFsJZgorEtY7n8Jh-TrB36D80HBH8wQDXP72zj0E_VSzo_6UIhx1zuwaVnlYKGTpV4wfREvdSymaJKOYwg6ZZJf_BU1fmFywxZebeIfiT2LfjSCkNp1cN5ZK24C4STCQhEmAGVgtGtbXF-Lam4WcCPVGzA0Ejf45GZIWP-lcVS5Qqh4PRUTT4Cl46PBH_qMuij5zigq0PfUzrG6cZDs1rGbTjXkvZC2sYK4cv3r4OZbVW84DmKVZ_tFQ06L_N0kcvYdQlF6rNy7Mkl3ji8QZLyjPT0kLz-PnmFNjmcHMhdHZGUUu9QseCOsyu-RmGZ_o6AUBvi7ETVTF5Brdg"
+      }
+    }
+  ],
+  "subtreeKeys": [
+    {
+      "name": "subtree key id + write capability hash",
+      "subtreeKeyB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "keyId": "Yw3NKWbEM2aRElRIu7JbT_QSpJxzLbLI",
+      "tokenB64u": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+      "tokenHash": "GGXACDHnP37iP8E8stD1iLnDQYNcp0cvjsA1q6S3idY"
+    }
   ]
 }

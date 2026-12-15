@@ -11,7 +11,15 @@ import { hmac } from "@noble/hashes/hmac";
 import { scrypt } from "@noble/hashes/scrypt";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToUtf8, utf8ToBytes } from "@noble/hashes/utils";
-import { isEncryptedPayload, type Envelope } from "./envelope.js";
+import {
+  innerEnvelopeV4Schema,
+  isEncryptedPayload,
+  PROTOCOL_VERSION,
+  wireEnvelopeSchema,
+  type Envelope,
+  type InnerEnvelopeV4,
+  type WireEnvelope,
+} from "./envelope.js";
 
 // WebCrypto type names (CryptoKey, KeyUsage, BufferSource) are ambient in the
 // DOM lib, but this package compiles against lib ES2022 + @types/node 20,
@@ -361,9 +369,34 @@ export interface EncryptedPayloadSlot {
   $e: { iv: string; ct: string };
 }
 
-/** GCM AAD binds ciphertext to its envelope: `${id}.${workspaceId}`. */
-export function envelopeAad(envelope: { id: string; workspaceId: string }): string {
-  return `${envelope.id}.${envelope.workspaceId}`;
+/**
+ * GCM AAD binds ciphertext to its envelope AND its clear routing key selectors:
+ * `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ""}`. A relay cannot downgrade
+ * `keyEpoch` or swap `keyId` without failing authentication.
+ */
+export function envelopeAad(envelope: {
+  id: string;
+  workspaceId: string;
+  keyEpoch?: number | undefined;
+  keyId?: string | undefined;
+}): string {
+  return `${envelope.id}.${envelope.workspaceId}.${envelope.keyEpoch ?? 0}.${envelope.keyId ?? ""}`;
+}
+
+export const PADDING_BUCKET_SIZES = [256, 1024, 4096, 16384] as const;
+
+/**
+ * Round an inner record's serialized byte length up to a multiple of
+ * `bucketSize` (one of PADDING_BUCKET_SIZES; 0 = off) by adding a random
+ * `pad` field, so ciphertext length leaks only `ceil(len / bucketSize)`.
+ */
+export function padInnerEnvelope(inner: InnerEnvelopeV4, bucketSize: number): InnerEnvelopeV4 {
+  if (bucketSize <= 0) return inner;
+  const base = utf8ToBytes(JSON.stringify(inner)).length;
+  // JSON overhead for `,"pad":""` (10 bytes) + base64url expansion (4/3).
+  const target = Math.ceil((base + 10) / bucketSize) * bucketSize;
+  const rawPadBytes = Math.max(1, Math.ceil(((target - base - 10) * 3) / 4));
+  return { ...inner, pad: b64uEncode(randomBytes(rawPadBytes)) };
 }
 
 export async function encryptPayload(
@@ -403,19 +436,66 @@ export async function decryptPayload(
   return JSON.parse(bytesToUtf8(plain)) as Record<string, unknown>;
 }
 
-/** Seal an envelope's payload; every other field (id, HLC, …) is preserved. */
-export async function encryptEnvelope(workspaceKey: CryptoKey, envelope: Envelope): Promise<Envelope> {
-  const slot = await encryptPayload(workspaceKey, envelopeAad(envelope), envelope.payload as Record<string, unknown>);
-  return { ...envelope, payload: slot };
+/**
+ * Seal an envelope into the v4 wire stub: ONLY `{ id, protocolVersion: 4,
+ * workspaceId, keyEpoch, keyId?, payload: { $e } }` stays clear; actor,
+ * device, client, HLC, timestamp, opType, affectedNodeIds, and the op payload
+ * all seal inside the inner record.
+ */
+export async function encryptEnvelope(
+  workspaceKey: CryptoKey,
+  envelope: Envelope,
+  options?: { paddingBucket?: number },
+): Promise<WireEnvelope> {
+  const inner: InnerEnvelopeV4 = {
+    actorId: envelope.actorId,
+    deviceId: envelope.deviceId,
+    ...(envelope.client !== undefined ? { client: envelope.client } : {}),
+    hlc: envelope.hlc,
+    timestamp: envelope.timestamp,
+    opType: envelope.opType,
+    affectedNodeIds: envelope.affectedNodeIds,
+    payload: envelope.payload,
+  };
+  const sealedInner = padInnerEnvelope(inner, options?.paddingBucket ?? 0);
+  const slot = await encryptPayload(workspaceKey, envelopeAad(envelope), sealedInner);
+  return {
+    id: envelope.id,
+    protocolVersion: PROTOCOL_VERSION,
+    workspaceId: envelope.workspaceId,
+    keyEpoch: envelope.keyEpoch ?? 0,
+    ...(envelope.keyId !== undefined ? { keyId: envelope.keyId } : {}),
+    payload: slot,
+  };
 }
 
-/** Open a sealed wire envelope's payload; plaintext envelopes fail loud (E2EE is the only mode). */
-export async function decryptEnvelope(workspaceKey: CryptoKey, envelope: Envelope): Promise<Envelope> {
-  if (!isEncryptedPayload(envelope.payload)) {
-    throw new Error(`refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire`);
+/**
+ * Open a sealed v4 wire envelope back into the flat in-memory `Envelope`.
+ * Plaintext payloads, v3 stubs, and malformed inner records fail loud.
+ */
+export async function decryptEnvelope(workspaceKey: CryptoKey, wire: WireEnvelope): Promise<Envelope> {
+  const parsed = wireEnvelopeSchema.parse(wire);
+  if (!isEncryptedPayload(parsed.payload)) {
+    throw new Error(`refusing plaintext envelope ${parsed.id} on the E2EE wire`);
   }
-  const payload = await decryptPayload(workspaceKey, envelopeAad(envelope), envelope.payload);
-  return { ...envelope, payload };
+  const opened = innerEnvelopeV4Schema.parse(
+    await decryptPayload(workspaceKey, envelopeAad(parsed), parsed.payload),
+  );
+  return {
+    id: parsed.id,
+    protocolVersion: PROTOCOL_VERSION,
+    workspaceId: parsed.workspaceId,
+    keyEpoch: parsed.keyEpoch,
+    ...(parsed.keyId !== undefined ? { keyId: parsed.keyId } : {}),
+    actorId: opened.actorId,
+    deviceId: opened.deviceId,
+    ...(opened.client !== undefined ? { client: opened.client } : {}),
+    hlc: opened.hlc,
+    affectedNodeIds: opened.affectedNodeIds,
+    opType: opened.opType,
+    timestamp: opened.timestamp,
+    payload: opened.payload,
+  };
 }
 
 // --- byte encryption (snapshot blobs) --------------------------------------------------
@@ -445,6 +525,28 @@ export function importWorkspaceKey(raw: Uint8Array): Promise<CryptoKey> {
 
 export function exportWorkspaceKey(workspaceKey: CryptoKey): Promise<Uint8Array> {
   return crypto.subtle.exportKey("raw", workspaceKey).then((buf) => new Uint8Array(buf));
+}
+
+// --- subtree capability keys (scoped writes + live links) -----------------------------
+
+/** Fresh random 256-bit subtree key (raw bytes). */
+export function generateSubtreeKeyBytes(): Uint8Array {
+  return randomBytes(32);
+}
+
+/** Public routing id of a subtree key: b64u(SHA-256(key))[0..32] (128 bits, non-secret). */
+export function subtreeKeyIdOf(subtreeKeyBytes: Uint8Array): string {
+  return b64uEncode(sha256(subtreeKeyBytes)).slice(0, 32);
+}
+
+/** Fresh random 256-bit bearer write-capability token (raw bytes). */
+export function generateWriteCapabilityToken(): Uint8Array {
+  return randomBytes(32);
+}
+
+/** Server-stored hash of a write-capability token: b64u(SHA-256(token)). */
+export function writeCapabilityHashOf(tokenBytes: Uint8Array): string {
+  return b64uEncode(sha256(tokenBytes));
 }
 
 // --- asset-byte sealing ------------------------------------------------

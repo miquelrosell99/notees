@@ -28,6 +28,7 @@ import {
   unwrapMasterKeyWithBytes,
   wrapWorkspaceKey,
   type Envelope,
+  type WireEnvelope,
 } from "@notees/protocol";
 import {
   SYSTEM_CLASS_UUIDS,
@@ -3650,9 +3651,10 @@ describe("workspace selection (--workspace)", () => {
       // The wire is sealed — open the envelopes with the workspace key.
       const wsKey = await openHarnessWorkspaceKey(h.app, ws);
       const ids: string[] = [];
-      for (const e of res.json().envelopes as Envelope[]) {
-        if (e.opType !== "object.create") continue;
-        ids.push(((await decryptEnvelope(wsKey, e)).payload as { objectId?: string }).objectId ?? "");
+      for (const e of res.json().envelopes as WireEnvelope[]) {
+        const opened = await decryptEnvelope(wsKey, e);
+        if (opened.opType !== "object.create") continue;
+        ids.push((opened.payload as { objectId?: string }).objectId ?? "");
       }
       return ids;
     };
@@ -4075,9 +4077,10 @@ describe("auth store (existing API keys)", () => {
     // assert on the payload.
     const wsKey = await openHarnessWorkspaceKey(h.app, defaultWorkspaceId());
     const creates = [] as string[];
-    for (const e of cup.json().envelopes as Envelope[]) {
-      if (e.opType !== "object.create") continue;
-      creates.push(((await decryptEnvelope(wsKey, e)).payload as { objectId?: string }).objectId ?? "");
+    for (const e of cup.json().envelopes as WireEnvelope[]) {
+      const opened = await decryptEnvelope(wsKey, e);
+      if (opened.opType !== "object.create") continue;
+      creates.push((opened.payload as { objectId?: string }).objectId ?? "");
     }
     expect(creates).toContain(created.id);
 

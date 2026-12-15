@@ -44,10 +44,13 @@ which author sealed envelopes through the normal write path.
 
 *Implemented.*
 
-- **Envelope format** — `packages/protocol/src/envelope.ts`. camelCase JSON, strict zod
-  schema, mandatory `protocolVersion: 3` (absent → rejected), fields: `id` (UUIDv7),
-  `workspaceId`, `actorId`, `deviceId`, optional `client` provenance claim
-  (`web`, `cli`, `agent:<id>`), `hlc`, `affectedNodeIds`, `opType`, `timestamp`, `payload`.
+- **Envelope format (v4 — sealed metadata)** — `packages/protocol/src/envelope.ts`.
+  camelCase JSON, strict zod schema, mandatory `protocolVersion: 4` (absent or v3 →
+  rejected). On the wire (`wireEnvelopeSchema`) only `{ id, protocolVersion: 4,
+  workspaceId, keyEpoch, keyId?, payload: { $e: { iv, ct } } }` stays clear;
+  `actorId`, `deviceId`, optional `client` provenance claim, `hlc`, `timestamp`,
+  `opType`, `affectedNodeIds`, and `payload` seal inside `$e` (`innerEnvelopeV4Schema`,
+  AAD `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ""}`, optional bucket `pad`).
   `seq` is deliberately **absent** from envelopes: server-assigned ordering rides on
   catch-up responses and WS frames, never inside the envelope.
 - **Payloads** — `packages/protocol/src/op-types.ts`. Twenty-seven op types in the registry:

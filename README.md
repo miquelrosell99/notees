@@ -2,7 +2,7 @@
 
 **One object graph. The operation log is the only authority. Every interface — UI, CLI, API, export — is a projection of the same derived state.**
 
-This repo is [Notees](https://github.com/miquelrosell99/notees): a self-hosted, local-first personal knowledge environment whose only authority is an immutable, append-only **operation log** (envelope v3). It carries the wire protocol (the normative model: [SCHEMA.md](packages/protocol/SCHEMA.md), [WIRE.md](packages/protocol/WIRE.md)), the TypeScript reference implementation of the model/appliers/sync engine, the self-hostable sync relay (`notees-sync` image), the web client (`notees-web` image), and the five companion clients under [`clients/`](clients/).
+This repo is [Notees](https://github.com/miquelrosell99/notees): a self-hosted, local-first personal knowledge environment whose only authority is an immutable, append-only **operation log** (envelope v4, sealed metadata). It carries the wire protocol (the normative model: [SCHEMA.md](packages/protocol/SCHEMA.md), [WIRE.md](packages/protocol/WIRE.md)), the TypeScript reference implementation of the model/appliers/sync engine, the self-hostable sync relay (`notees-sync` image), the web client (`notees-web` image), and the five companion clients under [`clients/`](clients/).
 
 > **Repo history.** Developed as a single monorepo, split 2026-11-05 into `notees-sync` (core + server) + `notees-web` (web client), and **re-merged 2026-11-12** — the split's audience-scope rationale did not hold for this pair (ADR-001). **Reunified 2026-11-17**: the five client repos (CLI, GTK, Flutter, Word, connector) merged in-tree under `clients/` with their full histories (ADR-002). The pre-merge repos survive as archived mirrors.
 

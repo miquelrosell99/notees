@@ -2,15 +2,16 @@
  * Relay envelope log on SQLite (better-sqlite3, one file per server:
  * <dataDir>/relay.db).
  *
- *  - envelope table: one row per accepted SEALED envelope. `seq` is the
- *    server-assigned ordering authority (INTEGER PRIMARY KEY AUTOINCREMENT);
- *    `id` is UNIQUE so INSERT OR IGNORE makes ingest idempotent (retry-safe).
- *    device_id/client are persisted alongside the spec'd columns so
- *    catch-up can return byte-faithful envelopes.
+ *  - envelope table: one row per accepted v4 SEALED envelope stub. `seq` is
+ *    the server-assigned ordering authority (INTEGER PRIMARY KEY
+ *    AUTOINCREMENT); `id` is UNIQUE so INSERT OR IGNORE makes ingest
+ *    idempotent (retry-safe). Only { workspace_id, key_epoch, key_id?,
+ *    payload: {$e}, protocol_version, received_at, byte_size } are stored —
+ *    actor/device/HLC/opType/affectedNodeIds live inside the seal.
  *  - restore_epoch: per-workspace counter; a change tells clients to wipe
  *    local state and resync (backup restores bump it).
  *  - snapshot rows + blob files under <dataDir>/snapshots/<ws>/<id>.db:
- *    opaque SEALED client checkpoints (the server never opens or probes them).
+ *    opaque SEALED client checkpoints stamped with key_epoch + up_to_seq.
  *  - compaction_segment rows: prune bookkeeping for POST /api/admin/prune.
  *  - workspace_log: per-workspace first_seq + pruned_count baseline (seqs are
  *    server-wide across workspaces) powering oldestSeq / prunedEnvelopeCount.
@@ -20,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, w
 import { dirname, join } from "node:path";
 
 import Database from "better-sqlite3";
-import type { Envelope, Hlc } from "@notees/protocol";
+import { PROTOCOL_VERSION, type WireEnvelope } from "@notees/protocol";
 
 type Db = InstanceType<typeof Database>;
 
@@ -37,18 +38,15 @@ CREATE TABLE IF NOT EXISTS envelope (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
     workspace_id TEXT NOT NULL,
-    actor_id TEXT NOT NULL,
-    device_id TEXT NOT NULL,
-    client TEXT,
-    physical INTEGER NOT NULL,
-    logical INTEGER NOT NULL,
-    affected_node_ids TEXT NOT NULL DEFAULT '[]',
-    op_type TEXT NOT NULL,
+    key_epoch INTEGER NOT NULL DEFAULT 0,
+    key_id TEXT,
     payload TEXT NOT NULL,
     protocol_version INTEGER NOT NULL,
-    timestamp TEXT NOT NULL
+    received_at INTEGER NOT NULL,
+    byte_size INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_envelope_workspace_seq ON envelope (workspace_id, seq);
+CREATE INDEX IF NOT EXISTS idx_envelope_workspace_key ON envelope (workspace_id, key_id, seq);
 
 CREATE TABLE IF NOT EXISTS restore_epoch (
     workspace_id TEXT PRIMARY KEY,
@@ -70,16 +68,10 @@ CREATE TABLE IF NOT EXISTS workspace_log (
 CREATE TABLE IF NOT EXISTS snapshot (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
-    hlc_physical INTEGER NOT NULL,
-    hlc_logical INTEGER NOT NULL,
+    key_epoch INTEGER NOT NULL DEFAULT 0,
     up_to_seq INTEGER NOT NULL,
     size INTEGER NOT NULL,
-    -- E2EE: 1 when the blob is a SEALED image (a keyed client sealed it;
-    -- the client uploads declare it via sealed=1); 0 = a plaintext derived
-    -- store (keyless upload, the server's own self-heal snapshot, imports,
-    -- clones, compactions). GET /snapshot serves it as the sealed flag so a keyed
-    -- client restores plaintext images as-is instead of decrypting.
-    sealed INTEGER NOT NULL DEFAULT 0,
+    sealed INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_workspace ON snapshot (workspace_id, id);
@@ -87,8 +79,8 @@ CREATE INDEX IF NOT EXISTS idx_snapshot_workspace ON snapshot (workspace_id, id)
 CREATE TABLE IF NOT EXISTS compaction_segment (
     id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL,
-    up_to_hlc_physical INTEGER NOT NULL,
-    up_to_hlc_logical INTEGER NOT NULL,
+    up_to_seq INTEGER NOT NULL,
+    cutoff_received_at INTEGER NOT NULL,
     operation_count INTEGER NOT NULL,
     pruned INTEGER NOT NULL,
     created_at TEXT NOT NULL
@@ -119,23 +111,18 @@ export interface StoredEnvelope {
   seq: number;
   id: string;
   workspace_id: string;
-  actor_id: string;
-  device_id: string;
-  client: string | null;
-  physical: number;
-  logical: number;
-  affected_node_ids: string;
-  op_type: string;
+  key_epoch: number;
+  key_id: string | null;
   payload: string;
   protocol_version: number;
-  timestamp: string;
+  received_at: number;
+  byte_size: number;
 }
 
 export interface SnapshotRow {
   id: string;
   workspace_id: string;
-  hlc_physical: number;
-  hlc_logical: number;
+  key_epoch: number;
   up_to_seq: number;
   size: number;
   sealed: number;
@@ -149,7 +136,7 @@ export interface IngestResult {
 }
 
 export interface CatchUpPage {
-  envelopes: Envelope[];
+  envelopes: WireEnvelope[];
   nextAfterSeq: number | null;
   hasMore: boolean;
   totalRemaining: number;
@@ -161,27 +148,27 @@ export interface RelayStats {
   compactedOperationCount: number;
   /** Oldest surviving envelope seq for the workspace (null when its log is empty). */
   oldestSeq: number | null;
+  /** Newest server-assigned seq for the workspace (0 when its log is empty). */
+  latestSeq: number;
   /** Envelopes pruned from this workspace's log (> 0 means a from-scratch replay is incomplete). */
   prunedEnvelopeCount: number;
-  maxHlc: Hlc;
   restoreEpoch: number;
-  latestSnapshotHlc: Hlc | null;
+  latestSnapshotSeq: number | null;
+  latestSnapshotKeyEpoch: number | null;
 }
 
-export function storedToEnvelope(row: StoredEnvelope): Envelope {
-  const base = {
+export function storedToEnvelope(row: StoredEnvelope): WireEnvelope {
+  if (row.protocol_version !== PROTOCOL_VERSION) {
+    throw new Error(`envelope ${row.id} carries protocolVersion ${row.protocol_version}, expected ${PROTOCOL_VERSION}`);
+  }
+  return {
     id: row.id,
-    protocolVersion: row.protocol_version,
+    protocolVersion: PROTOCOL_VERSION,
     workspaceId: row.workspace_id,
-    actorId: row.actor_id,
-    deviceId: row.device_id,
-    hlc: { physical: row.physical, logical: row.logical },
-    affectedNodeIds: JSON.parse(row.affected_node_ids) as string[],
-    opType: row.op_type,
-    timestamp: row.timestamp,
-    payload: JSON.parse(row.payload) as Envelope["payload"],
+    keyEpoch: row.key_epoch,
+    ...(row.key_id !== null ? { keyId: row.key_id } : {}),
+    payload: JSON.parse(row.payload) as WireEnvelope["payload"],
   };
-  return (row.client === null ? base : { ...base, client: row.client }) as Envelope;
 }
 
 export class RelayStorage {
@@ -197,20 +184,26 @@ export class RelayStorage {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("synchronous = NORMAL");
     this.db.pragma("busy_timeout = 5000");
+    for (const [table, retiredColumn] of [
+      ["envelope", "op_type"],
+      ["snapshot", "hlc_physical"],
+      ["compaction_segment", "up_to_hlc_physical"],
+    ] as const) {
+      const columns = this.db.pragma(`table_info("${table}")`) as { name: string }[];
+      if (columns.some((column) => column.name === retiredColumn)) {
+        this.db.close();
+        throw new Error(
+          `relay.db uses the retired v3 ${table} schema (${retiredColumn}) — protocol v4 has no in-place migration: ` +
+            "reset the development relay (delete relay.db) or restore a sealed v4 checkpoint",
+        );
+      }
+    }
     this.db.exec(DDL);
-    // Additive column migrations: relay.db may predate a column (CREATE TABLE
-    // IF NOT EXISTS never alters an existing table).
     const assetColumns = new Set(
       (this.db.pragma('table_info("asset")') as { name: string }[]).map((c) => c.name),
     );
     if (!assetColumns.has("iv")) {
       this.db.exec("ALTER TABLE asset ADD COLUMN iv TEXT");
-    }
-    const snapshotColumns = new Set(
-      (this.db.pragma('table_info("snapshot")') as { name: string }[]).map((c) => c.name),
-    );
-    if (!snapshotColumns.has("sealed")) {
-      this.db.exec("ALTER TABLE snapshot ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0");
     }
     // Backfill the first-seq baseline for workspaces that predate workspace_log.
     this.db.exec(
@@ -231,12 +224,11 @@ export class RelayStorage {
   // --- ingest ------------------------------------------------------------------
 
   /** Idempotent ingest: duplicate ids are silently ignored (WIRE.md POST /batch). */
-  ingest(envelopes: Envelope[]): IngestResult {
+  ingest(envelopes: WireEnvelope[], receivedAt = Date.now()): IngestResult {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO envelope
-         (id, workspace_id, actor_id, device_id, client, physical, logical,
-          affected_node_ids, op_type, payload, protocol_version, timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, workspace_id, key_epoch, key_id, payload, protocol_version, received_at, byte_size)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const selectSeq = this.db.prepare("SELECT seq FROM envelope WHERE id = ?");
     const recordFirstSeq = this.db.prepare(
@@ -247,19 +239,16 @@ export class RelayStorage {
     const seqs: Record<string, number> = {};
     const run = this.db.transaction(() => {
       for (const env of envelopes) {
+        const payloadJson = JSON.stringify(env.payload);
         const result = insert.run(
           env.id,
           env.workspaceId,
-          env.actorId,
-          env.deviceId,
-          env.client ?? null,
-          env.hlc.physical,
-          env.hlc.logical,
-          JSON.stringify(env.affectedNodeIds),
-          env.opType,
-          JSON.stringify(env.payload),
+          env.keyEpoch,
+          env.keyId ?? null,
+          payloadJson,
           env.protocolVersion,
-          env.timestamp,
+          receivedAt,
+          Buffer.byteLength(payloadJson),
         );
         if (result.changes === 0) continue;
         const row = selectSeq.get(env.id) as { seq: number };
@@ -305,8 +294,8 @@ export class RelayStorage {
     };
   }
 
-  /** All envelopes of a workspace in seq order (hydration replay). */
-  allEnvelopes(workspaceId: string): Envelope[] {
+  /** All envelopes of a workspace in seq order. */
+  allEnvelopes(workspaceId: string): WireEnvelope[] {
     const rows = this.db
       .prepare("SELECT * FROM envelope WHERE workspace_id = ? ORDER BY seq ASC")
       .all(workspaceId) as unknown as StoredEnvelope[];
@@ -360,25 +349,6 @@ export class RelayStorage {
     return rows.map((row) => row.workspace_id);
   }
 
-  /** Highest HLC observed in the workspace log. */
-  maxHlc(workspaceId: string): Hlc {
-    const row = this.db
-      .prepare(
-        `SELECT physical, logical FROM envelope WHERE workspace_id = ?
-         ORDER BY physical DESC, logical DESC LIMIT 1`,
-      )
-      .get(workspaceId) as { physical: number; logical: number } | undefined;
-    return row ?? { physical: 0, logical: 0 };
-  }
-
-  /** Highest HLC observed across the whole log (server clock seeding). */
-  globalMaxHlc(): Hlc {
-    const row = this.db
-      .prepare("SELECT physical, logical FROM envelope ORDER BY physical DESC, logical DESC LIMIT 1")
-      .get() as { physical: number; logical: number } | undefined;
-    return row ?? { physical: 0, logical: 0 };
-  }
-
   // --- restore epoch --------------------------------------------------------------
 
   restoreEpoch(workspaceId: string): number {
@@ -425,7 +395,7 @@ export class RelayStorage {
   saveSnapshot(
     workspaceId: string,
     snapshotId: string,
-    hlc: Hlc,
+    keyEpoch: number,
     upToSeq: number,
     bytes: Buffer,
   ): void {
@@ -438,10 +408,10 @@ export class RelayStorage {
     writeFileSync(path, bytes);
     this.db
       .prepare(
-        `INSERT INTO snapshot (id, workspace_id, hlc_physical, hlc_logical, up_to_seq, size, sealed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+        `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
       )
-      .run(snapshotId, workspaceId, hlc.physical, hlc.logical, upToSeq, bytes.length, new Date().toISOString());
+      .run(snapshotId, workspaceId, keyEpoch, upToSeq, bytes.length, new Date().toISOString());
     // Snapshot retention:
     // a snapshot is a FULL derived checkpoint and only the newest per
     // workspace is ever served (latestSnapshot hydration); older ones are
@@ -548,36 +518,36 @@ export class RelayStorage {
 
   /**
    * Delete envelopes covered by a stored snapshot's watermark, keeping a
-   * retention tail: only rows with seq <= upToSeq AND physical < cutoffPhysical
-   * are removed (the tail keeps recent value-history readable). The snapshot
+   * retention tail: only rows with seq <= upToSeq AND received_at < cutoffReceivedAt
+   * are removed (the tail keeps recent history readable). The snapshot
    * row is the safety proof — its sealed bytes rebuild everything pruned —
    * so the caller (the admin route) must resolve the watermark from
    * latestSnapshot, never from client input. Records a compaction_segment
-   * row like the WIRE.md compact path.
+   * row for the prune ledger.
    */
   pruneEnvelopes(
     workspaceId: string,
     segmentId: string,
     upToSeq: number,
-    cutoffPhysical: number,
+    cutoffReceivedAt: number,
   ): { prunedCount: number; keptCount: number } {
     const covered = this.db
       .prepare(
-        "SELECT COUNT(*) AS n FROM envelope WHERE workspace_id = ? AND seq <= ? AND physical < ?",
+        "SELECT COUNT(*) AS n FROM envelope WHERE workspace_id = ? AND seq <= ? AND received_at <= ?",
       )
-      .get(workspaceId, upToSeq, cutoffPhysical) as { n: number };
+      .get(workspaceId, upToSeq, cutoffReceivedAt) as { n: number };
     const run = this.db.transaction(() => {
       this.db
         .prepare(
           `INSERT INTO compaction_segment
-             (id, workspace_id, up_to_hlc_physical, up_to_hlc_logical, operation_count, pruned, created_at)
+             (id, workspace_id, up_to_seq, cutoff_received_at, operation_count, pruned, created_at)
            VALUES (?, ?, ?, ?, ?, 1, ?)`,
         )
-        .run(segmentId, workspaceId, cutoffPhysical, 0, covered.n, new Date().toISOString());
+        .run(segmentId, workspaceId, upToSeq, cutoffReceivedAt, covered.n, new Date().toISOString());
       this.recordPruned(workspaceId, covered.n);
       this.db
-        .prepare("DELETE FROM envelope WHERE workspace_id = ? AND seq <= ? AND physical < ?")
-        .run(workspaceId, upToSeq, cutoffPhysical);
+        .prepare("DELETE FROM envelope WHERE workspace_id = ? AND seq <= ? AND received_at <= ?")
+        .run(workspaceId, upToSeq, cutoffReceivedAt);
     });
     run();
     return { prunedCount: covered.n, keptCount: this.envelopeCount(workspaceId) };
@@ -592,7 +562,6 @@ export class RelayStorage {
   // --- stats ----------------------------------------------------------------------
 
   stats(workspaceId: string): RelayStats {
-    const max = this.maxHlc(workspaceId);
     const snap = this.latestSnapshot(workspaceId);
     const compacted = (
       this.db
@@ -606,10 +575,11 @@ export class RelayStorage {
       snapshotCount: this.snapshotCount(workspaceId),
       compactedOperationCount: compacted,
       oldestSeq: this.oldestSeq(workspaceId),
+      latestSeq: this.latestSeq(workspaceId),
       prunedEnvelopeCount: this.prunedEnvelopeCount(workspaceId),
-      maxHlc: max,
       restoreEpoch: this.restoreEpoch(workspaceId),
-      latestSnapshotHlc: snap ? { physical: snap.hlc_physical, logical: snap.hlc_logical } : null,
+      latestSnapshotSeq: snap?.up_to_seq ?? null,
+      latestSnapshotKeyEpoch: snap?.key_epoch ?? null,
     };
   }
 

@@ -31,7 +31,7 @@ import {
   type ContentAst,
   type Envelope,
 } from "@notees/protocol";
-import { b64uDecode, decryptEnvelope, importWorkspaceKey } from "@notees/protocol";
+import { b64uDecode, decryptEnvelope, importWorkspaceKey, wireEnvelopeSchema } from "@notees/protocol";
 
 import {
   CycleError,
@@ -75,7 +75,7 @@ async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
   const key = await importWorkspaceKey(b64uDecode(raw.crypto.workspaceKey));
   const opened: Record<string, unknown>[] = [];
   for (const env of envelopes) {
-    opened.push(await decryptEnvelope(key, envelopeSchema.parse(env)));
+    opened.push(await decryptEnvelope(key, wireEnvelopeSchema.parse(env)));
   }
   return opened;
 }

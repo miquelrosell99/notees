@@ -42,7 +42,7 @@
 
 import type { SqlJsStatic } from "sql.js";
 
-import type { ContentAst, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import { wireEnvelopeSchema, type ContentAst, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { CompileOptions } from "@notees/query";
 
@@ -148,6 +148,7 @@ export interface WorkerCoreLike {
   invoke(method: string, args: unknown[]): Promise<unknown>;
   readonly notifyRevision: number;
   takeWriteAck(method: string, baseline: number): Promise<WorkerWriteAck | null>;
+  whenRealtimeIdle?(): Promise<void>;
 }
 
 /**
@@ -796,11 +797,16 @@ export class WorkerCore {
 
   // --- remote apply ----------------------------------------------------------------
 
-  /** Apply a batch of remote envelopes (realtime frames / external injection). */
+  /** Apply a batch of sealed v4 wire envelopes (realtime frames / external injection). */
   applyBatch(envelopes: unknown[]): void {
-    const validated = envelopes.map((input) => validateEnvelope(input));
+    const validated = envelopes.map((input) => wireEnvelopeSchema.parse(input));
     this.client.applyRemoteBatch(validated);
     this.schedulePersist();
+  }
+
+  /** Await quiescence of buffered realtime frames (decryption + apply). */
+  whenRealtimeIdle(): Promise<void> {
+    return this.client.whenRealtimeIdle();
   }
 
   // --- reads (local store only) -------------------------------------------------------

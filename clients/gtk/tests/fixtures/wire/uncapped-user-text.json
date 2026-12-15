@@ -2,7 +2,7 @@
   "comment": "Uncapped user text: mention.customLabel, class_link.displayText, and object.update.description carry NO per-field character cap (the former 512-char limit is retired). Each field here holds a 1,220-character verbatim quote and must validate and replay identically across clients; the only size bound is the relay per-op payload cap (1 MB).",
   "envelopes": [
     {
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -31,7 +31,7 @@
       }
     },
     {
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -57,7 +57,7 @@
       }
     },
     {
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",
@@ -78,7 +78,7 @@
       }
     },
     {
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
       "actorId": "0192a000-0000-7000-8000-000000000002",
       "deviceId": "test-device-laptop",

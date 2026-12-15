@@ -9,9 +9,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   Clock,
+  generateSubtreeKeyBytes,
   importWorkspaceKey,
   isEncryptedPayload,
   newEnvelope,
+  subtreeKeyIdOf,
   type Envelope,
 } from "@notees/protocol";
 import { Store } from "@notees/store";
@@ -21,6 +23,7 @@ import {
   MemoryTransport,
   SyncEngine,
   keyCryptoProvider,
+  keyringCryptoProvider,
   type SyncConflict,
 } from "../src/index.js";
 
@@ -104,6 +107,13 @@ describe("E2EE sync boundary", () => {
     for (const envelope of sent) {
       expect(isEncryptedPayload(envelope.payload)).toBe(true);
       expect(envelope.id).toBeDefined(); // ids preserved on the wire
+      expect(envelope.protocolVersion).toBe(4);
+      // v4 seals every semantic/routing field — only the routing stub is clear.
+      expect(Object.keys(envelope).sort()).toEqual(["id", "keyEpoch", "payload", "protocolVersion", "workspaceId"]);
+      expect(JSON.stringify(envelope)).not.toContain(ACTOR);
+      expect(JSON.stringify(envelope)).not.toContain(DEVICE_A);
+      expect(JSON.stringify(envelope)).not.toContain("object.create");
+      expect(JSON.stringify(envelope)).not.toContain(PARENT);
     }
     // Local projection is plaintext and correct.
     expect(titleOf(a.store, PARENT)).toBe("Parent");
@@ -219,10 +229,9 @@ describe("E2EE sync boundary", () => {
     for (const envelope of baseEnvelopes(DEVICE_A)) keyed.engine.enqueue(envelope);
     await keyed.engine.syncOnce();
 
-    // The fake relay refuses plaintext checkpoints outright.
-    const emptyImage = new Store().snapshot();
-    expect(() => relay.putSnapshot(emptyImage, { physical: T0 + 50, logical: 0 }, false)).toThrow(
-      /refusing plaintext snapshot/,
+    // The fake relay refuses empty checkpoints outright.
+    expect(() => relay.putSnapshot(new Uint8Array(0), 2, 0)).toThrow(
+      /refusing empty snapshot/,
     );
 
     // A legacy plaintext row served by an old relay fails the client pull
@@ -255,5 +264,39 @@ describe("E2EE sync boundary", () => {
       crypto: keyCryptoProvider(wrongKey),
     });
     await expect(cEngine.pull()).rejects.toThrow(/snapshot decryption failed/);
+  });
+
+  it("keyring provider seals under activeEpoch, opens prior epochs + subtree keys, and refuses missing epochs", async () => {
+    const key0 = await importWorkspaceKey(new Uint8Array(32).fill(0x11));
+    const key1 = await importWorkspaceKey(new Uint8Array(32).fill(0x22));
+    const subtreeBytes = generateSubtreeKeyBytes();
+    const subtreeKey = await importWorkspaceKey(subtreeBytes);
+    const keyId = subtreeKeyIdOf(subtreeBytes);
+    const provider = keyringCryptoProvider({
+      activeEpoch: 1,
+      epochKeys: new Map([[0, key0], [1, key1]]),
+      subtreeKeys: new Map([[keyId, subtreeKey]]),
+      paddingBucket: 1024,
+    });
+
+    const epoch0 = makeEnvelope(DEVICE_A, T0 + 1, "object.create", { objectId: PARENT });
+    const epoch1 = makeEnvelope(DEVICE_A, T0 + 2, "object.update", { objectId: PARENT, icon: "star" });
+    const scoped = { ...makeEnvelope(DEVICE_A, T0 + 3, "object.update", { objectId: NODE, icon: "lock" }), keyId };
+
+    const wire0 = await keyringCryptoProvider({ activeEpoch: 0, epochKeys: new Map([[0, key0]]) }).encryptEnvelope(epoch0);
+    const wire1 = await provider.encryptEnvelope(epoch1);
+    const wireScoped = await provider.encryptEnvelope(scoped);
+    expect(wire0.keyEpoch).toBe(0);
+    expect(wire1.keyEpoch).toBe(1);
+    expect(wireScoped.keyId).toBe(keyId);
+    expect(wireScoped.payload.$e.ct.length).toBeGreaterThanOrEqual(1024);
+
+    expect(await provider.decryptEnvelope(wire0)).toMatchObject({ opType: "object.create", keyEpoch: 0 });
+    expect(await provider.decryptEnvelope(wire1)).toMatchObject({ opType: "object.update", keyEpoch: 1 });
+    expect(await provider.decryptEnvelope(wireScoped)).toMatchObject({ opType: "object.update", keyId });
+
+    const epochOnly0 = keyringCryptoProvider({ activeEpoch: 0, epochKeys: new Map([[0, key0]]) });
+    await expect(epochOnly0.decryptEnvelope(wire1)).rejects.toThrow(/epoch 1 is not in this device's keyring/);
+    await expect(epochOnly0.decryptEnvelope(wireScoped)).rejects.toThrow(/subtree key .* is not in this device's keyring/);
   });
 });

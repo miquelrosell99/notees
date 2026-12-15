@@ -17,6 +17,7 @@ import { MemoryRelay, MemoryTransport } from "@notees/sync";
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { WorkerCore, type WorkerCoreOptions } from "../src/worker/worker-core.js";
 import { SEED_INBOX_ID, withoutSeedPages } from "./seeded";
+import { sealTestEnvelopes, TEST_WORKSPACE_KEY_BYTES } from "./seal";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const FILE = `${WS}.db`;
@@ -79,14 +80,16 @@ describe("WorkerCore OPFS persistence", () => {
     });
 
     await core.flush();
+    const persistedAppliedCount = core.stats().appliedEnvelopes;
     expect(files.has(FILE)).toBe(true);
     const persistedBytes = new Uint8Array(files.get(FILE)!);
     expect(persistedBytes.byteLength).toBeGreaterThan(0);
     await core.close();
 
     // Boot a fresh core over the SAME opfs bytes — no sync, state must come
-    // entirely from the persisted image.
-    const core2 = await createCore({ opfs, fileName: FILE, workspaceId: WS, transport: new MemoryTransport(relay) });
+    // entirely from the persisted image (a fresh relay, so it does not
+    // restore the checkpoint `core` uploaded).
+    const core2 = await createCore({ opfs, fileName: FILE, workspaceId: WS, transport: new MemoryTransport(new MemoryRelay()) });
     expect(core2.listPages().map((p) => p.id)).toContain(pageId);
     expect(deriveDisplayName(core2.getPage(pageId)!)).toBe("Persisted");
 
@@ -101,14 +104,13 @@ describe("WorkerCore OPFS persistence", () => {
     // The restored image also carries the sync watermark (app_meta lives in
     // the sqlite file), so stats agree without any network traffic.
     // The restored image carries the client-seeded manifest too — the pin is
-    // the watermark agreement (byte-identical round trip above), not the
-    // absolute counts.
+    // the applied-envelope watermark (raw SQLite file length shifts by a page
+    // when boot rewrites app_meta), not the absolute counts.
     const stats = core2.stats();
     expect(stats.lastPersistError).toBeNull();
     expect(stats.nodes).toBeGreaterThanOrEqual(3);
     expect(stats.activeNodes).toBeGreaterThanOrEqual(3);
-    expect(stats.appliedEnvelopes).toBeGreaterThanOrEqual(3);
-    expect(core2.exportBytes().byteLength).toBe(persistedBytes.byteLength);
+    expect(stats.appliedEnvelopes).toBe(persistedAppliedCount);
     await core2.close();
   });
 
@@ -335,6 +337,7 @@ describe("notification coalescing", () => {
         fileName: FILE,
         workspaceId: WS,
         transport: new MemoryTransport(new MemoryRelay()),
+        workspaceKey: TEST_WORKSPACE_KEY_BYTES,
         notifyDebounceMs: 50,
         onNotify: (change) => emitted.push(change),
       });
@@ -351,24 +354,29 @@ describe("notification coalescing", () => {
       // window deterministic: content first, then a structural move inside
       // the same window.
       const remote = (opType: string, payload: Record<string, unknown>, physical: number) =>
-        newEnvelope({
-          workspaceId: WS,
-          actorId: "0192a000-0000-7000-8000-0000000000b0",
-          deviceId: "other-device",
-          hlc: { physical, logical: 0 },
-          affectedNodeIds: Object.values(payload).filter(
-            (value): value is string => typeof value === "string",
-          ),
-          opType,
-          payload,
-        });
-      core.applyBatch([
-        remote("object.update", { objectId: blockId, contentAst: [{ type: "text", text: "edited" }] }, 1_800_000_000_000),
-      ]);
+        sealTestEnvelopes([
+          newEnvelope({
+            workspaceId: WS,
+            actorId: "0192a000-0000-7000-8000-0000000000b0",
+            deviceId: "other-device",
+            hlc: { physical, logical: 0 },
+            affectedNodeIds: Object.values(payload).filter(
+              (value): value is string => typeof value === "string",
+            ),
+            opType,
+            payload,
+          }),
+        ]);
+      core.applyBatch(
+        await remote("object.update", { objectId: blockId, contentAst: [{ type: "text", text: "edited" }] }, 1_800_000_000_000),
+      );
       expect(emitted).toHaveLength(0); // merged into the window, not emitted yet
-      core.applyBatch([
-        remote("object.move", { objectId: blockId, parentId: null }, 1_800_000_000_010),
-      ]);
+      core.applyBatch(
+        await remote("object.move", { objectId: blockId, parentId: null }, 1_800_000_000_010),
+      );
+      // WebCrypto decryption runs off the fake-timer queue — drain both
+      // frames into the window before advancing the coalescing clock.
+      await core.whenRealtimeIdle();
       await vi.advanceTimersByTimeAsync(50);
       expect(emitted).toHaveLength(1); // ONE emission carries the whole burst
       expect(emitted[0]!.structural).toBe(true);

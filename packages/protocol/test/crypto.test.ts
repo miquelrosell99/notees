@@ -169,23 +169,49 @@ describe("payload/envelope encryption", () => {
     await expect(decryptPayload(key, envelopeAad(ENV_A), tampered)).rejects.toThrow();
   });
 
-  it("encryptEnvelope preserves id and metadata; decryptEnvelope inverts it", async () => {
+  it("encryptEnvelope seals ALL metadata inside $e; decryptEnvelope inverts it", async () => {
     const key = await importWorkspaceKey(KEY);
     const env = makeEnv(ENV_A.id, ENV_A.payload);
     const sealed = await encryptEnvelope(key, env);
+    expect(Object.keys(sealed).sort()).toEqual(["id", "keyEpoch", "payload", "protocolVersion", "workspaceId"]);
     expect(sealed.id).toBe(env.id);
-    expect(sealed.hlc).toEqual(env.hlc);
-    expect(sealed.opType).toBe(env.opType);
-    expect(sealed.affectedNodeIds).toEqual(env.affectedNodeIds);
+    expect(sealed.keyEpoch).toBe(0);
     expect(sealed.payload).toHaveProperty("$e");
+    const wireJson = JSON.stringify(sealed);
+    expect(wireJson).not.toContain(env.opType);
+    expect(wireJson).not.toContain(env.actorId);
+    expect(wireJson).not.toContain(env.deviceId);
+    expect(wireJson).not.toContain(env.affectedNodeIds[0]!);
     const opened = await decryptEnvelope(key, sealed);
     expect(opened).toEqual(env);
   });
 
-  it("decryptEnvelope refuses plaintext envelopes (E2EE-only wire)", async () => {
+  it("binds keyEpoch and keyId into the GCM AAD (relay cannot swap them)", async () => {
+    const key = await importWorkspaceKey(KEY);
+    const env = { ...makeEnv(ENV_A.id, ENV_A.payload), keyEpoch: 2, keyId: "subtree-abc" };
+    const sealed = await encryptEnvelope(key, env);
+    expect(sealed.keyEpoch).toBe(2);
+    expect(sealed.keyId).toBe("subtree-abc");
+    expect(await decryptEnvelope(key, sealed)).toEqual(env);
+    await expect(decryptEnvelope(key, { ...sealed, keyEpoch: 1 })).rejects.toThrow();
+    await expect(decryptEnvelope(key, { ...sealed, keyId: "subtree-xyz" })).rejects.toThrow();
+    await expect(decryptEnvelope(key, { id: sealed.id, protocolVersion: 4, workspaceId: sealed.workspaceId, keyEpoch: 2, payload: sealed.payload })).rejects.toThrow();
+  });
+
+  it("size-bucket padding rounds plaintext to the bucket and opens identically", async () => {
     const key = await importWorkspaceKey(KEY);
     const env = makeEnv(ENV_A.id, ENV_A.payload);
-    await expect(decryptEnvelope(key, env)).rejects.toThrow(/refusing plaintext envelope/);
+    const unpadded = await encryptEnvelope(key, env);
+    const padded = await encryptEnvelope(key, env, { paddingBucket: 1024 });
+    expect(padded.payload.$e.ct.length).toBeGreaterThan(unpadded.payload.$e.ct.length);
+    expect(await decryptEnvelope(key, padded)).toEqual(env);
+  });
+
+  it("decryptEnvelope refuses plaintext and v3 envelopes (E2EE-only wire)", async () => {
+    const key = await importWorkspaceKey(KEY);
+    const env = makeEnv(ENV_A.id, ENV_A.payload);
+    await expect(decryptEnvelope(key, env as never)).rejects.toThrow();
+    await expect(decryptEnvelope(key, { ...env, protocolVersion: 3 } as never)).rejects.toThrow();
   });
 });
 

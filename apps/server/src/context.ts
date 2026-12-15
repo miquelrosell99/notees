@@ -11,7 +11,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import type { Envelope } from "@notees/protocol";
+import type { WireEnvelope } from "@notees/protocol";
 
 import type { ServerConfig } from "./config.js";
 import { actorIdForKey, defaultWorkspaceId } from "./identity.js";
@@ -123,8 +123,8 @@ export class ServerContext {
    * subscribers. No derived apply happens on the server — keyed clients
    * decrypt and project the log locally.
    */
-  async ingestBatch(envelopes: Envelope[]): Promise<IngestOutcome> {
-    const groups = new Map<string, Envelope[]>();
+  async ingestBatch(envelopes: WireEnvelope[]): Promise<IngestOutcome> {
+    const groups = new Map<string, WireEnvelope[]>();
     for (const env of envelopes) {
       const group = groups.get(env.workspaceId);
       if (group !== undefined) group.push(env);

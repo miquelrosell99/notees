@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { closeTestServer, makeTestServer, openFromWire, sealForWire, testEnvelope, type TestServer } from "./helpers";
-import type { Envelope } from "@notees/protocol";
+import type { WireEnvelope } from "@notees/protocol";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -54,7 +54,7 @@ describe("end-to-end (listening socket + fetch)", () => {
       body: JSON.stringify({ workspaceId: server.ctx.defaultWorkspace, afterSeq: 0 }),
     });
     expect(caught.status).toBe(200);
-    const body = (await caught.json()) as { envelopes: Envelope[] };
+    const body = (await caught.json()) as { envelopes: WireEnvelope[] };
     const opened = await openFromWire(body.envelopes);
     expect(opened.some((env) => (env.payload as { objectId?: string }).objectId === objectId)).toBe(true);
   });

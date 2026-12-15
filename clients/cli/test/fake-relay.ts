@@ -34,6 +34,7 @@ import {
   importWorkspaceKey,
   wrapWorkspaceKey,
   type Envelope,
+  type WireEnvelope,
 } from "@notees/protocol";
 
 export interface RecordedCall {
@@ -72,7 +73,7 @@ export class FakeRelay {
   /** Captured JSON request bodies by request order (POST/PUT/PATCH only). */
   readonly bodies: unknown[] = [];
   /** The envelope log — the workspace's whole authority. */
-  private log: Envelope[] = [];
+  private log: WireEnvelope[] = [];
   /** Configurable coordination reads. */
   /** Extra responders: first match on "METHOD /path/regex" wins, before the defaults. */
   responders: Array<{ method: string; pattern: RegExp; status: number; body: (url: URL) => unknown }> = [];
@@ -96,10 +97,10 @@ export class FakeRelay {
   /** The relay-batch request bodies captured so far ({envelopes: [...]} each),
    * paired with their calls — the flat `bodies` list also carries catch-up
    * POSTs, so batch assertions must filter by path. */
-  batchBodies(): Array<{ envelopes: Envelope[] }> {
+  batchBodies(): Array<{ envelopes: WireEnvelope[] }> {
     return this.calls
       .filter((call) => call.method === "POST" && call.path === "/api/relay/v2/batch")
-      .map((call) => call.body as { envelopes: Envelope[] });
+      .map((call) => call.body as { envelopes: WireEnvelope[] });
   }
 
   private json(body: unknown, status = 200): Response {
@@ -144,10 +145,10 @@ export class FakeRelay {
     if (method === "GET" && url.pathname === "/api/relay/v2/snapshot") {
       return this.json({
         snapshotId: "",
-        hlc: { physical: 0, logical: 0 },
         hasSnapshot: false,
         restoreEpoch: 0,
         upToSeq: null,
+        keyEpoch: 0,
         sealed: false,
       });
     }
@@ -169,7 +170,7 @@ export class FakeRelay {
       });
     }
     if (method === "POST" && url.pathname === "/api/relay/v2/batch") {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { envelopes?: Envelope[] };
+      const body = JSON.parse(String(init?.body ?? "{}")) as { envelopes?: WireEnvelope[] };
       const envelopes = Array.isArray(body.envelopes) ? body.envelopes : [];
       for (const envelope of envelopes) {
         if (typeof envelope.payload !== "object" || envelope.payload === null || !("$e" in envelope.payload)) {
@@ -183,16 +184,13 @@ export class FakeRelay {
       return new Response(null, { status: 204 });
     }
     if (method === "GET" && url.pathname === "/api/relay/v2/stats") {
-      let maxHlc = { physical: 0, logical: 0 };
-      for (const envelope of this.log) {
-        if (
-          envelope.hlc.physical > maxHlc.physical ||
-          (envelope.hlc.physical === maxHlc.physical && envelope.hlc.logical > maxHlc.logical)
-        ) {
-          maxHlc = envelope.hlc;
-        }
-      }
-      return this.json({ envelopeCount: this.log.length, restoreEpoch: 0, maxHlc });
+      return this.json({
+        envelopeCount: this.log.length,
+        latestSeq: this.log.length,
+        oldestSeq: this.log.length > 0 ? 1 : null,
+        prunedEnvelopeCount: 0,
+        restoreEpoch: 0,
+      });
     }
     return this.json(
       errorBody("unexpected", `mock relay: no responder for ${method} ${url.pathname}${url.search}`),
@@ -204,7 +202,7 @@ export class FakeRelay {
 /** Open a sealed wire envelope the specs captured: the pushed payloads are
  * $e now (E2EE-only), and the pins assert on the plaintext shape. */
 export async function openTestEnvelope(
-  envelope: Envelope,
+  envelope: WireEnvelope,
 ): Promise<Omit<Envelope, "payload"> & { payload: Record<string, unknown> }> {
   // The opened envelope's payload is plaintext by contract (the helper
   // decrypts) — the callers assert on payload fields directly.

@@ -55,7 +55,7 @@ export function registerMetaRoutes(
    * The operation feed: the relay log is the authority, so agents audit
    * writes here instead of diffing derived state. Same cursor shape as relay
    * catch-up (afterSeq/limit/nextAfterSeq/hasMore/totalRemaining); the
-   * entries are envelope-v3 objects.
+   * entries are sealed envelope-v4 wire stubs.
    */
   app.get("/operations", async (request) => {
     const parsed = operationsQuerySchema.safeParse(request.query);

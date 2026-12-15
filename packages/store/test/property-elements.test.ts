@@ -22,7 +22,7 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 import Database from "better-sqlite3";
 
 import { envelopeSchema, newEnvelope, type Envelope } from "@notees/protocol";
-import { b64uDecode, decryptEnvelope, importWorkspaceKey } from "@notees/protocol";
+import { b64uDecode, decryptEnvelope, importWorkspaceKey, wireEnvelopeSchema } from "@notees/protocol";
 import { dayNodeId } from "@notees/domain";
 
 import { Store, type StoreBackend } from "../src/index.js";
@@ -902,7 +902,7 @@ describe("fixture convergence (property-wire batch)", () => {
     const key = await importWorkspaceKey(b64uDecode(raw.crypto.workspaceKey));
     const opened: Record<string, unknown>[] = [];
     for (const env of envelopes) {
-      opened.push(await decryptEnvelope(key, envelopeSchema.parse(env)));
+      opened.push(await decryptEnvelope(key, wireEnvelopeSchema.parse(env)));
     }
     return opened;
   }

@@ -10,7 +10,9 @@ import {
   importWorkspaceKey,
   isEncryptedPayload,
   newEnvelope,
+  wireEnvelopeSchema,
   type Envelope,
+  type WireEnvelope,
 } from "@notees/protocol";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 import { Store } from "@notees/store";
@@ -32,18 +34,18 @@ export async function testWorkspaceKey(): Promise<TestCryptoKey> {
   return cachedKey;
 }
 
-/** Seal plaintext test envelopes for the E2EE wire (`$e` required by /batch and WS); already-sealed envelopes pass through. */
-export async function sealForWire(envelopes: Envelope[]): Promise<Envelope[]> {
+/** Seal plaintext test envelopes for the v4 E2EE wire (`$e` required by /batch and WS); already-sealed envelopes pass through. */
+export async function sealForWire(envelopes: ReadonlyArray<Envelope | WireEnvelope>): Promise<WireEnvelope[]> {
   const key = await testWorkspaceKey();
   return Promise.all(
     envelopes.map((envelope) =>
-      isEncryptedPayload(envelope.payload) ? envelope : encryptEnvelope(key, envelope),
+      isEncryptedPayload(envelope.payload) ? wireEnvelopeSchema.parse(envelope) : encryptEnvelope(key, envelope as Envelope),
     ),
   );
 }
 
-/** Open sealed wire envelopes (catch-up / WS frames) back to plaintext. */
-export async function openFromWire(envelopes: Envelope[]): Promise<Envelope[]> {
+/** Open sealed v4 wire envelopes (catch-up / WS frames) back to plaintext. */
+export async function openFromWire(envelopes: WireEnvelope[]): Promise<Envelope[]> {
   const key = await testWorkspaceKey();
   return Promise.all(envelopes.map((envelope) => decryptEnvelope(key, envelope)));
 }
@@ -64,7 +66,7 @@ export async function pullOpenedStore(server: TestServer, workspaceId: string = 
       payload: { workspaceId, afterSeq, limit: 10_000 },
     });
     expect(res.statusCode).toBe(200);
-    const page = res.json() as { envelopes: Envelope[]; nextAfterSeq: number | null; hasMore: boolean };
+    const page = res.json() as { envelopes: WireEnvelope[]; nextAfterSeq: number | null; hasMore: boolean };
     const opened = await openFromWire(page.envelopes);
     if (opened.length > 0) store.applyMany(opened, { quarantinePoisonOps: true, deferNotFoundOps: true });
     if (!page.hasMore || page.nextAfterSeq === null) break;
@@ -156,7 +158,7 @@ export function pagePayload(name: string, extra: Record<string, unknown> = {}): 
 /** POST /api/relay/v2/batch with SEALED envelopes (the E2EE wire boundary). */
 export async function ingest(
   server: TestServer,
-  envelopes: Envelope[],
+  envelopes: ReadonlyArray<Envelope | WireEnvelope>,
 ): Promise<Awaited<ReturnType<FastifyInstance["inject"]>>> {
   const sealed = await sealForWire(envelopes);
   return server.app.inject({

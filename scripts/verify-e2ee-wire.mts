@@ -16,17 +16,16 @@
  *   2. GET /workspaces → per workspace: GET /workspaces/:id/key (user custody)
  *      → unwrap the workspace key under the master. A 404 means the workspace
  *      is UNSEALED — the script says so loudly instead of skipping it.
- *   3. POST /relay/v2/catch-up pages the relay log: EVERY envelope payload
- *      must be the reserved {"$e": {iv, ct}} slot. Each one is decrypted with
- *      the workspace key (AAD binds ciphertext to its envelope id + workspace
- *      id) and the plaintext is validated against the strict op-payload
- *      registry — a green run proves not just "the bytes are encrypted" but
- *      "they decrypt to well-formed operations under a password-only key".
+ *   3. POST /relay/v2/catch-up pages the relay log: EVERY envelope must be a
+ *      v4 wire stub whose payload is the reserved {"$e": {iv, ct}} slot.
+ *      Each one is decrypted with the workspace key (AAD binds ciphertext to
+ *      its envelope id + workspace id + keyEpoch + keyId?) and the opened
+ *      inner record is validated against the strict op-payload registry — a
+ *      green run proves not just "the bytes are encrypted" but "they decrypt
+ *      to well-formed operations under a password-only key".
  *
- * A plaintext payload anywhere in a member workspace's log = VERIFY-E2EE-FAIL
- * (pre-migration history is the legitimate cause until migrate-e2ee.mts runs;
- * after it, the expectation is zero). Zero envelopes + a key present = an
- * empty keyed workspace, which passes honestly.
+ * A plaintext payload anywhere in a member workspace's log = VERIFY-E2EE-FAIL.
+ * Zero envelopes + a key present = an empty keyed workspace, which passes honestly.
  *
  * Usage (from the repo root, against a RUNNING stack):
  *   pnpm --filter @notees/server exec tsx ../../scripts/verify-e2ee-wire.mts \
@@ -52,13 +51,13 @@ import { createInterface } from "node:readline";
 // use — the bare specifier does not resolve from scripts/.
 import {
   decryptEnvelope,
-  envelopeSchema,
   isEncryptedPayload,
   payloadSchemaFor,
   unwrapMasterKey,
   unwrapWorkspaceKey,
-  type Envelope,
+  wireEnvelopeSchema,
   type KdfRecord,
+  type WireEnvelope,
 } from "../packages/protocol/src/index.ts";
 
 // WebCrypto's CryptoKey is ambient in the DOM lib but not under @types/node
@@ -158,7 +157,7 @@ interface WorkspaceEntry {
 }
 
 interface CatchUpResponse {
-  envelopes: Envelope[];
+  envelopes: WireEnvelope[];
   nextAfterSeq: number | null;
   hasMore: boolean;
 }
@@ -207,13 +206,18 @@ async function verifyWorkspace(
         break;
       }
       report.envelopes += 1;
-      // Independently validate the envelope shape (the AAD binds the payload
-      // to these very fields — a server that rewrote them breaks the decrypt).
-      const envelope = envelopeSchema.strict().parse(raw);
-      if (!isEncryptedPayload(envelope.payload)) {
+      if (!isEncryptedPayload((raw as { payload?: unknown }).payload)) {
         report.plaintext += 1;
         continue;
       }
+      // Independently validate the v4 stub shape (the AAD binds the payload
+      // to these very fields — a server that rewrote them breaks the decrypt).
+      const parsed = wireEnvelopeSchema.safeParse(raw);
+      if (!parsed.success) {
+        report.failures.push(`${(raw as { id?: unknown }).id ?? "unknown"}: invalid v4 wire stub (${parsed.error.message})`);
+        continue;
+      }
+      const envelope = parsed.data;
       if (workspaceKey === null) continue; // counted above; the unkeyed arm fails the run
       try {
         const opened = await decryptEnvelope(workspaceKey, envelope);
@@ -222,13 +226,13 @@ async function verifyWorkspace(
           report.failures.push(`${envelope.id}: unknown opType "${opened.opType}"`);
           continue;
         }
-        // The registry entry IS the canonical validation (the relay applies it
-        // verbatim) — not every entry is a ZodObject, so no .strict() here.
+        // The registry entry IS the canonical validation — not every entry is
+        // a ZodObject, so no .strict() here.
         schema.parse(opened.payload);
         report.decrypted += 1;
       } catch (error) {
         report.failures.push(
-          `${envelope.id} (${envelope.opType}): decrypt/validate failed (${error instanceof Error ? error.message : String(error)})`,
+          `${envelope.id}: decrypt/validate failed (${error instanceof Error ? error.message : String(error)})`,
         );
       }
     }

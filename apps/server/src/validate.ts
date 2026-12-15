@@ -6,7 +6,7 @@
  * opening.
  */
 
-import { wireEnvelopeSchema, type Envelope } from "@notees/protocol";
+import { wireEnvelopeSchema, type WireEnvelope } from "@notees/protocol";
 
 export const MAX_BATCH_ENVELOPES = 1000;
 export const MAX_PAYLOAD_BYTES = 1_000_000;
@@ -18,8 +18,8 @@ export class RelayValidationError extends Error {
   }
 }
 
-/** Validate one wire envelope for relay ingest (sealed `$e` payload required). */
-export function validateRelayEnvelope(input: unknown): Envelope {
+/** Validate one v4 wire envelope for relay ingest (sealed `$e` payload required). */
+export function validateRelayEnvelope(input: unknown): WireEnvelope {
   const parsed = wireEnvelopeSchema.safeParse(input);
   if (!parsed.success) {
     throw new RelayValidationError(
@@ -33,7 +33,7 @@ export function validateRelayEnvelope(input: unknown): Envelope {
   return env;
 }
 
-export function validateRelayBatch(input: unknown): Envelope[] {
+export function validateRelayBatch(input: unknown): WireEnvelope[] {
   if (typeof input !== "object" || input === null || !Array.isArray((input as { envelopes?: unknown }).envelopes)) {
     throw new RelayValidationError('request body must be {"envelopes": [...]}');
   }

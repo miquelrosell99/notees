@@ -47,7 +47,7 @@ built-in Kotlin releases.
 
 ## Protocol lockstep
 
-This app parses the Notees envelope-v3 operation log at the **3.0.0** protocol
+This app parses the Notees envelope-v4 operation log at the **4.0.0** protocol
 level: the Revision-11 render-state model (`is_class` + `present_as_main`), the
 batch (`workspace.feature.set` for the five class-family toggles, the
 `code_block` and `hr` content tokens, `embed_ref.view`), the

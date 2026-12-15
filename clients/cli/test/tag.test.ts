@@ -137,8 +137,9 @@ describe("tag assign/unassign", () => {
     const batches = relay.batchBodies();
     expect(batches).toHaveLength(1);
     expect(batches[0]!.envelopes).toHaveLength(1);
-    expect(batches[0]!.envelopes[0]!.opType).toBe("object.create");
-    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
+    const opened = await openTestEnvelope(batches[0]!.envelopes[0]!);
+    expect(opened.opType).toBe("object.create");
+    expect(opened.payload).toEqual({ objectId: OBJECT_ID, tagIds: [TAG_ID] });
   });
 
   it("--json prints the objectId/tagId/tagName/tagIds machine shape", async () => {
@@ -168,8 +169,9 @@ describe("tag assign/unassign", () => {
     expect(io.stdoutText).toBe(`unassigned ${OBJECT_ID} — tags now: (none)\n`);
     const batches = relay.batchBodies();
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.envelopes[0]!.opType).toBe("tag.unassign");
-    expect((await openTestEnvelope(batches[0]!.envelopes[0]!)).payload).toEqual({ objectId: OBJECT_ID, tagId: TAG_ID });
+    const opened = await openTestEnvelope(batches[0]!.envelopes[0]!);
+    expect(opened.opType).toBe("tag.unassign");
+    expect(opened.payload).toEqual({ objectId: OBJECT_ID, tagId: TAG_ID });
   });
 
   it("a tag uuid passes through verbatim — no title resolution", async () => {

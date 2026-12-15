@@ -10,11 +10,10 @@
  *    the granter's identity, restricted to member workspaces;
  *  - PUT /workspaces/:id/members/:userId: the owner demotes an account to
  *    role "member" (restricted) — non-owners 403, self-demotion 422;
- *  - the relay WRITE-GUARD: a restricted member's ingest is rejected (403)
- *    when an envelope's affectedNodeIds step outside her edit-grant
- *    closures; subtree children are covered; empty affectedNodeIds are
- *    refused; owners and the operator key write anywhere; reads are
- *    untouched.
+ *  - the relay WRITE-GUARD under protocol v4: `affectedNodeIds` seals inside
+ *    `$e`, so a restricted member's unscoped ingest is rejected (403) even
+ *    with an edit grant until subtree write capabilities authorize a `keyId`;
+ *    owners and the operator key write anywhere; reads are untouched.
  */
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -299,19 +298,16 @@ describe("member roles (PUT /api/workspaces/:id/members/:userId)", () => {
 });
 
 describe("the relay write-guard (restricted members)", () => {
-  it("restricted without grants writes nothing; edit grant opens its declared root and nothing else", async () => {
+  it("restricted members fail closed on unscoped v4 writes (with or without an edit grant); reads stay untouched", async () => {
     server = await makeTestServer();
     const project = await createNode(pagePayload("Proyecto"));
-    const whiteboard = await createNode({ parentId: project.id, contentAst: [{ type: "text", text: "board" }] });
-    const private_ = await createNode(pagePayload("Privado"));
     const spouse = await mintUser("spouse@example.com", "member");
 
-    // No grants yet: even her own-name write is refused (empty coverage).
-    const before = await batchAs(spouse.token, [touching(whiteboard.id)]);
+    const before = await batchAs(spouse.token, [touching(project.id)]);
     expect(before.statusCode).toBe(403);
     expect(before.json().error.code).toBe("forbidden");
+    expect(before.json().error.message).toContain("keyId");
 
-    // Edit grant on the project: the declared root is allowed (subtree closure is client-side).
     await server.app.inject({
       method: "POST",
       url: "/api/grants",
@@ -319,17 +315,14 @@ describe("the relay write-guard (restricted members)", () => {
       payload: { nodeId: project.id, granteeUserId: spouse.id, role: "edit" },
     });
 
-    const inClosure = await batchAs(spouse.token, [
+    // Plaintext affectedNodeIds are sealed in v4: an edit grant alone cannot
+    // authorize a write without a subtree capability key.
+    const unscoped = await batchAs(spouse.token, [
       touching(project.id, "object.update", { color: "sky" }),
     ]);
-    expect(inClosure.statusCode).toBe(200);
+    expect(unscoped.statusCode).toBe(403);
+    expect(unscoped.json().error.message).toContain("subtree capability key");
 
-    const outside = await batchAs(spouse.token, [
-      touching(private_.id, "object.update", { color: "sky" }),
-    ]);
-    expect(outside.statusCode).toBe(403);
-
-    // A read (catch-up) is untouched.
     const read = await server.app.inject({
       method: "POST",
       url: "/api/relay/v2/catch-up",
@@ -337,31 +330,14 @@ describe("the relay write-guard (restricted members)", () => {
       payload: { workspaceId: server.ctx.defaultWorkspace, afterSeq: 0, limit: 10 },
     });
     expect(read.statusCode).toBe(200);
-
-    // Revocation closes the root again.
-    const grants = await server.app.inject({ method: "GET", url: `/api/grants?nodeId=${project.id}`, headers: server.authHeaders });
-    await server.app.inject({ method: "DELETE", url: `/api/grants/${grants.json().grants[0].id}`, headers: server.authHeaders });
-    const after = await batchAs(spouse.token, [touching(project.id)]);
-    expect(after.statusCode).toBe(403);
   });
 
-  it("owners and the operator key write anywhere; empty affectedNodeIds are refused for restricted writers", async () => {
+  it("owners and the operator key write anywhere without keyId", async () => {
     server = await makeTestServer();
     const owner = await mintUser("owner@example.com", "owner");
     const page = await createNode(pagePayload("OwnerWrites"));
-    const spouse = await mintUser("spouse2@example.com", "member");
 
     expect((await batchAs(owner.token, [touching(page.id)])).statusCode).toBe(200);
     expect((await ingest(server, [touching(page.id)])).statusCode).toBe(200);
-
-    // The granter's identity is NULL when the operator key minted the grant
-    // (it is not a user row) — the UI renders "the workspace owner" then.
-    const empty = {
-      ...testEnvelope({ workspaceId: server.ctx.defaultWorkspace, opType: "object.update", payload: { objectId: page.id, color: "sky" } }),
-      affectedNodeIds: [],
-    };
-    const refused = await batchAs(spouse.token, [empty]);
-    expect(refused.statusCode).toBe(403);
-    expect(refused.json().error.message).toContain("affectedNodeIds");
   });
 });

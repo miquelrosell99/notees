@@ -19,6 +19,7 @@ import fastifyCors from "@fastify/cors";
 import fastifyMultipart from "@fastify/multipart";
 import fastifyWebsocket from "@fastify/websocket";
 
+import { PROTOCOL_VERSION } from "@notees/protocol";
 import { StoreError, NotFoundError } from "@notees/store";
 
 import type { ServerConfig } from "./config.js";
@@ -157,7 +158,7 @@ export async function buildServer(
   app.get("/api/version", async () => ({
     name: "notees-server",
     version: SERVER_VERSION,
-    protocolVersion: 3,
+    protocolVersion: PROTOCOL_VERSION,
     wsProtocolVersion: 2,
   }));
 

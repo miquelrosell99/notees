@@ -185,7 +185,7 @@ describe("ReaderCore relay bootstrap", () => {
     imageStore.applyMany([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
     const key = await importWorkspaceKey(TEST_WORKSPACE_KEY_BYTES);
     const sealedImage = await encryptBytes(key, imageStore.snapshot());
-    await transport.uploadSnapshot(sealedImage, { physical: T0 + 10, logical: 0 }, true);
+    await transport.uploadSnapshot(sealedImage, 1, 0);
     imageStore.close();
     await transport.sendBatch(await sealTestEnvelopes([createPageEnvelope(T0 + 20, pageB, "Tail page")]));
 

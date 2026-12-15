@@ -2,13 +2,12 @@
  * Sync engine shared types: the transport contract (per WIRE.md), the outbox
  * state machine shapes, and the engine callback surface. Ported from
  * `frontend/src/core/{sync.ts,transport.ts}`: seq-only cursor
- * (HLC is causality metadata, never a catch-up ordering), camelCase bodies,
- * single-user (API-key auth, no presence). E2EE is an optional boundary (see
- * EnvelopeCrypto): when a crypto provider is installed the wire carries only
- * encrypted payloads and sealed snapshots; when absent everything is plaintext.
+ * (HLC is causality metadata, never a catch-up ordering), camelCase bodies.
+ * E2EE is unconditional (see EnvelopeCrypto): the v4 wire carries only sealed
+ * envelopes and sealed checkpoints.
  */
 
-import type { Envelope, Hlc } from "@notees/protocol";
+import type { Envelope, WireEnvelope } from "@notees/protocol";
 
 import type { BatchChangeInfo } from "./change-info.js";
 import type { SyncConflict } from "./conflicts.js";
@@ -23,7 +22,7 @@ export interface SendBatchResult {
 }
 
 export interface CatchUpResponse {
-  envelopes: unknown[];
+  envelopes: WireEnvelope[];
   /** Exclusive lower bound for the next page; covers the tail on the final page. */
   nextAfterSeq: number | null;
   hasMore: boolean;
@@ -34,22 +33,19 @@ export interface CatchUpResponse {
 
 export interface SnapshotMeta {
   snapshotId: string;
-  hlc: Hlc;
   hasSnapshot: boolean;
   restoreEpoch: number;
   upToSeq: number | null;
-  /** True when the blob is a SEALED image (E2EE is the only mode); E2EE clients refuse `sealed: false` loud. */
+  /** Keyring epoch the snapshot blob was sealed under (default 0). */
+  keyEpoch?: number;
+  /** Always true on the v4 relay (every stored checkpoint is client-sealed). */
   sealed: boolean;
-  /**
-   * Oldest surviving envelope seq in the workspace log (null when the log is
-   * empty). Optional so older relays stay compatible.
-   */
+  /** Oldest surviving envelope seq in the workspace log (null when empty). */
   oldestSeq?: number | null;
   /**
-   * Envelopes pruned from this workspace's log. 0 (or an absent field on an
-   * older relay) means the log still replays from its beginning; > 0 means a
-   * from-scratch replay (`ignoreSnapshot: true`) cannot rebuild pre-prune
-   * state and MUST NOT wipe a valid restored snapshot.
+   * Envelopes pruned from this workspace's log. 0 means the log still replays
+   * from its beginning; > 0 means a from-scratch replay (`ignoreSnapshot: true`)
+   * cannot rebuild pre-prune state and MUST NOT wipe a valid restored snapshot.
    */
   prunedEnvelopeCount?: number;
 }
@@ -62,7 +58,7 @@ export interface RealtimeHello {
 /** Handlers for the realtime (WebSocket) acceleration path (WIRE.md). */
 export interface RealtimeHandlers {
   onHello?: (hello: RealtimeHello) => void;
-  onOps?: (envelopes: Envelope[], seqs: Record<string, number>) => void;
+  onOps?: (envelopes: WireEnvelope[], seqs: Record<string, number>) => void;
   /** Server committed the ids of a client-sent `batch` frame. */
   onAck?: (savedIds: string[]) => void;
   /**
@@ -73,8 +69,12 @@ export interface RealtimeHandlers {
 }
 
 export interface Transport {
-  /** POST /batch; duplicate ids are silently ignored server-side (idempotent retry). */
-  sendBatch(envelopes: Envelope[]): Promise<SendBatchResult>;
+  /**
+   * POST /batch (v4 sealed envelopes); duplicate ids are silently ignored
+   * server-side. `actorId` optionally attributes the sending device's actor
+   * via X-Actor-Id without exposing per-op authorship on the wire.
+   */
+  sendBatch(envelopes: WireEnvelope[], options?: { actorId?: string }): Promise<SendBatchResult>;
   /** POST /catch-up; pages ascending by server-assigned seq. */
   catchUp(afterSeq: number, limit?: number): Promise<CatchUpResponse>;
   /** GET /snapshot (metadata probe; fetch the blob only when newer). */
@@ -83,51 +83,18 @@ export interface Transport {
    * GET /snapshot/data (404 when absent). `snapshotId` pins the fetch to the
    * meta's snapshot: the relay serves THAT image or 404s (superseded by
    * retention or an epoch bump) — the caller retries from a fresh meta.
-   * Without it the latest image is served (the benign race: the row only
-   * moves forward, so an unpinned fetch can be newer than the meta, never
-   * older — idempotent replay covers the overlap).
    */
   getSnapshotData(snapshotId?: string): Promise<Uint8Array>;
-  /** PUT /snapshot/data (best-effort client-produced snapshot). `sealed` declares the blob is a sealed image (the engine's crypto branch is the only sealer) — the relay stores the flag on the snapshot row and serves it in GET /snapshot meta. */
-  uploadSnapshot?(bytes: Uint8Array, hlc: Hlc, sealed?: boolean): Promise<void>;
-  /**
-   * PUT /snapshot/data/part — one chunk of a multipart snapshot upload
-   * (index-addressed under the upload id). Parts are committed with
-   * `commitSnapshot`. Optional — engines fall back to the single PUT.
-   */
+  /** PUT /snapshot/data — upload a client-sealed checkpoint covering `upToSeq` under `keyEpoch`. */
+  uploadSnapshot?(bytes: Uint8Array, upToSeq: number, keyEpoch?: number): Promise<void>;
+  /** PUT /snapshot/data/part — one chunk of a multipart snapshot upload. */
   uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number): Promise<void>;
-  /**
-   * POST /snapshot/data/commit — concatenate the parts of a multipart
-   * upload, run the relay's sanity gate, and store the checkpoint. `sealed`
-   * is stored on the snapshot row like the single PUT's flag.
-   */
-  commitSnapshot?(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void>;
-  /**
-   * Streaming variant: the image is read lazily (OPFS-VFS clients avoid
-   * materializing it in the WASM/JS heap). Optional — engines fall back to
-   * `uploadSnapshot`.
-   */
-  uploadSnapshotStream?(hlc: Hlc, open: () => ReadableStream<Uint8Array>): Promise<void>;
-  /**
-   * POST /api/admin/prune — the operator/owner log prune: deletes envelopes
-   * a stored snapshot already covers, keeping a retention tail (days) so
-   * recent value history stays readable. Optional — engines treat its
-   * absence (or failure) as "no auto-prune", never as a sync error.
-   */
+  /** POST /snapshot/data/commit — concatenate parts and store the sealed checkpoint. */
+  commitSnapshot?(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number): Promise<void>;
+  /** Streaming variant of `uploadSnapshot` (OPFS-VFS clients avoid materializing the image). */
+  uploadSnapshotStream?(upToSeq: number, keyEpoch: number, open: () => ReadableStream<Uint8Array>): Promise<void>;
+  /** POST /api/admin/prune — prune snapshot-covered envelopes past the retention tail (days). */
   pruneLog?(retentionDays: number): Promise<void>;
-  /**
-   * PUT /snapshot/data/part — one chunk of a multipart snapshot upload
-   * (index-addressed under the upload id). Parts are stored verbatim and
-   * committed with `commitSnapshot`. Optional — engines fall back to the
-   * single PUT.
-   */
-  uploadSnapshotPart?(bytes: Uint8Array, uploadId: string, index: number): Promise<void>;
-  /**
-   * POST /snapshot/data/commit — concatenate the parts of a multipart
-   * upload, run the relay's sanity gate, and store the checkpoint. `sealed`
-   * is stored on the snapshot row like the single PUT's flag.
-   */
-  commitSnapshot?(uploadId: string, parts: number, hlc: Hlc, sealed: boolean): Promise<void>;
   /** Optional realtime channel (WIRE.md); HttpTransport implements it over WebSocket. */
   subscribe?(handlers: RealtimeHandlers): () => void;
 }
@@ -232,15 +199,17 @@ export interface SnapshotUploadProgress {
 // --- E2EE boundary --------------------------------------------------------
 
 /**
- * E2EE boundary (required): encrypt at the push boundary, decrypt after
- * receive/before apply, seal snapshot blobs, and seal/open CAS asset bytes.
- * The client owns custody and passes a provider.
+ * E2EE boundary (required): seal v4 wire envelopes at push, open them before
+ * apply, seal/open checkpoint blobs by epoch, and seal/open CAS asset bytes.
+ * Implemented by a workspace keyring (epoch keys + optional subtree keys).
  */
 export interface EnvelopeCrypto {
-  encryptEnvelope(envelope: Envelope): Promise<Envelope>;
-  decryptEnvelope(envelope: Envelope): Promise<Envelope>;
+  /** The epoch new envelopes/snapshots seal under (default 0 for single-key providers). */
+  readonly activeEpoch?: number;
+  encryptEnvelope(envelope: Envelope): Promise<WireEnvelope>;
+  decryptEnvelope(envelope: WireEnvelope): Promise<Envelope>;
   encryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
-  decryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
+  decryptSnapshot(bytes: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
   encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array }>;
   decryptAsset(iv: Uint8Array, blob: Uint8Array): Promise<Uint8Array>;
 }

@@ -143,9 +143,9 @@ async function effectiveValues(objectId: string, schemaId: string): Promise<unkn
 }
 
 /** Every envelope the rules engine wrote to the default workspace's log. */
-function engineEnvelopes(): Array<{ id: string; opType: string; payload: Record<string, unknown> }> {
-  return server!.ctx.relay
-    .allEnvelopes(server!.ctx.defaultWorkspace)
+async function engineEnvelopes(): Promise<Array<{ id: string; opType: string; payload: Record<string, unknown> }>> {
+  const opened = await openFromWire(server!.ctx.relay.allEnvelopes(server!.ctx.defaultWorkspace));
+  return opened
     .filter((env) => env.client === "rules-engine")
     .map((env) => ({ id: env.id, opType: env.opType, payload: env.payload as Record<string, unknown> }));
 }
@@ -362,7 +362,7 @@ describe("workflow routes (issue #13)", () => {
     // post-ingest probes are RETIRED — ingesting a matching
     // envelope writes no rules-engine op and no run row.
     await createNode("wf-restart", [SYSTEM_CLASS_UUIDS.journal_article]);
-    expect(engineEnvelopes()).toHaveLength(0);
+    expect(await engineEnvelopes()).toHaveLength(0);
     const runs = await api("GET", `/api/workflows/${ruleId}/runs`);
     expect(runs.json().runs).toEqual([]);
 
@@ -448,7 +448,7 @@ describe("post-ingest probes retired", () => {
     expect(row).toBeDefined();
     expect(JSON.parse(row!.class_ids)).toEqual([SYSTEM_CLASS_UUIDS.journal_article]);
     store.close();
-    expect(engineEnvelopes()).toHaveLength(0);
+    expect(await engineEnvelopes()).toHaveLength(0);
     const runs = await api("GET", `/api/workflows/${rule.json().rule.id}/runs`);
     expect(runs.json().runs).toEqual([]);
   });

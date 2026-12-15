@@ -3,7 +3,7 @@
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-000000000f23",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -23,7 +23,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f24",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -49,7 +49,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f25",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -71,7 +71,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f26",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f22",
       "deviceId": "test-device-phone",
@@ -93,7 +93,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f27",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -115,7 +115,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f28",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -137,7 +137,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f29",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",
@@ -159,7 +159,7 @@
     },
     {
       "id": "0192a000-0000-7000-8000-000000000f2a",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000f20",
       "actorId": "0192a000-0000-7000-8000-000000000f21",
       "deviceId": "test-device-laptop",

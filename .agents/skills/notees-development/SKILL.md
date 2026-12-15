@@ -1,12 +1,12 @@
 ---
 name: notees-development
-description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v3, derived SQLite projections, TS reference with GTK/Flutter/CLI client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, the web UI, or any client (Flutter, GTK, CLI) in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record, per-client lockstep).
+description: Develop the Notees monorepo — an op-log-authoritative object graph (envelope v4 sealed metadata, derived SQLite projections, TS reference with GTK/Flutter/CLI client lockstep). Use when writing or changing code, the model, the wire, appliers, fixtures, sync, the web UI, or any client (Flutter, GTK, CLI) in this repo. Covers architecture, coding conventions, and the development workflow (fixture gate, add-an-op recipe, conflict law, plan-as-record, per-client lockstep).
 ---
 
 # Notees development
 
 Notees is one object graph whose only authority is an immutable operation log
-(envelope **v3**, `$e`-sealed on the wire); every client SQLite database
+(envelope **v4**, sealed metadata + `$e` payload on the wire); every client SQLite database
 (browser worker, CLI, GTK, Flutter) is a derived, wipe-rebuildable projection
 of that log. The sync server is zero-knowledge (no derived workspace DB, no
 content routes). This skill is the working contract for changing anything in

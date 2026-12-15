@@ -33,6 +33,7 @@ import {
   parseDateNodeId,
   SYSTEM_PAGE_UUIDS,
 } from "@notees/domain";
+import { PROTOCOL_VERSION } from "@notees/protocol";
 import type { NodeRow } from "@notees/store";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -358,7 +359,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
   app.get("/server-info", async () => ({
     name: "notees-server",
     version: ctx.serverVersion,
-    protocolVersion: 3,
+    protocolVersion: PROTOCOL_VERSION,
     wsProtocolVersion: 2,
     setupRequired: ctx.auth.userCount() === 0,
     signupEnabled: ctx.config.signupEnabled,

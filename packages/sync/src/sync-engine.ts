@@ -3,25 +3,25 @@
  * catch-up pull, snapshot shortcut, restoreEpoch wipe+park recovery, realtime
  * acceleration hook, and conflict reporting. Port of
  * `frontend/src/core/sync.ts` (the 968-line SyncEngine) adapted to WIRE.md:
- *  - seq is the only ordering authority (no HLC catch-up; HLC remains the LWW
- *    causality watermark for snapshot decisions);
+ *  - seq is the only ordering authority (no HLC catch-up; HLC is the sealed
+ *    LWW causality metadata, and snapshot decisions compare server seqs);
  *  - envelopes are validated/applied through @notees/store (applied_envelope
  *    idempotency, one transaction per page via applyMany);
  *  - the server seq cursor persists in app_meta (see meta.ts for why not
  *    sync_state.cursor_seq);
- *  - single-user: no presence; E2EE is an OPTIONAL boundary (EnvelopeCrypto)
- *    — with a provider installed the wire and snapshots carry only ciphertext
- *    (decrypt-before-apply); key custody lives in the client. The WS
- *    acceleration path is wired through Transport.subscribe (HttpTransport
- *    implements it).
+ *  - E2EE is REQUIRED (EnvelopeCrypto): the v4 wire and checkpoints carry
+ *    only ciphertext (decrypt-before-apply); key custody lives in the client.
+ *    The WS acceleration path is wired through Transport.subscribe
+ *    (HttpTransport implements it).
  */
 
 import {
-  compareHlc,
   maxHlc,
+  wireEnvelopeSchema,
   type Clock,
   type Envelope,
   type Hlc,
+  type WireEnvelope,
 } from "@notees/protocol";
 import { validateEnvelope, type ChangeSummary, type Store } from "@notees/store";
 
@@ -350,12 +350,12 @@ export class SyncEngine {
   private restoreEpoch: number;
   private status: SyncStatus = "idle";
   private lastError: Error | null = null;
-  /** HLC watermark of the last snapshot this device uploaded; avoids re-uploading. Durable (app_meta) — see maybeUploadSnapshot. */
-  private uploadedSnapshotHlc: Hlc | null = null;
+  /** Server upToSeq of the last snapshot this device uploaded; avoids re-uploading. Durable (app_meta). */
+  private uploadedSnapshotSeq: number | null = null;
   /**
    * Wall clock (this.now) of the last successful snapshot upload — the
    * min-interval throttle's durable anchor (an epoch bump resets it, same as
-   * uploadedSnapshotHlc: the wiped relay needs the re-upload promptly).
+   * uploadedSnapshotSeq: the wiped relay needs the re-upload promptly).
    */
   private lastSnapshotUploadAt: number | null = null;
   /**
@@ -430,9 +430,11 @@ export class SyncEngine {
     (status: SyncStatus, error: Error | null) => void
   >();
   private readonly conflictListeners = new Set<(conflicts: SyncConflict[]) => void>();
-  private wsBuffer: Array<{ envelopes: Envelope[]; seqs: Record<string, number> }> = [];
+  private wsBuffer: Array<{ envelopes: WireEnvelope[]; seqs: Record<string, number> }> = [];
   /** Reentrancy latch: only one drain (sync or async) may own the buffer. */
   private wsDraining = false;
+  /** The in-flight background drain, awaited directly by whenRealtimeIdle. */
+  private wsDrainPromise: Promise<void> | null = null;
   private unsubscribeRealtime: (() => void) | null = null;
 
   constructor(store: Store, transport: Transport, clock: Clock, options: SyncEngineOptions) {
@@ -464,7 +466,7 @@ export class SyncEngine {
     this.verifiedSeq = persisted?.verifiedSeq ?? 0;
     this.receivedHlc = persisted?.receivedHlc ?? ZERO_HLC;
     this.restoreEpoch = persisted?.restoreEpoch ?? 0;
-    this.uploadedSnapshotHlc = persisted?.uploadedSnapshotHlc ?? null;
+    this.uploadedSnapshotSeq = persisted?.uploadedSnapshotSeq ?? null;
     this.lastSnapshotUploadAt = persisted?.lastSnapshotUploadAt ?? null;
     this.rebuildPending = persisted?.rebuildPending ?? false;
   }
@@ -582,7 +584,7 @@ export class SyncEngine {
       verifiedSeq: this.verifiedSeq,
       receivedHlc: this.receivedHlc,
       restoreEpoch: this.restoreEpoch,
-      uploadedSnapshotHlc: this.uploadedSnapshotHlc,
+      uploadedSnapshotSeq: this.uploadedSnapshotSeq,
       lastSnapshotUploadAt: this.lastSnapshotUploadAt,
       rebuildPending: this.rebuildPending,
     });
@@ -629,14 +631,13 @@ export class SyncEngine {
       const ids = chunk.map((entry) => entry.envelope.id);
       this.outbox.markInFlight(ids);
       try {
-        // E2EE: encrypt at the push boundary. The outbox stays plaintext in
-        // memory (local-first); only the wire gets ciphertext. The changeInfo
-        // below summarizes the PLAINTEXT envelopes — the summary vocabulary
-        // must not leak what the wire sealed.
-        const wireEnvelopes = this.crypto
-          ? await Promise.all(chunk.map((entry) => this.crypto!.encryptEnvelope(entry.envelope)))
-          : chunk.map((entry) => entry.envelope);
-        await this.transport.sendBatch(wireEnvelopes);
+        // E2EE: seal at the push boundary (v4 stub — only routing metadata
+        // stays clear). The outbox stays plaintext in memory (local-first);
+        // changeInfo summarizes the DECRYPTED envelopes so nothing leaks.
+        const wireEnvelopes = await Promise.all(
+          chunk.map((entry) => this.crypto.encryptEnvelope(entry.envelope)),
+        );
+        await this.transport.sendBatch(wireEnvelopes, { actorId: chunk[0]!.envelope.actorId });
         // Whole-chunk ack: a 200 means every envelope is persisted
         // server-side — the server omits duplicate ids from savedIds, but
         // duplicate-only chunks still leave the outbox.
@@ -679,7 +680,7 @@ export class SyncEngine {
       // last fraction until a null lands — without it a finished pull leaves
       // the bar stuck at "N of N".
       this.callbacks.onPullProgress?.(null);
-      void this.drainWsBuffer();
+      this.kickWsDrain();
     }
   }
 
@@ -715,23 +716,17 @@ export class SyncEngine {
     const replaying = options.replayingHistory === true || this.rebuildPending;
     const ignoreSnapshot = options.ignoreSnapshot === true || this.rebuildPending;
 
-    // Snapshot shortcut: restore the blob only when newer than the watermark,
-    // then catch up from the seq the snapshot covers (null → 0; envelope-id
-    // dedupe protects the replay).
+    // Snapshot shortcut: restore the sealed blob only when its upToSeq is
+    // ahead of our seq cursor, then catch up from upToSeq (envelope-id dedupe
+    // protects the overlap).
     const snapshotIsNewer =
       !ignoreSnapshot &&
       meta.hasSnapshot &&
-      compareHlc(meta.hlc, this.receivedHlc) > 0;
+      (meta.upToSeq ?? 0) > this.cursorSeq;
     if (snapshotIsNewer) {
       const data = await this.transport.getSnapshotData();
-      // Sealed checkpoint: decrypt (a blob the key can't open throws the
-      // clear error).
-      const bytes = await this.decryptSnapshotOrThrow(data);
-      // Awaits staged (OPFS-VFS) restores; synchronous backends fall back
-      // inside restoreAsync.
+      const bytes = await this.decryptSnapshotOrThrow(data, meta.keyEpoch);
       await this.store.restoreAsync(bytes);
-      // The metadata HLC is the authoritative server-side watermark.
-      this.receivedHlc = maxHlc(this.receivedHlc, meta.hlc);
       this.cursorSeq = meta.upToSeq ?? 0;
       // The restored image is UPSTREAM TRUST: its bytes may lag the
       // watermark they claim (a poisoned checkpoint restores stale content
@@ -776,7 +771,9 @@ export class SyncEngine {
         const subBatch = this.applySubBatchSize > 1 ? this.applySubBatchSize : page.envelopes.length;
         for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
           if (offset > 0) await yieldMacrotask();
-          const slice = page.envelopes.slice(offset, offset + subBatch) as Envelope[];
+          const slice = page.envelopes
+            .slice(offset, offset + subBatch)
+            .map((entry) => wireEnvelopeSchema.parse(entry));
           const pageResult = await this.applyRemote(slice, null, replaying);
           appliedOps += pageResult.applied;
           changeInfo = mergeChangeInfo(changeInfo, pageResult.info);
@@ -841,7 +838,7 @@ export class SyncEngine {
     // watermark resets with the rest of the state, durably (a persisted
     // uploadedSnapshotHlc would otherwise suppress the re-upload the wiped
     // relay needs).
-    this.uploadedSnapshotHlc = null;
+    this.uploadedSnapshotSeq = null;
     this.lastSnapshotUploadAt = null;
     // The epoch replay is itself a contiguous from-0 rebuild — any pending
     // verified rebuild is subsumed by it.
@@ -870,9 +867,9 @@ export class SyncEngine {
   }
 
   /** Open a sealed snapshot, translating any decrypt failure into a clear error. */
-  private async decryptSnapshotOrThrow(data: Uint8Array): Promise<Uint8Array> {
+  private async decryptSnapshotOrThrow(data: Uint8Array, keyEpoch?: number): Promise<Uint8Array> {
     try {
-      return await this.crypto!.decryptSnapshot(data);
+      return await this.crypto.decryptSnapshot(data, keyEpoch);
     } catch (error) {
       throw new Error(
         `snapshot decryption failed: wrong workspace key or corrupted snapshot (${(error as Error).message})`,
@@ -915,9 +912,9 @@ export class SyncEngine {
       this.maybeScheduleVerifiedRebuild(meta);
       return;
     }
-    const newerThanServer = !meta.hasSnapshot || compareHlc(this.receivedHlc, meta.hlc) > 0;
+    const newerThanServer = !meta.hasSnapshot || this.cursorSeq > (meta.upToSeq ?? 0);
     const newerThanUploaded =
-      this.uploadedSnapshotHlc === null || compareHlc(this.receivedHlc, this.uploadedSnapshotHlc) > 0;
+      this.uploadedSnapshotSeq === null || this.cursorSeq > this.uploadedSnapshotSeq;
     if (!newerThanServer || !newerThanUploaded) return;
     // Min-interval throttle: on a sealed workspace the relay's snapshot
     // watermark only advances when a client uploads, so every sync cycle
@@ -994,12 +991,12 @@ export class SyncEngine {
               totalBytes: sealed.byteLength,
             });
           }
-          await commitParts(uploadId, partCount, this.receivedHlc, true);
+          await commitParts(uploadId, partCount, this.cursorSeq, this.crypto.activeEpoch ?? 0);
         } else {
-          await upload(sealed, this.receivedHlc, true);
+          await upload(sealed, this.cursorSeq, this.crypto.activeEpoch ?? 0);
         }
       }
-      this.uploadedSnapshotHlc = this.receivedHlc;
+      this.uploadedSnapshotSeq = this.cursorSeq;
       this.lastSnapshotUploadAt = this.now();
       this.snapshotOversizeReported = false;
       this.snapshotQuarantineReported = false;
@@ -1195,12 +1192,12 @@ export class SyncEngine {
    * info for incremental UI invalidation.
    */
   private async applyRemote(
-    envelopes: Envelope[],
+    envelopes: WireEnvelope[],
     seqs: Record<string, number> | null,
     replay = false,
   ): Promise<{ applied: number; info: BatchChangeInfo }> {
     const opened = await Promise.all(
-      envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)),
+      envelopes.map((envelope) => this.crypto.decryptEnvelope(wireEnvelopeSchema.parse(envelope))),
     );
     return this.applyRemotePlain(opened, seqs, undefined, replay);
   }
@@ -1310,25 +1307,34 @@ const summaries = this.store.applyMany(ordered, {
    * buffer while a pull runs so the seq cursor cannot regress past applied
    * frames, and any drop is recovered by the cursor on the next pull.
    */
-  onRemoteBatch(envelopes: Envelope[], seqs: Record<string, number>): void {
+  onRemoteBatch(envelopes: WireEnvelope[], seqs: Record<string, number>): void {
     if (envelopes.length === 0) return;
     this.wsBuffer.push({ envelopes, seqs });
-    if (!this.pullInFlight) void this.drainWsBuffer();
+    this.kickWsDrain();
+  }
+
+  private kickWsDrain(): void {
+    if (this.pullInFlight || this.wsDrainPromise !== null) return;
+    this.wsDrainPromise = this.drainWsBuffer().finally(() => {
+      this.wsDrainPromise = null;
+    });
   }
 
   /**
    * Await quiescence of the realtime path: every buffered frame applied and
-   * any in-flight drain finished. `onRemoteBatch` drains in the background
-   * and decryption can outlast a macrotask under load — hosts and tests that
-   * need the applied state await this instead of sleeping a timer tick.
+   * any in-flight drain finished. Awaits the drain promise directly (no
+   * timer poll while a drain is active, so fake-timer hosts resolve it too).
    */
   async whenRealtimeIdle(): Promise<void> {
     for (;;) {
-      if (!this.pullInFlight && !this.wsDraining && this.wsBuffer.length > 0) {
-        await this.drainWsBuffer();
+      if (!this.pullInFlight && this.wsDrainPromise === null && this.wsBuffer.length > 0) {
+        this.kickWsDrain();
+      }
+      if (this.wsDrainPromise !== null) {
+        await this.wsDrainPromise;
         continue;
       }
-      if (!this.wsDraining && this.wsBuffer.length === 0) return;
+      if (!this.pullInFlight && this.wsBuffer.length === 0) return;
       await yieldMacrotask();
     }
   }
@@ -1353,7 +1359,7 @@ const summaries = this.store.applyMany(ordered, {
           // handles restoreEpoch changes.
           void this.pull().catch(() => {});
         } else {
-          void this.drainWsBuffer();
+          this.kickWsDrain();
         }
       },
       onAck: (savedIds) => {

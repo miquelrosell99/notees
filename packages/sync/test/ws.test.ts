@@ -19,7 +19,13 @@ import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer, type WebSocket as WsSocket } from "ws";
 
-import { newEnvelope, type Envelope } from "@notees/protocol";
+import {
+  encryptEnvelope,
+  importWorkspaceKey,
+  newEnvelope,
+  type Envelope,
+  type WireEnvelope,
+} from "@notees/protocol";
 
 import {
   HttpTransport,
@@ -36,16 +42,21 @@ const T0 = 1_727_200_000_000;
 /** Short backoff for tests; the production default is [1s,2s,5s,10s,30s]. */
 const TEST_DELAYS_MS = [50, 100, 200] as const;
 
-function makeEnvelope(deviceId: string, physical: number, name: string): Envelope {
+function makePlainEnvelope(deviceId: string, physical: number, name: string): Envelope {
   return newEnvelope({
     workspaceId: WS,
     actorId: ACTOR,
     deviceId,
     hlc: { physical, logical: 0 },
     opType: "object.create",
-    payload: { objectId: `${deviceId}-${physical}`, contentAst: [{ type: "text", text: name }] },
+    payload: { objectId: "0192a000-0000-7000-8000-0000000000aa", contentAst: [{ type: "text", text: name }] },
     timestamp: new Date(physical).toISOString(),
   });
+}
+
+async function makeEnvelope(deviceId: string, physical: number, name: string): Promise<WireEnvelope> {
+  const key = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
+  return encryptEnvelope(key, makePlainEnvelope(deviceId, physical, name));
 }
 
 async function waitFor(predicate: () => boolean, what: string, timeoutMs = 3_000): Promise<void> {
@@ -76,7 +87,7 @@ class FakeRelay {
   /** Number of successful ticket mints — one expected per connect. */
   mintCount = 0;
   private readonly liveTickets = new Set<string>();
-  private readonly log: Envelope[] = [];
+  private readonly log: WireEnvelope[] = [];
   private readonly seqById = new Map<string, number>();
   private seq = 0;
 
@@ -160,7 +171,7 @@ class FakeRelay {
     return this.connections.length;
   }
 
-  private ingest(envelopes: Envelope[]): { savedIds: string[]; seqs: Record<string, number> } {
+  private ingest(envelopes: WireEnvelope[]): { savedIds: string[]; seqs: Record<string, number> } {
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     for (const envelope of envelopes) {
@@ -185,7 +196,7 @@ class FakeRelay {
   }
 
   /** Another device committed (over HTTP): broadcast the ops frame. */
-  commit(envelopes: Envelope[], options: { ack?: boolean } = {}): void {
+  commit(envelopes: WireEnvelope[], options: { ack?: boolean } = {}): void {
     const { savedIds, seqs } = this.ingest(envelopes);
     this.broadcastOps(savedIds, seqs);
     if (options.ack === true) this.broadcast({ type: "ack", savedIds });
@@ -264,7 +275,7 @@ describe("HttpTransport.subscribe (WS acceleration path)", () => {
     expect(relay.upgradeQueries[0]).not.toContain("token=");
 
     // ops frame → onOps with envelopes + the id→seq map.
-    const envelope = makeEnvelope("device-b", T0 + 10, "from-B");
+    const envelope = await makeEnvelope("device-b", T0 + 10, "from-B");
     relay.commit([envelope]);
     await waitFor(() => ops.mock.calls.length === 1, "ops frame");
     expect(ops).toHaveBeenCalledWith([envelope], { [envelope.id]: 1 });
@@ -355,10 +366,33 @@ describe("HttpTransport.subscribe (WS acceleration path)", () => {
     expect(relay.mintCount).toBe(2);
 
     // An ops frame committed after the reconnect is delivered.
-    const envelope = makeEnvelope("device-b", T0 + 20, "after-reconnect");
+    const envelope = await makeEnvelope("device-b", T0 + 20, "after-reconnect");
     relay.commit([envelope]);
     await waitFor(() => ops.mock.calls.length === 1, "ops after reconnect");
     expect(ops).toHaveBeenCalledWith([envelope], { [envelope.id]: 1 });
+  });
+
+  it("fails loud on a plaintext ops frame instead of throwing uncaught in onmessage", async () => {
+    const relay = await makeRelay();
+    const transport = makeTransport(relay);
+    const ops = vi.fn();
+    const onError = vi.fn();
+    subscribe(transport, { onOps: ops, onError });
+
+    await waitFor(() => relay.clientCount === 1, "initial connect");
+    relay.broadcast({
+      type: "ops",
+      wsProtocolVersion: WS_PROTOCOL_VERSION,
+      envelopes: [makePlainEnvelope("device-b", T0 + 30, "plaintext")],
+      seqs: {},
+    });
+
+    await waitFor(() => onError.mock.calls.length === 1, "plaintext refusal");
+    expect(onError.mock.calls[0]![0].message).toMatch(/invalid v4 ops frame/);
+    expect(ops).not.toHaveBeenCalled();
+    await waitFor(() => relay.clientCount === 0, "socket closed");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(relay.connectionCount).toBe(1);
   });
 
   it("stops cleanly: socket closed, pending backoff cancelled, no reconnect", async () => {

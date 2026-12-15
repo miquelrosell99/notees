@@ -148,10 +148,8 @@ beforeAll(async () => {
   expect(sealedIngest.statusCode).toBe(200);
 
   // The leaky workspace: keyed at creation like any workspace, but ONE
-  // plaintext envelope sits in its log — the violation class the verifier
-  // exists to catch (pre-migration history that migrate-e2ee.mts has not
-  // sealed yet). The server is a dumb log; it stores what clients send, so
-  // staging this needs no seam.
+  // plaintext row was written directly into relay.db behind the relay's back
+  // — the exact violation class the trustless verifier exists to catch.
   const leakyKey = await generateWorkspaceKey();
   const leakyWrapped = await wrapWorkspaceKey(master, leakyKey);
   const leaky = await server.app.inject({
@@ -162,19 +160,19 @@ beforeAll(async () => {
   });
   expect(leaky.statusCode).toBe(201);
   leakyWorkspaceId = (leaky.json() as { id: string }).id;
-  // Staged directly in relay.db (the live /batch wire refuses plaintext).
-  server.ctx.relay.ingest([
-    newEnvelope({
-      workspaceId: leakyWorkspaceId,
-      actorId: "99999999-8888-4777-8666-555555555555",
-      deviceId: "verify-device",
-      client: "test",
-      hlc: { physical: 1_700_000_000_200, logical: 0 },
-      affectedNodeIds: [],
-      opType: "object.create",
-      payload: pagePayload("exposed"),
-    }),
-  ]);
+  const leakyPayload = JSON.stringify(pagePayload("exposed"));
+  const Database = (await import("better-sqlite3")).default;
+  const rawDb = new Database(join(server.dataDir, "relay.db"));
+  try {
+    rawDb
+      .prepare(
+        `INSERT INTO envelope (id, workspace_id, key_epoch, key_id, payload, protocol_version, received_at, byte_size)
+         VALUES (?, ?, 0, NULL, ?, 4, ?, ?)`,
+      )
+      .run(crypto.randomUUID(), leakyWorkspaceId, leakyPayload, Date.now(), Buffer.byteLength(leakyPayload));
+  } finally {
+    rawDb.close();
+  }
 }, 120_000);
 
 afterAll(async () => {

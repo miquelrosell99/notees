@@ -41,10 +41,10 @@ function seededImageBytes(): Buffer {
   }
 }
 
-async function putSnapshot(physical: number, logical: number, bytes: Buffer = SNAPSHOT_BYTES) {
+async function putSnapshot(upToSeq: number, keyEpoch = 0, bytes: Buffer = SNAPSHOT_BYTES) {
   return server!.app.inject({
     method: "PUT",
-    url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}&physical=${physical}&logical=${logical}`,
+    url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}&upToSeq=${upToSeq}&keyEpoch=${keyEpoch}`,
     headers: { "content-type": "application/octet-stream", ...server!.authHeaders },
     payload: bytes,
   });
@@ -61,10 +61,10 @@ describe("snapshots", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       snapshotId: "",
-      hlc: { physical: 0, logical: 0 },
       hasSnapshot: false,
       restoreEpoch: 0,
       upToSeq: null,
+      keyEpoch: 0,
       sealed: false,
       oldestSeq: null,
       prunedEnvelopeCount: 0,
@@ -85,10 +85,11 @@ describe("snapshots", () => {
   it("PUT then GET round-trips the blob with metadata", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const put = await putSnapshot(100, 2);
+    const put = await putSnapshot(1, 2);
     expect(put.statusCode).toBe(201);
     const putBody = put.json();
     expect(putBody.upToSeq).toBe(1);
+    expect(putBody.keyEpoch).toBe(2);
 
     const meta = await server.app.inject({
       method: "GET",
@@ -99,10 +100,10 @@ describe("snapshots", () => {
       hasSnapshot: true,
       upToSeq: 1,
       restoreEpoch: 0,
-      // The checkpoint is sealed by construction (E2EE is the only mode).
       sealed: true,
-      hlc: { physical: 100, logical: 2 },
+      keyEpoch: 2,
     });
+    expect(meta.json().hlc).toBeUndefined();
     expect(meta.json().snapshotId).toBe(putBody.snapshotId);
 
     const data = await server.app.inject({
@@ -120,7 +121,7 @@ describe("snapshots", () => {
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&keyEpoch=2`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: SNAPSHOT_BYTES,
     });
@@ -142,7 +143,7 @@ describe("snapshots", () => {
 
     // A replacement upload stays sealed (retention swaps the checkpoint
     // wholesale — there is no plaintext shape to revert to).
-    const second = await putSnapshot(200, 3);
+    const second = await putSnapshot(1, 3);
     expect(second.statusCode).toBe(201);
     const meta2 = await server.app.inject({
       method: "GET",
@@ -155,9 +156,9 @@ describe("snapshots", () => {
   it("a new snapshot prunes the previous one — retention keeps only the newest per workspace", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const first = await putSnapshot(100, 2);
+    const first = await putSnapshot(1, 2);
     expect(first.statusCode).toBe(201);
-    const second = await putSnapshot(200, 3);
+    const second = await putSnapshot(1, 3);
     expect(second.statusCode).toBe(201);
 
     // Only the newest survives: the stats count, the metadata, and the file.
@@ -178,9 +179,9 @@ describe("snapshots", () => {
   it("GET /snapshot/data?snapshotId= pins the fetch: the named image or a 404", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    const first = await putSnapshot(100, 2);
+    const first = await putSnapshot(1, 2);
     const firstId = first.json().snapshotId as string;
-    const second = await putSnapshot(200, 3);
+    const second = await putSnapshot(1, 3);
     const secondId = second.json().snapshotId as string;
 
     // The current snapshot serves by id; the retention-pruned one 404s (the
@@ -211,7 +212,7 @@ describe("snapshots", () => {
     // One byte over the app-global bodyLimit: rejected 413 before the raise,
     // accepted now via the route-local SNAPSHOT_PUT_BODY_LIMIT.
     const justOverGlobal = Buffer.alloc(128 * 1024 * 1024 + 1, 7);
-    const put = await putSnapshot(200, 1, justOverGlobal);
+    const put = await putSnapshot(1, 1, justOverGlobal);
     expect(put.statusCode).toBe(201);
 
     const data = await server.app.inject({
@@ -221,6 +222,14 @@ describe("snapshots", () => {
     });
     expect(data.statusCode).toBe(200);
     expect(Buffer.from(data.rawPayload).equals(justOverGlobal)).toBe(true);
+  });
+
+  it("rejects a snapshot whose upToSeq runs ahead of the relay's log with 422", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+    const ahead = await putSnapshot(2, 0);
+    expect(ahead.statusCode).toBe(422);
+    expect(ahead.json().error.message).toContain("exceeds the relay's latest seq 1");
   });
 });
 
@@ -246,7 +255,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     });
   }
 
-  async function commit(parts: number, upload: string = UPLOAD, extra = "&physical=100&logical=2") {
+  async function commit(parts: number, upload: string = UPLOAD, extra = "&upToSeq=1100&keyEpoch=2") {
     return server!.app.inject({
       method: "POST",
       url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server!.workspaceId}&upload=${upload}&parts=${parts}${extra}`,
@@ -276,7 +285,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     expect(done.json()).toMatchObject({
       workspaceId: server.workspaceId,
       upToSeq: 1100,
-      upToHlc: { physical: 100, logical: 2 },
+      keyEpoch: 2,
     });
     expect(done.json().snapshotId).toBeDefined();
 
@@ -376,7 +385,7 @@ describe("PUT /snapshot/data — the checkpoint is opaque (E2EE-only)", () => {
     // Not a derived store in any sense: the server stores the opaque
     // checkpoint without inspection (a corrupt sealed blob fails loudly at
     // client restore; only a keyed client can mint an honest one).
-    const res = await putSnapshot(100, 1, Buffer.from("opaque-checkpoint-garbage"));
+    const res = await putSnapshot(1100, 1, Buffer.from("opaque-checkpoint-garbage"));
     expect(res.statusCode).toBe(201);
     const meta = await server!.app.inject({
       method: "GET",
@@ -405,7 +414,7 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
   it("GET gzips the blob with Content-Encoding: gzip when the client advertises it; identity otherwise", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
-    expect((await putSnapshot(100, 2)).statusCode).toBe(201);
+    expect((await putSnapshot(1, 2)).statusCode).toBe(201);
 
     const gzipped = await getData({ "accept-encoding": "gzip, deflate, br" });
     expect(gzipped.statusCode).toBe(200);
@@ -424,7 +433,7 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&keyEpoch=2`,
       headers: {
         "content-type": "application/octet-stream",
         "content-encoding": "gzip",
@@ -445,7 +454,7 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&keyEpoch=2`,
       headers: {
         "content-type": "application/octet-stream",
         "content-encoding": "gzip",
@@ -505,7 +514,9 @@ describe("log-pruning metadata (GET /snapshot + GET /stats)", () => {
         testEnvelope({ workspaceId: directWorkspace, opType: "object.create", payload: pagePayload(`d${i}`) }),
       ]);
     }
-    expect((await putSnapshot(9_999_999_999_999, 0)).statusCode).toBe(201);
+    // The loop interleaved rows across two workspaces, so this workspace's
+    // four envelopes sit at server seqs 1, 3, 5, 7 — upToSeq=7 covers all four.
+    expect((await putSnapshot(7, 0)).statusCode).toBe(201);
 
     const prune = await server.app.inject({
       method: "POST",
@@ -562,16 +573,17 @@ describe("GET /stats", () => {
       snapshotCount: 0,
       compactedOperationCount: 0,
       oldestSeq: null,
+      latestSeq: 0,
       prunedEnvelopeCount: 0,
-      maxHlc: { physical: 0, logical: 0 },
       restoreEpoch: 0,
-      latestSnapshotHlc: null,
+      latestSnapshotSeq: null,
+      latestSnapshotKeyEpoch: null,
     });
   });
 
-  it("tracks envelopeCount and maxHlc after ingest", async () => {
+  it("tracks envelopeCount and latestSeq after ingest", async () => {
     server = await makeTestServer();
-    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("hlc") })]);
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("seq") })]);
     const res = await server.app.inject({
       method: "GET",
       url: `/api/relay/v2/stats?workspaceId=${server.workspaceId}`,
@@ -579,7 +591,7 @@ describe("GET /stats", () => {
     });
     const body = res.json();
     expect(body.envelopeCount).toBe(1);
-    expect(body.maxHlc.physical).toBeGreaterThan(0);
+    expect(body.latestSeq).toBe(1);
   });
 });
 
@@ -591,7 +603,7 @@ describe("sealed snapshots on the projection-less relay", () => {
     expect(seeded.statusCode).toBe(200);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=1&logical=0`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&upToSeq=1&keyEpoch=0`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: Buffer.from("sealed-garbage-not-a-database"),
     });

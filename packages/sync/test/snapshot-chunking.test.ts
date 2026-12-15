@@ -19,7 +19,6 @@ import {
   importWorkspaceKey,
   newEnvelope,
   type Envelope,
-  type Hlc,
 } from "@notees/protocol";
 import { Store } from "@notees/store";
 
@@ -57,9 +56,9 @@ const BIG_TEXT = "chunk-me ".repeat(2048); // ~18 KiB → sealed ~18 KiB
 
 interface SpiedTransport {
   transport: MemoryTransport;
-  single: MockInstance<(bytes: Uint8Array, hlc: Hlc, sealed?: boolean) => Promise<void>>;
+  single: MockInstance<(bytes: Uint8Array, upToSeq: number, keyEpoch?: number) => Promise<void>>;
   part: MockInstance<(bytes: Uint8Array, uploadId: string, index: number) => Promise<void>>;
-  commit: MockInstance<(uploadId: string, parts: number, hlc: Hlc, sealed: boolean) => Promise<void>>;
+  commit: MockInstance<(uploadId: string, parts: number, upToSeq: number, keyEpoch?: number) => Promise<void>>;
 }
 
 function spiedTransport(relay: MemoryRelay): SpiedTransport {
@@ -144,18 +143,19 @@ describe("chunked upload over the threshold", () => {
     const uploadIds = new Set(partCalls.map(([, upload]) => upload));
     expect(uploadIds.size).toBe(1);
 
-    // The commit declares the part count and the sealed flag, and the
-    // reassembled relay blob is a SEALED image of the whole store.
+    // The commit declares the part count, the upToSeq watermark, and the key
+    // epoch; the reassembled relay blob is a SEALED image of the whole store.
     expect(spied.commit).toHaveBeenCalledTimes(1);
-    const [commitUpload, commitParts, , commitSealed] = spied.commit.mock.calls[0] as [
+    const [commitUpload, commitParts, commitUpToSeq, commitKeyEpoch] = spied.commit.mock.calls[0] as [
       string,
       number,
-      unknown,
-      boolean,
+      number,
+      number,
     ];
     expect(commitUpload).toBe(partCalls[0]![1]);
     expect(commitParts).toBe(partCalls.length);
-    expect(commitSealed).toBe(true);
+    expect(commitUpToSeq).toBe(1);
+    expect(commitKeyEpoch).toBe(0);
 
     const key = await importWorkspaceKey(KEY_BYTES);
     const { decryptBytes } = await import("@notees/protocol");
@@ -184,7 +184,8 @@ describe("single PUT below the threshold", () => {
     await engine.syncOnce();
 
     expect(spied.single).toHaveBeenCalledTimes(1);
-    expect(spied.single.mock.calls[0]![2]).toBe(true); // sealed flag
+    expect(spied.single.mock.calls[0]![1]).toBe(1); // upToSeq
+    expect(spied.single.mock.calls[0]![2]).toBe(0); // keyEpoch
     expect(spied.part).not.toHaveBeenCalled();
     expect(spied.commit).not.toHaveBeenCalled();
   });

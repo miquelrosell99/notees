@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
-import { closeTestServer, ingest, sealForWire, makeTestServer, pagePayload, testEnvelope, type TestServer } from "./helpers";
+import { closeTestServer, ingest, sealForWire, makeTestServer, pagePayload, testEnvelope, TEST_ACTOR, type TestServer } from "./helpers";
 import type { Envelope } from "@notees/protocol";
 
 let server: TestServer | null = null;
@@ -167,37 +167,52 @@ describe("ingest validation (WIRE error shapes)", () => {
     expect(res.json().error.code).toBe("validation_failed");
   });
 
-  it("lets the encrypted slot pass through unvalidated", async () => {
+  it("rejects a sealed envelope smuggled with retired plaintext metadata keys (422)", async () => {
     server = await makeTestServer();
-    const env = testEnvelope({ opType: "object.create", payload: { $e: { iv: "x", ct: "y" } } });
-    const res = await ingest(server, [env]);
-    expect(res.statusCode).toBe(200);
-    expect(res.json().savedCount).toBe(1);
+    const [sealed] = await sealForWire([testEnvelope({ opType: "object.create", payload: pagePayload("strict") })]);
+    const res = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { envelopes: [{ ...sealed, opType: "object.create", actorId: TEST_ACTOR }] },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("validation_failed");
   });
 });
 
 describe("actor attribution registry (GET /api/actors)", () => {
-  it("records actorId -> userId at first authenticated ingest; operator-key ingests record nothing; first claim wins", async () => {
+  it("records X-Actor-Id -> userId at first authenticated ingest; operator-key ingests record nothing; first claim wins", async () => {
     server = await makeTestServer();
     const srv = server;
-    // Operator-key ingest: no user principal, no claim.
-    await ingest(srv, [testEnvelope({ opType: "object.create", payload: pagePayload("By operator") })]);
-
+    // Operator-key ingest: no user principal, no claim (even with X-Actor-Id).
     const actorId = "0192a000-0000-7000-8000-000000000042";
+    await srv.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/batch",
+      headers: { "content-type": "application/json", ...srv.authHeaders, "x-actor-id": actorId },
+      payload: { envelopes: await sealForWire([testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By operator") })]) },
+    });
+
     const writer = server.ctx.auth.createUser({
       email: "writer@example.com",
       passwordHash: await hashPassword("writer-password-1"),
     });
     server.ctx.auth.addMember(server.workspaceId, writer.id, "owner");
     const session = server.ctx.auth.createSession(writer.id).token;
-    const asUser = async (payload: { envelopes: Envelope[] }) =>
+    const asUser = async (payload: { envelopes: Envelope[]; actorId?: string }) =>
       srv.app.inject({
         method: "POST",
         url: "/api/relay/v2/batch",
-        headers: { "content-type": "application/json", authorization: `Bearer ${session}` },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${session}`,
+          ...(payload.actorId !== undefined ? { "x-actor-id": payload.actorId } : {}),
+        },
         payload: { envelopes: await sealForWire(payload.envelopes) },
       });
     const res = await asUser({
+      actorId,
       envelopes: [testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By user") })],
     });
     expect(res.statusCode).toBe(200);
@@ -212,7 +227,7 @@ describe("actor attribution registry (GET /api/actors)", () => {
       { actorId, userId: writer.id, email: "writer@example.com", displayName: null },
     ]);
 
-    // First claim wins: the same actor writing as ANOTHER user keeps the
+    // First claim wins: the same actor claiming as ANOTHER user keeps the
     // original mapping (INSERT OR IGNORE — a device actor never re-points).
     const other = server.ctx.auth.createUser({
       email: "other@example.com",
@@ -223,7 +238,7 @@ describe("actor attribution registry (GET /api/actors)", () => {
     await server.app.inject({
       method: "POST",
       url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", authorization: `Bearer ${otherSession}` },
+      headers: { "content-type": "application/json", authorization: `Bearer ${otherSession}`, "x-actor-id": actorId },
       payload: {
         envelopes: await sealForWire([testEnvelope({ actorId, opType: "object.create", payload: pagePayload("By other") })]),
       },

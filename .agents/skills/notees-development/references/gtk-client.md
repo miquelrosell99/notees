@@ -27,7 +27,7 @@ and `WIRE.md` — read them before touching the wire. Releases & packaging
    outright (`extra="forbid"`), mirroring the zod `.strict()` reference.
    Never add a compat read path.
 6. **No legacy version names.** No narrative v1/v2 history or M1–M5 labels.
-   Live identifiers stay: envelope v3, `/api/relay/v2`, WS framing v2,
+   Live identifiers stay: envelope v4, `/api/relay/v2`, WS framing v2,
    `tests/fixtures/wire/`, `v2.0.0-mN`-style tags, `SCHEMA_VERSION`.
 
 ## The lockstep recipe (a wire/applier change, GTK side)

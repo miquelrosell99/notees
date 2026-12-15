@@ -4,7 +4,7 @@
 
 notees-gtk is the first-class GTK4/libadwaita desktop client for Notees — a
 self-hosted, privacy-first, local-first personal information environment whose
-only authority is an immutable operation log (envelope **v3**). This tree is
+only authority is an immutable operation log (envelope **v4**, sealed metadata). This tree is
 the Python lockstep implementation of the wire protocol, the derived SQLite
 appliers, and the sync engine, living in the Notees monorepo at
 `clients/gtk`; the TypeScript core in this repo (`packages/*` — the wire

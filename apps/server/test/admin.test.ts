@@ -12,6 +12,7 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import {
   closeTestServer,
   makeTestServer,
+  sealForWire,
   TEST_ACTOR,
   type TestServer,
 } from "./helpers";
@@ -70,12 +71,13 @@ describe("POST /api/admin/prune", () => {
     const now = Date.now();
     const old = envelopeAt(now - 40 * DAY, "prune-old");
     const recent = envelopeAt(now - 1 * DAY, "prune-recent");
-    const { seqs } = server!.ctx.relay.ingest([old, recent]);
+    const { seqs } = server!.ctx.relay.ingest(await sealForWire([old]), now - 40 * DAY);
+    server!.ctx.relay.ingest(await sealForWire([recent]), now - 1 * DAY);
     const watermark = Math.max(...Object.values(seqs));
     server!.ctx.relay.saveSnapshot(
       WORKSPACE,
       crypto.randomUUID(),
-      { physical: now, logical: 0 },
+      0,
       watermark,
       Buffer.from("sealed-snapshot-bytes"),
     );
@@ -94,17 +96,17 @@ describe("POST /api/admin/prune", () => {
   it("retentionDays 0 prunes everything covered; post-watermark envelopes survive", async () => {
     const now = Date.now();
     const coveredEnv = envelopeAt(now - 1 * DAY, "prune-covered");
-    const { seqs } = server!.ctx.relay.ingest([coveredEnv]);
+    const { seqs } = server!.ctx.relay.ingest(await sealForWire([coveredEnv]));
     const watermark = Math.max(...Object.values(seqs));
     server!.ctx.relay.saveSnapshot(
       WORKSPACE,
       crypto.randomUUID(),
-      { physical: now, logical: 0 },
+      0,
       watermark,
       Buffer.from("sealed-snapshot-bytes"),
     );
     const after = envelopeAt(now, "prune-after-watermark");
-    server!.ctx.relay.ingest([after]);
+    server!.ctx.relay.ingest(await sealForWire([after]));
     const res = await admin("POST", "/api/admin/prune", {
       workspaceId: WORKSPACE,
       retentionDays: 0,
@@ -138,11 +140,11 @@ describe("POST /api/admin/prune — owner authorization", () => {
       opType: "propertySchema.create",
       payload: { propertySchemaId: crypto.randomUUID(), name: "auth-probe", type: "text" },
     });
-    const { seqs } = server.ctx.relay.ingest([env]);
+    const { seqs } = server.ctx.relay.ingest(await sealForWire([env]), now - 40 * 86_400_000);
     server.ctx.relay.saveSnapshot(
       WORKSPACE,
       crypto.randomUUID(),
-      { physical: now, logical: 0 },
+      0,
       Math.max(...Object.values(seqs)),
       Buffer.from("sealed-snapshot-bytes"),
     );

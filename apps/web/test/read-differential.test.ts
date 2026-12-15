@@ -22,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 import { default as initSqliteWasm } from "@sqlite.org/sqlite-wasm";
 
-import { b64uDecode, decryptEnvelope, envelopeSchema, importWorkspaceKey } from "@notees/protocol";
+import { b64uDecode, decryptEnvelope, importWorkspaceKey, wireEnvelopeSchema } from "@notees/protocol";
 import type { Aggregation } from "@notees/query";
 import { Store, validateEnvelope, type StoreBackend } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
@@ -69,7 +69,7 @@ async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
   const key = await importWorkspaceKey(b64uDecode(raw.crypto.workspaceKey));
   const opened: Record<string, unknown>[] = [];
   for (const env of envelopes) {
-    opened.push(await decryptEnvelope(key, envelopeSchema.parse(env)));
+    opened.push(await decryptEnvelope(key, wireEnvelopeSchema.parse(env)));
   }
   return opened;
 }

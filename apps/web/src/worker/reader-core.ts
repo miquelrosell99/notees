@@ -44,7 +44,7 @@
 
 import type { SqlJsStatic } from "sql.js";
 
-import { importWorkspaceKey, type Envelope } from "@notees/protocol";
+import { importWorkspaceKey, type Envelope, type WireEnvelope } from "@notees/protocol";
 import { Store } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import {
@@ -213,7 +213,7 @@ export class ReaderCore {
         throw new Error("reader-core: relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
       }
       const data = await transport.getSnapshotData(meta.snapshotId);
-      const bytes = await this.crypto.decryptSnapshot(data);
+      const bytes = await this.crypto.decryptSnapshot(data, meta.keyEpoch);
       await this.client.store.restoreAsync(bytes);
       afterSeq = meta.upToSeq ?? 0;
     }
@@ -224,7 +224,7 @@ export class ReaderCore {
       const page = await transport.catchUp(afterSeq, 1000);
       if (page.restoreEpoch !== meta.restoreEpoch) throw new EpochRestart();
       if (page.envelopes.length > 0) {
-        this.client.store.applyMany(await this.openEnvelopes(page.envelopes as Envelope[]), {
+        this.client.store.applyMany(await this.openEnvelopes(page.envelopes), {
           quarantinePoisonOps: true,
               deferNotFoundOps: true,
         });
@@ -234,8 +234,8 @@ export class ReaderCore {
     }
   }
 
-  /** Open a catch-up page: every wire envelope is sealed under the workspace key. */
-  private async openEnvelopes(envelopes: Envelope[]): Promise<Envelope[]> {
+  /** Open a catch-up page: every v4 wire envelope is sealed under the workspace key. */
+  private async openEnvelopes(envelopes: WireEnvelope[]): Promise<Envelope[]> {
     return Promise.all(envelopes.map((envelope) => this.crypto.decryptEnvelope(envelope)));
   }
 

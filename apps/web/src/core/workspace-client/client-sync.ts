@@ -7,9 +7,9 @@
  * inheritance.
  */
 
-import { importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
+import { importWorkspaceKey, newEnvelope, wireEnvelopeSchema, type Envelope, type WireEnvelope } from "@notees/protocol";
 import { keyCryptoProvider } from "@notees/sync";
-import { SyncEngine, summarizeEnvelopes, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
+import { SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
 import {
@@ -586,21 +586,14 @@ export class WorkspaceClientSync {
   }
 
   /**
-   * Apply a batch of remote envelopes (realtime frames / external injection)
-   * through the engine: one store transaction, conflict detection against
-   * local pending ops, HLC merge. Unknown seqs (null) keep the cursor; the
-   * next pull re-fetches anything the batch covered. The notification carries
-   * the batch's own change-info (the engine's onRemoteBatch callback fires
-   * from inside onRemoteBatch only when no pull defers it — this wrapper
-   * notify also covers the deferred and zero-applied paths).
+   * Apply a batch of sealed v4 wire envelopes (realtime frames / external
+   * injection) through the engine: decrypt-before-apply, one store
+   * transaction, conflict detection against local pending ops, HLC merge.
+   * Unknown seqs keep the cursor; the next pull re-fetches anything the batch
+   * covered. Change-info notification rides the engine's onRemoteBatch
+   * callback once the frames drain (decrypted).
    */
-  applyRemoteBatch(envelopes: Envelope[], seqs?: Record<string, number> | null): void {
-    this.ctx.requireEngine().onRemoteBatch(envelopes, seqs ?? {});
-    const info = summarizeEnvelopes(envelopes);
-    // Remote envelopes may carry incomplete affected metadata; when we can
-    // infer nothing, fall back to the scope-unknown notification (full
-    // invalidation) rather than silently refreshing nothing.
-    if (info.affectedNodeIds.length === 0 && !info.structural) this.ctx.notify();
-    else this.ctx.notifyFromInfo(info);
+  applyRemoteBatch(envelopes: WireEnvelope[], seqs?: Record<string, number> | null): void {
+    this.ctx.requireEngine().onRemoteBatch(envelopes.map((env) => wireEnvelopeSchema.parse(env)), seqs ?? {});
   }
 }

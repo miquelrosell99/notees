@@ -21,12 +21,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   b64uDecode,
+  decryptEnvelope,
   decryptPayload,
+  envelopeAad,
   exportWorkspaceKey,
   importMasterKey,
   importWorkspaceKey,
   masterKeyFp,
+  subtreeKeyIdOf,
   unwrapWorkspaceKey,
+  wireEnvelopeSchema,
+  writeCapabilityHashOf,
 } from "../src/index.js";
 
 interface SealVector {
@@ -51,12 +56,37 @@ interface FpVector {
   fp: string;
 }
 
+interface EnvelopeV4Vector {
+  name: string;
+  keyB64u: string;
+  aad: string;
+  paddingBucket?: number;
+  stub: { id: string; workspaceId: string; keyEpoch: number; keyId?: string };
+  innerJson: string;
+  paddedInnerJson?: string;
+  slot: { iv: string; ct: string };
+}
+
+interface SubtreeKeyVector {
+  name: string;
+  subtreeKeyB64u: string;
+  keyId: string;
+  tokenB64u: string;
+  tokenHash: string;
+}
+
 const vectors = JSON.parse(
   readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "..", "test-vectors", "e2ee.json"),
     "utf8",
   ),
-) as { payloadSeal: SealVector[]; workspaceWrap: WrapVector[]; masterKeyFp: FpVector[] };
+) as {
+  payloadSeal: SealVector[];
+  workspaceWrap: WrapVector[];
+  masterKeyFp: FpVector[];
+  envelopeV4: EnvelopeV4Vector[];
+  subtreeKeys: SubtreeKeyVector[];
+};
 
 describe("E2EE known-answer vectors", () => {
   it.each(vectors.payloadSeal.map((v) => [v.name, v] as const))(
@@ -103,6 +133,44 @@ describe("E2EE known-answer vectors", () => {
     "master fingerprint: %s is exact (deterministic HMAC)",
     (_name, vector) => {
       expect(masterKeyFp(b64uDecode(vector.masterBytesB64u))).toBe(vector.fp);
+    },
+  );
+
+  it.each(vectors.envelopeV4.map((v) => [v.name, v] as const))(
+    "envelope v4: %s opens under the committed key, epoch + keyId AAD",
+    async (_name, vector) => {
+      const key = await importWorkspaceKey(b64uDecode(vector.keyB64u));
+      const wire = wireEnvelopeSchema.parse({
+        ...vector.stub,
+        protocolVersion: 4,
+        payload: { $e: vector.slot },
+      });
+      expect(envelopeAad(wire)).toBe(vector.aad);
+      const opened = await decryptEnvelope(key, wire);
+      expect(JSON.stringify({
+        actorId: opened.actorId,
+        deviceId: opened.deviceId,
+        ...(opened.client !== undefined ? { client: opened.client } : {}),
+        hlc: opened.hlc,
+        timestamp: opened.timestamp,
+        opType: opened.opType,
+        affectedNodeIds: opened.affectedNodeIds,
+        payload: opened.payload,
+      })).toBe(vector.innerJson);
+      if (vector.paddedInnerJson !== undefined) {
+        expect(new TextEncoder().encode(vector.paddedInnerJson).byteLength % (vector.paddingBucket ?? 1)).toBe(0);
+      }
+      await expect(
+        decryptEnvelope(key, { ...wire, keyEpoch: wire.keyEpoch + 1 }),
+      ).rejects.toThrow();
+    },
+  );
+
+  it.each(vectors.subtreeKeys.map((v) => [v.name, v] as const))(
+    "subtree capability: %s is exact",
+    (_name, vector) => {
+      expect(subtreeKeyIdOf(b64uDecode(vector.subtreeKeyB64u))).toBe(vector.keyId);
+      expect(writeCapabilityHashOf(b64uDecode(vector.tokenB64u))).toBe(vector.tokenHash);
     },
   );
 });

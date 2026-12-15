@@ -25,7 +25,7 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { HttpTransport, OfflineTransport } from "@notees/sync";
 import type { CompileOptions } from "@notees/query";
-import type { ContentAst, Envelope, OpPayload } from "@notees/protocol";import { Store, type GraphOptions } from "@notees/store";
+import type { ContentAst, Envelope, OpPayload, WireEnvelope } from "@notees/protocol";import { Store, type GraphOptions } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import type { WorkspaceFeature } from "@notees/protocol";
 import {
@@ -256,8 +256,13 @@ export class WorkspaceClient {
     return this.syncDomain.status();
   }
 
-  applyRemoteBatch(envelopes: Envelope[], seqs?: Record<string, number> | null): void {
+  applyRemoteBatch(envelopes: WireEnvelope[], seqs?: Record<string, number> | null): void {
     this.syncDomain.applyRemoteBatch(envelopes, seqs);
+  }
+
+  /** Await quiescence of buffered realtime frames (decryption + apply). */
+  whenRealtimeIdle(): Promise<void> {
+    return this.ctx.engine?.whenRealtimeIdle() ?? Promise.resolve();
   }
 
   // --- node + listing + class-binding reads -------------------------------------

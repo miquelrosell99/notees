@@ -2,12 +2,47 @@
 
 Status: **v2.0-draft, 2026-09-26.** Companion to `SCHEMA.md` (payloads/content grammar — normative there) and the envelope/op schemas in `src/` (executable form).
 
-Base path: `/api/relay/v2`. Auth: `X-API-Key` or `Authorization: Bearer` carrying the operator key, an account session token, or an API key — actor identity is derived from the authenticated principal only. Credentials NEVER ride a URL: the `?token=` query fallback was retired 2026-10-22 (a bearer token in a URL lands in every log along the path); browser WebSocket clients use the admission-ticket flow below. All request/response bodies are camelCase JSON; envelopes travel inside bodies as defined in `envelope.ts` (`seq` never appears inside an envelope — it rides on catch-up responses and WS frames). **E2EE is the only wire mode:** every envelope submitted over HTTP or WebSocket MUST carry a sealed `{"$e": {iv, ct}}` payload (`wireEnvelopeSchema`); plaintext payload objects are rejected 422 on ingest, and clients refuse plaintext envelopes on pull/realtime loud. Decrypted payloads exist only inside keyed clients (and the local store appliers).
+Base path: `/api/relay/v2`. Auth: `X-API-Key` or `Authorization: Bearer` carrying the operator key, an account session token, or an API key — actor identity is derived from the authenticated principal only. Credentials NEVER ride a URL: browser WebSocket clients use the admission-ticket flow below. All request/response bodies are camelCase JSON; envelopes travel inside bodies as defined in `envelope.ts` (`seq` never appears inside an envelope — it rides on catch-up responses and WS frames).
+
+**Envelope v4 — sealed metadata (the only wire mode).** Every envelope submitted over HTTP or WebSocket is a strict v4 wire stub (`wireEnvelopeSchema`):
+
+```json
+{
+  "id": "<uuidv7>",
+  "protocolVersion": 4,
+  "workspaceId": "<uuid>",
+  "keyEpoch": 0,
+  "keyId": "<optional subtree capability key id>",
+  "payload": { "$e": { "iv": "<b64u 12B>", "ct": "<b64u tag(16)‖ct>" } }
+}
+```
+
+Only `id`, `protocolVersion`, `workspaceId`, `keyEpoch`, `keyId?`, and the `$e` slot stay clear. `actorId`, `deviceId`, `client?`, `hlc`, `timestamp`, `opType`, `affectedNodeIds`, and the op `payload` seal inside the inner record (`innerEnvelopeV4Schema`):
+
+```json
+{
+  "actorId": "<uuid>",
+  "deviceId": "<1..128 chars>",
+  "client": "<optional client claim>",
+  "hlc": { "physical": 0, "logical": 0 },
+  "timestamp": "<RFC 3339>",
+  "opType": "<op type>",
+  "affectedNodeIds": ["<uuid>"],
+  "payload": {},
+  "pad": "<optional b64u random padding>"
+}
+```
+
+- **AAD:** `envelopeAad(stub)` = `${id}.${workspaceId}.${keyEpoch ?? 0}.${keyId ?? ""}` (AES-256-GCM, 12-byte IV, 16-byte tag prepended to `ct`).
+- **Size padding (optional per workspace):** when `paddingBucket > 0` (one of 256 / 1024 / 4096 / 16384 bytes), `padInnerEnvelope` appends a random `pad` field so the serialized inner JSON reaches `ceil((baseBytes + 10) / bucket) * bucket` bytes before sealing.
+- **Key selection:** `keyEpoch` selects the workspace epoch key (`0` until rotated); `keyId` selects a subtree capability key for scoped writes and live links. Outgoing writes always seal under the keyring's `activeEpoch`.
+- **Local vs wire:** inside a keyed client, `decryptEnvelope` reassembles the flat local `Envelope` (`envelopeSchema`, which rejects `$e`); the local store, conflict detector, and undo journal only ever see that opened shape. Plaintext envelopes, v3 envelopes, extra clear keys on the stub, and malformed inner records are rejected 422 on ingest and fail loud on pull/realtime.
+- **Actor attribution:** because per-envelope `actorId` is sealed, a user principal may send `X-Actor-Id: <uuid>` on `/batch` or the WS upgrade to register its own device actor (`GET /api/actors`, first claim wins).
 
 ## 1. Endpoints
 
 ### `POST /batch`
-Submit a batch of envelopes. Request `{"envelopes": [...]}` (≤ 1000; each payload ≤ 1 MB). Response 200 `{"savedCount": n, "savedIds": [...]}`; duplicate ids silently ignored (idempotent retry). Errors: 401, 422 (validation), 429.
+Submit a batch of v4 sealed envelopes. Request `{"envelopes": [...]}` (≤ 1000; each `$e` payload ≤ 1 MB). Optional `X-Actor-Id: <uuid>` claims the caller's own device actor. Response 200 `{"savedCount": n, "savedIds": [...]}`; duplicate ids silently ignored (idempotent retry). Restricted members (`role: "member"`) must present a subtree capability `keyId` (unscoped writes are refused 403). Errors: 401, 403, 422 (validation), 429.
 
 ### `POST /catch-up`
 Request `{"workspaceId": "...", "afterSeq": 0, "limit": 1000}` (limit clamped [1, 10000]). Response 200:
@@ -17,15 +52,15 @@ Request `{"workspaceId": "...", "afterSeq": 0, "limit": 1000}` (limit clamped [1
 Envelopes ascending by server-assigned `seq` (the only ordering authority; envelope HLCs are causality metadata, never ordering). `afterSeq` is an exclusive lower bound; the final page's `nextAfterSeq` covers the tail. `restoreEpoch` change ⇒ clients wipe local state and resync.
 
 ### `GET /snapshot?workspaceId=…`
-Latest snapshot metadata: `{"snapshotId", "hlc": {physical, logical}, "hasSnapshot", "restoreEpoch", "upToSeq", "sealed", "oldestSeq", "prunedEnvelopeCount"}`. Members only. `sealed` declares what the blob IS: `true` = a SEALED image (sealed client-side under the workspace key — the only mode); `false` = an unsealed blob. The restore contract: a client decrypts and restores ONLY a `sealed: true` blob under its workspace key, and **refuses `sealed: false` loud** (an error surfaced through `onError`/the sync phase — never restored, and never skipped into a from-scratch replay of a potentially pruned log). Sealed snapshots are checkpoints a keyed client published; the server never builds or inspects snapshot content.
+Latest snapshot metadata: `{"snapshotId", "hasSnapshot", "restoreEpoch", "upToSeq", "keyEpoch", "sealed", "oldestSeq", "prunedEnvelopeCount"}`. Members only. `upToSeq` is the server seq watermark the checkpoint covers; `keyEpoch` is the keyring epoch the blob was sealed under (default `0` when empty). `sealed` declares what the blob IS: `true` = a SEALED image (sealed client-side under the workspace epoch key — the only mode); `false` = no sealed checkpoint. The restore contract: a client decrypts and restores ONLY a `sealed: true` blob under its `keyEpoch` key, and **refuses `sealed: false` loud** when `hasSnapshot` is true (never restored, and never skipped into a from-scratch replay of a potentially pruned log). Sealed snapshots are checkpoints a keyed client published; the server never builds or inspects snapshot content.
 
 `oldestSeq` (`int|null`, the oldest surviving envelope seq for the workspace, `null` when its log is empty) and `prunedEnvelopeCount` (`int`, envelopes pruned from this workspace's log) are additive optional fields describing log completeness. Because `seq` is a server-wide `AUTOINCREMENT` shared by every workspace in `relay.db`, `oldestSeq > 1` alone does NOT mean a workspace was pruned — `prunedEnvelopeCount === 0` is authoritative when present (falling back to `oldestSeq <= 1` when only `oldestSeq` is served, and to unpruned when a legacy relay serves neither). **Pruned-log rebuild guard:** when `prunedEnvelopeCount > 0`, a replay from seq 0 (`ignoreSnapshot: true`) cannot rebuild pre-prune state, so a client MUST NOT wipe a valid restored sealed snapshot for a full-log rebuild (neither the automatic stale-snapshot self-heal nor a manual rebuild); it keeps the restored snapshot + tail replay and surfaces a non-destructive diagnostic (`onError`/console warning). A pending/crashed rebuild flag (`rebuildPending`) on a pruned log clears so the checkpoint restores instead of replaying only the post-prune tail.
 
 ### `GET /snapshot/data?workspaceId=…[&snapshotId=…]`
 Snapshot bytes (`application/octet-stream`) — an opaque client-sealed image (`iv(12) ‖ tag(16) ‖ ct`), as `GET /snapshot` meta's `sealed: true` declares. Keyed clients decrypt, restore, then catch up from `upToSeq`. 404 when absent. An optional `snapshotId` query param PINS the fetch to that snapshot: the relay serves exactly that image or 404s (superseded by retention or an epoch bump — the caller retries from a fresh meta). Without the pin the latest image is served; the snapshot row only moves forward, so an unpinned fetch can be NEWER than the caller's meta, never older (idempotent replay covers the overlap). Content-Encoding negotiation (transfer only): when the request's `Accept-Encoding` advertises `gzip`, the blob crosses gzipped with `Content-Encoding: gzip` (SQLite images compress ~4–5×); identity otherwise — clients that parse the body themselves without advertising gzip are unaffected. Browser fetches advertise gzip automatically and decompress transparently, so no client change is needed on this direction.
 
-### `PUT /snapshot/data?workspaceId=…&physical=…&logical=…`
-Upload a client-produced snapshot (owner-only in multi-user; single-user today: any key with write scope). Raw body bytes, ALWAYS a sealed image — a keyed client's opaque blob is the only shape (the `sealed` query param retired with the plaintext upload: the stored row carries `sealed: true` by construction and the server never inspects the bytes). A corrupt sealed image fails loudly at client restore; only a keyed client can mint an honest one. Body cap: **512 MiB route-local** — the app-global request cap is 128 MiB, and this route is the one deliberate exception (an authenticated, workspace-scoped full projection is the largest body the API carries). Over-cap answers `413 entity_too_large` (the error envelope); a client that sees it reports once and keeps syncing normally (the server-side snapshot covers restore) — it MUST NOT treat the refusal as sync failure. Content-Encoding negotiation (transfer only): a body carrying `Content-Encoding: gzip` is transparently decompressed before the store — the 512 MiB cap and every downstream check bound the COMPRESSED size — and invalid gzip is rejected 400 with nothing stored. The reference client (`packages/sync` HttpTransport) gzips via the built-in `CompressionStream` when available, identity otherwise.
+### `PUT /snapshot/data?workspaceId=…&upToSeq=…[&keyEpoch=…]`
+Upload a client-produced sealed checkpoint covering server seq `upToSeq` under keyring epoch `keyEpoch` (default `0`). `upToSeq` must not exceed the relay's `latestSeq` for the workspace (422 otherwise). Raw body bytes, ALWAYS a sealed image — the stored row carries `sealed: true` and `key_epoch = keyEpoch` by construction and the server never inspects the bytes. Saving a new checkpoint prunes older checkpoints for the workspace (rows + files). A corrupt sealed image fails loudly at client restore; only a keyed client can mint an honest one. Body cap: **512 MiB route-local** — the app-global request cap is 128 MiB, and this route is the one deliberate exception. Over-cap answers `413 entity_too_large`; a client that sees it reports once and keeps syncing normally. A body carrying `Content-Encoding: gzip` is transparently decompressed before the store — the 512 MiB cap bounds the COMPRESSED size — and invalid gzip is rejected 400 with nothing stored. 201 returns `{snapshotId, workspaceId, upToSeq, keyEpoch}`.
 
 `&mode=import` is RETIRED (422) and `POST /api/workspaces/:id/clone` is RETIRED (404): both installed or copied server-side derived images by construction, which a zero-knowledge server cannot honestly produce. Importing and duplicating ride keyed clients (the web client's Import modal / clone engine, the CLI's sealed import), which author sealed envelopes through `/batch`.
 
@@ -34,15 +69,15 @@ Upload a client-produced snapshot (owner-only in multi-user; single-user today: 
 ### `PUT /snapshot/data/part?workspaceId=…&upload=…&index=N`
 Stage one chunk of a multipart upload. `upload` is a client-generated uuid; `index` is zero-based and each index stages exactly once — a duplicate index is rejected 422. The part body is binary, ≤64 MiB, and rides the same transfer-only gzip Content-Encoding as the single PUT (decompressed before staging, so committed bytes reassemble exactly). Parts are staged under the server's data dir and wiped at boot (stale-part hygiene for torn uploads). 201 returns `{upload, index}`.
 
-### `POST /snapshot/data/commit?workspaceId=…&upload=…&parts=N&physical=…&logical=…`
-Concatenate the upload's parts 0..N-1 in order and store the result as the checkpoint — always sealed by construction (the retired plaintext gates and the `sealed` flag died with the plaintext upload) — and the 201 body mirrors the single PUT. An unknown upload is 404; a `parts` count that does not match the staged indexes (missing or extra) is 422; a malformed body is 422 with the staged parts left in place. Successful commits delete the staged parts.
+### `POST /snapshot/data/commit?workspaceId=…&upload=…&parts=N&upToSeq=…[&keyEpoch=…]`
+Concatenate the upload's parts 0..N-1 in order and store the result as the sealed checkpoint covering `upToSeq` under `keyEpoch` — the 201 body mirrors the single PUT (`upToSeq` ahead of `latestSeq` is 422). An unknown upload is 404; a `parts` count that does not match the staged indexes (missing or extra) is 422; a malformed body is 422 with the staged parts left in place. Successful commits delete the staged parts.
 
 ### `POST /compact` — RETIRED (404)
 The server holds no derived workspace projection, so it cannot compact content. Keyed clients publish sealed checkpoints via `PUT /snapshot/data` (which prunes older snapshots under retention) and prune covered log envelopes via `POST /api/admin/prune`.
 
 ### `GET /stats?workspaceId=…`
-`{"envelopeCount", "snapshotCount", "compactedOperationCount", "oldestSeq", "prunedEnvelopeCount", "maxHlc", "restoreEpoch", "latestSnapshotHlc"}`.
-Pure relay metadata — the `projection*` readiness/rebuild fields retired with the server derived projection. Content readiness and search indexing live exclusively on keyed clients.
+`{"envelopeCount", "snapshotCount", "compactedOperationCount", "oldestSeq", "latestSeq", "prunedEnvelopeCount", "restoreEpoch", "latestSnapshotSeq", "latestSnapshotKeyEpoch"}`.
+Pure seq-based relay metadata — HLC watermarks (`maxHlc`, `latestSnapshotHlc`) moved inside `$e` and retired from relay storage, and the `projection*` fields retired with the server derived projection. Content readiness and search indexing live exclusively on keyed clients.
 
 ### `POST /tickets`
 Mint a WebSocket admission ticket (below). Request `{"workspaceId": "..."}`; response 200 `{"ticket": "ntk_...", "expiresAt": epoch-ms}`. Authenticated with the normal credential headers; scoped API keys are refused (403 `scope_denied`) as on the rest of the relay surface.
@@ -63,9 +98,8 @@ The socket is an acceleration path only: a dropped socket is indistinguishable f
 
 - Error envelope (all endpoints): `{"error": {"code": string, "message": string, "status": int}}` — stable machine codes (`unauthenticated`, `forbidden`, `validation_failed`, `not_found`, `rate_limited`, `conflict`, `idempotency_replay`).
 - Limits: batch ≤ 1000 envelopes / 1 MB per payload; catch-up page ≤ 10000; global fallback 10 000 req/min per IP; per-endpoint buckets documented at implementation.
-- `PROTOCOL_VERSION = 3` (envelope schema; v3 accepts only 3 — Revision 11's render-state model) and `WS_PROTOCOL_VERSION = 2` (framing) are versioned independently. Additive changes (optional fields, new op types) do not bump either; breaking changes bump both repos + fixtures together. Envelopes without `protocolVersion` are rejected; receivers fail loud on a newer version. **No backward compatibility:** retired payload keys (e.g. v2's `nodeType`) are rejected outright, never replayed or bridged. Pre-E2EE plaintext history and the one-time `scripts/migrate-*.mts` plaintext rewrites are retired with the E2EE-only cutover (the sole surviving script is the keyed `scripts/migrate-inbox-title-keyed.mts`).
-- **2026-12-14 E2EE-only wire cutover (hard cutover, no envelope version bump):** `/batch` and WS `batch` require `$e` payloads (`wireEnvelopeSchema`); `/compact`, `POST /api/workspaces/:id/clone`, `PUT /snapshot/data?mode=import`, and all server content/property-schema/calendar/capture routes are retired (404); `/stats` drops the `projection*` fields; `PUT /api/assets` requires declared-encrypted multipart fields (`encrypted=1`, `mimeType`, `iv`) and no longer authors `asset.attach` (keyed clients author `asset.attach` through `/batch`); `/s/:token` serves client-sealed artifacts only; `NOTEES_SHARE_READS=legacy` and `GET /api/sharing/legacy-plaintext` are retired. No envelope/payload schema change, no fixture-corpus change.
-- **2026-12-14 additive response metadata (log-pruning visibility):** `GET /snapshot` and `GET /stats` gain `oldestSeq` and `prunedEnvelopeCount`; `SnapshotMeta` treats both as optional so older relays and existing clients keep working. Strict clients with `extra="forbid"` response models (GTK `SnapshotMeta`/`RelayStats`) accept the optional keys in lockstep. No envelope/payload change, no fixture-corpus change.
+- `PROTOCOL_VERSION = 4` (envelope schema; v4 accepts only 4 — sealed metadata) and `WS_PROTOCOL_VERSION = 2` (framing) are versioned independently. Additive changes (optional fields, new op types) do not bump either; breaking changes bump the workspace + fixtures together. Envelopes without `protocolVersion` are rejected; receivers fail loud on a newer version. **No backward compatibility:** v3 envelopes and retired payload keys are rejected outright, never replayed or bridged. A `relay.db` still carrying the v3 `envelope`/`snapshot`/`compaction_segment` columns fails loud at server boot (reset the development relay or install a sealed v4 checkpoint).
+- **Envelope v4 (sealed metadata + keyring epochs):** `actorId`, `deviceId`, `client`, `hlc`, `timestamp`, `opType`, and `affectedNodeIds` move inside `$e` (`innerEnvelopeV4Schema`); the clear stub keeps `{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } }`. AAD binds `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ""}`; optional bucket padding (`pad`); checkpoints and `/stats` watermark by server `seq` + `keyEpoch`; `X-Actor-Id` carries self-attributed device claims. Canonical fixture: `envelope-encrypted.json`; known-answer vectors: `test-vectors/e2ee.json` (`envelopeV4`, `subtreeKeys`).
 - **2026-10-07 additive batch (the wire node fields):** `object.update` gains the optional nullable `coverAssetId` / `bannerAssetId` / `aliasedNodeId` (SCHEMA.md "Node structure"). No version bump, but the payload is strict — pre-batch clients reject envelopes carrying the new keys. Canonical fixture: `object-wire-fields.json`.
 - **2026-10-07 second batch (the class-class retirement + the asset type):** (1) `class.create` on an EXISTING node id is now the conversion capability — the applier flips `is_class`, cuts a parented node to a root, and the registry adopts the node's title; no payload keys change. (2) `propertySchema.create`'s type enum gains `"asset"` — a strict-payload change (pre-batch clients reject the retype envelope). Canonical fixtures: `class-convert.json`, `property-asset-type.json`.
 - **2026-10-16 additive batch (the per-block list style):** `object.create`/`object.update` gain the optional nullable `listStyle` (`"numbered" | "alpha" | "roman"`; absent/null = bullet — SCHEMA.md "Node structure"). No version bump; strict-payload additive, so the GTK/Flutter ports accept the key before the LOCKSTEP-PENDING marker clears (no log migration — pre-existing nodes default to the bullet). The marker number is render-time derivation, never stored. Canonical fixture: `object-list-style.json`.
@@ -73,4 +107,4 @@ The socket is an acceleration path only: a dropped socket is indistinguishable f
 
 ## 4. Trust model
 
-Routing metadata (`affectedNodeIds` on envelopes, `nodeId` on share/grant/confidential-share mints) is client-supplied and best-effort; workspace membership and grant rows are the real authorization boundary. Restricted members ("member" role) may only ingest batches whose declared `affectedNodeIds` fall inside their edit-grant roots. Payloads are opaque to the relay: the relay verifies the `$e` envelope shape (`iv`/`ct` b64u) and never opens or validates plaintext payloads. Semi-trusted server: every workspace is E2EE — the operator can never read contents, only routing metadata, sizes, and timing; the server has no derived workspace database and no content routes.
+Workspace membership and grant rows are the authorization boundary. Under v4 the relay sees only `{ workspaceId, id, keyEpoch, keyId?, seq, received_at, byte_size }` — it cannot read authorship, timestamps, op types, affected node ids, or content. Restricted members (`role: "member"`) cannot write unscoped envelopes: they must seal under a subtree capability key (`keyId`) backed by an unexpired, unrevoked write capability, and receiving keyed clients verify that every opened `affectedNodeIds` entry lies inside that key's subtree. Semi-trusted server: every workspace is E2EE — the operator can never read contents or per-op metadata, only workspace routing ids, key epochs/ids, sizes, and timing; the server has no derived workspace database and no content routes.

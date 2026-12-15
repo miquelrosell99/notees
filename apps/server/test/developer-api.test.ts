@@ -34,7 +34,7 @@ describe("GET /api/meta", () => {
     const body = response.json();
     expect(body.name).toBe("notees-server");
     expect(body.version).toBe(SERVER_VERSION);
-    expect(body.protocolVersion).toBe(3);
+    expect(body.protocolVersion).toBe(4);
     expect(body.wsProtocolVersion).toBe(2);
     expect(body.defaultWorkspaceId).toBe(server.ctx.defaultWorkspace);
     expect(body.setupRequired).toBe(true);

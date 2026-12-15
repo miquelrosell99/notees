@@ -4,14 +4,14 @@ import { dirname, join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, newEnvelope, type Envelope, type WireEnvelope } from "@notees/protocol";
 import { SYSTEM_PROPERTY_UUIDS, planWorkflowToggle } from "@notees/domain";
 
 import { run, type CliIo } from "../src/cli.js";
 import { EXIT } from "../src/exit-codes.js";
 import { DEFAULT_WORKSPACE_ID } from "../src/uuid.js";
 
-import { FakeRelay, openTestEnvelope, type RecordedCall } from "./fake-relay.js";
+import { FakeRelay, openTestEnvelope } from "./fake-relay.js";
 
 // Unit specs for the workflow + feature surface over the local-first
 // architecture: the CLI syncs through the relay wire protocol into a local
@@ -109,22 +109,20 @@ async function runCli(io: Capture, ...args: string[]): Promise<number> {
   return run(["--server", BASE, "--key", "test-key", ...args], io);
 }
 
-/** Every relay-batch POST recorded so far. */
-function cliBatchBodies(): Array<{ envelopes: Envelope[] }> {
-  return batchPosts().map((call) => call.body as { envelopes: Envelope[] });
-}
-
-function batchPosts(): RecordedCall[] {
-  // The keyed bootstrap seeds an empty workspace client-side (client
-  // "seed", ~9xx envelopes in 100-op batches) — the pins count the COMMAND's
-  // batches (client "cli") only.
-  return relay.calls.filter(
-    (call) =>
-      call.method === "POST" &&
-      call.path === "/api/relay/v2/batch" &&
-      Array.isArray((call.body as { envelopes?: Array<{ client?: string }> }).envelopes) &&
-      (call.body as { envelopes: Array<{ client?: string }> }).envelopes.some((e) => e.client === "cli"),
-  );
+/**
+ * The COMMAND's relay batches (client "cli"), excluding the keyed bootstrap's
+ * client-side seed batches (client "seed"). Protocol v4 seals `client` inside
+ * `$e`, so each batch's first envelope is opened to classify it.
+ */
+async function cliBatchBodies(): Promise<Array<{ envelopes: WireEnvelope[] }>> {
+  const commandBatches: Array<{ envelopes: WireEnvelope[] }> = [];
+  for (const batch of relay.batchBodies()) {
+    const first = batch.envelopes[0];
+    if (first !== undefined && (await openTestEnvelope(first)).client === "cli") {
+      commandBatches.push(batch);
+    }
+  }
+  return commandBatches;
 }
 
 describe("workflow list (anchor-only probe)", () => {
@@ -176,11 +174,10 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
 
     const code = await runCli(io, "--json", "workflow", "enable", "research");
     expect(code).toBe(EXIT.ok);
-    expect(batchPosts()).toHaveLength(1);
-
-    expect(cliBatchBodies()).toHaveLength(1);
+    const batches = await cliBatchBodies();
+    expect(batches).toHaveLength(1);
     const envelopes = await Promise.all(
-      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+      batches[0]!.envelopes.map((input) => openTestEnvelope(input)),
     );
     expect(envelopes).toHaveLength(48);
 
@@ -227,7 +224,7 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
 
     expect(await runCli(io, "workflow", "enable", "research")).toBe(EXIT.ok);
     const envelopes = await Promise.all(
-      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+      (await cliBatchBodies())[0]!.envelopes.map((input) => openTestEnvelope(input)),
     );
     expect(envelopes[0]!.opType).toBe("object.update");
     expect(envelopes[0]!.payload).toEqual({ objectId: ANCHOR_ID, active: true });
@@ -242,9 +239,10 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
 
     const code = await runCli(io, "--json", "workflow", "enable", "research");
     expect(code).toBe(EXIT.ok);
-    expect(batchPosts()).toHaveLength(1);
+    const batches = await cliBatchBodies();
+    expect(batches).toHaveLength(1);
     const envelopes = await Promise.all(
-      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+      batches[0]!.envelopes.map((input) => openTestEnvelope(input)),
     );
     expect(envelopes).toHaveLength(7);
     for (const envelope of envelopes) expect(envelope.opType).toBe("class.property.set");
@@ -266,9 +264,10 @@ describe("workflow disable (archive shape)", () => {
 
     const code = await runCli(io, "--json", "workflow", "disable", "research");
     expect(code).toBe(EXIT.ok);
-    expect(batchPosts()).toHaveLength(1);
+    const batches = await cliBatchBodies();
+    expect(batches).toHaveLength(1);
     const envelopes = await Promise.all(
-      cliBatchBodies()[0]!.envelopes.map((input) => openTestEnvelope(input as never)),
+      batches[0]!.envelopes.map((input) => openTestEnvelope(input)),
     );
     expect(envelopes.map((e: { opType: string }) => e.opType)).toEqual([
       "object.update",
@@ -304,7 +303,7 @@ describe("workflow disable (archive shape)", () => {
 
     const code = await runCli(io, "--json", "workflow", "disable", "research");
     expect(code).toBe(EXIT.ok);
-    expect(batchPosts()).toHaveLength(0);
+    expect(await cliBatchBodies()).toHaveLength(0);
     expect(JSON.parse(io.stdoutText)).toEqual({
       workflow: "research",
       target: "disabled",
@@ -354,8 +353,9 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
 
     const code = await runCli(io, "--json", "feature", "disable", "sources");
     expect(code).toBe(EXIT.ok);
-    expect(cliBatchBodies()).toHaveLength(1);
-    const envelope = await openTestEnvelope(cliBatchBodies()[0]!.envelopes[0] as never);
+    const batches = await cliBatchBodies();
+    expect(batches).toHaveLength(1);
+    const envelope = await openTestEnvelope(batches[0]!.envelopes[0]!);
     expect(envelope?.opType).toBe("workspace.feature.set");
     expect(envelope?.payload).toEqual({ feature: "sources", enabled: false, settings });
     expect(envelope?.affectedNodeIds).toEqual([]);
@@ -371,7 +371,7 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
     const io = new Capture();
 
     expect(await runCli(io, "feature", "enable", "tasks")).toBe(EXIT.ok);
-    const envelope = await openTestEnvelope(cliBatchBodies()[0]!.envelopes[0] as never);
+    const envelope = await openTestEnvelope((await cliBatchBodies())[0]!.envelopes[0]!);
     expect(envelope?.payload).toEqual({ feature: "tasks", enabled: true });
     expect(envelope !== undefined && "settings" in envelope.payload).toBe(false);
   });
