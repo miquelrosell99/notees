@@ -12,6 +12,10 @@
   z-index: var(--z-toast);
 }
 
+.in-process-banner {
+  z-index: var(--z-fixed);
+}
+
 .banner__icon {
   font-size: var(--font-size-md);
   opacity: var(--opacity-80);

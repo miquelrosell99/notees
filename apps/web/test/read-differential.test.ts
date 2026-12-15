@@ -42,9 +42,9 @@ import { NullTransport } from "../src/worker/worker-core.js";
 const fixtureModules = import.meta.glob("../../../packages/protocol/fixtures/*.json", {
   eager: true,
   import: "default",
-}) as Record<string, { envelopes?: Record<string, unknown>[]; crypto?: { workspaceKey: string } }>;
+}) as Record<string, { envelopes?: Record<string, unknown>[]; crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> } }>;
 
-const fixtureByName = new Map<string, { envelopes?: Record<string, unknown>[]; crypto?: { workspaceKey: string } }>();
+const fixtureByName = new Map<string, { envelopes?: Record<string, unknown>[]; crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> } }>();
 for (const [path, module] of Object.entries(fixtureModules)) {
   fixtureByName.set(path.split("/").pop()!, module);
 }
@@ -65,6 +65,20 @@ const REPLAY_EXCLUDED_FIXTURES = new Set([
 async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
   const raw = fixtureByName.get(name)!;
   const envelopes = Array.isArray(raw.envelopes) ? raw.envelopes : [raw as Record<string, unknown>];
+  if (raw.crypto?.workspaceKeys !== undefined) {
+    const keys = new Map<number, Awaited<ReturnType<typeof importWorkspaceKey>>>();
+    for (const [epoch, encoded] of Object.entries(raw.crypto.workspaceKeys)) {
+      keys.set(Number(epoch), await importWorkspaceKey(b64uDecode(encoded)));
+    }
+    const opened: Record<string, unknown>[] = [];
+    for (const env of envelopes) {
+      const parsed = envelopeSchema.parse(env);
+      const key = keys.get(parsed.keyEpoch ?? 0);
+      if (key === undefined) throw new Error(`fixture has no workspace key for epoch ${parsed.keyEpoch ?? 0}`);
+      opened.push(await decryptEnvelope(key, parsed));
+    }
+    return opened;
+  }
   if (raw.crypto?.workspaceKey === undefined) return envelopes;
   const key = await importWorkspaceKey(b64uDecode(raw.crypto.workspaceKey));
   const opened: Record<string, unknown>[] = [];

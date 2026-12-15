@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import type { AccountUser } from "@/core/auth-api.js";
+import { closeSharedSpaceMirrors } from "@/core/shared-space-runtime.js";
 import { inProcessReason, type StoreMode } from "./storeMode.js";
 import type { AnyClient } from "./clients.js";
 import {
@@ -162,7 +163,10 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     return () => {
       const live = clientRef.current;
       clientRef.current = null;
-      live?.close();
+      if (live !== null) {
+        void closeSharedSpaceMirrors(live);
+        live.close();
+      }
     };
   }, []);
 
@@ -179,7 +183,10 @@ export function useWorkspaceConnection(): WorkspaceConnection {
     setSyncProgress(null);
     const previous = clientRef.current;
     clientRef.current = null;
-    previous?.close();
+    if (previous !== null) {
+      void closeSharedSpaceMirrors(previous);
+      previous.close();
+    }
     setClient(null);
     try {
       const outcome = await openStoreConnection(url, credential, workspaceId, {
@@ -270,7 +277,10 @@ export function useWorkspaceConnection(): WorkspaceConnection {
   function closeClient(): void {
     const live = clientRef.current;
     clientRef.current = null;
-    live?.close();
+    if (live !== null) {
+      void closeSharedSpaceMirrors(live);
+      live.close();
+    }
     setClient(null);
   }
 

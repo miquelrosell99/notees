@@ -14,6 +14,7 @@ import { newEnvelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { sealSeedEnvelopes } from "./keyed-relay.js";
 
 const WS = "0192a000-0000-7000-8000-000000000001";
 const ACTOR = "0192a000-0000-7000-8000-000000000002";
@@ -137,7 +138,7 @@ describe("sync queue", () => {
     await new Promise((resolve) => setTimeout(resolve, 15));
     const remoteNodeId = "0192a000-0000-7000-8000-0000000000c1";
     const now = Date.now();
-    client.applyRemoteBatch([
+    client.applyRemoteBatch(await sealSeedEnvelopes([
       newEnvelope({
         workspaceId: WS,
         actorId: ACTOR,
@@ -152,7 +153,7 @@ describe("sync queue", () => {
         affectedNodeIds: [remoteNodeId],
         timestamp: new Date(now).toISOString(),
       }),
-    ]);
+    ]));
     await new Promise((resolve) => setTimeout(resolve, 20));
     const newerId = await client.createObject({ isEmbedded: false, name: "Newer pending" });
 
@@ -233,7 +234,7 @@ describe("sync queue", () => {
       affectedNodeIds: [seedNodeId],
       timestamp: "2026-12-01T12:00:00.000Z",
     });
-    client.applyRemoteBatch([seedEnvelope]);
+    client.applyRemoteBatch(await sealSeedEnvelopes([seedEnvelope]));
 
     expect(client.syncQueue().length).toBe(before);
     expect(client.syncQueue().every((item) => item.nodeId !== seedNodeId)).toBe(true);
@@ -261,7 +262,7 @@ describe("sync queue", () => {
         timestamp: "2026-12-01T12:00:00.000Z",
       });
     });
-    client.applyRemoteBatch(envelopes);
+    client.applyRemoteBatch(await sealSeedEnvelopes(envelopes));
     // The realtime drain awaits decryption — flush before reading the queue.
     await new Promise((resolve) => setTimeout(resolve, 20));
 

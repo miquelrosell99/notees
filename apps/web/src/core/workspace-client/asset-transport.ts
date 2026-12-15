@@ -20,6 +20,7 @@ export interface AssetSealFields {
   encrypted: string;
   mimeType: string;
   iv: string;
+  keyEpoch?: string;
 }
 
 export async function postAssetUpload(
@@ -37,6 +38,7 @@ export async function postAssetUpload(
     form.append("encrypted", sealedFields.encrypted);
     form.append("mimeType", sealedFields.mimeType);
     form.append("iv", sealedFields.iv);
+    if (sealedFields.keyEpoch !== undefined) form.append("keyEpoch", sealedFields.keyEpoch);
   }
   form.append("file", file, filename);
   const response = await fetch(`${serverUrl.replace(/\/$/, "")}/api/assets`, {
@@ -65,6 +67,32 @@ export async function postAssetUpload(
   };
 }
 
+export async function fetchAssetInfo(
+  serverUrl: string,
+  apiKey: string,
+  assetId: string,
+  workspaceId: string,
+): Promise<AssetUploadResult> {
+  const response = await fetch(`${serverUrl.replace(/\/$/, "")}/api/assets/${encodeURIComponent(assetId)}/info`, {
+    headers: { "X-API-Key": apiKey, "X-Workspace-Id": workspaceId },
+  });
+  if (!response.ok) throw new Error(`asset metadata failed: HTTP ${response.status}`);
+  const body = await response.json() as Partial<AssetUploadResult>;
+  if (
+    typeof body.assetId !== "string" || typeof body.hash !== "string" || !/^[0-9a-f]{64}$/.test(body.hash) ||
+    typeof body.size !== "number" || typeof body.originalName !== "string"
+  ) {
+    throw new Error("asset metadata failed: response missing assetId/hash/size/originalName");
+  }
+  return {
+    assetId: body.assetId,
+    hash: body.hash,
+    size: body.size,
+    originalName: body.originalName,
+    mimeType: typeof body.mimeType === "string" ? body.mimeType : "application/octet-stream",
+  };
+}
+
 /**
  * GET /api/assets/:id (auth; Range-capable). Fetched with the API key
  * header (a bare window.open cannot set headers), then opened as a blob URL
@@ -74,6 +102,7 @@ export interface AssetBlob {
   blob: Blob;
   /** b64u 12-byte GCM nonce when the asset is sealed; null = plaintext. */
   iv: string | null;
+  keyEpoch: number | null;
 }
 
 export async function fetchAssetBlob(
@@ -99,7 +128,12 @@ export async function fetchAssetBlob(
   if (!response.ok) {
     throw new Error(`asset download failed: HTTP ${response.status}`);
   }
-  return { blob: await response.blob(), iv: response.headers.get("x-notees-asset-iv") };
+  const rawEpoch = response.headers.get("x-notees-asset-key-epoch");
+  return {
+    blob: await response.blob(),
+    iv: response.headers.get("x-notees-asset-iv"),
+    keyEpoch: rawEpoch !== null && /^(0|[1-9][0-9]*)$/.test(rawEpoch) ? Number(rawEpoch) : null,
+  };
 }
 
 /**

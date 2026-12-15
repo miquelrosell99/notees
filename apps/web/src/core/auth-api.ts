@@ -248,7 +248,15 @@ export function fetchMe(serverUrl: string, token: string): Promise<AccountUser> 
 
 export interface AccountIdentityWire {
   publicJwk: AccountAgreementPublicJwk;
-  wrappedPrivateKey: string;
+  wrappedPrivateJwk?: string;
+  wrappedPrivateKey?: string;
+  fingerprint?: string;
+}
+
+export interface AccountIdentityPublishWire {
+  publicJwk: AccountAgreementPublicJwk;
+  wrappedPrivateJwk: string;
+  fingerprint: string;
 }
 
 export async function fetchAccountIdentity(
@@ -266,7 +274,7 @@ export async function fetchAccountIdentity(
 export function publishAccountIdentity(
   serverUrl: string,
   token: string,
-  identity: AccountIdentityWire,
+  identity: AccountIdentityPublishWire,
 ): Promise<AccountIdentityWire> {
   return request<AccountIdentityWire>(
     serverUrl,

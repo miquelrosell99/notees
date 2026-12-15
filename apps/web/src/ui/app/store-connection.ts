@@ -40,6 +40,7 @@ import { WorkerClient } from "@/core/worker-client.js";
 import { configureEditLeases } from "@/core/edit-leases.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { configureLinkVisits } from "@/core/link-visits.js";
+import { resumeSharedSpaceMirrors } from "@/core/shared-space-runtime.js";
 import { localStoreHasContent } from "./local-store-content.js";
 import { reconcileWorkspaceSeeds } from "../../features/classview/seedSweep.js";
 import { settingsSectionFromPath } from "../../features/settings/SettingsPage.js";
@@ -637,6 +638,9 @@ export async function openStoreConnection(
         error,
       );
     });
+  if (!options.isOffline) {
+    void resumeSharedSpaceMirrors(nextClient, { serverUrl: url, credential, deviceId });
+  }
   return {
     client: nextClient,
     mode,

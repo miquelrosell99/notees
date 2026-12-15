@@ -181,7 +181,7 @@ describe("ReaderCore relay bootstrap", () => {
     await transport.sendBatch([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
     const imageStore = Store.open(sqljsBackend(sqlModule));
     imageStore.applyMany([createPageEnvelope(T0 + 10, pageA, "Snapshot page")]);
-    await transport.uploadSnapshot(imageStore.snapshot(), { physical: T0 + 10, logical: 0 });
+    await transport.uploadSnapshot(imageStore.snapshot(), { physical: T0 + 10, logical: 0 }, 1);
     imageStore.close();
     await transport.sendBatch([createPageEnvelope(T0 + 20, pageB, "Tail page")]);
 
@@ -205,7 +205,7 @@ describe("ReaderCore relay bootstrap", () => {
     await transport.sendBatch([await crypto.encryptEnvelope(plain)]);
     // A PLAINTEXT image on the relay — content-empty for a keyed workspace.
     // Restoring it would blank the workspace; the reader must skip it.
-    await transport.uploadSnapshot(new Uint8Array([1, 2, 3, 4]), { physical: T0 + 10, logical: 0 }, false);
+    await transport.uploadSnapshot(new Uint8Array([1, 2, 3, 4]), { physical: T0 + 10, logical: 0 }, 0, false);
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

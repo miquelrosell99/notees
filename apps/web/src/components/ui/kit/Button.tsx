@@ -82,7 +82,7 @@ const buttonVariants = cva(
     "btn inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-button",
     "border font-sans font-medium select-none cursor-pointer no-underline relative",
     "min-h-touch transition-colors duration-short ease-standard",
-    "active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "active:scale-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
     "disabled:opacity-50 disabled:cursor-not-allowed",
     "[&[data-expanded=true]_.btn__icon]:rotate-180",
   ].join(" "),

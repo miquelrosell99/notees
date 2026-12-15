@@ -267,7 +267,7 @@ describe("workspace recipient sharing", () => {
     expect(screen.getByRole("button", { name: /copy fingerprint/i })).toBeInTheDocument();
     const accept = await screen.findByRole("button", { name: "Accept" });
     expect(accept).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Verify fingerprint" }));
+    fireEvent.click(screen.getByRole("button", { name: "Verify inviter fingerprint" }));
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(accept).toBeEnabled();
     fireEvent.click(accept);

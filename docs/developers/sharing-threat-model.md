@@ -167,8 +167,9 @@ scope (including destination asset metadata), envelope/reference/asset mappings,
 incoming and outgoing queues, rejected inputs, and the initial mirror mode
 through one atomic durable-store interface. Explicit mode options override
 persisted mode on later opens; mode-less legacy state is read-only. Converted
-output is submitted to the target's durable local outbox before the runner advances
-its queue. Sessions flush their own encrypted transport and retries. Catch-up
+output is submitted to the target's durable local outbox or acknowledged by
+the relay before the runner advances its queue. Sessions flush their own
+encrypted transport and retries. Catch-up
 must be repeatable until its next cursor is committed.
 
 A disconnect can therefore leave ordinary local edits and converted outputs

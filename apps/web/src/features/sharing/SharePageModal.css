@@ -93,6 +93,7 @@
 
 .nt-share__people-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-2);
   margin-top: var(--spacing-3);
@@ -116,6 +117,13 @@
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-md);
+}
+
+@media (width <= 480px) {
+  .nt-share__people-input {
+    flex-basis: 100%;
+    min-width: 12ch;
+  }
 }
 
 .nt-share__grant-role {

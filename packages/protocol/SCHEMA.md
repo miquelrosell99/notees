@@ -564,13 +564,16 @@ relay envelope ids are globally unique and ciphertext binds id + workspace.
 Conversion preserves actor/device/client attribution, HLC, timestamps, sibling
 order, and ordered affected-node ids. Durable source ↔ target envelope mappings
 provide retry idempotency and reflection suppression. Converted output enters
-the target session's durable local outbox, which owns target encryption and
+the target session's durable local outbox or is acknowledged by the relay
+before the runner advances its queue. The target session owns encryption and
 transport retries.
 
 The shared root is detached in the target; reverse conversion never restores
 its source parent or anchors. New in-scope descendants join the mapping only
 after an authoritative `sourceNodeIds` check rejects capture of an existing
-private source node. Root escapes, out-of-scope moves, reverse lifecycle or
+private source node. Moving an existing unshared node into the root is
+rejected without a partial subtree; moves of already mirrored nodes remain
+supported. Root escapes, out-of-scope moves, reverse lifecycle or
 support-definition writes, `trash.empty`, opaque `contentDeltaB64`, unsupported
 operations, and unmapped assets fail loudly without a partial plan. Source
 deletion/restoration and class/schema/collection support definitions are
@@ -602,6 +605,7 @@ directions. Workspace roles independently enforce target edit rights.
 
 Link creation requires ownership of both source and target workspaces. Each
 side's owner can discover from that side; either owner can manage or revoke the
-link and operate its single leader lease (maximum 30-second TTL). Offline work
+link, but only the source owner can operate its single leader lease (maximum
+30-second TTL). Offline work
 resumes from durable queues and cursors and converges under the existing
 LWW/OR-set rules.
