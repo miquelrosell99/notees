@@ -151,8 +151,11 @@ class FakeRelayClient(NoteesClient):
         # Snapshot-upload recordings (the engine's maybeUploadSnapshot
         # drives these at the end of every pull).
         self.uploaded_snapshots: list[tuple[bytes, Hlc, bool]] = []
+        self.uploaded_snapshot_cursors: list[int] = []
         self.uploaded_parts: list[tuple[str, int, bytes]] = []
+        self.uploaded_part_cursors: list[tuple[str, int, int]] = []
         self.committed_snapshots: list[tuple[str, int, Hlc, bool]] = []
+        self.committed_snapshot_cursors: list[int] = []
         self.batch_script: list[BaseException] = []
         self.batch_calls: list[list[RelayEnvelope]] = []
         self.catch_up_calls: list[int] = []
@@ -212,22 +215,33 @@ class FakeRelayClient(NoteesClient):
         return self.snapshot_blob
 
     def upload_snapshot(
-        self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+        self,
+        workspace_id: str,
+        data: bytes,
+        *,
+        hlc: Hlc,
+        up_to_seq: int,
+        sealed: bool = False,
+        key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
         assert workspace_id == self.workspace_id
         self.uploaded_snapshots.append((data, hlc, sealed))
+        self.uploaded_snapshot_cursors.append(up_to_seq)
         return SnapshotUploadResult(
             snapshot_id="uploaded-snap",
             workspace_id=workspace_id,
             up_to_hlc=hlc,
-            up_to_seq=self._next_seq,
+            up_to_seq=up_to_seq,
         )
 
-    def upload_snapshot_part(self, workspace_id: str, upload: str, index: int, data: bytes) -> None:
+    def upload_snapshot_part(
+        self, workspace_id: str, upload: str, index: int, data: bytes, *, up_to_seq: int
+    ) -> None:
         assert workspace_id == self.workspace_id
         if any(staged_upload == upload and staged_index == index for staged_upload, staged_index, _ in self.uploaded_parts):
             raise QuarantinedError(f"duplicate snapshot part {index}", status=422)
         self.uploaded_parts.append((upload, index, data))
+        self.uploaded_part_cursors.append((upload, index, up_to_seq))
 
     def commit_snapshot(
         self,
@@ -236,6 +250,7 @@ class FakeRelayClient(NoteesClient):
         *,
         parts: int,
         hlc: Hlc,
+        up_to_seq: int,
         sealed: bool = False,
         key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
@@ -246,11 +261,12 @@ class FakeRelayClient(NoteesClient):
         if len(staged) != parts or (staged and staged[-1][0] != parts - 1):
             raise QuarantinedError("parts mismatch", status=422)
         self.committed_snapshots.append((upload, parts, hlc, sealed))
+        self.committed_snapshot_cursors.append(up_to_seq)
         return SnapshotUploadResult(
             snapshot_id="committed-snap",
             workspace_id=workspace_id,
             up_to_hlc=hlc,
-            up_to_seq=self._next_seq,
+            up_to_seq=up_to_seq,
         )
 
 
@@ -1011,10 +1027,20 @@ class TestSnapshotUpload:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
         relay.receive_remote(WorkspaceKeyCrypto(key).encrypt_envelope(create_env(uid("n1"), content="sealed", hlc=(3, 0))))
+        original_probe = relay.snapshot_probe
+
+        def probe_with_concurrent_write(workspace_id: str) -> SnapshotMeta:
+            meta = original_probe(workspace_id)
+            relay.receive_remote(create_env(uid("concurrent"), hlc=(4, 0)))
+            return meta
+
+        relay.snapshot_probe = probe_with_concurrent_write  # type: ignore[method-assign]
         engine = make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
         assert engine.pull().applied == 1
 
         assert len(relay.uploaded_snapshots) == 1
+        assert relay.uploaded_snapshot_cursors == [1]
+        assert relay._next_seq == 2  # noqa: SLF001 — server latest is newer than the captured image
         image, _hlc, sealed = relay.uploaded_snapshots[0]
         assert sealed is True  # sealed=1 — the restore contract's declaration
         # The sealed image opens under the workspace key and restores.
@@ -1043,6 +1069,8 @@ class TestSnapshotUpload:
         assert parts == len(relay.uploaded_parts)
         assert [index for _upload, index, _data in relay.uploaded_parts] == list(range(parts))
         assert all(upload == upload_id for upload, _index, _data in relay.uploaded_parts)
+        assert relay.uploaded_part_cursors == [(upload_id, index, 1) for index in range(parts)]
+        assert relay.committed_snapshot_cursors == [1]
         # The parts reassemble the sealed image exactly (the commit's contract).
         reassembled = b"".join(data for _upload, _index, data in sorted(relay.uploaded_parts, key=lambda part: part[1]))
         other = LocalStore(tmp_path / "chunk-restored.db")
@@ -1098,7 +1126,13 @@ class TestSnapshotUpload:
         relay.receive_remote(create_env(uid("n1"), hlc=(2, 0)))
 
         def reject(
-            _workspace_id: str, _data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+            _workspace_id: str,
+            _data: bytes,
+            *,
+            hlc: Hlc,
+            up_to_seq: int,
+            sealed: bool = False,
+            key_epoch: int | None = None,
         ) -> SnapshotUploadResult:
             raise QuarantinedError("entity too large", status=413)
 

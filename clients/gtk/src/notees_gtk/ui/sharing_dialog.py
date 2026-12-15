@@ -115,7 +115,7 @@ class SharingDialog(Adw.Dialog):
         row.add_css_class("card")
         title = Gtk.Label(label=f"{invitation.workspace_id} · {invitation.role}", xalign=0, wrap=True)
         row.append(title)
-        pending = invitation.status == "awaiting-key" or invitation.wrap is None
+        pending = invitation.status == "awaiting-key" or not invitation.wraps
         state = "Waiting for the owner to hand off your encryption key." if pending else "Key handoff is ready."
         if invitation.status == "accepted":
             state = "Accepted."

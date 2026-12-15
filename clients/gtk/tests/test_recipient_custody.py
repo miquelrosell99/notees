@@ -22,10 +22,12 @@ from notees_gtk.core.protocol.crypto import (
 from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
 from notees_gtk.core.protocol.recipient_crypto import (
     RecipientKeyContext,
+    RecipientWorkspaceKeyWrap,
     account_agreement_public_key_fingerprint,
     export_account_agreement_public_key,
     generate_account_agreement_key_pair,
     import_account_agreement_public_key,
+    open_workspace_key_for_recipient,
     wrap_account_agreement_private_key,
     wrap_workspace_key_for_recipient,
 )
@@ -247,7 +249,10 @@ def test_missing_current_epoch_fails_instead_of_writing_with_an_old_key() -> Non
         RecipientCustody(client_for(handler), master, user_id=RECIPIENT).resolve_workspace(WS)
 
 
-def invitation(record: AccountIdentityRecord, key: bytes, status: str = "pending") -> WorkspaceInvitation:
+def invitation(
+    record: AccountIdentityRecord, key: bytes | dict[int, bytes], status: str = "pending"
+) -> WorkspaceInvitation:
+    keys = {0: key} if isinstance(key, bytes) else key
     return WorkspaceInvitation.model_validate(
         {
             "id": "0192a000-0000-7000-8000-0000000000aa",
@@ -261,7 +266,11 @@ def invitation(record: AccountIdentityRecord, key: bytes, status: str = "pending
             "updatedAt": 1,
             "recipientPublicJwk": record.public_jwk,
             "recipientFingerprint": record.fingerprint,
-            "wrap": wrap(record.public_jwk, key, RECIPIENT, 0) if status == "pending" else None,
+            "wraps": [
+                wrap(record.public_jwk, keys[epoch], RECIPIENT, epoch) for epoch in sorted(keys)
+            ]
+            if status == "pending"
+            else [],
         }
     )
 
@@ -270,8 +279,8 @@ def test_invitation_requires_explicit_verification_and_pending_handoff() -> None
     owner_record, _owner_pair = identity(generate_master_key(), OWNER)
     master = generate_master_key()
     recipient_record, _recipient_pair = identity(master, RECIPIENT)
-    key = generate_workspace_key()
-    pending = invitation(recipient_record, key)
+    keys = {0: generate_workspace_key(), 1: generate_workspace_key()}
+    pending = invitation(recipient_record, keys)
     accept_calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -293,7 +302,7 @@ def test_invitation_requires_explicit_verification_and_pending_handoff() -> None
         if request.url.path == f"/api/workspaces/{WS}/keys":
             return httpx.Response(
                 200,
-                json={"workspaceId": WS, "currentEpoch": 0, "wraps": [pending.wrap]},
+                json={"workspaceId": WS, "currentEpoch": 1, "wraps": pending.wraps},
             )
         raise AssertionError(request.url)
 
@@ -304,9 +313,99 @@ def test_invitation_requires_explicit_verification_and_pending_handoff() -> None
     resolution = custody.accept_invitation(
         pending, verified_inviter_fingerprint=owner_record.fingerprint
     )
-    assert resolution.keys[0] == key and accept_calls == 1
+    assert resolution.keys == keys and resolution.current_epoch == 1 and accept_calls == 1
     with pytest.raises(WorkspaceHandoffRequiredError):
         custody.accept_invitation(
-            invitation(recipient_record, key, status="awaiting-key"),
+            invitation(recipient_record, keys, status="awaiting-key"),
             verified_inviter_fingerprint=owner_record.fingerprint,
         )
+
+
+def test_invite_and_handoff_wrap_every_owner_keyring_epoch() -> None:
+    owner_master = generate_master_key()
+    owner_record, _owner_pair = identity(owner_master, OWNER)
+    recipient_record, recipient_pair = identity(generate_master_key(), RECIPIENT)
+    keys = {0: generate_workspace_key(), 1: generate_workspace_key()}
+    handoff_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/keys":
+            return httpx.Response(200, json=owner_record.model_dump(mode="json", by_alias=True))
+        if request.url.path == f"/api/users/{RECIPIENT}/key":
+            return httpx.Response(
+                200,
+                json={
+                    "userId": RECIPIENT,
+                    "publicJwk": recipient_record.public_jwk,
+                    "fingerprint": recipient_record.fingerprint,
+                },
+            )
+        if request.url.path == f"/api/workspaces/{WS}/keys":
+            return httpx.Response(
+                200,
+                json={
+                    "workspaceId": WS,
+                    "currentEpoch": 1,
+                    "wraps": [wrap(owner_record.public_jwk, keys[epoch], OWNER, epoch) for epoch in (0, 1)],
+                },
+            )
+        if request.url.path == f"/api/workspaces/{WS}/invitations" and request.method == "POST":
+            handoff_bodies.append(json.loads(request.content))
+            return httpx.Response(
+                201, json={"invitation": invitation(recipient_record, keys).model_dump(mode="json", by_alias=True)}
+            )
+        if request.url.path.endswith("/0192a000-0000-7000-8000-0000000000aa") and request.method == "PATCH":
+            handoff_bodies.append(json.loads(request.content))
+            return httpx.Response(
+                200, json={"invitation": invitation(recipient_record, keys).model_dump(mode="json", by_alias=True)}
+            )
+        raise AssertionError(request.url)
+
+    custody = RecipientCustody(client_for(handler), owner_master, user_id=OWNER)
+    pending = custody.invite(
+        WS, email="recipient@example.com", role="editor", recipient_user_id=RECIPIENT
+    )
+    custody.handoff_invitation(WS, pending)
+
+    assert len(handoff_bodies) == 2
+    for body in handoff_bodies:
+        assert "wrap" not in body
+        wire_wraps = body["wraps"]
+        assert [raw["keyEpoch"] for raw in wire_wraps] == [0, 1]
+        for raw in wire_wraps:
+            typed = RecipientWorkspaceKeyWrap.from_dict(raw)
+            opened = open_workspace_key_for_recipient(recipient_pair.private_key, typed, typed.context)
+            assert opened == keys[typed.context.key_epoch]
+
+
+def test_acceptance_rejects_an_unreadable_historical_wrap_before_membership() -> None:
+    owner_record, _owner_pair = identity(generate_master_key(), OWNER)
+    recipient_master = generate_master_key()
+    recipient_record, _recipient_pair = identity(recipient_master, RECIPIENT)
+    pending = invitation(recipient_record, {0: generate_workspace_key(), 1: generate_workspace_key()})
+    sealed_key = pending.wraps[0]["sealedKey"]
+    pending.wraps[0]["sealedKey"] = ("A" if sealed_key[0] != "A" else "B") + sealed_key[1:]
+    accept_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal accept_calls
+        if request.url.path == "/api/auth/keys":
+            return httpx.Response(200, json=recipient_record.model_dump(mode="json", by_alias=True))
+        if request.url.path == f"/api/users/{OWNER}/key":
+            return httpx.Response(
+                200,
+                json={
+                    "userId": OWNER,
+                    "publicJwk": owner_record.public_jwk,
+                    "fingerprint": owner_record.fingerprint,
+                },
+            )
+        if request.url.path.endswith("/accept"):
+            accept_calls += 1
+            return httpx.Response(200, json={})
+        raise AssertionError(request.url)
+
+    custody = RecipientCustody(client_for(handler), recipient_master, user_id=RECIPIENT)
+    with pytest.raises(WorkspaceRecipientKeyError, match="epoch 0"):
+        custody.accept_invitation(pending, verified_inviter_fingerprint=owner_record.fingerprint)
+    assert accept_calls == 0
