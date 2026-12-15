@@ -21,10 +21,12 @@ that verified inviter fingerprint; changing a key returns the row to
 ## Invitations and workspace creation
 
 Incoming invitations show **Waiting for the owner to hand off your key** while
-`awaiting-key` has no recipient wrap. Acceptance stays disabled in that state
-and while the inviter is unverified. A valid wrap is opened locally before
+`awaiting-key` has no recipient wraps. Acceptance stays disabled in that state
+and while the inviter is unverified. Every wrap is opened locally before
 `POST /invitations/:id/accept`; acceptance then refreshes workspace custody and
-membership.
+membership. Handoff covers every key in the owner's resolved keyring exactly
+once, including the current epoch, so a member joining after rotation can read
+the whole permitted history.
 
 Creating a workspace generates a fresh workspace key and a client-chosen id.
 `POST /workspaces` includes the mandatory epoch-0 `recipientWrap` for the
@@ -45,17 +47,21 @@ epoch refreshes once and retries.
 
 Snapshot metadata and asset metadata carry `keyEpoch`; asset downloads also
 honor `x-notees-asset-key-epoch`. Asset API paths are relative to the configured
-`/api` base URL (`/assets`, not `/api/assets`).
+`/api` base URL (`/assets`, not `/api/assets`). Every snapshot single PUT, file
+PUT, multipart part, and commit carries `upToSeq` from the producer's local
+cursor captured when snapshot creation starts, never the relay's latest seq.
 
 ## Live verification
 
-`test/recipient_live_server_test.dart` spawns the real Node relay on an
-ephemeral loopback port with a fresh data directory. It drives two accounts
-with distinct master and identity keys through pending invitation, identity
-publication, owner handoff, acceptance, epoch-0 and epoch-1 writes, rotation,
-snapshot and asset sealing, and removal at epoch 2.
+`test/recipient_live_server_test.dart` spawns the real Node relay from the
+current TypeScript source (through the in-tree `tsx` runtime) on an ephemeral
+loopback port with a fresh data directory. It drives distinct accounts through
+pending invitation, identity publication, owner handoff, acceptance, epoch-0
+and epoch-1 writes, rotation, a second member joining with wraps for both
+epochs and replaying mixed history before any snapshot exists, snapshot and
+asset sealing, and removal at epoch 2.
 
-Run from `clients/flutter` after building the monorepo server:
+Run from `clients/flutter`:
 
 ```sh
 flutter test test/recipient_live_server_test.dart

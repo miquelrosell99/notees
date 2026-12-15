@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-15
 
+- **fix(flutter): hand off complete epoch history and bind snapshot watermarks.** Invitations now wrap every readable key epoch, acceptance opens the complete set before joining, and snapshot single-file/multipart uploads send the producer cursor as `upToSeq` on every request. A post-rotation live scenario proves a new member reconstructs both historical epochs before any snapshot exists.
+  - Verification: focused 50 tests + expanded live server scenario; full Flutter 1542 tests and analyze clean.
+  - Files: `clients/flutter/lib/{core/crypto/recipient_custody.dart,data/repositories/{recipient_repository.dart,relay_client.dart},domain/services/sync_v2_service.dart}`, affected Flutter tests, `clients/flutter/{docs/recipient-custody.md,CHANGELOG.md}`, `CHANGELOG.md`.
+
 - **fix(server,sync): close snapshot, recipient-history, and shared-space security gaps.** Snapshot uploads now declare and persist the producer-covered `upToSeq` through single, streaming, and multipart paths; multipart uploads bind workspace, principal, and watermark, and stale checkpoints cannot displace newer ones. Invitations hand off every retained epoch and install the complete set atomically, so post-rotation members can replay history. Shared-space links require source and target ownership and support target-side discovery/revocation. Keyed workspaces reject plaintext envelopes and unsealed asset writes.
   - Verification: complete server 675 tests + typecheck; sync 88 tests + build/typecheck, including concurrent relay growth during sealing/upload, cross-workspace multipart refusal, complete invitation epochs, and plaintext-write rejection.
   - Files: `apps/server/src/{assets.ts,auth.ts,context.ts,openapi.ts,recipient-custody.ts,relay-storage.ts,routes-custody.ts,routes-relay.ts,routes-shared-spaces.ts,shared-spaces.ts}`, affected server tests, `packages/sync/{src/{sync-engine.ts,transport.ts,types.ts},test/*}`, `CHANGELOG.md`.

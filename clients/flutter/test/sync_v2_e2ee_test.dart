@@ -35,6 +35,8 @@ class FakeRelay {
   Map<String, dynamic>? lastCommit;
   int? lastPartCount;
   List<int>? lastPartSizes;
+  int? uploadedCursorSeq;
+  final partCursorSeqs = <int>[];
   var snapshotDataGets = 0;
   var nextSeq = 0;
 
@@ -142,6 +144,8 @@ void main() {
             relay.snapshotBlob = Uint8List.fromList(bytes);
             relay.snapshotSealed =
                 options.queryParameters['sealed'] == '1';
+            relay.uploadedCursorSeq =
+                options.queryParameters['upToSeq'] as int;
             handler.resolve(Response(requestOptions: options, statusCode: 204));
             return;
           }
@@ -157,6 +161,9 @@ void main() {
             );
             relay.parts[index] =
                 Uint8List.fromList(options.data as List<int>);
+            relay.partCursorSeqs.add(
+              options.queryParameters['upToSeq'] as int,
+            );
             handler.resolve(Response(
               requestOptions: options,
               data: {
@@ -501,6 +508,7 @@ void main() {
 
       // The upload declared sealed=1 (the snapshot row serves it back).
       expect(relay.snapshotSealed, isTrue);
+      expect(relay.uploadedCursorSeq, 0);
       // The stored blob is sealed — it does not even parse as a database…
       final blob = relay.snapshotBlob!;
       expect(blob, isNotNull);
@@ -685,6 +693,8 @@ void main() {
 
       // No single-PUT: the blob arrived through staged parts + commit.
       expect(relay.lastCommit, isNotNull);
+      expect(relay.lastCommit!['upToSeq'], 0);
+      expect(relay.partCursorSeqs, everyElement(0));
       expect(relay.lastUploadId, isNotNull);
       expect(relay.lastCommit!['sealed'], '1');
       expect(relay.lastCommit!['upload'], relay.lastUploadId);

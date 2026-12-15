@@ -27,7 +27,11 @@ void main() {
   sqfliteFfiInit();
 
   final serverJs = File('../../apps/server/dist/server.js');
-  final available = serverJs.existsSync() && Platform.isLinux;
+  final serverTs = File('../../apps/server/src/server.ts');
+  final tsx = File('../../apps/server/node_modules/.bin/tsx');
+  final available =
+      (serverJs.existsSync() || (serverTs.existsSync() && tsx.existsSync())) &&
+          Platform.isLinux;
   late _LiveServer server;
   final databases = <AppDatabase>[];
 
@@ -41,7 +45,7 @@ void main() {
       const MethodChannel('plugins.flutter.io/path_provider'),
       (call) async => tempDir.path,
     );
-    server = _LiveServer(serverJs);
+    server = _LiveServer(serverJs, serverTs, tsx);
     await server.start();
   });
 
@@ -84,7 +88,7 @@ void main() {
       role: 'editor',
     );
     expect(awaiting.status, 'awaiting-key');
-    expect(awaiting.wrap, isNull);
+    expect(awaiting.wraps, isEmpty);
 
     final reader = await _account(server, 'reader@example.com', 'reader-password');
     final readerMaster = await reader.activate();
@@ -100,17 +104,16 @@ void main() {
     );
 
     await owner.activate();
-    final ownerWrap = await wrapWorkspaceKeyForUser(
+    final ownerWraps = await wrapWorkspaceKeyringForUser(
       owner.dio,
       workspaceId,
-      bundle.keyring.keys[0]!,
-      0,
+      bundle.keyring,
       reader.userId,
     );
     final ready = await ownerInvites.handoffInvitation(
       workspaceId,
       awaiting.id,
-      ownerWrap,
+      ownerWraps,
     );
     expect(ready.status, 'pending');
 
@@ -179,6 +182,49 @@ void main() {
     final epochs = log.envelopes.map((envelope) => envelope.keyEpoch ?? 0).toSet();
     expect(epochs, containsAll([0, 1]));
 
+    final later = await _account(
+      server,
+      'later@example.com',
+      'later-password',
+    );
+    final laterMaster = await later.activate();
+    await ensureAccountIdentity(laterMaster, later.dio, userId: later.userId);
+    await owner.activate();
+    final laterWraps = await wrapWorkspaceKeyringForUser(
+      owner.dio,
+      workspaceId,
+      epochOne,
+      later.userId,
+    );
+    expect(laterWraps.map((wrap) => wrap.keyEpoch), [0, 1]);
+    final laterInvitation = await ownerInvites.createInvitation(
+      workspaceId,
+      email: 'later@example.com',
+      role: 'editor',
+      wraps: laterWraps,
+    );
+    expect(laterInvitation.wraps, hasLength(2));
+
+    await later.activate();
+    await acceptWorkspaceInvitation(
+      laterMaster,
+      later.dio,
+      laterInvitation,
+    );
+    final laterSync = await _syncHarness(later, workspaceId, databases);
+    expect((await relay.latestSnapshot(workspaceId)).hasSnapshot, isFalse);
+    await laterSync.service.pull();
+    expect(
+      (await laterSync.service.cache.getByUuid(epochZeroNode))?.displayName,
+      'epoch zero',
+    );
+    expect(
+      (await laterSync.service.cache.getByUuid(epochOneNode))?.displayName,
+      'epoch one',
+    );
+
+    await reader.activate();
+    noteActiveWorkspace(workspaceId);
     final snapshotSource = await _writeTemp(
       'snapshot-source.db',
       'epoch-one snapshot'.codeUnits,
@@ -193,6 +239,7 @@ void main() {
       workspaceId: workspaceId,
       path: sealedSnapshotPath.path,
       hlc: const Hlc(physical: 100, logical: 0),
+      cursorSeq: log.nextAfterSeq ?? 0,
       sealed: true,
     );
     final snapshotMeta = await relay.latestSnapshot(workspaceId);
@@ -347,9 +394,11 @@ Future<File> _writeTemp(String name, List<int> bytes) async {
 }
 
 class _LiveServer {
-  _LiveServer(this.serverJs);
+  _LiveServer(this.serverJs, this.serverTs, this.tsx);
 
   final File serverJs;
+  final File serverTs;
+  final File tsx;
   late final int port;
   late final Directory tempDir;
   late final Process process;
@@ -362,9 +411,10 @@ class _LiveServer {
     port = socket.port;
     await socket.close();
     tempDir = Directory.systemTemp.createTempSync('notees_recipient_server');
+    final useTsx = serverTs.existsSync() && tsx.existsSync();
     process = await Process.start(
-      'node',
-      [serverJs.absolute.path],
+      useTsx ? tsx.absolute.path : 'node',
+      [if (useTsx) serverTs.absolute.path else serverJs.absolute.path],
       environment: {
         ...Platform.environment,
         'NOTEES_DATA_DIR': tempDir.path,

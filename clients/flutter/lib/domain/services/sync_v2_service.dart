@@ -1214,6 +1214,7 @@ class SyncV2Service {
   /// (a size-rule skip returns false so the caller does not advance the
   /// watermark).
   Future<bool> _uploadSnapshotPipeline(String workspaceId, Hlc hlc) async {
+    final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
     final tempDir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final sealedPath =
@@ -1271,6 +1272,7 @@ class SyncV2Service {
                 uploadId: uploadId,
                 index: index,
                 bytes: part,
+                cursorSeq: cursorSeq,
               );
             }
           } finally {
@@ -1281,6 +1283,7 @@ class SyncV2Service {
             uploadId: uploadId,
             parts: partCount,
             hlc: hlc,
+            cursorSeq: cursorSeq,
             sealed: sealed,
           );
           return true;
@@ -1289,6 +1292,7 @@ class SyncV2Service {
           workspaceId: workspaceId,
           path: wirePath,
           hlc: hlc,
+          cursorSeq: cursorSeq,
           sealed: sealed,
         );
         return true;

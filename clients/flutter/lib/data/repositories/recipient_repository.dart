@@ -15,7 +15,7 @@ class WorkspaceInvitation {
     required this.updatedAt,
     this.recipientPublicJwk,
     this.recipientFingerprint,
-    this.wrap,
+    this.wraps = const [],
   });
 
   final String id;
@@ -29,13 +29,13 @@ class WorkspaceInvitation {
   final int updatedAt;
   final AccountAgreementPublicJwk? recipientPublicJwk;
   final String? recipientFingerprint;
-  final RecipientWorkspaceKeyWrap? wrap;
+  final List<RecipientWorkspaceKeyWrap> wraps;
 
-  bool get needsHandoff => status == 'awaiting-key' || wrap == null;
+  bool get needsHandoff => status == 'awaiting-key' || wraps.isEmpty;
 
   factory WorkspaceInvitation.fromJson(Map<String, dynamic> json) {
     final publicJwk = json['recipientPublicJwk'];
-    final wrap = json['wrap'];
+    final wraps = (json['wraps'] as List<dynamic>? ?? const []);
     return WorkspaceInvitation(
       id: json['id'] as String,
       workspaceId: json['workspaceId'] as String,
@@ -50,9 +50,10 @@ class WorkspaceInvitation {
           ? AccountAgreementPublicJwk.fromJson(publicJwk)
           : null,
       recipientFingerprint: json['recipientFingerprint'] as String?,
-      wrap: wrap is Map<String, dynamic>
-          ? RecipientWorkspaceKeyWrap.fromJson(wrap)
-          : null,
+      wraps: [
+        for (final wrap in wraps)
+          RecipientWorkspaceKeyWrap.fromJson(wrap as Map<String, dynamic>),
+      ],
     );
   }
 }
@@ -120,14 +121,15 @@ class RecipientRepository {
     String workspaceId, {
     required String email,
     required String role,
-    RecipientWorkspaceKeyWrap? wrap,
+    List<RecipientWorkspaceKeyWrap> wraps = const [],
   }) async {
     final response = await dio.post<Map<String, dynamic>>(
       '/workspaces/$workspaceId/invitations',
       data: {
         'email': email,
         'role': role,
-        if (wrap != null) 'wrap': wrap.toJson(),
+        if (wraps.isNotEmpty)
+          'wraps': [for (final wrap in wraps) wrap.toJson()],
       },
     );
     return WorkspaceInvitation.fromJson(
@@ -138,11 +140,13 @@ class RecipientRepository {
   Future<WorkspaceInvitation> handoffInvitation(
     String workspaceId,
     String invitationId,
-    RecipientWorkspaceKeyWrap wrap,
+    List<RecipientWorkspaceKeyWrap> wraps,
   ) async {
     final response = await dio.patch<Map<String, dynamic>>(
       '/workspaces/$workspaceId/invitations/$invitationId',
-      data: {'wrap': wrap.toJson()},
+      data: {
+        'wraps': [for (final wrap in wraps) wrap.toJson()],
+      },
     );
     return WorkspaceInvitation.fromJson(
       response.data!['invitation'] as Map<String, dynamic>,
