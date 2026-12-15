@@ -634,19 +634,29 @@ class SyncEngine:
                 for index in range(part_count):
                     start = index * self._snapshot_part_size
                     self._client.upload_snapshot_part(
-                        self._workspace_id, upload_id, index, sealed[start : start + self._snapshot_part_size]
+                        self._workspace_id,
+                        upload_id,
+                        index,
+                        sealed[start : start + self._snapshot_part_size],
+                        up_to_seq=cursor,
                     )
                 self._client.commit_snapshot(
                     self._workspace_id,
                     upload_id,
                     parts=part_count,
                     hlc=hlc,
+                    up_to_seq=cursor,
                     sealed=True,
                     key_epoch=snapshot_key_epoch(sealed),
                 )
             else:
                 self._client.upload_snapshot(
-                    self._workspace_id, sealed, hlc=hlc, sealed=True, key_epoch=snapshot_key_epoch(sealed)
+                    self._workspace_id,
+                    sealed,
+                    hlc=hlc,
+                    up_to_seq=cursor,
+                    sealed=True,
+                    key_epoch=snapshot_key_epoch(sealed),
                 )
         except ApiError as exc:
             # Best-effort: a failed upload must not fail sync. The one error

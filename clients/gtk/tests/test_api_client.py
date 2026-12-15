@@ -549,6 +549,7 @@ class TestSnapshots:
             assert request.url.params["workspaceId"] == WORKSPACE_ID
             assert request.url.params["physical"] == "1767225600000"
             assert request.url.params["logical"] == "7"
+            assert request.url.params["upToSeq"] == "99"
             assert request.content == blob
             return httpx.Response(
                 201,
@@ -561,7 +562,9 @@ class TestSnapshots:
             )
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        result = client.upload_snapshot(WORKSPACE_ID, blob, hlc=Hlc(physical=1767225600000, logical=7))
+        result = client.upload_snapshot(
+            WORKSPACE_ID, blob, hlc=Hlc(physical=1767225600000, logical=7), up_to_seq=99
+        )
 
         assert isinstance(result, SnapshotUploadResult)
         assert result.snapshot_id == "0192a000-0000-7000-8000-0000000000e2"
@@ -619,7 +622,13 @@ class TestSnapshots:
             )
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        result = client.upload_snapshot(WORKSPACE_ID, b"opaque-sealed-image", hlc=Hlc(physical=1767225600000, logical=7), sealed=True)
+        result = client.upload_snapshot(
+            WORKSPACE_ID,
+            b"opaque-sealed-image",
+            hlc=Hlc(physical=1767225600000, logical=7),
+            up_to_seq=99,
+            sealed=True,
+        )
         assert result.snapshot_id == "0192a000-0000-7000-8000-0000000000e3"
 
     def test_upload_snapshot_omits_sealed_by_default(self) -> None:
@@ -638,7 +647,7 @@ class TestSnapshots:
             )
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        client.upload_snapshot(WORKSPACE_ID, b"plaintext-image", hlc=Hlc(physical=0, logical=0))
+        client.upload_snapshot(WORKSPACE_ID, b"plaintext-image", hlc=Hlc(physical=0, logical=0), up_to_seq=0)
         assert seen == [""]  # absent — a plaintext derived store
 
     def test_upload_snapshot_part_stages_one_chunk(self) -> None:
@@ -650,11 +659,14 @@ class TestSnapshots:
             assert request.url.params["workspaceId"] == WORKSPACE_ID
             assert request.url.params["upload"] == "0192a000-0000-7000-8000-0000000000aa"
             assert request.url.params["index"] == "3"
+            assert request.url.params["upToSeq"] == "41"
             assert request.content == blob
             return httpx.Response(201, json={"upload": "0192a000-0000-7000-8000-0000000000aa", "index": 3})
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data/part"): handler}))
-        client.upload_snapshot_part(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", 3, blob)
+        client.upload_snapshot_part(
+            WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", 3, blob, up_to_seq=41
+        )
 
     def test_upload_snapshot_part_rejects_duplicate_index(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -662,14 +674,16 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data/part"): handler}))
         with pytest.raises(QuarantinedError):
-            client.upload_snapshot_part(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", 0, b"again")
+            client.upload_snapshot_part(
+                WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", 0, b"again", up_to_seq=0
+            )
 
     def test_upload_snapshot_part_validates_before_wire(self) -> None:
         client, requests = _make_client(lambda request: httpx.Response(500))
         with pytest.raises(ValueError, match="non-negative"):
-            client.upload_snapshot_part(WORKSPACE_ID, "u", -1, b"x")
+            client.upload_snapshot_part(WORKSPACE_ID, "u", -1, b"x", up_to_seq=0)
         with pytest.raises(ValueError, match="non-empty"):
-            client.upload_snapshot_part(WORKSPACE_ID, "u", 0, b"")
+            client.upload_snapshot_part(WORKSPACE_ID, "u", 0, b"", up_to_seq=0)
         assert requests == []
 
     def test_commit_snapshot_concatenates_and_mirrors_the_single_put(self) -> None:
@@ -681,6 +695,7 @@ class TestSnapshots:
             assert request.url.params["parts"] == "2"
             assert request.url.params["physical"] == "1767225600000"
             assert request.url.params["logical"] == "7"
+            assert request.url.params["upToSeq"] == "99"
             assert request.url.params["sealed"] == "1"
             return httpx.Response(
                 201,
@@ -698,6 +713,7 @@ class TestSnapshots:
             "0192a000-0000-7000-8000-0000000000aa",
             parts=2,
             hlc=Hlc(physical=1767225600000, logical=7),
+            up_to_seq=99,
             sealed=True,
         )
         assert isinstance(result, SnapshotUploadResult)
@@ -709,7 +725,13 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("POST", f"{RELAY_V2_BASE}/snapshot/data/commit"): handler}))
         with pytest.raises(QuarantinedError):
-            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=1, hlc=Hlc(physical=0, logical=0))
+            client.commit_snapshot(
+                WORKSPACE_ID,
+                "0192a000-0000-7000-8000-0000000000aa",
+                parts=1,
+                hlc=Hlc(physical=0, logical=0),
+                up_to_seq=0,
+            )
 
     def test_commit_snapshot_parts_mismatch_is_422(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -717,7 +739,13 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("POST", f"{RELAY_V2_BASE}/snapshot/data/commit"): handler}))
         with pytest.raises(QuarantinedError):
-            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=3, hlc=Hlc(physical=0, logical=0))
+            client.commit_snapshot(
+                WORKSPACE_ID,
+                "0192a000-0000-7000-8000-0000000000aa",
+                parts=3,
+                hlc=Hlc(physical=0, logical=0),
+                up_to_seq=0,
+            )
 
     def test_stats_maps_v2_shape(self) -> None:
         stats: dict[str, Any] = {

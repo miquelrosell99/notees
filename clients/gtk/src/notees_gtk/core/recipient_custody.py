@@ -317,9 +317,6 @@ class RecipientCustody:
             lambda: self.resolve_workspace(workspace_id),
         )
 
-    def _current_key(self, resolution: WorkspaceCustodyResolution) -> bytes:
-        return resolution.keys[resolution.current_epoch]
-
     def _wrap_for_recipient(
         self,
         workspace_id: str,
@@ -350,6 +347,17 @@ class RecipientCustody:
         )
         return self.resolve_workspace(workspace_id)
 
+    def _wrap_keyring_for_recipient(
+        self,
+        workspace_id: str,
+        recipient_id: str,
+        resolution: WorkspaceCustodyResolution,
+    ) -> list[RecipientWorkspaceKeyWrap]:
+        return [
+            self._wrap_for_recipient(workspace_id, recipient_id, resolution.keys[epoch], epoch)
+            for epoch in sorted(resolution.keys)
+        ]
+
     def invite(
         self,
         workspace_id: str,
@@ -358,38 +366,28 @@ class RecipientCustody:
         role: Literal["reader", "editor", "member"],
         recipient_user_id: str | None = None,
     ) -> WorkspaceInvitation:
-        """Invite by email, wrapping the current key when the recipient is known."""
-        wrap: RecipientWorkspaceKeyWrap | None = None
+        """Invite by email, wrapping every readable epoch when the recipient is known."""
+        wraps: list[RecipientWorkspaceKeyWrap] | None = None
         if recipient_user_id is not None:
             current = self.resolve_workspace(workspace_id)
-            wrap = self._wrap_for_recipient(
-                workspace_id,
-                recipient_user_id,
-                self._current_key(current),
-                current.current_epoch,
-            )
+            wraps = self._wrap_keyring_for_recipient(workspace_id, recipient_user_id, current)
         return self._client.create_workspace_invitation(
             workspace_id,
             email=email,
             role=role,
-            wrap=wrap.to_dict() if wrap is not None else None,
+            wraps=[wrap.to_dict() for wrap in wraps] if wraps is not None else None,
         )
 
     def handoff_invitation(
         self, workspace_id: str, invitation: WorkspaceInvitation
     ) -> WorkspaceInvitation:
-        """Hand off the current epoch to a recipient whose identity is published."""
+        """Hand off every readable epoch to a recipient whose identity is published."""
         if invitation.recipient_user_id is None:
             raise WorkspaceHandoffRequiredError("the invitation recipient has no account identity yet")
         current = self.resolve_workspace(workspace_id)
-        wrap = self._wrap_for_recipient(
-            workspace_id,
-            invitation.recipient_user_id,
-            self._current_key(current),
-            current.current_epoch,
-        )
+        wraps = self._wrap_keyring_for_recipient(workspace_id, invitation.recipient_user_id, current)
         return self._client.handoff_workspace_invitation(
-            workspace_id, invitation.id, wrap.to_dict()
+            workspace_id, invitation.id, [wrap.to_dict() for wrap in wraps]
         )
 
     def accept_invitation(
@@ -398,8 +396,8 @@ class RecipientCustody:
         *,
         verified_inviter_fingerprint: str,
     ) -> WorkspaceCustodyResolution:
-        """Verify, open, then accept an invitation and resolve full history."""
-        if invitation.status != "pending" or invitation.wrap is None:
+        """Verify the inviter and every epoch, then accept and resolve full history."""
+        if invitation.status != "pending" or not invitation.wraps:
             raise WorkspaceHandoffRequiredError(
                 "this workspace invitation is waiting for the owner to hand off your encryption key"
             )
@@ -409,13 +407,28 @@ class RecipientCustody:
                 "verify the inviter fingerprint before accepting this workspace"
             )
         identity = self.ensure_account_identity()
-        wrap = RecipientWorkspaceKeyWrap.from_dict(invitation.wrap)
-        context = RecipientKeyContext(
-            workspace_id=invitation.workspace_id,
-            recipient_id=identity.user_id,
-            key_epoch=wrap.context.key_epoch,
-        )
-        open_workspace_key_for_recipient(identity.private_key, wrap, context)
+        keys: dict[int, bytes] = {}
+        for raw in invitation.wraps:
+            try:
+                wrap = RecipientWorkspaceKeyWrap.from_dict(raw)
+            except ValueError as exc:
+                raise WorkspaceRecipientKeyError(str(exc)) from exc
+            context = wrap.context
+            if context.workspace_id != invitation.workspace_id or context.recipient_id != identity.user_id:
+                raise WorkspaceRecipientKeyError("the invitation key wraps belong to a different recipient")
+            if context.key_epoch in keys:
+                raise WorkspaceRecipientKeyError(f"duplicate invitation key epoch {context.key_epoch}")
+            try:
+                keys[context.key_epoch] = open_workspace_key_for_recipient(
+                    identity.private_key, wrap, context
+                )
+            except ValueError as exc:
+                raise WorkspaceRecipientKeyError(
+                    f"the invitation key for epoch {context.key_epoch} was not wrapped for this account identity"
+                ) from exc
+        current_epoch = max(keys)
+        if set(keys) != set(range(current_epoch + 1)):
+            raise WorkspaceRecipientKeyError("the invitation key wraps do not cover every workspace epoch")
         self._client.accept_workspace_invitation(invitation.id)
         return self.resolve_workspace(invitation.workspace_id)
 

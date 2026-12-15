@@ -143,7 +143,7 @@ class WorkspaceInvitation(BaseModel):
     updated_at: int
     recipient_public_jwk: dict[str, Any] | None = None
     recipient_fingerprint: str | None = None
-    wrap: dict[str, Any] | None = None
+    wraps: list[dict[str, Any]]
 
 
 class WorkspaceMember(BaseModel):
@@ -524,12 +524,12 @@ class NoteesClient:
         *,
         email: str,
         role: Literal["reader", "editor", "member"],
-        wrap: dict[str, Any] | None = None,
+        wraps: list[dict[str, Any]] | None = None,
     ) -> WorkspaceInvitation:
-        """Create an invitation, optionally including an atomic key handoff."""
+        """Create an invitation, optionally including an atomic keyring handoff."""
         body: dict[str, Any] = {"email": email, "role": role}
-        if wrap is not None:
-            body["wrap"] = wrap
+        if wraps is not None:
+            body["wraps"] = wraps
         data = self._post_json(f"/api/workspaces/{workspace_id}/invitations", body)
         return WorkspaceInvitation.model_validate(data["invitation"])
 
@@ -539,11 +539,11 @@ class NoteesClient:
         return [WorkspaceInvitation.model_validate(item) for item in data["invitations"]]
 
     def handoff_workspace_invitation(
-        self, workspace_id: str, invitation_id: str, wrap: dict[str, Any]
+        self, workspace_id: str, invitation_id: str, wraps: list[dict[str, Any]]
     ) -> WorkspaceInvitation:
-        """Install the recipient's current-epoch key handoff."""
+        """Install the recipient's complete keyring handoff."""
         data = self._send(
-            "PATCH", f"/api/workspaces/{workspace_id}/invitations/{invitation_id}", json={"wrap": wrap}
+            "PATCH", f"/api/workspaces/{workspace_id}/invitations/{invitation_id}", json={"wraps": wraps}
         ).json()
         return WorkspaceInvitation.model_validate(data["invitation"])
 
@@ -731,7 +731,14 @@ class NoteesClient:
         return response.content
 
     def upload_snapshot(
-        self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False, key_epoch: int | None = None
+        self,
+        workspace_id: str,
+        data: bytes,
+        *,
+        hlc: Hlc,
+        up_to_seq: int,
+        sealed: bool = False,
+        key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
         """Upload a client-produced snapshot blob (WIRE.md).
 
@@ -741,6 +748,7 @@ class NoteesClient:
                 or a sealed image — see ``sealed ``).
             hlc: The HLC up to which the snapshot covers the operation log;
                 sent as the ``physical ``/ ``logical `` query parameters.
+            up_to_seq: The producer's local store cursor captured for this image.
             sealed: Declare the body a SEALED image (the engine's crypto
                 branch is the only sealer) via ``sealed=1 ``; absent means a
                 plaintext derived store. Sealed uploads skip the server's
@@ -750,7 +758,12 @@ class NoteesClient:
         Returns:
             The server's acknowledgement (snapshot id + covered seq).
         """
-        params: dict[str, Any] = {"workspaceId": workspace_id, "physical": hlc.physical, "logical": hlc.logical}
+        params: dict[str, Any] = {
+            "workspaceId": workspace_id,
+            "physical": hlc.physical,
+            "logical": hlc.logical,
+            "upToSeq": up_to_seq,
+        }
         if sealed:
             params["sealed"] = "1"
         if key_epoch is not None:
@@ -758,21 +771,23 @@ class NoteesClient:
         response = self._send("PUT", f"{RELAY_V2_BASE}/snapshot/data", params=params, content=data)
         return SnapshotUploadResult.model_validate(response.json())
 
-    def upload_snapshot_part(self, workspace_id: str, upload: str, index: int, data: bytes) -> None:
+    def upload_snapshot_part(
+        self, workspace_id: str, upload: str, index: int, data: bytes, *, up_to_seq: int
+    ) -> None:
         """Stage one part of a multipart snapshot upload (WIRE.md).
 
         Optional transport — large checkpoints only; the single
         :meth:`upload_snapshot` stays the default path. ``upload `` is a
         client-generated uuid naming the multipart upload; ``index `` is
         zero-based and each index stages exactly once (a duplicate index is
-        rejected 422). The part body is binary; 201 acknowledges
-        ``{upload, index} ``.
+        rejected 422). Every part carries the producer cursor captured for the
+        image. The part body is binary; 201 acknowledges ``{upload, index} ``.
         """
         if index < 0:
             raise ValueError(f"part index must be non-negative, got {index}")
         if not data:
             raise ValueError("snapshot part must be a non-empty binary body")
-        params = {"workspaceId": workspace_id, "upload": upload, "index": index}
+        params = {"workspaceId": workspace_id, "upload": upload, "index": index, "upToSeq": up_to_seq}
         self._send("PUT", f"{RELAY_V2_BASE}/snapshot/data/part", params=params, content=data)
 
     def commit_snapshot(
@@ -782,6 +797,7 @@ class NoteesClient:
         *,
         parts: int,
         hlc: Hlc,
+        up_to_seq: int,
         sealed: bool = False,
         key_epoch: int | None = None,
     ) -> SnapshotUploadResult:
@@ -801,6 +817,7 @@ class NoteesClient:
             parts: The number of parts claimed; must match the staged
                 indexes exactly.
             hlc: The HLC up to which the snapshot covers the operation log.
+            up_to_seq: The producer cursor bound to every staged part.
             sealed: Declare the committed image sealed (``sealed=1 ``).
 
         Returns:
@@ -814,6 +831,7 @@ class NoteesClient:
             "parts": parts,
             "physical": hlc.physical,
             "logical": hlc.logical,
+            "upToSeq": up_to_seq,
         }
         if sealed:
             params["sealed"] = "1"

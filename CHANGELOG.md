@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-15
 
+- **fix(gtk): hand off complete epoch history and bind snapshot watermarks.** GTK invitations now wrap and verify every readable epoch before acceptance, and single/multipart snapshot uploads carry the local producer cursor even after the relay advances. Live coverage proves snapshotless epoch-0/1 replay for a member invited after rotation, while legacy custody and removed-member refusal stay intact.
+  - Verification: focused API/custody/sync 142 tests + live two-account 5 tests; full GTK 1964 tests, 2 skipped, 2 xfailed; ruff + mypy clean.
+  - Files: `clients/gtk/src/notees_gtk/{core/{api/client.py,recipient_custody.py,sync/engine.py},ui/sharing_dialog.py}`, affected GTK tests, `clients/gtk/{README.md,CHANGELOG.md}`, `CHANGELOG.md`.
+
 - **fix(flutter): hand off complete epoch history and bind snapshot watermarks.** Invitations now wrap every readable key epoch, acceptance opens the complete set before joining, and snapshot single-file/multipart uploads send the producer cursor as `upToSeq` on every request. A post-rotation live scenario proves a new member reconstructs both historical epochs before any snapshot exists.
   - Verification: focused 50 tests + expanded live server scenario; full Flutter 1542 tests and analyze clean.
   - Files: `clients/flutter/lib/{core/crypto/recipient_custody.dart,data/repositories/{recipient_repository.dart,relay_client.dart},domain/services/sync_v2_service.dart}`, affected Flutter tests, `clients/flutter/{docs/recipient-custody.md,CHANGELOG.md}`, `CHANGELOG.md`.

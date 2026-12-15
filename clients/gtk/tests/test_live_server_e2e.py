@@ -29,13 +29,10 @@ The flow mirrors a two-device E2EE sync scenario:
 6. a fresh Device C re-pulls the whole log from seq 0 and must converge to the
    identical dump (replay determinism against the live server log).
 
-A second test exercises the server-stamped write surface alongside the keyed
-write path: a ``propertySchema.create`` authored through ``POST
-/api/property-schemas`` (server-stamped envelope, ``client: "api"``)
-converges into both keyed clients, while the ``class.property.set`` binding
-and ``property.set`` value ride the GTK engine's sealed write path (the
-server's stripped projection cannot see a sealed class) — converging into
-Device B's effective-properties read model.
+A second test exercises keyed schema, binding, and value writes: all three
+converge into both keyed clients through the GTK engine's sealed write path
+(the server's stripped projection cannot see a sealed class), and Device B's
+effective-properties read model derives defaults and authored values.
 """
 
 from __future__ import annotations
@@ -433,12 +430,10 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
 
 
 def test_live_property_writes_and_effective_defaults(server_url: str, device_factory: Any) -> None:
-    """Server-stamped schema writes + keyed binding/value writes on the real server.
+    """Keyed schema, binding, and value writes converge on the real server.
 
-    1. A property schema create through ``POST /api/property-schemas`` (a
-       server-stamped ``propertySchema.create`` envelope, ``client: "api"``,
-       the schema-level default riding it) converges into both keyed client
-       stores.
+    1. A keyed ``propertySchema.create`` with a schema-level default converges
+       into both client stores.
     2. The server's ``POST /api/classes/:id/properties`` refuses 404 on a
        sealed class (its ``class.create`` is sealed, so the server's stripped
        projection cannot see it); the ``class.property.set`` binding and the
@@ -483,9 +478,9 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
     assert device_b.engine.pull().applied == 3
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
-    # --- 1: property schema create over the REST endpoint (server-stamped). ---
-    schema = device_a.client._post_json(
-        "/api/property-schemas",
+    # --- 1: property schema create through the keyed write path. ---
+    device_a.produce(
+        "propertySchema.create",
         {
             "propertySchemaId": PROPERTY_SCHEMA_PRIORITY,
             "name": "Priority",
@@ -493,14 +488,10 @@ def test_live_property_writes_and_effective_defaults(server_url: str, device_fac
             "options": [{"id": "low", "label": "low"}, {"id": "medium", "label": "medium"}],
             "defaultValue": "medium",
         },
-    )["propertySchema"]
-    assert schema["id"] == PROPERTY_SCHEMA_PRIORITY
-    assert schema["defaultValue"] == "medium"
-
-    # Both devices catch up the server-stamped envelope; the schema row
-    # converges byte-for-byte.
+    )
+    assert device_a.engine.push().sent == 1
     assert device_b.engine.pull().applied == 1
-    assert device_a.engine.pull().applied == 1  # A learns its own REST write via catch-up
+    assert device_a.engine.pull().applied == 0
     assert _store_dump(device_a.store) == _store_dump(device_b.store)
 
     # --- 2: class binding + property value through the keyed write path. ---
@@ -630,7 +621,7 @@ def test_live_two_account_invitation_rotation_and_removal(server_url: str, tmp_p
             incoming[0], verified_inviter_fingerprint=owner_identity.fingerprint
         )
     handed_off = owner_custody.handoff_invitation(workspace_id, pending_invitation)
-    assert handed_off.status == "pending" and handed_off.wrap is not None
+    assert handed_off.status == "pending" and [raw["keyEpoch"] for raw in handed_off.wraps] == [0]
     incoming = recipient_custody.incoming_invitations()
     with pytest.raises(FingerprintVerificationRequiredError):
         recipient_custody.accept_invitation(
@@ -777,3 +768,128 @@ def test_live_two_account_invitation_rotation_and_removal(server_url: str, tmp_p
         owner_store.close()
         recipient_store.close()
         restored_store.close()
+
+
+def test_live_post_rotation_invitation_replays_every_epoch_without_snapshot(
+    server_url: str, tmp_path: Path
+) -> None:
+    """A member invited at epoch 1 replays epochs 0 and 1 from the log alone."""
+    owner_password = "owner-post-rotation-password-9"
+    recipient_password = "recipient-post-rotation-password-7"
+    owner_setup = httpx.post(
+        f"{server_url}/api/setup",
+        json={"email": "owner-post-rotation@example.com", "password": owner_password},
+    )
+    assert owner_setup.status_code == 201, owner_setup.text
+    recipient_signup = httpx.post(
+        f"{server_url}/api/auth/signup",
+        json={"email": "recipient-post-rotation@example.com", "password": recipient_password},
+    )
+    assert recipient_signup.status_code == 201, recipient_signup.text
+
+    owner_client = NoteesClient(server_url)
+    owner_auth = owner_client.login("owner-post-rotation@example.com", owner_password)
+    recipient_client = NoteesClient(server_url)
+    recipient_auth = recipient_client.login("recipient-post-rotation@example.com", recipient_password)
+    assert owner_auth.kdf is not None and recipient_auth.kdf is not None
+    owner_master = unwrap_master_key(owner_password, KdfRecord.from_dict(owner_auth.kdf))
+    recipient_master = unwrap_master_key(recipient_password, KdfRecord.from_dict(recipient_auth.kdf))
+    owner_id = str(owner_auth.user["id"])
+    recipient_id = str(recipient_auth.user["id"])
+    owner_custody = RecipientCustody(owner_client, owner_master, user_id=owner_id)
+    recipient_custody = RecipientCustody(recipient_client, recipient_master, user_id=recipient_id)
+    owner_identity = owner_custody.ensure_account_identity()
+    recipient_custody.ensure_account_identity()
+
+    workspace_id = new_uuid7()
+    owner_custody.create_workspace(workspace_id, name="Post-rotation invitation")
+    owner_store = LocalStore(tmp_path / "post-rotation-owner.db")
+    recipient_store = LocalStore(tmp_path / "post-rotation-recipient.db")
+    owner_clock = Clock("post-rotation-owner-device")
+    owner_provider = owner_custody.refreshing_crypto(workspace_id)
+    owner_engine = SyncEngine(
+        owner_client,
+        owner_store,
+        actor_id=owner_id,
+        workspace_id=workspace_id,
+        clock=owner_clock,
+        crypto=owner_provider,
+    )
+    epoch_zero_page = new_uuid7()
+    epoch_one_page = new_uuid7()
+    try:
+        epoch_zero = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=owner_id,
+            device_id="post-rotation-owner-device",
+            op_type="object.create",
+            payload={
+                "objectId": epoch_zero_page,
+                "classIds": [],
+                "contentAst": [{"type": "text", "text": "written at epoch zero"}],
+                "isEmbedded": False,
+            },
+            clock=owner_clock,
+            affected_node_ids=(epoch_zero_page,),
+        )
+        owner_store.enqueue(epoch_zero)
+        assert owner_engine.push().sent == 1
+
+        rotated = owner_custody.rotate_workspace(workspace_id)
+        assert rotated.current_epoch == 1 and set(rotated.keys) == {0, 1}
+        epoch_one = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=owner_id,
+            device_id="post-rotation-owner-device",
+            op_type="object.create",
+            payload={
+                "objectId": epoch_one_page,
+                "classIds": [],
+                "contentAst": [{"type": "text", "text": "written at epoch one"}],
+                "isEmbedded": False,
+            },
+            clock=owner_clock,
+            affected_node_ids=(epoch_one_page,),
+        )
+        owner_store.enqueue(epoch_one)
+        assert owner_engine.push().sent == 1
+        assert owner_provider.current_epoch == 1
+        assert owner_client.snapshot_probe(workspace_id).has_snapshot is False
+
+        invited = owner_custody.invite(
+            workspace_id,
+            email="recipient-post-rotation@example.com",
+            role="editor",
+            recipient_user_id=recipient_id,
+        )
+        assert invited.status == "pending"
+        assert [raw["keyEpoch"] for raw in invited.wraps] == [0, 1]
+        incoming = recipient_custody.incoming_invitations()
+        assert len(incoming) == 1
+        with pytest.raises(FingerprintVerificationRequiredError):
+            recipient_custody.accept_invitation(
+                incoming[0], verified_inviter_fingerprint="not-the-owner-fingerprint"
+            )
+        accepted = recipient_custody.accept_invitation(
+            incoming[0], verified_inviter_fingerprint=owner_identity.fingerprint
+        )
+        assert accepted.current_epoch == 1 and accepted.keys == rotated.keys
+
+        recipient_engine = SyncEngine(
+            recipient_client,
+            recipient_store,
+            actor_id=recipient_id,
+            workspace_id=workspace_id,
+            clock=Clock("post-rotation-recipient-device"),
+            crypto=recipient_custody.refreshing_crypto(workspace_id),
+        )
+        assert recipient_engine.maybe_restore_snapshot() is False
+        replay = recipient_engine.pull()
+        assert replay.applied == 2 and replay.cursor == 2
+        old_row = recipient_store.node(workspace_id, epoch_zero_page)
+        new_row = recipient_store.node(workspace_id, epoch_one_page)
+        assert old_row is not None and old_row.content_plain == "written at epoch zero"
+        assert new_row is not None and new_row.content_plain == "written at epoch one"
+    finally:
+        owner_store.close()
+        recipient_store.close()
