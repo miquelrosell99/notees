@@ -25,17 +25,32 @@
  */
 
 import {
+  b64uDecode,
+  b64uEncode,
   exportWorkspaceKey,
+  generateKeyDistributionKeypair,
   generateWorkspaceKey,
   importWorkspaceKey,
   masterKeyFp,
+  openSealedKey,
+  sealKeyForPublicKey,
+  SEALED_KEY_RAW_BYTES,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
   type KdfRecord,
 } from "@notees/protocol";
+import type { SerializedWorkspaceKeyring } from "@notees/sync";
 
-import { fetchWorkspaceKey, storeWorkspaceKey, AuthRequestError } from "./auth-api.js";
+import {
+  fetchAccountKeypair,
+  fetchWorkspaceKey,
+  fetchWorkspaceKeyring,
+  listWorkspaceMembers,
+  storeAccountKeypair,
+  storeWorkspaceKey,
+  AuthRequestError,
+} from "./auth-api.js";
 import {
   deleteMasterKey,
   getDeviceWorkspaceKey,
@@ -58,8 +73,12 @@ export interface MasterKeyHandle {
 }
 
 let masterKeySlot: MasterKeyHandle | null = null;
+/** Raw 32-byte X25519 account seed, in memory only, bound to the master key's fingerprint. */
+let accountSeedSlot: { masterFp: string | null; seed: Uint8Array } | null = null;
 /** Raw workspace keys, in memory only, keyed by workspace id. */
 const workspaceKeyCache = new Map<string, CryptoKey>();
+/** Last resolved keyring per workspace (in memory only; never persisted). */
+const workspaceKeyringCache = new Map<string, SerializedWorkspaceKeyring>();
 /** In-flight ensure flights, keyed by workspace id: concurrent first-opens
  * share ONE flight (first write wins server-side, so they converge on the
  * same key instead of racing two PUTs). */
@@ -81,7 +100,9 @@ export async function deriveMasterKey(password: string, kdf: KdfRecord): Promise
   const { key, bytes } = await unwrapMasterKeyWithBytes(password, kdf);
   const handle: MasterKeyHandle = { key, fp: masterKeyFp(bytes) };
   masterKeySlot = handle;
+  accountSeedSlot = null;
   workspaceKeyCache.clear();
+  workspaceKeyringCache.clear();
   // Persist the handle so a reload within the signed-in session doesn't
   // require re-unlocking: the non-extractable CryptoKey on Chromium, the
   // raw-bytes record as the Firefox fallback. Bounded-await: the fast-path
@@ -156,7 +177,9 @@ export async function restoreMasterKeyFromStorage(): Promise<boolean> {
     const record = await loadMasterKeyRecord();
     if (record === null) return false;
     masterKeySlot = { key: record.key, fp: record.fp };
+    accountSeedSlot = null;
     workspaceKeyCache.clear();
+    workspaceKeyringCache.clear();
     return true;
   } catch {
     return false;
@@ -380,7 +403,9 @@ export function clearWorkspaceKeys(): void {
  * (see the module header). */
 export function clearCryptoCustody(): Promise<void> {
   masterKeySlot = null;
+  accountSeedSlot = null;
   workspaceKeyCache.clear();
+  workspaceKeyringCache.clear();
   return deleteMasterKey();
 }
 
@@ -388,4 +413,201 @@ export function clearCryptoCustody(): Promise<void> {
  * IndexedDB record still present). */
 export function __clearMasterKeySlotForTests(): void {
   masterKeySlot = null;
+  accountSeedSlot = null;
+}
+
+// --- account X25519 key-distribution keypair + multi-epoch workspace keyring ----
+
+/**
+ * READ-ONLY account keypair fetch (the workspace-open path): unwraps the
+ * stored X25519 seed under the master key, or returns null on 404 — never
+ * mints or PUTs a keypair during an open.
+ */
+export async function readAccountPrivateSeed(
+  serverUrl: string,
+  token: string,
+  master: MasterKeyHandle,
+): Promise<Uint8Array | null> {
+  if (accountSeedSlot !== null && accountSeedSlot.masterFp === master.fp) {
+    return accountSeedSlot.seed;
+  }
+  const existing = await fetchAccountKeypair(serverUrl, token);
+  if (existing === undefined) return null;
+  const seed = await exportWorkspaceKey(await unwrapOrWrongMaster(master, existing.wrappedPrivateKey));
+  accountSeedSlot = { masterFp: master.fp, seed };
+  return seed;
+}
+
+/**
+ * Deliberate key-management actions (rotate, invite, publish): the account's
+ * raw 32-byte X25519 private seed, minted + wrapped + stored on first use
+ * (first write wins; a concurrent 409 adopts the winner's keypair). Memory-
+ * only for the session, bound to the master key's fingerprint.
+ */
+export async function ensureAccountPrivateSeed(
+  serverUrl: string,
+  token: string,
+  master: MasterKeyHandle,
+): Promise<Uint8Array> {
+  assertKeyingAvailable();
+  if (accountSeedSlot !== null && accountSeedSlot.masterFp === master.fp) {
+    return accountSeedSlot.seed;
+  }
+  const existing = await fetchAccountKeypair(serverUrl, token);
+  if (existing !== undefined) {
+    const seed = await exportWorkspaceKey(await unwrapOrWrongMaster(master, existing.wrappedPrivateKey));
+    accountSeedSlot = { masterFp: master.fp, seed };
+    return seed;
+  }
+  const pair = await generateKeyDistributionKeypair();
+  try {
+    await storeAccountKeypair(serverUrl, token, {
+      publicKey: b64uEncode(pair.publicKey),
+      wrappedPrivateKey: await wrapWorkspaceKey(master.key, await importWorkspaceKey(pair.privateKey)),
+    });
+    accountSeedSlot = { masterFp: master.fp, seed: pair.privateKey };
+    return pair.privateKey;
+  } catch (error) {
+    if (error instanceof AuthRequestError && error.status === 409) {
+      const winner = await fetchAccountKeypair(serverUrl, token);
+      if (winner === undefined) throw new Error("account keypair disappeared after a 409 conflict");
+      const seed = await exportWorkspaceKey(await unwrapOrWrongMaster(master, winner.wrappedPrivateKey));
+      accountSeedSlot = { masterFp: master.fp, seed };
+      return seed;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Resolve every epoch wrap this member holds (`GET /workspaces/:id/keys`):
+ * 92-byte wraps open with the account X25519 seed, 60-byte wraps with the
+ * master key. Falls back to the single-key `/key` route (epoch 0) when the
+ * workspace predates per-member keyring rows. Returns null on a 404.
+ */
+export async function readWorkspaceKeyring(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  master: MasterKeyHandle,
+): Promise<SerializedWorkspaceKeyring | null> {
+  let seed: Uint8Array | null = null;
+  try {
+    seed = await readAccountPrivateSeed(serverUrl, token, master);
+  } catch (error) {
+    // Master-wrapped (60-byte) epoch keys still open without the X25519 seed;
+    // only a 92-byte sealed wrap below fails loud when the seed is missing.
+    console.warn(
+      "[notees-web] account keypair unavailable; trying master-wrapped workspace keys:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  const wire = await fetchWorkspaceKeyring(serverUrl, token, workspaceId);
+  if (wire !== undefined && wire.keys.length > 0) {
+    const epochs: Array<{ epoch: number; key: Uint8Array }> = [];
+    for (const row of wire.keys) {
+      const raw = b64uDecode(row.wrappedKey);
+      const key =
+        raw.length === SEALED_KEY_RAW_BYTES
+          ? await (async () => {
+              if (seed === null) throw new Error("sealed workspace key requires the account keypair");
+              return importWorkspaceKey(await openSealedKey(seed, row.wrappedKey));
+            })()
+          : await unwrapOrWrongMaster(master, row.wrappedKey);
+      epochs.push({ epoch: row.epoch, key: await exportWorkspaceKey(key) });
+    }
+    epochs.sort((a, b) => a.epoch - b.epoch);
+    const active = epochs.find((entry) => entry.epoch === wire.activeEpoch) ?? epochs[epochs.length - 1]!;
+    workspaceKeyCache.set(workspaceId, await importWorkspaceKey(active.key));
+    const resolved: SerializedWorkspaceKeyring = {
+      activeEpoch: wire.activeEpoch,
+      epochs,
+      ...(workspaceKeyringCache.get(workspaceId)?.paddingBucket !== undefined
+        ? { paddingBucket: workspaceKeyringCache.get(workspaceId)!.paddingBucket }
+        : {}),
+    };
+    workspaceKeyringCache.set(workspaceId, resolved);
+    return resolved;
+  }
+  const single = await readWorkspaceKey(serverUrl, token, workspaceId, master);
+  if (single === null) return null;
+  const resolved: SerializedWorkspaceKeyring = {
+    activeEpoch: 0,
+    epochs: [{ epoch: 0, key: single }],
+    ...(workspaceKeyringCache.get(workspaceId)?.paddingBucket !== undefined
+      ? { paddingBucket: workspaceKeyringCache.get(workspaceId)!.paddingBucket }
+      : {}),
+  };
+  workspaceKeyringCache.set(workspaceId, resolved);
+  return resolved;
+}
+
+/**
+ * Mint K_{n+1} and wrap it for every remaining workspace member: self via
+ * the account master key, every other member via their published X25519
+ * public key. Fails loud before any server write when a member has no
+ * keypair yet.
+ */
+export async function prepareWorkspaceKeyRotation(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  master: MasterKeyHandle,
+  selfUserId: string,
+  options: { removeUserId?: string } = {},
+): Promise<{
+  newEpoch: number;
+  newKeyBytes: Uint8Array;
+  wraps: Array<{ userId: string; wrappedKey: string }>;
+}> {
+  assertKeyingAvailable();
+  await ensureAccountPrivateSeed(serverUrl, token, master);
+  const { activeEpoch, members } = await listWorkspaceMembers(serverUrl, token, workspaceId);
+  const remaining = members.filter((member) => member.userId !== options.removeUserId);
+  const newKey = await generateWorkspaceKey();
+  const newKeyBytes = await exportWorkspaceKey(newKey);
+  const wraps: Array<{ userId: string; wrappedKey: string }> = [];
+  for (const member of remaining) {
+    if (member.userId === selfUserId) {
+      wraps.push({ userId: member.userId, wrappedKey: await wrapWorkspaceKey(master.key, newKey) });
+    } else if (member.keyPublic !== null) {
+      wraps.push({
+        userId: member.userId,
+        wrappedKey: await sealKeyForPublicKey(b64uDecode(member.keyPublic), newKeyBytes),
+      });
+    } else {
+      throw new Error(
+        `${member.email} has not signed in with a key-capable client yet — cannot rotate until they do`,
+      );
+    }
+  }
+  return { newEpoch: activeEpoch + 1, newKeyBytes, wraps };
+}
+
+/** Cache a freshly rotated active key in memory + device custody (called after the server accepts the rotation). */
+export async function adoptRotatedWorkspaceKey(
+  workspaceId: string,
+  keyring: SerializedWorkspaceKeyring,
+): Promise<void> {
+  const active = keyring.epochs.find((entry) => entry.epoch === keyring.activeEpoch);
+  if (active === undefined) throw new Error("rotated keyring is missing its active epoch");
+  workspaceKeyCache.set(workspaceId, await importWorkspaceKey(active.key));
+  workspaceKeyringCache.set(workspaceId, keyring);
+}
+
+/** The last resolved keyring for a workspace (in memory only), or null. */
+export function getWorkspaceKeyring(workspaceId: string): SerializedWorkspaceKeyring | null {
+  return workspaceKeyringCache.get(workspaceId) ?? null;
+}
+
+/** Set the size-bucket padding multiple (0 = off) on the cached keyring and return the updated copy. */
+export function setWorkspacePaddingBucket(
+  workspaceId: string,
+  paddingBucket: number,
+): SerializedWorkspaceKeyring | null {
+  const current = workspaceKeyringCache.get(workspaceId);
+  if (current === undefined) return null;
+  const next: SerializedWorkspaceKeyring = { ...current, paddingBucket };
+  workspaceKeyringCache.set(workspaceId, next);
+  return next;
 }

@@ -581,11 +581,19 @@ void main() {
       dio.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
-            if (offline || options.path != '/workspaces/$ws/key') {
+            if (offline || (options.path != '/workspaces/$ws/key' && options.path != '/auth/me/keys' && options.path != '/workspaces/$ws/keys')) {
               handler.reject(DioException(
                 requestOptions: options,
                 type: DioExceptionType.connectionError,
                 error: 'offline',
+              ));
+              return;
+            }
+            if (options.path == '/auth/me/keys' || options.path == '/workspaces/$ws/keys') {
+              handler.reject(DioException(
+                requestOptions: options,
+                response: Response(requestOptions: options, statusCode: 404),
+                type: DioExceptionType.badResponse,
               ));
               return;
             }
@@ -624,6 +632,48 @@ void main() {
           await resolveWorkspaceKey(probeDio(ws: wsOk), wsOk);
       expect(resolution.locked, isFalse);
       expect(resolution.key, isNotNull);
+    });
+
+    test('master held + multi-epoch /keys with X25519-sealed active wrap → keyring + active key', () async {
+      const wsRotated = '0192a000-0000-7000-8000-0000000000e7';
+      final pair = await generateKeyDistributionKeypair();
+      final k0 = generateWorkspaceKey();
+      final k1Bytes = Uint8List.fromList(List<int>.filled(32, 0x5a));
+      final wrappedSeed = await wrapWorkspaceKey(masterAndKdf.master, SecretKey(pair.privateKey));
+      final sealedK1 = await sealKeyForPublicKey(pair.publicKey, k1Bytes);
+      final k0Wrap = await wrapWorkspaceKey(masterAndKdf.master, k0);
+      final dio = Dio();
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.path == '/auth/me/keys') {
+              handler.resolve(Response(
+                requestOptions: options,
+                data: {'publicKey': b64uEncode(pair.publicKey), 'wrappedPrivateKey': wrappedSeed},
+                statusCode: 200,
+              ));
+            } else {
+              handler.resolve(Response(
+                requestOptions: options,
+                data: {
+                  'activeEpoch': 1,
+                  'keys': [
+                    {'epoch': 0, 'wrappedKey': k0Wrap},
+                    {'epoch': 1, 'wrappedKey': sealedK1},
+                  ],
+                },
+                statusCode: 200,
+              ));
+            }
+          },
+        ),
+      );
+      final resolution = await resolveWorkspaceKey(dio, wsRotated);
+      expect(resolution.locked, isFalse);
+      expect(resolution.keyring, isNotNull);
+      expect(resolution.keyring!.activeEpoch, 1);
+      expect(await resolution.keyring!.keyring.epochKeys[1]!.extractBytes(), k1Bytes);
+      expect(await resolution.key!.extractBytes(), k1Bytes);
     });
 
     test('master held + stored key under another master: the wrapped row '

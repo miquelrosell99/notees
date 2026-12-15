@@ -14,11 +14,13 @@
 
 import { Clock, importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
 import {
+  deserializeWorkspaceKeyring,
   isListingAffectingEnvelope,
-  keyCryptoProvider,
+  keyringCryptoProvider,
   SyncEngine,
   type BatchChangeInfo,
   type EnvelopeCrypto,
+  type SerializedWorkspaceKeyring,
   type SyncConflict,
   type Transport,
 } from "@notees/sync";
@@ -76,13 +78,29 @@ export class ClientContext {
    * construction site); never persisted.
    */
   readonly workspaceKey: Uint8Array;
+  /** Held epoch keys + active epoch; swapped in place on rotation. */
+  keyring: SerializedWorkspaceKeyring;
   private cryptoProvider: Promise<EnvelopeCrypto> | null = null;
 
   /** The memoized E2EE provider for the main-thread boundaries (CAS asset sealing). */
   envelopeCrypto(): Promise<EnvelopeCrypto> {
-    this.cryptoProvider ??= importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
+    this.cryptoProvider ??= deserializeWorkspaceKeyring(this.keyring).then(keyringCryptoProvider);
     return this.cryptoProvider;
   }
+
+  /** Swap the keyring (after an epoch rotation) and re-point the live SyncEngine at it. */
+  setKeyring(keyring: SerializedWorkspaceKeyring): void {
+    this.keyring = keyring;
+    this.cryptoProvider = deserializeWorkspaceKeyring(keyring).then(keyringCryptoProvider);
+    if (this.engine !== null) {
+      const engine = this.engine;
+      void this.cryptoProvider.then((crypto) => {
+        if (this.engine === engine) engine.setCrypto(crypto);
+      });
+    }
+  }
+
+  readonly userOnKeyEpochRotate: ((newEpoch: number, reason: string) => void) | undefined;
   readonly userOnConflict: ((conflicts: SyncConflict[]) => void) | undefined;
   readonly userOnSyncError: ((error: Error) => void) | undefined;
   readonly userOnSyncPhase: ((phase: string, message: string) => void) | undefined;
@@ -189,6 +207,11 @@ export class ClientContext {
       throw new Error("WorkspaceClient requires workspaceKey — E2EE is the only mode");
     }
     this.workspaceKey = options.workspaceKey;
+    this.keyring = options.workspaceKeyring ?? {
+      activeEpoch: 0,
+      epochs: [{ epoch: 0, key: options.workspaceKey }],
+    };
+    this.userOnKeyEpochRotate = options.onKeyEpochRotate;
     this.userOnConflict = options.onConflict;
     this.userOnSyncError = options.onSyncError;
     this.userOnSyncPhase = options.onSyncPhase;

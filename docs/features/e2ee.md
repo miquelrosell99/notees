@@ -36,11 +36,34 @@ Snapshots and file assets are sealed the same way. While the server is
 unreachable, your device keeps the workspace key in local custody, so edits
 stay sealed in the outbox and go out encrypted on recovery — never plaintext.
 
-What the relay still sees: which workspace an op belongs to, who wrote it
-and when, what *kind* of change it was (the op type), and which nodes it
-touched — never values or content. That plaintext minimum is deliberate (a
-relay that routes, orders, and compacts cannot do its job blind) and is
-documented op by op in [Offline & sync](offline-and-sync.md#what-the-relay-sees-on-a-keyed-workspace).
+What the relay still sees (envelope v4): which workspace an op belongs to,
+its id, its key epoch (and subtree key id, when scoped sharing is used), the
+server-assigned order, and coarse size/timing — never who wrote it, when they
+wrote it, what *kind* of change it was, which nodes it touched, or its
+content. All of that seals inside the `$e` ciphertext, bound to the clear
+routing fields by AES-GCM additional authenticated data.
+
+## Key rotation, member removal, and size padding
+
+Every account publishes an X25519 public key (its private key is stored only
+wrapped under your password-derived master key). Workspace owners use it to
+share the workspace keyring and rotate it from **Settings → Security**:
+
+- **Rotate workspace key** mints a fresh epoch key and delivers a sealed copy
+  to every current member — wrapped under your own master key for you, and
+  sealed to each member's X25519 public key for them. Synced peers pick up
+  the new epoch automatically through a key-free `workspace.key.rotate`
+  marker in the log; no key material ever enters the log.
+- **Remove & rotate** (Settings → Security → Workspace Members) revokes a
+  member's membership and grants and rotates to a new epoch in one atomic
+  step. Like Anytype or Signal, a removed member keeps whatever they already
+  synced before removal, but can never decrypt anything written afterwards.
+- **Retire old keys** uploads a fresh checkpoint under the new epoch and
+  physically prunes every older envelope from the relay, so pre-rotation
+  ciphertext no longer exists on the server. Keep a backup before retiring.
+- **Traffic analysis protection** (optional, per device) pads sealed envelopes
+  with random bytes into 256 B / 1 KiB / 4 KiB / 16 KiB size buckets so exact
+  note lengths are hidden at the cost of extra bandwidth and storage.
 
 Two honest boundaries:
 

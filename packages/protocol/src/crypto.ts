@@ -40,6 +40,8 @@ type KeyUsage =
   | "wrapKey"
   | "unwrapKey";
 type BufferSource = ArrayBufferView<ArrayBuffer> | ArrayBuffer;
+type DeriveBitsAlgorithm = Parameters<typeof crypto.subtle.deriveBits>[0];
+type GeneratedKeyPair = { publicKey: CryptoKey; privateKey: CryptoKey };
 
 /** Minting defaults for new KDF records (the server pins the same triple). */
 export const SCRYPT_PARAMS = { N: 131072, r: 8, p: 1 } as const;
@@ -547,6 +549,162 @@ export function generateWriteCapabilityToken(): Uint8Array {
 /** Server-stored hash of a write-capability token: b64u(SHA-256(token)). */
 export function writeCapabilityHashOf(tokenBytes: Uint8Array): string {
   return b64uEncode(sha256(tokenBytes));
+}
+
+// --- account key-distribution keypairs + sealed key wraps ---------------------
+//
+// Each account holds an X25519 keypair: the public key is published on the
+// server so workspace owners can seal epoch/subtree keys to a member without
+// knowing their password; the private key is stored only wrapped under the
+// account master key (`wrapWorkspaceKey`). Sealed wrap layout (92 raw bytes):
+//   b64u(ephemeralPublic(32) ‖ iv(12) ‖ tag(16) ‖ ct(32))
+// ECDH = X25519(ephemeralPrivate, recipientPublic);
+// wrapKey = HKDF-SHA256(ECDH, salt = ephemeralPublic ‖ recipientPublic,
+//                       info = "notees-sealed-key-v1", len = 32);
+// ct‖tag = AES-256-GCM(wrapKey, iv, plaintext = keyBytes, aad = recipientPublic).
+// Binding both public keys into the salt and the recipient key into the AAD
+// prevents unknown-key-share and cross-recipient replay.
+
+export const SEALED_KEY_INFO = "notees-sealed-key-v1";
+export const X25519_KEY_BYTES = 32;
+export const SEALED_KEY_RAW_BYTES = 32 + 12 + 16 + 32;
+
+/** RFC 8410 PKCS#8 DER prefix for X25519 (followed by the 32-byte seed). */
+const X25519_PKCS8_PREFIX = Uint8Array.from([
+  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
+]);
+
+export interface KeyDistributionKeypair {
+  /** Raw 32-byte X25519 public key (published on the server). */
+  publicKey: Uint8Array;
+  /** Raw 32-byte X25519 seed (stored only wrapped under the account master key). */
+  privateKey: Uint8Array;
+}
+
+function check32(name: string, bytes: Uint8Array): void {
+  if (bytes.length !== X25519_KEY_BYTES) {
+    throw new Error(`${name} must be ${X25519_KEY_BYTES} bytes, got ${bytes.length}`);
+  }
+}
+
+function importX25519PrivateSeed(seed: Uint8Array): Promise<CryptoKey> {
+  check32("X25519 private seed", seed);
+  return crypto.subtle.importKey(
+    "pkcs8",
+    concatBytes(X25519_PKCS8_PREFIX, seed) as BufferSource,
+    { name: "X25519" },
+    true,
+    ["deriveBits"],
+  );
+}
+
+function importX25519Public(bytes: Uint8Array): Promise<CryptoKey> {
+  check32("X25519 public key", bytes);
+  return crypto.subtle.importKey("raw", bytes as BufferSource, { name: "X25519" }, false, []);
+}
+
+async function x25519SharedBits(privateSeed: Uint8Array, publicKeyBytes: Uint8Array): Promise<Uint8Array> {
+  const [priv, pub] = await Promise.all([
+    importX25519PrivateSeed(privateSeed),
+    importX25519Public(publicKeyBytes),
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "X25519", public: pub } as unknown as DeriveBitsAlgorithm,
+    priv,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+async function hkdfWrapKey(shared: Uint8Array, salt: Uint8Array, usages: KeyUsage[]): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey("raw", shared as BufferSource, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: salt as BufferSource,
+      info: utf8ToBytes(SEALED_KEY_INFO) as BufferSource,
+    },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    usages,
+  );
+}
+
+/** Generate a fresh X25519 account key-distribution keypair (raw 32-byte keys). */
+export async function generateKeyDistributionKeypair(): Promise<KeyDistributionKeypair> {
+  const pair = (await crypto.subtle.generateKey({ name: "X25519" }, true, [
+    "deriveBits",
+  ])) as unknown as GeneratedKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const [publicKey] = await Promise.all([
+    crypto.subtle.exportKey("raw", pair.publicKey).then((b) => new Uint8Array(b)),
+  ]);
+  return { publicKey, privateKey: pkcs8.slice(X25519_PKCS8_PREFIX.length) };
+}
+
+/** Derive the raw 32-byte X25519 public key from a raw 32-byte private seed. */
+export async function publicKeyFromPrivate(privateKeySeed: Uint8Array): Promise<Uint8Array> {
+  const priv = await importX25519PrivateSeed(privateKeySeed);
+  const jwk = await crypto.subtle.exportKey("jwk", priv);
+  if (typeof jwk.x !== "string") {
+    throw new Error("WebCrypto did not expose the X25519 public coordinate");
+  }
+  return b64uDecode(jwk.x);
+}
+
+/**
+ * Seal 32 key bytes to a recipient's X25519 public key.
+ * `options.ephemeralPrivateKey` / `options.iv` exist for deterministic
+ * known-answer vectors; production callers omit them.
+ */
+export async function sealKeyForPublicKey(
+  recipientPublicKey: Uint8Array,
+  keyBytes: Uint8Array,
+  options?: { ephemeralPrivateKey?: Uint8Array; iv?: Uint8Array },
+): Promise<string> {
+  check32("sealed key", keyBytes);
+  await importX25519Public(recipientPublicKey);
+  const ephPriv = options?.ephemeralPrivateKey ?? randomBytes(32);
+  const ephPublic = await publicKeyFromPrivate(ephPriv);
+  const shared = await x25519SharedBits(ephPriv, recipientPublicKey);
+  const wrapKey = await hkdfWrapKey(shared, concatBytes(ephPublic, recipientPublicKey), ["encrypt"]);
+  const iv = options?.iv ?? randomBytes(12);
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv as BufferSource, additionalData: recipientPublicKey as BufferSource },
+      wrapKey,
+      keyBytes as BufferSource,
+    ),
+  );
+  const { ct, tag } = splitCtTag(sealed);
+  return b64uEncode(concatBytes(concatBytes(ephPublic, iv), concatBytes(tag, ct)));
+}
+
+/** Open a `sealKeyForPublicKey` wrap with the recipient's raw 32-byte X25519 seed. */
+export async function openSealedKey(recipientPrivateKey: Uint8Array, sealedText: string): Promise<Uint8Array> {
+  check32("X25519 private seed", recipientPrivateKey);
+  const raw = b64uDecode(sealedText);
+  if (raw.length !== SEALED_KEY_RAW_BYTES) {
+    throw new Error(`malformed sealed key: expected ${SEALED_KEY_RAW_BYTES} bytes, got ${raw.length}`);
+  }
+  const ephPublic = raw.slice(0, 32);
+  const { iv, sealed } = ivTagCtToSealed(raw.slice(32));
+  const [shared, recipientPublic] = await Promise.all([
+    x25519SharedBits(recipientPrivateKey, ephPublic),
+    publicKeyFromPrivate(recipientPrivateKey),
+  ]);
+  const wrapKey = await hkdfWrapKey(shared, concatBytes(ephPublic, recipientPublic), ["decrypt"]);
+  const opened = new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: iv as BufferSource, additionalData: recipientPublic as BufferSource },
+      wrapKey,
+      sealed as BufferSource,
+    ),
+  );
+  check32("opened sealed key", opened);
+  return opened;
 }
 
 // --- asset-byte sealing ------------------------------------------------

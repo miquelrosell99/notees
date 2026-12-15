@@ -192,6 +192,9 @@ function makeFetchMock(options: { workspaceEncrypted: boolean }) {
         ],
       });
     }
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       calls.keyGet += 1;
       if (storedWrappedKey === "pending") {

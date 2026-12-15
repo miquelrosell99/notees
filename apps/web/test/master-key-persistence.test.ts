@@ -163,6 +163,9 @@ describe("master-key IndexedDB persistence", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) {
+          return Response.json({ error: { message: "not found" } }, { status: 404 });
+        }
         if (url.endsWith(`/api/workspaces/${WS}/key`) && (init?.method ?? "GET") === "GET") {
           return Response.json({ wrappedKey: wrapped });
         }
@@ -195,6 +198,9 @@ describe("master-key IndexedDB persistence", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        if (url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) {
+          return Response.json({ error: { message: "not found" } }, { status: 404 });
+        }
         if (url.endsWith(`/api/workspaces/${WS}/key`) && (init?.method ?? "GET") === "GET") {
           return Response.json({ wrappedKey: wrapped });
         }

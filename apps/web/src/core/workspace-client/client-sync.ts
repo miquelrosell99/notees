@@ -7,8 +7,8 @@
  * inheritance.
  */
 
-import { importWorkspaceKey, newEnvelope, wireEnvelopeSchema, type Envelope, type WireEnvelope } from "@notees/protocol";
-import { keyCryptoProvider } from "@notees/sync";
+import { newEnvelope, wireEnvelopeSchema, type Envelope, type WireEnvelope } from "@notees/protocol";
+import { deserializeWorkspaceKeyring, keyringCryptoProvider } from "@notees/sync";
 import { SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
@@ -61,8 +61,8 @@ export class WorkspaceClientSync {
     // phantom undo entries).
     this.ctx.undoJournal.clear();
     // E2EE-only: the engine seals the wire (encrypt at push, decrypt before
-    // apply) and seals/opens snapshots under the workspace key.
-    const crypto = keyCryptoProvider(await importWorkspaceKey(this.ctx.workspaceKey));
+    // apply) and seals/opens snapshots under the workspace keyring's active epoch.
+    const crypto = keyringCryptoProvider(await deserializeWorkspaceKeyring(this.ctx.keyring));
     this.ctx.engine = new SyncEngine(this.ctx.store, this.ctx.transport, this.ctx.clock, {
       workspaceId,
       // The web client auto-prunes the server log after each successful
@@ -84,6 +84,7 @@ export class WorkspaceClientSync {
           this.ctx.userOnConflict?.(conflicts);
         },
         onError: (error) => this.ctx.userOnSyncError?.(error),
+        onKeyEpochRotate: (newEpoch, reason) => this.ctx.userOnKeyEpochRotate?.(newEpoch, reason),
         onSyncPhase: (phase, message) => this.ctx.userOnSyncPhase?.(phase, message),
         onPullProgress: (progress) => {
           if (progress === null) {

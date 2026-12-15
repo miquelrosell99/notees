@@ -32,6 +32,12 @@ import { ConfirmationModal } from "../../components/ui/kit/ConfirmationModal.js"
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Icon } from "../../ui/Icon.js";
 import { ApiKeysSection } from "../../ui/SettingsPanel.js";
+import type { AnyClient } from "../../ui/app/clients.js";
+import {
+  EnvelopePaddingCard,
+  WorkspaceKeyringCard,
+  WorkspaceMembersCard,
+} from "./WorkspaceSecurityCards.js";
 import {
   DEFAULT_ALL_DAY_REMINDER_TIME,
   isValidTimeOfDay,
@@ -1225,9 +1231,48 @@ function KeyPinCard({ serverUrl, email }: { serverUrl: string; email: string }) 
   );
 }
 
-function SecuritySection({ serverUrl, token, email }: { serverUrl: string; token: string; email: string }) {
+function SecuritySection({
+  serverUrl,
+  token,
+  email,
+  user,
+  client,
+  isOffline,
+}: {
+  serverUrl: string;
+  token: string;
+  email: string;
+  user: AccountUser;
+  client?: AnyClient | undefined;
+  isOffline: boolean;
+}) {
   return (
     <>
+      {client !== undefined && (
+        <>
+          <div className="settings-section">
+            <h3 className="settings-section__title">Workspace Encryption</h3>
+            <Card>
+              <WorkspaceKeyringCard serverUrl={serverUrl} token={token} user={user} client={client} isOffline={isOffline} />
+            </Card>
+          </div>
+
+          <div className="settings-section">
+            <h3 className="settings-section__title">Workspace Members</h3>
+            <Card>
+              <WorkspaceMembersCard serverUrl={serverUrl} token={token} user={user} client={client} isOffline={isOffline} />
+            </Card>
+          </div>
+
+          <div className="settings-section">
+            <h3 className="settings-section__title">Traffic Analysis Protection</h3>
+            <Card>
+              <EnvelopePaddingCard client={client} />
+            </Card>
+          </div>
+        </>
+      )}
+
       <div className="settings-section">
         <h3 className="settings-section__title">Account Key</h3>
         <Card>
@@ -1413,6 +1458,8 @@ export interface SettingsPageProps {
   serverUrl: string;
   token: string;
   user: AccountUser;
+  client?: AnyClient | undefined;
+  isOffline?: boolean | undefined;
   onSignOut: () => void;
   /** Disconnect & forget: clears the stored server + credentials and signs
    *  out; the parent owns the transition back to the boot form. */
@@ -1427,6 +1474,8 @@ export function SettingsPage({
   serverUrl,
   token,
   user,
+  client,
+  isOffline = false,
   onSignOut,
   onForgetServer,
   onConnectServer,
@@ -1463,7 +1512,14 @@ export function SettingsPage({
           <AccountSection serverUrl={serverUrl} token={token} user={user} onSignOut={onSignOut} />
         )}
         {section === "security" && (
-          <SecuritySection serverUrl={serverUrl} token={token} email={user.email ?? ""} />
+          <SecuritySection
+            serverUrl={serverUrl}
+            token={token}
+            email={user.email ?? ""}
+            user={user}
+            client={client}
+            isOffline={isOffline}
+          />
         )}
         {section === "support" && <SupportSection />}
         {section === "about" && <AboutSection />}

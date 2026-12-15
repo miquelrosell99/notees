@@ -469,6 +469,130 @@ Future<String> subtreeKeyIdOf(List<int> subtreeKeyBytes) async {
 /// Fresh random 256-bit bearer write-capability token.
 Uint8List generateWriteCapabilityToken() => randomBytes(32);
 
+// --- account X25519 key-distribution keypairs + sealed key wraps --------------
+//
+// Sealed wrap layout (92 raw bytes):
+//   b64u(ephemeralPublic(32) ‖ iv(12) ‖ tag(16) ‖ ct(32))
+// ECDH = X25519(ephemeralPrivate, recipientPublic);
+// wrapKey = HKDF-SHA256(ECDH, salt = ephemeralPublic ‖ recipientPublic,
+//                       info = "notees-sealed-key-v1", len = 32);
+// ct‖tag = AES-256-GCM(wrapKey, iv, plaintext = keyBytes, aad = recipientPublic).
+
+const sealedKeyInfo = 'notees-sealed-key-v1';
+const sealedKeyRawBytes = 32 + 12 + 16 + 32;
+
+/// Raw 32-byte X25519 account key-distribution keypair.
+class KeyDistributionKeypair {
+  const KeyDistributionKeypair({required this.publicKey, required this.privateKey});
+
+  final Uint8List publicKey;
+  final Uint8List privateKey;
+}
+
+void _check32(String name, List<int> bytes) {
+  if (bytes.length != 32) {
+    throw FormatException('$name must be 32 bytes, got ${bytes.length}');
+  }
+}
+
+/// Derive the raw 32-byte X25519 public key from a raw 32-byte seed.
+Future<Uint8List> publicKeyFromPrivate(List<int> privateKeySeed) async {
+  _check32('X25519 private seed', privateKeySeed);
+  final pair = await X25519().newKeyPairFromSeed(privateKeySeed);
+  final pub = await pair.extractPublicKey();
+  return Uint8List.fromList(pub.bytes);
+}
+
+/// Mint a fresh X25519 account key-distribution keypair (raw 32-byte keys).
+Future<KeyDistributionKeypair> generateKeyDistributionKeypair() async {
+  final pair = await X25519().newKeyPair();
+  final seed = await pair.extractPrivateKeyBytes();
+  final pub = await pair.extractPublicKey();
+  return KeyDistributionKeypair(
+    publicKey: Uint8List.fromList(pub.bytes),
+    privateKey: Uint8List.fromList(seed),
+  );
+}
+
+Future<SecretKey> _sealedWrapKey(List<int> shared, List<int> salt) {
+  return Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(
+    secretKey: SecretKey(shared),
+    nonce: salt,
+    info: utf8.encode(sealedKeyInfo),
+  );
+}
+
+/// Seal 32 key bytes to a recipient's X25519 public key.
+///
+/// [ephemeralPrivateKey] / [iv] exist for deterministic known-answer
+/// vectors; production callers omit them.
+Future<String> sealKeyForPublicKey(
+  List<int> recipientPublicKey,
+  List<int> keyBytes, {
+  List<int>? ephemeralPrivateKey,
+  List<int>? iv,
+}) async {
+  _check32('recipient public key', recipientPublicKey);
+  _check32('sealed key', keyBytes);
+  final x25519 = X25519();
+  final ephPair = await x25519.newKeyPairFromSeed(
+    ephemeralPrivateKey ?? randomBytes(32),
+  );
+  final ephPublic = (await ephPair.extractPublicKey()).bytes;
+  final shared = await (await x25519.sharedSecretKey(
+    keyPair: ephPair,
+    remotePublicKey: SimplePublicKey(recipientPublicKey, type: KeyPairType.x25519),
+  )).extractBytes();
+  final wrapKey = await _sealedWrapKey(shared, [...ephPublic, ...recipientPublicKey]);
+  final nonce = iv ?? randomBytes(12);
+  final box = await AesGcm.with256bits().encrypt(
+    keyBytes,
+    secretKey: wrapKey,
+    nonce: nonce,
+    aad: recipientPublicKey,
+  );
+  return b64uEncode(Uint8List.fromList([
+    ...ephPublic,
+    ...nonce,
+    ...box.mac.bytes,
+    ...box.cipherText,
+  ]));
+}
+
+/// Open a [sealKeyForPublicKey] wrap with the recipient's raw 32-byte X25519 seed.
+Future<Uint8List> openSealedKey(List<int> recipientPrivateKey, String sealedText) async {
+  _check32('X25519 private seed', recipientPrivateKey);
+  final raw = b64uDecode(sealedText);
+  if (raw.length != sealedKeyRawBytes) {
+    throw FormatException(
+      'malformed sealed key: expected $sealedKeyRawBytes bytes, got ${raw.length}',
+    );
+  }
+  final ephPublic = raw.sublist(0, 32);
+  final nonce = raw.sublist(32, 44);
+  final tag = raw.sublist(44, 60);
+  final ct = raw.sublist(60);
+  final x25519 = X25519();
+  final recipientPair = await x25519.newKeyPairFromSeed(recipientPrivateKey);
+  final recipientPublic = (await recipientPair.extractPublicKey()).bytes;
+  final shared = await (await x25519.sharedSecretKey(
+    keyPair: recipientPair,
+    remotePublicKey: SimplePublicKey(ephPublic, type: KeyPairType.x25519),
+  )).extractBytes();
+  final wrapKey = await _sealedWrapKey(shared, [...ephPublic, ...recipientPublic]);
+  try {
+    final opened = await AesGcm.with256bits().decrypt(
+      SecretBox(ct, nonce: nonce, mac: Mac(tag)),
+      secretKey: wrapKey,
+      aad: recipientPublic,
+    );
+    _check32('opened sealed key', opened);
+    return Uint8List.fromList(opened);
+  } on SecretBoxAuthenticationError catch (error) {
+    throw FormatException('sealed key decryption failed: $error');
+  }
+}
+
 /// Server-stored hash of a write-capability token: `b64u(SHA-256(token))`.
 Future<String> writeCapabilityHashOf(List<int> tokenBytes) async {
   final digest = await Sha256().hash(tokenBytes);

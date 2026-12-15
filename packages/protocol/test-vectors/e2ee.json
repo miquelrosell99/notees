@@ -82,5 +82,16 @@
       "tokenB64u": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
       "tokenHash": "GGXACDHnP37iP8E8stD1iLnDQYNcp0cvjsA1q6S3idY"
     }
+  ],
+  "sealedKeyWrap": [
+    {
+      "name": "X25519 + HKDF-SHA256 + AES-256-GCM sealed epoch key",
+      "recipientPrivateB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "recipientPublicB64u": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8",
+      "ephemeralPrivateB64u": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "keyB64u": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "ivB64u": "AAECAwQFBgcICQoL",
+      "sealed": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQAAQIDBAUGBwgJCgsx6OWXe4OFKydySWcFqyrifaJEurqrgjMTA0OzWhqOthToqyBIBiq_s1RgGaRZY3g"
+    }
   ]
 }

@@ -103,6 +103,8 @@ export interface WorkerInitMessage {
   offline?: boolean;
   /** Raw 32-byte workspace key (required in production — E2EE is the only mode). */
   workspaceKey?: Uint8Array;
+  /** Multi-epoch keyring (defaults to epoch 0 over `workspaceKey`). */
+  workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
 }
@@ -294,6 +296,8 @@ export interface WorkerCoreOptions {
   apiKey?: string;
   /** Raw 32-byte workspace key (required in production — E2EE is the only mode). */
   workspaceKey?: Uint8Array;
+  workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
+  onKeyEpochRotate?: (newEpoch: number, reason: string) => void;
   /** Persist debounce after mutations; defaults to 500 ms. */
   debounceMs?: number;
   /** Notification coalescing window; defaults to 50 ms. */
@@ -414,6 +418,8 @@ export class WorkerCore {
       ...(options.serverUrl !== undefined ? { serverUrl: options.serverUrl } : {}),
       ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
       ...(options.workspaceKey !== undefined ? { workspaceKey: options.workspaceKey } : {}),
+      ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
+      ...(options.onKeyEpochRotate !== undefined ? { onKeyEpochRotate: options.onKeyEpochRotate } : {}),
       ...(options.onConflict !== undefined ? { onConflict: options.onConflict } : {}),
       ...(options.onSyncError !== undefined ? { onSyncError: options.onSyncError } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
@@ -1209,6 +1215,15 @@ export class WorkerCore {
         );
       case "bootstrapWorkspace":
         return this.client.bootstrapWorkspace(args[0] as string);
+      case "updateWorkspaceKeyring":
+        return this.client.updateWorkspaceKeyring(
+          args[0] as Parameters<WorkspaceClient["updateWorkspaceKeyring"]>[0],
+        );
+      case "markWorkspaceKeyRotated":
+        return this.client.markWorkspaceKeyRotated(
+          args[0] as number,
+          args[1] as Parameters<WorkspaceClient["markWorkspaceKeyRotated"]>[1],
+        );
       case "planMergeSummary":
         return this.client.planMergeSummary(args[0] as string, args[1] as string);
       case "planMergePreview":

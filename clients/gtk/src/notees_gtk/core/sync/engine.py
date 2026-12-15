@@ -185,6 +185,7 @@ class SyncEngine:
         snapshot_compact_threshold: int = SNAPSHOT_COMPACT_THRESHOLD,
         snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
         snapshot_part_size: int = SNAPSHOT_PART_SIZE,
+        on_key_epoch_rotate: Callable[[int, str], None] | None = None,
     ) -> None:
         """Initialize the engine binding client, store, and workspace.
 
@@ -219,6 +220,7 @@ class SyncEngine:
         self._snapshot_compact_threshold = snapshot_compact_threshold
         self._snapshot_chunk_threshold = snapshot_chunk_threshold
         self._snapshot_part_size = snapshot_part_size
+        self._on_key_epoch_rotate = on_key_epoch_rotate
         # Skip bookkeeping: the up_to_seq of the snapshot we declined (the
         # plaintext server image while keyed — warn counted once per
         # snapshot; reset when a provider is swapped so a later cycle
@@ -409,6 +411,10 @@ class SyncEngine:
         ``store.apply_remote ``. A decryption failure raises — real corruption, fail loud.
         """
         env = self._open(env)
+        if env.op_type == "workspace.key.rotate" and self._on_key_epoch_rotate is not None:
+            new_epoch = int(env.payload["newEpoch"])
+            if new_epoch > self._crypto.active_epoch:
+                self._on_key_epoch_rotate(new_epoch, str(env.payload["reason"]))
         try:
             return 1 if self._store.apply_remote(env) else 0
         except StoreError as exc:

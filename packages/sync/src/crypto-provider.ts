@@ -11,6 +11,8 @@ import {
   encryptAssetBytes,
   encryptBytes,
   encryptEnvelope,
+  exportWorkspaceKey,
+  importWorkspaceKey,
 } from "@notees/protocol";
 import type { EnvelopeCrypto } from "./types.js";
 
@@ -22,6 +24,50 @@ export interface WorkspaceKeyring {
   subtreeKeys?: ReadonlyMap<string, CryptoKey>;
   /** Size-bucket multiple in bytes (0/undefined = unpadded). */
   paddingBucket?: number;
+}
+
+/** Structured-cloneable keyring (worker init / RPC boundary). Memory-only on every side. */
+export interface SerializedWorkspaceKeyring {
+  activeEpoch: number;
+  epochs: Array<{ epoch: number; key: Uint8Array }>;
+  subtreeKeys?: Array<{ keyId: string; key: Uint8Array }>;
+  paddingBucket?: number;
+}
+
+export async function serializeWorkspaceKeyring(keyring: WorkspaceKeyring): Promise<SerializedWorkspaceKeyring> {
+  const epochs = await Promise.all(
+    [...keyring.epochKeys.entries()].map(async ([epoch, key]) => ({ epoch, key: await exportWorkspaceKey(key) })),
+  );
+  const subtreeKeys =
+    keyring.subtreeKeys !== undefined
+      ? await Promise.all(
+          [...keyring.subtreeKeys.entries()].map(async ([keyId, key]) => ({ keyId, key: await exportWorkspaceKey(key) })),
+        )
+      : undefined;
+  return {
+    activeEpoch: keyring.activeEpoch,
+    epochs,
+    ...(subtreeKeys !== undefined ? { subtreeKeys } : {}),
+    ...(keyring.paddingBucket !== undefined ? { paddingBucket: keyring.paddingBucket } : {}),
+  };
+}
+
+export async function deserializeWorkspaceKeyring(serialized: SerializedWorkspaceKeyring): Promise<WorkspaceKeyring> {
+  const epochKeys = await Promise.all(
+    serialized.epochs.map(async (entry) => [entry.epoch, await importWorkspaceKey(entry.key)] as const),
+  );
+  const subtreeKeys =
+    serialized.subtreeKeys !== undefined
+      ? await Promise.all(
+          serialized.subtreeKeys.map(async (entry) => [entry.keyId, await importWorkspaceKey(entry.key)] as const),
+        )
+      : undefined;
+  return {
+    activeEpoch: serialized.activeEpoch,
+    epochKeys: new Map(epochKeys),
+    ...(subtreeKeys !== undefined ? { subtreeKeys: new Map(subtreeKeys) } : {}),
+    ...(serialized.paddingBucket !== undefined ? { paddingBucket: serialized.paddingBucket } : {}),
+  };
 }
 
 function requireEpochKey(keyring: WorkspaceKeyring, epoch: number): CryptoKey {

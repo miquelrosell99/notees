@@ -108,6 +108,41 @@ class RelayClient {
     );
   }
 
+  /// Fetches the account X25519 keypair (`GET /auth/me/keys`), or null on 404.
+  Future<Map<String, dynamic>?> fetchAccountKeypair() async {
+    try {
+      final response = await dio.get<Map<String, dynamic>>('/auth/me/keys');
+      return response.data;
+    } on DioException catch (err) {
+      if (err.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Installs the account X25519 keypair (`PUT /auth/me/keys`, first write wins).
+  Future<void> storeAccountKeypair({
+    required String publicKey,
+    required String wrappedPrivateKey,
+  }) async {
+    await dio.put<void>(
+      '/auth/me/keys',
+      data: {'publicKey': publicKey, 'wrappedPrivateKey': wrappedPrivateKey},
+    );
+  }
+
+  /// Fetches this member's epoch wraps (`GET /workspaces/:id/keys`), or null on 404.
+  Future<Map<String, dynamic>?> fetchWorkspaceKeyring(String workspaceId) async {
+    try {
+      final response = await dio.get<Map<String, dynamic>>(
+        '/workspaces/$workspaceId/keys',
+      );
+      return response.data;
+    } on DioException catch (err) {
+      if (err.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   /// Fetch the newest derived-state snapshot for [workspaceId].
   Future<LatestSnapshotResponse> latestSnapshot(String workspaceId) async {
     final response = await dio.get<Map<String, dynamic>>(

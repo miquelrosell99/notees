@@ -78,6 +78,7 @@ class TestOpTypeRegistry:
                     "collection.member.add",
                     "collection.member.remove",
                     "workspace.feature.set",
+                    "workspace.key.rotate",
                     "external_ref.set",
                     "external_ref.delete",
                     "card.review",

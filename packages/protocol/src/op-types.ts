@@ -828,6 +828,22 @@ export const workspaceFeatureSetPayload = z
   })
   .strict();
 
+/**
+ * `workspace.key.rotate { newEpoch, reason }` — the KEY-FREE rotation marker.
+ * Actual epoch-key wraps travel ONLY through the authenticated member key
+ * routes (`GET /api/workspaces/:id/keys`, `POST …/keys/rotate`), never inside
+ * the shared log (a removed member holding K_n must never unwrap K_{n+1}).
+ * Appliers advance the workspace's active epoch monotonically (stale/replayed
+ * markers are no-ops); clients seeing a newer epoch fetch their new wrap and
+ * seal subsequent writes under it.
+ */
+export const workspaceKeyRotatePayload = z
+  .object({
+    newEpoch: z.number().int().min(1).max(1_000_000),
+    reason: z.enum(["manual", "member_removed", "compromise"]),
+  })
+  .strict();
+
 // --- external refs ------------------------------------------------------------
 
 /**
@@ -948,6 +964,7 @@ export const OP_PAYLOAD_SCHEMAS = {
   "collection.member.add": collectionMemberAddPayload,
   "collection.member.remove": collectionMemberRemovePayload,
   "workspace.feature.set": workspaceFeatureSetPayload,
+  "workspace.key.rotate": workspaceKeyRotatePayload,
   "external_ref.set": externalRefSetPayload,
   "external_ref.delete": externalRefDeletePayload,
   "card.review": cardReviewPayload,

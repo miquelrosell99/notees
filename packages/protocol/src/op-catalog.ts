@@ -188,6 +188,13 @@ export const OP_CATALOG: OpCatalogEntry[] = [
     affected: "none",
   },
   {
+    opType: "workspace.key.rotate",
+    description:
+      "Key-free workspace keyring rotation marker: advances the active key epoch monotonically (stale/replayed markers are no-ops). Carries NO key material — epoch wraps are sealed to each member's X25519 public key (or master key) and travel only through GET /api/workspaces/:id/keys and POST …/keys/rotate.",
+    example: { newEpoch: 1, reason: "manual" },
+    affected: "none",
+  },
+  {
     opType: "external_ref.set",
     description:
       "External-id mapping for importer/sync plugins, LWW by envelope (hlc, actor) on the ref key. ref is the caller-namespaced key <provider>:<kind>:<externalId> (opaque to the protocol, ≤ 512 chars); a re-set moves the mapping to another nodeId; a node may carry many refs; no FK — a hard delete of the node purges its rows, soft-trash keeps them.",

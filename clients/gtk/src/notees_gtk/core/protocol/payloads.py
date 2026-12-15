@@ -759,6 +759,20 @@ class CardReviewPayload(_Strict):
     session_id: UUID = Field(alias="sessionId")
 
 
+class WorkspaceKeyRotatePayload(BaseModel):
+    """Strict ``workspace.key.rotate `` payload — a key-free rotation marker.
+
+    Key material NEVER rides the log (a wrap sealed to a removed member's
+    former key would leak the new key to anyone holding the old one); actual
+    epoch wraps ride ``GET /api/workspaces/:id/keys `` only.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    new_epoch: int = Field(alias="newEpoch", ge=1, le=1_000_000)
+    reason: Literal["manual", "member_removed", "compromise"]
+
+
 #: Registry mirroring ``OP_PAYLOAD_SCHEMAS `` (op-types.ts) one-for-one.
 PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "object.create": ObjectCreatePayload,
@@ -788,6 +802,7 @@ PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "external_ref.set": ExternalRefSetPayload,
     "external_ref.delete": ExternalRefDeletePayload,
     "card.review": CardReviewPayload,
+    "workspace.key.rotate": WorkspaceKeyRotatePayload,
 }
 
 

@@ -1585,6 +1585,30 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
         (store.database.prepare("SELECT COUNT(*) AS n FROM applied_envelope").get() as { n: number }).n,
       ).toBe((await allFixtureEnvelopes()).length);
     });
+
+    it("workspace.key.rotate advances the active epoch monotonically and survives wipe-replay", async () => {
+      const { getWorkspaceActiveKeyEpoch } = await import("../src/index.js");
+      const store = makeStore();
+      expect(getWorkspaceActiveKeyEpoch(store.database, WS)).toBe(0);
+      const envs = await loadFixture("workspace-key-rotate.json");
+      store.applyMany(envs);
+      expect(getWorkspaceActiveKeyEpoch(store.database, WS)).toBe(2);
+      // A late/out-of-order epoch-1 marker never regresses the active epoch.
+      store.apply(
+        env("workspace.key.rotate", { newEpoch: 1, reason: "manual" }, 1727200020500),
+      );
+      expect(getWorkspaceActiveKeyEpoch(store.database, WS)).toBe(2);
+      // Key material is rejected outright by the strict payload schema.
+      expect(() =>
+        store.apply(
+          env("workspace.key.rotate", { newEpoch: 3, reason: "manual", wrappedKey: "leak" }, 1727200020600),
+        ),
+      ).toThrow();
+
+      const replayed = makeStore();
+      replayed.applyMany(envs);
+      expect(getWorkspaceActiveKeyEpoch(replayed.database, WS)).toBe(2);
+    });
   });
 
   describe("class properties (bindings, defaults, aggregation)", () => {

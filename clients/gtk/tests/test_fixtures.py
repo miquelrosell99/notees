@@ -123,6 +123,7 @@ WIRE_ENVELOPE_LIST_FIXTURES = [
     "wire/uncapped-user-text.json",
     "wire/workspace-feature-readitlater.json",
     "wire/workspace-feature-set.json",
+    "wire/workspace-key-rotate.json",
     "wire/external-ref.json",
 ]
 

@@ -13,15 +13,16 @@ import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import sqliteWasmUrl from "@sqlite.org/sqlite-wasm/sqlite3.wasm?url";
 
 import { exportWorkspaceKey, wrapWorkspaceKey } from "@notees/protocol";
+import type { SerializedWorkspaceKeyring } from "@notees/sync";
 
 import { WorkspaceClient } from "@/core/workspace-client/index.js";
 import {
   clearWorkspaceKeys,
   currentMasterKey,
   persistWorkspaceKeyForDevice,
-  readWorkspaceKey,
+  readWorkspaceKeyring,
 } from "@/core/crypto-custody.js";
-import { AuthRequestError, createWorkspace, fetchWorkspaceKey, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
+import { AuthRequestError, createWorkspace, fetchWorkspaceKey, fetchWorkspaceKeyring, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
 import { getDeviceWorkspaceKey } from "@/core/master-key-storage.js";
 import { WorkerClient } from "@/core/worker-client.js";
 import { configureEditLeases } from "@/core/edit-leases.js";
@@ -29,6 +30,7 @@ import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { configureLinkVisits } from "@/core/link-visits.js";
 import { localStoreHasContent } from "./local-store-content.js";
 import { reconcileWorkspaceSeeds } from "../../features/classview/seedSweep.js";
+import { readDeviceSetting, workspacePaddingSettingKey } from "../../features/settings/deviceSettings.js";
 import { settingsSectionFromPath } from "../../features/settings/SettingsPage.js";
 import { navFromPath } from "./routing.js";
 import { STORAGE_KEYS, clearStored, getDeviceId, readStored, writeStored } from "./storage.js";
@@ -212,8 +214,10 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
  * direction instead of a Key action).
  */
 export interface WorkspaceKeyResolution {
-  /** The raw 32-byte workspace key, when this open is sealed. */
+  /** The raw 32-byte active-epoch workspace key, when this open is sealed. */
   key: Uint8Array | undefined;
+  /** Every epoch key this member holds (online password sessions). */
+  keyring?: SerializedWorkspaceKeyring;
   /** The workspace IS encrypted and this session cannot supply the key. */
   locked: boolean;
   /**
@@ -244,7 +248,7 @@ export async function resolveWorkspaceKey(
   const master = currentMasterKey();
   if (master !== null) {
     try {
-      const raw = await readWorkspaceKey(url, credential, workspaceId, master);
+      const keyring = await readWorkspaceKeyring(url, credential, workspaceId, master);
       // 404: the server holds no wrap. If THIS DEVICE created the workspace
       // offline, its content is sealed with the device-local key — the open
       // pauses on the F2 adoption offer when the local store has content
@@ -253,7 +257,7 @@ export async function resolveWorkspaceKey(
       // plaintext and refuses loud at the open boundary (the
       // key-this-workspace prompt publishes the device key's wrap when one
       // exists, or mints a fresh key otherwise).
-      if (raw === null) {
+      if (keyring === null) {
         const deviceKey = await getDeviceWorkspaceKey(workspaceId);
         if (deviceKey === null) return { key: undefined, locked: false, plaintext: true };
         if (await localStoreHasContent(workspaceId)) {
@@ -267,7 +271,17 @@ export async function resolveWorkspaceKey(
         }
         return { key: undefined, locked: false, plaintext: true };
       }
-      return { key: raw, locked: false, plaintext: false };
+      const active =
+        keyring.epochs.find((entry) => entry.epoch === keyring.activeEpoch) ??
+        keyring.epochs[keyring.epochs.length - 1];
+      if (active === undefined) return { key: undefined, locked: true, plaintext: false };
+      const paddingBucket = readDeviceSetting<number>(workspacePaddingSettingKey(workspaceId), 0);
+      return {
+        key: active.key,
+        keyring: paddingBucket > 0 ? { ...keyring, paddingBucket } : keyring,
+        locked: false,
+        plaintext: false,
+      };
     } catch (error) {
       if (error instanceof AdoptionOfferError) throw error;
       console.warn(
@@ -279,8 +293,13 @@ export async function resolveWorkspaceKey(
       // the original failure was NOT an HTTP error (a crypto/unwrap failure)
       // and the probe cannot settle it, default to locked so the open never
       // degrades silently without the unlock re-prompt.
-      const wrapped = await fetchWorkspaceKey(url, credential, workspaceId).catch(() => undefined);
-      if (wrapped !== undefined) return { key: undefined, locked: true, plaintext: false };
+      const [wrapped, keyringRow] = await Promise.all([
+        fetchWorkspaceKey(url, credential, workspaceId).catch(() => undefined),
+        fetchWorkspaceKeyring(url, credential, workspaceId).catch(() => undefined),
+      ]);
+      if (wrapped !== undefined || (keyringRow !== undefined && keyringRow.keys.length > 0)) {
+        return { key: undefined, locked: true, plaintext: false };
+      }
       // The server gave no answer: device custody may hold the workspace key
       // from an earlier sealed open — the outage reopen stays SEALED instead
       // of degrading to locked (a keyed workspace must never degrade into
@@ -468,7 +487,36 @@ export async function openStoreConnection(
     options.isOffline ? null : { serverUrl: url, credential, workspaceId, deviceId },
   );
   const mode = detectStoreMode();
-  let nextClient: AnyClient;
+  let nextClient: AnyClient | null = null;
+  let pendingKeyring: SerializedWorkspaceKeyring | undefined;
+  // A peer's `workspace.key.rotate` op advances the active epoch: fetch the
+  // fresh wrap from /keys, swap the engine's provider, and refresh device
+  // custody so an outage reopen keeps the new epoch. Fired during initial
+  // catch-up too — before `nextClient` is assigned — so buffer until init returns.
+  const handleKeyEpochRotate = (): void => {
+    void (async () => {
+      const master = currentMasterKey();
+      if (master === null) return;
+      try {
+        const keyring = await readWorkspaceKeyring(url, credential, workspaceId, master);
+        if (keyring === null) return;
+        if (nextClient === null) {
+          pendingKeyring = keyring;
+          return;
+        }
+        await nextClient.updateWorkspaceKeyring(keyring);
+        const active =
+          keyring.epochs.find((entry) => entry.epoch === keyring.activeEpoch) ??
+          keyring.epochs[keyring.epochs.length - 1];
+        if (active !== undefined) await persistWorkspaceKeyForDevice(workspaceId, active.key);
+      } catch (error) {
+        console.warn(
+          `[notees-web] keyring refresh after rotation failed for ${workspaceId}:`,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    })();
+  };
   if (mode === "worker") {
     // The read-replica worker (reader-worker.ts): the interactive read
     // surface routes to a second worker running its own in-memory replica,
@@ -499,6 +547,8 @@ export async function openStoreConnection(
             deviceId,
             spawnReader,
             workspaceKey,
+            ...(resolution.keyring !== undefined ? { workspaceKeyring: resolution.keyring } : {}),
+            onKeyEpochRotate: handleKeyEpochRotate,
             ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
             ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
           },
@@ -510,6 +560,7 @@ export async function openStoreConnection(
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
           workspaceKey,
+          ...(resolution.keyring !== undefined ? { workspaceKeyring: resolution.keyring } : {}),
         })
       : await WorkspaceClient.createHttp({
           serverUrl: url,
@@ -518,6 +569,8 @@ export async function openStoreConnection(
           sqlJsConfig: { locateFile: () => sqlWasmUrl },
           deviceId,
           workspaceKey,
+          ...(resolution.keyring !== undefined ? { workspaceKeyring: resolution.keyring } : {}),
+          onKeyEpochRotate: handleKeyEpochRotate,
           ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
           ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
         });
@@ -531,6 +584,14 @@ export async function openStoreConnection(
     } catch {
       // Working locally until the server recovers.
     }
+  }
+  const settledKeyring = pendingKeyring;
+  if (settledKeyring !== undefined) {
+    await nextClient.updateWorkspaceKeyring(settledKeyring);
+    const active =
+      settledKeyring.epochs.find((entry) => entry.epoch === settledKeyring.activeEpoch) ??
+      settledKeyring.epochs[settledKeyring.epochs.length - 1];
+    if (active !== undefined) await persistWorkspaceKeyForDevice(workspaceId, active.key);
   }
   let sessionSignedIn = false;
   if (options.credentialType === "session") {

@@ -411,3 +411,201 @@ export async function installApiKeyCustody(
 export function revokeApiKey(serverUrl: string, token: string, id: string): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(serverUrl, `/api-keys/${id}`, { method: "DELETE" }, token);
 }
+
+// --- account X25519 key-distribution keypair + workspace keyring ----------------
+
+export interface AccountKeypairWire {
+  publicKey: string;
+  wrappedPrivateKey: string;
+}
+
+export async function fetchAccountKeypair(
+  serverUrl: string,
+  token: string,
+): Promise<AccountKeypairWire | undefined> {
+  try {
+    return await request<AccountKeypairWire>(serverUrl, "/auth/me/keys", {}, token);
+  } catch (error) {
+    if (error instanceof AuthRequestError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+export async function storeAccountKeypair(
+  serverUrl: string,
+  token: string,
+  keypair: AccountKeypairWire,
+): Promise<void> {
+  const response = await fetch(`${serverUrl.replace(/\/$/, "")}/api/auth/me/keys`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(keypair),
+  });
+  await ensureOk(response);
+}
+
+export interface WorkspaceKeyringWire {
+  activeEpoch: number;
+  keys: Array<{ epoch: number; wrappedKey: string }>;
+}
+
+export async function fetchWorkspaceKeyring(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<WorkspaceKeyringWire | undefined> {
+  try {
+    return await request<WorkspaceKeyringWire>(
+      serverUrl,
+      `/workspaces/${encodeURIComponent(workspaceId)}/keys`,
+      {},
+      token,
+    );
+  } catch (error) {
+    if (error instanceof AuthRequestError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+export interface UserLookupEntry {
+  id: string;
+  email: string;
+  displayName: string | null;
+  keyPublic: string | null;
+  self: boolean;
+}
+
+export function lookupUserByEmail(
+  serverUrl: string,
+  token: string,
+  email: string,
+): Promise<UserLookupEntry> {
+  return request<UserLookupEntry>(
+    serverUrl,
+    `/users/lookup?email=${encodeURIComponent(email)}`,
+    {},
+    token,
+  );
+}
+
+export interface WorkspaceMemberEntry {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  role: string;
+  keyPublic: string | null;
+  hasKey: boolean;
+}
+
+export function listWorkspaceMembers(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<{ activeEpoch: number; members: WorkspaceMemberEntry[] }> {
+  return request<{ activeEpoch: number; members: WorkspaceMemberEntry[] }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    {},
+    token,
+  );
+}
+
+export function inviteWorkspaceMember(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  input: {
+    email: string;
+    role: "owner" | "member";
+    keys: Array<{ epoch: number; wrappedKey: string }>;
+  },
+): Promise<{ ok: boolean; userId: string; role: string }> {
+  return request<{ ok: boolean; userId: string; role: string }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    { method: "POST", body: JSON.stringify(input) },
+    token,
+  );
+}
+
+export function rotateWorkspaceKeys(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  input: {
+    reason: "manual" | "member_removed" | "compromise";
+    removeUserId?: string;
+    keys: Array<{ userId: string; wrappedKey: string }>;
+  },
+): Promise<{ activeEpoch: number; removedUserId: string | null }> {
+  return request<{ activeEpoch: number; removedUserId: string | null }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/keys/rotate`,
+    { method: "POST", body: JSON.stringify(input) },
+    token,
+  );
+}
+
+export function removeWorkspaceMember(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  userId: string,
+  keys: Array<{ userId: string; wrappedKey: string }>,
+): Promise<{ ok: boolean; activeEpoch: number; removedUserId: string }> {
+  return request<{ ok: boolean; activeEpoch: number; removedUserId: string }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    { method: "DELETE", body: JSON.stringify({ keys }) },
+    token,
+  );
+}
+
+export interface SnapshotMetaWire {
+  snapshotId: string;
+  hasSnapshot: boolean;
+  restoreEpoch: number;
+  upToSeq: number | null;
+  keyEpoch?: number;
+  sealed: boolean;
+  oldestSeq?: number | null;
+  prunedEnvelopeCount?: number;
+}
+
+export function fetchSnapshotMeta(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<SnapshotMetaWire> {
+  return request<SnapshotMetaWire>(
+    serverUrl,
+    `/relay/v2/snapshot?workspaceId=${encodeURIComponent(workspaceId)}`,
+    {},
+    token,
+  );
+}
+
+export interface PruneWorkspaceResult {
+  workspaceId: string;
+  watermarkSeq: number;
+  snapshotId: string;
+  retentionDays: number;
+  prunedCount: number;
+  keptCount: number;
+  vacuumed: boolean;
+}
+
+/** Owner-only: physically prune pre-checkpoint envelopes after a fresh sealed checkpoint lands. */
+export function pruneWorkspaceLog(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  retentionDays = 0,
+): Promise<PruneWorkspaceResult> {
+  return request<PruneWorkspaceResult>(
+    serverUrl,
+    "/admin/prune",
+    { method: "POST", body: JSON.stringify({ workspaceId, retentionDays }) },
+    token,
+  );
+}

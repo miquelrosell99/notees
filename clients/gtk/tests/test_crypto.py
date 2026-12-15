@@ -39,9 +39,12 @@ from notees_gtk.core.protocol.crypto import (
     generate_workspace_key,
     key_verifier_of,
     open_asset_if_sealed,
+    open_sealed_key,
     pad_inner_envelope,
+    public_key_from_private,
     scrypt_key_bytes,
     seal_asset_if_keyed,
+    seal_key_for_public_key,
     subtree_key_id_of,
     unwrap_master_key,
     unwrap_workspace_key,
@@ -393,6 +396,23 @@ class TestEnvelopeV4KnownAnswerVectors:
         for vec in vectors["subtreeKeys"]:
             assert subtree_key_id_of(b64u_decode(vec["subtreeKeyB64u"])) == vec["keyId"]
             assert write_capability_hash_of(b64u_decode(vec["tokenB64u"])) == vec["tokenHash"]
+
+    def test_sealed_key_wrap_vectors_open_and_reproduce_byte_identically(self, vectors: dict[str, Any]) -> None:
+        for vec in vectors["sealedKeyWrap"]:
+            recipient_priv = b64u_decode(vec["recipientPrivateB64u"])
+            recipient_pub = b64u_decode(vec["recipientPublicB64u"])
+            key_bytes = b64u_decode(vec["keyB64u"])
+            assert public_key_from_private(recipient_priv) == recipient_pub
+            sealed = seal_key_for_public_key(
+                recipient_pub,
+                key_bytes,
+                ephemeral_private_key=b64u_decode(vec["ephemeralPrivateB64u"]),
+                iv=b64u_decode(vec["ivB64u"]),
+            )
+            assert sealed == vec["sealed"]
+            assert open_sealed_key(recipient_priv, vec["sealed"]) == key_bytes
+            with pytest.raises(ValueError, match="sealed key decryption failed"):
+                open_sealed_key(b"\x99" * 32, vec["sealed"])
 
     def test_keyring_selects_active_epoch_for_writes_and_key_epoch_for_reads(self) -> None:
         key0, key1 = b"\x11" * 32, b"\x22" * 32

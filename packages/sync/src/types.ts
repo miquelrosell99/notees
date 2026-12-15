@@ -167,6 +167,12 @@ export interface SyncEngineCallbacks {
   onParkedChanges?: (count: number) => void;
   /** Semantic conflicts between remote batches and local pending ops; never blocks apply. */
   onConflict?: (conflicts: SyncConflict[]) => void;
+  /**
+   * A fresh `workspace.key.rotate` op advanced the workspace's active key
+   * epoch past the crypto provider's current epoch. The host fetches the new
+   * epoch wrap (`GET /api/workspaces/:id/keys`) and calls `engine.setCrypto`.
+   */
+  onKeyEpochRotate?: (newEpoch: number, reason: string) => void;
   onSyncPhase?: (phase: string, message: string) => void;
   /** A realtime (WS) frame was applied to the store; the embedding client refreshes. */
   onRemoteBatch?: (appliedCount: number, info?: BatchChangeInfo) => void;

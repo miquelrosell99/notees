@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-15
 
+- **feat(cli): Multi-epoch workspace keyring resolution + `workspace.key.rotate` refresh.** `resolveKeyedCrypto` (cache, machine-key custody, and password unlock) now fetches the account X25519 seed (`GET /api/auth/me/keys`) and every epoch wrap (`GET /api/workspaces/:id/keys`), building a `keyringCryptoProvider` that opens both 60-byte master wraps and 92-byte X25519 sealed wraps and seals under the server's `activeEpoch`; single-key `/key` remains the fallback. `LocalWorkspace` refreshes the keyring and calls `engine.setCrypto` when a `workspace.key.rotate` marker advances the active epoch.
+  - Verification: `pnpm --filter @notees/cli typecheck` clean; `pnpm --filter @notees/cli test` 19 files / 350 tests green (incl. the X25519-sealed multi-epoch keyring pin in `test/key-cache.test.ts`).
+  - Files: `src/local-workspace.ts`, `test/key-cache.test.ts`, `CHANGELOG.md`.
+
 - **feat(cli): Envelope v4 sealed-metadata sync (lockstep with `@notees/protocol` + `@notees/sync`).** The CLI's push path seals `actorId`, `deviceId`, `client`, `hlc`, `timestamp`, `opType`, and `affectedNodeIds` inside the v4 `$e` record via `keyCryptoProvider` (only `{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } }` crosses the wire; `SyncEngine.push` sends `X-Actor-Id` for self-attribution). Checkpoint uploads and `FakeRelay` watermark by `upToSeq` + `keyEpoch` (HLC snapshot watermarks retired). Test harnesses (`fake-relay.ts`, `serve-harness.ts`, `workflow.test.ts`, `tag.test.ts`, `cli.test.ts`) open sealed stubs before asserting on `opType`/`client`/payloads.
   - Verification: `pnpm --filter @notees/cli typecheck` clean; `pnpm --filter @notees/cli test` 19 files / 349 tests green against the v4 TS server.
   - Files: `test/{fake-relay.ts,helpers/serve-harness.ts,cli.test.ts,tag.test.ts,workflow.test.ts}`, `AGENTS.md`, `CHANGELOG.md`.

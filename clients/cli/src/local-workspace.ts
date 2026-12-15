@@ -46,6 +46,8 @@ import {
   importWorkspaceKey,
   maxHlc,
   newEnvelope,
+  openSealedKey,
+  SEALED_KEY_RAW_BYTES,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   type ContentAst,
@@ -67,7 +69,15 @@ import {
   type StoreBackend,
 } from "@notees/store";
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
-import { HttpTransport, SyncEngine, SyncMeta, TransportError, keyCryptoProvider } from "@notees/sync";
+import {
+  HttpTransport,
+  SyncEngine,
+  SyncMeta,
+  TransportError,
+  keyCryptoProvider,
+  keyringCryptoProvider,
+  type EnvelopeCrypto,
+} from "@notees/sync";
 
 import { CliError, EXIT } from "./exit-codes.js";
 import { cachedMasterKey, storeCachedMasterKey } from "./state.js";
@@ -212,8 +222,9 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
       throw error;
     }
   }
-  let crypto: ReturnType<typeof keyCryptoProvider> | undefined;
+  let crypto: EnvelopeCrypto | undefined;
   let keySource: KeySource | null = null;
+  let refreshCrypto: (() => Promise<EnvelopeCrypto>) | undefined;
   if (custody !== null && custody.keyed) {
     if (custody.wrappedKey === undefined) {
       throw new CliError(
@@ -234,6 +245,14 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     });
     crypto = resolved.provider;
     keySource = resolved.source;
+    const masterKey = resolved.masterKey;
+    refreshCrypto = () =>
+      workspaceCryptoFromMaster(masterKey, custody.wrappedKey!, {
+        base,
+        apiKey: options.apiKey,
+        workspaceId: options.workspaceId,
+        fetchImpl,
+      });
   } else if (custody !== null) {
     // E2EE is the only mode: an unkeyed workspace is a pre-E2EE legacy row —
     // an unkeyed workspace is refused outright, never a plaintext session.
@@ -257,7 +276,7 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
   });
   const clock = new Clock(CLI_DEVICE_ID);
-  const session = new LocalWorkspace(options, store, transport, clock, crypto);
+  const session = new LocalWorkspace(options, store, transport, clock, crypto, refreshCrypto);
   session.keySource = keySource;
   try {
     await session.bootstrap();
@@ -302,17 +321,29 @@ export interface ResolveKeyedCryptoOptions {
  */
 export async function resolveKeyedCrypto(
   options: ResolveKeyedCryptoOptions,
-): Promise<{ provider: ReturnType<typeof keyCryptoProvider>; source: KeySource }> {
+): Promise<{ provider: EnvelopeCrypto; source: KeySource; masterKey: MasterCryptoKey }> {
+  const conn = {
+    base: options.base,
+    apiKey: options.apiKey,
+    workspaceId: options.workspaceId,
+    fetchImpl: options.fetchImpl,
+  };
   if (options.statePath !== undefined && options.stateKey !== undefined) {
-    const fromCache = await unlockFromCache(options.statePath, options.stateKey, options.wrappedKey);
-    if (fromCache !== undefined) return { provider: fromCache, source: "cache" };
+    const fromCache = await unlockFromCache(options.statePath, options.stateKey, options.wrappedKey, conn);
+    if (fromCache !== undefined) return { ...fromCache, source: "cache" };
   }
 
   // Machine-key custody: a key minted with custody opens the workspace with
   // no password (the token itself unwraps the master key) — tried before the
   // password path; a human key (404) or any failure falls through.
-  const fromMachine = await unlockFromMachineKey(options.base, options.apiKey, options.wrappedKey, options.fetchImpl);
-  if (fromMachine !== undefined) return { provider: fromMachine, source: "machine" };
+  const fromMachine = await unlockFromMachineKey(
+    options.base,
+    options.apiKey,
+    options.workspaceId,
+    options.wrappedKey,
+    options.fetchImpl,
+  );
+  if (fromMachine !== undefined) return { ...fromMachine, source: "machine" };
 
   const email = process.env.NOTEES_EMAIL;
   const password = process.env.NOTEES_PASSWORD;
@@ -326,7 +357,7 @@ export async function resolveKeyedCrypto(
   }
   const kdfRecord = await fetchKdfRecord(options.base, options.apiKey, options.fetchImpl);
   const { key, bytes } = await unwrapMasterKeyWithBytes(password, kdfRecord);
-  const provider = await workspaceCryptoFromMaster(key, options.wrappedKey);
+  const provider = await workspaceCryptoFromMaster(key, options.wrappedKey, conn);
   if (options.statePath !== undefined && options.stateKey !== undefined) {
     try {
       storeCachedMasterKey(options.statePath, options.stateKey, b64uEncode(bytes));
@@ -334,20 +365,21 @@ export async function resolveKeyedCrypto(
       // Cache write is best-effort, same as the web client's custody store.
     }
   }
-  return { provider, source: "password" };
+  return { provider, source: "password", masterKey: key };
 }
 
-/** Cache hit → the envelope crypto, or undefined (no cache / stale bytes). */
+/** Cache hit → the envelope crypto + master, or undefined (no cache / stale bytes). */
 async function unlockFromCache(
   statePath: string,
   stateKey: string,
   wrappedKey: string,
-): Promise<ReturnType<typeof keyCryptoProvider> | undefined> {
+  conn: { base: string; apiKey: string; workspaceId: string; fetchImpl: typeof fetch },
+): Promise<{ provider: EnvelopeCrypto; masterKey: MasterCryptoKey } | undefined> {
   const cached = cachedMasterKey(statePath, stateKey);
   if (cached === undefined) return undefined;
   try {
     const masterKey = await importMasterKey(b64uDecode(cached.bytes));
-    return await workspaceCryptoFromMaster(masterKey, wrappedKey);
+    return { provider: await workspaceCryptoFromMaster(masterKey, wrappedKey, conn), masterKey };
   } catch {
     return undefined;
   }
@@ -363,9 +395,10 @@ async function unlockFromCache(
 async function unlockFromMachineKey(
   base: string,
   apiKey: string,
+  workspaceId: string,
   wrappedKey: string,
   fetchImpl: typeof fetch,
-): Promise<ReturnType<typeof keyCryptoProvider> | undefined> {
+): Promise<{ provider: EnvelopeCrypto; masterKey: MasterCryptoKey } | undefined> {
   try {
     const response = await fetchImpl(`${base}/api/api-keys/self/custody`, {
       headers: { "x-api-key": apiKey },
@@ -380,22 +413,75 @@ async function unlockFromMachineKey(
     // only re-WRAPS the master).
     const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", unwrapped as never));
     const masterKey = await importMasterKey(raw);
-    return await workspaceCryptoFromMaster(masterKey, wrappedKey);
+    return {
+      provider: await workspaceCryptoFromMaster(masterKey, wrappedKey, { base, apiKey, workspaceId, fetchImpl }),
+      masterKey,
+    };
   } catch {
     return undefined;
   }
 }
 
-/** Unwrap the workspace key with the master key and build the envelope crypto provider. */
+type MasterCryptoKey = Parameters<typeof unwrapWorkspaceKey>[0];
+
+async function exportRaw(key: MasterCryptoKey): Promise<Uint8Array> {
+  return new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", key as never));
+}
+
+/**
+ * Unwrap the workspace key(s) with the account master key and build the
+ * envelope crypto provider. Fetches every epoch wrap held by this member
+ * (`GET /workspaces/:id/keys`) — 92-byte wraps open with the account X25519
+ * seed (`GET /auth/me/keys`, itself master-wrapped), 60-byte wraps open
+ * directly under the master. Falls back to the single `/key` wrap (epoch 0)
+ * when the workspace has no per-member keyring rows.
+ */
 async function workspaceCryptoFromMaster(
-  masterKey: Parameters<typeof unwrapWorkspaceKey>[0],
+  masterKey: MasterCryptoKey,
   wrappedKey: string,
-): Promise<ReturnType<typeof keyCryptoProvider>> {
+  conn?: { base: string; apiKey: string; workspaceId: string; fetchImpl: typeof fetch },
+): Promise<EnvelopeCrypto> {
+  if (conn !== undefined) {
+    const headers = { "x-api-key": conn.apiKey };
+    let seed: Uint8Array | null = null;
+    const kpRes = await conn.fetchImpl(`${conn.base}/api/auth/me/keys`, { headers }).catch(() => null);
+    if (kpRes !== null && kpRes.ok) {
+      const kp = (await kpRes.json()) as { wrappedPrivateKey: string };
+      try {
+        seed = await exportRaw(await unwrapWorkspaceKey(masterKey, kp.wrappedPrivateKey));
+      } catch {
+        seed = null;
+      }
+    }
+    const keysRes = await conn
+      .fetchImpl(`${conn.base}/api/workspaces/${encodeURIComponent(conn.workspaceId)}/keys`, { headers })
+      .catch(() => null);
+    if (keysRes !== null && keysRes.ok) {
+      const body = (await keysRes.json()) as {
+        activeEpoch: number;
+        keys: Array<{ epoch: number; wrappedKey: string }>;
+      };
+      if (body.keys.length > 0) {
+        const epochKeys = new Map<number, MasterCryptoKey>();
+        for (const row of body.keys) {
+          if (b64uDecode(row.wrappedKey).length === SEALED_KEY_RAW_BYTES) {
+            if (seed === null) {
+              throw new CliError(EXIT.auth, `workspace key epoch ${row.epoch} is X25519-sealed but the account keypair could not be opened`);
+            }
+            epochKeys.set(row.epoch, await importWorkspaceKey(await openSealedKey(seed, row.wrappedKey)));
+          } else {
+            epochKeys.set(row.epoch, await unwrapWorkspaceKey(masterKey, row.wrappedKey));
+          }
+        }
+        if (!epochKeys.has(body.activeEpoch)) {
+          throw new CliError(EXIT.auth, `workspace active key epoch ${body.activeEpoch} is missing from this member's keyring`);
+        }
+        return keyringCryptoProvider({ activeEpoch: body.activeEpoch, epochKeys });
+      }
+    }
+  }
   const workspaceKey = await unwrapWorkspaceKey(masterKey, wrappedKey);
-  // CryptoKey stays opaque (skipLibCheck resolves the protocol's webcrypto
-  // types) — export to raw bytes for importWorkspaceKey inline.
-  const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", workspaceKey as never));
-  return keyCryptoProvider(await importWorkspaceKey(raw));
+  return keyCryptoProvider(await importWorkspaceKey(await exportRaw(workspaceKey)));
 }
 
 /**
@@ -524,7 +610,8 @@ export class LocalWorkspace {
     readonly store: Store,
     private readonly transport: HttpTransport,
     private readonly clock: Clock,
-    private readonly crypto: ReturnType<typeof keyCryptoProvider> | undefined,
+    private crypto: EnvelopeCrypto | undefined,
+    private readonly refreshCrypto?: () => Promise<EnvelopeCrypto>,
   ) {}
 
   /** Engine bootstrap + one sync cycle (mirrors the web client's bootstrap). */
@@ -575,7 +662,7 @@ export class LocalWorkspace {
   }
 
   /** The workspace's E2EE provider (fails loud when custody is unresolved — e.g. the best-effort offline path). */
-  requireCrypto(): ReturnType<typeof keyCryptoProvider> {
+  requireCrypto(): EnvelopeCrypto {
     if (this.crypto === undefined) {
       throw new CliError(EXIT.auth, "workspace key unavailable — run `notees auth unlock` first");
     }
@@ -603,6 +690,17 @@ export class LocalWorkspace {
           },
           onError: (error) => {
             this.pushWarning = error.message;
+          },
+          onKeyEpochRotate: () => {
+            if (this.refreshCrypto === undefined) return;
+            void this.refreshCrypto()
+              .then((next) => {
+                this.crypto = next;
+                this.engine.setCrypto(next);
+              })
+              .catch((error: unknown) => {
+                this.pushWarning = `keyring refresh failed: ${error instanceof Error ? error.message : String(error)}`;
+              });
           },
         },
       });

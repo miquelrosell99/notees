@@ -45,6 +45,11 @@ export function writeDeviceSetting<T>(settingKey: string, value: T): void {
   );
 }
 
+/** Device-local envelope size-bucket padding setting key for a workspace (0 = off). */
+export function workspacePaddingSettingKey(workspaceId: string): string {
+  return `paddingBucket.${workspaceId}`;
+}
+
 /**
  * useDeviceSetting — state-backed access to a device setting. The returned
  * setter persists and notifies; `storage` / custom events re-read the value

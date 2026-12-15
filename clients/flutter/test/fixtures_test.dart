@@ -88,6 +88,7 @@ void main() {
     'uncapped-user-text.json',
     'workspace-feature-set.json',
     'workspace-feature-readitlater.json',
+    'workspace-key-rotate.json',
   ];
 
   List<Map<String, dynamic>> envelopesOf(Map<String, dynamic> fixture) =>

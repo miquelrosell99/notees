@@ -982,6 +982,10 @@ export interface WorkspaceClientOptions {
    * it throws at construction. Memory-only: the client never persists it.
    */
   workspaceKey?: Uint8Array;
+  /** Multi-epoch keyring (all held epoch keys + active epoch). Defaults to epoch 0 over `workspaceKey`. */
+  workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
+  /** Fired when an applied `workspace.key.rotate` op advances the active epoch past the current keyring. */
+  onKeyEpochRotate?: (newEpoch: number, reason: string) => void;
   deviceId?: string;
   client?: string;
   /**

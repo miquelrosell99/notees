@@ -209,6 +209,27 @@ class NodeCacheRepository {
 
   static const _lastSyncKey = 'sync_v1_last_sync';
 
+  /// The workspace's monotonic active key epoch (`workspace.key.rotate` markers; 0 default).
+  Future<int> getActiveKeyEpoch(String workspaceId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_state',
+      where: 'key = ?',
+      whereArgs: ['workspace_key_epoch.$workspaceId'],
+    );
+    if (rows.isEmpty) return 0;
+    return int.tryParse(rows.first['value'] as String? ?? '') ?? 0;
+  }
+
+  Future<void> setActiveKeyEpoch(String workspaceId, int epoch) async {
+    final db = await _database.database;
+    await db.insert(
+      'sync_state',
+      {'key': 'workspace_key_epoch.$workspaceId', 'value': '$epoch'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   Future<String?> getLastSync() async {
     final db = await _database.database;
     final rows = await db.query(

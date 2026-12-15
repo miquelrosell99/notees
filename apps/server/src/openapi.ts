@@ -611,6 +611,55 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { status: 204, description: "stored" },
     errors: ["unauthenticated", "forbidden", "validation_failed", "conflict"],
   }],
+  ["get", "/api/auth/me/keys", {
+    summary: "The account's X25519 key-distribution keypair (public key + master-wrapped private seed)",
+    tags: ["Account"],
+    success: { description: "{ publicKey, wrappedPrivateKey }" },
+    errors: ["unauthenticated", "not_found"],
+  }],
+  ["put", "/api/auth/me/keys", {
+    summary: "Install the account's X25519 key-distribution keypair (FIRST write wins)",
+    description: "Generated client-side; the private seed is stored only wrapped under the account master key. A second PUT with different material answers 409 so an account's keypair can never be silently replaced.",
+    tags: ["Account"],
+    success: { status: 204, description: "stored" },
+    errors: ["unauthenticated", "validation_failed", "conflict"],
+  }],
+  ["get", "/api/users/lookup", {
+    summary: "Look up an account by exact email for workspace invites (includes its X25519 public key)",
+    tags: ["Account"],
+    query: { email: { description: "exact account email", type: "string", required: true } },
+    errors: ["unauthenticated", "validation_failed", "not_found"],
+  }],
+  ["get", "/api/workspaces/:id/keys", {
+    summary: "The caller's workspace keyring: activeEpoch + all of the caller's epoch wraps",
+    description: "Member-only (404 for non-members, 403 for the operator key). Each wrap is either under the caller's master key or sealed to the caller's X25519 public key via sealKeyForPublicKey.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
+  ["get", "/api/workspaces/:id/members", {
+    summary: "List workspace members with roles, key-distribution public keys, and key status",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
+  ["post", "/api/workspaces/:id/members", {
+    summary: "Invite a member by email with sealed wraps for every epoch 0..activeEpoch (owner-only)",
+    description: "The owner seals the workspace keys to the invitee's X25519 public key client-side and posts all wraps in one transaction. 422 keypair_required when the invitee has not signed in to generate a keypair yet.",
+    tags: ["Workspaces"],
+    success: { status: 201, description: "{ ok, userId, role }" },
+    errors: ["unauthenticated", "forbidden", "validation_failed", "keypair_required", "not_found", "conflict"],
+  }],
+  ["post", "/api/workspaces/:id/keys/rotate", {
+    summary: "Rotate the workspace keyring to activeEpoch + 1 (owner-only; optional atomic member removal)",
+    description: "Stores wraps of the fresh epoch key for EVERY remaining member in one transaction, optionally removes `removeUserId` (membership + wraps + node grants), and bumps activeEpoch. Fails 422 without partial writes if any remaining member lacks a wrap. Key material never enters the op log; clients author the key-free `workspace.key.rotate` marker op.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+  }],
+  ["delete", "/api/workspaces/:id/members/:userId", {
+    summary: "Remove & rotate: revoke a member and rotate the workspace keyring in one transaction (owner-only)",
+    description: "Requires fresh epoch wraps for all remaining members on keyed workspaces — the removed member keeps only what they already synced and can never open post-rotation epochs.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+  }],
   ["put", "/api/workspaces/:id/edit-leases/:nodeId", {
     summary: "Acquire or renew this device's advisory edit lease on a node (upsert; TTL-extending)",
     description:

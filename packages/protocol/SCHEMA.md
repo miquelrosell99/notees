@@ -148,6 +148,15 @@ Per-workspace **feature toggles** ARE the core class families: each toggle is on
 
 ---
 
+## Workspace keyring epochs — `workspace.key.rotate` (NORMATIVE)
+
+- **`workspace.key.rotate { newEpoch: int 1..1_000_000, reason: "manual" | "member_removed" | "compromise" }`** — strict, **key-free** rotation marker (`target-less`: `affectedNodeIds` is `[]`). The derived projection stores `activeEpoch = max(stored, newEpoch)` per workspace (monotonic: a stale marker with `newEpoch <= activeEpoch` is a no-op, so delivery order never regresses the epoch). Canonical fixture `workspace-key-rotate.json`.
+- **No key material in the log.** Wrapping the new epoch key under the old epoch key inside the shared log would hand the new key to any removed member (or thief) holding the old key. Epoch wraps travel exclusively through the authenticated member keyring routes (`WIRE.md` "Workspace keyring & account X25519 keypairs"): each member's copy is either wrapped under their account master key (60-byte wrap) or sealed to their published X25519 public key (92-byte wrap, `X25519 + HKDF-SHA256 + AES-256-GCM`).
+- **Client custody & convergence.** Outgoing envelopes and checkpoints seal under the keyring's `activeEpoch`; incoming envelopes and checkpoints open under their clear `keyEpoch`. On `workspace.key.rotate`, clients whose `activeEpoch < newEpoch` refetch `/workspaces/:id/keys` and swap the engine's crypto provider (`setCrypto`), resetting the snapshot-upload watermark so a fresh checkpoint seals under the new epoch. Retiring old keys prunes pre-checkpoint envelopes only after the stored checkpoint's `keyEpoch` equals `activeEpoch` (`POST /api/admin/prune { retentionDays: 0 }`).
+- **Member removal = remove + rotate.** Removing a member deletes their membership, their key wraps, and their `node_grant`s atomically with installing `activeEpoch + 1` wraps for every remaining member. The removed member keeps only what they already synced under prior epochs (unavoidable in any offline-capable E2EE system) and cannot decrypt new content.
+
+---
+
 ## External-id mappings — `external_ref.*` (NORMATIVE, owner requirement 2026-10-23 — the plugin mapping substrate; SHIPPED, three-client converged)
 
 Importers and sync plugins (calendar providers, Readwise, read-it-later) need a durable **external → internal id mapping** — a Google Calendar event UID, a Readwise highlight id, a read-it-later entry id resolving to the notees node uuid — so re-runs **update** the mapped node instead of duplicating it (match by external id, never by title/content). The durable home is the **operation log**: not a device table (derived SQLite DBs are wipe-rebuildable — the mapping would die on rebuild) and not per-user server prefs (the wrong scope — mappings are per-workspace, plugin-owned). Log-carried mappings sync to every device, ride the backup, and converge by LWW.

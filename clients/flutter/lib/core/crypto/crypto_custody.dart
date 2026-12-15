@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/repositories/relay_client.dart';
 import '../../domain/models/relay/payload_crypto.dart';
+import '../../domain/services/keyring_crypto.dart';
 import '../secure/secure_storage.dart';
 
 /// Crypto custody — client-side key custody for the E2EE boundary
@@ -121,6 +122,7 @@ bool _persistWarned = false;
 void resetInMemoryCustodyForTests() {
   _masterKey = null;
   _activeWorkspaceId = null;
+  _accountSeed = null;
   _workspaceKeys.clear();
 }
 
@@ -213,6 +215,7 @@ Future<bool> restoreMasterKeyFromStorage() async {
 void clearCryptoCustody() {
   _masterKey = null;
   _activeWorkspaceId = null;
+  _accountSeed = null;
   _workspaceKeys.clear();
   final store = _resolveStore();
   if (store == null) return;
@@ -316,10 +319,78 @@ class EncryptedWorkspaceLockedError implements Exception {
 /// this session can supply it; [locked] reports a keyed workspace this
 /// session cannot open.
 class WorkspaceKeyResolution {
-  const WorkspaceKeyResolution({required this.key, required this.locked});
+  const WorkspaceKeyResolution({required this.key, required this.locked, this.keyring});
 
   final SecretKey? key;
   final bool locked;
+  final KeyringCrypto? keyring;
+}
+
+/// READ-ONLY account keypair fetch (the workspace-open path): unwraps the
+/// stored X25519 seed under [master], or returns null on 404 — never mints
+/// or PUTs a keypair during an open.
+Future<Uint8List?> readAccountPrivateSeed(RelayClient relay, SecretKey master) async {
+  final cached = _accountSeed;
+  if (cached != null) return cached;
+  final record = await relay.fetchAccountKeypair();
+  if (record == null) return null;
+  final seed = await (await _unwrapOrWrongMaster(master, record['wrappedPrivateKey'] as String)).extractBytes();
+  _accountSeed = Uint8List.fromList(seed);
+  return _accountSeed;
+}
+
+/// Deliberate key-management actions (rotate, invite): mints + wraps + stores
+/// the account X25519 keypair on first use (first write wins).
+Future<Uint8List> ensureAccountPrivateSeed(RelayClient relay, SecretKey master) async {
+  final cached = _accountSeed;
+  if (cached != null) return cached;
+  final existing = await readAccountPrivateSeed(relay, master);
+  if (existing != null) return existing;
+  final pair = await generateKeyDistributionKeypair();
+  try {
+    await relay.storeAccountKeypair(
+      publicKey: b64uEncode(pair.publicKey),
+      wrappedPrivateKey: await wrapWorkspaceKey(master, SecretKey(pair.privateKey)),
+    );
+    _accountSeed = pair.privateKey;
+    return pair.privateKey;
+  } on DioException catch (error) {
+    if (error.response?.statusCode == 409) {
+      final winner = await readAccountPrivateSeed(relay, master);
+      if (winner != null) return winner;
+    }
+    rethrow;
+  }
+}
+
+Uint8List? _accountSeed;
+
+/// Resolves every epoch wrap this member holds (`GET /workspaces/:id/keys`),
+/// or null when the workspace has no per-member keyring rows.
+Future<KeyringCrypto?> resolveWorkspaceKeyring(Dio dio, String workspaceId) async {
+  final master = _masterKey;
+  if (master == null) return null;
+  final relay = RelayClient(dio: dio);
+  Uint8List? seed;
+  try {
+    seed = await readAccountPrivateSeed(relay, master);
+  } on DioException {
+    seed = null;
+  }
+  final wire = await relay.fetchWorkspaceKeyring(workspaceId);
+  final rows = wire?['keys'];
+  if (wire == null || rows is! List || rows.isEmpty) return null;
+  final keyring = await keyringFromWraps(
+    masterKey: master,
+    activeEpoch: wire['activeEpoch'] as int,
+    wraps: rows.cast<Map<String, dynamic>>(),
+    privateSeed: seed,
+  );
+  final active = keyring.keyring.epochKeys[keyring.activeEpoch];
+  if (active != null) {
+    _workspaceKeys[workspaceId] = active;
+  }
+  return keyring;
 }
 
 /// Resolves the workspace key for an open, fail-loud:
@@ -345,6 +416,15 @@ Future<WorkspaceKeyResolution> resolveWorkspaceKey(
   final master = _masterKey;
   if (master != null) {
     try {
+      final keyring = await resolveWorkspaceKeyring(dio, workspaceId);
+      if (keyring != null) {
+        final active = keyring.keyring.epochKeys[keyring.activeEpoch]!;
+        return WorkspaceKeyResolution(
+          key: active,
+          keyring: keyring,
+          locked: false,
+        );
+      }
       return WorkspaceKeyResolution(
         key: await ensureWorkspaceKey(dio, workspaceId),
         locked: false,
@@ -353,7 +433,11 @@ Future<WorkspaceKeyResolution> resolveWorkspaceKey(
       final wrapped = await relay
           .fetchWorkspaceKey(workspaceId)
           .catchError((Object _) => null);
-      if (wrapped != null) {
+      final keyringRow = await relay
+          .fetchWorkspaceKeyring(workspaceId)
+          .catchError((Object _) => null);
+      final hasKeyringRows = (keyringRow?['keys'] as List?)?.isNotEmpty ?? false;
+      if (wrapped != null || hasKeyringRows) {
         return const WorkspaceKeyResolution(key: null, locked: true);
       }
       return WorkspaceKeyResolution(key: null, locked: error is! DioException);

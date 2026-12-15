@@ -275,8 +275,9 @@ a positive server answer; **(4)** the resolver never writes custody (persistence
 |---|---|---|---|
 | offline | (no server) | hit | key restored — sealed open |
 | offline | (no server) | miss | **locked** (fail closed) |
-| session + master | wrap 200, unwraps | — | key |
-| session + master | wrap present, unwrap fails | hit or miss | **locked** (fail loud — positive answer beats custody) |
+| session + master | `/keys` 200 with epoch rows, all unwrap (60B master wrap / 92B X25519 sealed wrap) | — | active-epoch key + full `workspaceKeyring` |
+| session + master | `/keys` 404 or empty → `/key` wrap 200, unwraps | — | epoch-0 key (+ single-epoch keyring) |
+| session + master | wrap present (`/keys` or `/key`), unwrap fails | hit or miss | **locked** (fail loud — positive answer beats custody) |
 | session + master | network failure | hit | key restored (sealed outage reopen) |
 | session + master | network failure / HTTP error | miss | **locked** |
 | session + master | key route 404 | — | adoption offer (device key + content) or plaintext → **open refusal** |
@@ -290,8 +291,12 @@ a positive server answer; **(4)** the resolver never writes custody (persistence
 | API key | listing: unknown | hit + content | adoption offer (confirm needs a password session) |
 | API key | listing unreachable | — | **locked** (a miss is not knowledge) |
 
-Pinned across `keying-unconditional`, `device-key-custody`, `offline-keying`,
-`adoption-offer`, `key-workspace-modal`, and `unlock-flow` in `apps/web/test/`.
+Pinned across `key-resolution-table`, `keying-unconditional`, `device-key-custody`,
+`offline-keying`, `adoption-offer`, `key-workspace-modal`, `workspace-keyring`,
+and `unlock-flow` in `apps/web/test/`. On the open path the account keypair
+fetch (`GET /auth/me/keys`) is strictly READ-ONLY — provisioning
+(`ensureAccountPrivateSeed`) runs only on deliberate key-management actions
+(rotate / invite / publish).
 
 
 ## 9. Docker + Compose (shipped 2026-09-26; plain-Docker deploy since 2026-10-04)

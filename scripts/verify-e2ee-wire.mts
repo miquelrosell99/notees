@@ -13,16 +13,21 @@
  *      The master key is derived from the password alone (scrypt, params from
  *      the record) — the verifier inside unwrapMasterKey fail-fasts on a
  *      wrong password before anything else happens.
- *   2. GET /workspaces → per workspace: GET /workspaces/:id/key (user custody)
- *      → unwrap the workspace key under the master. A 404 means the workspace
- *      is UNSEALED — the script says so loudly instead of skipping it.
+ *   2. GET /auth/me/keys (optional account X25519 key-distribution keypair,
+ *      private seed wrapped under the master) → GET /workspaces → per
+ *      workspace: GET /workspaces/:id/keys returns every epoch wrap held by
+ *      this member (master-wrapped 60-byte wraps and/or X25519-sealed 92-byte
+ *      wraps); workspaces without a keyring fall back to GET /workspaces/:id/key.
+ *      A 404 on both means the workspace is UNSEALED — the script says so
+ *      loudly instead of skipping it.
  *   3. POST /relay/v2/catch-up pages the relay log: EVERY envelope must be a
  *      v4 wire stub whose payload is the reserved {"$e": {iv, ct}} slot.
- *      Each one is decrypted with the workspace key (AAD binds ciphertext to
- *      its envelope id + workspace id + keyEpoch + keyId?) and the opened
- *      inner record is validated against the strict op-payload registry — a
- *      green run proves not just "the bytes are encrypted" but "they decrypt
- *      to well-formed operations under a password-only key".
+ *      Each one is decrypted with the workspace key for its clear `keyEpoch`
+ *      (AAD binds ciphertext to its envelope id + workspace id + keyEpoch +
+ *      keyId?) and the opened inner record is validated against the strict
+ *      op-payload registry — a green run proves not just "the bytes are
+ *      encrypted" but "they decrypt to well-formed operations under a
+ *      password-only key".
  *
  * A plaintext payload anywhere in a member workspace's log = VERIFY-E2EE-FAIL.
  * Zero envelopes + a key present = an empty keyed workspace, which passes honestly.
@@ -50,9 +55,13 @@ import { createInterface } from "node:readline";
 // Protocol via src (tsx), the same dev-condition the house migration scripts
 // use — the bare specifier does not resolve from scripts/.
 import {
+  b64uDecode,
   decryptEnvelope,
+  importWorkspaceKey,
   isEncryptedPayload,
+  openSealedKey,
   payloadSchemaFor,
+  SEALED_KEY_RAW_BYTES,
   unwrapMasterKey,
   unwrapWorkspaceKey,
   wireEnvelopeSchema,
@@ -162,12 +171,74 @@ interface CatchUpResponse {
   hasMore: boolean;
 }
 
+interface AccountKeypairResponse {
+  publicKey: string;
+  wrappedPrivateKey: string;
+}
+
+interface WorkspaceKeyringResponse {
+  activeEpoch: number;
+  keys: Array<{ epoch: number; wrappedKey: string }>;
+}
+
+type WorkspaceKeyring = Map<number, CryptoKey>;
+
+async function openMemberWrap(
+  master: CryptoKey,
+  privateSeed: Uint8Array | null,
+  wrappedKey: string,
+): Promise<CryptoKey> {
+  if (b64uDecode(wrappedKey).length === SEALED_KEY_RAW_BYTES) {
+    if (privateSeed === null) {
+      throw new Error("workspace key wrap is X25519-sealed but the account has no keypair");
+    }
+    return importWorkspaceKey(await openSealedKey(privateSeed, wrappedKey));
+  }
+  return unwrapWorkspaceKey(master, wrappedKey);
+}
+
+async function fetchWorkspaceKeyring(
+  server: string,
+  token: string,
+  master: CryptoKey,
+  privateSeed: Uint8Array | null,
+  workspaceId: string,
+): Promise<WorkspaceKeyring | null> {
+  const keyring: WorkspaceKeyring = new Map();
+  try {
+    const keyringRow = await api<WorkspaceKeyringResponse>(
+      server,
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/keys`,
+      token,
+    );
+    for (const row of keyringRow.keys) {
+      keyring.set(row.epoch, await openMemberWrap(master, privateSeed, row.wrappedKey));
+    }
+  } catch (error) {
+    if ((error as Error & { status?: number }).status !== 404) throw error;
+  }
+  if (keyring.size > 0) return keyring;
+  try {
+    const keyRow = await api<{ wrappedKey: string }>(
+      server,
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/key`,
+      token,
+    );
+    keyring.set(0, await openMemberWrap(master, privateSeed, keyRow.wrappedKey));
+    return keyring;
+  } catch (error) {
+    if ((error as Error & { status?: number }).status === 404) return null;
+    throw error;
+  }
+}
+
 // --- verification -------------------------------------------------------------------
 
 interface WorkspaceReport {
   id: string;
   name: string;
   keyed: boolean;
+  epochs: number[];
   envelopes: number;
   decrypted: number;
   plaintext: number;
@@ -178,14 +249,15 @@ interface WorkspaceReport {
 async function verifyWorkspace(
   server: string,
   token: string,
-  workspaceKey: CryptoKey | null,
+  keyring: WorkspaceKeyring | null,
   entry: WorkspaceEntry,
   maxEnvelopes: number | null,
 ): Promise<WorkspaceReport> {
   const report: WorkspaceReport = {
     id: entry.id,
     name: entry.name ?? "Unnamed",
-    keyed: workspaceKey !== null,
+    keyed: keyring !== null,
+    epochs: keyring !== null ? [...keyring.keys()].sort((a, b) => a - b) : [],
     envelopes: 0,
     decrypted: 0,
     plaintext: 0,
@@ -218,9 +290,14 @@ async function verifyWorkspace(
         continue;
       }
       const envelope = parsed.data;
-      if (workspaceKey === null) continue; // counted above; the unkeyed arm fails the run
+      if (keyring === null) continue; // counted above; the unkeyed arm fails the run
+      const epochKey = keyring.get(envelope.keyEpoch);
+      if (epochKey === undefined) {
+        report.failures.push(`${envelope.id}: no key held for keyEpoch ${envelope.keyEpoch}`);
+        continue;
+      }
       try {
-        const opened = await decryptEnvelope(workspaceKey, envelope);
+        const opened = await decryptEnvelope(epochKey, envelope);
         const schema = payloadSchemaFor(opened.opType);
         if (schema === undefined) {
           report.failures.push(`${envelope.id}: unknown opType "${opened.opType}"`);
@@ -253,6 +330,17 @@ async function run(options: Options & { password: string }): Promise<number> {
   const master = await unwrapMasterKey(options.password, login.kdf);
   console.log(`account: ${options.email} — master key derived (verifier ok)`);
 
+  let privateSeed: Uint8Array | null = null;
+  try {
+    const keypair = await api<AccountKeypairResponse>(options.server, "/api/auth/me/keys", login.token);
+    privateSeed = await openMemberWrap(master, null, keypair.wrappedPrivateKey).then((k) =>
+      crypto.subtle.exportKey("raw", k).then((buf) => new Uint8Array(buf)),
+    );
+    console.log("account: X25519 key-distribution keypair unwrapped");
+  } catch (error) {
+    if ((error as Error & { status?: number }).status !== 404) throw error;
+  }
+
   const listing = await api<{ workspaces: WorkspaceEntry[] }>(
     options.server,
     "/api/workspaces",
@@ -272,30 +360,25 @@ async function run(options: Options & { password: string }): Promise<number> {
   let failed = false;
   const reports: WorkspaceReport[] = [];
   for (const entry of selected) {
-    let workspaceKey: CryptoKey | null = null;
-    try {
-      const keyRow = await api<{ wrappedKey: string }>(
-        options.server,
-        `/api/workspaces/${encodeURIComponent(entry.id)}/key`,
-        login.token,
-      );
-      workspaceKey = await unwrapWorkspaceKey(master, keyRow.wrappedKey);
-    } catch (error) {
-      if ((error as Error & { status?: number }).status === 404) {
-        console.log(`workspace ${entry.id} (${entry.name ?? "Unnamed"}): NO WRAPPED KEY — unsealed`);
-      } else {
-        throw error;
-      }
+    const keyring = await fetchWorkspaceKeyring(
+      options.server,
+      login.token,
+      master,
+      privateSeed,
+      entry.id,
+    );
+    if (keyring === null) {
+      console.log(`workspace ${entry.id} (${entry.name ?? "Unnamed"}): NO WRAPPED KEY — unsealed`);
     }
     const report = await verifyWorkspace(
       options.server,
       login.token,
-      workspaceKey,
+      keyring,
       entry,
       options.maxEnvelopes,
     );
     reports.push(report);
-    const tag = report.keyed ? "keyed" : "UNSEALED";
+    const tag = report.keyed ? `keyed (epochs ${report.epochs.join(", ")})` : "UNSEALED";
     console.log(
       `workspace ${report.id} (${report.name}): ${tag} — ` +
         `${report.envelopes} envelope(s), ${report.decrypted} decrypted+validated, ` +

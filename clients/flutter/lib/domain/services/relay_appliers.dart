@@ -181,6 +181,7 @@ class RelayAppliers {
     // payload's `cardId` (not `objectId`), and routes the same way.
     if (objectId.isEmpty &&
         envelope.opType != 'workspace.feature.set' &&
+        envelope.opType != 'workspace.key.rotate' &&
         envelope.opType != 'trash.empty' &&
         envelope.opType != 'external_ref.set' &&
         envelope.opType != 'external_ref.delete' &&
@@ -266,6 +267,8 @@ class RelayAppliers {
         return _applyCollectionMember(envelope, payload, present: false);
       case 'workspace.feature.set':
         return _applyWorkspaceFeatureSet(envelope, payload);
+      case 'workspace.key.rotate':
+        return _applyWorkspaceKeyRotate(envelope, payload);
       case 'external_ref.set':
         return _applyExternalRefSet(envelope, payload);
       case 'external_ref.delete':
@@ -300,6 +303,18 @@ class RelayAppliers {
         );
         return false;
     }
+  }
+
+  /// Monotonic key-free rotation marker (`applyWorkspaceKeyRotate` in appliers.ts).
+  Future<bool> _applyWorkspaceKeyRotate(
+    OperationEnvelope envelope,
+    Map<String, dynamic> payload,
+  ) async {
+    final newEpoch = payload['newEpoch'] as int;
+    final current = await _cache.getActiveKeyEpoch(envelope.workspaceId);
+    if (newEpoch <= current) return false;
+    await _cache.setActiveKeyEpoch(envelope.workspaceId, newEpoch);
+    return true;
   }
 
   // --- objects ----------------------------------------------------------------

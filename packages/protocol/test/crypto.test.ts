@@ -377,3 +377,42 @@ describe("asset-byte sealing (iv external, blob = tag ‖ ct)", () => {
     await expect(decryptAssetBytes(other, sealed.iv, sealed.blob)).rejects.toThrow();
   });
 });
+
+describe("X25519 account keypairs + sealed key wraps", () => {
+  it("seals epoch keys to a member's public key without sharing master keys", async () => {
+    const { generateKeyDistributionKeypair, publicKeyFromPrivate, sealKeyForPublicKey, openSealedKey } =
+      await import("../src/index.js");
+    const owner = await generateKeyDistributionKeypair();
+    const member = await generateKeyDistributionKeypair();
+    expect(owner.publicKey).toHaveLength(32);
+    expect(owner.privateKey).toHaveLength(32);
+    expect(await publicKeyFromPrivate(member.privateKey)).toEqual(member.publicKey);
+
+    const epoch1 = new Uint8Array(32).fill(0x77);
+    const sealed = await sealKeyForPublicKey(member.publicKey, epoch1);
+    expect(await openSealedKey(member.privateKey, sealed)).toEqual(epoch1);
+    await expect(openSealedKey(owner.privateKey, sealed)).rejects.toThrow();
+    await expect(openSealedKey(member.privateKey, `${sealed.slice(0, -2)}AA`)).rejects.toThrow();
+  });
+
+  it("matches the deterministic sealedKeyWrap vector byte-for-byte", async () => {
+    const { sealKeyForPublicKey, openSealedKey, b64uDecode, publicKeyFromPrivate } = await import("../src/index.js");
+    const { readFileSync } = await import("node:fs");
+    const { join, dirname } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const vectors = JSON.parse(
+      readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "test-vectors", "e2ee.json"), "utf8"),
+    ) as { sealedKeyWrap: Array<{ recipientPrivateB64u: string; recipientPublicB64u: string; ephemeralPrivateB64u: string; keyB64u: string; ivB64u: string; sealed: string }> };
+    for (const vec of vectors.sealedKeyWrap) {
+      const recipientPriv = b64uDecode(vec.recipientPrivateB64u);
+      const recipientPub = await publicKeyFromPrivate(recipientPriv);
+      expect(b64uEncode(recipientPub)).toBe(vec.recipientPublicB64u);
+      const sealed = await sealKeyForPublicKey(recipientPub, b64uDecode(vec.keyB64u), {
+        ephemeralPrivateKey: b64uDecode(vec.ephemeralPrivateB64u),
+        iv: b64uDecode(vec.ivB64u),
+      });
+      expect(sealed).toBe(vec.sealed);
+      expect(await openSealedKey(recipientPriv, vec.sealed)).toEqual(b64uDecode(vec.keyB64u));
+    }
+  });
+});

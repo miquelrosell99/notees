@@ -335,6 +335,8 @@ export function AppBody(props: AppBodyProps) {
             serverUrl={serverUrl}
             token={token}
             user={user}
+            client={client}
+            isOffline={offline}
             onSignOut={() => void handleSignOut()}
             onForgetServer={() => handleForgetServer()}
             onConnectServer={(url) => handleConnectServer(url)}

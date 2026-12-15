@@ -40,7 +40,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from notees_gtk.core.protocol.models import PROTOCOL_VERSION, InnerEnvelopeV4, RelayEnvelope, WireEnvelope
@@ -53,6 +56,9 @@ __all__ = [
     "SCRYPT_N",
     "SCRYPT_P",
     "SCRYPT_R",
+    "SEALED_KEY_INFO",
+    "SEALED_KEY_RAW_BYTES",
+    "KeyDistributionKeypair",
     "KdfRecord",
     "KeyringCrypto",
     "SealedAsset",
@@ -70,15 +76,20 @@ __all__ = [
     "encrypt_envelope",
     "encrypt_payload",
     "envelope_aad",
+    "generate_key_distribution_keypair",
     "generate_master_key",
     "generate_subtree_key_bytes",
     "generate_workspace_key",
     "generate_write_capability_token",
     "key_verifier_of",
+    "keyring_from_wraps",
     "open_asset_if_sealed",
+    "open_sealed_key",
     "pad_inner_envelope",
+    "public_key_from_private",
     "scrypt_key_bytes",
     "seal_asset_if_keyed",
+    "seal_key_for_public_key",
     "subtree_key_id_of",
     "unwrap_master_key",
     "unwrap_workspace_key",
@@ -366,6 +377,110 @@ def write_capability_hash_of(token_bytes: bytes) -> str:
     """Server-stored hash of a write-capability token: ``b64u(SHA-256(token)) ``."""
     _check_key_bytes("write capability token", token_bytes)
     return b64u_encode(hashlib.sha256(token_bytes).digest())
+
+
+SEALED_KEY_INFO = b"notees-sealed-key-v1"
+SEALED_KEY_RAW_BYTES = 32 + 12 + 16 + 32
+
+
+@dataclass(frozen=True)
+class KeyDistributionKeypair:
+    """Raw 32-byte X25519 account key-distribution keypair."""
+
+    public_key: bytes
+    private_key: bytes
+
+
+def public_key_from_private(private_key_seed: bytes) -> bytes:
+    """Derive the raw 32-byte X25519 public key from a raw 32-byte seed."""
+    _check_key_bytes("X25519 private seed", private_key_seed)
+    return X25519PrivateKey.from_private_bytes(private_key_seed).public_key().public_bytes_raw()
+
+
+def generate_key_distribution_keypair() -> KeyDistributionKeypair:
+    """Mint a fresh X25519 account key-distribution keypair (raw 32-byte keys)."""
+    priv = X25519PrivateKey.generate()
+    seed = priv.private_bytes_raw()
+    return KeyDistributionKeypair(public_key=public_key_from_private(seed), private_key=seed)
+
+
+def _sealed_wrap_key(shared: bytes, salt: bytes) -> bytes:
+    return HKDF(algorithm=SHA256(), length=32, salt=salt, info=SEALED_KEY_INFO).derive(shared)
+
+
+def seal_key_for_public_key(
+    recipient_public_key: bytes,
+    key_bytes: bytes,
+    *,
+    ephemeral_private_key: bytes | None = None,
+    iv: bytes | None = None,
+) -> str:
+    """Seal 32 key bytes to a recipient's X25519 public key.
+
+    Layout (92 raw bytes): ``b64u(ephemeralPublic(32) ‖ iv(12) ‖ tag(16) ‖ ct(32)) ``.
+    ``ephemeral_private_key `` / ``iv `` exist for deterministic known-answer
+    vectors; production callers omit them.
+    """
+    _check_key_bytes("recipient public key", recipient_public_key)
+    _check_key_bytes("sealed key", key_bytes)
+    recipient_pub = X25519PublicKey.from_public_bytes(recipient_public_key)
+    eph_priv = X25519PrivateKey.from_private_bytes(ephemeral_private_key or secrets.token_bytes(32))
+    eph_public = eph_priv.public_key().public_bytes_raw()
+    wrap_key = _sealed_wrap_key(eph_priv.exchange(recipient_pub), eph_public + recipient_public_key)
+    nonce = iv or secrets.token_bytes(GCM_NONCE_BYTES)
+    sealed = AESGCM(wrap_key).encrypt(nonce, key_bytes, recipient_public_key)
+    ct, tag = sealed[:-GCM_TAG_BYTES], sealed[-GCM_TAG_BYTES:]
+    return b64u_encode(eph_public + nonce + tag + ct)
+
+
+def open_sealed_key(recipient_private_key: bytes, sealed_text: str) -> bytes:
+    """Open a :func:`seal_key_for_public_key` wrap with the recipient's raw 32-byte X25519 seed."""
+    _check_key_bytes("X25519 private seed", recipient_private_key)
+    raw = b64u_decode(sealed_text)
+    if len(raw) != SEALED_KEY_RAW_BYTES:
+        raise ValueError(f"malformed sealed key: expected {SEALED_KEY_RAW_BYTES} bytes, got {len(raw)}")
+    eph_public = raw[:32]
+    iv, tag, ct = raw[32:44], raw[44:60], raw[60:]
+    priv = X25519PrivateKey.from_private_bytes(recipient_private_key)
+    recipient_public = priv.public_key().public_bytes_raw()
+    shared = priv.exchange(X25519PublicKey.from_public_bytes(eph_public))
+    wrap_key = _sealed_wrap_key(shared, eph_public + recipient_public)
+    try:
+        opened = AESGCM(wrap_key).decrypt(iv, ct + tag, recipient_public)
+    except InvalidTag as exc:
+        raise ValueError("sealed key decryption failed") from exc
+    _check_key_bytes("opened sealed key", opened)
+    return opened
+
+
+def keyring_from_wraps(
+    master_key: bytes,
+    active_epoch: int,
+    wraps: list[dict[str, Any]],
+    *,
+    private_seed: bytes | None = None,
+    padding_bucket: int = 0,
+) -> KeyringCrypto:
+    """Open a member's ``GET /workspaces/:id/keys `` rows into a :class:`KeyringCrypto`.
+
+    92-byte wraps open with ``private_seed `` (X25519); 60-byte wraps open
+    directly under ``master_key ``. Fails loud when the active epoch is absent.
+    """
+    epoch_keys: dict[int, bytes] = {}
+    for row in wraps:
+        epoch = int(row["epoch"])
+        wrapped = str(row["wrappedKey"])
+        if len(b64u_decode(wrapped)) == SEALED_KEY_RAW_BYTES:
+            if private_seed is None:
+                raise ValueError(f"workspace key epoch {epoch} is X25519-sealed but no account keypair is available")
+            epoch_keys[epoch] = open_sealed_key(private_seed, wrapped)
+        else:
+            epoch_keys[epoch] = unwrap_workspace_key(master_key, wrapped)
+    if active_epoch not in epoch_keys:
+        raise ValueError(f"workspace active key epoch {active_epoch} is missing from this member's keyring")
+    return KeyringCrypto(
+        WorkspaceKeyring(active_epoch=active_epoch, epoch_keys=epoch_keys, padding_bucket=padding_bucket)
+    )
 
 
 def decrypt_payload(workspace_key: bytes, aad: str, slot: dict[str, str]) -> dict[str, Any]:

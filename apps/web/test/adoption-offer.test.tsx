@@ -90,6 +90,9 @@ function adoptionServer() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       state.gets += 1;
       if (!state.hasWrap) {

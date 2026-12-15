@@ -474,6 +474,27 @@ void main() {
       }
     });
 
+    test('sealedKeyWrap reproduces byte-identical X25519 wraps and opens them', () async {
+      for (final raw in (vectors['sealedKeyWrap'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        final recipientPriv = b64uDecode(raw['recipientPrivateB64u'] as String);
+        final recipientPub = b64uDecode(raw['recipientPublicB64u'] as String);
+        final keyBytes = b64uDecode(raw['keyB64u'] as String);
+        expect(await publicKeyFromPrivate(recipientPriv), recipientPub);
+        final sealed = await sealKeyForPublicKey(
+          recipientPub,
+          keyBytes,
+          ephemeralPrivateKey: b64uDecode(raw['ephemeralPrivateB64u'] as String),
+          iv: b64uDecode(raw['ivB64u'] as String),
+        );
+        expect(sealed, raw['sealed']);
+        expect(await openSealedKey(recipientPriv, raw['sealed'] as String), keyBytes);
+        await expectLater(
+          openSealedKey(List<int>.filled(32, 0x99), raw['sealed'] as String),
+          throwsA(isA<FormatException>()),
+        );
+      }
+    });
+
     test('KeyringCrypto seals under activeEpoch and opens prior epochs', () async {
       final key0 = SecretKey(List<int>.filled(32, 0x11));
       final key1 = SecretKey(List<int>.filled(32, 0x22));

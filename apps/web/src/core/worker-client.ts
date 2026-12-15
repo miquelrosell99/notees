@@ -24,6 +24,7 @@
 import { startTransition } from "react";
 
 import { importWorkspaceKey, type ContentAst, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
+import { deserializeWorkspaceKeyring, keyringCryptoProvider } from "@notees/sync";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
 import type { CompileOptions } from "@notees/query";
@@ -249,6 +250,10 @@ export interface WorkerClientOptions {
   offline?: boolean;
   /** Raw 32-byte workspace key (required — E2EE is the only mode). */
   workspaceKey: Uint8Array;
+  /** Multi-epoch keyring (defaults to epoch 0 over `workspaceKey`). */
+  workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
+  /** Fired worker-side when an applied `workspace.key.rotate` advances the active epoch. */
+  onKeyEpochRotate?: (newEpoch: number, reason: string) => void;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
   deviceId?: string;
   /**
@@ -321,6 +326,7 @@ export class WorkerClient {
     onSyncPhase?: (phase: string, message: string) => void,
     onSyncProgress?: (applied: number, total: number) => void,
     workspaceKey?: Uint8Array,
+    options?: { workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring },
   ) {
     if (workspaceKey === undefined) {
       throw new Error("WorkerClient requires workspaceKey — E2EE is the only mode");
@@ -331,6 +337,7 @@ export class WorkerClient {
     this.apiKey = apiKey;
     this.offline = offline;
     this.workspaceKey = workspaceKey;
+    this.workspaceKeyring = options?.workspaceKeyring;
     this.onSyncPhase = onSyncPhase;
     this.onSyncProgress = onSyncProgress;
     worker.onmessage = this.handleMessage;
@@ -355,15 +362,20 @@ export class WorkerClient {
   };
 
   private readonly onSyncPhase: ((phase: string, message: string) => void) | undefined;
+  private onKeyEpochRotate: ((newEpoch: number, reason: string) => void) | undefined;
   /** Latest boot-time OPFS durability probe (the {type: "storageHealth"} push). */
   private lastStorageHealth: StorageHealth | null = null;
   private readonly onSyncProgress: ((applied: number, total: number) => void) | undefined;
   /** The E2EE workspace key, forwarded to the read replica's init (sealed-snapshot restores). */
-  private readonly workspaceKey: Uint8Array;
+  private workspaceKey: Uint8Array;
+  private workspaceKeyring: import("@notees/sync").SerializedWorkspaceKeyring | undefined;
   private cryptoProvider: Promise<EnvelopeCrypto> | null = null;
 
   private envelopeCrypto(): Promise<EnvelopeCrypto> {
-    this.cryptoProvider ??= importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
+    this.cryptoProvider ??=
+      this.workspaceKeyring !== undefined
+        ? deserializeWorkspaceKeyring(this.workspaceKeyring).then(keyringCryptoProvider)
+        : importWorkspaceKey(this.workspaceKey).then(keyCryptoProvider);
     return this.cryptoProvider;
   }
 
@@ -381,6 +393,7 @@ export class WorkerClient {
       options.onSyncPhase,
       options.onSyncProgress,
       options.workspaceKey,
+      options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : undefined,
     );
     // The replication channel exists before the writer's init so its end
     // rides the init message (transferred) — the writer installs the
@@ -394,8 +407,10 @@ export class WorkerClient {
       apiKey: options.apiKey,
       offline: options.offline === true,
       workspaceKey: options.workspaceKey,
+      ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
     };
+    client.onKeyEpochRotate = options.onKeyEpochRotate;
     await client.call("init", [init], channel !== null ? [channel.port1] : []);
     if (channel !== null && options.spawnReader !== undefined) {
       client.attachReader(options.spawnReader(), channel.port2, options.sqlWasmUrl);
@@ -423,6 +438,7 @@ export class WorkerClient {
         workspaceId: this.workspaceId,
         offline: this.offline,
         workspaceKey: this.workspaceKey,
+        ...(this.workspaceKeyring !== undefined ? { workspaceKeyring: this.workspaceKeyring } : {}),
       },
     ], [port]).catch((error: unknown) => {
       this.handleReaderFailure(
@@ -513,7 +529,12 @@ export class WorkerClient {
       | (ChangeNotification & { type: "changed" })
       | { type: "syncPhase"; phase: string; message: string }
       | { type: "syncProgress"; applied: number; total: number }
+      | { type: "keyEpochRotate"; newEpoch: number; reason: string }
       | ({ type: "storageHealth" } & StorageHealth);
+    if ("type" in message && message.type === "keyEpochRotate") {
+      this.onKeyEpochRotate?.(message.newEpoch, message.reason);
+      return;
+    }
     if ("type" in message && message.type === "changed") {
       this.handleChanged(message);
       return;
@@ -1615,6 +1636,21 @@ export class WorkerClient {
   /** No-op when the worker already booted this workspace (init bootstraps it). */
   async bootstrapWorkspace(workspaceId: string): Promise<void> {
     await this.call("bootstrapWorkspace", [workspaceId]);
+  }
+
+  async updateWorkspaceKeyring(keyring: import("@notees/sync").SerializedWorkspaceKeyring): Promise<void> {
+    await this.call("updateWorkspaceKeyring", [keyring]);
+    this.workspaceKeyring = keyring;
+    const active = keyring.epochs.find((entry) => entry.epoch === keyring.activeEpoch);
+    if (active !== undefined) this.workspaceKey = active.key;
+    this.cryptoProvider = null;
+  }
+
+  async markWorkspaceKeyRotated(
+    newEpoch: number,
+    reason: "manual" | "member_removed" | "compromise",
+  ): Promise<void> {
+    await this.call("markWorkspaceKeyRotated", [newEpoch, reason]);
   }
 
   // --- session undo journal (the journal lives worker-side, per tab) --------------

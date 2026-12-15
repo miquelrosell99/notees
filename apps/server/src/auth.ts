@@ -291,6 +291,24 @@ CREATE TABLE IF NOT EXISTS workspace_key (
     updated_at INTEGER NOT NULL
 );
 
+-- Per-member, per-epoch wrapped workspace keys (the E2EE keyring). Each row
+-- is an opaque wrap of epoch K_n — either under the member's master key
+-- (self-wrap) or sealed to the member's X25519 public key by the owner.
+CREATE TABLE IF NOT EXISTS workspace_member_key (
+    workspace_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    epoch INTEGER NOT NULL,
+    wrapped_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, user_id, epoch)
+);
+CREATE INDEX IF NOT EXISTS idx_member_key_user ON workspace_member_key (user_id);
+
+CREATE TABLE IF NOT EXISTS workspace_key_state (
+    workspace_id TEXT PRIMARY KEY,
+    active_epoch INTEGER NOT NULL DEFAULT 0
+);
+
 -- Account recovery codes: the OPAQUE wraps only. id = b64u(SHA256(plaintext
 -- code)) — the plaintext code never reaches this table; recoveryKey =
 -- scrypt(code, salt) wraps the master key (AES-GCM); the verifier is an HMAC
@@ -550,6 +568,8 @@ export class AuthStorage {
       ["wrapped_master_key", "TEXT"],
       ["key_verifier", "TEXT"],
       ["kdf_key_fp", "TEXT"],
+      ["key_public", "TEXT"],
+      ["key_wrapped_private", "TEXT"],
     ];
     for (const [name, type] of additions) {
       if (!columns.has(name)) {
@@ -628,6 +648,13 @@ export class AuthStorage {
         DROP TABLE section_view;
       `);
     }
+    // Backfill epoch-0 member wraps from the single-wrap workspace_key table
+    // for existing members (idempotent).
+    this.db.exec(
+      `INSERT OR IGNORE INTO workspace_member_key (workspace_id, user_id, epoch, wrapped_key, created_at)
+       SELECT k.workspace_id, m.user_id, 0, k.wrapped_key, k.updated_at
+       FROM workspace_key k JOIN workspace_member m ON m.workspace_id = k.workspace_id`,
+    );
   }
 
   // --- users -------------------------------------------------------------------
@@ -1546,6 +1573,9 @@ export class AuthStorage {
   /** Remove a workspace and all its membership rows (owner-initiated delete). */
   deleteWorkspace(workspaceId: string): void {
     this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ?").run(workspaceId);
+    this.db.prepare("DELETE FROM workspace_member_key WHERE workspace_id = ?").run(workspaceId);
+    this.db.prepare("DELETE FROM workspace_key_state WHERE workspace_id = ?").run(workspaceId);
+    this.db.prepare("DELETE FROM workspace_key WHERE workspace_id = ?").run(workspaceId);
     this.db.prepare("DELETE FROM workspace WHERE id = ?").run(workspaceId);
   }
 
@@ -1589,6 +1619,27 @@ export class AuthStorage {
 
   // --- E2EE workspace-key custody (opaque wrapped keys) ----------------------
 
+  /** The account's X25519 key-distribution keypair (public + master-wrapped private). */
+  getUserKeypair(userId: string): { publicKey: string; wrappedPrivateKey: string } | null {
+    const row = this.db
+      .prepare("SELECT key_public, key_wrapped_private FROM \"user\" WHERE id = ?")
+      .get(userId) as { key_public: string | null; key_wrapped_private: string | null } | undefined;
+    if (row?.key_public == null || row.key_wrapped_private == null) return null;
+    return { publicKey: row.key_public, wrappedPrivateKey: row.key_wrapped_private };
+  }
+
+  /** First-write-wins install of the account keypair; false when a different keypair exists. */
+  putUserKeypair(userId: string, publicKey: string, wrappedPrivateKey: string): boolean {
+    const existing = this.getUserKeypair(userId);
+    if (existing !== null) {
+      return existing.publicKey === publicKey && existing.wrappedPrivateKey === wrappedPrivateKey;
+    }
+    this.db
+      .prepare("UPDATE \"user\" SET key_public = ?, key_wrapped_private = ? WHERE id = ?")
+      .run(publicKey, wrappedPrivateKey, userId);
+    return true;
+  }
+
   /** The workspace's wrapped key, or undefined when the workspace is keyless. */
   getWorkspaceKey(workspaceId: string): string | undefined {
     const row = this.db
@@ -1597,17 +1648,166 @@ export class AuthStorage {
     return row?.wrapped_key;
   }
 
-  /** Upsert the workspace's wrapped key (last write wins; the client owns custody). */
-  putWorkspaceKey(workspaceId: string, wrappedKey: string): void {
-    this.db
+  /** Store the epoch-0 wrap for the creating/keying member (first write wins). */
+  putWorkspaceKey(workspaceId: string, userId: string, wrappedKey: string): void {
+    const now = Date.now();
+    const run = this.db.transaction(() => {
+      this.db
+        .prepare("INSERT OR IGNORE INTO workspace_key (workspace_id, wrapped_key, updated_at) VALUES (?, ?, ?)")
+        .run(workspaceId, wrappedKey, now);
+      if (this.membership(workspaceId, userId) !== null) {
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO workspace_member_key (workspace_id, user_id, epoch, wrapped_key, created_at)
+             VALUES (?, ?, 0, ?, ?)`,
+          )
+          .run(workspaceId, userId, wrappedKey, now);
+      }
+      this.db
+        .prepare("INSERT OR IGNORE INTO workspace_key_state (workspace_id, active_epoch) VALUES (?, 0)")
+        .run(workspaceId);
+    });
+    run();
+  }
+
+  /** The workspace's active keyring epoch (0 before any rotation). */
+  getActiveKeyEpoch(workspaceId: string): number {
+    const row = this.db
+      .prepare("SELECT active_epoch FROM workspace_key_state WHERE workspace_id = ?")
+      .get(workspaceId) as { active_epoch: number } | undefined;
+    return row?.active_epoch ?? 0;
+  }
+
+  /** Every epoch wrap held by one member, ascending by epoch. */
+  getMemberKeys(workspaceId: string, userId: string): Array<{ epoch: number; wrappedKey: string }> {
+    const rows = this.db
       .prepare(
-        `INSERT INTO workspace_key (workspace_id, wrapped_key, updated_at)
-         VALUES (?, ?, ?)
-         ON CONFLICT (workspace_id) DO UPDATE SET
-           wrapped_key = excluded.wrapped_key,
-           updated_at = excluded.updated_at`,
+        `SELECT epoch, wrapped_key FROM workspace_member_key
+         WHERE workspace_id = ? AND user_id = ? ORDER BY epoch ASC`,
       )
-      .run(workspaceId, wrappedKey, Date.now());
+      .all(workspaceId, userId) as Array<{ epoch: number; wrapped_key: string }>;
+    return rows.map((row) => ({ epoch: row.epoch, wrappedKey: row.wrapped_key }));
+  }
+
+  /** The highest-epoch wrap held by one member (what single-key clients fetch). */
+  getLatestMemberKey(workspaceId: string, userId: string): { epoch: number; wrappedKey: string } | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT epoch, wrapped_key FROM workspace_member_key
+         WHERE workspace_id = ? AND user_id = ? ORDER BY epoch DESC LIMIT 1`,
+      )
+      .get(workspaceId, userId) as { epoch: number; wrapped_key: string } | undefined;
+    return row === undefined ? undefined : { epoch: row.epoch, wrappedKey: row.wrapped_key };
+  }
+
+  /** Members of a workspace with their public key-distribution keys. */
+  listWorkspaceMembers(workspaceId: string): Array<{
+    userId: string;
+    email: string;
+    displayName: string | null;
+    role: string;
+    keyPublic: string | null;
+    hasKey: boolean;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT u.id AS user_id, u.email, u.display_name, u.key_public, m.role,
+                EXISTS (SELECT 1 FROM workspace_member_key k WHERE k.workspace_id = m.workspace_id AND k.user_id = u.id) AS has_key
+         FROM workspace_member m JOIN "user" u ON u.id = m.user_id
+         WHERE m.workspace_id = ? ORDER BY m.created_at ASC`,
+      )
+      .all(workspaceId) as Array<{
+      user_id: string;
+      email: string;
+      display_name: string | null;
+      key_public: string | null;
+      role: string;
+      has_key: number;
+    }>;
+    return rows.map((row) => ({
+      userId: row.user_id,
+      email: row.email,
+      displayName: row.display_name,
+      role: row.role,
+      keyPublic: row.key_public,
+      hasKey: row.has_key === 1,
+    }));
+  }
+
+  /** Add a member together with their sealed wraps for epochs 0..activeEpoch (atomic). */
+  addMemberWithKeys(
+    workspaceId: string,
+    userId: string,
+    role: "owner" | "member",
+    keys: Array<{ epoch: number; wrappedKey: string }>,
+  ): void {
+    const now = Date.now();
+    const run = this.db.transaction(() => {
+      this.db
+        .prepare("INSERT INTO workspace_member (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)")
+        .run(workspaceId, userId, role, now);
+      const insertKey = this.db.prepare(
+        `INSERT INTO workspace_member_key (workspace_id, user_id, epoch, wrapped_key, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const key of keys) insertKey.run(workspaceId, userId, key.epoch, key.wrappedKey, now);
+    });
+    run();
+  }
+
+  /**
+   * Atomically rotate the workspace keyring to `newEpoch` (must be
+   * activeEpoch + 1): every remaining member MUST have a wrap in `wraps`,
+   * and `removeUserId` (when given) loses membership, wraps, and node grants
+   * in the same transaction.
+   */
+  rotateWorkspaceKeys(
+    workspaceId: string,
+    newEpoch: number,
+    wraps: Array<{ userId: string; wrappedKey: string }>,
+    removeUserId?: string,
+  ): void {
+    const run = this.db.transaction(() => {
+      const active = this.getActiveKeyEpoch(workspaceId);
+      if (newEpoch !== active + 1) {
+        throw new Error(`stale key rotation: active epoch is ${active}, got ${newEpoch}`);
+      }
+      const members = this.listWorkspaceMembers(workspaceId).filter((m) => m.userId !== removeUserId);
+      const wrapByUser = new Map(wraps.map((w) => [w.userId, w.wrappedKey]));
+      if (wrapByUser.size !== wraps.length) {
+        throw new Error("duplicate userId in rotation wraps");
+      }
+      for (const member of members) {
+        if (!wrapByUser.has(member.userId)) {
+          throw new Error(`rotation is missing a wrap for member ${member.userId}`);
+        }
+      }
+      for (const userId of wrapByUser.keys()) {
+        if (!members.some((m) => m.userId === userId)) {
+          throw new Error(`rotation wrap names non-member ${userId}`);
+        }
+      }
+      const now = Date.now();
+      if (removeUserId !== undefined) {
+        this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?").run(workspaceId, removeUserId);
+        this.db.prepare("DELETE FROM workspace_member_key WHERE workspace_id = ? AND user_id = ?").run(workspaceId, removeUserId);
+        this.db.prepare("UPDATE node_grant SET revoked_at = ? WHERE workspace_id = ? AND grantee_user_id = ? AND revoked_at IS NULL").run(now, workspaceId, removeUserId);
+      }
+      const insertKey = this.db.prepare(
+        `INSERT INTO workspace_member_key (workspace_id, user_id, epoch, wrapped_key, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      );
+      for (const [userId, wrappedKey] of wrapByUser) {
+        insertKey.run(workspaceId, userId, newEpoch, wrappedKey, now);
+      }
+      this.db
+        .prepare(
+          `INSERT INTO workspace_key_state (workspace_id, active_epoch) VALUES (?, ?)
+           ON CONFLICT(workspace_id) DO UPDATE SET active_epoch = excluded.active_epoch`,
+        )
+        .run(workspaceId, newEpoch);
+    });
+    run();
   }
 
   // --- per-user UI prefs (favorites/recents — server-side UI state) ---

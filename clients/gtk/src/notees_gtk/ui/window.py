@@ -40,6 +40,7 @@ from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.crypto import (
     WorkspaceKeyCrypto,
     generate_workspace_key,
+    keyring_from_wraps,
     unwrap_workspace_key,
     wrap_workspace_key,
 )
@@ -803,6 +804,16 @@ class NoteesWindow(Adw.ApplicationWindow):
             if crypto is None:
                 self._on_workspace_opened(workspace_id, False, False)
                 return
+            def refresh_keyring(new_epoch: int, _reason: str) -> None:
+                def load() -> EnvelopeCrypto | None:
+                    return self._resolve_workspace_keyring(client, workspace_id)
+
+                def swap(fresh: EnvelopeCrypto | None) -> None:
+                    if fresh is not None and fresh.active_epoch >= new_epoch:
+                        engine.set_crypto(fresh)
+
+                run_in_worker(load, on_done=swap, on_error=self._on_sync_error)
+
             engine = SyncEngine(
                 client,
                 store,
@@ -810,6 +821,7 @@ class NoteesWindow(Adw.ApplicationWindow):
                 workspace_id=workspace_id,
                 clock=self._clock,
                 crypto=crypto,
+                on_key_epoch_rotate=refresh_keyring,
             )
             engine.start_realtime()
             self._engine = engine
@@ -824,6 +836,26 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
+
+    def _resolve_workspace_keyring(self, client: NoteesClient, workspace_id: str) -> EnvelopeCrypto | None:
+        """Open every epoch wrap this member holds (``GET /workspaces/:id/keys ``), or ``None `` when absent."""
+        master_key = self._master_key
+        if master_key is None:
+            return None
+        try:
+            keyring = client.fetch_workspace_keyring(workspace_id)
+            if keyring is None or not keyring["keys"]:
+                return None
+            keypair = client.fetch_account_keypair()
+            seed = (
+                unwrap_workspace_key(master_key, keypair["wrappedPrivateKey"])
+                if keypair is not None
+                else None
+            )
+            return keyring_from_wraps(master_key, int(keyring["activeEpoch"]), keyring["keys"], private_seed=seed)
+        except (ApiError, ValueError) as exc:
+            _log.warning("Workspace keyring unwrap failed for %s (%s); refusing content sync", workspace_id, exc)
+            return None
 
     def _resolve_workspace_crypto(self, client: NoteesClient, workspace_id: str) -> EnvelopeCrypto | None:
         """Fetch-or-ensure the workspace key and return the engine's provider.
@@ -875,6 +907,9 @@ class NoteesWindow(Adw.ApplicationWindow):
                 _log.warning("Workspace key store failed for %s (%s); content sync refused", workspace_id, exc.detail)
                 return None
         try:
+            keyring = self._resolve_workspace_keyring(client, workspace_id)
+            if keyring is not None:
+                return keyring
             return WorkspaceKeyCrypto(unwrap_workspace_key(master_key, wrapped))
         except ValueError as exc:
             # The wrapped record does not open under this account's current

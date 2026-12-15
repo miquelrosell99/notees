@@ -97,6 +97,9 @@ function keyRouteStub(wrapped: string | undefined) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       if (wrapped === undefined) {
         return Response.json({ error: { message: "not found" } }, { status: 404 });
@@ -343,6 +346,9 @@ function appFetchMock() {
     }
     if (url.endsWith("/api/relay/v2/tickets")) {
       return Response.json({ ticket: "ticket" });
+    }
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
     }
     throw new Error(`unexpected fetch: ${method} ${url}`);
   });

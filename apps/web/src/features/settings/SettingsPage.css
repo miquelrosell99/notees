@@ -414,3 +414,28 @@
   font-size: var(--font-size-sm);
   color: var(--md-sys-color-on-surface-variant);
 }
+
+.settings-ads__notice[data-kind="error"] {
+  color: var(--md-sys-color-error);
+}
+
+.settings-members__trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.settings-members__invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10ch, auto) auto;
+  align-items: end;
+  gap: var(--spacing-3);
+  margin-top: var(--spacing-4);
+}
+
+@media (max-width: 40rem) {
+  .settings-members__invite {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+}

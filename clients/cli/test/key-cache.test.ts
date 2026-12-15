@@ -17,10 +17,15 @@ import {
   b64uEncode,
   createKdfRecord,
   deriveMachineKey,
+  encryptEnvelope,
+  generateKeyDistributionKeypair,
   generateMasterKey,
   generateWorkspaceKey,
   importMasterKey,
+  importWorkspaceKey,
   masterKeyFp,
+  newEnvelope,
+  sealKeyForPublicKey,
   wrapWorkspaceKey,
 } from "@notees/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -84,6 +89,18 @@ async function buildWrapped(): Promise<{ wrappedKey: string; kdf: Awaited<Return
 function cachedFp(): string | undefined {
   const cached = cachedMasterKey(statePath, stateKey);
   return cached === undefined ? undefined : masterKeyFp(b64uDecode(cached.bytes));
+}
+
+function testPlainEnvelope(workspaceId: string) {
+  return newEnvelope({
+    workspaceId,
+    actorId: "0192a000-0000-7000-8000-000000000002",
+    deviceId: "cli-test",
+    hlc: { physical: 1_700_000_000_000, logical: 0 },
+    opType: "workspace.key.rotate",
+    affectedNodeIds: [],
+    payload: { newEpoch: 1, reason: "manual" },
+  });
 }
 
 beforeEach(async () => {
@@ -275,6 +292,63 @@ describe("resolveKeyedCrypto (master-key cache)", () => {
     });
     expect(resolved.source).toBe("password");
     expect(log.custodyCalls).toBe(1);
+  });
+
+  it("opens a multi-epoch keyring with an X25519-sealed active wrap (GET /auth/me/keys + /keys)", async () => {
+    const master = await generateMasterKey();
+    const pair = await generateKeyDistributionKeypair();
+    const k0 = await generateWorkspaceKey();
+    const k1 = await generateWorkspaceKey();
+    const k1Bytes = new Uint8Array(32).fill(0x5a);
+    const k1Key = await importWorkspaceKey(k1Bytes);
+    const wrappedK0 = await wrapWorkspaceKey(master, k0);
+    const wrappedSeed = await wrapWorkspaceKey(master, await importMasterKey(pair.privateKey, true));
+    const sealedK1 = await sealKeyForPublicKey(pair.publicKey, k1Bytes);
+    storeCachedMasterKey(
+      statePath,
+      stateKey,
+      b64uEncode(new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", master as never))),
+    );
+
+    const log: FetchLog = { unlockCalls: 0, keyCalls: 0, custodyCalls: 0 };
+    const fetchImpl = (async (input: unknown) => {
+      const url = String(input);
+      if (url === `${BASE}/api/auth/me/keys`) {
+        return Response.json({ publicKey: b64uEncode(pair.publicKey), wrappedPrivateKey: wrappedSeed });
+      }
+      if (url === `${BASE}/api/workspaces/${encodeURIComponent(WORKSPACE_ID)}/keys`) {
+        return Response.json({
+          activeEpoch: 1,
+          keys: [
+            { epoch: 0, wrappedKey: wrappedK0 },
+            { epoch: 1, wrappedKey: sealedK1 },
+          ],
+        });
+      }
+      if (url === `${BASE}/api/api-keys/self/custody`) {
+        log.custodyCalls += 1;
+        return Response.json({ error: { message: "none" } }, { status: 404 });
+      }
+      return Response.json({ wrappedKey: wrappedK0 });
+    }) as typeof fetch;
+
+    const resolved = await resolveKeyedCrypto({
+      base: BASE,
+      apiKey: API_KEY,
+      workspaceId: WORKSPACE_ID,
+      wrappedKey: wrappedK0,
+      fetchImpl,
+      statePath,
+      stateKey,
+    });
+    expect(resolved.source).toBe("cache");
+    expect(resolved.provider.activeEpoch).toBe(1);
+    expect(log.unlockCalls).toBe(0);
+
+    const plain = testPlainEnvelope("0192a000-0000-7000-8000-000000000001");
+    const wire = await encryptEnvelope(k1Key, { ...plain, keyEpoch: 1 });
+    const opened = await resolved.provider.decryptEnvelope(wire);
+    expect(opened.payload).toEqual(plain.payload);
   });
 });
 

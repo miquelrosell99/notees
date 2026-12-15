@@ -3254,6 +3254,45 @@ function applyWorkspaceFeatureSet(db: StoreDatabase, env: Envelope): ChangeSumma
   return summary(opType, wrote && family !== null ? managedClassIds(family) : [], !wrote);
 }
 
+// --- workspace.key.rotate -----------------------------------------------------
+
+/** app_meta key holding the workspace's monotonic active key epoch. */
+export function workspaceActiveKeyEpochMetaKey(workspaceId: string): string {
+  return `workspace:${workspaceId}:activeKeyEpoch`;
+}
+
+/** The workspace's active key epoch projected from `workspace.key.rotate` (0 before any rotation). */
+export function getWorkspaceActiveKeyEpoch(db: StoreDatabase, workspaceId: string): number {
+  const row = db
+    .prepare("SELECT value FROM app_meta WHERE key = ?")
+    .get(workspaceActiveKeyEpochMetaKey(workspaceId)) as { value: string } | undefined;
+  if (row === undefined) return 0;
+  try {
+    const parsed = JSON.parse(row.value) as { epoch?: unknown };
+    return typeof parsed.epoch === "number" && Number.isInteger(parsed.epoch) ? parsed.epoch : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Key-free rotation marker: advances the workspace's active epoch
+ * monotonically (stale/duplicate markers are ignored). Wraps never ride the
+ * log — clients fetch their new epoch wrap from the member key route.
+ */
+function applyWorkspaceKeyRotate(db: StoreDatabase, env: Envelope): ChangeSummary {
+  const opType = "workspace.key.rotate";
+  const p = env.payload as OpPayload<"workspace.key.rotate">;
+  if (p.newEpoch <= getWorkspaceActiveKeyEpoch(db, env.workspaceId)) {
+    return summary(opType, [], true);
+  }
+  db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)").run(
+    workspaceActiveKeyEpochMetaKey(env.workspaceId),
+    JSON.stringify({ epoch: p.newEpoch, reason: p.reason, actorId: env.actorId, hlc: env.hlc }),
+  );
+  return summary(opType, []);
+}
+
 // --- external_ref.* ---------------------------------------------------------
 //
 // External-id mappings for importer/sync plugins (owner requirement
@@ -3464,6 +3503,7 @@ const APPLIERS: Record<
   "collection.member.add": (db, env) => applyCollectionMember(db, env, 1),
   "collection.member.remove": (db, env) => applyCollectionMember(db, env, 0),
   "workspace.feature.set": applyWorkspaceFeatureSet,
+  "workspace.key.rotate": applyWorkspaceKeyRotate,
   "external_ref.set": applyExternalRefSet,
   "external_ref.delete": applyExternalRefDelete,
   "card.review": applyCardReview,

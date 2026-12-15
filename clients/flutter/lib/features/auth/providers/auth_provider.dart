@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
@@ -314,14 +313,15 @@ class AuthProvider extends ChangeNotifier {
       _activeWorkspaceId = workspaceId;
       return;
     }
-    final crypto = await _resolveWorkspaceCrypto(workspaceId);
+    final resolution = await _resolveWorkspaceCrypto(workspaceId);
     _activeWorkspaceId = workspaceId;
     _workspaceOpenError = null;
     _lockedWorkspaceId = null;
     await prefs.setString(
         _activeWorkspaceKey(server.id, user.uuid), workspaceId);
     await _syncService?.setWorkspaceId(workspaceId);
-    _syncService?.workspaceKey = crypto;
+    _syncService?.workspaceKey = resolution.key;
+    _syncService?.keyringCrypto = resolution.keyring;
   }
 
   /// The unlock re-prompt (the web client's W2 flow): verifies the account
@@ -363,19 +363,35 @@ class AuthProvider extends ChangeNotifier {
   /// fail-loud). Local sessions and keyless workspaces resolve null; a
   /// keyed workspace this session cannot unlock throws
   /// [EncryptedWorkspaceLockedError] before any state is written.
-  Future<SecretKey?> _resolveWorkspaceCrypto(String workspaceId) async {
+  Future<WorkspaceKeyResolution> _resolveWorkspaceCrypto(String workspaceId) async {
     final sync = _syncService;
     final dio = _dio;
     // Asset I/O resolves the active workspace's key through custody; note
     // the id even when the resolution below cannot run (local, keyless).
     noteActiveWorkspace(workspaceId);
-    if (sync == null || dio == null || isLocalMode) return null;
+    if (sync == null || dio == null || isLocalMode) {
+      return const WorkspaceKeyResolution(key: null, locked: false);
+    }
     final resolution = await resolveWorkspaceKey(dio, workspaceId);
     if (resolution.locked) {
       sync.workspaceKey = null;
       throw EncryptedWorkspaceLockedError(workspaceId);
     }
-    return resolution.key;
+    return resolution;
+  }
+
+  Future<void> _refreshWorkspaceKeyring(int newEpoch) async {
+    final dio = _dio;
+    final workspaceId = _activeWorkspaceId;
+    if (dio == null || workspaceId == null || isLocalMode) return;
+    try {
+      final fresh = await resolveWorkspaceKeyring(dio, workspaceId);
+      if (fresh != null && fresh.activeEpoch >= newEpoch) {
+        _syncService?.keyringCrypto = fresh;
+      }
+    } catch (e) {
+      debugPrint('AuthProvider: keyring refresh after rotation failed: $e');
+    }
   }
 
   /// Fire-and-forget convergence pull after entering a workspace (the web
@@ -570,6 +586,7 @@ class AuthProvider extends ChangeNotifier {
       dio: dio,
       clientId: clientId,
       autoUploadGate: () => _snapshotUploadGate?.call() ?? true,
+      onKeyEpochRotate: (newEpoch, _) => _refreshWorkspaceKeyring(newEpoch),
     );
   }
 

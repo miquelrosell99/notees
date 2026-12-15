@@ -317,7 +317,7 @@ describe("key-gated content reads (ruling)", () => {
 
     const keyed = await createWorkspace(token);
     const keyedContent = await seedContent(keyed);
-    server.ctx.auth.putWorkspaceKey(keyed, "b64u-opaque-wrapped-key");
+    server.ctx.auth.putWorkspaceKey(keyed, server.ctx.auth.listWorkspaceMembers(keyed)[0]!.userId, "b64u-opaque-wrapped-key");
     await assertGated(keyed, keyedContent.schemaId);
   });
 });

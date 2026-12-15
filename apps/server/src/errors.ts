@@ -16,6 +16,7 @@ export type ErrorCode =
   | "scope_denied"
   | "validation_failed"
   | "keying_required"
+  | "keypair_required"
   | "not_found"
   | "rate_limited"
   | "conflict"
@@ -75,6 +76,7 @@ export const ERROR_TAXONOMY: Readonly<
   // a workspace without a wrappedKey bundle (keying is unconditional — no
   // env switch) — the 422 names the missing bundle and precedes the mint.
   keying_required: { status: 422, description: "workspace creation requires a wrappedKey bundle (keying is mandatory)" },
+  keypair_required: { status: 422, description: "the invited account has no X25519 key-distribution keypair yet (sign in once to generate it)" },
   not_found: { status: 404, description: "the addressed object/class/asset/workspace/snapshot does not exist" },
   rate_limited: { status: 429, description: "a fixed-window limiter refused the call (global IP, relay batch, login)" },
   conflict: { status: 409, description: "write rejected: id already exists, stale base revision, or conflicting state" },

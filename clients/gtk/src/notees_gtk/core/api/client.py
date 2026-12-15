@@ -403,6 +403,30 @@ class NoteesClient:
             return winner
         return wrapped_key
 
+    def fetch_account_keypair(self) -> dict[str, str] | None:
+        """Fetch the account X25519 keypair (``GET /api/auth/me/keys ``), or ``None `` on 404."""
+        try:
+            data = self._get_json("/api/auth/me/keys")
+        except QuarantinedError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if not isinstance(data, dict) or not isinstance(data.get("wrappedPrivateKey"), str):
+            raise ValueError(f"malformed account keypair body: {data!r}")
+        return {"publicKey": str(data["publicKey"]), "wrappedPrivateKey": data["wrappedPrivateKey"]}
+
+    def fetch_workspace_keyring(self, workspace_id: str) -> dict[str, Any] | None:
+        """Fetch this member's epoch wraps (``GET /api/workspaces/:id/keys ``), or ``None `` on 404."""
+        try:
+            data = self._get_json(f"/api/workspaces/{workspace_id}/keys")
+        except QuarantinedError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if not isinstance(data, dict) or not isinstance(data.get("activeEpoch"), int) or not isinstance(data.get("keys"), list):
+            raise ValueError(f"malformed workspace keyring body: {data!r}")
+        return data
+
     # ------------------------------------------------------------------ prefs
 
     def get_prefs(self) -> UserPrefs:

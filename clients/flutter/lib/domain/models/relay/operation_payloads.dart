@@ -157,6 +157,7 @@ class OperationPayloads {
     'collection.member.add',
     'collection.member.remove',
     'workspace.feature.set',
+    'workspace.key.rotate',
     'external_ref.set',
     'external_ref.delete',
     'card.review',
@@ -1320,6 +1321,13 @@ class OperationPayloads {
         _strict(payload, {'objectId', 'propertySchemaId'});
         _uuid(payload, 'objectId');
         _uuid(payload, 'propertySchemaId');
+      case 'workspace.key.rotate':
+        // Key-free keyring rotation marker: actual epoch wraps ride
+        // GET /api/workspaces/:id/keys only — key material in the log is
+        // rejected outright.
+        _strict(payload, {'newEpoch', 'reason'});
+        _int(payload, 'newEpoch', min: 1, max: 1000000);
+        _enum(payload, 'reason', const {'manual', 'member_removed', 'compromise'});
       case 'workspace.feature.set':
         // The strict seven-toggle enum (five families + journal +
         // readItLater, both surfaces-only); the retired pre-reshape ids

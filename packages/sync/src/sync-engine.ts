@@ -333,8 +333,8 @@ export class SyncEngine {
   /** Outbox retry backoff schedule; mirrors the SyncEngineOptions field. */
   private readonly retryDelaysMs: readonly number[];
   private callbacks: SyncEngineCallbacks;
-  /** The E2EE boundary (required — E2EE is the only mode). */
-  private readonly crypto: EnvelopeCrypto;
+  /** The E2EE boundary (required — E2EE is the only mode). Swapped via setCrypto on key rotation. */
+  private crypto: EnvelopeCrypto;
 
   private cursorSeq: number;
   /**
@@ -600,7 +600,32 @@ export class SyncEngine {
     const summary = this.store.apply(envelope);
     this.outbox.add(envelope);
     this.callbacks.onEnqueued?.(envelope);
+    if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
     return summary;
+  }
+
+  /**
+   * Swap the E2EE provider after a keyring rotation (or padding change).
+   * When the active epoch advanced, the durable snapshot-upload watermark
+   * resets so this device seals a fresh checkpoint under the new epoch key
+   * (snapshots never mix epochs).
+   */
+  setCrypto(crypto: EnvelopeCrypto): void {
+    const epochChanged = (crypto.activeEpoch ?? 0) !== (this.crypto.activeEpoch ?? 0);
+    this.crypto = crypto;
+    if (epochChanged) {
+      this.uploadedSnapshotSeq = null;
+      this.lastSnapshotUploadAt = null;
+      this.persistState();
+    }
+  }
+
+  private maybeNotifyKeyRotate(envelope: Envelope): void {
+    if (envelope.opType !== "workspace.key.rotate") return;
+    const payload = envelope.payload as { newEpoch: number; reason: string };
+    if (payload.newEpoch > (this.crypto.activeEpoch ?? 0)) {
+      this.callbacks.onKeyEpochRotate?.(payload.newEpoch, payload.reason);
+    }
   }
 
   /** Requeue quarantined ops and push them. */
@@ -1242,6 +1267,7 @@ const summaries = this.store.applyMany(ordered, {
     // idempotent replays carry `ignored` and must not re-fire rules).
     const freshApplied = ordered.filter((_envelope, i) => summaries[i]?.ignored !== true);
     if (freshApplied.length > 0) this.callbacks.onBatchApplied?.(freshApplied, { replay });
+    for (const envelope of freshApplied) this.maybeNotifyKeyRotate(envelope);
     // summaries pair 1:1 with `ordered` (one entry per envelope, ignored
     // included): the structural check reads the envelope (op type + payload
     // — presentAsMain rides object.update), the affected ids read the

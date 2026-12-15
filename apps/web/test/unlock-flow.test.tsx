@@ -149,6 +149,9 @@ function makeFetchMock() {
     if (url.endsWith("/api/relay/v2/tickets")) {
       return Response.json({ ticket: "ticket" });
     }
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     throw new Error(`unexpected fetch: ${method} ${url}`);
   });
   return {

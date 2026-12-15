@@ -28,6 +28,7 @@ import '../models/relay/relay_requests.dart';
 import '../models/relay/store_errors.dart';
 import '../models/sync_v2.dart';
 import './hlc_clock.dart';
+import './keyring_crypto.dart';
 import './relay_appliers.dart';
 import './store_change_bus.dart';
 
@@ -57,6 +58,7 @@ class SyncV2Service {
     int? snapshotUploadLimit,
     int? snapshotCompactThreshold,
     bool Function()? autoUploadGate,
+    this.onKeyEpochRotate,
   }) : _database = database,
        _outbox = RelayOutboxRepository(database),
        _watermarks = SyncWatermarkRepository(database),
@@ -141,12 +143,31 @@ class SyncV2Service {
   /// skip).
   SecretKey? _workspaceKey;
   int _activeKeyEpoch = 0;
+  KeyringCrypto? _keyringCrypto;
+
+  /// Fired when an applied `workspace.key.rotate` marker names an epoch past
+  /// the current keyring — the host refetches `/workspaces/:id/keys` and
+  /// installs the fresh [keyringCrypto].
+  void Function(int newEpoch, String reason)? onKeyEpochRotate;
 
   /// Installs (or clears, with null — the lock-refusal and teardown arms)
   /// the workspace's E2EE key at the sync boundary: decrypt-before-apply at
   /// [_applyServerEnvelopes], encrypt-a-copy at [flush], snapshot
   /// seal/decrypt.
-  set workspaceKey(SecretKey? key) => _workspaceKey = key;
+  set workspaceKey(SecretKey? key) {
+    _workspaceKey = key;
+    if (key == null) _keyringCrypto = null;
+  }
+
+  /// Installs the full multi-epoch keyring (keeping [workspaceKey] pointed at
+  /// the active epoch for streaming snapshot seal/open).
+  set keyringCrypto(KeyringCrypto? value) {
+    _keyringCrypto = value;
+    if (value != null) {
+      _workspaceKey = value.keyring.epochKeys[value.activeEpoch];
+      _activeKeyEpoch = value.activeEpoch;
+    }
+  }
 
   /// The keyring epoch outgoing envelopes and checkpoints seal under.
   set activeKeyEpoch(int epoch) => _activeKeyEpoch = epoch;
@@ -434,8 +455,13 @@ class SyncV2Service {
         if (_workspaceKey == null) {
           throw StateError('push without a workspace key (E2EE is the only mode)');
         }
+        final keyring = _keyringCrypto;
         final wireEnvelopes = await Future.wait(
-          envelopes.map((e) => encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch)),
+          envelopes.map(
+            (e) => keyring != null
+                ? keyring.encryptEnvelope(e)
+                : encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch),
+          ),
         );
         await _relay.pushBatch(wireEnvelopes, actorId: envelopes.first.actorId);
         await _applyLocalAndRecord(envelopes);
@@ -639,7 +665,8 @@ class SyncV2Service {
             );
           }
           try {
-            await decryptBytesToFile(_workspaceKey!, sealedPath, plainPath);
+            final snapshotKey = _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ?? _workspaceKey!;
+            await decryptBytesToFile(snapshotKey, sealedPath, plainPath);
           } on SecretBoxAuthenticationError catch (e) {
             throw SyncV2Exception(
               'snapshot decryption failed: wrong workspace key or '
@@ -769,6 +796,13 @@ class SyncV2Service {
     );
     for (final envelope in batch) {
       if (knownIds.contains(envelope.id)) continue;
+      if (envelope.opType == 'workspace.key.rotate') {
+        final newEpoch = envelope.payload['newEpoch'];
+        final currentEpoch = _keyringCrypto?.activeEpoch ?? _activeKeyEpoch;
+        if (newEpoch is int && newEpoch > currentEpoch) {
+          onKeyEpochRotate?.call(newEpoch, envelope.payload['reason'] as String? ?? 'manual');
+        }
+      }
       try {
         final didApply = await appliers.apply(envelope);
         await _recordOperations([envelope], isLocal: false);
@@ -807,6 +841,10 @@ class SyncV2Service {
         'sealed envelope in a keyless local session — open the workspace '
         'with its key to replay the sealed log',
       );
+    }
+    final keyring = _keyringCrypto;
+    if (keyring != null) {
+      return Future.wait(envelopes.map((e) => keyring.decryptEnvelope(e)));
     }
     return Future.wait(envelopes.map((e) => decryptEnvelope(key, e)));
   }

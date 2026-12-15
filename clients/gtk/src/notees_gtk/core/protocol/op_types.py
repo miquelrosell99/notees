@@ -44,8 +44,9 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         # Collections (membership only — collections are nodes)
         "collection.member.add",
         "collection.member.remove",
-        # Workspace (per-workspace feature toggles)
+        # Workspace (per-workspace feature toggles + key-free keyring epoch rotation)
         "workspace.feature.set",
+        "workspace.key.rotate",
         # External-id mappings (importer/sync plugin substrate)
         "external_ref.set",
         "external_ref.delete",

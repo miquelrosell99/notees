@@ -4,6 +4,7 @@ import 'package:cryptography/cryptography.dart';
 
 import '../models/relay/operation_envelope.dart';
 import '../models/relay/payload_crypto.dart' as crypto;
+import '../models/relay/payload_crypto.dart' show b64uDecode;
 
 /// Epoch keys + optional subtree capability keys held by one device
 /// (`WorkspaceKeyring` in `packages/sync/src/crypto-provider.ts`).
@@ -74,4 +75,45 @@ class KeyringCrypto {
     }
     return key;
   }
+}
+
+/// Open a member's `GET /workspaces/:id/keys` rows into a [KeyringCrypto].
+///
+/// 92-byte wraps open with [privateSeed] (X25519); 60-byte wraps open directly
+/// under [masterKey]. Fails loud when the active epoch is absent.
+Future<KeyringCrypto> keyringFromWraps({
+  required SecretKey masterKey,
+  required int activeEpoch,
+  required List<Map<String, dynamic>> wraps,
+  List<int>? privateSeed,
+  int paddingBucket = 0,
+}) async {
+  final epochKeys = <int, SecretKey>{};
+  for (final row in wraps) {
+    final epoch = row['epoch'] as int;
+    final wrapped = row['wrappedKey'] as String;
+    if (b64uDecode(wrapped).length == crypto.sealedKeyRawBytes) {
+      final seed = privateSeed;
+      if (seed == null) {
+        throw StateError(
+          'workspace key epoch $epoch is X25519-sealed but no account keypair is available',
+        );
+      }
+      epochKeys[epoch] = SecretKey(await crypto.openSealedKey(seed, wrapped));
+    } else {
+      epochKeys[epoch] = await crypto.unwrapWorkspaceKey(masterKey, wrapped);
+    }
+  }
+  if (!epochKeys.containsKey(activeEpoch)) {
+    throw StateError(
+      'workspace active key epoch $activeEpoch is missing from this member\'s keyring',
+    );
+  }
+  return KeyringCrypto(
+    WorkspaceKeyring(
+      activeEpoch: activeEpoch,
+      epochKeys: epochKeys,
+      paddingBucket: paddingBucket,
+    ),
+  );
 }

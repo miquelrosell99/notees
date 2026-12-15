@@ -1806,6 +1806,32 @@ class TestPropertyValidationRulesFixture:
         ) == [(json.dumps("good"), self.GOOD_ELEMENT)]
 
 
+class TestWorkspaceKeyRotateFixture:
+    """Replay of workspace-key-rotate.json — key-free monotonic epoch markers."""
+
+    @staticmethod
+    def _envelopes() -> list[RelayEnvelope]:
+        return [RelayEnvelope.model_validate(item) for item in load_fixture("workspace-key-rotate.json")]
+
+    def test_markers_advance_monotonically_and_carry_no_key_material(self, store: LocalStore) -> None:
+        envelopes = self._envelopes()
+        assert [store.apply_remote(envelope) for envelope in envelopes] == [True, False, True]
+        assert store.active_key_epoch(envelopes[0].workspace_id) == 2
+        for envelope in envelopes:
+            assert set(envelope.payload) == {"newEpoch", "reason"}
+        # Idempotent replay dedupes every marker.
+        assert [store.apply_remote(envelope) for envelope in envelopes] == [False, False, False]
+
+    def test_reverse_delivery_converges_to_the_highest_epoch(self, tmp_path: Path) -> None:
+        envelopes = self._envelopes()
+        store = LocalStore(tmp_path / "reverse.db")
+        try:
+            assert [store.apply_remote(envelope) for envelope in reversed(envelopes)] == [True, False, False]
+            assert store.active_key_epoch(envelopes[0].workspace_id) == 2
+        finally:
+            store.close()
+
+
 class TestExternalRefFixture:
     """Replay of external-ref.json (the
     importer/sync-plugin mapping substrate): two node creates, eight

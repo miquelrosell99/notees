@@ -123,6 +123,8 @@ export class WorkspaceClient {
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
     /** Raw 32-byte workspace key (required — E2EE is the only mode). */
     workspaceKey: Uint8Array;
+    workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
+    onKeyEpochRotate?: (newEpoch: number, reason: string) => void;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
@@ -139,6 +141,8 @@ export class WorkspaceClient {
       apiKey: options.apiKey,
       sqlJsConfig: options.sqlJsConfig,
       workspaceKey: options.workspaceKey,
+      ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
+      ...(options.onKeyEpochRotate !== undefined ? { onKeyEpochRotate: options.onKeyEpochRotate } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
@@ -218,6 +222,21 @@ export class WorkspaceClient {
 
   rebuildFromServer(): Promise<void> {
     return this.syncDomain.rebuildFromServer();
+  }
+
+  /** Swap the held epoch keyring after a rotation and re-point the live engine at it. */
+  updateWorkspaceKeyring(keyring: import("@notees/sync").SerializedWorkspaceKeyring): void {
+    this.ctx.setKeyring(keyring);
+  }
+
+  /** Author the key-free `workspace.key.rotate` marker sealed under the new active epoch. */
+  markWorkspaceKeyRotated(
+    newEpoch: number,
+    reason: "manual" | "member_removed" | "compromise",
+  ): void {
+    this.ctx.enqueueLocal(
+      this.ctx.buildEnvelope("workspace.key.rotate", { newEpoch, reason }, []),
+    );
   }
 
   requeueQuarantined(): Promise<void> {

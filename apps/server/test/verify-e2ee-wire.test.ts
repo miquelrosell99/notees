@@ -24,9 +24,14 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  b64uEncode,
   encryptEnvelope,
+  exportWorkspaceKey,
+  generateKeyDistributionKeypair,
   generateWorkspaceKey,
+  importWorkspaceKey,
   newEnvelope,
+  sealKeyForPublicKey,
   unwrapMasterKey,
   wrapWorkspaceKey,
   type KdfRecord,
@@ -89,13 +94,25 @@ beforeAll(async () => {
     payload: { email: EMAIL, password: PASSWORD },
   });
   expect(setup.statusCode).toBe(201);
-  const { token, kdf } = setup.json() as { token: string; kdf: KdfRecord };
+  const { token, kdf, user } = setup.json() as { token: string; kdf: KdfRecord; user: { id: string } };
   const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
 
   // The genuine custody chain: unwrap the account master from the setup kdf,
-  // mint a workspace key, wrap it under the master — the exact bundle a
-  // client would send.
+  // install the account X25519 keypair (seed wrapped under the master), mint
+  // a workspace key, wrap it under the master — the exact bundle a client sends.
   const master = await unwrapMasterKey(PASSWORD, kdf);
+  const keypair = await generateKeyDistributionKeypair();
+  const keypairInstall = await server.app.inject({
+    method: "PUT",
+    url: "/api/auth/me/keys",
+    headers,
+    payload: {
+      publicKey: b64uEncode(keypair.publicKey),
+      wrappedPrivateKey: await wrapWorkspaceKey(master, await importWorkspaceKey(keypair.privateKey)),
+    },
+  });
+  expect(keypairInstall.statusCode).toBe(204);
+
   const workspaceKey = await generateWorkspaceKey();
   const wrappedKey = await wrapWorkspaceKey(master, workspaceKey);
 
@@ -144,6 +161,39 @@ beforeAll(async () => {
       }),
     ),
   );
+  // Rotate to epoch 1: the new key wrap is X25519-sealed to our own public key.
+  const rotatedKey = await generateWorkspaceKey();
+  const rotate = await server.app.inject({
+    method: "POST",
+    url: `/api/workspaces/${sealedWorkspaceId}/keys/rotate`,
+    headers,
+    payload: {
+      reason: "manual",
+      keys: [
+        {
+          userId: user.id,
+          wrappedKey: await sealKeyForPublicKey(keypair.publicKey, await exportWorkspaceKey(rotatedKey)),
+        },
+      ],
+    },
+  });
+  expect(rotate.statusCode).toBe(200);
+  sealedEnvelopes.push(
+    await encryptEnvelope(
+      rotatedKey,
+      newEnvelope({
+        workspaceId: sealedWorkspaceId,
+        keyEpoch: 1,
+        actorId: "99999999-8888-4777-8666-555555555555",
+        deviceId: "verify-device",
+        client: "test",
+        hlc: { physical: 1_700_000_000_020, logical: 0 },
+        affectedNodeIds: [],
+        opType: "workspace.key.rotate",
+        payload: { newEpoch: 1, reason: "manual" },
+      }),
+    ),
+  );
   const sealedIngest = await ingest(server, sealedEnvelopes);
   expect(sealedIngest.statusCode).toBe(200);
 
@@ -183,13 +233,14 @@ afterAll(async () => {
   }
 });
 
-describe("verify-e2ee-wire (script)", () => {  it("the sealed workspace alone → VERIFY-E2EE-PASS, every envelope opened, ZERO plaintext", async () => {
+describe("verify-e2ee-wire (script)", () => {  it("the sealed workspace alone → VERIFY-E2EE-PASS across epochs 0 and 1, every envelope opened, ZERO plaintext", async () => {
     const result = await runScript(
       ["--workspace", sealedWorkspaceId, "--password-env", "NOTEES_VERIFY_TEST_PASSWORD"],
       PASSWORD,
     );
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("4 envelope(s), 4 decrypted+validated, 0 plaintext");
+    expect(result.stdout).toContain("keyed (epochs 0, 1)");
+    expect(result.stdout).toContain("5 envelope(s), 5 decrypted+validated, 0 plaintext");
     expect(result.stdout).toContain("VERIFY-E2EE-PASS");
     expect(result.stdout).toContain("ZERO plaintext");
   });
@@ -201,7 +252,7 @@ describe("verify-e2ee-wire (script)", () => {  it("the sealed workspace alone �
     expect(result.stdout).toContain("1 plaintext");
     expect(result.stdout).toContain("VERIFY-E2EE-FAIL");
     // The sealed workspace still reports its honest counts.
-    expect(result.stdout).toContain("4 envelope(s), 4 decrypted+validated, 0 plaintext");
+    expect(result.stdout).toContain("5 envelope(s), 5 decrypted+validated, 0 plaintext");
   });
 
   it("a wrong password → refused at login, before any claim", async () => {

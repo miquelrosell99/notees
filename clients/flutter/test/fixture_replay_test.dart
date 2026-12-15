@@ -1066,6 +1066,29 @@ void main() {
       expect(rows, isEmpty);
     });
 
+    test('workspace-key-rotate: markers advance monotonically and carry no key material', () async {
+      final envelopes = fixtureEnvelopes('workspace-key-rotate.json');
+      expect(await cache.getActiveKeyEpoch(ws), 0);
+      expect(await appliers.apply(envelopes[0]), isTrue);
+      expect(await cache.getActiveKeyEpoch(ws), 1);
+      // A stale epoch-1 marker delivered after epoch 1 is a no-op; epoch 2 wins.
+      expect(await appliers.apply(envelopes[1]), isFalse);
+      expect(await appliers.apply(envelopes[2]), isTrue);
+      expect(await cache.getActiveKeyEpoch(ws), 2);
+      for (final envelope in envelopes) {
+        expect(envelope.payload.keys.toSet(), {'newEpoch', 'reason'});
+        expect(await appliers.apply(envelope), isFalse);
+      }
+    });
+
+    test('workspace-key-rotate: reverse delivery converges to the highest epoch', () async {
+      final envelopes = fixtureEnvelopes('workspace-key-rotate.json');
+      for (final envelope in envelopes.reversed) {
+        await appliers.apply(envelope);
+      }
+      expect(await cache.getActiveKeyEpoch(ws), 2);
+    });
+
     test('external-ref: the canonical fixture converges — the re-set moves '
         'the mapping, the deletes tombstone, the hard delete purges', () async {
       final envelopes = fixtureEnvelopes('external-ref.json');

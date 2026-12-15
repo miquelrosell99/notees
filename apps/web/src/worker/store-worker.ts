@@ -42,7 +42,7 @@ const workerScope = self as unknown as Worker;
 
 const ctx: WorkerContext = {
   core: null,
-  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, deviceId }, readerPort) => {
+  init: async ({ sqlWasmUrl, sqliteWasmUrl, workspaceId, serverUrl, apiKey, offline, workspaceKey, workspaceKeyring, deviceId }, readerPort) => {
     const transport = offline
       ? new OfflineTransport()
       : new HttpTransport({ baseUrl: serverUrl, apiKey, workspaceId });
@@ -59,12 +59,16 @@ const ctx: WorkerContext = {
     // progress bar rides the same push channel as the phases.
     const onSyncProgress = (applied: number, total: number) =>
       workerScope.postMessage({ type: "syncProgress", applied, total });
+    const onKeyEpochRotate = (newEpoch: number, reason: string) =>
+      workerScope.postMessage({ type: "keyEpochRotate", newEpoch, reason });
     const common = {
       opfs,
       fileName,
       workspaceId,
       transport,
       ...(workspaceKey !== undefined ? { workspaceKey } : {}),
+      ...(workspaceKeyring !== undefined ? { workspaceKeyring } : {}),
+      onKeyEpochRotate,
       ...(deviceId !== undefined ? { deviceId } : {}),
       // The replication channel to the read-replica worker (when the main
       // thread spawned one): every freshly-applied envelope batch forwards

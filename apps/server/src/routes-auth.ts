@@ -171,6 +171,73 @@ const workspaceKeySchema = z
   .object({ wrappedKey: z.string().min(1).max(4096) })
   .strict();
 
+/** b64u of a raw 32-byte X25519 public key (43 chars, no padding). */
+const x25519PublicKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/, "publicKey must be unpadded base64url of 32 bytes");
+
+const accountKeypairSchema = z
+  .object({
+    publicKey: x25519PublicKeySchema,
+    wrappedPrivateKey: z.string().min(1).max(1024),
+  })
+  .strict();
+
+const memberWrapSchema = z
+  .object({
+    epoch: z.number().int().nonnegative().max(1_000_000),
+    wrappedKey: z.string().min(1).max(4096),
+  })
+  .strict();
+
+const inviteMemberSchema = z
+  .object({
+    email: emailSchema,
+    role: z.enum(["owner", "member"]).default("member"),
+    keys: z.array(memberWrapSchema).min(1).max(1024),
+  })
+  .strict();
+
+const rotateKeysSchema = z
+  .object({
+    reason: z.enum(["manual", "member_removed", "compromise"]).default("manual"),
+    removeUserId: z.string().uuid().optional(),
+    keys: z
+      .array(z.object({ userId: z.string().uuid(), wrappedKey: z.string().min(1).max(4096) }).strict())
+      .min(1)
+      .max(1024),
+  })
+  .strict();
+
+const removeMemberSchema = z
+  .object({
+    keys: z
+      .array(z.object({ userId: z.string().uuid(), wrappedKey: z.string().min(1).max(4096) }).strict())
+      .max(1024)
+      .default([]),
+  })
+  .strict();
+
+function requireWorkspaceOwner(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
+  const { principal } = requireAccount(ctx, request);
+  const role = ctx.auth.membership(workspaceId, principal.userId);
+  if (role === null) throw new AppError(404, "not_found", "no such workspace");
+  if (role !== "owner") throw new AppError(403, "forbidden", "only the workspace owner can manage keys and members");
+  return principal.userId;
+}
+
+function requireUserMember(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
+  const resolved = resolvePrincipal(ctx, request);
+  if (resolved === null) throw new AppError(401, "unauthenticated", "a valid session or API key is required");
+  if (resolved.principal.kind !== "user") {
+    throw new AppError(403, "forbidden", "workspace keys are user custody; an API-key principal cannot read them");
+  }
+  if (ctx.auth.membership(workspaceId, resolved.principal.userId) === null) {
+    throw new AppError(404, "not_found", "no such workspace");
+  }
+  return resolved.principal.userId;
+}
+
 /** The workspace-name slug idiom (unicode letters/numbers, `-` separators). */
 function slugifyName(name: string): string {
   return name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
@@ -762,7 +829,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       createdBy: principal.userId,
     });
     ctx.auth.addMember(id, principal.userId, "owner");
-    ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    ctx.auth.putWorkspaceKey(id, principal.userId, parsed.data.wrappedKey);
     reply.code(201);
     return { id, name: parsed.data.name ?? null, role: "owner" };
   });
@@ -855,7 +922,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (ctx.auth.membership(id, resolved.principal.userId) === null) {
       throw new AppError(404, "not_found", "no such workspace");
     }
-    const wrappedKey = ctx.auth.getWorkspaceKey(id);
+    const wrappedKey =
+      ctx.auth.getLatestMemberKey(id, resolved.principal.userId)?.wrappedKey ?? ctx.auth.getWorkspaceKey(id);
     if (wrappedKey === undefined) {
       throw new AppError(404, "not_found", "no workspace key stored");
     }
@@ -886,9 +954,138 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (ctx.auth.getWorkspaceKey(id) !== undefined) {
       throw new AppError(409, "conflict", "a workspace key already exists; fetch and unwrap it instead");
     }
-    ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
+    ctx.auth.putWorkspaceKey(id, resolved.principal.userId, parsed.data.wrappedKey);
     reply.code(204);
     return reply.send();
+  });
+
+  // --- Account X25519 key-distribution keypair + workspace keyring ------------
+
+  app.get("/auth/me/keys", async (request) => {
+    const { principal } = requireAccount(ctx, request);
+    const keypair = ctx.auth.getUserKeypair(principal.userId);
+    if (keypair === null) throw new AppError(404, "not_found", "no account keypair stored");
+    return keypair;
+  });
+
+  app.put("/auth/me/keys", async (request, reply) => {
+    const { principal } = requireAccount(ctx, request);
+    const parsed = accountKeypairSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid account keypair");
+    }
+    if (!ctx.auth.putUserKeypair(principal.userId, parsed.data.publicKey, parsed.data.wrappedPrivateKey)) {
+      throw new AppError(409, "conflict", "an account keypair already exists; fetch and unwrap it instead");
+    }
+    reply.code(204);
+    return reply.send();
+  });
+
+  app.get("/users/lookup", async (request) => {
+    const { principal } = requireAccount(ctx, request);
+    const parsed = z.object({ email: emailSchema }).strict().safeParse(request.query ?? {});
+    if (!parsed.success) throw new AppError(422, "validation_failed", "email query parameter required");
+    const user = ctx.auth.findUserByEmail(parsed.data.email);
+    if (user === null) throw new AppError(404, "not_found", "no such account");
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      keyPublic: ctx.auth.getUserKeypair(user.id)?.publicKey ?? null,
+      self: user.id === principal.userId,
+    };
+  });
+
+  app.get("/workspaces/:id/keys", async (request) => {
+    const { id } = request.params as { id: string };
+    const userId = requireUserMember(ctx, request, id);
+    return {
+      activeEpoch: ctx.auth.getActiveKeyEpoch(id),
+      keys: ctx.auth.getMemberKeys(id, userId),
+    };
+  });
+
+  app.get("/workspaces/:id/members", async (request) => {
+    const { id } = request.params as { id: string };
+    requireUserMember(ctx, request, id);
+    return {
+      activeEpoch: ctx.auth.getActiveKeyEpoch(id),
+      members: ctx.auth.listWorkspaceMembers(id),
+    };
+  });
+
+  app.post("/workspaces/:id/members", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    requireWorkspaceOwner(ctx, request, id);
+    const parsed = inviteMemberSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid member invite");
+    }
+    const invitee = ctx.auth.findUserByEmail(parsed.data.email);
+    if (invitee === null) throw new AppError(404, "not_found", "no such account");
+    if (ctx.auth.membership(id, invitee.id) !== null) {
+      throw new AppError(409, "conflict", "this account is already a member");
+    }
+    if (ctx.auth.getUserKeypair(invitee.id) === null) {
+      throw new AppError(422, "keypair_required", "this account has no key-distribution keypair yet — ask them to sign in once first");
+    }
+    const activeEpoch = ctx.auth.getActiveKeyEpoch(id);
+    const epochs = new Set(parsed.data.keys.map((k) => k.epoch));
+    for (let epoch = 0; epoch <= activeEpoch; epoch += 1) {
+      if (!epochs.has(epoch)) {
+        throw new AppError(422, "validation_failed", `invite must carry a wrap for epoch ${epoch}`);
+      }
+    }
+    if (parsed.data.keys.some((k) => k.epoch > activeEpoch)) {
+      throw new AppError(422, "validation_failed", `invite names an epoch above active epoch ${activeEpoch}`);
+    }
+    ctx.auth.addMemberWithKeys(id, invitee.id, parsed.data.role, parsed.data.keys);
+    reply.code(201);
+    return { ok: true, userId: invitee.id, role: parsed.data.role };
+  });
+
+  app.post("/workspaces/:id/keys/rotate", async (request) => {
+    const { id } = request.params as { id: string };
+    const ownerId = requireWorkspaceOwner(ctx, request, id);
+    const parsed = rotateKeysSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid key rotation");
+    }
+    if (parsed.data.removeUserId === ownerId) {
+      throw new AppError(422, "validation_failed", "the owner cannot remove themselves");
+    }
+    if (parsed.data.removeUserId !== undefined && ctx.auth.membership(id, parsed.data.removeUserId) === null) {
+      throw new AppError(404, "not_found", "no such member");
+    }
+    const newEpoch = ctx.auth.getActiveKeyEpoch(id) + 1;
+    try {
+      ctx.auth.rotateWorkspaceKeys(id, newEpoch, parsed.data.keys, parsed.data.removeUserId);
+    } catch (error) {
+      throw new AppError(422, "validation_failed", error instanceof Error ? error.message : String(error));
+    }
+    return { activeEpoch: newEpoch, removedUserId: parsed.data.removeUserId ?? null };
+  });
+
+  app.delete("/workspaces/:id/members/:userId", async (request) => {
+    const { id, userId } = request.params as { id: string; userId: string };
+    const ownerId = requireWorkspaceOwner(ctx, request, id);
+    if (userId === ownerId) throw new AppError(422, "validation_failed", "the owner cannot remove themselves");
+    if (ctx.auth.membership(id, userId) === null) throw new AppError(404, "not_found", "no such member");
+    const parsed = removeMemberSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid member removal");
+    }
+    const hasKeys = ctx.auth.getWorkspaceKey(id) !== undefined || ctx.auth.getActiveKeyEpoch(id) > 0;
+    if (hasKeys && parsed.data.keys.length === 0) {
+      throw new AppError(422, "validation_failed", "removing a member of a keyed workspace requires fresh wraps for the remaining members (remove & rotate)");
+    }
+    const newEpoch = ctx.auth.getActiveKeyEpoch(id) + 1;
+    try {
+      ctx.auth.rotateWorkspaceKeys(id, newEpoch, parsed.data.keys, userId);
+    } catch (error) {
+      throw new AppError(422, "validation_failed", error instanceof Error ? error.message : String(error));
+    }
+    return { ok: true, activeEpoch: newEpoch, removedUserId: userId };
   });
 
   // --- API keys (session-managed; the keys themselves authenticate as the user) ----

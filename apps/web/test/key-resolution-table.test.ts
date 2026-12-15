@@ -15,11 +15,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  b64uEncode,
   createKdfRecord,
   exportWorkspaceKey,
+  generateKeyDistributionKeypair,
   generateMasterKey,
   generateWorkspaceKey,
+  sealKeyForPublicKey,
   wrapWorkspaceKey,
+  type KeyDistributionKeypair,
 } from "@notees/protocol";
 
 import { clearCryptoCustody, deriveMasterKey } from "../src/core/crypto-custody.js";
@@ -44,7 +48,9 @@ type ServerAnswer =
   | "listing-encrypted"
   | "listing-plaintext"
   | "listing-unknown"
-  | "listing-unreachable";
+  | "listing-unreachable"
+  | "keyring-ok"
+  | "keyring-wrong-master";
 
 interface Row {
   name: string;
@@ -75,9 +81,20 @@ const ROWS: Row[] = [
   { name: "apikey + listing plaintext → plaintext (open refusal)", arm: "apikey", server: "listing-plaintext", custody: "hit", expect: { key: null, locked: false, plaintext: true } },
   { name: "apikey + listing unknown + custody + content → adoption offer", arm: "apikey", server: "listing-unknown", custody: "hit", content: true, expect: "offer" },
   { name: "apikey + listing unreachable → locked (a miss is not knowledge)", arm: "apikey", server: "listing-unreachable", custody: "hit", expect: { key: null, locked: true, plaintext: false } },
+  { name: "master + /keys multi-epoch 200 → active-epoch key + full keyring", arm: "session-master", server: "keyring-ok", custody: "miss", expect: { key: "yes", locked: false, plaintext: false } },
+  { name: "master + /keys 200 with wrong-master sealed wrap → LOCKED (positive answer beats custody)", arm: "session-master", server: "keyring-wrong-master", custody: "hit", expect: { key: null, locked: true, plaintext: false } },
 ];
 
 let custodyWrites = 0;
+let stagedMaster: CryptoKey;
+let stagedPair: KeyDistributionKeypair;
+
+async function importTestKey(raw: Uint8Array): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", raw as BufferSource, { name: "AES-GCM", length: 256 }, true, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
 
 function stage(row: Row, wrapped: string, workspaceKey: CryptoKey) {
   const custodyRecord: WorkspaceKeyRecord | null =
@@ -96,6 +113,32 @@ function stage(row: Row, wrapped: string, workspaceKey: CryptoKey) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if (url.endsWith("/api/auth/me/keys") && method === "GET") {
+      if (row.server === "keyring-ok" || row.server === "keyring-wrong-master") {
+        return Response.json({
+          publicKey: b64uEncode(stagedPair.publicKey),
+          wrappedPrivateKey: await wrapWorkspaceKey(stagedMaster, await importTestKey(stagedPair.privateKey)),
+        });
+      }
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
+    if (url.endsWith(`/api/workspaces/${WS}/keys`) && method === "GET") {
+      if (row.server === "keyring-ok") {
+        return Response.json({
+          activeEpoch: 1,
+          keys: [
+            { epoch: 0, wrappedKey: wrapped },
+            { epoch: 1, wrappedKey: await sealKeyForPublicKey(stagedPair.publicKey, await exportWorkspaceKey(workspaceKey)) },
+          ],
+        });
+      }
+      if (row.server === "keyring-wrong-master") {
+        const foreign = await generateMasterKey();
+        const wrong = await wrapWorkspaceKey(foreign, await generateWorkspaceKey());
+        return Response.json({ activeEpoch: 1, keys: [{ epoch: 1, wrappedKey: wrong }] });
+      }
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       switch (row.server) {
         case "wrap-ok":
@@ -148,6 +191,8 @@ describe("key-resolution decision table (deployment.md is normative)", () => {
       const masterKey = await generateMasterKey();
       const workspaceKey = await generateWorkspaceKey();
       const wrapped = await wrapWorkspaceKey(masterKey, workspaceKey);
+      stagedMaster = masterKey;
+      stagedPair = await generateKeyDistributionKeypair();
       stage(row, wrapped, workspaceKey);
 
       // The session's master: only the master arms carry one.

@@ -54,6 +54,9 @@ function keyRouteStub(wrapped: string | undefined) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+    if ((url.endsWith("/api/auth/me/keys") || url.endsWith(`/api/workspaces/${WS}/keys`)) && method === "GET") {
+      return Response.json({ error: { message: "not found" } }, { status: 404 });
+    }
     if (url.endsWith(`/api/workspaces/${WS}/key`) && method === "GET") {
       if (wrapped === undefined) {
         return Response.json({ error: { message: "not found" } }, { status: 404 });
@@ -90,9 +93,12 @@ describe("keying is unconditional (no flag exists at all)", () => {
     });
 
     expect(resolution).toEqual({ key: undefined, locked: false, plaintext: true });
-    // Read-only open: exactly one GET, never a PUT — keying is deliberate.
-    expect(fetchMock.mock.calls).toHaveLength(1);
-    expect(fetchMock.mock.calls[0]![0]).toBe(`${SERVER}/api/workspaces/${WS}/key`);
+    // Read-only open: keypair + keyring probes then the legacy /key GET, never a PUT.
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      `${SERVER}/api/auth/me/keys`,
+      `${SERVER}/api/workspaces/${WS}/keys`,
+      `${SERVER}/api/workspaces/${WS}/key`,
+    ]);
   });
 
   it("a keyed workspace (GET 200) unwraps to the 32-byte key, no PUT", async () => {
@@ -111,9 +117,10 @@ describe("keying is unconditional (no flag exists at all)", () => {
 
     expect(resolution.key).toBeInstanceOf(Uint8Array);
     expect(resolution.key!.length).toBe(32);
+    expect(resolution.keyring?.activeEpoch).toBe(0);
     expect(resolution.locked).toBe(false);
     expect(resolution.plaintext).toBe(false);
-    expect(fetchMock.mock.calls).toHaveLength(1);
+    expect(fetchMock.mock.calls).toHaveLength(3);
   });
 
   it("a key wrapped for a DIFFERENT master opens locked (fail loud, no PUT)", async () => {

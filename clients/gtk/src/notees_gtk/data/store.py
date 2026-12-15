@@ -292,7 +292,9 @@ _log = logging.getLogger(__name__)
 #: no log rewrite, existing rows converge by the default). Purely additive
 #: guarded ALTER — a no-op for fresh databases whose canonical aux DDL
 #: already carries the column (the v24 precedent).
-SCHEMA_VERSION = 30
+#: v31: ``workspace_key_epoch `` — the monotonic active key epoch projected
+#: from key-free ``workspace.key.rotate `` markers (envelope v4 keyring).
+SCHEMA_VERSION = 31
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -1344,6 +1346,7 @@ class LocalStore:
             "external_ref.set": self._apply_external_ref_set,
             "external_ref.delete": self._apply_external_ref_delete,
             "card.review": self._apply_card_review,
+            "workspace.key.rotate": self._apply_workspace_key_rotate,
         }
         # Change-notification subscribers (``subscribe ``) — the live UI
         # surfaces (query sections, …) re-derive from the mirror when an
@@ -4402,6 +4405,28 @@ class LocalStore:
                 (class_id, schema_id),
             )
 
+    def _apply_workspace_key_rotate(self, env: RelayEnvelope) -> bool:
+        """Monotonic key-free rotation marker: ``newEpoch `` advances only forward."""
+        new_epoch = int(env.payload["newEpoch"])
+        current = self.active_key_epoch(env.workspace_id)
+        if new_epoch <= current:
+            return False
+        self._conn.execute(
+            "INSERT INTO workspace_key_epoch (workspace_id, active_epoch) VALUES (?, ?) "
+            "ON CONFLICT(workspace_id) DO UPDATE SET active_epoch = excluded.active_epoch",
+            (env.workspace_id, new_epoch),
+        )
+        return True
+
+    @_synchronized
+    def active_key_epoch(self, workspace_id: str) -> int:
+        """The workspace's highest applied key epoch (0 before any rotation marker)."""
+        row = self._conn.execute(
+            "SELECT active_epoch FROM workspace_key_epoch WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
     def _apply_workspace_feature_set(self, env: RelayEnvelope) -> bool:
         payload = env.payload
         feature = cast(WorkspaceFeature, payload["feature"])
@@ -6011,6 +6036,10 @@ def _migrate_v1(conn: sqlite3.Connection) -> None:
             cursor_seq INTEGER NOT NULL DEFAULT 0,
             restore_epoch INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS workspace_key_epoch (
+            workspace_id TEXT PRIMARY KEY,
+            active_epoch INTEGER NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS nodes (
             workspace_id TEXT NOT NULL,
             id TEXT NOT NULL,
@@ -7300,6 +7329,14 @@ def _migrate_v30(conn: sqlite3.Connection) -> None:
 
 
 #: Ordered migration chain; each entry bumps ``PRAGMA user_version `` to its target.
+def _migrate_v31(conn: sqlite3.Connection) -> None:
+    """v31 — the workspace's monotonic active key epoch (``workspace.key.rotate ``)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS workspace_key_epoch ("
+        "workspace_id TEXT PRIMARY KEY, active_epoch INTEGER NOT NULL DEFAULT 0)"
+    )
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -7331,4 +7368,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (28, _migrate_v28),
     (29, _migrate_v29),
     (30, _migrate_v30),
+    (31, _migrate_v31),
 )

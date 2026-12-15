@@ -48,10 +48,12 @@ import { importWorkspaceKey, type Envelope, type WireEnvelope } from "@notees/pr
 import { Store } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import {
+  deserializeWorkspaceKeyring,
   hasSqliteMagic,
   HttpTransport,
-  keyCryptoProvider,
+  keyringCryptoProvider,
   type EnvelopeCrypto,
+  type SerializedWorkspaceKeyring,
   type Transport,
 } from "@notees/sync";
 
@@ -88,6 +90,7 @@ export interface ReaderCoreOptions {
   workspaceId?: string;
   /** Raw 32-byte workspace key (required — E2EE is the only mode). */
   workspaceKey: Uint8Array;
+  workspaceKeyring?: SerializedWorkspaceKeyring;
   /** Offline-first mode: no relay calls at all — bootstrap from the writer's export. */
   offline?: boolean;
   /**
@@ -144,8 +147,16 @@ export class ReaderCore {
     // state arrives as the relay snapshot + catch-up, the writer's export,
     // and the forwarded envelope stream. The NullTransport engine is never
     // started.
-    const client = WorkspaceClient.wrap(store, { transport: new NullTransport() });
-    const crypto = keyCryptoProvider(await importWorkspaceKey(options.workspaceKey));
+    const client = WorkspaceClient.wrap(store, {
+      transport: new NullTransport(),
+      workspaceKey: options.workspaceKey,
+      ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
+    });
+    const crypto = keyringCryptoProvider(
+      options.workspaceKeyring !== undefined
+        ? await deserializeWorkspaceKeyring(options.workspaceKeyring)
+        : { activeEpoch: 0, epochKeys: new Map([[0, await importWorkspaceKey(options.workspaceKey)]]) },
+    );
     const core = new ReaderCore(options, client, crypto);
     if (options.manualBootstrap !== true) void core.bootstrap();
     return core;
