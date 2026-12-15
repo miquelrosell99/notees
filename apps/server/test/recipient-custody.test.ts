@@ -425,6 +425,62 @@ describe("recipient account identity and workspace custody", () => {
     }
   });
 
+  it("validates handoffs against workspace history when the inviter joined after rotation", async () => {
+    server = await makeTestServer({ signupEnabled: true });
+    const owner = await createAccount("owner@example.com", true);
+    const lateOwner = await createAccount("late-owner@example.com");
+    const recipient = await createAccount("recipient@example.com");
+    const workspace = await createWorkspace(owner);
+    const nextKey = await workspaceKey();
+    const rotated = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/key-epochs`,
+      headers: headers(owner),
+      payload: {
+        expectedEpoch: 0,
+        newEpoch: 1,
+        wraps: [await recipientWrap(workspace.id, owner, nextKey, 1)],
+        removeUserIds: [],
+      },
+    });
+    expect(rotated.statusCode).toBe(200);
+
+    server.ctx.auth.addMember(workspace.id, lateOwner.userId, "owner");
+    server.ctx.auth.installRecipientWrap(await recipientWrap(workspace.id, lateOwner, nextKey, 1));
+    expect(server.ctx.auth.recipientWraps(workspace.id, lateOwner.userId).map((wrap) => wrap.keyEpoch)).toEqual([1]);
+    expect(server.ctx.auth.workspaceKeyEpochs(workspace.id)).toEqual([0, 1]);
+
+    const created = await server.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${workspace.id}/invitations`,
+      headers: headers(lateOwner),
+      payload: { email: recipient.email, role: "reader" },
+    });
+    expect(created.statusCode).toBe(201);
+    const invitationId = created.json().invitation.id as string;
+    const currentWrap = await recipientWrap(workspace.id, recipient, nextKey, 1);
+    const incomplete = await server.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}/invitations/${invitationId}`,
+      headers: headers(lateOwner),
+      payload: { wraps: [currentWrap] },
+    });
+    expect(incomplete.statusCode).toBe(422);
+    expect(server.ctx.auth.invitation(invitationId)?.status).toBe("awaiting-key");
+
+    const oldWrap = await recipientWrap(workspace.id, recipient, workspace.key, 0);
+    const complete = await server.app.inject({
+      method: "PATCH",
+      url: `/api/workspaces/${workspace.id}/invitations/${invitationId}`,
+      headers: headers(lateOwner),
+      payload: { wraps: [currentWrap, oldWrap] },
+    });
+    expect(complete.statusCode).toBe(200);
+    expect(complete.json().invitation.wraps.map((wrap: RecipientWorkspaceKeyWrap) => wrap.keyEpoch)).toEqual([0, 1]);
+    expect((await accept(recipient, invitationId)).statusCode).toBe(200);
+    expect(server.ctx.auth.recipientWraps(workspace.id, recipient.userId).map((wrap) => wrap.keyEpoch)).toEqual([0, 1]);
+  });
+
   it("refuses incomplete rotations and preserves the last owner", async () => {
     server = await makeTestServer({ signupEnabled: true });
     const owner = await createAccount("owner@example.com", true);

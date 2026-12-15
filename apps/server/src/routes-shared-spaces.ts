@@ -156,6 +156,21 @@ function requireSpaceManager(
   return { resolved, sharedSpace };
 }
 
+function requireSourceSpaceManager(
+  ctx: ServerContext,
+  request: FastifyRequest,
+  storage: SharedSpaceStorage,
+  id: string,
+): { resolved: ResolvedRequest; sharedSpace: SharedSpaceRecord } {
+  const sharedSpace = storageCall(() => {
+    const row = storage.get(id);
+    if (row === null) throw new SharedSpaceStorageError("not_found", "no such shared space");
+    return row;
+  });
+  const resolved = requireSourceManager(ctx, request, sharedSpace.sourceWorkspaceId);
+  return { resolved, sharedSpace };
+}
+
 function sourceOwnerUserId(ctx: ServerContext, sourceWorkspaceId: string): string {
   const owner = ctx.auth.listMembers(sourceWorkspaceId).find((member) => member.role === "owner");
   if (owner === undefined) {
@@ -228,7 +243,7 @@ export function registerSharedSpaceRoutes(
   app.post("/shared-spaces/:id/leader/acquire", async (request) => {
     const params = parse(spaceParamsSchema, request.params, "invalid shared-space id");
     const body = parse(leaderBodySchema, request.body ?? {}, "invalid leader acquire request");
-    const { resolved } = requireSpaceManager(ctx, request, storage, params.id);
+    const { resolved } = requireSourceSpaceManager(ctx, request, storage, params.id);
     const lease = storageCall(() =>
       storage.acquireLeader(params.id, body.leaderId, actorUserId(resolved), now()),
     );
@@ -238,7 +253,7 @@ export function registerSharedSpaceRoutes(
   app.post("/shared-spaces/:id/leader/renew", async (request) => {
     const params = parse(spaceParamsSchema, request.params, "invalid shared-space id");
     const body = parse(leaderBodySchema, request.body ?? {}, "invalid leader renew request");
-    const { resolved } = requireSpaceManager(ctx, request, storage, params.id);
+    const { resolved } = requireSourceSpaceManager(ctx, request, storage, params.id);
     const lease = storageCall(() =>
       storage.renewLeader(params.id, body.leaderId, actorUserId(resolved), now()),
     );
@@ -248,7 +263,7 @@ export function registerSharedSpaceRoutes(
   app.delete("/shared-spaces/:id/leader", async (request) => {
     const params = parse(spaceParamsSchema, request.params, "invalid shared-space id");
     const body = parse(leaderBodySchema, request.body ?? {}, "invalid leader release request");
-    const { resolved } = requireSpaceManager(ctx, request, storage, params.id);
+    const { resolved } = requireSourceSpaceManager(ctx, request, storage, params.id);
     const released = storageCall(() =>
       storage.releaseLeader(params.id, body.leaderId, actorUserId(resolved), now()),
     );
