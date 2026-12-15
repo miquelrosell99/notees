@@ -46,8 +46,10 @@ AGENTS.md
   model (`query_ast.py` — the `query` content token's grammar), content grammar,
   deterministic date-node ids, the RR5 recurrence grammar (`recurrence.py` —
   the `packages/domain/src/recurrence.ts` port), HLC clock, feature map, E2EE
-  payload/snapshot/asset crypto with key epochs, and X25519 account
-  key-distribution keypairs + AES-256-GCM sealed epoch wraps. No GTK imports.
+  payload/snapshot/asset crypto with key epochs, X25519 account
+  key-distribution keypairs + AES-256-GCM sealed epoch wraps, and the RGA
+  sequence CRDT (`text_crdt.py` — the `packages/domain/src/text-crdt.ts`
+  port for `object.text.merge`, store schema v33 `node_text_crdt`). No GTK imports.
 - `src/notees_gtk/core/api/` — synchronous REST client (`/api/relay/v2` +
   login + X25519 account keypair / member keyring / rotation routes), typed
   error taxonomy, threaded WebSocket client (WS framing v2).

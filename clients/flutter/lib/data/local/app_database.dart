@@ -96,7 +96,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 46,
+          version: 47,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -111,7 +111,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 46,
+          version: 47,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -119,7 +119,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 46,
+      version: 47,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -173,6 +173,7 @@ class AppDatabase {
     await _migrateV44(db);
     await _migrateV46(db);
     await _createPendingAsset(db);
+    await _createTextCrdt(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -315,6 +316,37 @@ class AppDatabase {
     if (oldVersion < 46) {
       await _migrateV46(db);
     }
+    if (oldVersion < 47) {
+      await _createTextCrdt(db);
+    }
+  }
+
+  /// v47 — incremental RGA sequence-CRDT projection for `object.text.merge`
+  /// (lockstep with `@notees/store` v41 and GTK store v33).
+  Future<void> _createTextCrdt(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS node_text_crdt_state (
+        node_id TEXT PRIMARY KEY,
+        lamport INTEGER NOT NULL DEFAULT 0,
+        base_ast TEXT NOT NULL,
+        base_anchors TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS node_text_crdt (
+        node_id TEXT NOT NULL,
+        elem_key TEXT NOT NULL,
+        lamport INTEGER NOT NULL,
+        replica TEXT NOT NULL,
+        idx INTEGER NOT NULL,
+        origin_key TEXT,
+        atom_json TEXT,
+        deleted INTEGER NOT NULL DEFAULT 0,
+        origin_known INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY (node_id, elem_key)
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted)');
   }
 
   /// v45 — the background-asset upload queue (mobile-specific reliability
@@ -2000,6 +2032,7 @@ class AppDatabase {
     await _migrateV44(db);
     await _migrateV46(db);
     await _createPendingAsset(db);
+    await _createTextCrdt(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

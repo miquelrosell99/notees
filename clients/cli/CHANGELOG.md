@@ -8,6 +8,8 @@ history.
 
 ## 2026-12-15
 
+- **feat(cli): `object.text.merge` + `object.update.textSplice` RGA CRDT lockstep via workspace `@notees/store` v41 + `@notees/domain`.** The CLI consumes the updated `@notees/protocol` op registry (60 canonical fixtures, including byte-identical `object-text-merge.json`), `@notees/domain` RGA helpers, and `@notees/store` v41 (`node_text_crdt` + `node_text_crdt_state`) directly. `LocalWorkspace.updateObject` attaches `textSplice` on content writes; the shared-space mirror remaps RGA replica ids across workspaces. Full CLI suite: 22 files / 361 tests green.
+
 - **feat(cli): Multi-epoch workspace keyring resolution + `workspace.key.rotate` refresh.** `resolveKeyedCrypto` (cache, machine-key custody, and password unlock) now fetches the account X25519 seed (`GET /api/auth/me/keys`) and every epoch wrap (`GET /api/workspaces/:id/keys`), building a `keyringCryptoProvider` that opens both 60-byte master wraps and 92-byte X25519 sealed wraps and seals under the server's `activeEpoch`; single-key `/key` remains the fallback. `LocalWorkspace` refreshes the keyring and calls `engine.setCrypto` when a `workspace.key.rotate` marker advances the active epoch.
   - Verification: `pnpm --filter @notees/cli typecheck` clean; `pnpm --filter @notees/cli test` 19 files / 350 tests green (incl. the X25519-sealed multi-epoch keyring pin in `test/key-cache.test.ts`).
   - Files: `src/local-workspace.ts`, `test/key-cache.test.ts`, `CHANGELOG.md`.

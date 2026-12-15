@@ -52,7 +52,7 @@ function loadFixtures(): FixtureFile[] {
 describe("canonical fixtures (SCHEMA.md gate)", () => {
   const fixtures = loadFixtures();
 
-  it("has exactly the fifty-nine required fixtures", () => {
+  it("has exactly the sixty required fixtures", () => {
     const names = fixtures.map((f) => f.name).sort();
     expect(names).toEqual([
       "card-review.json",
@@ -91,6 +91,7 @@ describe("canonical fixtures (SCHEMA.md gate)", () => {
       "object-move-before.json",
       "object-move.json",
       "object-restore.json",
+      "object-text-merge.json",
       "object-update-active.json",
       "object-update-inbox-archive-lock.json",
       "object-wire-fields.json",

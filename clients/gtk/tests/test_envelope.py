@@ -56,6 +56,7 @@ class TestOpTypeRegistry:
                 {
                     "object.create",
                     "object.update",
+                    "object.text.merge",
                     "object.delete",
                     "object.restore",
                     "trash.empty",

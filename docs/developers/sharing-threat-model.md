@@ -172,9 +172,15 @@ must be repeatable until its next cursor is committed.
 A disconnect can therefore leave ordinary local edits and converted outputs
 queued, but restart/reconnect resumes without allocating a second id for the
 same conversion. Reflection suppression prevents a converted operation from
-ping-ponging between logs. Convergence uses the protocol's existing LWW and
-OR-set semantics; the mirror is not a sequence CRDT and does not provide
-simultaneous character-level merge semantics.
+ping-ponging between logs. Convergence uses the protocol's LWW, OR-set, and
+RGA sequence-CRDT semantics: because mirrored envelopes keep their HLC and the
+mirror records every input→output envelope id in `state.operations` /
+`state.origins`, `object.text.merge` and `object.update.textSplice` remap their
+RGA element ids (`[lamport, replicaEnvelopeId, index]`) and token references
+across workspaces losslessly (seed elements use the workspace-invariant
+`SEED_REPLICA_ID`), so simultaneous character-level edits converge across the
+shared boundary just like within one workspace. Anchors naming envelopes
+outside the mirrored history fail loud (`OUT_OF_SCOPE`).
 
 ## Edit authorization and read-only modes
 

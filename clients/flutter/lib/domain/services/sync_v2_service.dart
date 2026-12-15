@@ -1497,6 +1497,11 @@ class SyncV2Service {
     required Map<String, dynamic> payload,
     required List<String> affectedNodeIds,
   }) async {
+    if (opType == 'object.update' && payload['contentAst'] is List && payload['textSplice'] == null) {
+      final nextAst = (payload['contentAst'] as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      final splice = await _cache.buildTextSplice(payload['objectId'] as String, nextAst);
+      if (splice != null) payload = {...payload, 'textSplice': splice};
+    }
     final envelope = await _buildEnvelope(
       opType: opType,
       payload: payload,
@@ -1724,14 +1729,17 @@ class SyncV2Service {
         payload = OperationPayloads.objectUpdate(
           objectId: op.nodeUuid,
           contentAst: op.contentAst,
+          textSplice: await _cache.buildTextSplice(op.nodeUuid, op.contentAst!),
         );
       case 'update_node':
         // Title-is-content: the protocol has no object `name` field, so a
         // rename is a contentAst replacement (the title IS the content).
         opType = 'object.update';
+        final renamedAst = AstBuilder.parseInline(op.name!);
         payload = OperationPayloads.objectUpdate(
           objectId: op.nodeUuid,
-          contentAst: AstBuilder.parseInline(op.name!),
+          contentAst: renamedAst,
+          textSplice: await _cache.buildTextSplice(op.nodeUuid, renamedAst),
         );
       case 'update_icon':
         opType = 'object.update';

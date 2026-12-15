@@ -159,6 +159,7 @@ class OperationPayloads {
     'workspace.feature.set',
     'workspace.key.rotate',
     'workspace.capability.set',
+    'object.text.merge',
     'external_ref.set',
     'external_ref.delete',
     'card.review',
@@ -291,6 +292,7 @@ class OperationPayloads {
     Object? listStyle = _undefined,
     String? contentDeltaB64,
     List<Map<String, dynamic>>? contentAst,
+    Map<String, dynamic>? textSplice,
   }) {
     if (isEmbedded == null &&
         icon == null &&
@@ -327,7 +329,53 @@ class OperationPayloads {
       if (!identical(listStyle, _undefined)) 'listStyle': listStyle,
       'contentDeltaB64': ?contentDeltaB64,
       'contentAst': ?contentAst,
+      'textSplice': ?textSplice,
     });
+  }
+
+  static void _validateTextAtom(Object? rawAtom) {
+    if (rawAtom is! Map<String, dynamic>) {
+      throw const FormatException('text atom must be an object');
+    }
+    if (rawAtom['kind'] == 'text') {
+      _strict(rawAtom, {'kind', 'char', 'marks'});
+      final char = rawAtom['char'];
+      if (char is! String || char.runes.length != 1) {
+        throw const FormatException('text atom char must be one Unicode code point');
+      }
+    } else if (rawAtom['kind'] == 'token') {
+      _strict(rawAtom, {'kind', 'token'});
+      if (rawAtom['token'] is! Map<String, dynamic>) {
+        throw const FormatException('token atom requires a token object');
+      }
+    } else {
+      throw const FormatException('unknown text atom kind');
+    }
+  }
+
+  static void _validateTextSplice(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('object.update textSplice must be an object');
+    }
+    _strict(raw, {'prefixAnchors', 'delete', 'after', 'atoms', 'suffixAnchors'});
+    for (final key in const ['prefixAnchors', 'delete', 'suffixAnchors']) {
+      final list = raw[key];
+      if (list is! List || list.length > 100000) {
+        throw FormatException('textSplice $key must be a list (<= 100000)');
+      }
+      for (final id in list) {
+        _validateElementId(id);
+      }
+    }
+    final after = raw['after'];
+    if (after != null) _validateElementId(after);
+    final atoms = raw['atoms'];
+    if (atoms is! List || atoms.length > 100000) {
+      throw const FormatException('textSplice atoms must be a list (<= 100000)');
+    }
+    for (final atom in atoms) {
+      _validateTextAtom(atom);
+    }
   }
 
   static Map<String, dynamic> objectDelete({
@@ -1044,6 +1092,7 @@ class OperationPayloads {
           'listStyle',
           'contentDeltaB64',
           'contentAst',
+          'textSplice',
         });
         _uuid(payload, 'objectId');
         _bool(payload, 'isEmbedded', required: false);
@@ -1076,6 +1125,7 @@ class OperationPayloads {
             'object.update takes exactly one content carrier per update',
           );
         }
+        if (payload['textSplice'] != null) _validateTextSplice(payload['textSplice']);
       case 'object.delete':
         _strict(payload, {'objectId', 'permanent'});
         _uuid(payload, 'objectId');
@@ -1322,6 +1372,43 @@ class OperationPayloads {
         _strict(payload, {'objectId', 'propertySchemaId'});
         _uuid(payload, 'objectId');
         _uuid(payload, 'propertySchemaId');
+      case 'object.text.merge':
+        _strict(payload, {'objectId', 'lamport', 'edits'});
+        _uuid(payload, 'objectId');
+        _int(payload, 'lamport', min: 1, max: 1000000000000);
+        final edits = payload['edits'];
+        if (edits is! List || edits.isEmpty || edits.length > 1000) {
+          throw const FormatException('object.text.merge edits must be a non-empty list (<= 1000)');
+        }
+        for (final rawEdit in edits) {
+          if (rawEdit is! Map<String, dynamic>) {
+            throw const FormatException('object.text.merge edit must be an object');
+          }
+          final type = rawEdit['type'];
+          if (type == 'insert') {
+            _strict(rawEdit, {'type', 'after', 'atoms'});
+            final after = rawEdit['after'];
+            if (after != null) _validateElementId(after);
+            final atoms = rawEdit['atoms'];
+            if (atoms is! List || atoms.isEmpty || atoms.length > 100000) {
+              throw const FormatException('insert atoms must be a non-empty list (<= 100000)');
+            }
+            for (final rawAtom in atoms) {
+              _validateTextAtom(rawAtom);
+            }
+          } else if (type == 'delete') {
+            _strict(rawEdit, {'type', 'targets'});
+            final targets = rawEdit['targets'];
+            if (targets is! List || targets.isEmpty || targets.length > 100000) {
+              throw const FormatException('delete targets must be a non-empty list (<= 100000)');
+            }
+            for (final target in targets) {
+              _validateElementId(target);
+            }
+          } else {
+            throw const FormatException('unknown object.text.merge edit type');
+          }
+        }
       case 'workspace.capability.set':
         _strict(payload, {'keyId', 'rootNodeId', 'role'});
         final keyId = payload['keyId'];
@@ -1409,6 +1496,19 @@ class OperationPayloads {
         _uuid(payload, 'objectId');
       default:
         throw FormatException('Unknown op type: $opType');
+    }
+  }
+
+  static void _validateElementId(dynamic value) {
+    if (value is! List ||
+        value.length != 3 ||
+        value[0] is! num ||
+        (value[0] as num) < 0 ||
+        value[1] is! String ||
+        (value[1] as String).isEmpty ||
+        value[2] is! num ||
+        (value[2] as num) < 0) {
+      throw const FormatException('element id must be [nonnegative int, non-empty string, nonnegative int]');
     }
   }
 

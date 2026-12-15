@@ -187,6 +187,7 @@ function dumpDb(store: Store, options: { withAppliedLog?: boolean } = {}): Recor
            'search_index_segments', 'search_index_segdir', 'search_index_stat'
          )
          AND name != 'sync_state' -- restore_epoch is environmental, not derived state
+         AND name NOT IN ('node_text_crdt', 'node_text_crdt_state') -- internal RGA tombstones/anchors from superseded LWW splices; node.content converges
          ${options.withAppliedLog ? "" : "AND name != 'applied_envelope'"}
          ORDER BY name`,
       )
@@ -968,6 +969,7 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       const storeB = makeStore();
       storeB.applyMany([...base, deleted, mark]);
       expect(dumpDb(storeA)).toEqual(dumpDb(storeB));
+      expect(storeA.getNode(NODE_BLOCK)?.content).toBe(storeB.getNode(NODE_BLOCK)?.content);
       const typedLinks = storeB.database
         .prepare("SELECT COUNT(*) AS n FROM edge WHERE type = 'typed_link'")
         .get() as { n: number };

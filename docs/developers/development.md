@@ -374,10 +374,10 @@ normative statements in `SCHEMA.md`.
 | Replay | `applied_envelope` (derived) + `envelope.id UNIQUE` + `INSERT OR IGNORE` (relay) | **Idempotent**: same envelope applied twice is a no-op the second time; catch-up overlap with snapshots/WS frames is harmless |
 | Detection-only | `detectConflicts` in `packages/sync/src/conflicts.ts` | Kinds: `move_move`, `node_deleted`, `class_conflict`, `property_conflict`. Reported via callbacks; **never blocks apply** — the merge above is authoritative |
 
-Two deliberate non-conflicts: concurrent text merges (the designed Yjs CRDT carrier —
-whole-`contentAst` LWW until the port) and set-vs-set LWW. CRDT is confined to
-collaborative text/tree — no CRDT-everywhere. If user intent is ambiguous
-but the data converges, it is a conflict report, not an apply failure.
+Two deliberate non-conflicts: concurrent inline text merges (`object.text.merge` —
+the per-node RGA CRDT over `contentAst` atoms, `SCHEMA.md` "Concurrent text editing")
+and set-vs-set LWW. CRDT is confined to collaborative inline text — no CRDT-everywhere.
+If user intent is ambiguous but the data converges, it is a conflict report, not an apply failure.
 
 ## 6. Testing strategy
 
@@ -531,13 +531,12 @@ only the `cites` verb marking text with a source + locator stays designed),
 annotations on assets and selective asset sync, property-schema CRUD UX and
 create-and-bind, `notees shell` REPL (owed, cheap, not shipped), computed
 properties (deferred owner decision), plugin runtime and event projections, multi-user
-auth/JWT sessions, the outliner editor program. The v1 "TreeCrdt port" is
-RE-SCOPED (2026-12-02): fractional string positions + midpoint allocation
-shipped in `node_child_order`, structural invariants are fail-loud at apply,
-concurrent same-block text edits are covered by advisory edit leases (online)
-and the content_conflict capture + one-click restore (offline) — a sequence
-CRDT (spec-first, in the op vocabulary, never a Yjs dependency) is a
-multi-writer-sharing-era decision, not a port.
+auth/JWT sessions. Concurrent inline text editing SHIPPED 2026-12-15 as
+`object.text.merge` (a spec-first RGA sequence CRDT in the op vocabulary, never a
+Yjs dependency — `packages/domain/src/text-crdt.ts`, store v41 `node_text_crdt`,
+GTK/Flutter lockstep over `object-text-merge.json`) plus ephemeral memory-only WS
+`presence` caret frames; sibling block order stays fractional string positions in
+`node_child_order`, and structural gestures (split/join/move) stay LWW + fail-loud guards.
 Hub side panels beyond the calendar: the shared `MainContentFrame`
 (`apps/web/src/ui/MainContentFrame.tsx`) ships with two hosts (PageView,
 CalendarView — the calendar's mini-month / week strip / week agenda ride

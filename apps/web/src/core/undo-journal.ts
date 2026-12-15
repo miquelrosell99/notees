@@ -30,6 +30,8 @@
  *                         clear) — such an update is NOT journaled rather
  *                         than half-undone. The archival bit (`active`)
  *                         restores the captured pre-op state.
+ *  - object.text.merge  → object.update restoring the captured pre-op
+ *                         contentAst (coalesces with contiguous text edits).
  *  - object.create        → object.delete (soft — trash keeps the subtree
  *                         restorable), EXCEPT a date-chain node: the delete
  *                         lock makes that inverse illegal and the ensured
@@ -433,6 +435,19 @@ export function invertEnvelope(
       if (snap === null) return null;
       const spec = restoreUpdateSpec("object.update", objectId, p, snap, null);
       return spec === null ? null : [spec];
+    }
+    case "object.text.merge": {
+      const objectId = asString(p.objectId);
+      if (objectId === null) return null;
+      const snap = capture.nodeSnapshot(objectId);
+      if (snap === null || snap.isClass) return null;
+      return [
+        {
+          opType: "object.update",
+          payload: { objectId, contentAst: snap.contentAst },
+          affected: [objectId],
+        },
+      ];
     }
     case "object.delete": {
       const objectId = asString(p.objectId);
@@ -977,8 +992,9 @@ const OP_VERBS: Record<string, string> = {
  */
 export function undoVerbFor(envelope: Envelope, capture: UndoCaptureSource): string {
   const p = envelope.payload as Record<string, unknown>;
+  if (envelope.opType === "object.text.merge") return "edit text";
   if (envelope.opType === "object.update") {
-    const touched = Object.keys(p).filter((key) => key !== "objectId");
+    const touched = Object.keys(p).filter((key) => key !== "objectId" && key !== "textSplice");
     if (touched.includes("contentAst") && touched.length === 1) return "edit text";
     if (touched.length === 1 && touched[0] === "icon") return "change icon";
     if (touched.length === 1 && touched[0] === "color") return "change color";
@@ -1082,11 +1098,14 @@ export class UndoJournal {
    */
   prepare(envelope: Envelope): PreparedUndoEntry {
     const inverseSpecs = invertEnvelope(envelope, this.capture);
+    const textKeys = Object.keys(envelope.payload as Record<string, unknown>)
+      .filter((key) => key !== "textSplice")
+      .sort()
+      .join(",");
     const coalesceKey =
-      envelope.opType === "object.update" &&
+      (envelope.opType === "object.update" || envelope.opType === "object.text.merge") &&
       inverseSpecs !== null &&
-      Object.keys(envelope.payload as Record<string, unknown>).sort().join(",") ===
-        "contentAst,objectId"
+      (textKeys === "contentAst,objectId" || textKeys === "edits,lamport,objectId")
         ? `text:${(envelope.payload as { objectId?: unknown }).objectId}`
         : null;
     return {

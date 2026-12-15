@@ -188,11 +188,7 @@ describe("node-link menu — class chip unlink / remove", () => {
 
     fireEvent.click(screen.getByText("Remove class"));
     await waitFor(() => {
-      expect(client.getNode(blockId)!.contentAst).toEqual([
-        { type: "text", text: "meet " },
-        { type: "text", text: "Person" },
-        { type: "text", text: "Person" },
-      ]);
+      expect(client.getNode(blockId)!.contentAst).toEqual([{ type: "text", text: "meet PersonPerson" }]);
     });
     expect(client.getNode(blockId)!.classIds).not.toContain(classId);
   });

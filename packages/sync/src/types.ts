@@ -7,7 +7,7 @@
  * envelopes and sealed checkpoints.
  */
 
-import type { Envelope, WireEnvelope } from "@notees/protocol";
+import type { Envelope, PresenceClientFrame, RemotePresence, WireEnvelope } from "@notees/protocol";
 
 import type { BatchChangeInfo } from "./change-info.js";
 import type { SyncConflict } from "./conflicts.js";
@@ -66,6 +66,8 @@ export interface RealtimeHandlers {
    * fail-loud newer-framing-version close).
    */
   onError?: (error: Error) => void;
+  /** Ephemeral peer caret/selection update (never persisted to the op log). */
+  onPresence?: (presence: RemotePresence) => void;
 }
 
 export interface Transport {
@@ -100,6 +102,8 @@ export interface Transport {
   pruneLog?(retentionDays: number): Promise<void>;
   /** Optional realtime channel (WIRE.md); HttpTransport implements it over WebSocket. */
   subscribe?(handlers: RealtimeHandlers): () => void;
+  /** Send an ephemeral presence frame over the open realtime socket (false when offline). */
+  sendPresence?(frame: PresenceClientFrame): boolean;
 }
 
 // --- engine callbacks (SyncEngineCallbacks, minus E2EE/presence) -----------------
@@ -164,6 +168,8 @@ export interface SyncEngineCallbacks {
   onBeforeRemoteApply?: (envelopes: Envelope[]) => void;
   onError?: (error: Error) => void;
   onStatusChange?: (status: SyncStatus, error: Error | null) => void;
+  /** Ephemeral peer caret/selection update from the realtime channel. */
+  onPresence?: (presence: RemotePresence) => void;
   /** Honest backlog after pushes/pulls so the UI can show quarantined ops. */
   onOutboxCounts?: (counts: OutboxStatusCounts) => void;
   /** Un-synced ops parked by a server restore (count 0 once recovered). */

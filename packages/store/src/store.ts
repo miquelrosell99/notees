@@ -20,10 +20,11 @@
  * clock, so replayed logs converge to byte-identical databases.
  */
 
-import type { Envelope, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import type { ContentAst, Envelope, OpPayload, TextEdit, TextSplice, WorkspaceFeature } from "@notees/protocol";
 import { isFamilyFeature, managedClassIds } from "@notees/domain";
 
 import { applyEnvelope, validateEnvelope, type ChangeSummary } from "./appliers.js";
+import { buildStoredTextMergeEdits, buildStoredTextSplice } from "./text-crdt-store.js";
 import type { SnapshotStreamSource, SqliteDB, StoreBackend } from "./db.js";
 import { betterSqlite3Backend } from "./adapters/better-sqlite3.js";
 import { ALIAS_CHAIN_DEPTH_CAP } from "./edges.js";
@@ -713,6 +714,20 @@ export class Store {
     return this.db.prepare("SELECT * FROM node WHERE id = ?").get(nodeId) as
       | NodeRow
       | undefined;
+  }
+
+  /** Minimal `object.text.merge` edit script transforming `nodeId`'s live text to `nextAst` (pure read). */
+  getTextMergeEdits(nodeId: string, nextAst: ContentAst): { lamport: number; edits: TextEdit[] } | null {
+    const row = this.getNode(nodeId);
+    if (row === undefined || row.is_class === 1) return null;
+    return buildStoredTextMergeEdits(this.db, nodeId, JSON.parse(row.content) as ContentAst, nextAst);
+  }
+
+  /** Author-observed RGA splice from `nodeId`'s live text to `nextAst` (`object.update.textSplice`; pure read). */
+  getTextSplice(nodeId: string, nextAst: ContentAst): TextSplice | null {
+    const row = this.getNode(nodeId);
+    if (row === undefined || row.is_class === 1) return null;
+    return buildStoredTextSplice(this.db, nodeId, JSON.parse(row.content) as ContentAst, nextAst);
   }
 
   /** Direct children in child-order position order — ACTIVE rows only (the

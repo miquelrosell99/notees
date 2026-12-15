@@ -129,9 +129,11 @@ hard_break — external links are markdown spans inside `text` tokens, the
 `external_link` token retired 2026-10-21) — normative in SCHEMA.md, executable
 `packages/protocol/src/content-mark.ts`. Edge index via `rebuildEdges`
 (`packages/store/src/edges.ts`); `backlinksWithRollup(id)` is query-time
-(direct + containment). Live carrier is whole-array `contentAst`;
-`contentDeltaB64` is defined but the Yjs port is not implemented — don't fake
-it.
+(direct + containment). Structural writes carry whole-array `contentAst` on
+`object.create/update`; concurrent inline edits ride `object.text.merge` (the
+per-node RGA in `packages/domain/src/text-crdt.ts`, projected into `node.content`
++ `node_text_crdt` at store v41 — no `contentDeltaB64`/Yjs carrier). Ephemeral
+caret presence rides WS `presence` frames (memory-only, never persisted).
 
 ## File map + status discipline
 

@@ -131,6 +131,17 @@ from notees_gtk.core.protocol.features import (
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.protocol.payloads import validate_payload
 from notees_gtk.core.protocol.query_ast import QueryAst, parse_query_ast
+from notees_gtk.core.protocol.text_crdt import (
+    SPLICE_LAMPORT_BASE,
+    ContentAst,
+    TextElement,
+    content_ast_to_atoms,
+    element_key,
+    materialize_ordered_elements,
+    order_text_elements,
+    same_text_atom,
+    seed_text_state,
+)
 from notees_gtk.core.query.compiler import CompileOptions
 from notees_gtk.core.query.dsl import QueryLanguageResolvers, parse_query_language
 from notees_gtk.core.query.execute import AggregateResult, QueryResult, run_aggregate, run_query
@@ -297,7 +308,8 @@ _log = logging.getLogger(__name__)
 #: from key-free ``workspace.key.rotate `` markers (envelope v4 keyring).
 #: v32: ``subtree_capability `` — sealed ``workspace.capability.set `` bindings
 #: + write-scope enforcement for subtree-keyed envelopes.
-SCHEMA_VERSION = 32
+#: v33: ``node_text_crdt `` — RGA sequence-CRDT projection for ``object.text.merge ``.
+SCHEMA_VERSION = 33
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -1324,6 +1336,7 @@ class LocalStore:
         self._appliers: dict[str, Callable[[RelayEnvelope], bool]] = {
             "object.create": self._apply_object_create,
             "object.update": self._apply_object_update,
+            "object.text.merge": self._apply_object_text_merge,
             "object.delete": self._apply_object_delete,
             "object.restore": self._apply_object_restore,
             "trash.empty": self._apply_trash_empty,
@@ -2043,6 +2056,7 @@ class LocalStore:
                     env.actor_id,
                 ),
             )
+            self._seed_text_crdt_if_missing(object_id, self._parse_content_ast(content))
             self._recompute_class_ids(object_id)
             self._recompute_tag_ids(object_id)
             self._rebuild_edges(env.workspace_id, object_id, ts)
@@ -2057,6 +2071,260 @@ class LocalStore:
             # The derived search row rides the create (the TS reindexNode at
             # object.create) — the refresh reads the committed row, so it
             # lands after every content-adjacent write above.
+            self._refresh_search_plain(env.workspace_id, object_id)
+        return True
+
+    def _read_text_crdt_header(self, node_id: str) -> tuple[int, ContentAst, list[tuple[int, str, int]]] | None:
+        row = self._conn.execute(
+            "SELECT lamport, base_ast, base_anchors FROM node_text_crdt_state WHERE node_id = ?", (node_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return (
+            int(row[0]),
+            json.loads(str(row[1])),
+            [(int(a[0]), str(a[1]), int(a[2])) for a in json.loads(str(row[2]))],
+        )
+
+    def _write_text_crdt_header(
+        self, node_id: str, lamport: int, base_ast: ContentAst, base_anchors: list[tuple[int, str, int]]
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO node_text_crdt_state (node_id, lamport, base_ast, base_anchors) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(node_id) DO UPDATE SET lamport = excluded.lamport, base_ast = excluded.base_ast, "
+            "base_anchors = excluded.base_anchors",
+            (
+                node_id,
+                lamport,
+                json.dumps(base_ast, ensure_ascii=False, separators=(",", ":")),
+                json.dumps([list(a) for a in base_anchors], separators=(",", ":")),
+            ),
+        )
+
+    def _insert_text_element(
+        self,
+        node_id: str,
+        eid: tuple[int, str, int],
+        origin: tuple[int, str, int] | None,
+        atom: dict[str, Any],
+        deleted: bool,
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO node_text_crdt (node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) "
+            "ON CONFLICT(node_id, elem_key) DO UPDATE SET "
+            "origin_key = excluded.origin_key, origin_known = 1, "
+            "deleted = CASE WHEN node_text_crdt.origin_known = 0 THEN node_text_crdt.deleted ELSE excluded.deleted END, "
+            "atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END",
+            (
+                node_id,
+                element_key(eid),
+                eid[0],
+                eid[1],
+                eid[2],
+                element_key(origin) if origin is not None else None,
+                None if deleted else json.dumps(atom, ensure_ascii=False, separators=(",", ":")),
+                1 if deleted else 0,
+            ),
+        )
+
+    def _seed_text_crdt_if_missing(self, node_id: str, current_ast: ContentAst) -> None:
+        if self._read_text_crdt_header(node_id) is not None:
+            return
+        seeded = seed_text_state(current_ast)
+        self._write_text_crdt_header(node_id, seeded.lamport, seeded.base_ast, seeded.base_anchors)
+        for el in seeded.elements:
+            self._insert_text_element(node_id, el.id, el.origin, el.atom, False)
+
+    @staticmethod
+    def _parse_content_ast(raw: str) -> ContentAst:
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return [{"type": "text", "text": raw}] if raw else []
+        return parsed if isinstance(parsed, list) else []
+
+    def _tombstone_text_element(self, node_id: str, target: tuple[int, str, int]) -> None:
+        key = element_key(target)
+        cur = self._conn.execute(
+            "UPDATE node_text_crdt SET deleted = 1, atom_json = NULL WHERE node_id = ? AND elem_key = ?",
+            (node_id, key),
+        )
+        if cur.rowcount == 0:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO node_text_crdt "
+                "(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known) "
+                "VALUES (?, ?, ?, ?, ?, NULL, NULL, 1, 0)",
+                (node_id, key, target[0], target[1], target[2]),
+            )
+
+    def _read_live_ordered_text_elements(self, node_id: str) -> list[TextElement]:
+        live_rows = self._conn.execute(
+            "SELECT elem_key, lamport, replica, idx, origin_key, atom_json FROM node_text_crdt "
+            "WHERE node_id = ? AND deleted = 0",
+            (node_id,),
+        ).fetchall()
+        if not live_rows:
+            return []
+        by_key: dict[str, TextElement] = {}
+        for key, lamport, replica, idx, origin_key, atom_json in live_rows:
+            by_key[str(key)] = TextElement(
+                id=(int(lamport), str(replica), int(idx)),
+                origin=None if origin_key is None else _parse_element_key(str(origin_key)),
+                atom=json.loads(str(atom_json)),
+                deleted=False,
+            )
+        for _key, _lamport, _replica, _idx, origin_key, _atom_json in live_rows:
+            cur_key = None if origin_key is None else str(origin_key)
+            seen: set[str] = set()
+            while cur_key is not None and cur_key not in by_key and cur_key not in seen:
+                seen.add(cur_key)
+                anc = self._conn.execute(
+                    "SELECT lamport, replica, idx, origin_key FROM node_text_crdt WHERE node_id = ? AND elem_key = ?",
+                    (node_id, cur_key),
+                ).fetchone()
+                if anc is None:
+                    break
+                by_key[cur_key] = TextElement(
+                    id=(int(anc[0]), str(anc[1]), int(anc[2])),
+                    origin=None if anc[3] is None else _parse_element_key(str(anc[3])),
+                    atom={"kind": "text", "char": ""},
+                    deleted=True,
+                )
+                cur_key = None if anc[3] is None else str(anc[3])
+        return [el for el in order_text_elements(list(by_key.values())) if not el.deleted]
+
+    def _materialize_node_text(self, node_id: str) -> ContentAst:
+        return materialize_ordered_elements(self._read_live_ordered_text_elements(node_id))
+
+    def _apply_text_merge_to_store(
+        self, node_id: str, current_ast: ContentAst, payload: dict[str, Any], replica_id: str
+    ) -> ContentAst:
+        self._seed_text_crdt_if_missing(node_id, current_ast)
+        header = self._read_text_crdt_header(node_id)
+        assert header is not None
+        batch_lamport = int(payload["lamport"])
+        for edit in payload["edits"]:
+            if edit["type"] == "delete":
+                for target in edit["targets"]:
+                    self._tombstone_text_element(node_id, (int(target[0]), str(target[1]), int(target[2])))
+                continue
+            raw_after = edit["after"]
+            origin: tuple[int, str, int] | None = (
+                None if raw_after is None else (int(raw_after[0]), str(raw_after[1]), int(raw_after[2]))
+            )
+            for index, atom in enumerate(edit["atoms"]):
+                eid = (batch_lamport, replica_id, index)
+                self._insert_text_element(node_id, eid, origin, atom, False)
+                origin = eid
+        self._write_text_crdt_header(node_id, max(header[0], batch_lamport), header[1], header[2])
+        return self._materialize_node_text(node_id)
+
+    def build_text_splice(self, node_id: str, next_ast: ContentAst) -> dict[str, Any] | None:
+        """Build the author-observed RGA splice from ``node_id``'s live text to ``next_ast`` (pure read)."""
+        row = self._conn.execute("SELECT is_class, content FROM nodes WHERE id = ?", (node_id,)).fetchone()
+        if row is None or bool(row[0]):
+            return None
+        current_ast = self._parse_content_ast(str(row[1]))
+        header = self._read_text_crdt_header(node_id)
+        if header is None:
+            live = seed_text_state(current_ast).elements
+        else:
+            live = self._read_live_ordered_text_elements(node_id)
+        return _build_text_splice_from_live(live, next_ast)
+
+    def _splice_text_update_to_store(
+        self,
+        node_id: str,
+        current_ast: ContentAst,
+        next_ast: ContentAst,
+        replica_id: str,
+        hlc_physical: int,
+        hlc_logical: int,
+        text_splice: dict[str, Any] | None = None,
+    ) -> ContentAst:
+        self._seed_text_crdt_if_missing(node_id, current_ast)
+        header = self._read_text_crdt_header(node_id)
+        assert header is not None
+        lamport = SPLICE_LAMPORT_BASE + hlc_physical * 1000 + hlc_logical
+
+        if text_splice is not None:
+            for raw_target in text_splice["delete"]:
+                self._tombstone_text_element(node_id, (int(raw_target[0]), str(raw_target[1]), int(raw_target[2])))
+            inserted_ids: list[tuple[int, str, int]] = []
+            raw_after = text_splice["after"]
+            origin: tuple[int, str, int] | None = (
+                None if raw_after is None else (int(raw_after[0]), str(raw_after[1]), int(raw_after[2]))
+            )
+            for offset, atom in enumerate(text_splice["atoms"]):
+                eid = (lamport, replica_id, offset)
+                self._insert_text_element(node_id, eid, origin, atom, False)
+                inserted_ids.append(eid)
+                origin = eid
+            anchors = (
+                [(int(a[0]), str(a[1]), int(a[2])) for a in text_splice["prefixAnchors"]]
+                + inserted_ids
+                + [(int(a[0]), str(a[1]), int(a[2])) for a in text_splice["suffixAnchors"]]
+            )
+        else:
+            _, base_ast, base_anchors = header
+            base_atoms = content_ast_to_atoms(base_ast)
+            next_atoms = content_ast_to_atoms(next_ast)
+
+            prefix = 0
+            while prefix < len(base_atoms) and prefix < len(next_atoms) and same_text_atom(base_atoms[prefix], next_atoms[prefix]):
+                prefix += 1
+            suffix = 0
+            while (
+                suffix < len(base_atoms) - prefix
+                and suffix < len(next_atoms) - prefix
+                and same_text_atom(base_atoms[len(base_atoms) - 1 - suffix], next_atoms[len(next_atoms) - 1 - suffix])
+            ):
+                suffix += 1
+
+            for i in range(prefix, len(base_atoms) - suffix):
+                self._tombstone_text_element(node_id, base_anchors[i])
+
+            inserted_ids = []
+            origin = base_anchors[prefix - 1] if prefix > 0 else None
+            for offset, atom in enumerate(next_atoms[prefix : len(next_atoms) - suffix]):
+                eid = (lamport, replica_id, offset)
+                self._insert_text_element(node_id, eid, origin, atom, False)
+                inserted_ids.append(eid)
+                origin = eid
+
+            anchors = base_anchors[:prefix] + inserted_ids + (base_anchors[len(base_atoms) - suffix :] if suffix > 0 else [])
+        self._write_text_crdt_header(node_id, header[0], next_ast, anchors)
+        return self._materialize_node_text(node_id)
+
+    def _apply_object_text_merge(self, env: RelayEnvelope) -> bool:
+        op_type = "object.text.merge"
+        payload = env.payload
+        object_id = str(payload["objectId"])
+        row = self._require_node(env.workspace_id, object_id, op_type)
+        if bool(row[3]):
+            raise StoreError(f"{op_type}: class content is text-only; use object.update", op_type)
+        current_ast = self._parse_content_ast(str(row[10]))
+        with self._conn:
+            materialized = self._apply_text_merge_to_store(object_id, current_ast, payload, env.id)
+            # Keep the structural LWW stamp (hlc/actor_id) untouched so a concurrent object.update still applies.
+            self._conn.execute(
+                "UPDATE nodes SET content = ?, content_plain = ?, updated_at = ?, updated_by = ? WHERE workspace_id = ? AND id = ?",
+                (
+                    json.dumps(materialized, ensure_ascii=False),
+                    plaintext_excerpt(materialized),
+                    _envelope_ts(env),
+                    env.actor_id,
+                    env.workspace_id,
+                    object_id,
+                ),
+            )
+            asserted = _content_class_link_ids(materialized)
+            for class_id in asserted:
+                self._class_member_upsert(object_id, class_id, env)
+            if asserted:
+                self._recompute_class_ids(object_id)
+            self._rebuild_edges(env.workspace_id, object_id, _envelope_ts(env))
             self._refresh_search_plain(env.workspace_id, object_id)
         return True
 
@@ -2265,6 +2533,34 @@ class LocalStore:
                     op_type,
                 )
         with self._conn:
+            if not bool(row[3]) and (
+                payload.get("contentAst") is not None or (payload.get("isEmbedded") is False and bool(row[4]))
+            ):
+                requested_ast = (
+                    json.loads(str(values[sets.index("content = ?")]))
+                    if "content = ?" in sets
+                    else self._parse_content_ast(str(row[10]))
+                )
+                materialized = self._splice_text_update_to_store(
+                    object_id,
+                    self._parse_content_ast(str(row[10])),
+                    requested_ast,
+                    env.id,
+                    env.hlc.physical,
+                    env.hlc.logical,
+                    payload.get("textSplice"),
+                )
+                for idx, col in enumerate(sets):
+                    if col == "content = ?":
+                        values[idx] = json.dumps(materialized, ensure_ascii=False)
+                    elif col == "content_plain = ?":
+                        values[idx] = plaintext_excerpt(materialized)
+                if "content = ?" not in sets:
+                    sets.append("content = ?")
+                    values.insert(-2, json.dumps(materialized, ensure_ascii=False))
+                    sets.append("content_plain = ?")
+                    values.insert(-2, plaintext_excerpt(materialized))
+                asserted_class_ids = _content_class_link_ids(materialized)
             self._conn.execute(f"UPDATE nodes SET {', '.join(sets)} WHERE workspace_id = ? AND id = ?", values)
             for class_id in asserted_class_ids:
                 self._class_member_upsert(object_id, class_id, env)
@@ -2474,6 +2770,8 @@ class LocalStore:
             (object_id, ts),
         )
         self._conn.execute(f"DELETE FROM nodes WHERE id IN ({placeholders})", ids)
+        self._conn.execute(f"DELETE FROM node_text_crdt WHERE node_id IN ({placeholders})", ids)
+        self._conn.execute(f"DELETE FROM node_text_crdt_state WHERE node_id IN ({placeholders})", ids)
         self._conn.execute(
             f"DELETE FROM node_child_order WHERE parent_id IN ({placeholders}) OR child_id IN ({placeholders})",
             [*ids, *ids],
@@ -7445,6 +7743,52 @@ def _migrate_v32(conn: sqlite3.Connection) -> None:
     )
 
 
+def _build_text_splice_from_live(live: list[TextElement], next_ast: ContentAst) -> dict[str, Any]:
+    next_atoms = content_ast_to_atoms(next_ast)
+    prefix = 0
+    while prefix < len(live) and prefix < len(next_atoms) and same_text_atom(live[prefix].atom, next_atoms[prefix]):
+        prefix += 1
+    suffix = 0
+    while (
+        suffix < len(live) - prefix
+        and suffix < len(next_atoms) - prefix
+        and same_text_atom(live[len(live) - 1 - suffix].atom, next_atoms[len(next_atoms) - 1 - suffix])
+    ):
+        suffix += 1
+    return {
+        "prefixAnchors": [list(el.id) for el in live[:prefix]],
+        "delete": [list(el.id) for el in live[prefix : len(live) - suffix]],
+        "after": list(live[prefix - 1].id) if prefix > 0 else None,
+        "atoms": next_atoms[prefix : len(next_atoms) - suffix],
+        "suffixAnchors": [list(el.id) for el in live[len(live) - suffix :]] if suffix > 0 else [],
+    }
+
+
+def _parse_element_key(key: str) -> tuple[int, str, int]:
+    first = key.index(":")
+    last = key.rindex(":")
+    return (int(key[:first]), key[first + 1 : last], int(key[last + 1 :]))
+
+
+def _migrate_v33(conn: sqlite3.Connection) -> None:
+    """v33 — incremental RGA sequence-CRDT projection for ``object.text.merge``."""
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(node_text_crdt)")}
+    if "state_json" in cols:
+        conn.execute("DROP TABLE node_text_crdt")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS node_text_crdt_state ("
+        "node_id TEXT PRIMARY KEY, lamport INTEGER NOT NULL DEFAULT 0, base_ast TEXT NOT NULL, base_anchors TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS node_text_crdt ("
+        "node_id TEXT NOT NULL, elem_key TEXT NOT NULL, lamport INTEGER NOT NULL, replica TEXT NOT NULL, "
+        "idx INTEGER NOT NULL, origin_key TEXT, atom_json TEXT, deleted INTEGER NOT NULL DEFAULT 0, "
+        "origin_known INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (node_id, elem_key))"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted)")
+    conn.execute("DELETE FROM node_text_crdt_state")
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -7478,4 +7822,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (30, _migrate_v30),
     (31, _migrate_v31),
     (32, _migrate_v32),
+    (33, _migrate_v33),
 )

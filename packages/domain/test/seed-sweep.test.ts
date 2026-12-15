@@ -38,7 +38,7 @@ function makeStamp() {
       actorId: "actor",
       deviceId: "device",
       hlc: { physical: n, logical: 0 },
-      protocolVersion: 3,
+      protocolVersion: 4,
       timestamp: new Date(n).toISOString(),
       client: "test",
     } as unknown as Envelope;

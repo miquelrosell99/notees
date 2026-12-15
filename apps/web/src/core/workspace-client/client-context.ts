@@ -12,7 +12,7 @@
  * infrastructure the former WorkspaceClientBase owned.
  */
 
-import { Clock, importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, importWorkspaceKey, newEnvelope, type ContentAst, type Envelope } from "@notees/protocol";
 import {
   deserializeWorkspaceKeyring,
   isListingAffectingEnvelope,
@@ -129,6 +129,7 @@ export class ClientContext {
   realtimeStop: (() => void) | null = null;
   sharedSpaceEnvelopeListener: ((envelope: Envelope) => void) | null = null;
   readonly sharedSpaceAcknowledgementListeners = new Set<(ids: string[]) => void>();
+  readonly presenceListeners = new Set<(presence: import("@notees/protocol").RemotePresence) => void>();
   closed = false;
   /** Per-session monotonic counter; see ChangeNotification. */
   revision = 0;
@@ -293,6 +294,16 @@ export class ClientContext {
   }
 
   buildEnvelope(opType: string, payload: Record<string, unknown>, affected: string[]): Envelope {
+    let effectivePayload = payload;
+    if (
+      opType === "object.update" &&
+      Array.isArray(payload.contentAst) &&
+      payload.textSplice === undefined &&
+      typeof payload.objectId === "string"
+    ) {
+      const textSplice = this.store.getTextSplice(payload.objectId, payload.contentAst as ContentAst);
+      if (textSplice !== null) effectivePayload = { ...payload, textSplice };
+    }
     // Scoped writes: when this device holds a subtree capability key covering
     // every touched node (plus a create/move destination parent), stamp its
     // keyId so the engine seals under the subtree key (envelope v4).
@@ -322,7 +333,7 @@ export class ClientContext {
       affectedNodeIds: affected,
       ...(keyId !== undefined ? { keyId } : {}),
       opType,
-      payload,
+      payload: effectivePayload,
     });
   }
 

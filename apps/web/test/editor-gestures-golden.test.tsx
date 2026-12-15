@@ -66,6 +66,7 @@ async function seedClient(): Promise<WorkspaceClient> {
 type RecordedOp =
   | { op: "create"; input: CreateObjectInput; resultId: string }
   | { op: "update"; id: string; fields: UpdateObjectInput }
+  | { op: "merge"; id: string; ast: ContentAst }
   | { op: "move"; id: string; parentId: string | null; afterId?: string; beforeId?: string }
   | { op: "delete"; id: string };
 
@@ -82,6 +83,11 @@ function recordOps(client: WorkspaceClient): RecordedOp[] {
   vi.spyOn(client, "updateObject").mockImplementation(async (id: string, fields: UpdateObjectInput) => {
     ops.push({ op: "update", id, fields });
     return update(id, fields);
+  });
+  const merge = client.mergeObjectText.bind(client);
+  vi.spyOn(client, "mergeObjectText").mockImplementation(async (id: string, ast: ContentAst) => {
+    ops.push({ op: "merge", id, ast });
+    return merge(id, ast);
   });
   const move = client.moveObject.bind(client);
   vi.spyOn(client, "moveObject").mockImplementation(
@@ -114,6 +120,9 @@ async function replayOps(client: WorkspaceClient, ops: readonly RecordedOp[]): P
         break;
       case "update":
         await client.updateObject(recorded.id, recorded.fields);
+        break;
+      case "merge":
+        await client.mergeObjectText(recorded.id, recorded.ast);
         break;
       case "move":
         await client.moveObject(recorded.id, recorded.parentId, recorded.afterId, recorded.beforeId);
@@ -149,6 +158,8 @@ function opSignatures(ops: readonly RecordedOp[]): unknown[] {
         return { op: "create", input: recorded.input };
       case "update":
         return { op: "update", id: recorded.id, fields: recorded.fields };
+      case "merge":
+        return { op: "merge", id: recorded.id, ast: recorded.ast };
       case "move":
         return {
           op: "move",
@@ -430,7 +441,7 @@ describe("Delete at the end of text", () => {
     });
 
     expect(opSignatures(run.ops)).toEqual([
-      { op: "update", id: BLOCK_A, fields: { contentAst: text("hello world") } },
+      { op: "merge", id: BLOCK_A, ast: text("hello world") },
       { op: "delete", id: BLOCK_B },
     ]);
     expect(run.tree).toHaveLength(1);
@@ -497,9 +508,9 @@ describe("Shift+Enter", () => {
 
     expect(opSignatures(ops)).toEqual([
       {
-        op: "update",
+        op: "merge",
         id: BLOCK_A,
-        fields: { contentAst: [{ type: "text", text: "line1" }, { type: "hard_break" }, { type: "text", text: "line2" }] },
+        ast: [{ type: "text", text: "line1" }, { type: "hard_break" }, { type: "text", text: "line2" }],
       },
     ]);
     const tree = treeShape(client, PAGE);

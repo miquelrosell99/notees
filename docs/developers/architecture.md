@@ -88,14 +88,14 @@ server-side plaintext image install or clone path.
 
 `packages/store` is the single semantic-store implementation. Across the five storage
 categories, the derived schema
-(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 21`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query) holds:
+(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 41`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query, v41 the per-node RGA sequence state `node_text_crdt`) holds:
 
 | Category | Tables | Notes |
 |---|---|---|
 | ENTITIES | `node`, `node_child_order` | one table for every entity; child order is fractional-position strings |
 | CONFIGURATION | `property_schema`, `class_property`, `class` | the `class` table carries class-only configuration keyed by the class node id; the node row stays the structural authority |
 | ASSERTIONS | `property_value`, `property_value_tombstone`, `node_link`, `node_asset` | typed, LWW, tombstoned; `node_link` = per-link analytics |
-| DERIVED | `edge`, `class_hierarchy`, `class_member_set`, `collection_member`, `search_index` (+`search_index_docid`), `node_stats` | applier-maintained; never authored; wipe → replay → identical |
+| DERIVED | `edge`, `class_hierarchy`, `class_member_set`, `collection_member`, `search_index` (+`search_index_docid`), `node_stats`, `node_text_crdt` (+`node_text_crdt_state`) | applier-maintained; never authored; wipe → replay → identical (the RGA tables hold incremental elements/tombstones/internal LWW anchors and are excluded from logical dump comparisons, which compare materialized `node.content`) |
 | INFRA | `applied_envelope`, `sync_state`, `trash`, `app_meta` | idempotency, retention, client bookkeeping — never ops |
 
 Appliers live in `packages/store/src/appliers.ts` (entry points `Store.apply` /
@@ -262,10 +262,15 @@ designed, not implemented (see below).*
   string) plus `metadata{locator?, candidateSpans?}`. **Record, don't resolve:**
   `candidateSpans` is an ordered list of token ids recorded at capture; the resolution
   *rule* is designed, not implemented. `target_id` is NULL in the edge index by design.
-- The wire carrier for content is whole-array `contentAst` on `object.create/update`.
-  `contentDeltaB64` (base64 CRDT delta) is defined in the payload schema as the canonical
-  carrier "once the Yjs port lands" (`op-types.ts` header) — the Yjs port and per-node
-  `Y.Text` CRDT are designed, not implemented.
+- The wire carrier for content is `contentAst`: whole-array on structural
+  `object.create/update`, and per-atom RGA edits on `object.text.merge` (concurrent
+  inline typing, mark toggles, and capture splices over Unicode code points + atomic
+  rich tokens — normative contract in `SCHEMA.md` "Concurrent text editing", reference
+  implementation `packages/domain/src/text-crdt.ts`). `node.content` stores the
+  materialized AST; `node_text_crdt` (store v41) stores the RGA elements, tombstones,
+  and `baseAst`/`baseAnchors` so `object.update` and `object.text.merge` commute in
+  either arrival order. Live peer carets ride ephemeral WS `presence` frames
+  (`WIRE.md` §2 — memory-only in `src/bus.ts`, never persisted or logged).
 
 **Edge index.** `rebuildEdges` synchronizes three families per source node into the
 derived `edge` table — never authored directly:
@@ -678,40 +683,25 @@ client hook surface; no WS *client* ships.
   skips audited.
 - Public, auth-free probes: `GET /healthz`, `GET /api/version`.
 
-**The one-write-path invariant.** Every write — a relay `/batch`, a WS batch frame, an
-object API mutation, an asset upload with `objectId` — becomes an envelope and flows
-through a single funnel, `ServerContext.ingestBatch` (`src/context.ts`):
+**The one-write-path invariant (zero-knowledge relay).** Every write is a sealed v4
+envelope flowing through `ServerContext.ingestBatch` (`src/context.ts`):
 
-1. apply the candidate envelopes to the workspace's derived store FIRST
-   (`WorkspaceManager.applyNow`, apply-before-persist order) — `applyMany` is
-   one transaction, so a payload-semantic rejection (a 422, e.g. a
-   wrong-typed `propertySchema.defaultValue`) rolls the store back untouched
-   and nothing persists: a rejected envelope never enters the log (every
-   hydration, sweep, and fresh-client catch-up would re-hit it otherwise);
-2. persist the applied envelopes to the relay log (`relay.db`, idempotent
-   ingest) — the log is the durability boundary;
-3. broadcast an `ops` frame to that workspace's WS subscribers (`src/bus.ts`).
+1. validate the strict v4 wire stub + `$e` shape, writer membership/role, and the
+   current `keyEpoch` (409 on a stale epoch; 422 on any plaintext/retired envelope),
+   plus the restricted-writer subtree capability check (`X-Write-Capability` / WS
+   `writeCapability`);
+2. persist the fresh envelopes to `relay.db` (`relay.ingest`, idempotent by
+   `envelope.id`, inside a per-workspace exclusive lock) — the log is the ONLY
+   server-side persistence boundary; the server holds **no derived workspace DB**;
+3. broadcast an `ops` frame (carrying server `seqs`) to that workspace's WS
+   subscribers (`src/bus.ts`) and its filtered live-share SSE listeners.
 
-The object/assets API does not touch the store directly: `ctx.submit` stamps a
-server-side envelope via `EnvelopeFactory` (actor derived deterministically from the API
-key, HLC from the server clock, `client: "api"` or `"seed"`) and pushes it through the
-same funnel. This is the hard invariant: **server object/asset writes become
-envelopes through the same pipeline as client ops**, so the audit trail, idempotency,
-derived-state updates, and live notifications all hold for API writes too.
-
-**Post-ingest workflow evaluation** (issue #13) extends the funnel without
-leaving it: after a workspace group's apply + broadcast, the workflow engine
-(`src/workflows.ts`) probes the freshly-saved envelopes against the enabled
-rules' QueryAST criteria; matches write action envelopes through a
-re-entrant, depth-capped ingest (client `rules-engine`). Rule definitions and
-the run audit are coordination state in relay.db — never op-log state — and
-rule CRUD stamps no envelope. See [workflows.md](workflows.md).
-
-**Seeding.** First access to an empty workspace seeds system classes, `extends` edges,
-property schemas, and the inbox page through the same envelope pipeline with
-fixed UUIDs from `@notees/domain` (`apps/server/src/seed.ts`,
-`packages/domain/src/seeds.ts`). Idempotent: seeding runs only while the workspace is
-completely empty.
+Semantic validation and all projections run on keyed clients (`@notees/store`
+appliers). Keyed clients seed empty workspaces (`buildSystemSeedEnvelopes` sealed
+under the workspace key), evaluate workflow rules, and publish sealed checkpoints via
+`PUT /snapshot/data`. Ephemeral caret presence arrives on the same WS as
+`{"type": "presence", ...}` frames and fans out from memory only — never entering
+`relay.db` or the op log.
 
 **Limits** (`config.ts`, WIRE.md): relay batch ≤ 1000 envelopes / ≤ 1 MB per payload;
 relay ingest ≤ 30k envelopes/min/workspace; global fallback 10k req/min/IP; request body
@@ -974,8 +964,10 @@ code is narrower in these places:
    2026-10-01 (title-is-content): the indexed text is the content plaintext —
    the title lives in the content, so title search rides the same index
    (`search.ts`); the name prefix is gone with the retired column.
-4. **`contentAst`, not `contentDeltaB64`, is the live carrier.** The CRDT delta field
-   exists in the payload schema; the Yjs per-node `Y.Text` port does not exist yet.
+4. ~~**`contentAst`, not `contentDeltaB64`, is the live carrier.**~~ RECONCILED
+   2026-12-15: `object.text.merge` ships the per-node RGA sequence CRDT over
+   `contentAst` atoms (`packages/domain/src/text-crdt.ts`, store v41 `node_text_crdt`,
+   GTK + Flutter lockstep); no `contentDeltaB64` / Yjs carrier exists on the wire.
 5. **`class_list` read model.** SCHEMA.md describes the class listing as a derived
    `class_list` read model; the code lists classes from the `class` registry table joined with
    `class_member_set` (`routes-objects.ts`), with the node row as structural authority.
@@ -983,12 +975,11 @@ code is narrower in these places:
    re-feeding the outbox; the outbox is in-memory and the browser store rides the OPFS
    file (sqlite-wasm VFS or whole-file sql.js export), so recovery after a full page
    reload is a server re-sync.
-7. **Editor.** The Logseq-style outliner (bullets, indent/outdent reparenting,
-   verb-mark capture UX) is the designed editor program; the shipped web UI is a
-   read-oriented slice-1 shell over the workspace client. Sibling ordering already
-   rides fractional string positions; the v1 Yjs "TreeCrdt" is retired as a port
-   target (2026-12-02) — concurrent-edit honesty is leases + conflict recovery,
-   and a real sequence CRDT is a multi-writer-era, spec-first decision.
+7. ~~**Editor / sequence CRDT.**~~ RECONCILED: the Logseq-style outliner ships in
+   `apps/web` (bullets, indent/outdent, marks, capture gestures, drag reorder over
+   fractional string positions); concurrent inline text editing converges via
+   `object.text.merge` (RGA) with ephemeral WS caret presence, while structural
+   gestures and block reorder stay LWW / fractional-position by design.
 8. **Property write path is schema-blind** (2026-10-02). The `property.set`
    applier never consults `property_schema` — no type/shape/cardinality/
    `targetClassFilter`/`datePrecision`/target-existence validation; all value

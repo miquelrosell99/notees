@@ -1,0 +1,714 @@
+{
+  "comment": "object.text.merge — deterministic RGA sequence-CRDT golden merge vectors (envelope v4). Covers concurrent insert/insert at one caret, concurrent insert/delete, overlapping delete/delete, rich-token (mention) atomicity, and long offline divergence with a cross-device causal chain. Every node's materialized contentAst converges identically under any delivery permutation; expectedContent records the exact materialized streams.",
+  "envelopes": [
+    {
+      "id": "0192a000-0000-7000-8000-000000000e11",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e01"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:20.100Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e01",
+        "isEmbedded": true,
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "Hello world"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000a01",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000200,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e01"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.200Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e01",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              4
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": " "
+              },
+              {
+                "kind": "text",
+                "char": "b"
+              },
+              {
+                "kind": "text",
+                "char": "e"
+              },
+              {
+                "kind": "text",
+                "char": "a"
+              },
+              {
+                "kind": "text",
+                "char": "u"
+              },
+              {
+                "kind": "text",
+                "char": "t"
+              },
+              {
+                "kind": "text",
+                "char": "i"
+              },
+              {
+                "kind": "text",
+                "char": "f"
+              },
+              {
+                "kind": "text",
+                "char": "u"
+              },
+              {
+                "kind": "text",
+                "char": "l"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000b01",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000b1",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": {
+        "physical": 1727300000300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e01"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.300Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e01",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              4
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": " "
+              },
+              {
+                "kind": "text",
+                "char": "c"
+              },
+              {
+                "kind": "text",
+                "char": "r"
+              },
+              {
+                "kind": "text",
+                "char": "u"
+              },
+              {
+                "kind": "text",
+                "char": "e"
+              },
+              {
+                "kind": "text",
+                "char": "l"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000e12",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000400,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e02"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:20.400Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e02",
+        "isEmbedded": true,
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "abcdef"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000a02",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000500,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e02"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.500Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e02",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "delete",
+            "targets": [
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                2
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                3
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000b02",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000b1",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": {
+        "physical": 1727300000600,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e02"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.600Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e02",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              2
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "!"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000e13",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000700,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e03"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:20.700Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e03",
+        "isEmbedded": true,
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "0123456789"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000a03",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300000800,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e03"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.800Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e03",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "delete",
+            "targets": [
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                3
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                4
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                5
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                6
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000b03",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000b1",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": {
+        "physical": 1727300000900,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e03"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:20.900Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e03",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "delete",
+            "targets": [
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                5
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                6
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                7
+              ],
+              [
+                0,
+                "00000000-0000-0000-0000-000000000000",
+                8
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000e14",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300001000,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e04"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:21.000Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e04",
+        "isEmbedded": true,
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "Meet "
+          },
+          {
+            "type": "mention",
+            "targetNodeId": "0192a000-0000-7000-8000-000000000031"
+          },
+          {
+            "type": "text",
+            "text": " tomorrow"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000a04",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300001100,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e04"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.100Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e04",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              3
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "@"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000b04",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000b1",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": {
+        "physical": 1727300001200,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e04"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.200Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e04",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              5
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "!"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000e15",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300001300,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e05"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-25T21:33:21.300Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e05",
+        "isEmbedded": true,
+        "contentAst": [
+          {
+            "type": "text",
+            "text": "start"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000a05",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "laptop",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300001400,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e05"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.400Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e05",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              4
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "-"
+              },
+              {
+                "kind": "text",
+                "char": "o"
+              },
+              {
+                "kind": "text",
+                "char": "n"
+              },
+              {
+                "kind": "text",
+                "char": "e"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000b05",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000b1",
+      "deviceId": "phone",
+      "client": "flutter",
+      "hlc": {
+        "physical": 1727300001500,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e05"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.500Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e05",
+        "lamport": 2,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              1,
+              "0192a000-0000-7000-8000-000000000a05",
+              3
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "-"
+              },
+              {
+                "kind": "text",
+                "char": "t"
+              },
+              {
+                "kind": "text",
+                "char": "w"
+              },
+              {
+                "kind": "text",
+                "char": "o"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-000000000c05",
+      "protocolVersion": 4,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "keyEpoch": 0,
+      "actorId": "0192a000-0000-7000-8000-0000000000a1",
+      "deviceId": "tablet",
+      "client": "web",
+      "hlc": {
+        "physical": 1727300001600,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-000000000e05"
+      ],
+      "opType": "object.text.merge",
+      "timestamp": "2024-09-25T21:33:21.600Z",
+      "payload": {
+        "objectId": "0192a000-0000-7000-8000-000000000e05",
+        "lamport": 1,
+        "edits": [
+          {
+            "type": "insert",
+            "after": [
+              0,
+              "00000000-0000-0000-0000-000000000000",
+              4
+            ],
+            "atoms": [
+              {
+                "kind": "text",
+                "char": "!"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "expectedContent": {
+    "0192a000-0000-7000-8000-000000000e01": [
+      {
+        "type": "text",
+        "text": "Hello cruel beautiful world"
+      }
+    ],
+    "0192a000-0000-7000-8000-000000000e02": [
+      {
+        "type": "text",
+        "text": "ab!ef"
+      }
+    ],
+    "0192a000-0000-7000-8000-000000000e03": [
+      {
+        "type": "text",
+        "text": "0129"
+      }
+    ],
+    "0192a000-0000-7000-8000-000000000e04": [
+      {
+        "type": "text",
+        "text": "Meet@ "
+      },
+      {
+        "type": "mention",
+        "targetNodeId": "0192a000-0000-7000-8000-000000000031"
+      },
+      {
+        "type": "text",
+        "text": "! tomorrow"
+      }
+    ],
+    "0192a000-0000-7000-8000-000000000e05": [
+      {
+        "type": "text",
+        "text": "start!-one-two"
+      }
+    ]
+  }
+}

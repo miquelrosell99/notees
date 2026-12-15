@@ -194,7 +194,7 @@ function dumpDb(store: Store): Record<string, unknown[]> {
          AND name NOT IN ('search_index_data', 'search_index_idx', 'search_index_config',
            'search_index_docsize', 'search_index_content',
            'search_index_segments', 'search_index_segdir', 'search_index_stat')
-         AND name NOT IN ('sync_state', 'applied_envelope') ORDER BY name`,
+         AND name NOT IN ('sync_state', 'applied_envelope', 'node_text_crdt', 'node_text_crdt_state') ORDER BY name`,
       )
       .all() as { name: string }[]
   ).map((r) => r.name);

@@ -531,7 +531,12 @@ export class WorkerClient {
       | { type: "syncProgress"; applied: number; total: number }
       | { type: "keyEpochRotate"; newEpoch: number; reason: string }
       | { type: "sharedSpaceEnvelope"; envelope: Envelope }
+      | { type: "presence"; presence: import("@notees/protocol").RemotePresence }
       | ({ type: "storageHealth" } & StorageHealth);
+    if ("type" in message && message.type === "presence") {
+      for (const listener of this.presenceListeners) listener(message.presence);
+      return;
+    }
     if ("type" in message && message.type === "sharedSpaceEnvelope") {
       this.sharedSpaceEnvelopeListener?.(message.envelope);
       return;
@@ -1287,6 +1292,29 @@ export class WorkerClient {
 
   async updateObject(id: string, fields: UpdateObjectInput): Promise<void> {
     await this.call("updateObject", [id, fields]);
+  }
+
+  /** Author a concurrent `object.text.merge` edit inside the worker (RGA diff against node_text_crdt). */
+  async mergeObjectText(id: string, nextAst: ContentAst): Promise<void> {
+    await this.call("mergeObjectText", [id, nextAst]);
+  }
+
+  /** Send an ephemeral caret/selection presence frame over the worker's realtime socket. */
+  async sendPresence(update: Omit<import("@notees/protocol").PresenceClientFrame, "type">): Promise<boolean> {
+    return (await this.call("sendPresence", [update])) as boolean;
+  }
+
+  private readonly presenceListeners = new Set<(presence: import("@notees/protocol").RemotePresence) => void>();
+  private presenceSubscribed = false;
+
+  /** Subscribe to ephemeral peer presence frames (lazily arms the worker's forwarder). */
+  subscribePresence(listener: (presence: import("@notees/protocol").RemotePresence) => void): () => void {
+    this.presenceListeners.add(listener);
+    if (!this.presenceSubscribed) {
+      this.presenceSubscribed = true;
+      void this.call("subscribePresence", []).catch(() => {});
+    }
+    return () => this.presenceListeners.delete(listener);
   }
 
   /** Archive / unarchive a node (object.update {active}). */

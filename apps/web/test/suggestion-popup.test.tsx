@@ -253,11 +253,7 @@ describe("suggestion popup assigned-class gestures (+ popup)", () => {
     await act(async () => {});
 
     expect(client.getNode(blockId)?.classIds).toEqual([]);
-    expect(client.getNode(blockId)?.contentAst).toEqual([
-      { type: "text", text: "meet " },
-      { type: "text", text: "correo" },
-      { type: "text", text: " " },
-    ]);
+    expect(client.getNode(blockId)?.contentAst).toEqual([{ type: "text", text: "meet correo " }]);
     expect(editor.textContent).toBe("meet correo "); // trigger stripped, link dissolved
     expect(picker()).toBeNull();
   });

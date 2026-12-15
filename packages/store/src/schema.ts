@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 40;
+export const SCHEMA_VERSION = 41;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -623,6 +623,29 @@ CREATE TABLE IF NOT EXISTS subtree_capability (
     PRIMARY KEY (workspace_id, key_id)
 );
 CREATE INDEX IF NOT EXISTS idx_subtree_capability_root ON subtree_capability (workspace_id, root_node_id);
+
+-- RGA sequence-CRDT projection for concurrent rich-text editing (object.text.merge, store v41):
+-- incremental per-element rows + a per-node header (lamport clock, last LWW baseAst + baseAnchors).
+-- Tombstones keep atom_json NULL so long LWW chains stay O(changed atoms) per write.
+CREATE TABLE IF NOT EXISTS node_text_crdt_state (
+    node_id TEXT PRIMARY KEY,
+    lamport INTEGER NOT NULL DEFAULT 0,
+    base_ast TEXT NOT NULL,
+    base_anchors TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_text_crdt (
+    node_id TEXT NOT NULL,
+    elem_key TEXT NOT NULL,
+    lamport INTEGER NOT NULL,
+    replica TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    origin_key TEXT,
+    atom_json TEXT,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    origin_known INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (node_id, elem_key)
+);
+CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted);
 
 -- Per-workspace feature toggles (the workspace.feature.set op): the
 -- winning LWW row per (workspace_id, feature); an ABSENT row means enabled
@@ -1582,4 +1605,27 @@ export function migrate(
       `);
     }
   }
-  db.pragma(`user_version = ${SCHEMA_VERSION}`);}
+  if (current < 41) {
+    const crdtColumns = db.prepare("PRAGMA table_info(node_text_crdt)").all() as { name: string }[];
+    if (crdtColumns.some((c) => c.name === "state_json")) {
+      db.exec(`
+        DROP TABLE node_text_crdt;
+        CREATE TABLE node_text_crdt (
+            node_id TEXT NOT NULL,
+            elem_key TEXT NOT NULL,
+            lamport INTEGER NOT NULL,
+            replica TEXT NOT NULL,
+            idx INTEGER NOT NULL,
+            origin_key TEXT,
+            atom_json TEXT,
+            deleted INTEGER NOT NULL DEFAULT 0,
+            origin_known INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (node_id, elem_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_node_text_crdt_live ON node_text_crdt (node_id, deleted);
+      `);
+    }
+    db.exec("DELETE FROM node_text_crdt_state;");
+  }
+  db.pragma(`user_version = ${SCHEMA_VERSION}`);
+}

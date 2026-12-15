@@ -128,7 +128,10 @@ function dumpDb(store: Store): Record<string, unknown[]> {
            -- wholesale by the bulk tail, incrementally (edge ops only)
            -- online — presence per node is the documented residue, not
            -- convergence signal (stats.ts seam; the wipe-rebuild slice).
-           'node_stats'
+           'node_stats',
+           -- node_text_crdt retains internal RGA tombstones from superseded
+           -- LWW object.update splices (arrival-order history); node.content converges.
+           'node_text_crdt', 'node_text_crdt_state'
          )
          AND name != 'sync_state'
          AND name != 'app_meta'

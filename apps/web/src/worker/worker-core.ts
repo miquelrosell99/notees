@@ -329,6 +329,8 @@ export interface WorkerCoreOptions {
   onSyncProgress?: (applied: number, total: number) => void;
   /** Local envelopes enqueued while a shared-space mirror listener is attached. */
   onSharedSpaceEnvelope?: (envelope: Envelope) => void;
+  /** Ephemeral peer presence frames received over the realtime socket. */
+  onPresence?: (presence: import("@notees/protocol").RemotePresence) => void;
 }
 
 export interface WorkerCoreStats {
@@ -350,6 +352,7 @@ export class WorkerCore {
   private readonly clearTimer: typeof clearTimeout;
   private readonly onNotify: ((change: ChangeNotification) => void) | undefined;
   private readonly onSharedSpaceEnvelope: ((envelope: Envelope) => void) | undefined;
+  private readonly onPresence: ((presence: import("@notees/protocol").RemotePresence) => void) | undefined;
   private readonly notifyDebounceMs: number;
   private readonly readServer: ReadServer;
   private readonly readerPort: MessagePort | undefined;
@@ -383,6 +386,7 @@ export class WorkerCore {
     this.notifyDebounceMs = options.notifyDebounceMs ?? DEFAULT_NOTIFY_DEBOUNCE_MS;
     this.onNotify = options.onNotify;
     this.onSharedSpaceEnvelope = options.onSharedSpaceEnvelope;
+    this.onPresence = options.onPresence;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
     this.readServer = new ReadServer(client);
@@ -1144,6 +1148,15 @@ export class WorkerCore {
         return this.client.moveBoardCard(args[0] as MoveBoardCardInput);
       case "updateObject":
         return this.updateObject(args[0] as string, args[1] as UpdateObjectInput);
+      case "mergeObjectText":
+        await this.client.mergeObjectText(args[0] as string, args[1] as ContentAst);
+        this.schedulePersist();
+        return null;
+      case "sendPresence":
+        return this.client.sendPresence(args[0] as Omit<import("@notees/protocol").PresenceClientFrame, "type">);
+      case "subscribePresence":
+        this.client.subscribePresence((presence) => this.onPresence?.(presence));
+        return null;
       case "setArchived":
         return this.client.setArchived(args[0] as string, args[1] as boolean);
       case "beginClassedCreate":

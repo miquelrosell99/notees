@@ -26,7 +26,7 @@ import initSqlJs from "sql.js";
 import { default as initSqliteWasm } from "@sqlite.org/sqlite-wasm";
 
 import { HttpTransport, OfflineTransport } from "@notees/sync";
-import type { Envelope } from "@notees/protocol";
+import type { Envelope, RemotePresence } from "@notees/protocol";
 
 import { sqliteWasmBackend, type SqliteWasmModule } from "@notees/store/sqlitewasm";
 
@@ -84,6 +84,8 @@ const ctx: WorkerContext = {
       onSyncProgress,
       onSharedSpaceEnvelope: (envelope: Envelope) =>
         workerScope.postMessage({ type: "sharedSpaceEnvelope", envelope }),
+      onPresence: (presence: RemotePresence) =>
+        workerScope.postMessage({ type: "presence", presence }),
     };
 
     if (sqliteWasmUrl !== undefined) {

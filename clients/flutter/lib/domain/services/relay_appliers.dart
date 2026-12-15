@@ -209,6 +209,8 @@ class RelayAppliers {
         return _applyCreate(envelope, objectId, payload);
       case 'object.update':
         return _applyUpdate(envelope, objectId, payload);
+      case 'object.text.merge':
+        return _applyObjectTextMerge(envelope, objectId, payload);
       case 'object.delete':
         return _applyDelete(envelope, objectId, payload);
       case 'object.restore':
@@ -568,6 +570,10 @@ List<String> _contentClassLinkIds(dynamic tokens) {
         actorId: incoming.actor,
       ),
     );
+    await _cache.seedTextCrdtIfMissing(
+      objectId,
+      (jsonDecode(name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList(),
+    );
     if (classIds.isNotEmpty || linkClassIds.isNotEmpty) {
       await _cache.recomputeClassIds(objectId);
     }
@@ -576,6 +582,35 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // create re-derives the new node's edges once, after the membership
     // OR-Sets land — content mentions (blocks keep the rich token stream),
     // node-typed property values (none yet on a fresh node), and tag edges.
+    await _cache.rebuildEdges(objectId, at: envelope.timestamp);
+    return true;
+  }
+
+  Future<bool> _applyObjectTextMerge(
+    OperationEnvelope envelope,
+    String objectId,
+    Map<String, dynamic> payload,
+  ) async {
+    const opType = 'object.text.merge';
+    final node = await _cache.getByUuid(objectId);
+    if (node == null) {
+      throw NodeNotFoundError('$opType: node $objectId does not exist', opType);
+    }
+    if (node.isClass) {
+      throw const StoreError('$opType: class content is text-only; use object.update', opType);
+    }
+    final currentAst = (jsonDecode(node.name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+    final materialized = await _cache.applyTextMergeToStore(objectId, currentAst, payload, envelope.id);
+    final serialized = AstBuilder.serialize(materialized);
+    // Keep the structural LWW stamp untouched so a concurrent object.update still applies.
+    await _cache.upsert(
+      _copyWith(
+        node,
+        name: serialized,
+        displayName: deriveDisplayName(serialized),
+        writeDate: envelope.timestamp,
+      ),
+    );
     await _cache.rebuildEdges(objectId, at: envelope.timestamp);
     return true;
   }
@@ -735,6 +770,22 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     }
     if (payload.containsKey('active') && node.isClass) {
       _assertArchivalAllowed(opType, objectId, payload['active'] == true);
+    }
+    if (!node.isClass &&
+        (contentAst is List<dynamic> || (payload['isEmbedded'] == false && node.isEmbedded == true))) {
+      final requestedAst = (jsonDecode(newName!) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      final currentAst = (jsonDecode(node.name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+      final materialized = await _cache.spliceTextUpdateToStore(
+        objectId,
+        currentAst,
+        requestedAst,
+        envelope.id,
+        incoming.physical,
+        incoming.logical,
+        payload['textSplice'] as Map<String, dynamic>?,
+      );
+      newName = AstBuilder.serialize(materialized);
+      newDisplay = deriveDisplayName(newName);
     }
     await _cache.upsert(
       _copyWith(

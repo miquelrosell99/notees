@@ -127,10 +127,10 @@ describe("subtree capability keys (workspace.capability.set + write scope)", () 
     const granted = env("workspace.capability.set", { keyId: KEY_ID, rootNodeId: PAGE, role: "edit" });
     s.apply(granted);
     // A stale read binding (lower HLC) cannot downgrade the edit grant.
-    const stale = newEnvelope({
+    const stale = {
       ...env("workspace.capability.set", { keyId: KEY_ID, rootNodeId: PAGE, role: "read" }),
       hlc: { physical: granted.hlc.physical - 1, logical: 0 },
-    });
+    };
     s.apply(stale);
     expect(getSubtreeCapability(s.database, WS, KEY_ID)?.role).toBe("edit");
 

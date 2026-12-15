@@ -26,6 +26,7 @@
 import {
   envelopeSchema,
   payloadSchemaFor,
+  type ContentAst,
   type Envelope,
   type OpPayload,
   type OpType,
@@ -55,6 +56,11 @@ import {
 } from "@notees/domain";
 
 import { parseContentAst } from "./content.js";
+import {
+  applyTextMergeToStore,
+  seedTextCrdtIfMissing,
+  spliceTextUpdateToStore,
+} from "./text-crdt-store.js";
 
 import { reindexNode, removeSearchIndexEntry } from "./search.js";
 import { rebuildEdges, reresolveEdgeTargets } from "./edges.js";
@@ -697,6 +703,7 @@ const tagMemberUpsert = db.prepare(
     );
   }
 
+  seedTextCrdtIfMissing(db, p.objectId, JSON.parse(content) as ContentAst);
   reindexNode(db, p.objectId);
   const createdEdges = rebuildEdges(db, p.objectId, ts);
   rebuildNodeStats(db, [p.objectId]);
@@ -780,6 +787,47 @@ function assertAliasAcyclic(
     if (row === undefined || row.aliased_node_id === null) return;
     current = row.aliased_node_id;
   }
+}
+
+function setsContentValue(sets: readonly string[], values: readonly unknown[]): unknown {
+  for (let i = sets.length - 1; i >= 0; i -= 1) {
+    if (sets[i] === "content = ?") return values[i];
+  }
+  return undefined;
+}
+
+function applyObjectTextMerge(db: StoreDatabase, env: Envelope): ChangeSummary {
+  const opType = "object.text.merge";
+  const p = env.payload as OpPayload<"object.text.merge">;
+  const row = requireNode(db, p.objectId, opType) as unknown as {
+    is_class: number;
+    content: string;
+    hlc_physical: number;
+    hlc_logical: number;
+    actor_id: string | null;
+  };
+  if (row.is_class === 1) {
+    throw new StoreError(`${opType}: class content is text-only; use object.update`, opType);
+  }
+  const currentAst = JSON.parse(row.content) as ContentAst;
+  const nextAst = applyTextMergeToStore(db, p.objectId, currentAst, p, env.id);
+
+  // Keep the node's structural LWW stamp (hlc/actor_id) untouched: concurrent
+  // merges commute via RGA and must never mask a concurrent object.update.
+  db.prepare(
+    `UPDATE node SET content = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
+  ).run(JSON.stringify(nextAst), env.timestamp, env.actorId, p.objectId);
+  reindexNode(db, p.objectId);
+  const edgeAffected = rebuildEdges(db, p.objectId, env.timestamp).affectedNodeIds;
+  const assertedClassIds = contentClassLinkIds(nextAst);
+  if (assertedClassIds.length > 0) {
+    const memberUpsert = db.prepare(CLASS_MEMBER_UPSERT_SQL);
+    for (const classId of assertedClassIds) {
+      memberUpsert.run(p.objectId, classId, 1, env.hlc.physical, env.hlc.logical, env.actorId);
+    }
+    recomputeClassIds(db, p.objectId);
+  }
+  return summary(opType, [p.objectId, ...edgeAffected]);
 }
 
 function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
@@ -989,6 +1037,23 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
   );
   values.push(env.timestamp, env.actorId, env.hlc.physical, env.hlc.logical, env.actorId, p.objectId);
 
+  if (row.is_class === 0 && (p.contentAst !== undefined || (p.isEmbedded === false && row.is_embedded === 1))) {
+    const requestedAst = JSON.parse(String(setsContentValue(sets, values) ?? row.content)) as ContentAst;
+    const materializedAst = spliceTextUpdateToStore(
+      db,
+      p.objectId,
+      JSON.parse(row.content) as ContentAst,
+      requestedAst,
+      env.id,
+      env.hlc,
+      p.textSplice,
+    );
+    for (let i = sets.length - 1; i >= 0; i -= 1) {
+      if (sets[i] === "content = ?") values[i] = JSON.stringify(materializedAst);
+    }
+    assertedClassIds = contentClassLinkIds(materializedAst);
+  }
+
   try {
     db.prepare(`UPDATE node SET ${sets.join(", ")} WHERE id = ?`).run(...values);
   } catch (error) {
@@ -1002,7 +1067,7 @@ function applyObjectUpdate(db: StoreDatabase, env: Envelope): ChangeSummary {
   // summary: scope-classed invalidation keys on those nodes' backlink and
   // reference reads changing.
   let contentEdgeAffected: string[] = [];
-  if (p.contentAst !== undefined) {
+  if (p.contentAst !== undefined || (p.isEmbedded === false && row.is_embedded === 1)) {
     reindexNode(db, p.objectId);
     contentEdgeAffected = rebuildEdges(db, p.objectId, env.timestamp).affectedNodeIds;
   }
@@ -1242,6 +1307,8 @@ function permanentlyDeleteSubtree(db: StoreDatabase, objectId: string, ts: strin
       ).map((r) => r.target_id),
     );
     db.prepare(`DELETE FROM node WHERE id IN (${ph})`).run(...chunk);
+    db.prepare(`DELETE FROM node_text_crdt WHERE node_id IN (${ph})`).run(...chunk);
+    db.prepare(`DELETE FROM node_text_crdt_state WHERE node_id IN (${ph})`).run(...chunk);
     // The registry row is a projection of the class node's liveness: a
     // permanently purged class takes it along (otherwise the row ghosts in
     // registry reads forever — the withdrawn-system-class lesson: node gone,
@@ -3647,6 +3714,7 @@ const APPLIERS: Record<
 > = {
   "object.create": applyObjectCreate,
   "object.update": applyObjectUpdate,
+  "object.text.merge": applyObjectTextMerge,
   "object.delete": applyObjectDelete,
   "object.restore": applyObjectRestore,
   "object.move": applyObjectMove,

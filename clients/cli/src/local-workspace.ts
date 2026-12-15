@@ -1537,8 +1537,13 @@ export class LocalWorkspace {
 
   /** object.update from the retired REST patch body. */
   async updateObject(id: string, body: Record<string, unknown>): Promise<{ object: unknown }> {
-    this.requireNode(id);
-    await this.submit("object.update", { objectId: id, ...body }, [id]);
+    const node = this.requireNode(id);
+    let payload: Record<string, unknown> = { objectId: id, ...body };
+    if (Array.isArray(body.contentAst) && node.is_class === 0) {
+      const textSplice = this.store.getTextSplice(id, body.contentAst as ContentAst);
+      if (textSplice !== null) payload = { ...payload, textSplice };
+    }
+    await this.submit("object.update", payload, [id]);
     return { object: this.fullObject(this.requireNode(id)) };
   }
 

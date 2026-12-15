@@ -51,7 +51,8 @@ function envelope(
   inputSequence += 1;
   return {
     id: uuid(inputSequence),
-    protocolVersion: 3,
+    protocolVersion: 4,
+    keyEpoch: 0,
     workspaceId: workspace === "source" ? ids.sourceWorkspace : ids.sharedWorkspace,
     actorId: ids.actor,
     deviceId: "device-a",
@@ -818,5 +819,93 @@ describe("shared-space mirror conversion", () => {
     expect(
       conversionError(() => planSourceToSharedSpace(mention, collision.config, createSharedSpaceMirrorState())).code,
     ).toBe("INVALID_PLACEHOLDER");
+  });
+
+  it("remaps RGA replica ids across chained object.update textSplice and object.text.merge ops", () => {
+    const { config } = harness();
+    let state = createSharedSpaceMirrorState();
+    const firstInput = envelope("object.update", {
+      objectId: ids.child,
+      contentAst: [{ type: "text", text: "Owner root edit" }],
+      textSplice: {
+        prefixAnchors: [],
+        delete: [[0, "00000000-0000-0000-0000-000000000000", 0]],
+        after: null,
+        atoms: [..."Owner root edit"].map((char) => ({ kind: "text", char })),
+        suffixAnchors: [],
+      },
+    });
+    const first = converted(planSourceToSharedSpace(firstInput, config, state));
+    state = first.state;
+    const firstSplice = (first.envelope.payload as { textSplice: { atoms: unknown[] } }).textSplice;
+    const spliceLamport = 1_000_000_000_000_000 + 123456 * 1000 + 7;
+    const firstIds = firstSplice.atoms.map((_, index) => [spliceLamport, firstInput.id, index]);
+
+    const second = converted(
+      planSourceToSharedSpace(
+        envelope("object.update", {
+          objectId: ids.child,
+          contentAst: [{ type: "text", text: "Offline owner edit" }],
+          textSplice: {
+            prefixAnchors: [firstIds[0]],
+            delete: firstIds.slice(1, 11),
+            after: firstIds[0],
+            atoms: [..."ffline owner"].map((char) => ({ kind: "text", char })),
+            suffixAnchors: firstIds.slice(14),
+          },
+        }),
+        config,
+        state,
+      ),
+    );
+    state = second.state;
+    const secondSplice = (second.envelope.payload as { textSplice: Record<string, unknown> }).textSplice;
+    expect(secondSplice.prefixAnchors).toEqual([[spliceLamport, first.envelope.id, 0]]);
+    expect((secondSplice.delete as unknown[])[0]).toEqual([spliceLamport, first.envelope.id, 1]);
+    expect(secondSplice.after).toEqual([spliceLamport, first.envelope.id, 0]);
+    expect((secondSplice.suffixAnchors as unknown[])[0]).toEqual([spliceLamport, first.envelope.id, 14]);
+
+    const merge = converted(
+      planSourceToSharedSpace(
+        envelope("object.text.merge", {
+          objectId: ids.child,
+          lamport: 1,
+          edits: [
+            { type: "delete", targets: [firstIds[2]] },
+            {
+              type: "insert",
+              after: firstIds[2],
+              atoms: [
+                { kind: "token", token: { type: "mention", targetNodeId: ids.privateNode } },
+                { kind: "text", char: "!" },
+              ],
+            },
+          ],
+        }),
+        config,
+        state,
+      ),
+    );
+    const edits = (merge.envelope.payload as { edits: Array<Record<string, unknown>> }).edits;
+    expect(edits[0]!.targets).toEqual([[spliceLamport, first.envelope.id, 2]]);
+    expect(edits[1]!.after).toEqual([spliceLamport, first.envelope.id, 2]);
+    const inserted = edits[1]!.atoms as Array<{ kind: string; token?: { targetNodeId: string } }>;
+    expect(inserted[0]!.token?.targetNodeId).not.toBe(ids.privateNode);
+    expect(merge.state.references.byPlaceholder[inserted[0]!.token!.targetNodeId]?.sourceId).toBe(ids.privateNode);
+
+    // An anchor naming an envelope outside the mirrored history fails loud.
+    expect(
+      conversionError(() =>
+        planSourceToSharedSpace(
+          envelope("object.text.merge", {
+            objectId: ids.child,
+            lamport: 2,
+            edits: [{ type: "delete", targets: [[1, ids.privateNode, 0]] }],
+          }),
+          config,
+          merge.state,
+        ),
+      ).code,
+    ).toBe("OUT_OF_SCOPE");
   });
 });

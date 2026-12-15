@@ -21,6 +21,7 @@ import {
   type Clock,
   type Envelope,
   type Hlc,
+  type PresenceClientFrame,
   type WireEnvelope,
 } from "@notees/protocol";
 import { validateEnvelope, type ChangeSummary, type Store } from "@notees/store";
@@ -1409,8 +1410,14 @@ const summaries = this.store.applyMany(ordered, {
         this.setStatus("error", error);
         this.callbacks.onError?.(error);
       },
+      onPresence: (presence) => this.callbacks.onPresence?.(presence),
     });
     return () => this.stopRealtime();
+  }
+
+  /** Send an ephemeral presence frame over the live realtime channel (false when offline). */
+  sendPresence(frame: PresenceClientFrame): boolean {
+    return this.transport.sendPresence?.(frame) ?? false;
   }
 
   stopRealtime(): void {

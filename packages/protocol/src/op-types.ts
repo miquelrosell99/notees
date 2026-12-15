@@ -4,14 +4,15 @@
  * Model per SCHEMA.md — this registry is the op-level expression of the
  * model. Associations are node-typed
  * property values or typed-link word marks in contentAst — there are no
- * relation.* ops. contentAst rides object.create/update as the readable carrier
- * (fixtures, tests, plain-text editor path); contentDeltaB64 is the canonical
- * wire carrier once the Yjs port lands (store/sync work).
+ * relation.* ops. contentAst rides object.create/update (structural writes)
+ * and object.text.merge (concurrent RGA inline edits over code points +
+ * atomic rich tokens) as the materialized projection.
  */
 
 import { z } from "zod";
 
 import { colorValueSchema } from "./colors.js";
+import { contentTokenSchema, MARKS } from "./content-mark.js";
 
 const uuid = z.string().uuid();
 
@@ -77,6 +78,56 @@ export const objectCreatePayload = z
   })
   .strict();
 
+/**
+ * RGA sequence-CRDT element id `[lamport, replica, index]` (SCHEMA.md "Concurrent text editing").
+ * `replica` is the authoring envelope's id (unique per edit batch); `index` is
+ * the atom's 0-based position inside that batch's `insert.atoms`.
+ */
+export const textElementIdSchema = z.tuple([
+  z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  z.string().min(1).max(64),
+  z.number().int().nonnegative().max(1_000_000),
+]);
+
+/** One inline atom: a single Unicode code point (with optional marks) or one atomic rich token. */
+export const textAtomSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("text"),
+      char: z.string().min(1).refine((s) => [...s].length === 1, { message: "text atom char must be one Unicode code point" }),
+      marks: z.array(z.enum(MARKS)).optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("token"), token: contentTokenSchema }).strict(),
+]);
+
+/**
+ * Atom inside `object.update.textSplice`: mirrors `object.update.contentAst`'s
+ * loose token tolerance (foreign/future tokens pass through verbatim), unlike
+ * the strict `object.text.merge` atom grammar.
+ */
+export const textSpliceAtomSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("text"),
+      char: z.string().min(1).refine((s) => [...s].length === 1, { message: "text atom char must be one Unicode code point" }),
+      marks: z.array(z.enum(MARKS)).optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("token"), token: z.record(z.unknown()) }).strict(),
+]);
+
+/** Author-observed RGA splice carried atomically on `object.update` (SCHEMA.md "Concurrent text editing"). */
+export const textSpliceSchema = z
+  .object({
+    prefixAnchors: z.array(textElementIdSchema).max(100_000),
+    delete: z.array(textElementIdSchema).max(100_000),
+    after: textElementIdSchema.nullable(),
+    atoms: z.array(textSpliceAtomSchema).max(100_000),
+    suffixAnchors: z.array(textElementIdSchema).max(100_000),
+  })
+  .strict();
+
 export const objectUpdatePayload = z
   .object({
     objectId: uuid,
@@ -134,16 +185,58 @@ export const objectUpdatePayload = z
     description: z.string().nullish(),
     /** List style; null CLEARS back to the bullet default (like `color`). */
     listStyle: listStyleSchema.nullish(),
-    /** Canonical wire carrier: base64 incremental CRDT delta. */
+    /** Retired pre-RGA delta carrier (rejected by keyed clients; use contentAst). */
     contentDeltaB64: z.string().optional(),
-    /** Readable carrier (fixtures, tests, plain-text editor path before the Yjs port). */
+    /** Materialized token-array carrier for structural / whole-content writes. */
     contentAst: z.array(z.unknown()).optional(),
+    /**
+     * Concurrent-text splice (SCHEMA.md "Concurrent text editing"): the exact
+     * RGA splice from the author's observed live text to `contentAst`. Sealed
+     * inside `$e`; the applier tombstones `delete` (recording pending
+     * tombstones for ids whose inserts arrive later) and inserts `atoms`
+     * chained after `after` under the splice Lamport band, so a whole-content
+     * `object.update` and a concurrent `object.text.merge` converge
+     * identically in any delivery order. Absent = diff against the last LWW
+     * `baseAst`/`baseAnchors`.
+     */
+    textSplice: textSpliceSchema.optional(),
   })
   .strict()
   .refine((p) => Object.keys(p).length > 1, { message: "object.update requires at least one field" })
   .refine((p) => !(p.contentDeltaB64 !== undefined && p.contentAst !== undefined), {
     message: "exactly one content carrier per update",
   });
+
+export const textEditSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("insert"),
+      /** RGA origin anchor (null = head). Atoms chain after one another inside the batch. */
+      after: textElementIdSchema.nullable(),
+      atoms: z.array(textAtomSchema).min(1).max(100_000),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("delete"),
+      targets: z.array(textElementIdSchema).min(1).max(100_000),
+    })
+    .strict(),
+]);
+
+/**
+ * Commutative, order-independent rich-text merge (RGA over code points +
+ * atomic rich tokens). Concurrent edits merge deterministically instead of
+ * overwriting via row LWW; mentions, class links, and embeds stay atomic.
+ */
+export const objectTextMergePayload = z
+  .object({
+    objectId: uuid,
+    /** Client's observed Lamport clock for this batch, 1..1e12 (atom ids use `[lamport, envelope.id, index]`). */
+    lamport: z.number().int().min(1).max(1_000_000_000_000),
+    edits: z.array(textEditSchema).min(1).max(1_000),
+  })
+  .strict();
 
 export const objectDeletePayload = z
   .object({
@@ -958,6 +1051,7 @@ export const cardReviewPayload = z
 export const OP_PAYLOAD_SCHEMAS = {
   "object.create": objectCreatePayload,
   "object.update": objectUpdatePayload,
+  "object.text.merge": objectTextMergePayload,
   "object.delete": objectDeletePayload,
   "object.restore": objectRestorePayload,
   "object.move": objectMovePayload,
@@ -989,6 +1083,11 @@ export const OP_PAYLOAD_SCHEMAS = {
   "external_ref.delete": externalRefDeletePayload,
   "card.review": cardReviewPayload,
 } as const;
+
+export type TextElementId = z.infer<typeof textElementIdSchema>;
+export type TextAtom = z.infer<typeof textSpliceAtomSchema>;
+export type TextEdit = z.infer<typeof textEditSchema>;
+export type TextSplice = z.infer<typeof textSpliceSchema>;
 
 export type OpType = keyof typeof OP_PAYLOAD_SCHEMAS;
 export const KNOWN_OP_TYPES = Object.keys(OP_PAYLOAD_SCHEMAS) as OpType[];

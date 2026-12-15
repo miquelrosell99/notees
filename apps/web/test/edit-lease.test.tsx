@@ -196,7 +196,7 @@ describe("advisory edit leases", () => {
       return found!;
     });
     expect(notice.getAttribute("role")).toBe("status");
-    expect(notice.textContent).toContain("Also being edited on another device — last write wins.");
+    expect(notice.textContent).toContain("Also being edited on another device — text edits merge automatically.");
   });
 
   it("renders no notice when no foreign lease exists", async () => {

@@ -185,8 +185,8 @@
  * edit session — the editor acquires a server-side lease on its block on
  * entry, renews it on an interval while the session lives, and releases it
  * on exit; a one-shot probe on entry surfaces the "also being edited on
- * another device — last write wins" notice (EditLeaseNotice) when ANOTHER
- * device holds a fresh lease on the same block. Strictly advisory: no
+ * another device — text edits merge automatically" notice (EditLeaseNotice)
+ * when ANOTHER device holds a fresh lease on the same block. Strictly advisory: no
  * write is ever refused or delayed over a lease, and an unreachable server
  * degrades to no leases and no notice (local-first failure honesty).
  *
@@ -217,7 +217,7 @@ import {
   type MouseEvent,
 } from "react";
 
-import type { ContentAst, Mark } from "@notees/protocol";
+import type { ContentAst, Mark, PresenceClientFrame, RemotePresence } from "@notees/protocol";
 import { chainNodeIds, deriveDisplayName, parseDateNodeId, rendersAsInlineBlock, SYSTEM_CLASS_UUIDS } from "@notees/domain";
 import { uuidv7 } from "uuidv7";
 
@@ -290,6 +290,7 @@ import {
   type EditLease,
 } from "../../core/edit-leases.js";
 import { EditLeaseNotice } from "./EditLeaseNotice.js";
+import { getDeviceId } from "../../ui/app/storage.js";
 import { notificationStore } from "../../components/ui/kit/notificationStore.js";
 import { FloatingToolbar } from "../../ui/editor-popups/FloatingToolbar.js";
 import { TriggerPopup, SLASH_COMMANDS, bumpSlashCommandUsage, readSlashCommandUsage } from "../../ui/editor-popups/TriggerPopup.js";
@@ -537,6 +538,18 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     },
   });
 
+  /** Commit a content edit through the concurrent RGA merge path when available. */
+  const writeMergedAst = useCallback(
+    async (next: ContentAst): Promise<void> => {
+      const merge = (client as { mergeObjectText?: (id: string, ast: ContentAst) => Promise<void> }).mergeObjectText;
+      if (typeof merge === "function") return merge.call(client, nodeRef.current.id, next);
+      return client.updateObject(nodeRef.current.id, { contentAst: next });
+    },
+    [client],
+  );
+
+  const sendPresenceRef = useRef<((typing?: boolean) => void) | null>(null);
+
   const flush = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
@@ -555,8 +568,9 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     const next = withCandidateSpans(applyTextEdit(current, draft, resolveClassName, resolveMentionName));
     if (JSON.stringify(next) === JSON.stringify(current)) return;
     committedRef.current = next;
-    void client.updateObject(nodeRef.current.id, { contentAst: next });
-  }, [client, resolveClassName, resolveMentionName]);
+    sendPresenceRef.current?.(true);
+    void writeMergedAst(next);
+  }, [writeMergedAst, resolveClassName, resolveMentionName]);
 
   // --- atomic pills (node links render as single units) -----------------------
 
@@ -716,7 +730,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
         : applyMarkToRange(current, range.start, range.end, mark, resolveClassName, resolveMentionName);
       if (JSON.stringify(next) !== JSON.stringify(current)) {
         committedRef.current = next;
-        void client.updateObject(nodeRef.current.id, { contentAst: next });
+        void writeMergedAst(next);
       }
       // Reflect the toggle immediately: nodeRef still holds the pre-write
       // AST until the client notification re-renders.
@@ -770,6 +784,78 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
       void releaseEditLease(nodeId);
     };
   }, [node.id]);
+
+  // Ephemeral realtime presence: broadcast this caret (throttled) over the
+  // workspace WS and render peer caret chips for this block. Frames are
+  // memory-only coordination — never written to relay.db or the op log.
+  const [remotePeers, setRemotePeers] = useState<RemotePresence[]>([]);
+  useEffect(() => {
+    const selfDevice = getDeviceId();
+    const peers = new Map<string, RemotePresence>();
+    const subscribe = (client as { subscribePresence?: (l: (p: RemotePresence) => void) => () => void }).subscribePresence;
+    const unsubscribe =
+      typeof subscribe === "function"
+        ? subscribe.call(client, (incoming) => {
+            if (incoming.deviceId === selfDevice) return;
+            const key = `${incoming.actorId}:${incoming.deviceId}`;
+            if (incoming.left === true) peers.delete(key);
+            else if (incoming.nodeId === node.id) peers.set(key, incoming);
+            else peers.delete(key);
+            setRemotePeers([...peers.values()]);
+          })
+        : undefined;
+
+    const send = (client as { sendPresence?: (u: Omit<PresenceClientFrame, "type">) => unknown }).sendPresence;
+    let lastSent = 0;
+    let trailing: ReturnType<typeof setTimeout> | null = null;
+    const publish = (typing = false): void => {
+      if (typeof send !== "function") return;
+      const el = spanRef.current;
+      const offsets = el !== null && document.activeElement === el ? selectionOffsets(el) : null;
+      void send.call(client, {
+        nodeId: nodeRef.current.id,
+        anchor: offsets?.start ?? null,
+        head: offsets?.end ?? null,
+        typing,
+        deviceId: selfDevice,
+      });
+    };
+    sendPresenceRef.current = publish;
+    const onSelection = (): void => {
+      const now = Date.now();
+      const wait = Math.max(0, 100 - (now - lastSent));
+      if (trailing !== null) return;
+      trailing = setTimeout(() => {
+        trailing = null;
+        lastSent = Date.now();
+        publish(false);
+      }, wait);
+    };
+    document.addEventListener("selectionchange", onSelection);
+    publish(false);
+    const expiry = setInterval(() => {
+      const cutoff = Date.now() - 30_000;
+      let changed = false;
+      for (const [key, peer] of peers) {
+        if (peer.at < cutoff) {
+          peers.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) setRemotePeers([...peers.values()]);
+    }, 10_000);
+
+    return () => {
+      document.removeEventListener("selectionchange", onSelection);
+      if (trailing !== null) clearTimeout(trailing);
+      clearInterval(expiry);
+      sendPresenceRef.current = null;
+      if (typeof send === "function") {
+        void send.call(client, { nodeId: null, anchor: null, head: null, deviceId: selfDevice });
+      }
+      unsubscribe?.();
+    };
+  }, [client, node.id]);
 
   // External edits (remote sync) rehydrate the DOM only while we are not
   // actively editing it. The signature covers prose AND pill structure, so a
@@ -892,7 +978,7 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     // Returned (not fire-and-forget): callers that write MORE state keyed
     // on this content (the removal toggle's unassign — the applier refuses
     // while the content references the class) must await the local apply.
-    return client.updateObject(nodeRef.current.id, { contentAst: next });
+    return writeMergedAst(next);
   };
 
   /**
@@ -2581,6 +2667,20 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
     <span ref={rootRef} className="nt-editor-root">
       {foreignLease !== null && !leaseNoticeDismissed && (
         <EditLeaseNotice onDismiss={() => setLeaseNoticeDismissed(true)} />
+      )}
+      {remotePeers.length > 0 && (
+        <span className="nt-remote-presence" aria-label="Peers editing this block">
+          {remotePeers.map((peer) => (
+            <span
+              key={`${peer.actorId}:${peer.deviceId}`}
+              className="nt-remote-presence__caret"
+              data-typing={peer.typing === true || undefined}
+              title={`${peer.displayName ?? "Peer"}${peer.anchor !== null && peer.head !== null && peer.anchor !== peer.head ? ` · selection ${peer.anchor}–${peer.head}` : ""}`}
+            >
+              {peer.displayName ?? "Peer"}
+            </span>
+          ))}
+        </span>
       )}
       {codeToken !== null ? (
         <CodeBlockEditor node={node} client={client} onExit={onExitEdit} />

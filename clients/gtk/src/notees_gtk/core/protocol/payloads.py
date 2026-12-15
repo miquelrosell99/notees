@@ -219,6 +219,36 @@ class ObjectCreatePayload(_Strict):
     list_style: _LIST_STYLE | None = Field(default=None, alias="listStyle")
 
 
+class TextAtomModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["text", "token"]
+    char: str | None = None
+    marks: list[Literal["bold", "italic", "strike", "highlight", "code"]] | None = None
+    token: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _check_atom(self) -> TextAtomModel:
+        if self.kind == "text":
+            if self.char is None or len(self.char) != 1 or self.token is not None:
+                raise ValueError("text atom requires a single code point char and no token")
+        elif self.token is None or self.char is not None or self.marks is not None:
+            raise ValueError("token atom requires token only")
+        return self
+
+
+class TextSpliceModel(BaseModel):
+    """Author-observed RGA splice carried atomically on ``object.update``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prefix_anchors: list[tuple[int, str, int]] = Field(alias="prefixAnchors", max_length=100_000)
+    delete: list[tuple[int, str, int]] = Field(max_length=100_000)
+    after: tuple[int, str, int] | None = None
+    atoms: list[TextAtomModel] = Field(max_length=100_000)
+    suffix_anchors: list[tuple[int, str, int]] = Field(alias="suffixAnchors", max_length=100_000)
+
+
 class ObjectUpdatePayload(_Strict):
     object_id: UUID = Field(alias="objectId")
     # Embedding-flag toggle (Revision 12): promotion/demotion flips isEmbedded
@@ -265,6 +295,7 @@ class ObjectUpdatePayload(_Strict):
     list_style: _LIST_STYLE | None = Field(default=None, alias="listStyle")
     content_delta_b64: str | None = Field(default=None, alias="contentDeltaB64")
     content_ast: list[Any] | None = Field(default=None, alias="contentAst")
+    text_splice: TextSpliceModel | None = Field(default=None, alias="textSplice")
 
     @model_validator(mode="after")
     def _check_writable_and_single_carrier(self) -> ObjectUpdatePayload:
@@ -783,10 +814,39 @@ class WorkspaceCapabilitySetPayload(BaseModel):
     role: Literal["read", "edit", "revoked"]
 
 
+class TextEditModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["insert", "delete"]
+    after: tuple[int, str, int] | None = None
+    atoms: list[TextAtomModel] | None = Field(default=None, min_length=1, max_length=100_000)
+    targets: list[tuple[int, str, int]] | None = Field(default=None, min_length=1, max_length=100_000)
+
+    @model_validator(mode="after")
+    def _check_edit(self) -> TextEditModel:
+        if self.type == "insert":
+            if self.atoms is None or self.targets is not None:
+                raise ValueError("insert edit requires atoms only")
+        elif self.targets is None or self.atoms is not None or self.after is not None:
+            raise ValueError("delete edit requires targets only")
+        return self
+
+
+class ObjectTextMergePayload(BaseModel):
+    """Strict ``object.text.merge `` payload — RGA sequence-CRDT delta."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    object_id: UUID = Field(alias="objectId")
+    lamport: int = Field(ge=1, le=1_000_000_000_000)
+    edits: list[TextEditModel] = Field(min_length=1, max_length=1_000)
+
+
 #: Registry mirroring ``OP_PAYLOAD_SCHEMAS `` (op-types.ts) one-for-one.
 PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "object.create": ObjectCreatePayload,
     "object.update": ObjectUpdatePayload,
+    "object.text.merge": ObjectTextMergePayload,
     "object.delete": ObjectDeletePayload,
     "object.restore": ObjectRestorePayload,
     "trash.empty": TrashEmptyPayload,

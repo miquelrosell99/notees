@@ -93,12 +93,17 @@ class EditorView(Gtk.Box):
             return
         buffer = self._text_view.get_buffer()
         text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        next_ast = tokens_from_plaintext(text)
+        payload: dict[str, object] = {"objectId": self._node_id, "contentAst": next_ast}
+        text_splice = self._store.build_text_splice(self._node_id, next_ast)
+        if text_splice is not None:
+            payload["textSplice"] = text_splice
         envelope = new_envelope(
             workspace_id=self._workspace_id,
             actor_id=self._actor_id,
             device_id=config_store.ensure_device_id(),
             op_type="object.update",
-            payload={"objectId": self._node_id, "contentAst": tokens_from_plaintext(text)},
+            payload=payload,
             clock=self._clock,
         )
         self._store.enqueue(envelope)

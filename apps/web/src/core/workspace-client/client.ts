@@ -29,9 +29,9 @@ import type {
   SharedSpaceMirrorPersistedState,
 } from "@notees/sync";
 import type { CompileOptions } from "@notees/query";
-import type { ContentAst, Envelope, OpPayload, WireEnvelope } from "@notees/protocol";import { Store, type GraphOptions } from "@notees/store";
+import type { ContentAst, Envelope, OpPayload, WireEnvelope, WorkspaceFeature } from "@notees/protocol";
+import { Store, type GraphOptions } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
-import type { WorkspaceFeature } from "@notees/protocol";
 import {
   CARD_PROPERTY_UUIDS,
   SYSTEM_PROPERTY_UUIDS,
@@ -286,6 +286,36 @@ export class WorkspaceClient {
 
   deleteSharedSpaceCreation(creationId: string): Promise<void> {
     return Promise.resolve(this.sharedSpaces.deleteCreation(creationId));
+  }
+
+  /**
+   * Author a concurrent rich-text edit (`object.text.merge`) by diffing
+   * `nextAst` against the node's RGA state inside the worker/store thread, so
+   * concurrent offline edits merge deterministically instead of overwriting
+   * via row LWW. Falls back to `object.update` for class rows / missing nodes.
+   */
+  async mergeObjectText(objectId: string, nextAst: ContentAst): Promise<void> {
+    const row = this.ctx.store.getNode(objectId);
+    if (row === undefined || row.is_class === 1) {
+      await this.updateObject(objectId, { contentAst: nextAst });
+      return;
+    }
+    const diff = this.ctx.store.getTextMergeEdits(objectId, nextAst);
+    if (diff === null || diff.edits.length === 0) return;
+    this.ctx.enqueueLocal(
+      this.ctx.buildEnvelope("object.text.merge", { objectId, lamport: diff.lamport, edits: diff.edits }, [objectId]),
+    );
+  }
+
+  /** Send an ephemeral caret/selection presence frame (never persisted). */
+  sendPresence(update: Omit<import("@notees/protocol").PresenceClientFrame, "type">): boolean {
+    return this.ctx.engine?.sendPresence({ type: "presence", ...update }) ?? false;
+  }
+
+  /** Subscribe to ephemeral peer presence frames for this workspace. */
+  subscribePresence(listener: (presence: import("@notees/protocol").RemotePresence) => void): () => void {
+    this.ctx.presenceListeners.add(listener);
+    return () => this.ctx.presenceListeners.delete(listener);
   }
 
   /** Author the key-free `workspace.key.rotate` marker sealed under the new active epoch. */

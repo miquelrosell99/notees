@@ -48,6 +48,8 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         "workspace.feature.set",
         "workspace.key.rotate",
         "workspace.capability.set",
+        # Concurrent rich-text sequence CRDT (RGA over code points + atomic tokens)
+        "object.text.merge",
         # External-id mappings (importer/sync plugin substrate)
         "external_ref.set",
         "external_ref.delete",

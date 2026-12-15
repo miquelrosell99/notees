@@ -146,16 +146,15 @@ describe("page title row", () => {
       isEmbedded: false,
       contentAst: [{ type: "text", text: "Derived from prose" }],
     });
-    const updateSpy = vi.spyOn(client, "updateObject");
+    const mergeSpy = vi.spyOn(client, "mergeObjectText");
     const { container } = render(<PageView client={client} pageId={pageId} />);
 
     const editor = clickIntoTitle(container);
     typeInto(editor, "Authored Title");
     fireEvent.blur(editor);
     await flushWrites();
-    expect(updateSpy).toHaveBeenCalledWith(pageId, {
-      contentAst: [{ type: "text", text: "Authored Title" }],
-    });
+    expect(mergeSpy).toHaveBeenCalledWith(pageId, [{ type: "text", text: "Authored Title" }]);
+    expect(client.getNode(pageId)!.contentAst).toEqual([{ type: "text", text: "Authored Title" }]);
     // The header re-rendered from the committed content.
     expect(titleRow(container).textContent).toBe("Authored Title");
   });

@@ -31,6 +31,17 @@ export const OP_CATALOG: OpCatalogEntry[] = [
     affected: "objectId",
   },
   {
+    opType: "object.text.merge",
+    description:
+      "Concurrent rich-text merge (RGA sequence CRDT over Unicode code points + atomic rich tokens): inserts chain after an origin element id [lamport, replica, index]; deletes tombstone target ids. Order-independent convergence across replicas; mentions/class links/embeds stay atomic.",
+    example: {
+      objectId: "<uuid>",
+      lamport: 1,
+      edits: [{ type: "insert", after: null, atoms: [{ kind: "text", char: "!" }] }],
+    },
+    affected: "objectId",
+  },
+  {
     opType: "object.delete",
     description: "Soft-delete (trash, subtree rides along); permanent: true hard-deletes. On a CLASS node the applier routes: a LOCKED system class (date chain, table, asset, query, code, template, comment) fails loud; a family base (task, event, meeting, source, person) applies as the family's feature toggle off; any other system class archives (active = false) instead of trashing; a user class takes the plain trash row. Membership rides in every arm.",
     example: { objectId: "<uuid>", permanent: false },

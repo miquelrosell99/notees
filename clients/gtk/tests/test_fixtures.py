@@ -99,6 +99,7 @@ WIRE_ENVELOPE_LIST_FIXTURES = [
     "wire/object-move-before.json",
     "wire/object-move.json",
     "wire/object-restore.json",
+    "wire/object-text-merge.json",
     "wire/object-update-active.json",
     "wire/object-wire-fields.json",
     "wire/property-asset-type.json",

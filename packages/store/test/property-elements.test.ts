@@ -111,6 +111,7 @@ function dumpDb(store: Store): Record<string, unknown[]> {
            'search_index_docid'
          )
          AND name != 'sync_state' AND name != 'applied_envelope'
+         AND name NOT IN ('node_text_crdt', 'node_text_crdt_state')
          ORDER BY name`,
       )
       .all() as { name: string }[]

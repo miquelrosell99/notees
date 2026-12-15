@@ -7,7 +7,12 @@
  * (injected via `webSocketImpl`).
  */
 
-import { wireEnvelopeSchema, type WireEnvelope } from "@notees/protocol";
+import {
+  remotePresenceSchema,
+  wireEnvelopeSchema,
+  type PresenceClientFrame,
+  type WireEnvelope,
+} from "@notees/protocol";
 
 import { TransportError } from "./errors.js";
 import type {
@@ -424,6 +429,9 @@ export class HttpTransport implements Transport {
         handlers.onOps?.(envelopes, seqs);
       } else if (type === "ack") {
         handlers.onAck?.(Array.isArray(frame["savedIds"]) ? (frame["savedIds"] as string[]) : []);
+      } else if (type === "presence") {
+        const parsed = remotePresenceSchema.safeParse(frame);
+        if (parsed.success) handlers.onPresence?.(parsed.data);
       } else if (type === "error") {
         handlers.onError?.(
           new Error(typeof frame["message"] === "string" ? frame["message"] : "relay error"),
@@ -448,12 +456,14 @@ export class HttpTransport implements Transport {
             return;
           }
           socket = conn;
+          this.activeSocket = conn;
           conn.onopen = () => {};
           conn.onmessage = (event) => handleFrame(event.data);
           conn.onerror = null;
           conn.onclose = () => {
             if (socket !== conn) return; // Superseded or already torn down.
             socket = null;
+            if (this.activeSocket === conn) this.activeSocket = null;
             scheduleReconnect();
           };
         })
@@ -497,6 +507,7 @@ export class HttpTransport implements Transport {
       }
       const current = socket;
       socket = null;
+      if (this.activeSocket === current) this.activeSocket = null;
       if (current !== null && current.readyState <= 1) {
         try {
           current.close(1000);
@@ -505,6 +516,20 @@ export class HttpTransport implements Transport {
         }
       }
     };
+  }
+
+  private activeSocket: WebSocketLike | null = null;
+
+  /** Send an ephemeral presence frame over the live realtime socket (never queued or persisted). */
+  sendPresence(frame: PresenceClientFrame): boolean {
+    const current = this.activeSocket;
+    if (current === null || current.readyState !== 1) return false;
+    try {
+      current.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

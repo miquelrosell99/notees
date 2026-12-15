@@ -23,6 +23,7 @@ import '../../domain/models/relay/property_value_shapes.dart';
 import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/task_dates.dart';
+import '../../domain/services/text_crdt.dart';
 import '../../core/utils/date_uuid.dart';
 
 /// Lightweight in-memory representation of a row from the server's `class` table.
@@ -234,6 +235,298 @@ class NodeCacheRepository {
     );
   }
 
+  /// RGA sequence-CRDT projection for `object.text.merge` (incremental rows, DB v47).
+  Future<({int lamport, ContentAst baseAst, List<TextElementId> baseAnchors})?> _readTextCrdtHeader(
+    String nodeUuid,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'node_text_crdt_state',
+      columns: ['lamport', 'base_ast', 'base_anchors'],
+      where: 'node_id = ?',
+      whereArgs: [nodeUuid],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return (
+      lamport: (row['lamport'] as num).toInt(),
+      baseAst: (jsonDecode(row['base_ast'] as String) as List).map((e) => (e as Map).cast<String, dynamic>()).toList(),
+      baseAnchors: [
+        for (final a in jsonDecode(row['base_anchors'] as String) as List)
+          ((a[0] as num).toInt(), a[1] as String, (a[2] as num).toInt()),
+      ],
+    );
+  }
+
+  Future<void> _writeTextCrdtHeader(
+    String nodeUuid,
+    int lamport,
+    ContentAst baseAst,
+    List<TextElementId> baseAnchors,
+  ) async {
+    final db = await _database.database;
+    await db.insert('node_text_crdt_state', {
+      'node_id': nodeUuid,
+      'lamport': lamport,
+      'base_ast': jsonEncode(baseAst),
+      'base_anchors': jsonEncode([for (final a in baseAnchors) [a.$1, a.$2, a.$3]]),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> _insertTextElement(
+    String nodeUuid,
+    TextElementId id,
+    TextElementId? origin,
+    TextAtom atom,
+    bool deleted,
+  ) async {
+    final db = await _database.database;
+    await db.rawInsert(
+      'INSERT INTO node_text_crdt '
+      '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) '
+      'ON CONFLICT(node_id, elem_key) DO UPDATE SET '
+      'origin_key = excluded.origin_key, origin_known = 1, '
+      'deleted = CASE WHEN node_text_crdt.origin_known = 0 THEN node_text_crdt.deleted ELSE excluded.deleted END, '
+      'atom_json = CASE WHEN node_text_crdt.origin_known = 0 THEN NULL ELSE excluded.atom_json END',
+      [
+        nodeUuid,
+        elementKey(id),
+        id.$1,
+        id.$2,
+        id.$3,
+        origin == null ? null : elementKey(origin),
+        deleted ? null : jsonEncode(atom),
+        deleted ? 1 : 0,
+      ],
+    );
+  }
+
+  Future<void> seedTextCrdtIfMissing(String nodeUuid, ContentAst currentAst) async {
+    if (await _readTextCrdtHeader(nodeUuid) != null) return;
+    final seeded = seedTextState(currentAst);
+    await _writeTextCrdtHeader(nodeUuid, seeded.lamport, seeded.baseAst, seeded.baseAnchors);
+    for (final el in seeded.elements) {
+      await _insertTextElement(nodeUuid, el.id, el.origin, el.atom, false);
+    }
+  }
+
+  Future<void> _tombstoneTextElement(String nodeUuid, TextElementId target) async {
+    final db = await _database.database;
+    final key = elementKey(target);
+    final changed = await db.rawUpdate(
+      'UPDATE node_text_crdt SET deleted = 1, atom_json = NULL WHERE node_id = ? AND elem_key = ?',
+      [nodeUuid, key],
+    );
+    if (changed == 0) {
+      await db.rawInsert(
+        'INSERT OR IGNORE INTO node_text_crdt '
+        '(node_id, elem_key, lamport, replica, idx, origin_key, atom_json, deleted, origin_known) '
+        'VALUES (?, ?, ?, ?, ?, NULL, NULL, 1, 0)',
+        [nodeUuid, key, target.$1, target.$2, target.$3],
+      );
+    }
+  }
+
+  Future<List<TextElement>> _readLiveOrderedTextElements(String nodeUuid) async {
+    final db = await _database.database;
+    final liveRows = await db.query(
+      'node_text_crdt',
+      columns: ['elem_key', 'lamport', 'replica', 'idx', 'origin_key', 'atom_json'],
+      where: 'node_id = ? AND deleted = 0',
+      whereArgs: [nodeUuid],
+    );
+    if (liveRows.isEmpty) return [];
+    final byKey = <String, TextElement>{};
+    for (final row in liveRows) {
+      final originKey = row['origin_key'] as String?;
+      byKey[row['elem_key'] as String] = TextElement(
+        id: ((row['lamport'] as num).toInt(), row['replica'] as String, (row['idx'] as num).toInt()),
+        origin: originKey == null ? null : _parseElementKey(originKey),
+        atom: (jsonDecode(row['atom_json'] as String) as Map).cast<String, dynamic>(),
+        deleted: false,
+      );
+    }
+    for (final row in liveRows) {
+      var curKey = row['origin_key'] as String?;
+      final seen = <String>{};
+      while (curKey != null && !byKey.containsKey(curKey) && seen.add(curKey)) {
+        final anc = await db.query(
+          'node_text_crdt',
+          columns: ['lamport', 'replica', 'idx', 'origin_key'],
+          where: 'node_id = ? AND elem_key = ?',
+          whereArgs: [nodeUuid, curKey],
+        );
+        if (anc.isEmpty) break;
+        final a = anc.first;
+        final nextKey = a['origin_key'] as String?;
+        byKey[curKey] = TextElement(
+          id: ((a['lamport'] as num).toInt(), a['replica'] as String, (a['idx'] as num).toInt()),
+          origin: nextKey == null ? null : _parseElementKey(nextKey),
+          atom: {'kind': 'text', 'char': ''},
+          deleted: true,
+        );
+        curKey = nextKey;
+      }
+    }
+    return orderTextElements(byKey.values.toList()).where((el) => !el.deleted).toList();
+  }
+
+  Future<ContentAst> materializeNodeText(String nodeUuid) async =>
+      materializeOrderedElements(await _readLiveOrderedTextElements(nodeUuid));
+
+  Future<ContentAst> applyTextMergeToStore(
+    String nodeUuid,
+    ContentAst currentAst,
+    Map<String, dynamic> payload,
+    String replicaId,
+  ) async {
+    await seedTextCrdtIfMissing(nodeUuid, currentAst);
+    final header = (await _readTextCrdtHeader(nodeUuid))!;
+    final batchLamport = (payload['lamport'] as num).toInt();
+    for (final rawEdit in payload['edits'] as List) {
+      final edit = (rawEdit as Map).cast<String, dynamic>();
+      if (edit['type'] == 'delete') {
+        for (final rawTarget in edit['targets'] as List) {
+          await _tombstoneTextElement(nodeUuid, ((rawTarget[0] as num).toInt(), rawTarget[1] as String, (rawTarget[2] as num).toInt()));
+        }
+        continue;
+      }
+      final rawAfter = edit['after'] as List?;
+      TextElementId? origin = rawAfter == null
+          ? null
+          : ((rawAfter[0] as num).toInt(), rawAfter[1] as String, (rawAfter[2] as num).toInt());
+      final atoms = edit['atoms'] as List;
+      for (var index = 0; index < atoms.length; index++) {
+        final id = (batchLamport, replicaId, index);
+        await _insertTextElement(nodeUuid, id, origin, (atoms[index] as Map).cast<String, dynamic>(), false);
+        origin = id;
+      }
+    }
+    final nextLamport = header.lamport > batchLamport ? header.lamport : batchLamport;
+    await _writeTextCrdtHeader(nodeUuid, nextLamport, header.baseAst, header.baseAnchors);
+    return materializeNodeText(nodeUuid);
+  }
+
+  /// Build the author-observed RGA splice from live text to `nextAst` (`object.update.textSplice`; pure read).
+  Future<Map<String, dynamic>?> buildTextSplice(String nodeUuid, ContentAst nextAst) async {
+    final node = await getByUuid(nodeUuid);
+    if (node == null || node.isClass) return null;
+    final currentAst = (jsonDecode(node.name) as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
+    final header = await _readTextCrdtHeader(nodeUuid);
+    final live = header == null
+        ? seedTextState(currentAst).elements
+        : await _readLiveOrderedTextElements(nodeUuid);
+    final nextAtoms = contentAstToAtoms(nextAst);
+
+    var prefix = 0;
+    while (prefix < live.length && prefix < nextAtoms.length && sameTextAtom(live[prefix].atom, nextAtoms[prefix])) {
+      prefix++;
+    }
+    var suffix = 0;
+    while (suffix < live.length - prefix &&
+        suffix < nextAtoms.length - prefix &&
+        sameTextAtom(live[live.length - 1 - suffix].atom, nextAtoms[nextAtoms.length - 1 - suffix])) {
+      suffix++;
+    }
+    return {
+      'prefixAnchors': [for (final el in live.sublist(0, prefix)) [el.id.$1, el.id.$2, el.id.$3]],
+      'delete': [for (final el in live.sublist(prefix, live.length - suffix)) [el.id.$1, el.id.$2, el.id.$3]],
+      'after': prefix > 0 ? [live[prefix - 1].id.$1, live[prefix - 1].id.$2, live[prefix - 1].id.$3] : null,
+      'atoms': nextAtoms.sublist(prefix, nextAtoms.length - suffix),
+      'suffixAnchors': suffix > 0
+          ? [for (final el in live.sublist(live.length - suffix)) [el.id.$1, el.id.$2, el.id.$3]]
+          : <List<dynamic>>[],
+    };
+  }
+
+  Future<ContentAst> spliceTextUpdateToStore(
+    String nodeUuid,
+    ContentAst currentAst,
+    ContentAst nextAst,
+    String replicaId,
+    int hlcPhysical,
+    int hlcLogical, [
+    Map<String, dynamic>? textSplice,
+  ]) async {
+    await seedTextCrdtIfMissing(nodeUuid, currentAst);
+    final header = (await _readTextCrdtHeader(nodeUuid))!;
+    final lamport = spliceLamportBase + hlcPhysical * 1000 + hlcLogical;
+    final List<TextElementId> anchors;
+
+    if (textSplice != null) {
+      for (final rawTarget in textSplice['delete'] as List) {
+        await _tombstoneTextElement(nodeUuid, ((rawTarget[0] as num).toInt(), rawTarget[1] as String, (rawTarget[2] as num).toInt()));
+      }
+      final insertedIds = <TextElementId>[];
+      final rawAfter = textSplice['after'] as List?;
+      TextElementId? origin = rawAfter == null
+          ? null
+          : ((rawAfter[0] as num).toInt(), rawAfter[1] as String, (rawAfter[2] as num).toInt());
+      final atoms = textSplice['atoms'] as List;
+      for (var offset = 0; offset < atoms.length; offset++) {
+        final id = (lamport, replicaId, offset);
+        await _insertTextElement(nodeUuid, id, origin, (atoms[offset] as Map).cast<String, dynamic>(), false);
+        insertedIds.add(id);
+        origin = id;
+      }
+      anchors = [
+        for (final a in textSplice['prefixAnchors'] as List) ((a[0] as num).toInt(), a[1] as String, (a[2] as num).toInt()),
+        ...insertedIds,
+        for (final a in textSplice['suffixAnchors'] as List) ((a[0] as num).toInt(), a[1] as String, (a[2] as num).toInt()),
+      ];
+    } else {
+      final baseAtoms = contentAstToAtoms(header.baseAst);
+      final nextAtoms = contentAstToAtoms(nextAst);
+
+      var prefix = 0;
+      while (prefix < baseAtoms.length && prefix < nextAtoms.length && sameTextAtom(baseAtoms[prefix], nextAtoms[prefix])) {
+        prefix++;
+      }
+      var suffix = 0;
+      while (suffix < baseAtoms.length - prefix &&
+          suffix < nextAtoms.length - prefix &&
+          sameTextAtom(baseAtoms[baseAtoms.length - 1 - suffix], nextAtoms[nextAtoms.length - 1 - suffix])) {
+        suffix++;
+      }
+
+      for (var i = prefix; i < baseAtoms.length - suffix; i++) {
+        await _tombstoneTextElement(nodeUuid, header.baseAnchors[i]);
+      }
+
+      final insertedIds = <TextElementId>[];
+      TextElementId? origin = prefix > 0 ? header.baseAnchors[prefix - 1] : null;
+      final added = nextAtoms.sublist(prefix, nextAtoms.length - suffix);
+      for (var offset = 0; offset < added.length; offset++) {
+        final id = (lamport, replicaId, offset);
+        await _insertTextElement(nodeUuid, id, origin, added[offset], false);
+        insertedIds.add(id);
+        origin = id;
+      }
+
+      anchors = <TextElementId>[
+        ...header.baseAnchors.sublist(0, prefix),
+        ...insertedIds,
+        if (suffix > 0) ...header.baseAnchors.sublist(baseAtoms.length - suffix),
+      ];
+    }
+    await _writeTextCrdtHeader(nodeUuid, header.lamport, nextAst, anchors);
+    return materializeNodeText(nodeUuid);
+  }
+
+  Future<String> dumpTextCrdt(String nodeUuid) async {
+    final db = await _database.database;
+    final header = await db.query('node_text_crdt_state', where: 'node_id = ?', whereArgs: [nodeUuid]);
+    final elements = await db.query(
+      'node_text_crdt',
+      columns: ['elem_key', 'origin_key', 'atom_json', 'deleted', 'origin_known'],
+      where: 'node_id = ?',
+      whereArgs: [nodeUuid],
+      orderBy: 'elem_key',
+    );
+    return jsonEncode({'header': header, 'elements': elements});
+  }
+
   /// The workspace's monotonic active key epoch (`workspace.key.rotate` markers; 0 default).
   Future<int> getActiveKeyEpoch(String workspaceId) async {
     final db = await _database.database;
@@ -406,6 +699,8 @@ class NodeCacheRepository {
       // tombstones of elements on SURVIVING nodes are keyed by
       // globally-unique element ids and never reference these rows).
       await del('node_uuid', 'property_value_element_tombstone');
+      await del('node_id', 'node_text_crdt');
+      await del('node_id', 'node_text_crdt_state');
       await del('object_id', 'collection_member');
       // external_ref: the subtree's LIVE mappings die with it (a
       // hard-deleted node leaves no mapping behind — soft-trash keeps
@@ -6037,4 +6332,10 @@ class CardReviewRow {
   final Map<String, dynamic> stateBefore;
   final Map<String, dynamic> stateAfter;
   final String reviewedAt;
+}
+
+TextElementId _parseElementKey(String key) {
+  final first = key.indexOf(':');
+  final last = key.lastIndexOf(':');
+  return (int.parse(key.substring(0, first)), key.substring(first + 1, last), int.parse(key.substring(last + 1)));
 }

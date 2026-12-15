@@ -9,7 +9,10 @@ import {
   type Group,
   type QueryAst,
   type TargetRef,
+  type TextElementId,
 } from "@notees/protocol";
+
+import { SEED_REPLICA_ID } from "./text-crdt.js";
 
 export type SharedSpaceMirrorDirection = "source-to-shared" | "shared-to-source";
 export type SharedSpaceReferenceKind = "node" | "class" | "propertySchema" | "collection" | "asset";
@@ -128,6 +131,7 @@ export class SharedSpaceMirrorError extends Error {
 export const SHARED_SPACE_MIRROR_SUPPORTED_OP_TYPES = [
   "object.create",
   "object.update",
+  "object.text.merge",
   "object.delete",
   "object.restore",
   "object.move",
@@ -323,6 +327,92 @@ function mapReferenceArray(
 ): unknown {
   if (!Array.isArray(value)) return value;
   return value.map((id) => mapReference(ctx, kind, id as string));
+}
+
+/**
+ * Map an RGA element id `[lamport, replicaEnvelopeId, index]` across the
+ * mirror. Converted envelopes keep their HLC, so both `object.text.merge`
+ * (`[lamport, outputId, index]`) and `object.update.textSplice`
+ * (`[SPLICE_LAMPORT_BASE + hlc, outputId, index]`) land on the exact mapped
+ * replica id; seed elements (`SEED_REPLICA_ID`) are workspace-invariant.
+ */
+function mapTextElementId(ctx: ConversionContext, value: unknown, path: string): TextElementId {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    typeof value[0] !== "number" ||
+    !Number.isSafeInteger(value[0]) ||
+    value[0] < 0 ||
+    typeof value[1] !== "string" ||
+    typeof value[2] !== "number" ||
+    !Number.isInteger(value[2]) ||
+    value[2] < 0
+  ) {
+    fail(ctx, "INVALID_ENVELOPE", "invalid RGA element id", path);
+  }
+  const [lamport, replicaId, index] = value as [number, string, number];
+  if (replicaId === SEED_REPLICA_ID) return [lamport, replicaId, index];
+  const converted = ctx.state.operations[replicaId];
+  if (converted !== undefined) return [lamport, converted.envelope.id, index];
+  const origin = ctx.state.origins[replicaId];
+  if (origin !== undefined) return [lamport, origin.inputId, index];
+  return fail(ctx, "OUT_OF_SCOPE", "RGA element anchor is outside the mirrored history", path);
+}
+
+function mapTextElementIds(ctx: ConversionContext, value: unknown, path: string): TextElementId[] {
+  if (!Array.isArray(value)) fail(ctx, "INVALID_ENVELOPE", "expected an RGA element id list", path);
+  return value.map((id, index) => mapTextElementId(ctx, id, `${path}[${index}]`));
+}
+
+function mapTextAtom(ctx: ConversionContext, value: unknown, path: string): Record<string, unknown> {
+  if (!isRecord(value) || (value.kind !== "text" && value.kind !== "token")) {
+    fail(ctx, "INVALID_ENVELOPE", "invalid RGA text atom", path);
+  }
+  if (value.kind === "text") return { ...value };
+  return { ...value, token: mapContentToken(ctx, value.token) };
+}
+
+function mapTextSplice(ctx: ConversionContext, value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) fail(ctx, "INVALID_ENVELOPE", "invalid object.update textSplice", "payload.textSplice");
+  const after = value.after;
+  const atoms = value.atoms;
+  if (!Array.isArray(atoms)) fail(ctx, "INVALID_ENVELOPE", "textSplice atoms must be a list", "payload.textSplice.atoms");
+  return {
+    prefixAnchors: mapTextElementIds(ctx, value.prefixAnchors, "payload.textSplice.prefixAnchors"),
+    delete: mapTextElementIds(ctx, value.delete, "payload.textSplice.delete"),
+    after: after === null ? null : mapTextElementId(ctx, after, "payload.textSplice.after"),
+    atoms: atoms.map((atom, index) => mapTextAtom(ctx, atom, `payload.textSplice.atoms[${index}]`)),
+    suffixAnchors: mapTextElementIds(ctx, value.suffixAnchors, "payload.textSplice.suffixAnchors"),
+  };
+}
+
+function mapObjectTextMerge(ctx: ConversionContext, payload: Record<string, unknown>): Record<string, unknown> {
+  const objectId = requireSharedSubject(ctx, payload.objectId as string, true);
+  rejectSupportWrite(ctx, objectId);
+  if (!Array.isArray(payload.edits)) fail(ctx, "INVALID_ENVELOPE", "edits must be a list", "payload.edits");
+  return {
+    objectId,
+    lamport: payload.lamport,
+    edits: payload.edits.map((rawEdit, index) => {
+      if (!isRecord(rawEdit)) fail(ctx, "INVALID_ENVELOPE", "edit must be an object", `payload.edits[${index}]`);
+      if (rawEdit.type === "insert") {
+        const atoms = rawEdit.atoms;
+        if (!Array.isArray(atoms)) fail(ctx, "INVALID_ENVELOPE", "insert atoms must be a list", `payload.edits[${index}].atoms`);
+        return {
+          type: "insert",
+          after: rawEdit.after === null ? null : mapTextElementId(ctx, rawEdit.after, `payload.edits[${index}].after`),
+          atoms: atoms.map((atom, atomIndex) => mapTextAtom(ctx, atom, `payload.edits[${index}].atoms[${atomIndex}]`)),
+        };
+      }
+      if (rawEdit.type === "delete") {
+        return {
+          type: "delete",
+          targets: mapTextElementIds(ctx, rawEdit.targets, `payload.edits[${index}].targets`),
+        };
+      }
+      return fail(ctx, "INVALID_ENVELOPE", "unknown object.text.merge edit type", `payload.edits[${index}]`);
+    }),
+  };
 }
 
 function propertyValueType(ctx: ConversionContext, schemaId: string): SharedSpacePropertyValueType {
@@ -611,6 +701,7 @@ function mapObjectUpdate(ctx: ConversionContext, payload: Record<string, unknown
     ...payload,
     objectId,
     ...(payload.contentAst !== undefined ? { contentAst: mapContentAst(ctx, payload.contentAst) } : {}),
+    ...(payload.textSplice !== undefined ? { textSplice: mapTextSplice(ctx, payload.textSplice) } : {}),
     ...(payload.coverAssetId !== undefined && payload.coverAssetId !== null
       ? { coverAssetId: mapReference(ctx, "asset", payload.coverAssetId) }
       : {}),
@@ -682,6 +773,8 @@ function mapPayload(ctx: ConversionContext): Record<string, unknown> {
       return mapObjectCreate(ctx, payload);
     case "object.update":
       return mapObjectUpdate(ctx, payload);
+    case "object.text.merge":
+      return mapObjectTextMerge(ctx, payload);
     case "object.delete":
     case "object.restore":
       if (!ctx.forward) {

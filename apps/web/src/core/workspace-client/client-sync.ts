@@ -177,6 +177,9 @@ export class WorkspaceClientSync {
         onSnapshotUpload: (progress) => {
           this.ctx.snapshotUploadProgress = progress;
         },
+        onPresence: (presence) => {
+          for (const listener of this.ctx.presenceListeners) listener(presence);
+        },
       },
     });
     // The workflow-rules evaluator (issue #13): the client-side port of the

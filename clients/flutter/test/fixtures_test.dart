@@ -67,6 +67,7 @@ void main() {
     'object-move-before.json',
     'object-move.json',
     'object-restore.json',
+    'object-text-merge.json',
     'object-update-active.json',
     'trash-empty.json',
     'object-wire-fields.json',

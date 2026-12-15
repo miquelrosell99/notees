@@ -18,7 +18,7 @@ import { uuidv7 } from "uuidv7";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { WebSocket } from "ws";
 
-import type { WireEnvelope } from "@notees/protocol";
+import { presenceClientFrameSchema, type WireEnvelope } from "@notees/protocol";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./identity.js";
@@ -574,6 +574,32 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       if (type === "batch") {
         const writeCapability = typeof typed.writeCapability === "string" ? typed.writeCapability : null;
         handleSocketBatch(typed.envelopes, writeCapability).catch(() => undefined);
+        return;
+      }
+      if (type === "presence") {
+        const parsed = presenceClientFrameSchema.safeParse(frame);
+        if (!parsed.success) {
+          send({ type: "error", message: "invalid presence frame" });
+          return;
+        }
+        if (principal.kind === "user" && ctx.auth.membership(workspaceId, principal.userId) === null) {
+          ws.close(1008, "workspace membership revoked");
+          return;
+        }
+        const user = principal.kind === "user" ? ctx.auth.findUserById(principal.userId) : null;
+        ctx.bus.broadcastPresence(workspaceId, ws, {
+          type: "presence",
+          workspaceId,
+          actorId: principal.actorId,
+          userId: principal.kind === "user" ? principal.userId : null,
+          displayName: user?.displayName ?? (principal.kind === "apikey" ? "Operator" : null),
+          deviceId: parsed.data.deviceId ?? "unknown",
+          nodeId: parsed.data.nodeId,
+          anchor: parsed.data.anchor,
+          head: parsed.data.head,
+          ...(parsed.data.typing !== undefined ? { typing: parsed.data.typing } : {}),
+          at: Date.now(),
+        });
         return;
       }
       // Unknown frame types are ignored (WIRE.md).
