@@ -492,6 +492,23 @@ describe("shared-space live mirroring", () => {
     expect(h.source.relay.envelopeCount).toBe(0);
   });
 
+  it("checkpoints resolver progress without reentering the active flush queue", async () => {
+    let runner: SharedSpaceMirrorRunner | null = null;
+    const h = await harness({
+      resolveScope: async (input) => {
+        await runner!.checkpointScope(input.scope);
+        return input.scope;
+      },
+    });
+    runner = h.runner;
+    await h.runner.enqueueSource(input(ids.sourceWorkspace, 1000, "object.update", {
+      objectId: ids.child,
+      description: "resolver checkpoint",
+    }));
+    await h.runner.flush();
+    expect(h.shared.relay.envelopeCount).toBe(1);
+  });
+
   it("resumes a crash before conversion persist without submitting", async () => {
     const h = await harness();
     const edit = input(ids.sourceWorkspace, 1000, "object.update", {
