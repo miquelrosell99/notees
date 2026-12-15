@@ -463,7 +463,13 @@ class SyncV2Service {
                 : encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch),
           ),
         );
-        await _relay.pushBatch(wireEnvelopes, actorId: envelopes.first.actorId);
+        final firstKeyId = envelopes.first.keyId;
+        await _relay.pushBatch(
+          wireEnvelopes,
+          actorId: envelopes.first.actorId,
+          writeCapability:
+              firstKeyId != null ? keyring?.keyring.writeCapabilityFor(firstKeyId) : null,
+        );
         await _applyLocalAndRecord(envelopes);
         await _outbox.removeAll(ids);
       } on DioException catch (e) {

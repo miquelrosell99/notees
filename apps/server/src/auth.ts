@@ -309,6 +309,36 @@ CREATE TABLE IF NOT EXISTS workspace_key_state (
     active_epoch INTEGER NOT NULL DEFAULT 0
 );
 
+-- Subtree capability keys (envelope v4 scoped writes + live links): the
+-- server stores only the opaque keyId (b64u SHA-256 prefix), the bound root
+-- node id, and per-member X25519-sealed wraps of the subtree key. The relay
+-- NEVER holds the raw subtree key.
+CREATE TABLE IF NOT EXISTS subtree_key_grant (
+    workspace_id TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    root_node_id TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    PRIMARY KEY (workspace_id, key_id)
+);
+
+-- Per-member subtree key wraps + write-capability verifier. role 'edit'
+-- requires write_token_hash = b64u(SHA-256(raw bearer token)); restricted
+-- writers present the raw token in X-Write-Capability on /batch (or the WS
+-- batch frame's writeCapability field). The server stores ONLY the digest.
+CREATE TABLE IF NOT EXISTS subtree_key_wrap (
+    workspace_id TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    wrapped_key TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('read', 'edit')),
+    write_token_hash TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, key_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subtree_wrap_user ON subtree_key_wrap (workspace_id, user_id);
+
 -- Account recovery codes: the OPAQUE wraps only. id = b64u(SHA256(plaintext
 -- code)) — the plaintext code never reaches this table; recoveryKey =
 -- scrypt(code, salt) wraps the master key (AES-GCM); the verifier is an HMAC
@@ -1576,7 +1606,138 @@ export class AuthStorage {
     this.db.prepare("DELETE FROM workspace_member_key WHERE workspace_id = ?").run(workspaceId);
     this.db.prepare("DELETE FROM workspace_key_state WHERE workspace_id = ?").run(workspaceId);
     this.db.prepare("DELETE FROM workspace_key WHERE workspace_id = ?").run(workspaceId);
+    this.db.prepare("DELETE FROM subtree_key_wrap WHERE workspace_id = ?").run(workspaceId);
+    this.db.prepare("DELETE FROM subtree_key_grant WHERE workspace_id = ?").run(workspaceId);
     this.db.prepare("DELETE FROM workspace WHERE id = ?").run(workspaceId);
+  }
+
+  // --- subtree capability keys + bearer write capabilities ---------------------
+
+  putSubtreeKeyGrant(
+    workspaceId: string,
+    keyId: string,
+    rootNodeId: string,
+    createdBy: string,
+    wraps: Array<{ userId: string; wrappedKey: string; role: "read" | "edit"; writeTokenHash?: string | undefined }>,
+  ): void {
+    const run = this.db.transaction(() => {
+      const existing = this.db
+        .prepare("SELECT root_node_id, revoked_at FROM subtree_key_grant WHERE workspace_id = ? AND key_id = ?")
+        .get(workspaceId, keyId) as { root_node_id: string; revoked_at: number | null } | undefined;
+      if (existing !== undefined && existing.revoked_at === null && existing.root_node_id !== rootNodeId) {
+        throw new Error("subtree keyId is already bound to a different root node — rotate to a fresh key");
+      }
+      const now = Date.now();
+      this.db
+        .prepare(
+          `INSERT INTO subtree_key_grant (workspace_id, key_id, root_node_id, created_by, created_at, revoked_at)
+           VALUES (?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(workspace_id, key_id) DO UPDATE SET revoked_at = NULL`,
+        )
+        .run(workspaceId, keyId, rootNodeId, createdBy, now);
+      const upsert = this.db.prepare(
+        `INSERT INTO subtree_key_wrap (workspace_id, key_id, user_id, wrapped_key, role, write_token_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id, key_id, user_id) DO UPDATE SET
+           wrapped_key = excluded.wrapped_key, role = excluded.role, write_token_hash = excluded.write_token_hash`,
+      );
+      for (const wrap of wraps) {
+        if (this.membership(workspaceId, wrap.userId) === null) {
+          throw new Error(`subtree wrap names non-member ${wrap.userId}`);
+        }
+        if (wrap.role === "edit" && (wrap.writeTokenHash === undefined || wrap.writeTokenHash === "")) {
+          throw new Error(`edit wrap for ${wrap.userId} requires a writeTokenHash`);
+        }
+        upsert.run(
+          workspaceId,
+          keyId,
+          wrap.userId,
+          wrap.wrappedKey,
+          wrap.role,
+          wrap.role === "edit" ? wrap.writeTokenHash! : null,
+          now,
+        );
+      }
+    });
+    run();
+  }
+
+  listSubtreeKeysForMember(
+    workspaceId: string,
+    userId: string,
+  ): Array<{ keyId: string; rootNodeId: string; role: "read" | "edit"; wrappedKey: string; canWrite: boolean }> {
+    const rows = this.db
+      .prepare(
+        `SELECT g.key_id, g.root_node_id, w.role, w.wrapped_key, w.write_token_hash
+         FROM subtree_key_grant g
+         JOIN subtree_key_wrap w ON w.workspace_id = g.workspace_id AND w.key_id = g.key_id
+         WHERE g.workspace_id = ? AND w.user_id = ? AND g.revoked_at IS NULL
+         ORDER BY g.created_at ASC`,
+      )
+      .all(workspaceId, userId) as Array<{
+      key_id: string;
+      root_node_id: string;
+      role: "read" | "edit";
+      wrapped_key: string;
+      write_token_hash: string | null;
+    }>;
+    return rows.map((row) => ({
+      keyId: row.key_id,
+      rootNodeId: row.root_node_id,
+      role: row.role,
+      wrappedKey: row.wrapped_key,
+      canWrite: row.role === "edit" && row.write_token_hash !== null,
+    }));
+  }
+
+  getSubtreeKeyGrant(
+    workspaceId: string,
+    keyId: string,
+  ): { keyId: string; rootNodeId: string; revokedAt: number | null } | null {
+    const row = this.db
+      .prepare("SELECT key_id, root_node_id, revoked_at FROM subtree_key_grant WHERE workspace_id = ? AND key_id = ?")
+      .get(workspaceId, keyId) as
+      | { key_id: string; root_node_id: string; revoked_at: number | null }
+      | undefined;
+    return row === undefined
+      ? null
+      : { keyId: row.key_id, rootNodeId: row.root_node_id, revokedAt: row.revoked_at };
+  }
+
+  revokeSubtreeKey(workspaceId: string, keyId: string): boolean {
+    const result = this.db
+      .prepare(
+        "UPDATE subtree_key_grant SET revoked_at = ? WHERE workspace_id = ? AND key_id = ? AND revoked_at IS NULL",
+      )
+      .run(Date.now(), workspaceId, keyId);
+    if (result.changes > 0) {
+      this.db.prepare("DELETE FROM subtree_key_wrap WHERE workspace_id = ? AND key_id = ?").run(workspaceId, keyId);
+    }
+    return result.changes > 0;
+  }
+
+  /** Constant-time check of a restricted writer's b64u 32-byte bearer token against their live edit wrap. */
+  verifyWriteCapability(workspaceId: string, userId: string, keyId: string, token: string): boolean {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    const row = this.db
+      .prepare(
+        `SELECT w.write_token_hash
+         FROM subtree_key_wrap w
+         JOIN subtree_key_grant g ON g.workspace_id = w.workspace_id AND g.key_id = w.key_id
+         WHERE w.workspace_id = ? AND w.user_id = ? AND w.key_id = ?
+           AND w.role = 'edit' AND g.revoked_at IS NULL`,
+      )
+      .get(workspaceId, userId, keyId) as { write_token_hash: string | null } | undefined;
+    if (row?.write_token_hash == null) return false;
+    const raw = Buffer.from(token.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+    if (raw.length !== 32) return false;
+    const presented = Buffer.from(createHash("sha256").update(raw).digest("base64url"), "utf8");
+    const stored = Buffer.from(row.write_token_hash, "utf8");
+    if (presented.length !== stored.length) {
+      timingSafeEqual(presented, presented);
+      return false;
+    }
+    return timingSafeEqual(presented, stored);
   }
 
   /** Profile fields editable from user settings (all optional). */
@@ -1791,6 +1952,7 @@ export class AuthStorage {
       if (removeUserId !== undefined) {
         this.db.prepare("DELETE FROM workspace_member WHERE workspace_id = ? AND user_id = ?").run(workspaceId, removeUserId);
         this.db.prepare("DELETE FROM workspace_member_key WHERE workspace_id = ? AND user_id = ?").run(workspaceId, removeUserId);
+        this.db.prepare("DELETE FROM subtree_key_wrap WHERE workspace_id = ? AND user_id = ?").run(workspaceId, removeUserId);
         this.db.prepare("UPDATE node_grant SET revoked_at = ? WHERE workspace_id = ? AND grantee_user_id = ? AND revoked_at IS NULL").run(now, workspaceId, removeUserId);
       }
       const insertKey = this.db.prepare(

@@ -27,6 +27,7 @@ import {
 import {
   Store,
   graphTopology as computeGraphTopology,
+  resolveSubtreeKeyId,
   type GraphOptions,
   type GraphTopology,
   type NodeRow,
@@ -290,6 +291,26 @@ export class ClientContext {
   }
 
   buildEnvelope(opType: string, payload: Record<string, unknown>, affected: string[]): Envelope {
+    // Scoped writes: when this device holds a subtree capability key covering
+    // every touched node (plus a create/move destination parent), stamp its
+    // keyId so the engine seals under the subtree key (envelope v4).
+    let keyId: string | undefined;
+    if (this.keyring.subtreeKeys !== undefined && this.keyring.subtreeKeys.length > 0) {
+      const candidates = [...affected];
+      if (
+        (opType === "object.create" || opType === "object.move") &&
+        typeof payload.parentId === "string"
+      ) {
+        candidates.push(payload.parentId);
+      }
+      const resolved = resolveSubtreeKeyId(this.store.database, this.workspaceId, candidates);
+      if (
+        resolved !== undefined &&
+        this.keyring.subtreeKeys.some((entry) => entry.keyId === resolved)
+      ) {
+        keyId = resolved;
+      }
+    }
     return newEnvelope({
       workspaceId: this.workspaceId,
       actorId: this.actorId,
@@ -297,6 +318,7 @@ export class ClientContext {
       ...(this.clientClaim !== undefined ? { client: this.clientClaim } : {}),
       hlc: this.clock.now(),
       affectedNodeIds: affected,
+      ...(keyId !== undefined ? { keyId } : {}),
       opType,
       payload,
     });

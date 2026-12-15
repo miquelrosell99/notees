@@ -280,12 +280,22 @@ class SyncEngine:
         sent = 0
         quarantined = 0
         while True:
-            chunk = self._store.pending_outbox(self._workspace_id, limit=OUTBOX_CHUNK_SIZE)
-            if not chunk:
+            pending = self._store.pending_outbox(self._workspace_id, limit=OUTBOX_CHUNK_SIZE)
+            if not pending:
                 break
+            first_key_id = pending[0].key_id
+            chunk = [env for env in pending if env.key_id == first_key_id]
             ids = [env.id for env in chunk]
             try:
-                delivered = self._submit_with_retry(self._seal_for_wire(chunk), actor_id=chunk[0].actor_id)
+                delivered = self._submit_with_retry(
+                    self._seal_for_wire(chunk),
+                    actor_id=chunk[0].actor_id,
+                    write_capability=(
+                        self._crypto.write_capability_for(first_key_id)
+                        if first_key_id is not None and hasattr(self._crypto, "write_capability_for")
+                        else None
+                    ),
+                )
             except QuarantinedError as exc:
                 self._store.quarantine_outbox(ids, reason=exc.detail)
                 quarantined += len(chunk)
@@ -306,7 +316,13 @@ class SyncEngine:
             sent += len(chunk)
         return PushResult(sent=sent, quarantined=quarantined)
 
-    def _submit_with_retry(self, chunk: list[WireEnvelope], *, actor_id: str | None = None) -> bool:
+    def _submit_with_retry(
+        self,
+        chunk: list[WireEnvelope],
+        *,
+        actor_id: str | None = None,
+        write_capability: str | None = None,
+    ) -> bool:
         """Submit one chunk, sleeping :data:`BACKOFF_SECONDS` between attempts.
 
         Makes at most ``len(BACKOFF_SECONDS) `` attempts per round. Returns
@@ -318,7 +334,10 @@ class SyncEngine:
         """
         for attempt in range(len(BACKOFF_SECONDS)):
             try:
-                self._client.submit_batch(chunk, actor_id=actor_id)
+                if write_capability is not None:
+                    self._client.submit_batch(chunk, actor_id=actor_id, write_capability=write_capability)
+                else:
+                    self._client.submit_batch(chunk, actor_id=actor_id)
                 return True
             except (NetworkError, ServerError, RateLimitedError) as exc:
                 if attempt == len(BACKOFF_SECONDS) - 1:

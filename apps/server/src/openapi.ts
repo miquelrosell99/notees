@@ -660,6 +660,24 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     tags: ["Workspaces"],
     errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
   }],
+  ["get", "/api/workspaces/:id/subtree-keys", {
+    summary: "List the caller's subtree capability keys (X25519-sealed wraps + role)",
+    description: "Member-only. Returns every active subtree grant the caller holds a wrap for: { keyId, rootNodeId, role: 'read'|'edit', wrappedKey (92-byte X25519 sealed wrap), canWrite }. The raw subtree key never reaches the server.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
+  ["put", "/api/workspaces/:id/subtree-keys/:keyId", {
+    summary: "Register or rotate a subtree capability key and per-member wraps (owner-only)",
+    description: "Binds the opaque keyId (b64u SHA-256(key)[0..32]) to rootNodeId and stores per-member X25519-sealed wraps. Edit wraps MUST carry writeTokenHash = b64u(SHA-256(raw 32-byte bearer token)); restricted writers present the raw token in X-Write-Capability on /batch (or WS batch writeCapability). Rebinding a live keyId to a different rootNodeId fails 422 — rotate to a fresh key instead.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+  }],
+  ["delete", "/api/workspaces/:id/subtree-keys/:keyId", {
+    summary: "Revoke a subtree capability key and all its wraps (owner-only)",
+    description: "Revocation is immediate: restricted writers lose batch admission on the next request and live read-only links bound to this keyId stop serving.",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
   ["put", "/api/workspaces/:id/edit-leases/:nodeId", {
     summary: "Acquire or renew this device's advisory edit lease on a node (upsert; TTL-extending)",
     description:
@@ -1049,6 +1067,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       properties: {
         nodeId: objectIdField,
         expiresAt: { type: "integer", description: "epoch millis after which the link stops resolving; omit = no expiry (must be in the future)" },
+        mode: { type: "string", enum: ["snapshot", "live"], default: "snapshot", description: "snapshot = sealed static HTML; live = subtree-key-sealed bundle + key-scoped catch-up + SSE" },
+        keyId: { type: "string", description: "required when mode='live': the 32-char subtree capability keyId already bound to nodeId via PUT /api/workspaces/:id/subtree-keys/:keyId" },
       },
     },
     success: { status: 201, description: "{ share: { token, urlPath, nodeId, workspaceId, createdBy, createdAt, expiresAt, revokedAt } }" },
@@ -1247,6 +1267,23 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       kind: { description: "filter to one share kind: link | grant | sealed", type: "string" },
       limit: { description: "max events (default 200, cap 1000)", type: "integer" },
     },
+  }],
+  ["post", "/api/shares/:token/catch-up", {
+    summary: "Public live-share catch-up: envelopes stamped with the share's subtree keyId ONLY (UNAUTHENTICATED)",
+    description: "Possession of the live share token is the capability. Returns ascending v4 envelopes whose clear key_id equals the share's subtree keyId (never workspace-epoch envelopes), plus latestSeq. Missing, revoked, expired, or snapshot-mode tokens all answer the same 404.",
+    tags: ["Shares"],
+    params: { token: { description: "the opaque live share token", format: "opaque" } },
+    public: true,
+    errors: ["not_found", "validation_failed"],
+  }],
+  ["get", "/api/shares/:token/events", {
+    summary: "Public live-share Server-Sent Events stream of subtree-key envelopes (UNAUTHENTICATED)",
+    description: "Read-only text/event-stream of `ops` frames filtered to the share's subtree keyId. Revocation or expiry closes the stream on the next frame or 15 s heartbeat. Missing, revoked, expired, or snapshot-mode tokens answer 404.",
+    tags: ["Shares"],
+    params: { token: { description: "the opaque live share token", format: "opaque" } },
+    public: true,
+    success: { description: "text/event-stream — `ops` frames carrying only this subtree key's sealed envelopes" },
+    errors: ["not_found"],
   }],
   ["get", "/s/:token", {
     summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",

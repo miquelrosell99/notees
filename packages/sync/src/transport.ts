@@ -125,13 +125,18 @@ export class HttpTransport implements Transport {
     }
   }
 
-  async sendBatch(envelopes: WireEnvelope[], options?: { actorId?: string }): Promise<SendBatchResult> {
+  async sendBatch(
+    envelopes: WireEnvelope[],
+    options?: { actorId?: string; writeCapability?: string },
+  ): Promise<SendBatchResult> {
     const actorId = options?.actorId ?? "";
+    const writeCapability = options?.writeCapability ?? "";
     const response = await this.request("/batch", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(actorId !== "" ? { "X-Actor-Id": actorId } : {}),
+        ...(writeCapability !== "" ? { "X-Write-Capability": writeCapability } : {}),
       },
       body: JSON.stringify({ envelopes }),
     });

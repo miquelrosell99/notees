@@ -23,7 +23,7 @@ import { z } from "zod";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./identity.js";
-import { resolvePrincipal } from "./routes-auth.js";
+import { requireUserMember, requireWorkspaceOwner, resolvePrincipal } from "./routes-auth.js";
 import { requireShareAdmin } from "./routes-shares.js";
 
 const createBodySchema = z
@@ -62,30 +62,92 @@ function grantView(row: {
 
 /**
  * Throws 403 when a USER principal is a RESTRICTED member of the workspace
- * (role "member") and any envelope lacks a subtree capability `keyId`.
- * Owners/admins/operator pass untouched. Wired into both relay ingest paths
- * (HTTP batch + WS batch frame).
+ * (role "member") unless every envelope in the batch carries the SAME subtree
+ * capability `keyId` AND the caller presents a live bearer write-capability
+ * token (`X-Write-Capability` / WS `writeCapability`) matching an unrevoked
+ * `edit` grant for that `(workspaceId, userId, keyId)`. Owners/admins/operator
+ * pass untouched. Wired into both relay ingest paths (HTTP batch + WS batch).
  */
 export async function guardRestrictedWrite(
   ctx: ServerContext,
   principal: Principal,
   workspaceId: string,
   envelopes: readonly { keyId?: string | undefined }[],
+  writeCapabilityToken?: string | null,
 ): Promise<void> {
   if (principal.kind !== "user") return;
   if (!ctx.auth.isRestrictedMember(workspaceId, principal.userId)) return;
-  if (envelopes.some((env) => env.keyId === undefined)) {
+  if (envelopes.length === 0) return;
+  const keyIds = new Set(envelopes.map((env) => env.keyId));
+  if (keyIds.size !== 1 || keyIds.has(undefined)) {
     throw new AppError(
       403,
       "forbidden",
-      "restricted members must write with a subtree capability key (keyId) — plaintext affectedNodeIds routing is retired in protocol v4",
+      "restricted members must write with a single subtree capability keyId per batch — plaintext affectedNodeIds routing is retired in protocol v4",
     );
   }
-  throw new AppError(
-    403,
-    "forbidden",
-    "no active write capability for this subtree key — ask the workspace owner for access",
-  );
+  const keyId = envelopes[0]!.keyId!;
+  if (
+    writeCapabilityToken == null ||
+    !ctx.auth.verifyWriteCapability(workspaceId, principal.userId, keyId, writeCapabilityToken)
+  ) {
+    throw new AppError(
+      403,
+      "forbidden",
+      "no active write capability for this subtree key — ask the workspace owner for edit access",
+    );
+  }
+}
+
+const subtreeWrapSchema = z
+  .object({
+    userId: z.string().uuid(),
+    wrappedKey: z.string().min(1).max(4096),
+    role: z.enum(["read", "edit"]),
+    writeTokenHash: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  })
+  .strict();
+
+const putSubtreeKeySchema = z
+  .object({
+    rootNodeId: z.string().uuid(),
+    wraps: z.array(subtreeWrapSchema).min(1).max(1024),
+  })
+  .strict();
+
+export function registerSubtreeKeyRoutes(app: FastifyInstance, ctx: ServerContext): void {
+  app.get("/workspaces/:id/subtree-keys", async (request) => {
+    const { id } = request.params as { id: string };
+    const userId = requireUserMember(ctx, request, id);
+    return { keys: ctx.auth.listSubtreeKeysForMember(id, userId) };
+  });
+
+  app.put("/workspaces/:id/subtree-keys/:keyId", async (request) => {
+    const { id, keyId } = request.params as { id: string; keyId: string };
+    const ownerId = requireWorkspaceOwner(ctx, request, id);
+    if (!/^[A-Za-z0-9_-]{32}$/.test(keyId)) {
+      throw new AppError(422, "validation_failed", "keyId must be the 32-char b64u SHA-256 subtree key id");
+    }
+    const parsed = putSubtreeKeySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid subtree key grant");
+    }
+    try {
+      ctx.auth.putSubtreeKeyGrant(id, keyId, parsed.data.rootNodeId, ownerId, parsed.data.wraps);
+    } catch (error) {
+      throw new AppError(422, "validation_failed", error instanceof Error ? error.message : String(error));
+    }
+    return { ok: true, keyId };
+  });
+
+  app.delete("/workspaces/:id/subtree-keys/:keyId", async (request) => {
+    const { id, keyId } = request.params as { id: string; keyId: string };
+    requireWorkspaceOwner(ctx, request, id);
+    if (!ctx.auth.revokeSubtreeKey(id, keyId)) {
+      throw new AppError(404, "not_found", "no such active subtree key");
+    }
+    return { ok: true };
+  });
 }
 
 export function registerGrantRoutes(app: FastifyInstance, ctx: ServerContext): void {

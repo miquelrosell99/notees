@@ -299,4 +299,57 @@ describe("E2EE sync boundary", () => {
     await expect(epochOnly0.decryptEnvelope(wire1)).rejects.toThrow(/epoch 1 is not in this device's keyring/);
     await expect(epochOnly0.decryptEnvelope(wireScoped)).rejects.toThrow(/subtree key .* is not in this device's keyring/);
   });
+
+  it("push groups batches by keyId and sends X-Write-Capability only on scoped batches", async () => {
+    const { HttpTransport } = await import("../src/index.js");
+    const subtreeBytes = generateSubtreeKeyBytes();
+    const keyId = subtreeKeyIdOf(subtreeBytes);
+    const token = "write-token-secret";
+    const provider = keyringCryptoProvider({
+      activeEpoch: 0,
+      epochKeys: new Map([[0, await importWorkspaceKey(KEY_BYTES)]]),
+      subtreeKeys: new Map([[keyId, await importWorkspaceKey(subtreeBytes)]]),
+      writeCapabilities: new Map([[keyId, token]]),
+    });
+    const batches: Array<{ keyIds: Array<string | undefined>; capability: string | null }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/batch")) {
+        const body = JSON.parse(String(init?.body)) as { envelopes: Array<{ keyId?: string }> };
+        const headers = new Headers(init?.headers);
+        batches.push({
+          keyIds: body.envelopes.map((e) => e.keyId),
+          capability: headers.get("x-write-capability"),
+        });
+        return Response.json({ savedCount: body.envelopes.length, savedIds: body.envelopes.map((_, i) => `id-${i}`) });
+      }
+      return Response.json({});
+    }) as typeof fetch;
+    const transport = new HttpTransport({ baseUrl: "http://relay.test", apiKey: "k", workspaceId: WS, fetchImpl });
+    const store = new Store();
+    store.apply(makeEnvelope(DEVICE_A, T0 - 3, "object.create", { objectId: PARENT }));
+    store.apply(makeEnvelope(DEVICE_A, T0 - 2, "object.create", { objectId: NODE, parentId: PARENT }));
+    store.apply(makeEnvelope(DEVICE_A, T0 - 1, "object.create", { objectId: NODE2, parentId: PARENT }));
+    store.apply(
+      makeEnvelope(DEVICE_A, T0 - 1, "workspace.capability.set", { keyId, rootNodeId: PARENT, role: "edit" }),
+    );
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      workspaceId: WS,
+      crypto: provider,
+    });
+
+    const scopedA = { ...makeEnvelope(DEVICE_A, T0 + 1, "object.update", { objectId: NODE, icon: "a" }), keyId };
+    const unscoped = makeEnvelope(DEVICE_A, T0 + 2, "object.update", { objectId: PARENT, icon: "b" });
+    const scopedB = { ...makeEnvelope(DEVICE_A, T0 + 3, "object.update", { objectId: NODE2, icon: "c" }), keyId };
+    engine.enqueue(scopedA);
+    engine.enqueue(unscoped);
+    engine.enqueue(scopedB);
+    await engine.push();
+
+    expect(batches).toEqual([
+      { keyIds: [keyId], capability: token },
+      { keyIds: [undefined], capability: null },
+      { keyIds: [keyId], capability: token },
+    ]);
+  });
 });

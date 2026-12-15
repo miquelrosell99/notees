@@ -92,6 +92,18 @@ Each account holds an **X25519 key-distribution keypair**: the raw 32-byte publi
 
 After rotating, the owner client authors the key-free marker op **`workspace.key.rotate { newEpoch, reason }`** sealed under the new epoch. Receiving clients fire `onKeyEpochRotate`, refetch `GET /workspaces/:id/keys`, and swap `engine.setCrypto(keyringCryptoProvider(...))`. To retire pre-rotation ciphertext completely, a keyed client syncs until the stored checkpoint's `keyEpoch` equals the new `activeEpoch` (snapshots never mix epochs), then runs `POST /api/admin/prune { workspaceId, retentionDays: 0 }` — old-epoch envelopes are physically deleted from `relay.db` and new devices restore the new-epoch checkpoint + tail.
 
+### Subtree capability keys & live read-only E2EE share links
+
+Scoped writes and live public links use a random 256-bit **subtree key** `S` bound to a root node `R`. Its clear routing id is `keyId = b64u(SHA-256(S))[0..32]`. The relay never holds `S`.
+
+- **`GET /api/workspaces/:id/subtree-keys`** (member-only) → `{ keys: [{ keyId, rootNodeId, role: "read"|"edit", wrappedKey, canWrite }] }` — `wrappedKey` is the 92-byte X25519 sealed wrap of `S`.
+- **`PUT /api/workspaces/:id/subtree-keys/:keyId`** (owner-only) `{ rootNodeId, wraps: [{ userId, wrappedKey, role, writeTokenHash? }] }` → `{ ok, keyId }`. `edit` wraps MUST carry `writeTokenHash = writeCapabilityHashOf(deriveSubtreeWriteToken(S))` (`deriveSubtreeWriteToken(S) = HMAC-SHA256(S, "notees-subtree-write-token-v1")`). Rebinding a live `keyId` to a different `rootNodeId` fails 422 — rotate to a fresh key instead.
+- **`DELETE /api/workspaces/:id/subtree-keys/:keyId`** (owner-only) revokes the grant + wraps immediately.
+- **Restricted writes:** a restricted member (`role: "member"`) may only push batches where every envelope carries the SAME `keyId` AND the request presents `X-Write-Capability: <b64u 32-byte token>` (HTTP `/batch`) or `writeCapability` (WS `batch` frame) matching `write_token_hash` for `(workspaceId, userId, keyId)` — else 403. Receiving keyed clients verify `workspace.capability.set { keyId, rootNodeId, role: "edit" }` is live (LWW by `(hlc, actor)`) and that every `affectedNodeIds` entry plus any `object.create`/`object.move` destination `parentId` lies inside `R`'s descendant closure (else `SubtreeScopeError`, never applied).
+- **`POST /api/shares { nodeId, mode: "snapshot" | "live", keyId?, expiresAt? }`:** `live` requires an active subtree grant bound to `nodeId`. The publisher seals `{ v: 1, rootNodeId, html, nodes }` under `S` (`iv(12)‖tag(16)‖ct`) and attaches it via `PUT /api/shares/:token/artifact { ciphertext, upToSeq? }`, and places `S` in the link `#fragment` (`/s/<token>#<b64u S>`).
+- **`POST /api/shares/:token/catch-up { afterSeq?, limit? }`** (UNAUTHENTICATED, uniform 404 on unknown/revoked/expired/non-live) → `{ envelopes, nextAfterSeq, hasMore, totalRemaining, latestSeq }` containing ONLY envelopes whose clear `key_id` equals the share's `keyId`.
+- **`GET /api/shares/:token/events`** (UNAUTHENTICATED SSE) → `text/event-stream` `ops` frames filtered to the share's `keyId`; revocation or expiry closes the stream on the next frame or 15 s heartbeat.
+
 ### `GET /stats?workspaceId=…`
 `{"envelopeCount", "snapshotCount", "compactedOperationCount", "oldestSeq", "latestSeq", "prunedEnvelopeCount", "restoreEpoch", "latestSnapshotSeq", "latestSnapshotKeyEpoch"}`.
 Pure seq-based relay metadata — HLC watermarks (`maxHlc`, `latestSnapshotHlc`) moved inside `$e` and retired from relay storage, and the `projection*` fields retired with the server derived projection. Content readiness and search indexing live exclusively on keyed clients.

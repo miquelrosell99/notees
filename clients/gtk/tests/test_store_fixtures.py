@@ -1806,6 +1806,19 @@ class TestPropertyValidationRulesFixture:
         ) == [(json.dumps("good"), self.GOOD_ELEMENT)]
 
 
+class TestWorkspaceCapabilitySetFixture:
+    """Replay of workspace-capability-set.json — sealed subtree bindings (LWW)."""
+
+    def test_capability_binding_applies_lww_and_revokes(self, store: LocalStore) -> None:
+        envelopes = [RelayEnvelope.model_validate(item) for item in load_fixture("workspace-capability-set.json")]
+        assert [store.apply_remote(envelope) for envelope in envelopes] == [True, True, True]
+        row = store._conn.execute(
+            "SELECT role FROM subtree_capability WHERE workspace_id = ? AND key_id = ?",
+            (envelopes[0].workspace_id, envelopes[0].payload["keyId"]),
+        ).fetchone()
+        assert row == ("revoked",)
+
+
 class TestWorkspaceKeyRotateFixture:
     """Replay of workspace-key-rotate.json — key-free monotonic epoch markers."""
 

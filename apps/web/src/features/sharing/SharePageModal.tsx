@@ -30,6 +30,8 @@ import { Button } from "../../components/ui/kit/Button.js";
 import { Spinner } from "../../components/ui/kit/Spinner.js";
 import { EmptyState } from "../../components/ui/kit/EmptyState.js";
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
+import { Pill } from "../../components/ui/kit/Pill.js";
+import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import {
   createShare,
@@ -39,7 +41,7 @@ import {
 } from "./shareApi.js";
 import { GrantPeopleSection } from "./GrantPeopleSection.js";
 import { ConfidentialSection } from "./ConfidentialSection.js";
-import { publishSealedShare } from "./sealShare.js";
+import { publishLiveShare, publishSealedShare } from "./sealShare.js";
 import "./SharePageModal.css";
 
 export interface SharePageModalProps {
@@ -71,6 +73,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [linkMode, setLinkMode] = useState<"snapshot" | "live">("snapshot");
 
   const refresh = useCallback(async () => {
     const { shares: list } = await listUnifiedShares(serverUrl, token, { kind: "link", nodeId: nodeUuid });
@@ -102,7 +105,10 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
       if (client !== undefined) {
         // render + seal client-side; the server stores ciphertext
         // only and the key travels in the link's #fragment.
-        const sealed = await publishSealedShare(client, serverUrl, token, nodeUuid);
+        const sealed =
+          linkMode === "live"
+            ? await publishLiveShare(client, serverUrl, token, nodeUuid)
+            : await publishSealedShare(client, serverUrl, token, nodeUuid);
         if (sealed.entry.id != null) {
           setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
         }
@@ -192,14 +198,19 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
               key={entry.id}
               className={entry.revokedAt !== null ? "nt-share__row nt-share__row--revoked" : "nt-share__row"}
             >
-              <span className="nt-share__meta">{statusLabel(entry)}</span>
+              <span className="nt-share__meta">
+                {entry.mode === "live" && <Pill text="Live" />}
+                {statusLabel(entry)}
+              </span>
               {sessionUrls[entry.id] !== undefined ? (
                 <code className="nt-share__url">{sessionUrls[entry.id]!.url}</code>
               ) : (
                 <span className="nt-share__meta">
-                  {entry.hasArtifact
-                    ? `Sealed snapshot${entry.sealedAt !== null ? ` · exported ${new Date(entry.sealedAt).toLocaleDateString()}` : ""}`
-                    : "Legacy plaintext link"}
+                  {entry.mode === "live"
+                    ? "Live E2EE link · streams subtree updates"
+                    : entry.hasArtifact
+                      ? `Sealed snapshot${entry.sealedAt !== null ? ` · exported ${new Date(entry.sealedAt).toLocaleDateString()}` : ""}`
+                      : "Legacy plaintext link"}
                 </span>
               )}
               <span className="nt-share__actions">
@@ -242,24 +253,37 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
         </ul>
       )}
 
-      {shares.length > 0 && liveShares.length > 0 && (
-        <div className="nt-share__create">
-          <Button variant="primary" icon="mdi mdi-plus" disabled={busy} onClick={() => void handleCreate()}>
-            {busy ? "Creating…" : "Create another link"}
-          </Button>
+      {client !== undefined && (
+        <div className="nt-share__mode">
+          <SelectionButton
+            id="share-link-mode"
+            size="sm"
+            options={[
+              { value: "snapshot", icon: "mdi-camera", label: "Snapshot" },
+              { value: "live", icon: "mdi-broadcast", label: "Live" },
+            ]}
+            value={linkMode}
+            onChange={(value) => setLinkMode(value as "snapshot" | "live")}
+            showOptionLabels
+          />
+          <p className="nt-share__hint">
+            {linkMode === "live"
+              ? "Live links seal a subtree key in the #fragment and stream edits to this page and its blocks in real time. Revoking the link or rotating the subtree key stops future updates."
+              : "Snapshot links publish a sealed, static copy of this page as it is right now."}
+          </p>
         </div>
       )}
-      {shares.length > 0 && liveShares.length === 0 && !loading && (
+      {(shares.length === 0 || liveShares.length > 0 || !loading) && (
         <div className="nt-share__create">
           <Button variant="primary" icon="mdi mdi-plus" disabled={busy} onClick={() => void handleCreate()}>
-            {busy ? "Creating…" : "Create a new link"}
+            {busy ? "Creating…" : shares.length > 0 && liveShares.length > 0 ? "Create another link" : "Create a new link"}
           </Button>
         </div>
       )}
 
       {/* The people half: per-node read/edit grants (trusted-circle v1).
           Rides the same modal; its own loading/error state. */}
-      {!loading && <GrantPeopleSection serverUrl={serverUrl} token={token} nodeUuid={nodeUuid} />}
+      {!loading && <GrantPeopleSection serverUrl={serverUrl} token={token} nodeUuid={nodeUuid} client={client} />}
 
       {/* The confidential half: a password-sealed read for a non-member
           (the parked §3.3's read half — edit stays parked). */}

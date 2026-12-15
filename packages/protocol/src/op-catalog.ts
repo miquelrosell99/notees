@@ -195,6 +195,13 @@ export const OP_CATALOG: OpCatalogEntry[] = [
     affected: "none",
   },
   {
+    opType: "workspace.capability.set",
+    description:
+      "Sealed subtree capability binding (envelope v4): binds an opaque keyId (b64u SHA-256 prefix of a subtree key) to rootNodeId with role read|edit|revoked (LWW by hlc+actor). Envelopes stamped with keyId must be sealed under that subtree key, carry an active edit binding, and touch only rootNodeId's descendant closure.",
+    example: { keyId: "<b64u-sha256-32>", rootNodeId: "<uuid>", role: "edit" },
+    affected: "none",
+  },
+  {
     opType: "external_ref.set",
     description:
       "External-id mapping for importer/sync plugins, LWW by envelope (hlc, actor) on the ref key. ref is the caller-namespaced key <provider>:<kind>:<externalId> (opaque to the protocol, ≤ 512 chars); a re-set moves the mapping to another nodeId; a node may carry many refs; no FK — a hard delete of the node purges its rows, soft-trash keeps them.",

@@ -86,6 +86,7 @@ void main() {
     'typed-link-mark.json',
     'typed-link-mark-deleted.json',
     'uncapped-user-text.json',
+    'workspace-capability-set.json',
     'workspace-feature-set.json',
     'workspace-feature-readitlater.json',
     'workspace-key-rotate.json',

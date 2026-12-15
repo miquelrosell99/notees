@@ -218,7 +218,7 @@ const removeMemberSchema = z
   })
   .strict();
 
-function requireWorkspaceOwner(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
+export function requireWorkspaceOwner(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
   const { principal } = requireAccount(ctx, request);
   const role = ctx.auth.membership(workspaceId, principal.userId);
   if (role === null) throw new AppError(404, "not_found", "no such workspace");
@@ -226,7 +226,7 @@ function requireWorkspaceOwner(ctx: ServerContext, request: FastifyRequest, work
   return principal.userId;
 }
 
-function requireUserMember(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
+export function requireUserMember(ctx: ServerContext, request: FastifyRequest, workspaceId: string): string {
   const resolved = resolvePrincipal(ctx, request);
   if (resolved === null) throw new AppError(401, "unauthenticated", "a valid session or API key is required");
   if (resolved.principal.kind !== "user") {

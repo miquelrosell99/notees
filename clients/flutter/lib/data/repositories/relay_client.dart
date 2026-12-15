@@ -34,12 +34,13 @@ class RelayClient {
   Future<RelayBatchResponse> pushBatch(
     List<WireEnvelope> envelopes, {
     String? actorId,
+    String? writeCapability,
   }) async {
     final response = await dio.post<Map<String, dynamic>>(
       _batchPath,
       data: RelayBatchRequest(envelopes: envelopes).toJson(),
       options: Options(
-        headers: {'X-Actor-Id': ?actorId},
+        headers: {'X-Actor-Id': ?actorId, 'X-Write-Capability': ?writeCapability},
       ),
     );
     final data = response.data;

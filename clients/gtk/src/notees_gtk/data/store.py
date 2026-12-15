@@ -142,6 +142,7 @@ from notees_gtk.data.errors import (
     NotFoundError,
     PropertyValueShapeError,
     StoreError,
+    SubtreeScopeError,
     SystemExtendsLockError,
     UnsupportedCarrierError,
 )
@@ -294,7 +295,9 @@ _log = logging.getLogger(__name__)
 #: already carries the column (the v24 precedent).
 #: v31: ``workspace_key_epoch `` — the monotonic active key epoch projected
 #: from key-free ``workspace.key.rotate `` markers (envelope v4 keyring).
-SCHEMA_VERSION = 31
+#: v32: ``subtree_capability `` — sealed ``workspace.capability.set `` bindings
+#: + write-scope enforcement for subtree-keyed envelopes.
+SCHEMA_VERSION = 32
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -1347,6 +1350,7 @@ class LocalStore:
             "external_ref.delete": self._apply_external_ref_delete,
             "card.review": self._apply_card_review,
             "workspace.key.rotate": self._apply_workspace_key_rotate,
+            "workspace.capability.set": self._apply_workspace_capability_set,
         }
         # Change-notification subscribers (``subscribe ``) — the live UI
         # surfaces (query sections, …) re-derive from the mirror when an
@@ -1624,10 +1628,66 @@ class LocalStore:
         if cursor.rowcount == 0:
             return False
         with self._conn:
+            self._assert_subtree_scope(env)
             mutated = applier(env)
         if mutated:
             self._notify_changed()
         return mutated
+
+    def _is_in_subtree(self, root_node_id: str, node_id: str) -> bool:
+        current: str | None = node_id
+        for _ in range(64):
+            if current is None:
+                return False
+            if current == root_node_id:
+                return True
+            row = self._conn.execute("SELECT parent_id FROM nodes WHERE id = ?", (current,)).fetchone()
+            current = row[0] if row is not None else None
+        return False
+
+    def _assert_subtree_scope(self, env: RelayEnvelope) -> None:
+        if env.key_id is None or env.op_type == "workspace.capability.set":
+            return
+        row = self._conn.execute(
+            "SELECT root_node_id, role FROM subtree_capability WHERE workspace_id = ? AND key_id = ?",
+            (env.workspace_id, env.key_id),
+        ).fetchone()
+        if row is None or row[1] != "edit":
+            raise SubtreeScopeError(f"{env.op_type}: keyId {env.key_id} has no active edit subtree capability", env.op_type)
+        root_node_id = str(row[0])
+        targets = {nid for nid in env.affected_node_ids if not (env.op_type == "object.create" and nid == env.payload.get("objectId"))}
+        for key in ("objectId", "classId", "collectionId"):
+            if env.op_type == "object.create" and key == "objectId":
+                continue
+            if isinstance(env.payload.get(key), str):
+                targets.add(env.payload[key])
+        for node_id in targets:
+            if not self._is_in_subtree(root_node_id, node_id):
+                raise SubtreeScopeError(f"{env.op_type}: node {node_id} lies outside subtree {root_node_id}", env.op_type)
+        if env.op_type in ("object.create", "object.move"):
+            parent_id = env.payload.get("parentId")
+            if not isinstance(parent_id, str) or not self._is_in_subtree(root_node_id, parent_id):
+                raise SubtreeScopeError(f"{env.op_type}: destination parent {parent_id} lies outside subtree {root_node_id}", env.op_type)
+
+    def _apply_workspace_capability_set(self, env: RelayEnvelope) -> bool:
+        key_id = str(env.payload["keyId"])
+        root_node_id = str(env.payload["rootNodeId"])
+        role = str(env.payload["role"])
+        existing = self._conn.execute(
+            "SELECT hlc_physical, hlc_logical, actor_id FROM subtree_capability WHERE workspace_id = ? AND key_id = ?",
+            (env.workspace_id, key_id),
+        ).fetchone()
+        incoming = (env.hlc.physical, env.hlc.logical, env.actor_id)
+        if existing is not None and (existing[0], existing[1], existing[2] or "") >= incoming:
+            return False
+        self._conn.execute(
+            "INSERT INTO subtree_capability (workspace_id, key_id, root_node_id, role, hlc_physical, hlc_logical, actor_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(workspace_id, key_id) DO UPDATE SET root_node_id = excluded.root_node_id, role = excluded.role, "
+            "hlc_physical = excluded.hlc_physical, hlc_logical = excluded.hlc_logical, actor_id = excluded.actor_id",
+            (env.workspace_id, key_id, root_node_id, role, env.hlc.physical, env.hlc.logical, env.actor_id),
+        )
+        return True
 
     # ------------------------------------------------------------- applier utils
 
@@ -6040,6 +6100,16 @@ def _migrate_v1(conn: sqlite3.Connection) -> None:
             workspace_id TEXT PRIMARY KEY,
             active_epoch INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS subtree_capability (
+            workspace_id TEXT NOT NULL,
+            key_id TEXT NOT NULL,
+            root_node_id TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('read', 'edit', 'revoked')),
+            hlc_physical INTEGER NOT NULL DEFAULT 0,
+            hlc_logical INTEGER NOT NULL DEFAULT 0,
+            actor_id TEXT,
+            PRIMARY KEY (workspace_id, key_id)
+        );
         CREATE TABLE IF NOT EXISTS nodes (
             workspace_id TEXT NOT NULL,
             id TEXT NOT NULL,
@@ -7337,6 +7407,17 @@ def _migrate_v31(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_v32(conn: sqlite3.Connection) -> None:
+    """v32 — sealed subtree capability bindings (``workspace.capability.set ``)."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS subtree_capability ("
+        "workspace_id TEXT NOT NULL, key_id TEXT NOT NULL, root_node_id TEXT NOT NULL, "
+        "role TEXT NOT NULL CHECK (role IN ('read', 'edit', 'revoked')), "
+        "hlc_physical INTEGER NOT NULL DEFAULT 0, hlc_logical INTEGER NOT NULL DEFAULT 0, "
+        "actor_id TEXT, PRIMARY KEY (workspace_id, key_id))"
+    )
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -7369,4 +7450,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (29, _migrate_v29),
     (30, _migrate_v30),
     (31, _migrate_v31),
+    (32, _migrate_v32),
 )

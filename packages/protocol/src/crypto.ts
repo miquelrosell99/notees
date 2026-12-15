@@ -551,6 +551,18 @@ export function writeCapabilityHashOf(tokenBytes: Uint8Array): string {
   return b64uEncode(sha256(tokenBytes));
 }
 
+/**
+ * Derive the 32-byte bearer write-capability token from the subtree key
+ * (domain-separated HMAC-SHA256). Anyone holding `subtreeKey` (the owner and
+ * sealed-wrap grantees) derives the write token locally; the relay only ever
+ * stores `writeCapabilityHashOf(token)` and can neither read subtree content
+ * nor mint a write token itself.
+ */
+export function deriveSubtreeWriteToken(subtreeKeyBytes: Uint8Array): Uint8Array {
+  check32("subtree key", subtreeKeyBytes);
+  return hmac(sha256, subtreeKeyBytes, utf8ToBytes("notees-subtree-write-token-v1"));
+}
+
 // --- account key-distribution keypairs + sealed key wraps ---------------------
 //
 // Each account holds an X25519 keypair: the public key is published on the

@@ -294,6 +294,31 @@ export class RelayStorage {
     };
   }
 
+  /**
+   * Key-scoped catch-up for live read-only subtree share links: returns ONLY
+   * envelopes whose clear `key_id` names the shared subtree key, in ascending
+   * seq order. Out-of-subtree (workspace-epoch) envelopes never leave the relay.
+   */
+  catchUpByKeyId(workspaceId: string, keyId: string, afterSeq: number, limit: number): CatchUpPage {
+    const totalRemaining = (
+      this.db
+        .prepare("SELECT COUNT(*) AS n FROM envelope WHERE workspace_id = ? AND key_id = ? AND seq > ?")
+        .get(workspaceId, keyId, afterSeq) as { n: number }
+    ).n;
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM envelope WHERE workspace_id = ? AND key_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
+      )
+      .all(workspaceId, keyId, afterSeq, limit) as unknown as StoredEnvelope[];
+    const last = rows[rows.length - 1];
+    return {
+      envelopes: rows.map(storedToEnvelope),
+      nextAfterSeq: last ? last.seq : null,
+      hasMore: totalRemaining > rows.length,
+      totalRemaining,
+    };
+  }
+
   /** All envelopes of a workspace in seq order. */
   allEnvelopes(workspaceId: string): WireEnvelope[] {
     const rows = this.db

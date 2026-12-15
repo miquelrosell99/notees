@@ -844,6 +844,25 @@ export const workspaceKeyRotatePayload = z
   })
   .strict();
 
+/** Public routing id of a subtree capability key: `b64u(SHA-256(key))[0..32]`. */
+export const SUBTREE_KEY_ID_PATTERN = /^[A-Za-z0-9_-]{32}$/;
+
+/**
+ * `workspace.capability.set { keyId, rootNodeId, role }` — the sealed subtree
+ * capability binding (envelope v4). `rootNodeId` seals inside `$e`, so the
+ * relay sees only the opaque `keyId`. Receiving keyed clients project the
+ * binding LWW by `(hlc, actor)` and enforce that every envelope sealed under
+ * `keyId` (an `"edit"` binding only) touches exclusively `rootNodeId`'s
+ * descendant closure. `"revoked"` kills the binding on every replica.
+ */
+export const workspaceCapabilitySetPayload = z
+  .object({
+    keyId: z.string().regex(SUBTREE_KEY_ID_PATTERN),
+    rootNodeId: z.string().uuid(),
+    role: z.enum(["read", "edit", "revoked"]),
+  })
+  .strict();
+
 // --- external refs ------------------------------------------------------------
 
 /**
@@ -965,6 +984,7 @@ export const OP_PAYLOAD_SCHEMAS = {
   "collection.member.remove": collectionMemberRemovePayload,
   "workspace.feature.set": workspaceFeatureSetPayload,
   "workspace.key.rotate": workspaceKeyRotatePayload,
+  "workspace.capability.set": workspaceCapabilitySetPayload,
   "external_ref.set": externalRefSetPayload,
   "external_ref.delete": externalRefDeletePayload,
   "card.review": cardReviewPayload,

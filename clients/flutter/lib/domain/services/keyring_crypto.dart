@@ -13,14 +13,19 @@ class WorkspaceKeyring {
     required this.activeEpoch,
     required Map<int, SecretKey> epochKeys,
     Map<String, SecretKey>? subtreeKeys,
+    Map<String, String>? writeCapabilities,
     this.paddingBucket = 0,
   })  : epochKeys = Map.unmodifiable(epochKeys),
-        subtreeKeys = Map.unmodifiable(subtreeKeys ?? const {});
+        subtreeKeys = Map.unmodifiable(subtreeKeys ?? const {}),
+        writeCapabilities = Map.unmodifiable(writeCapabilities ?? const {});
 
   final int activeEpoch;
   final Map<int, SecretKey> epochKeys;
   final Map<String, SecretKey> subtreeKeys;
+  final Map<String, String> writeCapabilities;
   final int paddingBucket;
+
+  String? writeCapabilityFor(String keyId) => writeCapabilities[keyId];
 }
 
 /// Keyring-backed E2EE provider (`keyringCryptoProvider` in crypto-provider.ts):

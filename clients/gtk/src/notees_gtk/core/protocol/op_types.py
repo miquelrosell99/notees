@@ -47,6 +47,7 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         # Workspace (per-workspace feature toggles + key-free keyring epoch rotation)
         "workspace.feature.set",
         "workspace.key.rotate",
+        "workspace.capability.set",
         # External-id mappings (importer/sync plugin substrate)
         "external_ref.set",
         "external_ref.delete",

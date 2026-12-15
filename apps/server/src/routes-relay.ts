@@ -176,10 +176,12 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       }
       throw error;
     }
+    const writeCapabilityHeader = request.headers["x-write-capability"];
+    const writeCapability = Array.isArray(writeCapabilityHeader) ? writeCapabilityHeader[0] : writeCapabilityHeader;
     for (const workspaceId of new Set(envelopes.map((env) => env.workspaceId))) {
       authorizeWorkspace(ctx, principal, workspaceId, "write");
       const workspaceEnvelopes = envelopes.filter((env) => env.workspaceId === workspaceId);
-      await guardRestrictedWrite(ctx, principal, workspaceId, workspaceEnvelopes);
+      await guardRestrictedWrite(ctx, principal, workspaceId, workspaceEnvelopes, writeCapability ?? null);
     }
     recordActorClaims(ctx, principal, request);
     const { savedIds } = await ctx.ingestBatch(envelopes);
@@ -526,7 +528,12 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         send({ type: "error", message: "frame must be a JSON object" });
         return;
       }
-      const typed = frame as { type?: unknown; wsProtocolVersion?: unknown; envelopes?: unknown };
+      const typed = frame as {
+        type?: unknown;
+        wsProtocolVersion?: unknown;
+        envelopes?: unknown;
+        writeCapability?: unknown;
+      };
       const type = typeof typed.type === "string" ? typed.type : undefined;
       // Fail loud on newer framing versions (WIRE.md).
       if (
@@ -542,7 +549,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         return;
       }
       if (type === "batch") {
-        handleSocketBatch(typed.envelopes).catch(() => undefined);
+        const writeCapability = typeof typed.writeCapability === "string" ? typed.writeCapability : null;
+        handleSocketBatch(typed.envelopes, writeCapability).catch(() => undefined);
         return;
       }
       // Unknown frame types are ignored (WIRE.md).
@@ -555,7 +563,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       ctx.bus.unsubscribe(workspaceId, ws);
     });
 
-    async function handleSocketBatch(rawEnvelopes: unknown): Promise<void> {
+    async function handleSocketBatch(rawEnvelopes: unknown, writeCapability: string | null): Promise<void> {
       let envelopes: WireEnvelope[];
       try {
         envelopes = validateRelayBatch({ envelopes: rawEnvelopes });
@@ -574,6 +582,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
             principal,
             envWorkspaceId,
             envelopes.filter((env) => env.workspaceId === envWorkspaceId),
+            writeCapability,
           );
         }
         recordActorClaims(ctx, principal, request);

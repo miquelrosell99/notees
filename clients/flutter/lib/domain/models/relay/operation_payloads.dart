@@ -158,6 +158,7 @@ class OperationPayloads {
     'collection.member.remove',
     'workspace.feature.set',
     'workspace.key.rotate',
+    'workspace.capability.set',
     'external_ref.set',
     'external_ref.delete',
     'card.review',
@@ -1321,6 +1322,14 @@ class OperationPayloads {
         _strict(payload, {'objectId', 'propertySchemaId'});
         _uuid(payload, 'objectId');
         _uuid(payload, 'propertySchemaId');
+      case 'workspace.capability.set':
+        _strict(payload, {'keyId', 'rootNodeId', 'role'});
+        final keyId = payload['keyId'];
+        if (keyId is! String || !RegExp(r'^[A-Za-z0-9_-]{32}$').hasMatch(keyId)) {
+          throw const FormatException('keyId must be a 32-char b64u SHA-256 prefix');
+        }
+        _uuid(payload, 'rootNodeId');
+        _enum(payload, 'role', const {'read', 'edit', 'revoked'});
       case 'workspace.key.rotate':
         // Key-free keyring rotation marker: actual epoch wraps ride
         // GET /api/workspaces/:id/keys only — key material in the log is

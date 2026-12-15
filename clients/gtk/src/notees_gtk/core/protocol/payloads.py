@@ -773,6 +773,16 @@ class WorkspaceKeyRotatePayload(BaseModel):
     reason: Literal["manual", "member_removed", "compromise"]
 
 
+class WorkspaceCapabilitySetPayload(BaseModel):
+    """Strict ``workspace.capability.set `` payload — sealed subtree binding."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key_id: str = Field(alias="keyId", pattern=r"^[A-Za-z0-9_-]{32}$")
+    root_node_id: UUID = Field(alias="rootNodeId")
+    role: Literal["read", "edit", "revoked"]
+
+
 #: Registry mirroring ``OP_PAYLOAD_SCHEMAS `` (op-types.ts) one-for-one.
 PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "object.create": ObjectCreatePayload,
@@ -803,6 +813,7 @@ PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "external_ref.delete": ExternalRefDeletePayload,
     "card.review": CardReviewPayload,
     "workspace.key.rotate": WorkspaceKeyRotatePayload,
+    "workspace.capability.set": WorkspaceCapabilitySetPayload,
 }
 
 

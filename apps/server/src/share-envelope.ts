@@ -157,6 +157,12 @@ export interface ShareEnvelopeRow {
   revokedAt: number | null;
   legacySource: string | null;
   legacyId: string | null;
+  /** 'snapshot' (sealed HTML artifact) or 'live' (subtree-key-sealed live bundle + catch-up/SSE). */
+  mode: "snapshot" | "live";
+  /** The subtree capability key id a live link streams (`key_id = keyId`). */
+  keyId: string | null;
+  /** Relay seq watermark the live bundle's initial render covers. */
+  artifactSeq: number | null;
 }
 
 export interface ShareAuditRow {
@@ -191,6 +197,9 @@ interface EnvelopeRaw {
   revoked_at: number | null;
   legacy_source: string | null;
   legacy_id: string | null;
+  mode: "snapshot" | "live";
+  key_id: string | null;
+  artifact_seq: number | null;
 }
 
 function toRow(raw: EnvelopeRaw): ShareEnvelopeRow {
@@ -215,6 +224,9 @@ function toRow(raw: EnvelopeRaw): ShareEnvelopeRow {
     revokedAt: raw.revoked_at,
     legacySource: raw.legacy_source,
     legacyId: raw.legacy_id,
+    mode: raw.mode ?? "snapshot",
+    keyId: raw.key_id ?? null,
+    artifactSeq: raw.artifact_seq ?? null,
   };
 }
 
@@ -241,8 +253,10 @@ export interface ShareDualWriteSink {
     nodeId: string;
     createdBy: string | null;
     expiresAt: number | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
   }): void;
-  linkArtifactAttached(token: string, ciphertext: string): void;
+  linkArtifactAttached(token: string, ciphertext: string, upToSeq?: number): void;
   linkRevoked(token: string): void;
   grantMinted(input: {
     id: string;
@@ -326,6 +340,18 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     this.db.pragma("synchronous = NORMAL");
     this.db.pragma("busy_timeout = 5000");
     this.db.exec(DDL);
+    const columns = new Set(
+      (this.db.pragma("table_info(share_envelope)") as { name: string }[]).map((c) => c.name),
+    );
+    if (!columns.has("mode")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN mode TEXT NOT NULL DEFAULT 'snapshot'");
+    }
+    if (!columns.has("key_id")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN key_id TEXT");
+    }
+    if (!columns.has("artifact_seq")) {
+      this.db.exec("ALTER TABLE share_envelope ADD COLUMN artifact_seq INTEGER");
+    }
   }
 
   // --- audit -----------------------------------------------------------------
@@ -428,6 +454,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     sealedAt?: number | null;
     replacesId?: string | null;
     actorId?: string | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
   }): { row: ShareEnvelopeRow; token: string } {
     const token = randomBytes(24).toString("base64url");
     const row = this.insert({
@@ -442,6 +470,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       replacesId: input.replacesId ?? null,
       createdBy: input.createdBy,
       expiresAt: input.expiresAt,
+      mode: input.mode ?? "snapshot",
+      keyId: input.keyId ?? null,
     });
     this.recordAudit({
       shareId: row.id,
@@ -541,6 +571,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     expiresAt?: number | null;
     legacySource?: string | null;
     legacyId?: string | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
   }): ShareEnvelopeRow {
     this.db
       .prepare(
@@ -549,8 +581,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
             subject_user_id, subject_email, token_digest,
             artifact, artifact_salt, artifact_kdf, display_name,
             sealed_at, replaces_id, created_by, created_at, expires_at,
-            legacy_source, legacy_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            legacy_source, legacy_id, mode, key_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -572,6 +604,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
         input.expiresAt ?? null,
         input.legacySource ?? null,
         input.legacyId ?? null,
+        input.mode ?? "snapshot",
+        input.keyId ?? null,
       );
     return this.get(input.id) as ShareEnvelopeRow;
   }
@@ -619,12 +653,17 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
    * Attach (or replace) a link's sealed artifact — the REFRESH path: the
    * snapshot's export time (`sealedAt`) updates with it. Audit: `refresh`.
    */
-  attachArtifact(id: string, ciphertext: string, actorId?: string | null): boolean {
+  attachArtifact(
+    id: string,
+    ciphertext: string,
+    actorId?: string | null,
+    upToSeq?: number,
+  ): boolean {
     const existing = this.get(id);
     if (existing === null || existing.kind !== "link") return false;
     this.db
-      .prepare("UPDATE share_envelope SET artifact = ?, sealed_at = ? WHERE id = ?")
-      .run(ciphertext, Date.now(), id);
+      .prepare("UPDATE share_envelope SET artifact = ?, sealed_at = ?, artifact_seq = COALESCE(?, artifact_seq) WHERE id = ?")
+      .run(ciphertext, Date.now(), upToSeq ?? null, id);
     this.recordAudit({
       shareId: id,
       kind: "link",
@@ -662,6 +701,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     nodeId: string;
     createdBy: string | null;
     expiresAt: number | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
   }): void {
     const digest = digestShareToken(input.token);
     if (this.byDigest(digest) !== null) return; // idempotent (backfill already carried it)
@@ -676,6 +717,8 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       expiresAt: input.expiresAt,
       legacySource: "share_tokens",
       legacyId: digest,
+      mode: input.mode ?? "snapshot",
+      keyId: input.keyId ?? null,
     });
     this.recordAudit({
       shareId: row.id,
@@ -687,12 +730,12 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     });
   }
 
-  linkArtifactAttached(token: string, ciphertext: string): void {
+  linkArtifactAttached(token: string, ciphertext: string, upToSeq?: number): void {
     const row = this.findByToken(token);
     if (row === null || row.kind !== "link") return;
     this.db
-      .prepare("UPDATE share_envelope SET artifact = ?, sealed_at = ? WHERE id = ?")
-      .run(ciphertext, Date.now(), row.id);
+      .prepare("UPDATE share_envelope SET artifact = ?, sealed_at = ?, artifact_seq = COALESCE(?, artifact_seq) WHERE id = ?")
+      .run(ciphertext, Date.now(), upToSeq ?? null, row.id);
     this.recordAudit({
       shareId: row.id,
       kind: "link",

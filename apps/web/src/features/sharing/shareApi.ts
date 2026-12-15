@@ -18,6 +18,8 @@ export interface ShareEntry {
   /** Epoch millis after which the link stops resolving; null = no expiry. */
   expiresAt: number | null;
   revokedAt: number | null;
+  mode?: "snapshot" | "live";
+  keyId?: string | null;
 }
 
 // --- The unified sharing surface (the consolidation's digest-only API) --------
@@ -47,6 +49,9 @@ export interface UnifiedShareEntry {
   sealedAt: number | null;
   /** Refresh chain: the row this one replaced (a reseal's predecessor). */
   replacesId: string | null;
+  /** 'snapshot' (static sealed HTML) or 'live' (subtree-key live bundle + SSE). */
+  mode?: "snapshot" | "live";
+  keyId?: string | null;
 }
 
 /** The unified management list across all three share kinds (owner/admin only). */
@@ -183,11 +188,20 @@ export function createShare(
   token: string,
   nodeId: string,
   expiresAt?: number,
+  options: { mode?: "snapshot" | "live"; keyId?: string } = {},
 ): Promise<{ share: ShareEntry }> {
   return request<{ share: ShareEntry }>(
     serverUrl,
     "/shares",
-    { method: "POST", body: JSON.stringify(expiresAt === undefined ? { nodeId } : { nodeId, expiresAt }) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        nodeId,
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+        ...(options.mode !== undefined ? { mode: options.mode } : {}),
+        ...(options.keyId !== undefined ? { keyId: options.keyId } : {}),
+      }),
+    },
     token,
   );
 }
@@ -230,11 +244,12 @@ export function putShareArtifact(
   token: string,
   shareToken: string,
   ciphertext: string,
+  upToSeq?: number,
 ): Promise<void> {
   return request<void>(
     serverUrl,
     `/shares/${encodeURIComponent(shareToken)}/artifact`,
-    { method: "PUT", body: JSON.stringify({ ciphertext }) },
+    { method: "PUT", body: JSON.stringify(upToSeq === undefined ? { ciphertext } : { ciphertext, upToSeq }) },
     token,
   );
 }

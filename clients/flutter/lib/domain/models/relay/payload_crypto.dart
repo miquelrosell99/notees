@@ -599,6 +599,16 @@ Future<String> writeCapabilityHashOf(List<int> tokenBytes) async {
   return b64uEncode(digest.bytes);
 }
 
+/// Derive the 32-byte bearer write token from the subtree key (HMAC-SHA256).
+Future<Uint8List> deriveSubtreeWriteToken(List<int> subtreeKeyBytes) async {
+  _check32('subtree key', subtreeKeyBytes);
+  final mac = await Hmac.sha256().calculateMac(
+    utf8.encode('notees-subtree-write-token-v1'),
+    secretKey: SecretKey(subtreeKeyBytes),
+  );
+  return Uint8List.fromList(mac.bytes);
+}
+
 /// The raw 32-byte workspace key behind a fixture's `crypto.workspaceKey`.
 SecretKey importWorkspaceKey(String b64uKey) {
   final raw = b64uDecode(b64uKey);

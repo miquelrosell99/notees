@@ -113,6 +113,8 @@ export class ShareStorage {
     nodeId: string;
     createdBy: string | null;
     expiresAt: number | null;
+    mode?: "snapshot" | "live";
+    keyId?: string | null;
   }): ShareRow {
     const token = randomBytes(24).toString("base64url");
     const createdAt = Date.now();
@@ -128,6 +130,8 @@ export class ShareStorage {
       nodeId: input.nodeId,
       createdBy: input.createdBy,
       expiresAt: input.expiresAt,
+      ...(input.mode !== undefined ? { mode: input.mode } : {}),
+      ...(input.keyId !== undefined ? { keyId: input.keyId } : {}),
     });
     return {
       token,
@@ -142,11 +146,11 @@ export class ShareStorage {
   }
 
   /** Attach (or replace) the sealed artifact; false when no such token. */
-  putArtifact(token: string, ciphertext: string): boolean {
+  putArtifact(token: string, ciphertext: string, upToSeq?: number): boolean {
     const result = this.db
       .prepare("UPDATE share_tokens SET artifact = ? WHERE token = ?")
       .run(ciphertext, token);
-    if (result.changes > 0) this.sink?.linkArtifactAttached(token, ciphertext);
+    if (result.changes > 0) this.sink?.linkArtifactAttached(token, ciphertext, upToSeq);
     return result.changes > 0;
   }
 

@@ -13,9 +13,11 @@
  * construction, so nothing but the rendered subtree can leak.
  */
 
-import { b64uEncode } from "@notees/protocol";
+import { b64uEncode, encryptBytes } from "@notees/protocol";
 
+import { currentMasterKey, ensureSubtreeKeyForRoot, getWorkspaceKeyring } from "../../core/crypto-custody.js";
 import { blobBytes } from "../../core/workspace-client/asset-transport.js";
+import type { AnyClient } from "../../ui/app/clients.js";
 import { exportSubtreeFile, freshSubtreeSurface, type ExportClient } from "../export/exportSubtree.js";
 import { createShare, putShareArtifact, resealShare, type ShareEntry } from "./shareApi.js";
 
@@ -68,6 +70,97 @@ export async function publishSealedShare(
     url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}#${b64uEncode(keyBytes)}`,
     keyBytes,
   };
+}
+
+/**
+ * Publish a LIVE read-only E2EE share: registers (or reuses) the subtree
+ * capability key for `nodeUuid`, binds it in the sealed log via
+ * `workspace.capability.set`, seals the `{ v: 1, rootNodeId, html, nodes }`
+ * bundle under the subtree key, and mints a `mode: "live"` link whose
+ * `#fragment` carries the subtree key. The viewer at `/s/:token` decrypts
+ * locally and streams live updates over `/api/shares/:token/events`.
+ */
+export async function publishLiveShare(
+  client: AnyClient,
+  serverUrl: string,
+  token: string,
+  nodeUuid: string,
+  render: (client: ExportClient, nodeUuid: string) => Promise<Uint8Array> = defaultRender,
+): Promise<SealedShare> {
+  const master = currentMasterKey();
+  if (master === null) {
+    throw new Error("Live shares need the account master key — sign in with your email and password.");
+  }
+  const workspaceId = client.getWorkspaceId();
+  const { keyId, subtreeKeyBytes } = await ensureSubtreeKeyForRoot(
+    serverUrl,
+    token,
+    workspaceId,
+    master,
+    nodeUuid,
+    { role: "edit" },
+  );
+  const keyring = getWorkspaceKeyring(workspaceId);
+  if (keyring !== null) await client.updateWorkspaceKeyring(keyring);
+  await client.setWorkspaceCapability(keyId, nodeUuid, "edit");
+  await client.sync();
+
+  const [html, nodes] = await Promise.all([
+    render(client, nodeUuid),
+    collectLiveBundleNodes(client, nodeUuid),
+  ]);
+  const bundle = JSON.stringify({
+    v: 1,
+    rootNodeId: nodeUuid,
+    html: new TextDecoder().decode(html),
+    nodes,
+  });
+  const sealedBytes = await encryptBytes(
+    await crypto.subtle.importKey("raw", subtreeKeyBytes as BufferSource, "AES-GCM", false, ["encrypt"]),
+    new TextEncoder().encode(bundle),
+  );
+  const { share } = await createShare(serverUrl, token, nodeUuid, undefined, { mode: "live", keyId });
+  await putShareArtifact(serverUrl, token, share.token, b64uEncode(sealedBytes));
+  return {
+    entry: { ...share, mode: "live", keyId },
+    url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}#${b64uEncode(subtreeKeyBytes)}`,
+    keyBytes: subtreeKeyBytes,
+  };
+}
+
+interface LiveBundleNode {
+  id: string;
+  parentId: string | null;
+  contentAst: unknown;
+  isEmbedded: boolean;
+  isClass: boolean;
+  isActive: boolean;
+  listStyle: string | null;
+  position: string;
+}
+
+function collectLiveBundleNodes(client: AnyClient, rootNodeId: string): LiveBundleNode[] {
+  const out: LiveBundleNode[] = [];
+  const walk = (id: string, position: string): void => {
+    const node = client.getNode(id);
+    if (node === undefined || out.some((n) => n.id === id)) return;
+    out.push({
+      id: node.id,
+      parentId: node.parentId,
+      contentAst: node.contentAst,
+      isEmbedded: node.isEmbedded,
+      isClass: node.isClass,
+      isActive: node.isActive,
+      listStyle: node.listStyle,
+      position,
+    });
+    const children = client.getChildren(id);
+    for (let i = 0; i < children.length; i += 1) {
+      walk(children[i]!.id, String(i).padStart(6, "0"));
+    }
+  };
+  walk(rootNodeId, "000000");
+  return out;
 }
 
 async function defaultRender(client: ExportClient, nodeUuid: string): Promise<Uint8Array> {

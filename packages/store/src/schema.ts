@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 39;
+export const SCHEMA_VERSION = 40;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -607,6 +607,22 @@ CREATE TABLE IF NOT EXISTS app_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Sealed subtree capability bindings (workspace.capability.set, store v40):
+-- LWW by (hlc, actor) per (workspace_id, key_id). Envelopes stamped with
+-- key_id must carry an active 'edit' binding and touch only root_node_id's
+-- descendant closure.
+CREATE TABLE IF NOT EXISTS subtree_capability (
+    workspace_id TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    root_node_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('read', 'edit', 'revoked')),
+    hlc_physical INTEGER NOT NULL DEFAULT 0,
+    hlc_logical INTEGER NOT NULL DEFAULT 0,
+    actor_id TEXT,
+    PRIMARY KEY (workspace_id, key_id)
+);
+CREATE INDEX IF NOT EXISTS idx_subtree_capability_root ON subtree_capability (workspace_id, root_node_id);
 
 -- Per-workspace feature toggles (the workspace.feature.set op): the
 -- winning LWW row per (workspace_id, feature); an ABSENT row means enabled

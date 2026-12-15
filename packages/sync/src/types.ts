@@ -74,7 +74,10 @@ export interface Transport {
    * server-side. `actorId` optionally attributes the sending device's actor
    * via X-Actor-Id without exposing per-op authorship on the wire.
    */
-  sendBatch(envelopes: WireEnvelope[], options?: { actorId?: string }): Promise<SendBatchResult>;
+  sendBatch(
+    envelopes: WireEnvelope[],
+    options?: { actorId?: string; writeCapability?: string },
+  ): Promise<SendBatchResult>;
   /** POST /catch-up; pages ascending by server-assigned seq. */
   catchUp(afterSeq: number, limit?: number): Promise<CatchUpResponse>;
   /** GET /snapshot (metadata probe; fetch the blob only when newer). */
@@ -218,4 +221,6 @@ export interface EnvelopeCrypto {
   decryptSnapshot(bytes: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
   encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array }>;
   decryptAsset(iv: Uint8Array, blob: Uint8Array): Promise<Uint8Array>;
+  /** Bearer write-capability token for a subtree keyId (restricted writers). */
+  writeCapabilityFor?(keyId: string): string | undefined;
 }

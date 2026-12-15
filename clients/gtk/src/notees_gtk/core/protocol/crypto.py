@@ -71,6 +71,7 @@ __all__ = [
     "decrypt_bytes",
     "decrypt_envelope",
     "decrypt_payload",
+    "derive_subtree_write_token",
     "encrypt_asset_bytes",
     "encrypt_bytes",
     "encrypt_envelope",
@@ -377,6 +378,12 @@ def write_capability_hash_of(token_bytes: bytes) -> str:
     """Server-stored hash of a write-capability token: ``b64u(SHA-256(token)) ``."""
     _check_key_bytes("write capability token", token_bytes)
     return b64u_encode(hashlib.sha256(token_bytes).digest())
+
+
+def derive_subtree_write_token(subtree_key_bytes: bytes) -> bytes:
+    """Derive the 32-byte bearer write token from the subtree key (HMAC-SHA256)."""
+    _check_key_bytes("subtree key", subtree_key_bytes)
+    return hmac.new(subtree_key_bytes, b"notees-subtree-write-token-v1", hashlib.sha256).digest()
 
 
 SEALED_KEY_INFO = b"notees-sealed-key-v1"
@@ -688,6 +695,7 @@ class WorkspaceKeyring:
     active_epoch: int
     epoch_keys: dict[int, bytes]
     subtree_keys: dict[str, bytes] = field(default_factory=dict)
+    write_capabilities: dict[str, str] = field(default_factory=dict)
     padding_bucket: int = 0
 
     def __post_init__(self) -> None:
@@ -747,6 +755,10 @@ class KeyringCrypto:
         if key is None:
             raise ValueError(f"subtree key {key_id} is not in this device's keyring")
         return key
+
+    def write_capability_for(self, key_id: str) -> str | None:
+        """Bearer write-capability token for a subtree keyId (restricted writers)."""
+        return self.keyring.write_capabilities.get(key_id)
 
 
 @dataclass(frozen=True)

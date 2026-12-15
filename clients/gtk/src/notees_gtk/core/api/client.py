@@ -458,7 +458,13 @@ class NoteesClient:
 
     # ------------------------------------------------------------------- relay
 
-    def submit_batch(self, envelopes: list[WireEnvelope], *, actor_id: str | None = None) -> list[str]:
+    def submit_batch(
+        self,
+        envelopes: list[WireEnvelope],
+        *,
+        actor_id: str | None = None,
+        write_capability: str | None = None,
+    ) -> list[str]:
         """Submit a batch of envelopes to the relay, returning the server-saved ids.
 
         Duplicate envelope ids are silently ignored server-side, so
@@ -482,8 +488,12 @@ class NoteesClient:
         for envelope in envelopes:
             check_payload_size(envelope.payload)
         body = BatchRequest(envelopes=envelopes).model_dump(mode="json", by_alias=True, exclude_none=True)
-        headers = {"X-Actor-Id": actor_id} if actor_id is not None else None
-        response = self._send("POST", f"{RELAY_V2_BASE}/batch", json=body, headers=headers)
+        headers: dict[str, str] = {}
+        if actor_id is not None:
+            headers["X-Actor-Id"] = actor_id
+        if write_capability is not None:
+            headers["X-Write-Capability"] = write_capability
+        response = self._send("POST", f"{RELAY_V2_BASE}/batch", json=body, headers=headers or None)
         return list(BatchResponse.model_validate(response.json()).saved_ids)
 
     def catch_up(self, workspace_id: str, after_seq: int = 0, limit: int = 1000) -> CatchUpPaginatedResponse:

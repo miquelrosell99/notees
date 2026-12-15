@@ -22,6 +22,8 @@ export interface WorkspaceKeyring {
   activeEpoch: number;
   epochKeys: ReadonlyMap<number, CryptoKey>;
   subtreeKeys?: ReadonlyMap<string, CryptoKey>;
+  /** Bearer write-capability tokens by subtree keyId (sent as X-Write-Capability on /batch). */
+  writeCapabilities?: ReadonlyMap<string, string>;
   /** Size-bucket multiple in bytes (0/undefined = unpadded). */
   paddingBucket?: number;
 }
@@ -31,6 +33,7 @@ export interface SerializedWorkspaceKeyring {
   activeEpoch: number;
   epochs: Array<{ epoch: number; key: Uint8Array }>;
   subtreeKeys?: Array<{ keyId: string; key: Uint8Array }>;
+  writeCapabilities?: Array<{ keyId: string; token: string }>;
   paddingBucket?: number;
 }
 
@@ -48,6 +51,9 @@ export async function serializeWorkspaceKeyring(keyring: WorkspaceKeyring): Prom
     activeEpoch: keyring.activeEpoch,
     epochs,
     ...(subtreeKeys !== undefined ? { subtreeKeys } : {}),
+    ...(keyring.writeCapabilities !== undefined
+      ? { writeCapabilities: [...keyring.writeCapabilities.entries()].map(([keyId, token]) => ({ keyId, token })) }
+      : {}),
     ...(keyring.paddingBucket !== undefined ? { paddingBucket: keyring.paddingBucket } : {}),
   };
 }
@@ -66,6 +72,9 @@ export async function deserializeWorkspaceKeyring(serialized: SerializedWorkspac
     activeEpoch: serialized.activeEpoch,
     epochKeys: new Map(epochKeys),
     ...(subtreeKeys !== undefined ? { subtreeKeys: new Map(subtreeKeys) } : {}),
+    ...(serialized.writeCapabilities !== undefined
+      ? { writeCapabilities: new Map(serialized.writeCapabilities.map((entry) => [entry.keyId, entry.token])) }
+      : {}),
     ...(serialized.paddingBucket !== undefined ? { paddingBucket: serialized.paddingBucket } : {}),
   };
 }
@@ -110,6 +119,7 @@ export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto
     decryptSnapshot: (bytes, keyEpoch) => decryptSnapshotWithKeyring(keyring, bytes, keyEpoch),
     encryptAsset: (bytes) => encryptAssetBytes(requireEpochKey(keyring, keyring.activeEpoch), bytes),
     decryptAsset: (iv, blob) => decryptAssetBytes(requireEpochKey(keyring, keyring.activeEpoch), iv, blob),
+    writeCapabilityFor: (keyId) => keyring.writeCapabilities?.get(keyId),
   };
 }
 

@@ -239,6 +239,17 @@ export class WorkspaceClient {
     );
   }
 
+  /** Bind (or revoke) a subtree capability keyId to a root node in the sealed log. */
+  setWorkspaceCapability(
+    keyId: string,
+    rootNodeId: string,
+    role: "read" | "edit" | "revoked",
+  ): void {
+    this.ctx.enqueueLocal(
+      this.ctx.buildEnvelope("workspace.capability.set", { keyId, rootNodeId, role }, []),
+    );
+  }
+
   requeueQuarantined(): Promise<void> {
     return this.syncDomain.requeueQuarantined();
   }

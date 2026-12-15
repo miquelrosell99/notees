@@ -88,6 +88,9 @@ function unifiedShareView(row: ShareEnvelopeRow): Record<string, unknown> {
     sealedAt: row.sealedAt,
     /** Refresh chain: the row this one replaced (a reseal's predecessor). */
     replacesId: row.replacesId,
+    /** 'snapshot' (static sealed HTML) or 'live' (subtree-key live bundle + SSE). */
+    mode: row.mode,
+    keyId: row.keyId,
   };
 }
 

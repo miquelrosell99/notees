@@ -182,6 +182,7 @@ class RelayAppliers {
     if (objectId.isEmpty &&
         envelope.opType != 'workspace.feature.set' &&
         envelope.opType != 'workspace.key.rotate' &&
+        envelope.opType != 'workspace.capability.set' &&
         envelope.opType != 'trash.empty' &&
         envelope.opType != 'external_ref.set' &&
         envelope.opType != 'external_ref.delete' &&
@@ -269,6 +270,8 @@ class RelayAppliers {
         return _applyWorkspaceFeatureSet(envelope, payload);
       case 'workspace.key.rotate':
         return _applyWorkspaceKeyRotate(envelope, payload);
+      case 'workspace.capability.set':
+        return _applyWorkspaceCapabilitySet(envelope, payload);
       case 'external_ref.set':
         return _applyExternalRefSet(envelope, payload);
       case 'external_ref.delete':
@@ -303,6 +306,34 @@ class RelayAppliers {
         );
         return false;
     }
+  }
+
+  /// Sealed subtree capability binding (`applyWorkspaceCapabilitySet` in appliers.ts).
+  Future<bool> _applyWorkspaceCapabilitySet(
+    OperationEnvelope envelope,
+    Map<String, dynamic> payload,
+  ) async {
+    final keyId = payload['keyId'] as String;
+    final existing = await _cache.getSubtreeCapability(envelope.workspaceId, keyId);
+    if (existing != null) {
+      final cmp = compareLww(
+        (physical: envelope.hlc.physical, logical: envelope.hlc.logical, actor: envelope.actorId),
+        (
+          physical: existing['hlcPhysical'] as int,
+          logical: existing['hlcLogical'] as int,
+          actor: (existing['actorId'] as String?) ?? '',
+        ),
+      );
+      if (cmp <= 0) return false;
+    }
+    await _cache.putSubtreeCapability(envelope.workspaceId, keyId, {
+      'rootNodeId': payload['rootNodeId'],
+      'role': payload['role'],
+      'hlcPhysical': envelope.hlc.physical,
+      'hlcLogical': envelope.hlc.logical,
+      'actorId': envelope.actorId,
+    });
+    return true;
   }
 
   /// Monotonic key-free rotation marker (`applyWorkspaceKeyRotate` in appliers.ts).

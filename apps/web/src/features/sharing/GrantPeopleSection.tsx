@@ -15,16 +15,20 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
 import { InlineConfirmButton } from "../../components/ui/kit/InlineConfirmButton.js";
+import { currentMasterKey, ensureSubtreeKeyForRoot, getWorkspaceKeyring } from "../../core/crypto-custody.js";
+import type { AnyClient } from "../../ui/app/clients.js";
 import { createGrant, listNodeGrants, revokeGrant, type GrantEntry } from "./shareApi.js";
 
 export function GrantPeopleSection({
   serverUrl,
   token,
   nodeUuid,
+  client,
 }: {
   serverUrl: string;
   token: string;
   nodeUuid: string;
+  client?: AnyClient | undefined;
 }) {
   const [grants, setGrants] = useState<GrantEntry[] | null>(null);
   const [email, setEmail] = useState("");
@@ -53,7 +57,18 @@ export function GrantPeopleSection({
     setBusy(true);
     setError(null);
     try {
+      const master = currentMasterKey();
+      if (role === "edit" && client !== undefined && master !== null) {
+        const workspaceId = client.getWorkspaceId();
+        const { keyId } = await ensureSubtreeKeyForRoot(serverUrl, token, workspaceId, master, nodeUuid, {
+          role: "edit",
+        });
+        const keyring = getWorkspaceKeyring(workspaceId);
+        if (keyring !== null) await client.updateWorkspaceKeyring(keyring);
+        await client.setWorkspaceCapability(keyId, nodeUuid, "edit");
+      }
       await createGrant(serverUrl, token, { nodeId: nodeUuid, granteeEmail: trimmed, role });
+      if (client !== undefined) await client.sync();
       setEmail("");
       await refresh();
     } catch (err) {

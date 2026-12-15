@@ -16,6 +16,7 @@ __all__ = [
     "NotFoundError",
     "PropertyValueShapeError",
     "StoreError",
+    "SubtreeScopeError",
     "SystemExtendsLockError",
     "UnsupportedCarrierError",
 ]
@@ -83,3 +84,8 @@ class PropertyValueShapeError(StoreError):
 class UnsupportedCarrierError(StoreError):
     """``contentDeltaB64`` needs the Yjs port; reapply with the contentAst
     readable carrier."""
+
+
+class SubtreeScopeError(StoreError):
+    """An envelope stamped with a subtree ``keyId`` lacks an active ``edit``
+    binding for that key or touches nodes outside the bound root's closure."""

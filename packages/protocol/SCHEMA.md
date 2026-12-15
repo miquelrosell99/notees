@@ -157,6 +157,14 @@ Per-workspace **feature toggles** ARE the core class families: each toggle is on
 
 ---
 
+## Subtree capability keys — `workspace.capability.set` (NORMATIVE)
+
+- **`workspace.capability.set { keyId: string (32-char b64u), rootNodeId: uuid, role: "read" | "edit" | "revoked" }`** — sealed subtree binding (`target-less`: `affectedNodeIds` is `[]`; `rootNodeId` stays inside `$e`). Projected LWW by `(hlc, actor)` per `(workspaceId, keyId)` into `subtree_capability`. Canonical fixture `workspace-capability-set.json`.
+- **Scoped writes:** an envelope stamped with `keyId` MUST be sealed under the subtree key `S` (`keyId = b64u(SHA-256(S))[0..32]`, AAD `${id}.${workspaceId}.${keyEpoch}.${keyId}`), hold a live `"edit"` binding, and touch ONLY `rootNodeId`'s descendant closure — including a create/move destination `parentId` (creating at the workspace root or moving a node out of the subtree fails loud with `SubtreeScopeError`). `"read"` and `"revoked"` bindings never authorize writes.
+- **Restricted-member relay admission:** the blind relay admits restricted writers only when every envelope in a batch carries the same `keyId` and the caller proves possession of the derived bearer write token (`HMAC-SHA256(S, "notees-subtree-write-token-v1")`, verified against its stored SHA-256 digest). Without any plaintext `affectedNodeIds` on the wire, a writer lacking `S` cannot forge writes into `R`'s scope, and receiving clients independently enforce subtree closure after opening `$e`.
+
+---
+
 ## External-id mappings — `external_ref.*` (NORMATIVE, owner requirement 2026-10-23 — the plugin mapping substrate; SHIPPED, three-client converged)
 
 Importers and sync plugins (calendar providers, Readwise, read-it-later) need a durable **external → internal id mapping** — a Google Calendar event UID, a Readwise highlight id, a read-it-later entry id resolving to the notees node uuid — so re-runs **update** the mapped node instead of duplicating it (match by external id, never by title/content). The durable home is the **operation log**: not a device table (derived SQLite DBs are wipe-rebuildable — the mapping would die on rebuild) and not per-user server prefs (the wrong scope — mappings are per-workspace, plugin-owned). Log-carried mappings sync to every device, ride the backup, and converge by LWW.

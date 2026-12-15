@@ -76,6 +76,7 @@ import {
   NotFoundError,
   PropertyValueShapeError,
   StoreError,
+  SubtreeScopeError,
   SystemExtendsLockError,
   translateSqliteError,
   UnsupportedCarrierError,
@@ -3293,6 +3294,174 @@ function applyWorkspaceKeyRotate(db: StoreDatabase, env: Envelope): ChangeSummar
   return summary(opType, []);
 }
 
+// --- workspace.capability.set (subtree capability keys) -----------------------
+
+export interface SubtreeCapabilityRow {
+  workspaceId: string;
+  keyId: string;
+  rootNodeId: string;
+  role: "read" | "edit" | "revoked";
+  hlcPhysical: number;
+  hlcLogical: number;
+  actorId: string | null;
+}
+
+export function getSubtreeCapability(
+  db: StoreDatabase,
+  workspaceId: string,
+  keyId: string,
+): SubtreeCapabilityRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT workspace_id, key_id, root_node_id, role, hlc_physical, hlc_logical, actor_id
+       FROM subtree_capability WHERE workspace_id = ? AND key_id = ?`,
+    )
+    .get(workspaceId, keyId) as
+    | {
+        workspace_id: string;
+        key_id: string;
+        root_node_id: string;
+        role: "read" | "edit" | "revoked";
+        hlc_physical: number;
+        hlc_logical: number;
+        actor_id: string | null;
+      }
+    | undefined;
+  if (row === undefined) return undefined;
+  return {
+    workspaceId: row.workspace_id,
+    keyId: row.key_id,
+    rootNodeId: row.root_node_id,
+    role: row.role,
+    hlcPhysical: row.hlc_physical,
+    hlcLogical: row.hlc_logical,
+    actorId: row.actor_id,
+  };
+}
+
+function applyWorkspaceCapabilitySet(db: StoreDatabase, env: Envelope): ChangeSummary {
+  const opType = "workspace.capability.set";
+  const p = env.payload as OpPayload<"workspace.capability.set">;
+  const existing = getSubtreeCapability(db, env.workspaceId, p.keyId);
+  if (
+    existing !== undefined &&
+    compareLww(winnerFromEnvelope(env), {
+      physical: existing.hlcPhysical,
+      logical: existing.hlcLogical,
+      actor: existing.actorId ?? "",
+    }) <= 0
+  ) {
+    return summary(opType, [], true);
+  }
+  db.prepare(
+    `INSERT INTO subtree_capability (workspace_id, key_id, root_node_id, role, hlc_physical, hlc_logical, actor_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(workspace_id, key_id) DO UPDATE SET
+       root_node_id = excluded.root_node_id,
+       role = excluded.role,
+       hlc_physical = excluded.hlc_physical,
+       hlc_logical = excluded.hlc_logical,
+       actor_id = excluded.actor_id`,
+  ).run(env.workspaceId, p.keyId, p.rootNodeId, p.role, env.hlc.physical, env.hlc.logical, env.actorId);
+  return summary(opType, [p.rootNodeId]);
+}
+
+/** True when `nodeId` IS `rootNodeId` or lies in its descendant closure (parent walk, ≤64 hops). */
+export function isNodeInSubtree(db: StoreDatabase, rootNodeId: string, nodeId: string): boolean {
+  let current: string | null = nodeId;
+  for (let hops = 0; current !== null && hops < 64; hops += 1) {
+    if (current === rootNodeId) return true;
+    const row = db.prepare("SELECT parent_id FROM node WHERE id = ?").get(current) as
+      | { parent_id: string | null }
+      | undefined;
+    current = row?.parent_id ?? null;
+  }
+  return false;
+}
+
+/**
+ * Pick the subtree keyId an outgoing write should seal under: the deepest
+ * active `"edit"` capability root covering EVERY candidate id (the op's
+ * affected nodes plus any new/move destination parent). Returns undefined
+ * when no single active edit subtree covers the whole write (the write then
+ * seals under the workspace epoch key).
+ */
+export function resolveSubtreeKeyId(
+  db: StoreDatabase,
+  workspaceId: string,
+  candidateNodeIds: readonly string[],
+): string | undefined {
+  if (candidateNodeIds.length === 0) return undefined;
+  const rows = db
+    .prepare(
+      `SELECT key_id, root_node_id FROM subtree_capability
+       WHERE workspace_id = ? AND role = 'edit' ORDER BY hlc_physical DESC, hlc_logical DESC`,
+    )
+    .all(workspaceId) as Array<{ key_id: string; root_node_id: string }>;
+  let best: { keyId: string; depth: number } | undefined;
+  for (const row of rows) {
+    if (!candidateNodeIds.every((id) => isNodeInSubtree(db, row.root_node_id, id))) continue;
+    const depthRow = db
+      .prepare(
+        `WITH RECURSIVE up(id, d) AS (
+           SELECT id, 0 FROM node WHERE id = ?
+           UNION ALL
+           SELECT n.parent_id, up.d + 1 FROM node n JOIN up ON n.id = up.id WHERE n.parent_id IS NOT NULL
+         ) SELECT MAX(d) AS depth FROM up`,
+      )
+      .get(row.root_node_id) as { depth: number | null };
+    const depth = depthRow?.depth ?? 0;
+    if (best === undefined || depth > best.depth) {
+      best = { keyId: row.key_id, depth };
+    }
+  }
+  return best?.keyId;
+}
+
+/**
+ * Write-scope enforcement for subtree-sealed envelopes (envelope v4): an
+ * envelope stamped with `keyId` must hold a live `"edit"` binding and touch
+ * ONLY nodes inside that binding's root closure (including a create/move
+ * destination parent — a restricted writer can neither create at the
+ * workspace root nor move a node out of the granted subtree).
+ */
+function assertSubtreeScope(db: StoreDatabase, env: Envelope): void {
+  if (env.keyId === undefined || env.opType === "workspace.capability.set") return;
+  const binding = getSubtreeCapability(db, env.workspaceId, env.keyId);
+  if (binding === undefined || binding.role !== "edit") {
+    throw new SubtreeScopeError(
+      `${env.opType}: keyId ${env.keyId} has no active edit subtree capability in this workspace`,
+      env.opType,
+    );
+  }
+  const p = env.payload as Record<string, unknown>;
+  // object.create's own objectId has no node row yet — its placement is
+  // governed by parentId below (checked before the applier inserts the row).
+  const targets = new Set<string>(
+    env.opType === "object.create" ? env.affectedNodeIds.filter((id) => id !== p.objectId) : env.affectedNodeIds,
+  );
+  for (const key of ["objectId", "classId", "collectionId"] as const) {
+    if (env.opType === "object.create" && key === "objectId") continue;
+    if (typeof p[key] === "string") targets.add(p[key]);
+  }
+  for (const id of targets) {
+    if (!isNodeInSubtree(db, binding.rootNodeId, id)) {
+      throw new SubtreeScopeError(
+        `${env.opType}: node ${id} lies outside subtree ${binding.rootNodeId} bound to ${env.keyId}`,
+        env.opType,
+      );
+    }
+  }
+  if (env.opType === "object.create" || env.opType === "object.move") {
+    if (typeof p.parentId !== "string" || !isNodeInSubtree(db, binding.rootNodeId, p.parentId)) {
+      throw new SubtreeScopeError(
+        `${env.opType}: destination parent ${String(p.parentId)} lies outside subtree ${binding.rootNodeId}`,
+        env.opType,
+      );
+    }
+  }
+}
+
 // --- external_ref.* ---------------------------------------------------------
 //
 // External-id mappings for importer/sync plugins (owner requirement
@@ -3504,6 +3673,7 @@ const APPLIERS: Record<
   "collection.member.remove": (db, env) => applyCollectionMember(db, env, 0),
   "workspace.feature.set": applyWorkspaceFeatureSet,
   "workspace.key.rotate": applyWorkspaceKeyRotate,
+  "workspace.capability.set": applyWorkspaceCapabilitySet,
   "external_ref.set": applyExternalRefSet,
   "external_ref.delete": applyExternalRefDelete,
   "card.review": applyCardReview,
@@ -3521,6 +3691,7 @@ export function applyEnvelope(db: StoreDatabase, envelope: Envelope): ChangeSumm
     throw new EnvelopeValidationError(`unknown opType: ${envelope.opType}`, envelope.opType);
   }
   try {
+    assertSubtreeScope(db, envelope);
     return applier(db, envelope);
   } catch (error) {
     if (error instanceof StoreError) throw error;

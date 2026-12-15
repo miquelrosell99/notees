@@ -69,6 +69,13 @@ export class UnsupportedCarrierError extends StoreError {}
 export class NotFoundError extends StoreError {}
 
 /**
+ * An envelope stamped with a subtree capability `keyId` has no active `edit`
+ * binding for that key, or touches a node outside the bound root's descendant
+ * closure (SCHEMA.md "Subtree capability keys"). Fails loud, never applied.
+ */
+export class SubtreeScopeError extends StoreError {}
+
+/**
  * property.set / class.property.set carried a value whose shape does not
  * match the property schema's type (SCHEMA.md "Node-backed text
  * properties": one-shape-per-type, fail-loud at the apply-time write path).

@@ -121,6 +121,7 @@ WIRE_ENVELOPE_LIST_FIXTURES = [
     "wire/typed-link-mark-deleted.json",
     "wire/trash-empty.json",
     "wire/uncapped-user-text.json",
+    "wire/workspace-capability-set.json",
     "wire/workspace-feature-readitlater.json",
     "wire/workspace-feature-set.json",
     "wire/workspace-key-rotate.json",

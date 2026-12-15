@@ -209,6 +209,31 @@ class NodeCacheRepository {
 
   static const _lastSyncKey = 'sync_v1_last_sync';
 
+  /// Sealed subtree capability binding (`workspace.capability.set`), stored as JSON in `sync_state`.
+  Future<Map<String, dynamic>?> getSubtreeCapability(String workspaceId, String keyId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_state',
+      where: 'key = ?',
+      whereArgs: ['subtree_capability.$workspaceId.$keyId'],
+    );
+    if (rows.isEmpty) return null;
+    return jsonDecode(rows.first['value'] as String) as Map<String, dynamic>;
+  }
+
+  Future<void> putSubtreeCapability(
+    String workspaceId,
+    String keyId,
+    Map<String, dynamic> binding,
+  ) async {
+    final db = await _database.database;
+    await db.insert(
+      'sync_state',
+      {'key': 'subtree_capability.$workspaceId.$keyId', 'value': jsonEncode(binding)},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   /// The workspace's monotonic active key epoch (`workspace.key.rotate` markers; 0 default).
   Future<int> getActiveKeyEpoch(String workspaceId) async {
     final db = await _database.database;

@@ -1224,6 +1224,12 @@ export class WorkerCore {
           args[0] as number,
           args[1] as Parameters<WorkspaceClient["markWorkspaceKeyRotated"]>[1],
         );
+      case "setWorkspaceCapability":
+        return this.client.setWorkspaceCapability(
+          args[0] as string,
+          args[1] as string,
+          args[2] as Parameters<WorkspaceClient["setWorkspaceCapability"]>[2],
+        );
       case "planMergeSummary":
         return this.client.planMergeSummary(args[0] as string, args[1] as string);
       case "planMergePreview":

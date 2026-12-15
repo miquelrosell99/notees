@@ -1653,6 +1653,14 @@ export class WorkerClient {
     await this.call("markWorkspaceKeyRotated", [newEpoch, reason]);
   }
 
+  async setWorkspaceCapability(
+    keyId: string,
+    rootNodeId: string,
+    role: "read" | "edit" | "revoked",
+  ): Promise<void> {
+    await this.call("setWorkspaceCapability", [keyId, rootNodeId, role]);
+  }
+
   // --- session undo journal (the journal lives worker-side, per tab) --------------
 
   /** Availability + the "Undo <verb>"/"Redo <verb>" labels for chrome. */

@@ -585,6 +585,59 @@ export function fetchSnapshotMeta(
   );
 }
 
+export interface SubtreeKeyEntry {
+  keyId: string;
+  rootNodeId: string;
+  role: "read" | "edit";
+  wrappedKey: string;
+  canWrite: boolean;
+}
+
+export function listSubtreeKeys(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<{ keys: SubtreeKeyEntry[] }> {
+  return request<{ keys: SubtreeKeyEntry[] }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/subtree-keys`,
+    {},
+    token,
+  );
+}
+
+export function putSubtreeKey(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  keyId: string,
+  input: {
+    rootNodeId: string;
+    wraps: Array<{ userId: string; wrappedKey: string; role: "read" | "edit"; writeTokenHash?: string }>;
+  },
+): Promise<{ ok: boolean; keyId: string }> {
+  return request<{ ok: boolean; keyId: string }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/subtree-keys/${encodeURIComponent(keyId)}`,
+    { method: "PUT", body: JSON.stringify(input) },
+    token,
+  );
+}
+
+export function revokeSubtreeKey(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  keyId: string,
+): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    serverUrl,
+    `/workspaces/${encodeURIComponent(workspaceId)}/subtree-keys/${encodeURIComponent(keyId)}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
 export interface PruneWorkspaceResult {
   workspaceId: string;
   watermarkSeq: number;

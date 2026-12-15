@@ -27,17 +27,21 @@
 import {
   b64uDecode,
   b64uEncode,
+  deriveSubtreeWriteToken,
   exportWorkspaceKey,
   generateKeyDistributionKeypair,
+  generateSubtreeKeyBytes,
   generateWorkspaceKey,
   importWorkspaceKey,
   masterKeyFp,
   openSealedKey,
   sealKeyForPublicKey,
   SEALED_KEY_RAW_BYTES,
+  subtreeKeyIdOf,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
   wrapWorkspaceKey,
+  writeCapabilityHashOf,
   type KdfRecord,
 } from "@notees/protocol";
 import type { SerializedWorkspaceKeyring } from "@notees/sync";
@@ -46,7 +50,9 @@ import {
   fetchAccountKeypair,
   fetchWorkspaceKey,
   fetchWorkspaceKeyring,
+  listSubtreeKeys,
   listWorkspaceMembers,
+  putSubtreeKey,
   storeAccountKeypair,
   storeWorkspaceKey,
   AuthRequestError,
@@ -519,9 +525,11 @@ export async function readWorkspaceKeyring(
     epochs.sort((a, b) => a.epoch - b.epoch);
     const active = epochs.find((entry) => entry.epoch === wire.activeEpoch) ?? epochs[epochs.length - 1]!;
     workspaceKeyCache.set(workspaceId, await importWorkspaceKey(active.key));
+    const subtree = seed !== null ? await readSubtreeWraps(serverUrl, token, workspaceId, seed) : {};
     const resolved: SerializedWorkspaceKeyring = {
       activeEpoch: wire.activeEpoch,
       epochs,
+      ...subtree,
       ...(workspaceKeyringCache.get(workspaceId)?.paddingBucket !== undefined
         ? { paddingBucket: workspaceKeyringCache.get(workspaceId)!.paddingBucket }
         : {}),
@@ -598,6 +606,100 @@ export async function adoptRotatedWorkspaceKey(
 /** The last resolved keyring for a workspace (in memory only), or null. */
 export function getWorkspaceKeyring(workspaceId: string): SerializedWorkspaceKeyring | null {
   return workspaceKeyringCache.get(workspaceId) ?? null;
+}
+
+async function readSubtreeWraps(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  seed: Uint8Array,
+): Promise<Pick<SerializedWorkspaceKeyring, "subtreeKeys" | "writeCapabilities">> {
+  try {
+    const { keys } = await listSubtreeKeys(serverUrl, token, workspaceId);
+    const subtreeKeys: Array<{ keyId: string; key: Uint8Array }> = [];
+    const writeCapabilities: Array<{ keyId: string; token: string }> = [];
+    for (const row of keys) {
+      const raw = await openSealedKey(seed, row.wrappedKey);
+      subtreeKeys.push({ keyId: row.keyId, key: raw });
+      if (row.canWrite) {
+        writeCapabilities.push({ keyId: row.keyId, token: b64uEncode(deriveSubtreeWriteToken(raw)) });
+      }
+    }
+    return { subtreeKeys, writeCapabilities };
+  } catch (error) {
+    console.warn(
+      "[notees-web] subtree key wraps unavailable:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return {};
+  }
+}
+
+/**
+ * Ensure a subtree capability key exists for `rootNodeId`, sealed to every
+ * current workspace member (self via X25519 too, so every peer derives the
+ * same write token from the key). Returns the raw 32-byte subtree key + its
+ * public keyId. Fails loud if any member lacks an X25519 keypair.
+ */
+export async function ensureSubtreeKeyForRoot(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+  master: MasterKeyHandle,
+  rootNodeId: string,
+  options: { role?: "read" | "edit"; extraGranteeUserIds?: string[] } = {},
+): Promise<{ keyId: string; subtreeKeyBytes: Uint8Array }> {
+  const seed = await ensureAccountPrivateSeed(serverUrl, token, master);
+  const existingKeyring = getWorkspaceKeyring(workspaceId);
+  const { keys } = await listSubtreeKeys(serverUrl, token, workspaceId);
+  const existing = keys.find((row) => row.rootNodeId === rootNodeId);
+  if (existing !== undefined) {
+    const cached = existingKeyring?.subtreeKeys?.find((entry) => entry.keyId === existing.keyId);
+    const raw = cached !== undefined ? cached.key : await openSealedKey(seed, existing.wrappedKey);
+    if (
+      existing.canWrite &&
+      existingKeyring !== null &&
+      !(existingKeyring.writeCapabilities ?? []).some((entry) => entry.keyId === existing.keyId)
+    ) {
+      workspaceKeyringCache.set(workspaceId, {
+        ...existingKeyring,
+        writeCapabilities: [
+          ...(existingKeyring.writeCapabilities ?? []),
+          { keyId: existing.keyId, token: b64uEncode(deriveSubtreeWriteToken(raw)) },
+        ],
+      });
+    }
+    return { keyId: existing.keyId, subtreeKeyBytes: raw };
+  }
+  const { members } = await listWorkspaceMembers(serverUrl, token, workspaceId);
+  const subtreeKeyBytes = generateSubtreeKeyBytes();
+  const keyId = subtreeKeyIdOf(subtreeKeyBytes);
+  const writeTokenHash = writeCapabilityHashOf(deriveSubtreeWriteToken(subtreeKeyBytes));
+  const role = options.role ?? "edit";
+  const wraps = await Promise.all(
+    members.map(async (member) => {
+      if (member.keyPublic === null) {
+        throw new Error(`${member.email} has not signed in with a key-capable client yet — cannot seal subtree key`);
+      }
+      return {
+        userId: member.userId,
+        wrappedKey: await sealKeyForPublicKey(b64uDecode(member.keyPublic), subtreeKeyBytes),
+        role,
+        ...(role === "edit" ? { writeTokenHash } : {}),
+      };
+    }),
+  );
+  await putSubtreeKey(serverUrl, token, workspaceId, keyId, { rootNodeId, wraps });
+  const keyring = getWorkspaceKeyring(workspaceId);
+  if (keyring !== null) {
+    const subtreeKeys = [...(keyring.subtreeKeys ?? []).filter((e) => e.keyId !== keyId), { keyId, key: subtreeKeyBytes }];
+    const writeCapabilities = [
+      ...(keyring.writeCapabilities ?? []).filter((e) => e.keyId !== keyId),
+      ...(role === "edit" ? [{ keyId, token: b64uEncode(deriveSubtreeWriteToken(subtreeKeyBytes)) }] : []),
+    ];
+    workspaceKeyringCache.set(workspaceId, { ...keyring, subtreeKeys, writeCapabilities });
+  }
+  return { keyId, subtreeKeyBytes };
 }
 
 /** Set the size-bucket padding multiple (0 = off) on the cached keyring and return the updated copy. */

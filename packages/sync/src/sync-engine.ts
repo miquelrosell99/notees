@@ -651,8 +651,16 @@ export class SyncEngine {
     let sent = 0;
     let changeInfo: BatchChangeInfo | undefined;
 
-    for (let i = 0; i < due.length; i += this.batchSize) {
-      const chunk = due.slice(i, i + this.batchSize);
+    for (let i = 0; i < due.length; ) {
+      // Keep each HTTP batch within one subtree scope so a restricted writer's
+      // X-Write-Capability token matches every keyId in the batch.
+      const firstKeyId = due[i]!.envelope.keyId;
+      let end = i + 1;
+      while (end < due.length && end - i < this.batchSize && due[end]!.envelope.keyId === firstKeyId) {
+        end += 1;
+      }
+      const chunk = due.slice(i, end);
+      i = end;
       const ids = chunk.map((entry) => entry.envelope.id);
       this.outbox.markInFlight(ids);
       try {
@@ -662,7 +670,12 @@ export class SyncEngine {
         const wireEnvelopes = await Promise.all(
           chunk.map((entry) => this.crypto.encryptEnvelope(entry.envelope)),
         );
-        await this.transport.sendBatch(wireEnvelopes, { actorId: chunk[0]!.envelope.actorId });
+        const writeCapability =
+          firstKeyId !== undefined ? this.crypto.writeCapabilityFor?.(firstKeyId) : undefined;
+        await this.transport.sendBatch(wireEnvelopes, {
+          actorId: chunk[0]!.envelope.actorId,
+          ...(writeCapability !== undefined ? { writeCapability } : {}),
+        });
         // Whole-chunk ack: a 200 means every envelope is persisted
         // server-side — the server omits duplicate ids from savedIds, but
         // duplicate-only chunks still leave the outbox.

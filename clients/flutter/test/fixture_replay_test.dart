@@ -1066,6 +1066,18 @@ void main() {
       expect(rows, isEmpty);
     });
 
+    test('workspace-capability-set: sealed subtree binding applies LWW and revokes', () async {
+      final envelopes = fixtureEnvelopes('workspace-capability-set.json');
+      for (final envelope in envelopes) {
+        expect(await appliers.apply(envelope), isTrue);
+      }
+      final binding = await cache.getSubtreeCapability(
+        ws,
+        envelopes.first.payload['keyId'] as String,
+      );
+      expect(binding!['role'], 'revoked');
+    });
+
     test('workspace-key-rotate: markers advance monotonically and carry no key material', () async {
       final envelopes = fixtureEnvelopes('workspace-key-rotate.json');
       expect(await cache.getActiveKeyEpoch(ws), 0);
