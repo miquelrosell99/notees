@@ -2336,8 +2336,8 @@ class LocalStore:
 
         if payload.get("contentDeltaB64") is not None and payload.get("contentAst") is None:
             raise UnsupportedCarrierError(
-                f"{op_type}: contentDeltaB64 (canonical CRDT carrier) needs the Yjs port;"
-                " reapply with the contentAst readable carrier",
+                f"{op_type}: contentDeltaB64 is a retired carrier;"
+                " reapply with contentAst (or object.text.merge for concurrent inline edits)",
                 op_type,
             )
 

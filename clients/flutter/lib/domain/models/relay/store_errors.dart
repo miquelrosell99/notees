@@ -61,10 +61,9 @@ class LockedSystemClassError extends StoreError {
   const LockedSystemClassError(super.message, [super.opType]);
 }
 
-/// object.update arrived with the canonical CRDT wire carrier
-/// (contentDeltaB64) but no readable contentAst mirror. The Yjs port is
-/// future work; until it lands this carrier cannot be interpreted, so the applier
-/// fails loud rather than dropping a write silently.
+/// object.update arrived with the retired `contentDeltaB64` carrier and no
+/// `contentAst`. The applier fails loud rather than dropping a write silently;
+/// content writes ride `contentAst` (+ `textSplice`) or `object.text.merge`.
 class UnsupportedCarrierError extends StoreError {
   const UnsupportedCarrierError(super.message, [super.opType]);
 }

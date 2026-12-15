@@ -82,8 +82,8 @@ class PropertyValueShapeError(StoreError):
 
 
 class UnsupportedCarrierError(StoreError):
-    """``contentDeltaB64`` needs the Yjs port; reapply with the contentAst
-    readable carrier."""
+    """Retired ``contentDeltaB64`` carrier; reapply with ``contentAst``
+    (or ``object.text.merge`` for concurrent inline edits)."""
 
 
 class SubtreeScopeError(StoreError):

@@ -534,52 +534,20 @@ Workflows do not ride `workspace.feature.set`: a feature toggle names a seeded s
 - **Honest framing.** Workflow materialization is **explicit, opt-in, reversible (archive), and fully editable**: the workflow installs user-space vocabulary — plain nodes, classes, schemas, templates — carrying **zero protocol vocabulary**. Every installed piece is yours to rename, reword, or delete; the workflow doc keeps no score and enforces nothing. A future philosophy.md audit should meet this stated position.
 - **What stays out**: nothing here is seeded, pinned, or picker-listed; nothing enforces any of it. Checks ship as doc paragraphs and, where a surface is built at all, lint suggestions (dashed chrome) — never write gates (the design law).
 
-## E2EE recipient keys and epochs (NORMATIVE)
+## E2EE sealed metadata, X25519 keyring, and epochs (NORMATIVE)
 
-Each workspace key epoch has an independent random 256-bit AES key. `keyEpoch`
-is an optional nonnegative safe-integer envelope field; absent means epoch 0.
-New envelope writes, sealed checkpoints, and asset uploads use the workspace's
-current epoch; the relay rejects a stale write epoch. A keyed workspace refuses
-plaintext envelope ingest and asset uploads without `encrypted=1` with
-`409 e2ee_required`; keyed clients author `asset.attach` themselves rather than
-using the plaintext upload attachment path. Replay selects each ciphertext's own
-epoch. Envelope ids, workspace ids, payload layouts, and the existing
-`${envelope.id}.${envelope.workspaceId}` AAD stay unchanged.
+Every workspace is end-to-end encrypted; there is no plaintext workspace mode.
+Wire framing, HTTP routes, and WS frames are normative in `WIRE.md`; the
+executable schemas live in `src/envelope.ts`, `src/presence.ts`, and
+`src/op-types.ts`.
 
-Single, multipart-part, and multipart-commit snapshot uploads require the
-producer-covered `upToSeq` watermark. It may not exceed the workspace log tip,
-and an older checkpoint cannot displace a newer one. Multipart uploads bind the
-workspace, principal, and watermark from their first part through commit.
-Epoch-tagged snapshots carry the self-describing `notees-key-epoch:v1:<epoch>\n`
-prefix; unprefixed snapshots and envelopes without `keyEpoch` are epoch 0.
+- **Envelope v4 (sealed metadata):** the clear wire stub carries only `{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } }`. `actorId`, `deviceId`, `client?`, `hlc`, `timestamp`, `opType`, `affectedNodeIds`, `payload`, and optional bucket `pad` seal inside `$e` (AES-256-GCM, AAD `${id}.${workspaceId}.${keyEpoch ?? 0}.${keyId ?? ""}`). Plaintext, v3, and extra clear stub keys are rejected 422 on ingest and fail loud on open.
+- **Workspace key epochs:** each epoch is an independent random 256-bit AES key (`keyEpoch`, default `0`). Outgoing writes seal under `activeEpoch`. Historical epochs (`keyEpoch <= activeEpoch`) remain writable so pre-rotation outboxes drain; `keyEpoch > activeEpoch` is refused 409. Snapshots are client-sealed opaque blobs (`sealed: true`, bound to `upToSeq` + `keyEpoch`; multipart binds workspace, principal, and watermark). To retire pre-rotation ciphertext, a keyed client publishes an active-epoch checkpoint and prunes via `POST /api/admin/prune`.
+- **X25519 member custody:** each account publishes a raw 32-byte X25519 public key (`GET/PUT /api/auth/me/keys`; private seed wrapped under the account master key). Workspace epoch keys are sealed per member as 92-byte `ephPub(32)‖iv(12)‖tag(16)‖ct(32)` (`HKDF-SHA256(X25519(ephPriv, recipientPub), salt = ephPub‖recipientPub, info = "notees-sealed-key-v1")` + AES-256-GCM with `aad = recipientPub`; 60-byte master-key wraps also open). Invites (`POST /api/workspaces/:id/members`) require every retained epoch `0..activeEpoch`; manual rotation (`POST /:id/keys/rotate`) and remove-and-rotate (`DELETE /:id/members/:userId`) require exact wrap coverage of every remaining member at `activeEpoch + 1`, close removed members' sockets, and are forward-only (historical ciphertext is never rewritten). The key-free `workspace.key.rotate { newEpoch, reason }` marker tells clients to refetch the keyring.
+- **Subtree capability keys & restricted writers:** a random 256-bit subtree key `S` bound to root `R` has clear routing id `keyId = b64u(SHA-256(S))[0..32]` and sealed op `workspace.capability.set { keyId, rootNodeId, role }` (LWW into `subtree_capability`). Restricted members (`role: "member"`) write only single-`keyId` batches bearing `X-Write-Capability` / WS `writeCapability` (`HMAC-SHA256(S, "notees-subtree-write-token-v1")`, SHA-256 digest stored server-side); receiving clients fail loud (`SubtreeScopeError`) if any `affectedNodeIds` or create/move destination `parentId` escapes `R`'s descendant closure. Live read-only public shares (`mode: "live"`) stream only envelopes stamped with that `keyId`.
+- **Pruned-log restore guard:** `/snapshot` meta and `/stats` expose `oldestSeq` and `prunedEnvelopeCount` (seq-based watermarks; HLC watermarks retired). When `prunedEnvelopeCount > 0` (fallback `oldestSeq > 1` only when `prunedEnvelopeCount` is absent), a from-seq-0 rebuild cannot reconstruct pre-prune state, so clients MUST NOT wipe a valid restored sealed snapshot for an automatic or manual full-log rebuild — they keep the checkpoint + tail replay and surface a non-destructive diagnostic.
 
-Account agreement identities are P-256 ECDH keypairs. The public fingerprint is
-`b64u(SHA-256(JSON canonical public JWK))` with lexicographically ordered
-`crv`, `kty`, `x`, `y` fields. Private JWKs are wrapped under the account master
-key with the existing `iv(12) ‖ tag(16) ‖ ct` AES-GCM layout.
-
-A recipient workspace-key wrap uses a fresh ephemeral P-256 keypair and 16-byte
-salt per wrap. HKDF-SHA256 binds the purpose, suite
-`notees-p256-ecdh-hkdf-sha256-aes-256-gcm`, version 1, workspace id, recipient
-id, and epoch; the workspace key is sealed with AES-256-GCM. Invitation requests
-and responses use `wraps[]`: a complete handoff covers every retained workspace
-key epoch exactly once, including the current epoch, and every invitation
-response carries the array (empty while awaiting-key). Acceptance revalidates
-the complete set and atomically installs target membership plus all wraps. An
-incomplete pending invitation cannot be accepted and requires a fresh handoff.
-A recipient without a registered agreement identity remains awaiting-key;
-email matching alone grants no key access.
-
-Rotation is monotonic and requires exactly one new-epoch wrap for every retained
-member. Retained members keep earlier wraps required for mixed-epoch replay.
-Removed members lose membership and stored wraps, receive no later wraps, and
-have live subscriptions closed. No later key is carried in the old operation
-log, and rotation never rewrites historical ciphertext. Revocation is
-forward-only: previously synchronized or decrypted content remains outside it.
-
-Canonical mixed-epoch fixture: `fixtures/envelope-encrypted-mixed-epochs.json`.
-Recipient known-answer vector: `test-vectors/recipient-crypto.json`. Both are
-cross-client lockstep contracts.
+Canonical fixtures: `envelope-encrypted.json`, `envelope-encrypted-mixed-epochs.json`, `workspace-key-rotate.json`, `workspace-capability-set.json`, `object-text-merge.json`. Known-answer vectors: `test-vectors/e2ee.json` (`envelopeV4`, `subtreeKeys`, `sealedKeyWrap`). All are TS + GTK + Flutter lockstep contracts.
 
 ## Shared-space mirror conversion (NORMATIVE)
 

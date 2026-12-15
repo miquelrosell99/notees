@@ -71,15 +71,17 @@ three); the derived store projects them as plain per-field columns. The
 multi-value, defaulted, qualified, query-filtered) — never for platform
 fundamentals. Corollary: structural invariants (extends DAG, alias-chain
 acyclicity) are validated at the operation level — loud failure, never
-applied; render assumes them. Full reasoning:
-`.plans/2026-10-06-1352-main-content-restructure/` (passes 14–15 + 22).
+applied; render assumes them (`SCHEMA.md` "Node structure").
 
 ## Server: one write path
 
-Fastify 5. Every write funnels through `ServerContext.ingestBatch`
-(`apps/server/src/context.ts`): persist to relay log first → apply to derived
-store → broadcast `ops` frame. Object-API writes become envelopes via
-`ctx.submit`.
+Fastify 5 zero-knowledge relay. Every write funnels through
+`ServerContext.ingestBatch` (`apps/server/src/context.ts`): validate the sealed
+v4 stub + writer membership/epoch + restricted-write capability → persist to
+`relay.db` (idempotent by envelope id) → broadcast `ops` to WS subscribers and
+filtered live-share SSE listeners. The server holds no derived workspace DB;
+semantic validation, seeding, workflow evaluation, and projections run on keyed
+clients. Ephemeral WS `presence` frames fan out from memory only.
 
 **Agent-first write safety** (`src/idempotency.ts`, pinned by
 `src/errors.ts`): `Idempotency-Key` header replays the first 2xx (24 h
