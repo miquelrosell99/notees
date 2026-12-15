@@ -42,7 +42,7 @@ from websockets.sync.client import ClientConnection, connect
 from notees_gtk.core.api.client import NoteesClient
 from notees_gtk.core.protocol.models import (
     WS_PROTOCOL_VERSION,
-    RelayEnvelope,
+    WireEnvelope,
     WsBatchMessage,
 )
 
@@ -124,7 +124,7 @@ class RealtimeClient:
         workspace_id: str,
         *,
         on_hello: Callable[[HelloInfo], None] | None = None,
-        on_ops: Callable[[list[RelayEnvelope], dict[str, int]], None] | None = None,
+        on_ops: Callable[[list[WireEnvelope], dict[str, int]], None] | None = None,
         on_ack: Callable[[list[str]], None] | None = None,
         on_error: Callable[[BaseException], None] | None = None,
         reconnect_delays: Sequence[float] = DEFAULT_RECONNECT_DELAYS,
@@ -201,13 +201,13 @@ class RealtimeClient:
 
     # -------------------------------------------------------------------- send
 
-    def send_batch(self, envelopes: list[RelayEnvelope]) -> bool:
+    def send_batch(self, envelopes: list[WireEnvelope]) -> bool:
         """Submit a batch over the socket (the acceleration path).
 
         Returns ``True`` when the frame was written; ``False`` when no socket
         is open (callers fall back to HTTP push, which stays authoritative).
         """
-        frame = WsBatchMessage(envelopes=envelopes).model_dump(mode="json", by_alias=True)
+        frame = WsBatchMessage(envelopes=envelopes).model_dump(mode="json", by_alias=True, exclude_none=True)
         with self._send_lock:
             conn = self._conn
             if conn is None:
@@ -285,11 +285,11 @@ class RealtimeClient:
         if self._check_framing_version(frame):
             return
         raw_envelopes = frame.get("envelopes")
-        envelopes: list[RelayEnvelope] = []
+        envelopes: list[WireEnvelope] = []
         if isinstance(raw_envelopes, list):
             for raw_env in raw_envelopes:
                 try:
-                    envelopes.append(RelayEnvelope.model_validate(raw_env))
+                    envelopes.append(WireEnvelope.model_validate(raw_env))
                 except ValidationError as exc:
                     self._emit_error(RealtimeProtocolError(f"invalid envelope in ops frame: {exc}"))
                     return  # Drop the frame; the connection stays.

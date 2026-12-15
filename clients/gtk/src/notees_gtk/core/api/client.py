@@ -20,13 +20,12 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
 from notees_gtk.core.api.errors import NetworkError, QuarantinedError, classify_response
-from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.models import (
     BatchRequest,
     BatchResponse,
     CatchUpPaginatedResponse,
     CatchUpRequest,
-    RelayEnvelope,
+    WireEnvelope,
     check_payload_size,
 )
 
@@ -95,28 +94,20 @@ class WorkspaceRef(BaseModel):
 
 
 class SnapshotMeta(BaseModel):
-    """Snapshot metadata from ``GET /api/relay/v2/snapshot `` (WIRE.md).
+    """Snapshot metadata from ``GET /api/relay/v2/snapshot `` (WIRE.md v4).
 
-    Wire shape: ``snapshotId ``, ``hlc ``, ``hasSnapshot ``, ``restoreEpoch ``,
-    ``upToSeq `` (null when no snapshot exists), ``sealed ``, plus the optional
-    log-pruning fields ``oldestSeq `` (null when the log is empty) and
-    ``prunedEnvelopeCount `` (> 0 means a from-scratch replay cannot rebuild
-    pre-prune state). ``workspaceId `` deliberately does not ride along — the
-    client asked for exactly one workspace. ``sealed `` declares what the blob
-    IS: ``True `` = a sealed image (a keyed client sealed it); ``False `` = a
-    plaintext derived store (a pre-E2EE legacy client upload, or the server's
-    own stripped projection) — the restore contract in
-    :meth:`SyncEngine.maybe_restore_snapshot` keys off it. Both shapes (older
-    servers omitting the pruning fields, newer servers carrying them) parse.
+    Wire shape: ``snapshotId ``, ``hasSnapshot ``, ``restoreEpoch ``, ``upToSeq ``
+    (null when no snapshot exists), ``keyEpoch `` (default 0), ``sealed ``, plus
+    the optional log-pruning fields ``oldestSeq `` and ``prunedEnvelopeCount ``.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     snapshot_id: str
-    hlc: Hlc
     has_snapshot: bool
     restore_epoch: int
     up_to_seq: int | None
+    key_epoch: int = 0
     sealed: bool = False
     oldest_seq: int | None = None
     pruned_envelope_count: int | None = None
@@ -129,27 +120,22 @@ class SnapshotUploadResult(BaseModel):
 
     snapshot_id: str
     workspace_id: str
-    up_to_hlc: Hlc
     up_to_seq: int
+    key_epoch: int = 0
 
 
 class RelayStats(BaseModel):
-    """Relay statistics from ``GET /api/relay/v2/stats `` (WIRE.md).
-
-    The projection-readiness fields (the reindex-observability slice) and the
-    log-pruning fields (``oldestSeq ``, ``prunedEnvelopeCount ``) are optional:
-    servers predating either signal omit them, and the strict model must
-    accept BOTH shapes.
-    """
+    """Seq-based relay statistics from ``GET /api/relay/v2/stats `` (WIRE.md v4)."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     envelope_count: int
     snapshot_count: int
     compacted_operation_count: int
-    max_hlc: Hlc
+    latest_seq: int
     restore_epoch: int
-    latest_snapshot_hlc: Hlc | None
+    latest_snapshot_seq: int | None = None
+    latest_snapshot_key_epoch: int | None = None
     oldest_seq: int | None = None
     pruned_envelope_count: int | None = None
 
@@ -448,7 +434,7 @@ class NoteesClient:
 
     # ------------------------------------------------------------------- relay
 
-    def submit_batch(self, envelopes: list[RelayEnvelope]) -> list[str]:
+    def submit_batch(self, envelopes: list[WireEnvelope], *, actor_id: str | None = None) -> list[str]:
         """Submit a batch of envelopes to the relay, returning the server-saved ids.
 
         Duplicate envelope ids are silently ignored server-side, so
@@ -471,9 +457,10 @@ class NoteesClient:
             raise ValueError(f"Batch of {len(envelopes)} envelopes exceeds MAX_BATCH_SIZE ({MAX_BATCH_SIZE})")
         for envelope in envelopes:
             check_payload_size(envelope.payload)
-        body = BatchRequest(envelopes=envelopes).model_dump(mode="json", by_alias=True)
-        data = self._post_json(f"{RELAY_V2_BASE}/batch", body)
-        return list(BatchResponse.model_validate(data).saved_ids)
+        body = BatchRequest(envelopes=envelopes).model_dump(mode="json", by_alias=True, exclude_none=True)
+        headers = {"X-Actor-Id": actor_id} if actor_id is not None else None
+        response = self._send("POST", f"{RELAY_V2_BASE}/batch", json=body, headers=headers)
+        return list(BatchResponse.model_validate(response.json()).saved_ids)
 
     def catch_up(self, workspace_id: str, after_seq: int = 0, limit: int = 1000) -> CatchUpPaginatedResponse:
         """Fetch one page of envelopes newer than the seq cursor (WIRE.md).
@@ -499,27 +486,18 @@ class NoteesClient:
         response = self._send("GET", f"{RELAY_V2_BASE}/snapshot/data", params={"workspaceId": workspace_id})
         return response.content
 
-    def upload_snapshot(self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
-        """Upload a client-produced snapshot blob (WIRE.md).
-
-        Args:
-            workspace_id: Workspace the snapshot belongs to.
-            data: Raw snapshot bytes (a serialized derived-state SQLite db,
-                or a sealed image — see ``sealed ``).
-            hlc: The HLC up to which the snapshot covers the operation log;
-                sent as the ``physical ``/ ``logical `` query parameters.
-            sealed: Declare the body a SEALED image (the engine's crypto
-                branch is the only sealer) via ``sealed=1 ``; absent means a
-                plaintext derived store. Sealed uploads skip the server's
-                sanity gate (ciphertext is opaque) — the flag rides the
-                snapshot row and is served back as ``sealed `` in the probe.
-
-        Returns:
-            The server's acknowledgement (snapshot id + covered seq).
-        """
-        params: dict[str, Any] = {"workspaceId": workspace_id, "physical": hlc.physical, "logical": hlc.logical}
-        if sealed:
-            params["sealed"] = "1"
+    def upload_snapshot(
+        self,
+        workspace_id: str,
+        data: bytes,
+        *,
+        up_to_seq: int,
+        key_epoch: int = 0,
+    ) -> SnapshotUploadResult:
+        """Upload a client-produced sealed checkpoint covering ``up_to_seq `` under ``key_epoch `` (WIRE.md v4)."""
+        if up_to_seq < 0 or key_epoch < 0:
+            raise ValueError("up_to_seq and key_epoch must be non-negative")
+        params: dict[str, Any] = {"workspaceId": workspace_id, "upToSeq": up_to_seq, "keyEpoch": key_epoch}
         response = self._send("PUT", f"{RELAY_V2_BASE}/snapshot/data", params=params, content=data)
         return SnapshotUploadResult.model_validate(response.json())
 
@@ -546,41 +524,21 @@ class NoteesClient:
         upload: str,
         *,
         parts: int,
-        hlc: Hlc,
-        sealed: bool = False,
+        up_to_seq: int,
+        key_epoch: int = 0,
     ) -> SnapshotUploadResult:
-        """Commit a multipart snapshot upload (WIRE.md).
-
-        Concatenates the upload's parts 0..N-1 in order and stores the
-        result as the checkpoint — the same sanity gate (sealed uploads are
-        exempt) and the same ``sealed `` flag as the single PUT; the 201 body
-        mirrors it. An unknown upload is 404; a ``parts `` count that does
-        not match the staged indexes is 422; a gate failure is 422 with the
-        staged parts left in place.
-
-        Args:
-            workspace_id: Workspace the checkpoint belongs to.
-            upload: The multipart upload id previously staged via
-                :meth:`upload_snapshot_part`.
-            parts: The number of parts claimed; must match the staged
-                indexes exactly.
-            hlc: The HLC up to which the snapshot covers the operation log.
-            sealed: Declare the committed image sealed (``sealed=1 ``).
-
-        Returns:
-            The server's acknowledgement (snapshot id + covered seq).
-        """
+        """Commit a multipart sealed checkpoint covering ``up_to_seq `` under ``key_epoch `` (WIRE.md v4)."""
         if parts <= 0:
             raise ValueError(f"parts must be positive, got {parts}")
+        if up_to_seq < 0 or key_epoch < 0:
+            raise ValueError("up_to_seq and key_epoch must be non-negative")
         params: dict[str, Any] = {
             "workspaceId": workspace_id,
             "upload": upload,
             "parts": parts,
-            "physical": hlc.physical,
-            "logical": hlc.logical,
+            "upToSeq": up_to_seq,
+            "keyEpoch": key_epoch,
         }
-        if sealed:
-            params["sealed"] = "1"
         response = self._send("POST", f"{RELAY_V2_BASE}/snapshot/data/commit", params=params)
         return SnapshotUploadResult.model_validate(response.json())
 

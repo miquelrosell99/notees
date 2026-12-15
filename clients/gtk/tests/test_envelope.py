@@ -1,10 +1,10 @@
-"""Validation tests for the v3 relay wire models and ``new_envelope``.
+"""Validation tests for the v4 relay wire models and ``new_envelope``.
 
-Covers the WIRE.md / envelope.ts invariants: ``protocolVersion: 3``
-mandatory (missing rejected, only 3 accepted — Revision 11, no backward
+Covers the WIRE.md / envelope.ts invariants: ``protocolVersion: 4``
+mandatory (missing or v3 rejected — sealed metadata, no backward
 compatibility), ``deviceId`` (1–128) and ``timestamp`` mandatory, the E2EE
-slot ``{"$e": {iv, ct}}`` shape, camelCase-only keys, extra keys forbidden,
-and the ``wsProtocolVersion`` framing on WS hello/ops frames.
+slot ``{"$e": {iv, ct}}`` shape on ``WireEnvelope``, camelCase-only keys,
+extra keys forbidden, and ``wsProtocolVersion`` framing on WS hello/ops frames.
 """
 
 from __future__ import annotations
@@ -18,9 +18,11 @@ import pytest
 from pydantic import ValidationError
 
 from notees_gtk.core.protocol.clock import Clock, Hlc
+from notees_gtk.core.protocol.crypto import encrypt_envelope
 from notees_gtk.core.protocol.models import (
     MAX_ENVELOPE_SIZE_BYTES,
     RelayEnvelope,
+    WireEnvelope,
     WsAckMessage,
     WsBatchMessage,
     WsErrorMessage,
@@ -33,7 +35,7 @@ from notees_gtk.core.protocol.op_types import KNOWN_OP_TYPES
 
 VALID_ENVELOPE: dict[str, Any] = {
     "id": "0192a000-0000-7000-8000-0000000000f1",
-    "protocolVersion": 3,
+    "protocolVersion": 4,
     "workspaceId": "0192a000-0000-7000-8000-000000000001",
     "actorId": "0192a000-0000-7000-8000-000000000002",
     "deviceId": "gtk-device-0001",
@@ -104,25 +106,24 @@ class TestOpTypeRegistry:
 
 
 class TestProtocolVersion:
-    def test_v3_accepted(self) -> None:
-        assert RelayEnvelope.model_validate(VALID_ENVELOPE).protocol_version == 3
+    def test_v4_accepted(self) -> None:
+        assert RelayEnvelope.model_validate(VALID_ENVELOPE).protocol_version == 4
 
     def test_missing_version_rejected(self) -> None:
         raw = {key: value for key, value in VALID_ENVELOPE.items() if key != "protocolVersion"}
         with pytest.raises(ValidationError, match="protocolVersion"):
             RelayEnvelope.model_validate(raw)
 
-    def test_v2_rejected_no_backward_compatibility(self) -> None:
-        """Revision 11 is a clean break: only v3 is accepted."""
-        with pytest.raises(ValidationError, match="Unsupported protocol_version 2"):
-            RelayEnvelope.model_validate({**VALID_ENVELOPE, "protocolVersion": 2})
+    def test_v3_rejected_no_backward_compatibility(self) -> None:
+        """v4 sealed metadata is a clean break: v3 envelopes are rejected."""
+        with pytest.raises(ValidationError, match="Unsupported protocol_version 3"):
+            RelayEnvelope.model_validate({**VALID_ENVELOPE, "protocolVersion": 3})
 
-    def test_v4_rejected_fail_loud(self) -> None:
-        with pytest.raises(ValidationError, match="Unsupported protocol_version 4"):
-            RelayEnvelope.model_validate({**VALID_ENVELOPE, "protocolVersion": 4})
+    def test_v5_rejected_fail_loud(self) -> None:
+        with pytest.raises(ValidationError, match="Unsupported protocol_version 5"):
+            RelayEnvelope.model_validate({**VALID_ENVELOPE, "protocolVersion": 5})
 
     def test_older_version_rejected(self) -> None:
-        """v2/v3 are clean breaks: v1 envelopes are not parseable."""
         with pytest.raises(ValidationError, match="Unsupported protocol_version 1"):
             RelayEnvelope.model_validate({**VALID_ENVELOPE, "protocolVersion": 1})
 
@@ -203,25 +204,33 @@ class TestHlcValidation:
 
 
 class TestEncryptedPayloadSlot:
-    def test_encrypted_slot_accepted(self) -> None:
-        raw = {**VALID_ENVELOPE, "payload": {"$e": {"iv": "aXY=", "ct": "Y3R4"}}}
-        envelope = RelayEnvelope.model_validate(raw)
+    def test_encrypted_slot_accepted_on_wire_rejected_on_local(self) -> None:
+        stub = {
+            "id": VALID_ENVELOPE["id"],
+            "protocolVersion": 4,
+            "workspaceId": VALID_ENVELOPE["workspaceId"],
+            "keyEpoch": 0,
+            "payload": {"$e": {"iv": "aXY=", "ct": "Y3R4"}},
+        }
+        envelope = WireEnvelope.model_validate(stub)
         assert envelope.payload == {"$e": {"iv": "aXY=", "ct": "Y3R4"}}
+        with pytest.raises(ValidationError, match="plaintext"):
+            RelayEnvelope.model_validate({**VALID_ENVELOPE, "payload": {"$e": {"iv": "aXY=", "ct": "Y3R4"}}})
 
     def test_slot_with_sibling_keys_rejected(self) -> None:
         raw = {**VALID_ENVELOPE, "payload": {"$e": {"iv": "aXY=", "ct": "Y3R4"}, "extra": 1}}
-        with pytest.raises(ValidationError, match="sibling"):
-            RelayEnvelope.model_validate(raw)
+        with pytest.raises(ValidationError):
+            WireEnvelope.model_validate(raw)
 
     def test_slot_missing_ct_rejected(self) -> None:
         raw = {**VALID_ENVELOPE, "payload": {"$e": {"iv": "aXY="}}}
         with pytest.raises(ValidationError, match='{"\\$e": {iv, ct}}'):
-            RelayEnvelope.model_validate(raw)
+            WireEnvelope.model_validate(raw)
 
     def test_slot_non_string_members_rejected(self) -> None:
         raw = {**VALID_ENVELOPE, "payload": {"$e": {"iv": 1, "ct": "Y3R4"}}}
         with pytest.raises(ValidationError, match="strings"):
-            RelayEnvelope.model_validate(raw)
+            WireEnvelope.model_validate(raw)
 
     def test_plaintext_payload_untouched(self) -> None:
         payload = {"objectId": "x", "name": "$e not a slot", "nested": {"iv": 1, "ct": 2}}
@@ -358,18 +367,18 @@ class TestWsFrames:
         assert "protocolVersion" not in message.model_dump(mode="json", by_alias=True)
 
     def test_ops_framing_field_renamed(self) -> None:
-        envelope = RelayEnvelope.model_validate(VALID_ENVELOPE)
+        stub = encrypt_envelope(b"\x42" * 32, RelayEnvelope.model_validate(VALID_ENVELOPE))
         message = WsOpsMessage.model_validate(
             {
                 "type": "ops",
                 "wsProtocolVersion": 2,
-                "envelopes": [envelope.model_dump(by_alias=True)],
-                "seqs": {envelope.id: 42},
+                "envelopes": [stub.model_dump(mode="json", by_alias=True)],
+                "seqs": {stub.id: 42},
             }
         )
         assert message.ws_protocol_version == 2
-        assert message.seqs == {envelope.id: 42}
-        assert message.envelopes[0].id == envelope.id
+        assert message.seqs == {stub.id: 42}
+        assert message.envelopes[0].id == stub.id
 
     def test_hello_framing_v3_rejected(self) -> None:
         with pytest.raises(ValidationError, match="wsProtocolVersion 3"):
@@ -384,9 +393,11 @@ class TestWsFrames:
             WsHelloMessage.model_validate({"type": "hello", "protocolVersion": 2})
 
     def test_batch_frame(self) -> None:
-        envelope = RelayEnvelope.model_validate(VALID_ENVELOPE)
-        message = WsBatchMessage.model_validate({"type": "batch", "envelopes": [envelope.model_dump(by_alias=True)]})
-        assert message.envelopes[0].id == envelope.id
+        stub = encrypt_envelope(b"\x42" * 32, RelayEnvelope.model_validate(VALID_ENVELOPE))
+        message = WsBatchMessage.model_validate(
+            {"type": "batch", "envelopes": [stub.model_dump(mode="json", by_alias=True)]}
+        )
+        assert message.envelopes[0].id == stub.id
         assert "wsProtocolVersion" not in message.model_dump(mode="json", by_alias=True)
 
     def test_ack_frame(self) -> None:

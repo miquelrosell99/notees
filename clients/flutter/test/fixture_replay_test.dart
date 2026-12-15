@@ -122,7 +122,7 @@ void main() {
     final key = importWorkspaceKey(crypto['workspaceKey'] as String);
     return [
       for (final raw in raws)
-        await decryptEnvelope(key, OperationEnvelope.fromJson(raw)),
+        await decryptEnvelope(key, WireEnvelope.fromJson(raw)),
     ];
   }
 
@@ -276,7 +276,7 @@ void main() {
       // replays to the same derived state here.
       const page = '0192a000-0000-7000-8000-0000000000fc';
       final envelopes = await replayableEnvelopes('envelope-encrypted.json');
-      expect(envelopes, hasLength(2));
+      expect(envelopes, hasLength(3));
       expect(envelopes.every((e) => !e.payload.containsKey(r'$e')), isTrue);
       for (final envelope in envelopes) {
         expect(await appliers.apply(envelope), isTrue);
@@ -286,10 +286,10 @@ void main() {
       expect(
         jsonDecode(node!.name),
         [
-          {'type': 'text', 'text': 'Encrypted fixture page'},
+          {'type': 'text', 'text': 'Padded v4 metadata'},
         ],
       );
-      expect(node.displayName, 'Encrypted fixture page');
+      expect(node.displayName, 'Padded v4 metadata');
       expect(node.icon, 'book');
     });
 

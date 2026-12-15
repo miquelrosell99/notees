@@ -140,8 +140,8 @@ void main() {
               bytes = (body as List<int>?) ?? const <int>[];
             }
             relay.snapshotBlob = Uint8List.fromList(bytes);
-            relay.snapshotSealed =
-                options.queryParameters['sealed'] == '1';
+            relay.snapshotSealed = true;
+            relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
             handler.resolve(Response(requestOptions: options, statusCode: 204));
             return;
           }
@@ -180,8 +180,8 @@ void main() {
               assembled.addAll(relay.parts[i]!.toList());
             }
             relay.snapshotBlob = Uint8List.fromList(assembled);
-            relay.snapshotSealed =
-                options.queryParameters['sealed'] == '1';
+            relay.snapshotSealed = true;
+            relay.snapshotUpToSeq = options.queryParameters['upToSeq'] as int?;
             relay.parts.clear();
             handler.resolve(Response(
               requestOptions: options,
@@ -194,15 +194,18 @@ void main() {
             final afterSeq =
                 (options.data as Map<String, dynamic>)['afterSeq'] as int? ??
                     0;
-            final page = relay.envelopes
+            final rows = relay.envelopes
                 .where((e) => (e['seq'] as int) > afterSeq)
+                .toList();
+            final page = rows
+                .map((e) => Map<String, dynamic>.from(e)..remove('seq'))
                 .toList();
             handler.resolve(Response(
               requestOptions: options,
               data: {
                 'envelopes': page,
                 'nextAfterSeq':
-                    page.isEmpty ? null : page.last['seq'],
+                    rows.isEmpty ? null : rows.last['seq'],
                 'hasMore': false,
                 'restoreEpoch': 0,
                 'totalRemaining': 0,
@@ -253,7 +256,7 @@ void main() {
   }) =>
       {
         'id': id,
-        'protocolVersion': 3,
+        'protocolVersion': 4,
         'workspaceId': workspaceId,
         'actorId': user1,
         'deviceId': device,
@@ -357,13 +360,11 @@ void main() {
       final wirePayload =
           relay.pushedBatches.single.single['payload'] as Map<String, dynamic>;
       expect(wirePayload.keys, [r'$e']);
-      final opened = await decryptPayload(
+      final opened = await decryptEnvelope(
         workspaceKey,
-        envelopeAad(OperationEnvelope.fromJson(
-            relay.pushedBatches.single.single)),
-        wirePayload[r'$e'] as Map<String, dynamic>,
+        WireEnvelope.fromJson(relay.pushedBatches.single.single),
       );
-      expect(opened['objectId'], node1);
+      expect(opened.payload['objectId'], node1);
 
       // …the local echo stayed plaintext (applied to the cache)…
       expect((await service.cache.getByUuid(node1))!.displayName,
@@ -427,7 +428,7 @@ void main() {
     test('a sealed envelope without a key fails loud (no silent skip)', () async {
       relay.envelopes
         ..add({
-          ...envelopeJson(
+          ...await sealedEnvelopeJson(
             '0192a000-0000-7000-8000-000000000001',
             createPayload(node1, 'plain page'),
           ),
@@ -558,7 +559,7 @@ void main() {
       relay.snapshotSealed = true;
       relay.snapshotUpToSeq = 5;
       relay.envelopes.add({
-        ...envelopeJson(
+        ...await sealedEnvelopeJson(
           '0192a000-0000-7000-8000-000000000001',
           createPayload(node1, 'plain page'),
         ),
@@ -577,7 +578,7 @@ void main() {
       relay.snapshotSealed = false;
       relay.snapshotUpToSeq = 5;
       relay.envelopes.add({
-        ...envelopeJson(
+        ...await sealedEnvelopeJson(
           '0192a000-0000-7000-8000-000000000001',
           createPayload(node1, 'legacy snapshot page'),
         ),
@@ -599,7 +600,7 @@ void main() {
       relay.snapshotSealed = false;
       relay.snapshotUpToSeq = 5;
       relay.envelopes.add({
-        ...envelopeJson(
+        ...await sealedEnvelopeJson(
           '0192a000-0000-7000-8000-000000000001',
           createPayload(node1, 'replayed page'),
         ),
@@ -663,7 +664,8 @@ void main() {
       // No single-PUT: the blob arrived through staged parts + commit.
       expect(relay.lastCommit, isNotNull);
       expect(relay.lastUploadId, isNotNull);
-      expect(relay.lastCommit!['sealed'], '1');
+      expect(relay.lastCommit!['upToSeq'], 0); // flush-only: no server seqs pulled yet
+      expect(relay.lastCommit!['keyEpoch'], 0);
       expect(relay.lastCommit!['upload'], relay.lastUploadId);
       expect(relay.lastPartCount, relay.lastPartSizes!.length);
       for (final size in relay.lastPartSizes!) {

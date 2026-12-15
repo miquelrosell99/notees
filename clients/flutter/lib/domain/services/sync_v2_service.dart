@@ -140,12 +140,16 @@ class SyncV2Service {
   /// session — replaying one without the key fails loud (never a silent
   /// skip).
   SecretKey? _workspaceKey;
+  int _activeKeyEpoch = 0;
 
   /// Installs (or clears, with null — the lock-refusal and teardown arms)
   /// the workspace's E2EE key at the sync boundary: decrypt-before-apply at
   /// [_applyServerEnvelopes], encrypt-a-copy at [flush], snapshot
   /// seal/decrypt.
   set workspaceKey(SecretKey? key) => _workspaceKey = key;
+
+  /// The keyring epoch outgoing envelopes and checkpoints seal under.
+  set activeKeyEpoch(int epoch) => _activeKeyEpoch = epoch;
 
   String get clientId => _clientId;
 
@@ -431,9 +435,9 @@ class SyncV2Service {
           throw StateError('push without a workspace key (E2EE is the only mode)');
         }
         final wireEnvelopes = await Future.wait(
-          envelopes.map((e) => encryptEnvelope(_workspaceKey!, e)),
+          envelopes.map((e) => encryptEnvelope(_workspaceKey!, e, keyEpoch: _activeKeyEpoch)),
         );
-        await _relay.pushBatch(wireEnvelopes);
+        await _relay.pushBatch(wireEnvelopes, actorId: envelopes.first.actorId);
         await _applyLocalAndRecord(envelopes);
         await _outbox.removeAll(ids);
       } on DioException catch (e) {
@@ -591,11 +595,10 @@ class SyncV2Service {
     var lastReceived =
         await _watermarks.getReceived(workspaceId) ??
         const Hlc(physical: 0, logical: 0);
-    // Snapshot freshness by the server-side HLC watermark (TS-engine
-    // parity): a skipped snapshot still advances `lastReceived` below, so
-    // it is not re-downloaded on every pull.
+    // Snapshot freshness by server seq (WIRE.md v4): restore only when the
+    // checkpoint's upToSeq beats the local seq cursor.
     final snapshotIsNewer =
-        snapshot.hasSnapshot && snapshot.hlc.compareTo(lastReceived) > 0;
+        snapshot.hasSnapshot && (snapshot.upToSeq ?? 0) > cursorSeq;
     // The blob is fetched only when the metadata probe says the snapshot is
     // worth restoring — `GET /relay/v2/snapshot` is metadata-only, so
     // the probe stays cheap on large workspaces. The download/decrypt/restore
@@ -658,9 +661,6 @@ class SyncV2Service {
 
           await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
           _notifyStoreChanged();
-          lastReceived = snapshot.hlc;
-          // Snapshots recorded before the seq cursor existed report null;
-          // catch up from 0 and rely on operation-id dedupe.
           cursorSeq = snapshot.upToSeq ?? 0;
           await _watermarks.setReceived(
             workspaceId,
@@ -759,11 +759,11 @@ class SyncV2Service {
   /// loud instead of silently skipping (the data is present but unreadable).
   Future<_ApplyStats> _applyServerEnvelopes(
     RelayAppliers appliers,
-    List<OperationEnvelope> envelopes,
+    List<WireEnvelope> envelopes,
   ) async {
     var applied = 0;
     var maxHlc = const Hlc(physical: 0, logical: 0);
-    final batch = await _decryptForApply(envelopes);
+    final batch = await _decryptWireForApply(envelopes);
     final knownIds = await _appliedOperationIds(
       batch.map((e) => e.id).toList(),
     );
@@ -800,35 +800,41 @@ class SyncV2Service {
   /// this device's own plaintext rows alongside `$e` rows, so rebuild opens
   /// `$e` rows and passes local plaintext rows through. A null key is only
   /// the serverless local mode; a sealed envelope there fails loud.
-  Future<List<OperationEnvelope>> _decryptForApply(
-    List<OperationEnvelope> envelopes, {
-    bool fromWire = true,
-  }) async {
-    if (_workspaceKey != null) {
-      if (fromWire) {
-        for (final e in envelopes) {
-          if (!e.payload.containsKey(r'$e')) {
-            throw FormatException(
-              'refusing plaintext envelope ${e.id} (${e.opType}) on the E2EE wire',
-            );
-          }
-        }
-      }
-      return Future.wait(
-        envelopes.map(
-          (e) => e.payload.containsKey(r'$e')
-              ? decryptEnvelope(_workspaceKey!, e)
-              : Future.value(e),
-        ),
+  Future<List<OperationEnvelope>> _decryptWireForApply(List<WireEnvelope> envelopes) async {
+    final key = _workspaceKey;
+    if (key == null) {
+      throw StateError(
+        'sealed envelope in a keyless local session — open the workspace '
+        'with its key to replay the sealed log',
       );
     }
-    if (envelopes.any((e) => e.payload.containsKey(r'$e'))) {
+    return Future.wait(envelopes.map((e) => decryptEnvelope(key, e)));
+  }
+
+  /// Local-archive replay ([rebuildLocalDerivedState]): rows recorded by this
+  /// device are plaintext [OperationEnvelope]s; any raw `$e` archive row opens
+  /// under custody (and fails loud when keyless).
+  Future<List<OperationEnvelope>> _decryptForApply(
+    List<OperationEnvelope> envelopes, {
+    bool fromWire = false,
+  }) async {
+    if (envelopes.every((e) => !e.payload.containsKey(r'$e'))) {
+      return envelopes;
+    }
+    final key = _workspaceKey;
+    if (key == null) {
       throw StateError(
         'encrypted envelope in a keyless local session — open the workspace '
         'with its key to replay the sealed log',
       );
     }
-    return envelopes;
+    return Future.wait(
+      envelopes.map(
+        (e) => e.payload.containsKey(r'$e')
+            ? decryptEnvelope(key, e.toWireStub())
+            : Future.value(e),
+      ),
+    );
   }
 
   // --- local-first derived rebuild (mobile ahead of web) ---------------------
@@ -1085,7 +1091,7 @@ class SyncV2Service {
       try {
         final envelopes = [
           for (final raw in frame.envelopes)
-            OperationEnvelope.fromJson(raw),
+            WireEnvelope.fromJson(raw),
         ];
         final stats = await _applyServerEnvelopes(
           RelayAppliers(_cache),
@@ -1122,18 +1128,15 @@ class SyncV2Service {
     if (serverless) return;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return;
-    final hlc = await _watermarks.getReceived(workspaceId) ??
-        const Hlc(physical: 0, logical: 0);
-    await _uploadSnapshotPipeline(workspaceId, hlc);
-    await _watermarks.setUploadedSnapshotHlc(workspaceId, hlc);
+    final upToSeq = await _watermarks.getCursorSeq(workspaceId);
+    await _uploadSnapshotPipeline(workspaceId, upToSeq);
+    await _watermarks.setUploadedSnapshotSeq(workspaceId, upToSeq);
   }
 
   /// Best-effort snapshot upload at the end of a successful pull, the
   /// `maybeUploadSnapshot` port (sync-engine.ts): upload only when the local
-  /// projection is ahead of BOTH the server checkpoint and this device's
-  /// durable uploaded-snapshot watermark. A failed upload never fails the
-  /// pull; the relay's body cap (413) is reported once per session and not
-  /// retried that session (the server-side snapshot keeps covering restore).
+  /// seq cursor is ahead of BOTH the server checkpoint and this device's
+  /// durable uploaded-snapshot watermark.
   Future<void> _maybeAutoUploadSnapshot(
     LatestSnapshotResponse meta,
     Hlc receivedHlc,
@@ -1141,11 +1144,6 @@ class SyncV2Service {
     if (serverless) return;
     final workspaceId = await getWorkspaceId();
     if (workspaceId == null) return;
-    // Quarantine gate (sync-engine.ts parity): a store that skipped ops must
-    // not become the bootstrap source for other devices. Mobile has no
-    // quarantine concept today — failed envelopes are left unrecorded for
-    // re-apply — so this always passes; a future quarantine list plugs in
-    // behind [hasQuarantinedEnvelopes].
     if (hasQuarantinedEnvelopes) {
       if (!_snapshotQuarantineReported) {
         _snapshotQuarantineReported = true;
@@ -1157,20 +1155,16 @@ class SyncV2Service {
       }
       return;
     }
-    final newerThanServer =
-        !meta.hasSnapshot || receivedHlc.compareTo(meta.hlc) > 0;
-    final uploaded = await _watermarks.getUploadedSnapshotHlc(workspaceId);
-    final newerThanUploaded =
-        uploaded == null || receivedHlc.compareTo(uploaded) > 0;
+    final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+    final newerThanServer = !meta.hasSnapshot || cursorSeq > (meta.upToSeq ?? 0);
+    final uploaded = await _watermarks.getUploadedSnapshotSeq(workspaceId);
+    final newerThanUploaded = uploaded == null || cursorSeq > uploaded;
     if (!newerThanServer || !newerThanUploaded) return;
-    // Network gate (auto path only): the Settings "Wi-Fi only" switch plus
-    // the unmetered heuristic, composed by the app layer — the service
-    // cannot reach ConnectivityProvider/SettingsProvider (layering).
     if (!_autoUploadGate()) return;
     try {
-      final uploaded = await _uploadSnapshotPipeline(workspaceId, receivedHlc);
+      final uploaded = await _uploadSnapshotPipeline(workspaceId, cursorSeq);
       if (!uploaded) return; // size-rule skip: no watermark, flags stay.
-      await _watermarks.setUploadedSnapshotHlc(workspaceId, receivedHlc);
+      await _watermarks.setUploadedSnapshotSeq(workspaceId, cursorSeq);
       // sync-engine.ts parity: the warn-once flags reset on success.
       _snapshotOversizeReported = false;
       _snapshotQuarantineReported = false;
@@ -1201,7 +1195,7 @@ class SyncV2Service {
   /// size, not ~3× the image. Returns whether an upload actually happened
   /// (a size-rule skip returns false so the caller does not advance the
   /// watermark).
-  Future<bool> _uploadSnapshotPipeline(String workspaceId, Hlc hlc) async {
+  Future<bool> _uploadSnapshotPipeline(String workspaceId, int upToSeq) async {
     final tempDir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final sealedPath =
@@ -1225,7 +1219,6 @@ class SyncV2Service {
         }
         await encryptBytesToFile(_workspaceKey!, buildPath, sealedPath);
         final wirePath = sealedPath;
-        const sealed = true;
         final wireSize = await File(wirePath).length();
         // sync-engine.ts parity: SNAPSHOT_UPLOAD_BODY_LIMIT — the pre-flight
         // guard mirroring the relay's route-local body cap: skip rather than
@@ -1267,16 +1260,16 @@ class SyncV2Service {
             workspaceId: workspaceId,
             uploadId: uploadId,
             parts: partCount,
-            hlc: hlc,
-            sealed: sealed,
+            upToSeq: upToSeq,
+            keyEpoch: _activeKeyEpoch,
           );
           return true;
         }
         await _relay.uploadSnapshotFile(
           workspaceId: workspaceId,
           path: wirePath,
-          hlc: hlc,
-          sealed: sealed,
+          upToSeq: upToSeq,
+          keyEpoch: _activeKeyEpoch,
         );
         return true;
       } finally {

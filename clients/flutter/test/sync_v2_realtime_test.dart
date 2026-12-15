@@ -69,7 +69,7 @@ void main() {
 
     Map<String, dynamic> createEnvelopeJson(String id, String objectId) => {
           'id': id,
-          'protocolVersion': 3,
+          'protocolVersion': 4,
           'workspaceId': workspaceId,
           'actorId': user1,
           'deviceId': device,
@@ -404,8 +404,9 @@ void main() {
       final put = httpCalls.firstWhere((c) => c['method'] == 'PUT');
       expect(put['path'], '/relay/v2/snapshot/data');
       expect(put['query']['workspaceId'], workspaceId);
-      expect(put['query'].containsKey('physical'), isTrue);
-      expect(put['query'].containsKey('logical'), isTrue);
+      expect(put['query']['upToSeq'], 0);
+      expect(put['query']['keyEpoch'], 0);
+      expect(put['query'].containsKey('physical'), isFalse);
       final sealedBody = put['body']! as Uint8List;
       expect(sealedBody, isNotEmpty);
       // Uploads seal (E2EE is the only mode): open the blob with the

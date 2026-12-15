@@ -41,7 +41,7 @@ AGENTS.md
 
 ## Layout
 
-- `src/notees_gtk/core/protocol/` — wire models: envelopes (envelope v3),
+- `src/notees_gtk/core/protocol/` — wire models: envelopes (envelope v4 sealed metadata: `WireEnvelope` stub + `InnerEnvelopeV4`, flat local `RelayEnvelope`),
   strict op payload schemas (zod `.strict()` parity), the strict query-AST v2
   model (`query_ast.py` — the `query` content token's grammar), content grammar,
   deterministic date-node ids, the RR5 recurrence grammar (`recurrence.py` —
@@ -158,7 +158,7 @@ AGENTS.md
   and the skills when they describe changed reality.
 - **No legacy version names:** narrative v1/v2 history and milestone labels
   (M1–M5) stay out of comments, docs, and test titles. Live version
-  identifiers are the only exceptions — envelope v3, `/api/relay/v2`, WS
+  identifiers are the only exceptions — envelope v4, `/api/relay/v2`, WS
   framing v2, fixture paths under `tests/fixtures/wire/`, `v2.0.0-mN`-style
   client tags, and DB-schema version numbers (`SCHEMA_VERSION`, web-schema
   v5→v15 parity notes).

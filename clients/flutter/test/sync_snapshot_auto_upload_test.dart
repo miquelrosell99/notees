@@ -23,7 +23,7 @@ class FakeRelay {
   bool sealOutgoing = true;
   Uint8List? snapshotBlob;
   bool snapshotSealed = false;
-  int snapshotHlcPhysical = 0;
+  int snapshotUpToSeq = 0;
   var putCount = 0;
   var partCount = 0;
   var commitCount = 0;
@@ -40,13 +40,10 @@ class FakeRelay {
 
   Map<String, dynamic> snapshotMeta() => {
         'snapshotId': snapshotBlob != null ? 'snap-1' : null,
-        'hlc': {
-          'physical': snapshotBlob != null ? snapshotHlcPhysical : 0,
-          'logical': 0,
-        },
         'hasSnapshot': snapshotBlob != null,
         'restoreEpoch': 0,
-        'upToSeq': null,
+        'upToSeq': snapshotBlob != null ? snapshotUpToSeq : null,
+        'keyEpoch': 0,
         'sealed': snapshotSealed,
       };
 }
@@ -58,7 +55,7 @@ Map<String, dynamic> createEnvelope(
 }) =>
     {
       'id': '0192a000-0000-7000-8000-${physical.toString().padLeft(12, '0')}',
-      'protocolVersion': 3,
+      'protocolVersion': 4,
       'workspaceId': workspaceId,
       'actorId': user1,
       'deviceId': device,
@@ -168,9 +165,8 @@ void main() {
               bytes = (body as List<int>?) ?? const <int>[];
             }
             relay.snapshotBlob = Uint8List.fromList(bytes);
-            relay.snapshotSealed = options.queryParameters['sealed'] == '1';
-            relay.snapshotHlcPhysical =
-                (options.queryParameters['physical'] as int?) ?? 0;
+            relay.snapshotSealed = true;
+            relay.snapshotUpToSeq = (options.queryParameters['upToSeq'] as int?) ?? 0;
             handler.resolve(Response(requestOptions: options, statusCode: 204));
             return;
           }
@@ -188,6 +184,9 @@ void main() {
             relay.commitCount++;
             relay.lastCommit =
                 Map<String, dynamic>.from(options.queryParameters);
+            relay.snapshotBlob = Uint8List.fromList([1]);
+            relay.snapshotSealed = true;
+            relay.snapshotUpToSeq = (options.queryParameters['upToSeq'] as int?) ?? 0;
             handler.resolve(Response(
               requestOptions: options,
               data: {'snapshotId': 'snap-committed'},
@@ -205,7 +204,7 @@ void main() {
             final page = <Map<String, dynamic>>[];
             for (final e in pending) {
               if (!relay.sealOutgoing) {
-                page.add(e);
+                page.add(Map<String, dynamic>.from(e)..remove('seq'));
                 continue;
               }
               final plain = Map<String, dynamic>.from(e)..remove('seq');
@@ -213,13 +212,13 @@ void main() {
                 workspaceKey,
                 OperationEnvelope.fromJson(plain),
               );
-              page.add({...sealed.toJson(), 'seq': e['seq']});
+              page.add(sealed.toJson());
             }
             handler.resolve(Response(
               requestOptions: options,
               data: {
                 'envelopes': page,
-                'nextAfterSeq': page.isEmpty ? null : page.last['seq'],
+                'nextAfterSeq': pending.isEmpty ? null : pending.last['seq'],
                 'hasMore': false,
                 'restoreEpoch': 0,
                 'totalRemaining': 0,
@@ -400,10 +399,11 @@ void main() {
       expect(relay.putCount, 1);
       expect(relay.partCount, 0);
       expect(relay.commitCount, 0);
-      // Keyed: the blob is sealed, declares sealed=1, covers the received
-      // HLC, and opens under the workspace key.
-      expect(relay.lastPutQuery!['sealed'], '1');
-      expect(relay.lastPutQuery!['physical'], 1);
+      // Keyed: the blob is sealed, covers the applied seq cursor, and opens
+      // under the workspace key.
+      expect(relay.lastPutQuery!['upToSeq'], 1);
+      expect(relay.lastPutQuery!['keyEpoch'], 0);
+      expect(relay.snapshotSealed, isTrue);
       final blob = relay.snapshotBlob!;
       final opened = await decryptBytes(workspaceKey, blob);
       expect(latin1.decode(opened, allowInvalid: true)
@@ -415,8 +415,7 @@ void main() {
       expect(relay.putCount, 1);
     });
 
-    test('skips when the server snapshot is newer than the received '
-        'watermark', () async {
+    test('skips when the server snapshot already covers the cursor', () async {
       final relay = FakeRelay()
         ..addEnvelope(createEnvelope(node1, 'content'));
       final service = await buildService(relay);
@@ -424,9 +423,8 @@ void main() {
       expect(relay.putCount, 1);
       final sealedBlob = relay.snapshotBlob!;
 
-      // Another device sealed a newer checkpoint at HLC 99: restoring it
-      // advances the received watermark, so the auto-upload gate stays shut.
-      relay.snapshotHlcPhysical = 99;
+      // The server checkpoint covers the tip (upToSeq = 1 == cursorSeq): no re-upload.
+      relay.snapshotUpToSeq = 1;
       await service.pull();
 
       expect(relay.putCount, 1);
@@ -437,13 +435,14 @@ void main() {
         'exists', () async {
       final relay = FakeRelay()
         ..addEnvelope(createEnvelope(node1, 'content'))
-        ..snapshotBlob = Uint8List.fromList(latin1.encode('legacy image'))
-        ..snapshotHlcPhysical = 0;
+        ..snapshotBlob = await encryptBytes(workspaceKey, Uint8List.fromList(latin1.encode('older image')))
+        ..snapshotSealed = true
+        ..snapshotUpToSeq = 0;
       final service = await buildService(relay);
 
       await service.pull();
       expect(relay.putCount, 1);
-      expect(relay.lastPutQuery!['physical'], 1);
+      expect(relay.lastPutQuery!['upToSeq'], 1);
     });
 
     test('the upload watermark persists across a service rebuild', () async {
@@ -465,17 +464,14 @@ void main() {
       expect(relay.putCount, 1);
     });
 
-    test('keyless session never uploads a plaintext snapshot', () async {
-      // The plaintext auto-upload retired with the keyless arms (E2EE is the
-      // only mode): a keyless pull stays green — the plaintext envelope
-      // applies — but no snapshot PUT leaves the client unsealed. The
-      // best-effort boundary absorbs the loud refusal.
+    test('keyless wire pull fails loud and never uploads a snapshot', () async {
+      // E2EE-only v4 wire: a keyless session cannot open sealed envelopes and
+      // fails loud before any checkpoint upload.
       final relay = FakeRelay()
-        ..sealOutgoing = false
-        ..addEnvelope(createEnvelope(node1, 'plain checkpoint'));
+        ..addEnvelope(createEnvelope(node1, 'sealed checkpoint'));
       final service = await buildService(relay, keyed: false);
 
-      await service.pull();
+      await expectLater(service.pull(), throwsA(isA<StateError>()));
       expect(relay.putCount, 0);
       expect(relay.snapshotBlob, isNull);
     });
@@ -494,9 +490,9 @@ void main() {
       expect(relay.putCount, 0);
       expect(relay.commitCount, 1);
       expect(relay.partCount, greaterThan(1));
-      expect(relay.lastCommit!['sealed'], '1');
+      expect(relay.lastCommit!['upToSeq'], 1);
+      expect(relay.lastCommit!['keyEpoch'], 0);
       expect(relay.lastCommit!['upload'], isNotNull);
-      expect(relay.lastCommit!['physical'], 1);
     });
 
     test('sealed size below the chunk threshold rides a single PUT streamed '

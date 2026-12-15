@@ -1,11 +1,10 @@
-import './hlc.dart';
 import './operation_envelope.dart';
 
-/// Request body for `POST /api/relay/v2/batch` (WIRE.md).
+/// Request body for `POST /api/relay/v2/batch` (WIRE.md v4).
 class RelayBatchRequest {
   const RelayBatchRequest({required this.envelopes});
 
-  final List<OperationEnvelope> envelopes;
+  final List<WireEnvelope> envelopes;
 
   Map<String, dynamic> toJson() => {
         'envelopes': envelopes.map((e) => e.toJson()).toList(),
@@ -65,7 +64,7 @@ class CatchUpResponse {
     this.totalRemaining = 0,
   });
 
-  final List<OperationEnvelope> envelopes;
+  final List<WireEnvelope> envelopes;
 
   /// Cursor to adopt and pass back as `afterSeq`. Still set on the final
   /// page (`hasMore == false`) to the last envelope's seq; null only when the
@@ -80,7 +79,7 @@ class CatchUpResponse {
 
   factory CatchUpResponse.fromJson(Map<String, dynamic> json) => CatchUpResponse(
         envelopes: (json['envelopes'] as List<dynamic>? ?? const [])
-            .map((e) => OperationEnvelope.fromJson(e as Map<String, dynamic>))
+            .map((e) => WireEnvelope.fromJson(e as Map<String, dynamic>))
             .toList(),
         nextAfterSeq: (json['nextAfterSeq'] as num?)?.toInt(),
         hasMore: json['hasMore'] as bool? ?? false,
@@ -94,24 +93,26 @@ class CatchUpResponse {
 class LatestSnapshotResponse {
   const LatestSnapshotResponse({
     required this.snapshotId,
-    required this.hlc,
     required this.hasSnapshot,
     required this.restoreEpoch,
     this.upToSeq,
+    this.keyEpoch = 0,
     this.sealed = false,
     this.oldestSeq,
     this.prunedEnvelopeCount,
   });
 
   final String? snapshotId;
-  final Hlc hlc;
   final bool hasSnapshot;
   final int restoreEpoch;
 
   /// Highest envelope seq covered by the snapshot; post-restore catch-up
-  /// resumes from it. Null for snapshots recorded before the seq cursor
-  /// existed — catch up from `0` and rely on operation-id dedupe.
+  /// resumes from it. Null when no snapshot exists — catch up from `0` and
+  /// rely on operation-id dedupe.
   final int? upToSeq;
+
+  /// Keyring epoch the sealed blob was sealed under (default 0).
+  final int keyEpoch;
 
   /// What the blob IS (WIRE.md `GET /relay/v2/snapshot`): true = a SEALED
   /// image (a keyed client sealed it); false = a plaintext derived store
@@ -137,10 +138,10 @@ class LatestSnapshotResponse {
   factory LatestSnapshotResponse.fromJson(Map<String, dynamic> json) =>
       LatestSnapshotResponse(
         snapshotId: json['snapshotId'] as String?,
-        hlc: Hlc.fromJson(json['hlc'] as Map<String, dynamic>),
         hasSnapshot: json['hasSnapshot'] as bool? ?? false,
         restoreEpoch: (json['restoreEpoch'] as num?)?.toInt() ?? 0,
         upToSeq: (json['upToSeq'] as num?)?.toInt(),
+        keyEpoch: (json['keyEpoch'] as num?)?.toInt() ?? 0,
         sealed: json['sealed'] as bool? ?? false,
         oldestSeq: (json['oldestSeq'] as num?)?.toInt(),
         prunedEnvelopeCount: (json['prunedEnvelopeCount'] as num?)?.toInt(),

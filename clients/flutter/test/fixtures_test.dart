@@ -105,32 +105,36 @@ void main() {
     Map<String, dynamic> raw,
     String fixtureName,
   ) async {
-    final envelope = OperationEnvelope.fromJson(raw);
-    expect(
-      envelope.toJson(),
-      raw,
-      reason: '$fixtureName drifted from the wire models',
-    );
-    if (envelope.payload.containsKey(r'$e')) {
-      // The E2EE slot: the app runtime rejects `$e` at apply time
-      // (sibling custody is pending), so the strict registry must NOT
-      // schema-validate the raw slot — but the decrypted plaintext MUST
-      // validate, lockstep with the GTK gate.
+    final payload = raw['payload'];
+    if (payload is Map<String, dynamic> && payload.containsKey(r'$e')) {
+      final stub = WireEnvelope.fromJson(raw);
       expect(
-        () => OperationPayloads.validatePayload(
-            envelope.opType, envelope.payload),
-        throwsFormatException,
-        reason: '$fixtureName raw \$e payload must not be schema-validated',
+        stub.toJson(),
+        raw,
+        reason: '$fixtureName drifted from the v4 wire stub model',
       );
-      final opened = await decryptEnvelope(fixtureWorkspaceKey, envelope);
+      expect(
+        () => OperationEnvelope.fromJson(raw),
+        throwsFormatException,
+        reason: '$fixtureName local model must reject \$e payloads',
+      );
+      final opened = await decryptEnvelope(fixtureWorkspaceKey, stub);
       expect(
         () =>
             OperationPayloads.validatePayload(opened.opType, opened.payload),
         returnsNormally,
         reason: '$fixtureName opened payload failed registry validation '
-            '(${envelope.opType})',
+            '(${opened.opType})',
       );
     } else {
+      final envelope = OperationEnvelope.fromJson(raw);
+      final serialized = envelope.toJson();
+      if (!raw.containsKey('keyEpoch')) serialized.remove('keyEpoch');
+      expect(
+        serialized,
+        raw,
+        reason: '$fixtureName drifted from the wire models',
+      );
       expect(
         () =>
             OperationPayloads.validatePayload(envelope.opType, envelope.payload),
@@ -138,12 +142,12 @@ void main() {
         reason: '$fixtureName payload failed registry validation '
             '(${envelope.opType})',
       );
+      expect(
+        OperationPayloads.isKnownOpType(envelope.opType),
+        isTrue,
+        reason: '$fixtureName carries an op type outside the op registry',
+      );
     }
-    expect(
-      OperationPayloads.isKnownOpType(envelope.opType),
-      isTrue,
-      reason: '$fixtureName carries an op type outside the op registry',
-    );
   }
 
   group('fixture parity (monorepo canonical fixtures)', () {

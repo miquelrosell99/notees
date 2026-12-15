@@ -9,6 +9,8 @@ import 'package:notees/data/repositories/relay_ws_client.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 /// Lifecycle races for the realtime wiring: start→stop→start, stop while
 /// the workspace lookup is in flight, double start, workspace switch
 /// (stop-old/start-new URL), and the error surface.
@@ -99,6 +101,7 @@ void main() {
         return conn;
       };
       await service.setWorkspaceId(workspaceId);
+      service.workspaceKey = testWireKey;
     });
 
     tearDown(() async {
@@ -134,9 +137,9 @@ void main() {
         'type': 'ops',
         'wsProtocolVersion': 2,
         'envelopes': [
-          {
+          await sealTestWireEnvelope({
             'id': '0192a000-0000-7000-8000-000000000001',
-            'protocolVersion': 3,
+            'protocolVersion': 4,
             'workspaceId': workspaceId,
             'actorId': '30000000-0000-4000-8000-000000000001',
             'deviceId': device,
@@ -149,7 +152,7 @@ void main() {
               'classIds': <String>[],
             },
             'timestamp': '2026-09-24T12:00:00.000Z',
-          },
+          }),
         ],
         'seqs': const {},
       }));

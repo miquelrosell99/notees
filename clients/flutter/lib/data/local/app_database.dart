@@ -96,7 +96,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 45,
+          version: 46,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -111,7 +111,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 45,
+          version: 46,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -119,7 +119,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 45,
+      version: 46,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -171,6 +171,7 @@ class AppDatabase {
     await _migrateV42(db);
     await _migrateV43(db);
     await _migrateV44(db);
+    await _migrateV46(db);
     await _createPendingAsset(db);
   }
 
@@ -310,6 +311,9 @@ class AppDatabase {
     }
     if (oldVersion < 45) {
       await _createPendingAsset(db);
+    }
+    if (oldVersion < 46) {
+      await _migrateV46(db);
     }
   }
 
@@ -1759,6 +1763,16 @@ class AppDatabase {
     );
   }
 
+  /// Envelope v4 watermarks checkpoints by server seq (`upToSeq`), not HLC.
+  Future<void> _migrateV46(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      'sync_watermark',
+      'uploaded_snapshot_seq',
+      'INTEGER',
+    );
+  }
+
   Future<void> _migrateSyncWatermarkV13(Database db) async {
     // Adds the server-assigned seq catch-up cursor. Existing rows read as
     // cursor 0 = full catch-up; re-applied envelopes are deduped by op id.
@@ -1984,6 +1998,7 @@ class AppDatabase {
     await _migrateV42(db);
     await _migrateV43(db);
     await _migrateV44(db);
+    await _migrateV46(db);
     await _createPendingAsset(db);
   }
 

@@ -1,11 +1,10 @@
-"""Tests for the E2EE payload-slot decryption port (core/protocol/crypto.py).
+"""Tests for the E2EE v4 envelope seal port (core/protocol/crypto.py).
 
-The byte-pinned fixture ``tests/fixtures/wire/envelope-encrypted.json`` is the
-contract: its ``crypto.workspaceKey`` (b64u 32 bytes) opens both envelopes,
-and the opened payloads must deep-equal the expected plaintexts (UTF-8 JSON of
-the payload object, AAD = ``{id}.{workspaceId}``, tag-first ``ct``). The
-negatives pin the tag-first layout — a port that feeds ``ct ‖ tag`` to the
-GCM primitive (the WebCrypto seal layout) fails here.
+The byte-pinned fixture ``tests/fixtures/wire/envelope-encrypted.json`` and
+the shared known-answer vectors in ``packages/protocol/test-vectors/e2ee.json``
+are the contract: ``crypto.workspaceKey`` (b64u 32 bytes) opens every v4 stub
+(AAD = ``{id}.{workspaceId}.{keyEpoch}.{keyId ?? ""}``, tag-first ``ct``), and
+the negatives pin the tag-first layout and the sealed-metadata boundary.
 """
 
 from __future__ import annotations
@@ -21,7 +20,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from notees_gtk.core.protocol.crypto import (
     GCM_TAG_BYTES,
     KdfRecord,
+    KeyringCrypto,
     WorkspaceKeyCrypto,
+    WorkspaceKeyring,
     b64u_decode,
     b64u_encode,
     create_kdf_record,
@@ -38,13 +39,16 @@ from notees_gtk.core.protocol.crypto import (
     generate_workspace_key,
     key_verifier_of,
     open_asset_if_sealed,
+    pad_inner_envelope,
     scrypt_key_bytes,
     seal_asset_if_keyed,
+    subtree_key_id_of,
     unwrap_master_key,
     unwrap_workspace_key,
     wrap_workspace_key,
+    write_capability_hash_of,
 )
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.models import InnerEnvelopeV4, RelayEnvelope, WireEnvelope
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "wire" / "envelope-encrypted.json"
 
@@ -58,6 +62,10 @@ EXPECTED_PAYLOADS: dict[str, dict[str, Any]] = {
     "0192a000-0000-7000-8000-0000000000fb": {
         "objectId": "0192a000-0000-7000-8000-0000000000fc",
         "icon": "book",
+    },
+    "0192a000-0000-7000-8000-0000000000fc": {
+        "objectId": "0192a000-0000-7000-8000-0000000000fc",
+        "contentAst": [{"type": "text", "text": "Padded v4 metadata"}],
     },
 }
 
@@ -75,8 +83,8 @@ def workspace_key(fixture: dict[str, Any]) -> bytes:
 
 
 @pytest.fixture()
-def envelopes(fixture: dict[str, Any]) -> list[RelayEnvelope]:
-    return [RelayEnvelope.model_validate(item) for item in fixture["envelopes"]]
+def envelopes(fixture: dict[str, Any]) -> list[WireEnvelope]:
+    return [WireEnvelope.model_validate(item) for item in fixture["envelopes"]]
 
 
 def test_b64u_decode_unpadded_urlsafe() -> None:
@@ -84,31 +92,45 @@ def test_b64u_decode_unpadded_urlsafe() -> None:
     assert b64u_decode(encoded) == bytes([251, 255, 190, 239, 0, 1, 2, 3])
 
 
-def test_fixture_key_opens_both_envelopes_to_the_expected_plaintexts(
+def test_fixture_key_opens_all_envelopes_to_the_expected_plaintexts(
     workspace_key: bytes,
-    envelopes: list[RelayEnvelope],
+    envelopes: list[WireEnvelope],
 ) -> None:
     for envelope in envelopes:
         opened = decrypt_envelope(workspace_key, envelope)
         assert opened.payload == EXPECTED_PAYLOADS[envelope.id]
+        assert opened.actor_id not in envelope.model_dump_json()
 
 
-def test_decrypt_envelope_refuses_plaintext(envelopes: list[RelayEnvelope]) -> None:
-    """E2EE-only wire: a plaintext envelope raises ValueError instead of passing through."""
-    plain = envelopes[0].model_copy(update={"payload": {"objectId": "x"}})
-    with pytest.raises(ValueError, match="refusing plaintext envelope"):
-        decrypt_envelope(b"\x00" * 32, plain)
+def test_decrypt_envelope_refuses_plaintext(envelopes: list[WireEnvelope]) -> None:
+    """E2EE-only v4 wire: plaintext stubs and local `$e` envelopes both fail validation."""
+    with pytest.raises(ValueError, match="encrypted payload"):
+        WireEnvelope.model_validate({**envelopes[0].model_dump(mode="json", by_alias=True), "payload": {"objectId": "x"}})
+    with pytest.raises(ValueError, match="plaintext"):
+        RelayEnvelope.model_validate({
+            "id": envelopes[0].id,
+            "protocolVersion": 4,
+            "workspaceId": envelopes[0].workspace_id,
+            "actorId": "0192a000-0000-7000-8000-000000000002",
+            "deviceId": "d",
+            "hlc": {"physical": 1, "logical": 0},
+            "opType": "object.create",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "payload": envelopes[0].payload,
+        })
 
 
-def test_wrong_aad_fails(workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+def test_wrong_aad_fails(workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
     victim = envelopes[0]
     other_id = "0192a000-0000-7000-8000-0000000000ff"
     tampered = victim.model_copy(update={"id": other_id})
     with pytest.raises(ValueError, match="decryption failed"):
         decrypt_payload(workspace_key, envelope_aad(tampered), victim.payload["$e"])
+    with pytest.raises(ValueError, match="decryption failed"):
+        decrypt_payload(workspace_key, envelope_aad(victim.model_copy(update={"key_epoch": 1})), victim.payload["$e"])
 
 
-def test_tampered_ciphertext_fails(workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+def test_tampered_ciphertext_fails(workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
     slot = envelopes[0].payload["$e"]
     raw = bytearray(b64u_decode(slot["ct"]))
     raw[-1] ^= 0xFF
@@ -117,7 +139,7 @@ def test_tampered_ciphertext_fails(workspace_key: bytes, envelopes: list[RelayEn
         decrypt_payload(workspace_key, envelope_aad(envelopes[0]), tampered)
 
 
-def test_ct_tag_misread_fails(workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+def test_ct_tag_misread_fails(workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
     """A port reading the slot as WebCrypto's ``ct ‖ tag`` fails the fixture."""
     slot = envelopes[0].payload["$e"]
     raw = b64u_decode(slot["ct"])
@@ -129,7 +151,7 @@ def test_ct_tag_misread_fails(workspace_key: bytes, envelopes: list[RelayEnvelop
         decrypt_payload(workspace_key, envelope_aad(envelopes[0]), misread)
 
 
-def test_wrong_key_fails(fixture: dict[str, Any], envelopes: list[RelayEnvelope]) -> None:
+def test_wrong_key_fails(fixture: dict[str, Any], envelopes: list[WireEnvelope]) -> None:
     other = b64u_decode(fixture["crypto"]["workspaceKey"])
     wrong = bytes(byte ^ 0xFF for byte in other)
     with pytest.raises(ValueError, match="decryption failed"):
@@ -300,43 +322,100 @@ class TestWorkspaceKeyWrap:
 
 
 class TestEncryptPayload:
-    def test_round_trip_inverts_to_the_same_payload(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+    def test_round_trip_inverts_to_the_same_payload(self, workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
         envelope = envelopes[0]
         slot = encrypt_payload(workspace_key, envelope_aad(envelope), EXPECTED_PAYLOADS[envelope.id])
         assert set(slot) == {"$e"}
         opened = decrypt_payload(workspace_key, envelope_aad(envelope), slot["$e"])
         assert opened == EXPECTED_PAYLOADS[envelope.id]
 
-    def test_slot_ct_is_tag_first(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+    def test_slot_ct_is_tag_first(self, workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
         envelope = envelopes[0]
         slot = encrypt_payload(workspace_key, envelope_aad(envelope), EXPECTED_PAYLOADS[envelope.id])["$e"]
         raw = b64u_decode(slot["ct"])
         assert len(b64u_decode(slot["iv"])) == 12
-        assert len(raw) > 16
-        # The fixture's own slot opens with the same layout — byte-layout parity.
-        fixture_raw = b64u_decode(envelope.payload["$e"]["ct"])
-        assert len(raw) == len(fixture_raw)
+        assert len(raw) == 16 + len(json.dumps(EXPECTED_PAYLOADS[envelope.id], separators=(",", ":")).encode())
+        assert decrypt_payload(workspace_key, envelope_aad(envelope), slot) == EXPECTED_PAYLOADS[envelope.id]
 
-    def test_aad_binds_the_ciphertext(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
+    def test_aad_binds_the_ciphertext(self, workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
         envelope = envelopes[0]
         slot = encrypt_payload(workspace_key, envelope_aad(envelope), EXPECTED_PAYLOADS[envelope.id])
         other_id = "0192a000-0000-7000-8000-0000000000ff"
         with pytest.raises(ValueError, match="decryption failed"):
-            decrypt_payload(workspace_key, f"{other_id}.{envelope.workspace_id}", slot["$e"])
+            decrypt_payload(workspace_key, f"{other_id}.{envelope.workspace_id}.0.", slot["$e"])
 
-    def test_encrypt_envelope_preserves_everything_but_payload(
-        self, workspace_key: bytes, envelopes: list[RelayEnvelope]
+    def test_encrypt_envelope_seals_metadata_and_round_trips(
+        self, workspace_key: bytes, envelopes: list[WireEnvelope]
     ) -> None:
-        original = envelopes[0]
-        envelope = original.model_copy(update={"payload": EXPECTED_PAYLOADS[original.id]})
-        sealed = encrypt_envelope(workspace_key, envelope)
-        assert sealed.id == envelope.id
-        assert sealed.hlc == envelope.hlc
-        assert sealed.op_type == envelope.op_type
-        assert sealed.affected_node_ids == envelope.affected_node_ids
+        stub = envelopes[0]
+        local = decrypt_envelope(workspace_key, stub)
+        sealed = encrypt_envelope(workspace_key, local)
+        assert sealed.id == local.id
+        assert sealed.key_epoch == local.key_epoch
         assert "$e" in sealed.payload
+        wire_json = sealed.model_dump_json(by_alias=True)
+        assert local.actor_id not in wire_json
+        assert local.device_id not in wire_json
+        assert local.op_type not in wire_json
         opened = decrypt_envelope(workspace_key, sealed)
-        assert opened.payload == EXPECTED_PAYLOADS[envelope.id]
+        assert opened == local
+
+
+class TestEnvelopeV4KnownAnswerVectors:
+    """Cross-language pins from ``packages/protocol/test-vectors/e2ee.json``."""
+
+    @pytest.fixture()
+    def vectors(self) -> dict[str, Any]:
+        path = Path(__file__).resolve().parents[3] / "packages" / "protocol" / "test-vectors" / "e2ee.json"
+        return json.loads(path.read_text())
+
+    def test_envelope_v4_vectors_open_and_reject_tampered_epoch(self, vectors: dict[str, Any]) -> None:
+        for vec in vectors["envelopeV4"]:
+            key = b64u_decode(vec["keyB64u"])
+            wire = WireEnvelope.model_validate({**vec["stub"], "protocolVersion": 4, "payload": {"$e": vec["slot"]}})
+            assert envelope_aad(wire) == vec["aad"]
+            opened = decrypt_envelope(key, wire)
+            inner = InnerEnvelopeV4.model_validate(json.loads(vec["innerJson"]))
+            assert opened.to_inner() == inner
+            if "paddedInnerJson" in vec:
+                padded_bytes = json.dumps(json.loads(vec["paddedInnerJson"]), separators=(",", ":"), ensure_ascii=False).encode()
+                assert len(padded_bytes) % vec["paddingBucket"] == 0
+            with pytest.raises(ValueError, match="decryption failed"):
+                decrypt_envelope(key, wire.model_copy(update={"key_epoch": wire.key_epoch + 1}))
+
+    def test_pad_inner_envelope_hits_bucket(self) -> None:
+        inner = {"actorId": "a", "payload": {"text": "héllo"}}
+        padded = pad_inner_envelope(inner, 256)
+        assert "pad" in padded
+        assert pad_inner_envelope(inner, 0) == inner
+
+    def test_subtree_capability_vectors_are_exact(self, vectors: dict[str, Any]) -> None:
+        for vec in vectors["subtreeKeys"]:
+            assert subtree_key_id_of(b64u_decode(vec["subtreeKeyB64u"])) == vec["keyId"]
+            assert write_capability_hash_of(b64u_decode(vec["tokenB64u"])) == vec["tokenHash"]
+
+    def test_keyring_selects_active_epoch_for_writes_and_key_epoch_for_reads(self) -> None:
+        key0, key1 = b"\x11" * 32, b"\x22" * 32
+        local = RelayEnvelope.model_validate({
+            "id": "0192a000-0000-7000-8000-0000000000f9",
+            "protocolVersion": 4,
+            "workspaceId": "0192a000-0000-7000-8000-000000000001",
+            "actorId": "0192a000-0000-7000-8000-000000000002",
+            "deviceId": "d",
+            "hlc": {"physical": 1, "logical": 0},
+            "opType": "object.update",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "payload": {"objectId": "0192a000-0000-7000-8000-0000000000aa", "icon": "star"},
+        })
+        wire0 = KeyringCrypto(WorkspaceKeyring(active_epoch=0, epoch_keys={0: key0})).encrypt_envelope(local)
+        rotated = KeyringCrypto(WorkspaceKeyring(active_epoch=1, epoch_keys={0: key0, 1: key1}))
+        wire1 = rotated.encrypt_envelope(local)
+        assert wire0.key_epoch == 0
+        assert wire1.key_epoch == 1
+        assert rotated.decrypt_envelope(wire0) == local
+        assert rotated.decrypt_envelope(wire1) == local.model_copy(update={"key_epoch": 1})
+        with pytest.raises(ValueError, match="epoch 1"):
+            KeyringCrypto(WorkspaceKeyring(active_epoch=0, epoch_keys={0: key0})).decrypt_envelope(wire1)
 
 
 class TestBytesEncryption:
@@ -361,20 +440,19 @@ class TestWorkspaceKeyCryptoProvider:
     """The engine provider surface (the TS ``EnvelopeCrypto`` port)."""
 
     def test_envelope_round_trip_through_the_provider(
-        self, workspace_key: bytes, envelopes: list[RelayEnvelope]
+        self, workspace_key: bytes, envelopes: list[WireEnvelope]
     ) -> None:
         provider = WorkspaceKeyCrypto(workspace_key)
-        original = envelopes[0]
-        envelope = original.model_copy(update={"payload": EXPECTED_PAYLOADS[original.id]})
+        envelope = provider.decrypt_envelope(envelopes[0])
         sealed = provider.encrypt_envelope(envelope)
         assert "$e" in sealed.payload
-        assert provider.decrypt_envelope(sealed).payload == EXPECTED_PAYLOADS[envelope.id]
+        assert provider.decrypt_envelope(sealed) == envelope
 
-    def test_plaintext_envelope_refused(self, workspace_key: bytes, envelopes: list[RelayEnvelope]) -> None:
-        provider = WorkspaceKeyCrypto(workspace_key)
-        plain = envelopes[0].model_copy(update={"payload": {"objectId": "x"}})
-        with pytest.raises(ValueError, match="refusing plaintext envelope"):
-            provider.decrypt_envelope(plain)
+    def test_plaintext_envelope_refused(self, workspace_key: bytes, envelopes: list[WireEnvelope]) -> None:
+        with pytest.raises(ValueError, match="encrypted payload"):
+            WorkspaceKeyCrypto(workspace_key).decrypt_envelope(
+                envelopes[0].model_dump(mode="json", by_alias=True) | {"payload": {"objectId": "x"}}
+            )
 
     def test_bytes_round_trip_and_wrong_key(self, workspace_key: bytes) -> None:
         provider = WorkspaceKeyCrypto(workspace_key)

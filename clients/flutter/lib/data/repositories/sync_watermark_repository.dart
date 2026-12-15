@@ -101,45 +101,34 @@ class SyncWatermarkRepository {
     return rows.first['restore_epoch'] as int? ?? 0;
   }
 
-  /// The HLC this device last covered with a client-uploaded snapshot
-  /// (`uploadedSnapshotHlc` in the TS engine), or null when never uploaded.
-  /// Durable across restarts; a workspace reset drops it.
-  Future<Hlc?> getUploadedSnapshotHlc(String workspaceId) async {
+  /// The server `upToSeq` this device last covered with a client-uploaded
+  /// checkpoint (`uploadedSnapshotSeq` in the TS engine), or null when never
+  /// uploaded. Durable across restarts; a workspace reset drops it.
+  Future<int?> getUploadedSnapshotSeq(String workspaceId) async {
     final db = await _database.database;
     final rows = await db.query(
       'sync_watermark',
-      columns: [
-        'uploaded_snapshot_hlc_physical',
-        'uploaded_snapshot_hlc_logical',
-      ],
+      columns: ['uploaded_snapshot_seq'],
       where: 'workspace_id = ?',
       whereArgs: [workspaceId],
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    final row = rows.first;
-    final physical = row['uploaded_snapshot_hlc_physical'];
-    if (physical == null) return null;
-    return Hlc(
-      physical: physical as int,
-      logical: row['uploaded_snapshot_hlc_logical'] as int? ?? 0,
-    );
+    return rows.first['uploaded_snapshot_seq'] as int?;
   }
 
-  /// Records the covering HLC of a client-uploaded snapshot, preserving the
-  /// row's other watermark columns (a first insert seeds a zero received
-  /// watermark — the catch-up overwrites it).
-  Future<void> setUploadedSnapshotHlc(String workspaceId, Hlc hlc) async {
+  /// Records the covering server seq of a client-uploaded checkpoint,
+  /// preserving the row's other watermark columns.
+  Future<void> setUploadedSnapshotSeq(String workspaceId, int upToSeq) async {
     final db = await _database.database;
     await db.rawInsert(
       'INSERT INTO sync_watermark ('
       'workspace_id, hlc_physical, hlc_logical, restore_epoch, cursor_seq, '
-      'uploaded_snapshot_hlc_physical, uploaded_snapshot_hlc_logical) '
-      'VALUES (?, 0, 0, 0, 0, ?, ?) '
+      'uploaded_snapshot_seq) '
+      'VALUES (?, 0, 0, 0, 0, ?) '
       'ON CONFLICT(workspace_id) DO UPDATE SET '
-      'uploaded_snapshot_hlc_physical = excluded.uploaded_snapshot_hlc_physical, '
-      'uploaded_snapshot_hlc_logical = excluded.uploaded_snapshot_hlc_logical',
-      [workspaceId, hlc.physical, hlc.logical],
+      'uploaded_snapshot_seq = excluded.uploaded_snapshot_seq',
+      [workspaceId, upToSeq],
     );
   }
 

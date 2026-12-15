@@ -2,77 +2,29 @@
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-0000000000f2",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "client": "web",
-      "hlc": {
-        "physical": 1727200001000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-000000000011"
-      ],
-      "opType": "object.create",
-      "timestamp": "2026-09-24T12:00:01.000Z",
+      "keyEpoch": 0,
       "payload": {
-        "objectId": "0192a000-0000-7000-8000-000000000011",
-        "presentAsMain": true,
-        "classIds": [
-          "00000000-0000-0000-0001-000000000025"
-        ],
-        "name": "The Structure of Scientific Revolutions",
-        "contentAst": [],
-        "parentId": null
-      }
+        "$e": {
+          "iv": "n_Z57zzkcci7-CJk",
+          "ct": "SZJbSyEcRIru1so5ZLMD_iQrfIBaPugeuGEo4f3YyLmwqpBNXug5LFkmkRGL4nb0B71cXbUXVC9BLlxc9SVARTPKSk2LYM4RAI3jKQEYtDs8uhAuQg_8hMTUC4N-yyoSmvew8Nfbptms6yVfgRVLgGS6v_wMjcJTKxVngHb0es6_pD2WL9qUNnbsxZII_eQ7Ovp_4u48eOWhatxMWj2nNoBpQFLTcIoP5A3PH6RMK32IX2fjW45D_FNeyJsPb81U_TuKC_c-BTBqDs_dqk4SrzxP4cR5vu80l50y-1XR_4QT9W-s5yLuWb8moxiw4pM5gs9ufpBpdSIF1cXP08GJApJjQYorNliveO4NzrycUgsSUJMWBOfytFpFhxhukxn2CuRobLyRdR3MlbIfMUqjqsCk7zbt4ceVw1qJE2Lr6i3kaxVzrpKP5Arq1RGkArMMzdps9DfecdCyAEIPSooXmZgQKhauwL4qfOsuonZ6M-c1am4vr1-Ox0ov5JYRqTvJV1qnGeNxja12Uz7ZR9oFZaCZZUTUDvHv6wolKHcUOHHKy7IEZyI8"
+        }
+      },
+      "keyId": null
     },
     {
       "id": "0192a000-0000-7000-8000-000000000101",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "client": "web",
-      "hlc": {
-        "physical": 1727200002000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-000000000010"
-      ],
-      "opType": "object.update",
-      "timestamp": "2026-09-24T12:00:02.000Z",
+      "keyEpoch": 0,
       "payload": {
-        "objectId": "0192a000-0000-7000-8000-000000000010",
-        "contentAst": [
-          {
-            "type": "text",
-            "text": "Kuhn "
-          },
-          {
-            "type": "typed_link",
-            "verb": "cites",
-            "text": "cites",
-            "metadata": {
-              "locator": "p. 42",
-              "candidateSpans": [
-                "tok_3",
-                "tok_7"
-              ]
-            }
-          },
-          {
-            "type": "text",
-            "text": " earlier work on "
-          },
-          {
-            "type": "mention",
-            "targetNodeId": "0192a000-0000-7000-8000-000000000011",
-            "text": "The Structure of Scientific Revolutions"
-          }
-        ]
-      }
+        "$e": {
+          "iv": "prEablXUtMnIx05T",
+          "ct": "phyJiNkT4QuftoUHShhOFeUaZGvWotUXTF5U81S9feJQMH26DIjSo66H0EYL9YXbwrITbll-MU-ypx50wu5LYpjC8eUQm6AHmIyfY9zYIHEDNvbrtmwso7SP9nyIBWAAmh1HUyMUVJ3dx4pEu_Q8MVvBEnEQ_1-uBB8Tahx6TAlO6hfVzF_p1uy3zd0Kepi6CdfRNlyeKbbNR9kWP6dovWDjI2Y8atkNsC3zth2ZQuocGzwWDTCaHJfkGiZprIJhn2nEu4y_YxYE7O_m-yT3nvYLyOcUzlS8tq0aiiyS2ut083uzZc5LfMSD9YjAQCOlmuuvxsJAcVgml8YlX0BCtnIBaAbbieIhjhRWKfG95fXdjp_VCeU-owUKV11pV68P5kUJWPH667VcXQepykFPHOL8DqfEswGddfL5lc5OIGLR1gB8UIY1tPVtkR3DBfgx5yrisQzMuu9i9JyH-MoIAEeHVjr-h61TkWB2fMaYyBekqRy7BUCmyTg9FEZdybbeSddSB6XArQDlBzfQybtbx8lmx7xBCZ3U7wgwTtgmRY73g-YlZsCJuEueH2PxDSUz84R3fvu9q-jcjcD2CgpGNv8IaC6yDTQFhgkuEa2Yr8pawl4ugiO-S57G4bdoLmA9lGwFmWuThA2QAZSyh7pNQcX0X5bATyHD9sQi0UzqD6Vw9t7AxK2WN1EdSw3T0ZFQ-9D3NdtPAW2c4LDpuTB82tjAkePeCRXFkudkAsfeNb25Onw56Ru2QOdDTdpR17UIAAQdFWkyRq9awEx1qMyb0bJo9RaIRfcioRIYZBXZ3cO3xbWhLLB0yL3f6Mv6BESmGj4uWVcSPsfjh1dxqJikCUbZYflnqu9tutA5fVs-PnBqAC22nOuG6DMFw8c"
+        }
+      },
+      "keyId": null
     }
   ]
 }

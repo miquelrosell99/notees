@@ -23,7 +23,7 @@ import pytest
 from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.content import validate_content_ast
 from notees_gtk.core.protocol.crypto import b64u_decode, decrypt_envelope
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
 from notees_gtk.core.protocol.payloads import validate_payload
 from notees_gtk.data.errors import (
     CycleError,
@@ -128,7 +128,7 @@ def load_fixture(name: str) -> list[dict[str, Any]]:
     if isinstance(crypto, dict) and isinstance(crypto.get("workspaceKey"), str):
         key = b64u_decode(crypto["workspaceKey"])
         docs = [
-            decrypt_envelope(key, RelayEnvelope.model_validate(item)).model_dump(
+            decrypt_envelope(key, WireEnvelope.model_validate(item)).model_dump(
                 mode="json", by_alias=True, exclude_none=True
             )
             for item in docs
@@ -197,7 +197,7 @@ def base_store(tmp_path: Path) -> LocalStore:
     for payload, physical in seeds:
         envelope = RelayEnvelope.model_validate(
             {
-                "protocolVersion": 3,
+                "protocolVersion": 4,
                 "workspaceId": WS,
                 "actorId": "0192a000-0000-7000-8000-000000000002",
                 "deviceId": "fixture-test-device",
@@ -815,7 +815,7 @@ class TestObjectDeleteClassRoutingFixture:
         restore = RelayEnvelope.model_validate(
             {
                 "id": "0192a000-0000-7000-8000-000000000a99",
-                "protocolVersion": 3,
+                "protocolVersion": 4,
                 "workspaceId": WS,
                 "actorId": "0192a000-0000-7000-8000-000000000002",
                 "deviceId": "fixture-test-device",
@@ -1201,7 +1201,7 @@ class TestTrashEmptyFixture:
         self._replay(store)
         second = RelayEnvelope.model_validate(
             {
-                "protocolVersion": 3,
+                "protocolVersion": 4,
                 "workspaceId": WS,
                 "actorId": "0192a000-0000-7000-8000-000000000002",
                 "deviceId": "fixture-test-device",
@@ -2328,7 +2328,7 @@ class TestCardReviewFixture:
         # guard just as loud (MoveGuardError — the write-time-impossible law).
         plain = RelayEnvelope.model_validate(
             {
-                "protocolVersion": 3,
+                "protocolVersion": 4,
                 "workspaceId": WS,
                 "actorId": "0192a000-0000-7000-8000-000000000002",
                 "deviceId": "fixture-test-device",

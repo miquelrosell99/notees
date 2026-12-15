@@ -14,6 +14,8 @@ import 'package:notees/domain/services/editor_save_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 /// Editor save path on the content grammar: titles ride object.update
 /// contentAst (title-is-content — the protocol has no scalar name slot),
 /// content rides contentAst, and block moves pass the previous sibling as
@@ -109,7 +111,7 @@ void main() {
     Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
         (await decryptEnvelope(
           SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
-          OperationEnvelope.fromJson(wire),
+          WireEnvelope.fromJson(wire),
         ))
             .payload;
 
@@ -153,7 +155,9 @@ void main() {
         deletedUuids: const [],
       );
 
-      final ops = [for (final e in pushed) e['opType'] as String];
+      final ops = [
+        for (final e in pushed) (await openTestWireEnvelope(e)).opType,
+      ];
       // One title op + two content ops (no deletes, no moves: parents match).
       expect(ops, [
         'object.update',
@@ -196,9 +200,10 @@ void main() {
         deletedUuids: const [blockC],
       );
 
-      final moves = pushed.where((e) => e['opType'] == 'object.move').toList();
+      final opened = await Future.wait(pushed.map(openTestWireEnvelope));
+      final moves = opened.where((e) => e.opType == 'object.move').toList();
       expect(moves, hasLength(1));
-      final movePayload = await openPayload(moves.single);
+      final movePayload = moves.single.payload;
       expect(movePayload, {
         'objectId': blockB,
         'parentId': pageUuid,

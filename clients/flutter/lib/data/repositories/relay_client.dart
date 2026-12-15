@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
-import '../../domain/models/relay/hlc.dart';
 import '../../domain/models/relay/operation_envelope.dart';
 import '../../domain/models/relay/relay_requests.dart';
 
@@ -28,16 +27,20 @@ class RelayClient {
   static const _snapshotPartPath = '/relay/v2/snapshot/data/part';
   static const _snapshotCommitPath = '/relay/v2/snapshot/data/commit';
 
-  /// Push a batch of operation envelopes to the relay.
+  /// Push a batch of sealed v4 envelopes to the relay.
   ///
-  /// Envelopes are plaintext JSON on the wire; confidentiality comes from the
-  /// transport layer (TLS/Tailscale), not from the envelope itself.
+  /// Only routing stubs cross the wire; [actorId] optionally self-attributes
+  /// the sending device's actor via `X-Actor-Id` without exposing per-op authorship.
   Future<RelayBatchResponse> pushBatch(
-    List<OperationEnvelope> envelopes,
-  ) async {
+    List<WireEnvelope> envelopes, {
+    String? actorId,
+  }) async {
     final response = await dio.post<Map<String, dynamic>>(
       _batchPath,
       data: RelayBatchRequest(envelopes: envelopes).toJson(),
+      options: Options(
+        headers: {'X-Actor-Id': ?actorId},
+      ),
     );
     final data = response.data;
     if (data == null) {
@@ -118,26 +121,20 @@ class RelayClient {
     return LatestSnapshotResponse.fromJson(data);
   }
 
-  /// Upload a client-produced snapshot for [workspaceId] (WIRE.md:
-  /// `PUT /snapshot/data` with the covering HLC as query parameters).
-  /// [sealed] declares the body a SEALED image; the flag rides the snapshot
-  /// row and is served back as `sealed` in `GET /snapshot` meta (the restore
-  /// contract). Callers: the explicit Settings trigger and the pull-time
-  /// auto-upload (`maybeUploadSnapshot` parity), both through the service's
-  /// file-based pipeline ([uploadSnapshotFile]).
+  /// Upload a client-produced sealed checkpoint for [workspaceId] covering
+  /// [upToSeq] under [keyEpoch] (WIRE.md v4 `PUT /snapshot/data`).
   Future<void> uploadSnapshot({
     required String workspaceId,
     required Uint8List bytes,
-    required Hlc hlc,
-    bool sealed = false,
+    required int upToSeq,
+    int keyEpoch = 0,
   }) async {
     await dio.put<List<int>>(
       _snapshotDataPath,
       queryParameters: {
         'workspaceId': workspaceId,
-        'physical': hlc.physical,
-        'logical': hlc.logical,
-        if (sealed) 'sealed': '1',
+        'upToSeq': upToSeq,
+        'keyEpoch': keyEpoch,
       },
       data: bytes,
       options: Options(
@@ -148,14 +145,12 @@ class RelayClient {
   }
 
   /// File-based variant of [uploadSnapshot] for the snapshot pipeline:
-  /// streams the file at [path] as the PUT body without loading it into
-  /// RAM (the image can be tens of MB; sealed snapshots up to 48 MiB ride
-  /// this single-body path — WIRE.md).
+  /// streams the file at [path] as the PUT body without loading it into RAM.
   Future<void> uploadSnapshotFile({
     required String workspaceId,
     required String path,
-    required Hlc hlc,
-    bool sealed = false,
+    required int upToSeq,
+    int keyEpoch = 0,
   }) async {
     final file = File(path);
     final length = await file.length();
@@ -163,9 +158,8 @@ class RelayClient {
       _snapshotDataPath,
       queryParameters: {
         'workspaceId': workspaceId,
-        'physical': hlc.physical,
-        'logical': hlc.logical,
-        if (sealed) 'sealed': '1',
+        'upToSeq': upToSeq,
+        'keyEpoch': keyEpoch,
       },
       data: file.openRead(),
       options: Options(
@@ -200,24 +194,23 @@ class RelayClient {
   }
 
   /// `POST /snapshot/data/commit` — concatenate the upload's staged parts
-  /// 0..[parts]-1, run the relay's sanity gate, and store the checkpoint
-  /// with the same `sealed` flag semantics as the single PUT (WIRE.md).
+  /// 0..[parts]-1 and store the sealed checkpoint covering [upToSeq] under
+  /// [keyEpoch] (WIRE.md v4).
   Future<void> commitSnapshot({
     required String workspaceId,
     required String uploadId,
     required int parts,
-    required Hlc hlc,
-    bool sealed = false,
+    required int upToSeq,
+    int keyEpoch = 0,
   }) async {
     await dio.post<void>(
       _snapshotCommitPath,
       queryParameters: {
         'workspaceId': workspaceId,
-        'physical': hlc.physical,
-        'logical': hlc.logical,
         'upload': uploadId,
         'parts': parts,
-        if (sealed) 'sealed': '1',
+        'upToSeq': upToSeq,
+        'keyEpoch': keyEpoch,
       },
     );
   }

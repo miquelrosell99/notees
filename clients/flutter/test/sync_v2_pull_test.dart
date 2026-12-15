@@ -10,6 +10,8 @@ import 'package:notees/domain/models/sync_v2.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -23,16 +25,16 @@ void main() {
     late AppDatabase database;
     late SyncV2Service syncService;
 
-    Map<String, dynamic> envelopeJson({
+    Future<Map<String, dynamic>> envelopeJson({
       required String id,
       required String opType,
       required Map<String, dynamic> payload,
       int physical = 1,
       String actorId = user1,
     }) =>
-        {
+        sealTestWireEnvelope({
           'id': id,
-          'protocolVersion': 3,
+          'protocolVersion': 4,
           'workspaceId': workspaceId,
           'actorId': actorId,
           'deviceId': 'test-device',
@@ -41,7 +43,7 @@ void main() {
           'opType': opType,
           'payload': payload,
           'timestamp': '2026-09-24T12:00:00.000Z',
-        };
+        });
 
     /// Builds a Dio whose catch-up endpoint serves [pages] in order; a null
     /// page rejects with a connection error (simulating a mid-pull crash).
@@ -154,7 +156,7 @@ void main() {
         database: database,
         dio: buildDio([
           page([
-            envelopeJson(
+            await envelopeJson(
               id: '0192a000-0000-7000-8000-000000000001',
               opType: 'object.create',
               payload: {
@@ -169,6 +171,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       await expectLater(syncService.pull(), throwsA(isA<DioException>()));
       // Page 1 was applied and its cursor persisted despite the crash.
@@ -194,7 +197,7 @@ void main() {
         database: database,
         dio: buildDio([
           page([
-            envelopeJson(
+            await envelopeJson(
               id: '0192a000-0000-7000-8000-000000000001',
               opType: 'object.create',
               payload: {
@@ -203,7 +206,7 @@ void main() {
                 'classIds': const <String>[],
               },
             ),
-            envelopeJson(
+            await envelopeJson(
               id: '0192a000-0000-7000-8000-000000000002',
               opType: 'object.create',
               payload: {
@@ -218,6 +221,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
       await syncService.pull();
 
       expect(await cursorSeq(), 2);
@@ -240,6 +244,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       await syncService.enqueue(type: 'update_content', nodeUuid: node1);
       await syncService.enqueue(type: 'update_node', nodeUuid: node1);
@@ -267,6 +272,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       expect(syncService.hasUserActor, isFalse);
       expect(syncService.actorId, '40000000-0000-4000-8000-000000000001');
@@ -306,7 +312,7 @@ void main() {
         database: database,
         dio: buildDio([
           page([
-            envelopeJson(
+            await envelopeJson(
               id: '0192a000-0000-7000-8000-000000000001',
               opType: 'object.create',
               payload: {
@@ -322,6 +328,7 @@ void main() {
       );
       syncService.onPullProgress = progress.add;
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       await syncService.pull();
 
@@ -339,6 +346,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
       await syncService.enqueue(
         type: 'create',
         nodeUuid: node1,
@@ -398,6 +406,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       await syncService.pull();
 
@@ -467,6 +476,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       final first = syncService.pull();
       // Let the first pull claim the in-flight flight and reach the held page.
@@ -494,6 +504,7 @@ void main() {
         clientId: '40000000-0000-4000-8000-000000000001',
       );
       await syncService.setWorkspaceId(workspaceId);
+      syncService.workspaceKey = testWireKey;
 
       await syncService.enqueue(type: 'delete', nodeUuid: node1);
 
@@ -502,7 +513,7 @@ void main() {
       expect(rows, hasLength(1));
       final envelope = jsonDecode(rows.first['envelope_json'] as String)
           as Map<String, dynamic>;
-      expect(envelope['protocolVersion'], 3);
+      expect(envelope['protocolVersion'], 4);
       expect(envelope['deviceId'], '40000000-0000-4000-8000-000000000001');
       expect(envelope['client'], 'flutter');
       expect(envelope['timestamp'], isNotNull);

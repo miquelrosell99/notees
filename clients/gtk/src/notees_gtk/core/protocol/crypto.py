@@ -21,8 +21,8 @@ byte-pinned contract for the slot, and its comment is authoritative):
 - slot ``iv `` = base64url of the 12-byte GCM nonce;
 - slot ``ct `` = base64url of ``tag(16) ‖ ct `` — TAG FIRST, unlike the
   wrapped-key record format (``iv ‖ tag ‖ ct `` in the server's auth.ts);
-- plaintext payload = UTF-8 JSON of the payload object;
-- GCM AAD = ``{envelope.id}.{envelope.workspaceId} ``.
+- plaintext = UTF-8 JSON of the inner v4 record (``InnerEnvelopeV4 `` + optional ``pad ``);
+- GCM AAD = ``{id}.{workspaceId}.{keyEpoch}.{keyId ?? ""} ``.
 
 Keys are raw 32-byte strings in this port (no WebCrypto ``CryptoKey ``
 equivalent — ``cryptography `` takes bytes throughout). Every custody key
@@ -36,25 +36,28 @@ import hashlib
 import hmac
 import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.models import PROTOCOL_VERSION, InnerEnvelopeV4, RelayEnvelope, WireEnvelope
 
 __all__ = [
     "GCM_NONCE_BYTES",
     "GCM_TAG_BYTES",
+    "PADDING_BUCKET_SIZES",
     "SCRYPT_DKLEN",
     "SCRYPT_N",
     "SCRYPT_P",
     "SCRYPT_R",
     "KdfRecord",
+    "KeyringCrypto",
     "SealedAsset",
     "WorkspaceKeyCrypto",
+    "WorkspaceKeyring",
     "b64u_decode",
     "b64u_encode",
     "create_kdf_record",
@@ -68,14 +71,19 @@ __all__ = [
     "encrypt_payload",
     "envelope_aad",
     "generate_master_key",
+    "generate_subtree_key_bytes",
     "generate_workspace_key",
+    "generate_write_capability_token",
     "key_verifier_of",
     "open_asset_if_sealed",
+    "pad_inner_envelope",
     "scrypt_key_bytes",
     "seal_asset_if_keyed",
+    "subtree_key_id_of",
     "unwrap_master_key",
     "unwrap_workspace_key",
     "wrap_workspace_key",
+    "write_capability_hash_of",
 ]
 
 GCM_NONCE_BYTES = 12
@@ -310,9 +318,54 @@ def unwrap_workspace_key(master_key: bytes, wrapped: str) -> bytes:
 # --- envelope payload encryption (the {"$e": {iv, ct}} slot) -------------------------
 
 
-def envelope_aad(envelope: RelayEnvelope) -> str:
-    """The GCM AAD binding a payload to its envelope: ``{id}.{workspaceId} ``."""
-    return f"{envelope.id}.{envelope.workspace_id}"
+def envelope_aad(envelope: WireEnvelope | RelayEnvelope) -> str:
+    """The v4 GCM AAD: ``{id}.{workspaceId}.{keyEpoch}.{keyId ?? ""} ``."""
+    return f"{envelope.id}.{envelope.workspace_id}.{envelope.key_epoch}.{envelope.key_id or ''}"
+
+
+PADDING_BUCKET_SIZES = (256, 1024, 4096, 16384)
+
+
+def _json_bytes(value: dict[str, Any]) -> bytes:
+    """Compact UTF-8 JSON matching JS ``JSON.stringify`` (literal non-ASCII)."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def pad_inner_envelope(inner: dict[str, Any], bucket_size: int) -> dict[str, Any]:
+    """Pad ``inner `` with random ``pad `` so its JSON reaches a bucket multiple.
+
+    Exact port of ``padInnerEnvelope `` in crypto.ts: ``bucket_size <= 0 ``
+    leaves ``inner `` untouched; otherwise the target is
+    ``ceil((base + 10) / bucket) * bucket `` bytes (10 = ``,\"pad\":\"\" ``).
+    """
+    if bucket_size <= 0:
+        return inner
+    base = len(_json_bytes(inner))
+    target = ((base + 10 + bucket_size - 1) // bucket_size) * bucket_size
+    raw_pad_bytes = max(1, ((target - base - 10) * 3 + 3) // 4)
+    return {**inner, "pad": b64u_encode(secrets.token_bytes(raw_pad_bytes))}
+
+
+def generate_subtree_key_bytes() -> bytes:
+    """Fresh random 256-bit subtree key."""
+    return secrets.token_bytes(32)
+
+
+def subtree_key_id_of(subtree_key_bytes: bytes) -> str:
+    """Public routing id of a subtree key: ``b64u(SHA-256(key))[0..32] ``."""
+    _check_key_bytes("subtree key", subtree_key_bytes)
+    return b64u_encode(hashlib.sha256(subtree_key_bytes).digest())[:32]
+
+
+def generate_write_capability_token() -> bytes:
+    """Fresh random 256-bit bearer write-capability token."""
+    return secrets.token_bytes(32)
+
+
+def write_capability_hash_of(token_bytes: bytes) -> str:
+    """Server-stored hash of a write-capability token: ``b64u(SHA-256(token)) ``."""
+    _check_key_bytes("write capability token", token_bytes)
+    return b64u_encode(hashlib.sha256(token_bytes).digest())
 
 
 def decrypt_payload(workspace_key: bytes, aad: str, slot: dict[str, str]) -> dict[str, Any]:
@@ -355,33 +408,53 @@ def encrypt_payload(workspace_key: bytes, aad: str, payload: dict[str, Any]) -> 
     """
     _check_key_bytes("workspace key", workspace_key)
     iv = secrets.token_bytes(GCM_NONCE_BYTES)
-    # Compact separators — byte parity with the reference's JSON.stringify.
-    sealed = AESGCM(workspace_key).encrypt(
-        iv, json.dumps(payload, separators=(",", ":")).encode("utf-8"), aad.encode("utf-8")
-    )
+    sealed = AESGCM(workspace_key).encrypt(iv, _json_bytes(payload), aad.encode("utf-8"))
     ct, tag = sealed[:-GCM_TAG_BYTES], sealed[-GCM_TAG_BYTES:]
     return {"$e": {"iv": b64u_encode(iv), "ct": b64u_encode(tag + ct)}}
 
 
-def encrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
-    """Seal an envelope's payload; every other field (id, HLC, …) is preserved.
+def encrypt_envelope(
+    workspace_key: bytes,
+    envelope: RelayEnvelope,
+    *,
+    padding_bucket: int = 0,
+    key_epoch: int | None = None,
+) -> WireEnvelope:
+    """Seal a local v4 envelope into the clear wire stub (``encryptEnvelope `` port).
 
-    Mirrors ``encryptEnvelope `` in the reference crypto.ts.
+    Only ``{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e } } ``
+    stays clear; actor, device, client, HLC, timestamp, opType, affectedNodeIds,
+    and payload seal inside ``$e `` (optionally bucket-padded).
     """
-    slot = encrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload)
-    return envelope.model_copy(update={"payload": slot})
+    epoch = envelope.key_epoch if key_epoch is None else key_epoch
+    stub_data: dict[str, Any] = {
+        "id": envelope.id,
+        "protocolVersion": PROTOCOL_VERSION,
+        "workspaceId": envelope.workspace_id,
+        "keyEpoch": epoch,
+        "payload": {"$e": {"iv": "", "ct": ""}},
+    }
+    if envelope.key_id is not None:
+        stub_data["keyId"] = envelope.key_id
+    stub = WireEnvelope.model_validate(stub_data)
+    inner = pad_inner_envelope(
+        envelope.to_inner().model_dump(mode="json", by_alias=True, exclude_none=True),
+        padding_bucket,
+    )
+    slot = encrypt_payload(workspace_key, envelope_aad(stub), inner)
+    return stub.model_copy(update={"payload": slot})
 
 
-def decrypt_envelope(workspace_key: bytes, envelope: RelayEnvelope) -> RelayEnvelope:
-    """Open an envelope's sealed ``$e `` payload (E2EE is the only wire mode).
+def decrypt_envelope(workspace_key: bytes, wire: WireEnvelope) -> RelayEnvelope:
+    """Open a sealed v4 wire stub back into the flat local envelope.
 
-    Mirrors ``decryptEnvelope `` in the reference crypto.ts: a plaintext
-    payload is refused loud — every wire envelope carries ``{"$e": ...} ``.
+    Plaintext payloads, v3 stubs, and malformed inner records fail loud.
     """
-    if "$e" not in envelope.payload:
-        raise ValueError(f"refusing plaintext envelope {envelope.id} ({envelope.op_type}) on the E2EE wire")
-    opened = decrypt_payload(workspace_key, envelope_aad(envelope), envelope.payload["$e"])
-    return envelope.model_copy(update={"payload": opened})
+    parsed = wire if isinstance(wire, WireEnvelope) else WireEnvelope.model_validate(wire)
+    if "$e" not in parsed.payload:
+        raise ValueError(f"refusing plaintext envelope {parsed.id} on the E2EE wire")
+    opened = decrypt_payload(workspace_key, envelope_aad(parsed), parsed.payload["$e"])
+    return RelayEnvelope.from_wire(parsed, InnerEnvelopeV4.model_validate(opened))
 
 
 # --- byte encryption (snapshot blobs) --------------------------------------------------
@@ -494,28 +567,107 @@ def open_asset_if_sealed(workspace_key: bytes | None, iv: str | None, blob: byte
 
 
 @dataclass(frozen=True)
-class WorkspaceKeyCrypto:
-    """The engine's E2EE provider closed over a raw workspace key.
+class WorkspaceKeyring:
+    """Epoch keys + optional subtree capability keys held by one device."""
 
-    The GTK shape of the TS ``EnvelopeCrypto `` (``packages/sync ``): the sync
-    engine is key-agnostic and drives this surface — encrypt/decrypt envelope
-    at the push/apply boundaries, seal/open snapshot bytes. Immutable; the
-    client swaps providers via ``SyncEngine.set_crypto ``.
+    active_epoch: int
+    epoch_keys: dict[int, bytes]
+    subtree_keys: dict[str, bytes] = field(default_factory=dict)
+    padding_bucket: int = 0
+
+    def __post_init__(self) -> None:
+        for key in self.epoch_keys.values():
+            _check_key_bytes("workspace key", key)
+        for key in self.subtree_keys.values():
+            _check_key_bytes("subtree key", key)
+        if self.active_epoch not in self.epoch_keys:
+            raise ValueError(f"active epoch {self.active_epoch} is missing from epoch_keys")
+
+
+@dataclass(frozen=True)
+class KeyringCrypto:
+    """The engine's E2EE provider closed over a :class:`WorkspaceKeyring`.
+
+    Outgoing envelopes + snapshots seal under ``active_epoch ``; incoming
+    envelopes select the key by ``keyId `` (subtree) or ``keyEpoch `` (epoch).
     """
 
+    keyring: WorkspaceKeyring
+
+    @property
+    def active_epoch(self) -> int:
+        return self.keyring.active_epoch
+
+    def encrypt_envelope(self, envelope: RelayEnvelope) -> WireEnvelope:
+        key = (
+            self._subtree_key(envelope.key_id)
+            if envelope.key_id is not None
+            else self._epoch_key(self.keyring.active_epoch)
+        )
+        return encrypt_envelope(key, envelope, padding_bucket=self.keyring.padding_bucket, key_epoch=self.keyring.active_epoch)
+
+    def decrypt_envelope(self, wire: WireEnvelope | dict[str, Any]) -> RelayEnvelope:
+        parsed = wire if isinstance(wire, WireEnvelope) else WireEnvelope.model_validate(wire)
+        key = (
+            self._subtree_key(parsed.key_id)
+            if parsed.key_id is not None
+            else self._epoch_key(parsed.key_epoch)
+        )
+        return decrypt_envelope(key, parsed)
+
+    def encrypt_bytes(self, data: bytes) -> bytes:
+        return encrypt_bytes(self._epoch_key(self.keyring.active_epoch), data)
+
+    def decrypt_bytes(self, data: bytes, key_epoch: int | None = None) -> bytes:
+        return decrypt_bytes(self._epoch_key(self.keyring.active_epoch if key_epoch is None else key_epoch), data)
+
+    def _epoch_key(self, epoch: int) -> bytes:
+        key = self.keyring.epoch_keys.get(epoch)
+        if key is None:
+            raise ValueError(f"workspace key epoch {epoch} is not in this device's keyring")
+        return key
+
+    def _subtree_key(self, key_id: str) -> bytes:
+        key = self.keyring.subtree_keys.get(key_id)
+        if key is None:
+            raise ValueError(f"subtree key {key_id} is not in this device's keyring")
+        return key
+
+
+@dataclass(frozen=True)
+class WorkspaceKeyCrypto:
+    """Single-epoch :class:`KeyringCrypto` (epoch 0 unless ``active_epoch `` is given)."""
+
     workspace_key: bytes
+    active_epoch: int = 0
+    padding_bucket: int = 0
 
     def __post_init__(self) -> None:
         _check_key_bytes("workspace key", self.workspace_key)
 
-    def encrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope:
-        return encrypt_envelope(self.workspace_key, envelope)
+    def _provider(self) -> KeyringCrypto:
+        return KeyringCrypto(
+            WorkspaceKeyring(
+                active_epoch=self.active_epoch,
+                epoch_keys={self.active_epoch: self.workspace_key},
+                padding_bucket=self.padding_bucket,
+            )
+        )
 
-    def decrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope:
-        return decrypt_envelope(self.workspace_key, envelope)
+    @property
+    def keyring(self) -> WorkspaceKeyring:
+        return self._provider().keyring
+
+    def encrypt_envelope(self, envelope: RelayEnvelope) -> WireEnvelope:
+        return self._provider().encrypt_envelope(envelope)
+
+    def decrypt_envelope(self, wire: WireEnvelope) -> RelayEnvelope:
+        return self._provider().decrypt_envelope(wire)
 
     def encrypt_bytes(self, data: bytes) -> bytes:
         return encrypt_bytes(self.workspace_key, data)
 
-    def decrypt_bytes(self, data: bytes) -> bytes:
+    def decrypt_bytes(self, data: bytes, key_epoch: int | None = None) -> bytes:
+        if key_epoch is not None and key_epoch != self.active_epoch:
+            raise ValueError(f"workspace key epoch {key_epoch} is not in this device's keyring")
         return decrypt_bytes(self.workspace_key, data)

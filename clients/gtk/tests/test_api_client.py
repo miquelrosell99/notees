@@ -35,12 +35,11 @@ from notees_gtk.core.api import (
     classify_response,
 )
 from notees_gtk.core.api.errors import ApiError
-from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.models import (
     MAX_ENVELOPE_SIZE_BYTES,
     BatchRequest,
     CatchUpPaginatedResponse,
-    RelayEnvelope,
+    WireEnvelope,
 )
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -81,7 +80,7 @@ def _make_client(handler: Handler, **kwargs: Any) -> tuple[NoteesClient, list[ht
     return NoteesClient(BASE_URL, transport=httpx.MockTransport(recording), **kwargs), requests
 
 
-def _batch_envelopes() -> list[RelayEnvelope]:
+def _batch_envelopes() -> list[WireEnvelope]:
     raw = json.loads((FIXTURES / "batch-request.json").read_text())
     return BatchRequest.model_validate(raw).envelopes
 
@@ -126,9 +125,12 @@ class TestApiKeyAuth:
                     "envelopeCount": 0,
                     "snapshotCount": 0,
                     "compactedOperationCount": 0,
-                    "maxHlc": {"physical": 0, "logical": 0},
+                    "oldestSeq": None,
+                    "latestSeq": 0,
+                    "prunedEnvelopeCount": 0,
                     "restoreEpoch": 0,
-                    "latestSnapshotHlc": None,
+                    "latestSnapshotSeq": None,
+                    "latestSnapshotKeyEpoch": None,
                 },
             )
 
@@ -391,9 +393,11 @@ class TestSubmitBatch:
         fixture = json.loads((FIXTURES / "batch-request.json").read_text())
         saved_ids = [envelope["id"] for envelope in fixture["envelopes"]]
 
+        expected_body = BatchRequest.model_validate(fixture).model_dump(mode="json", by_alias=True, exclude_none=True)
+
         def handler(request: httpx.Request) -> httpx.Response:
             assert request.url.path == f"{RELAY_V2_BASE}/batch"
-            assert normalize_json(_json_body(request)) == normalize_json(fixture)
+            assert normalize_json(_json_body(request)) == normalize_json(expected_body)
             return httpx.Response(200, json={"savedCount": len(saved_ids), "savedIds": saved_ids})
 
         client, _ = _make_client(_router({("POST", f"{RELAY_V2_BASE}/batch"): handler}))
@@ -425,15 +429,10 @@ class TestSubmitBatch:
         assert requests == []
 
     def test_oversized_envelope_rejected_before_wire(self) -> None:
-        env = RelayEnvelope(
-            protocolVersion=3,
+        env = WireEnvelope(
+            protocolVersion=4,
             workspaceId=WORKSPACE_ID,
-            actorId=ACTOR_ID,
-            deviceId="api-test-device",
-            hlc={"physical": 0, "logical": 0},
-            opType="object.create",
-            payload={"blob": "x" * (MAX_ENVELOPE_SIZE_BYTES + 1)},
-            timestamp="2026-01-01T00:00:00Z",
+            payload={"$e": {"iv": "aXY=", "ct": "x" * (MAX_ENVELOPE_SIZE_BYTES + 1)}},
         )
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -487,13 +486,13 @@ class TestCatchUp:
 
 
 class TestSnapshots:
-    def test_probe_maps_v2_snapshot_meta(self) -> None:
+    def test_probe_maps_v4_snapshot_meta(self) -> None:
         probe: dict[str, Any] = {
             "snapshotId": "0192a000-0000-7000-8000-0000000000e1",
-            "hlc": {"physical": 1767225600000, "logical": 7},
             "hasSnapshot": True,
             "restoreEpoch": 3,
             "upToSeq": 77,
+            "keyEpoch": 2,
         }
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -506,8 +505,7 @@ class TestSnapshots:
 
         assert isinstance(meta, SnapshotMeta)
         assert meta.snapshot_id == "0192a000-0000-7000-8000-0000000000e1"
-        assert meta.hlc.physical == 1767225600000
-        assert meta.hlc.logical == 7
+        assert meta.key_epoch == 2
         assert meta.has_snapshot is True
         assert meta.restore_epoch == 3
         assert meta.up_to_seq == 77
@@ -515,10 +513,10 @@ class TestSnapshots:
     def test_probe_without_snapshot_allows_null_up_to_seq(self) -> None:
         probe: dict[str, Any] = {
             "snapshotId": "",
-            "hlc": {"physical": 0, "logical": 0},
             "hasSnapshot": False,
             "restoreEpoch": 0,
             "upToSeq": None,
+            "keyEpoch": 0,
         }
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -540,43 +538,44 @@ class TestSnapshots:
         client, _ = _make_client(_router({("GET", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
         assert client.snapshot_data(WORKSPACE_ID) == blob
 
-    def test_upload_snapshot_puts_raw_bytes(self) -> None:
-        blob = b"SQLite format 3\x00client-snapshot"
+    def test_upload_snapshot_sends_up_to_seq_and_key_epoch(self) -> None:
+        blob = b"opaque-sealed-checkpoint"
 
         def handler(request: httpx.Request) -> httpx.Response:
             assert request.method == "PUT"
             assert request.url.path == f"{RELAY_V2_BASE}/snapshot/data"
             assert request.url.params["workspaceId"] == WORKSPACE_ID
-            assert request.url.params["physical"] == "1767225600000"
-            assert request.url.params["logical"] == "7"
+            assert request.url.params["upToSeq"] == "99"
+            assert request.url.params["keyEpoch"] == "2"
+            assert "physical" not in request.url.params
+            assert "sealed" not in request.url.params
             assert request.content == blob
             return httpx.Response(
                 201,
                 json={
                     "snapshotId": "0192a000-0000-7000-8000-0000000000e2",
                     "workspaceId": WORKSPACE_ID,
-                    "upToHlc": {"physical": 1767225600000, "logical": 7},
                     "upToSeq": 99,
+                    "keyEpoch": 2,
                 },
             )
 
         client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        result = client.upload_snapshot(WORKSPACE_ID, blob, hlc=Hlc(physical=1767225600000, logical=7))
+        result = client.upload_snapshot(WORKSPACE_ID, blob, up_to_seq=99, key_epoch=2)
 
         assert isinstance(result, SnapshotUploadResult)
         assert result.snapshot_id == "0192a000-0000-7000-8000-0000000000e2"
         assert result.workspace_id == WORKSPACE_ID
-        assert result.up_to_hlc == Hlc(physical=1767225600000, logical=7)
         assert result.up_to_seq == 99
+        assert result.key_epoch == 2
 
     def test_probe_maps_the_sealed_declaration(self) -> None:
-        """`sealed` declares what the blob IS — the restore contract keys off it."""
         probe: dict[str, Any] = {
             "snapshotId": "0192a000-0000-7000-8000-0000000000e1",
-            "hlc": {"physical": 1767225600000, "logical": 7},
             "hasSnapshot": True,
             "restoreEpoch": 3,
             "upToSeq": 77,
+            "keyEpoch": 0,
             "sealed": True,
         }
 
@@ -586,11 +585,9 @@ class TestSnapshots:
         client, _ = _make_client(_router({("GET", f"{RELAY_V2_BASE}/snapshot"): handler}))
         assert client.snapshot_probe(WORKSPACE_ID).sealed is True
 
-    def test_probe_sealed_defaults_false_for_plaintext_meta(self) -> None:
-        """Pre-sealed servers and plaintext images: the flag defaults off."""
+    def test_probe_sealed_defaults_false_when_absent(self) -> None:
         probe: dict[str, Any] = {
             "snapshotId": "",
-            "hlc": {"physical": 0, "logical": 0},
             "hasSnapshot": False,
             "restoreEpoch": 0,
             "upToSeq": None,
@@ -601,45 +598,6 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("GET", f"{RELAY_V2_BASE}/snapshot"): handler}))
         assert client.snapshot_probe(WORKSPACE_ID).sealed is False
-
-    def test_upload_snapshot_declares_sealed(self) -> None:
-        """Sealed uploads send sealed=1 — and skip the server's sanity gate
-        (ciphertext is opaque), so a sealed image is accepted, never 422-gated."""
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            assert request.url.params["sealed"] == "1"
-            return httpx.Response(
-                201,
-                json={
-                    "snapshotId": "0192a000-0000-7000-8000-0000000000e3",
-                    "workspaceId": WORKSPACE_ID,
-                    "upToHlc": {"physical": 1767225600000, "logical": 7},
-                    "upToSeq": 99,
-                },
-            )
-
-        client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        result = client.upload_snapshot(WORKSPACE_ID, b"opaque-sealed-image", hlc=Hlc(physical=1767225600000, logical=7), sealed=True)
-        assert result.snapshot_id == "0192a000-0000-7000-8000-0000000000e3"
-
-    def test_upload_snapshot_omits_sealed_by_default(self) -> None:
-        seen: list[str] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.append(request.url.params.get("sealed", ""))
-            return httpx.Response(
-                201,
-                json={
-                    "snapshotId": "0192a000-0000-7000-8000-0000000000e4",
-                    "workspaceId": WORKSPACE_ID,
-                    "upToHlc": {"physical": 0, "logical": 0},
-                    "upToSeq": 0,
-                },
-            )
-
-        client, _ = _make_client(_router({("PUT", f"{RELAY_V2_BASE}/snapshot/data"): handler}))
-        client.upload_snapshot(WORKSPACE_ID, b"plaintext-image", hlc=Hlc(physical=0, logical=0))
-        assert seen == [""]  # absent — a plaintext derived store
 
     def test_upload_snapshot_part_stages_one_chunk(self) -> None:
         blob = b"part-bytes"
@@ -679,16 +637,15 @@ class TestSnapshots:
             assert request.url.params["workspaceId"] == WORKSPACE_ID
             assert request.url.params["upload"] == "0192a000-0000-7000-8000-0000000000aa"
             assert request.url.params["parts"] == "2"
-            assert request.url.params["physical"] == "1767225600000"
-            assert request.url.params["logical"] == "7"
-            assert request.url.params["sealed"] == "1"
+            assert request.url.params["upToSeq"] == "99"
+            assert request.url.params["keyEpoch"] == "2"
             return httpx.Response(
                 201,
                 json={
                     "snapshotId": "0192a000-0000-7000-8000-0000000000e5",
                     "workspaceId": WORKSPACE_ID,
-                    "upToHlc": {"physical": 1767225600000, "logical": 7},
                     "upToSeq": 99,
+                    "keyEpoch": 2,
                 },
             )
 
@@ -697,8 +654,8 @@ class TestSnapshots:
             WORKSPACE_ID,
             "0192a000-0000-7000-8000-0000000000aa",
             parts=2,
-            hlc=Hlc(physical=1767225600000, logical=7),
-            sealed=True,
+            up_to_seq=99,
+            key_epoch=2,
         )
         assert isinstance(result, SnapshotUploadResult)
         assert result.up_to_seq == 99
@@ -709,7 +666,7 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("POST", f"{RELAY_V2_BASE}/snapshot/data/commit"): handler}))
         with pytest.raises(QuarantinedError):
-            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=1, hlc=Hlc(physical=0, logical=0))
+            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=1, up_to_seq=0)
 
     def test_commit_snapshot_parts_mismatch_is_422(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -717,16 +674,19 @@ class TestSnapshots:
 
         client, _ = _make_client(_router({("POST", f"{RELAY_V2_BASE}/snapshot/data/commit"): handler}))
         with pytest.raises(QuarantinedError):
-            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=3, hlc=Hlc(physical=0, logical=0))
+            client.commit_snapshot(WORKSPACE_ID, "0192a000-0000-7000-8000-0000000000aa", parts=3, up_to_seq=0)
 
-    def test_stats_maps_v2_shape(self) -> None:
+    def test_stats_maps_v4_seq_shape(self) -> None:
         stats: dict[str, Any] = {
             "envelopeCount": 42,
             "snapshotCount": 1,
             "compactedOperationCount": 5,
-            "maxHlc": {"physical": 1767225600000, "logical": 9},
+            "oldestSeq": 1,
+            "latestSeq": 42,
+            "prunedEnvelopeCount": 0,
             "restoreEpoch": 3,
-            "latestSnapshotHlc": {"physical": 1767225600000, "logical": 7},
+            "latestSnapshotSeq": 40,
+            "latestSnapshotKeyEpoch": 2,
         }
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -739,27 +699,30 @@ class TestSnapshots:
 
         assert isinstance(result, RelayStats)
         assert result.envelope_count == 42
-        assert result.snapshot_count == 1
+        assert result.latest_seq == 42
         assert result.compacted_operation_count == 5
-        assert result.max_hlc == Hlc(physical=1767225600000, logical=9)
         assert result.restore_epoch == 3
-        assert result.latest_snapshot_hlc == Hlc(physical=1767225600000, logical=7)
+        assert result.latest_snapshot_seq == 40
+        assert result.latest_snapshot_key_epoch == 2
 
-    def test_stats_without_snapshot_has_null_latest_hlc(self) -> None:
+    def test_stats_without_snapshot_has_null_latest_snapshot_seq(self) -> None:
         stats: dict[str, Any] = {
             "envelopeCount": 0,
             "snapshotCount": 0,
             "compactedOperationCount": 0,
-            "maxHlc": {"physical": 0, "logical": 0},
+            "oldestSeq": None,
+            "latestSeq": 0,
+            "prunedEnvelopeCount": 0,
             "restoreEpoch": 0,
-            "latestSnapshotHlc": None,
+            "latestSnapshotSeq": None,
+            "latestSnapshotKeyEpoch": None,
         }
 
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=stats)
 
         client, _ = _make_client(_router({("GET", f"{RELAY_V2_BASE}/stats"): handler}))
-        assert client.stats(WORKSPACE_ID).latest_snapshot_hlc is None
+        assert client.stats(WORKSPACE_ID).latest_snapshot_seq is None
 
 
 def _no_http(request: httpx.Request) -> httpx.Response:
@@ -1135,10 +1098,10 @@ def test_snapshot_and_stats_accept_the_log_pruning_fields() -> None:
 
     meta_base = {
         "snapshotId": "snap-1",
-        "hlc": {"physical": 10, "logical": 0},
         "hasSnapshot": True,
         "restoreEpoch": 0,
         "upToSeq": 100,
+        "keyEpoch": 0,
         "sealed": True,
     }
     legacy_meta = SnapshotMeta.model_validate(meta_base)
@@ -1159,9 +1122,10 @@ def test_snapshot_and_stats_accept_the_log_pruning_fields() -> None:
         "envelopeCount": 10,
         "snapshotCount": 1,
         "compactedOperationCount": 100,
-        "maxHlc": {"physical": 10, "logical": 0},
+        "latestSeq": 10,
         "restoreEpoch": 0,
-        "latestSnapshotHlc": {"physical": 10, "logical": 0},
+        "latestSnapshotSeq": 10,
+        "latestSnapshotKeyEpoch": 0,
     }
     legacy_stats = RelayStats.model_validate(stats_base)
     assert legacy_stats.oldest_seq is None

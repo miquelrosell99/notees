@@ -25,7 +25,10 @@ from notees_gtk.core.api import (
     RealtimeProtocolError,
     build_ws_url,
 )
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.crypto import decrypt_envelope, encrypt_envelope
+from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
+
+_TEST_KEY = b"\x42" * 32
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 WORKSPACE_ID = "ws-a"
@@ -40,7 +43,12 @@ HELLO = {"type": "hello", "wsProtocolVersion": 2, "restoreEpoch": 3, "latestSeq"
 OPS = {
     "type": "ops",
     "wsProtocolVersion": 2,
-    "envelopes": [json.loads((FIXTURES / "wire" / "envelope-minimal.json").read_text())],
+    "envelopes": [
+        encrypt_envelope(
+            _TEST_KEY,
+            RelayEnvelope.model_validate(json.loads((FIXTURES / "wire" / "envelope-minimal.json").read_text())),
+        ).model_dump(mode="json", by_alias=True, exclude_none=True)
+    ],
     "seqs": {"0192a000-0000-7000-8000-0000000000f1": 43},
 }
 
@@ -150,7 +158,7 @@ class TestLifecycle:
 
 class TestFrameDispatch:
     def test_ops_dispatches_envelopes_and_seqs(self) -> None:
-        ops_calls: list[tuple[list[RelayEnvelope], dict[str, int]]] = []
+        ops_calls: list[tuple[list[WireEnvelope], dict[str, int]]] = []
         with WsRelayStub(
             on_connect=lambda conn, _i: (conn.send(json.dumps(HELLO)), conn.send(json.dumps(OPS)))
         ) as stub:
@@ -160,7 +168,7 @@ class TestFrameDispatch:
                 assert wait_until(lambda: len(ops_calls) == 1)
                 envelopes, seqs = ops_calls[0]
                 assert [env.id for env in envelopes] == ["0192a000-0000-7000-8000-0000000000f1"]
-                assert envelopes[0].op_type == "object.create"
+                assert decrypt_envelope(_TEST_KEY, envelopes[0]).op_type == "object.create"
                 assert seqs == {"0192a000-0000-7000-8000-0000000000f1": 43}
             finally:
                 client.stop()
@@ -307,7 +315,7 @@ class TestFailLoud:
 
 class TestReconnect:
     def test_reconnect_after_kill_delivers_later_ops(self) -> None:
-        ops_calls: list[tuple[list[RelayEnvelope], dict[str, int]]] = []
+        ops_calls: list[tuple[list[WireEnvelope], dict[str, int]]] = []
 
         def on_connect(conn: ServerConnection, index: int) -> None:
             conn.send(json.dumps(HELLO))
@@ -356,7 +364,7 @@ class TestSend:
             client.start()
             try:
                 assert wait_until(lambda: stub.connection_count() == 1)
-                assert client.send_batch([RelayEnvelope.model_validate(envelope)]) is True
+                assert client.send_batch([encrypt_envelope(_TEST_KEY, RelayEnvelope.model_validate(envelope))]) is True
                 assert wait_until(lambda: len(stub.received) == 1)
                 frame = stub.received[0]
                 assert frame["type"] == "batch"
@@ -365,7 +373,10 @@ class TestSend:
                 client.stop()
 
     def test_send_batch_without_connection_returns_false(self) -> None:
-        envelope = RelayEnvelope.model_validate(json.loads((FIXTURES / "wire" / "envelope-minimal.json").read_text()))
+        envelope = encrypt_envelope(
+            _TEST_KEY,
+            RelayEnvelope.model_validate(json.loads((FIXTURES / "wire" / "envelope-minimal.json").read_text())),
+        )
         with WsRelayStub() as stub:
             client = make_client(stub)
             assert client.send_batch([envelope]) is False

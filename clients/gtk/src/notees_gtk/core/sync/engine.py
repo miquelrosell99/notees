@@ -58,7 +58,7 @@ from notees_gtk.core.api import (
 )
 from notees_gtk.core.protocol.clock import Clock, Hlc
 from notees_gtk.core.protocol.ids import new_uuid7
-from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
 from notees_gtk.data.errors import StoreError
 from notees_gtk.data.store import LocalStore
 
@@ -104,10 +104,13 @@ class EnvelopeCrypto(Protocol):
     operations are synchronous — ``cryptography`` has no async surface.
     """
 
-    def encrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope: ...
-    def decrypt_envelope(self, envelope: RelayEnvelope) -> RelayEnvelope: ...
+    @property
+    def active_epoch(self) -> int: ...
+
+    def encrypt_envelope(self, envelope: RelayEnvelope) -> WireEnvelope: ...
+    def decrypt_envelope(self, wire: WireEnvelope) -> RelayEnvelope: ...
     def encrypt_bytes(self, data: bytes) -> bytes: ...
-    def decrypt_bytes(self, data: bytes) -> bytes: ...
+    def decrypt_bytes(self, data: bytes, key_epoch: int | None = None) -> bytes: ...
 
 
 #: Retry backoff schedule (seconds) for network/5xx/429 push failures.
@@ -238,7 +241,7 @@ class SyncEngine:
         # reconnect hello) with live-ops buffering/application.
         self._realtime: RealtimeClient | None = None
         self._rt_lock = threading.RLock()
-        self._rt_buffer: list[tuple[list[RelayEnvelope], dict[str, int]]] = []
+        self._rt_buffer: list[tuple[list[WireEnvelope], dict[str, int]]] = []
         self._pull_in_flight = False
 
     # -------------------------------------------------------------------- E2EE
@@ -254,7 +257,7 @@ class SyncEngine:
         self._crypto = crypto
         self._declined_snapshot_seq = None
 
-    def _seal_for_wire(self, chunk: list[RelayEnvelope]) -> list[RelayEnvelope]:
+    def _seal_for_wire(self, chunk: list[RelayEnvelope]) -> list[WireEnvelope]:
         """Encrypt a COPY of the chunk for the wire; the outbox rows and the
         local mirror stay plaintext (the plan's encrypt-a-copy law)."""
         return [self._crypto.encrypt_envelope(env) for env in chunk]
@@ -280,7 +283,7 @@ class SyncEngine:
                 break
             ids = [env.id for env in chunk]
             try:
-                delivered = self._submit_with_retry(self._seal_for_wire(chunk))
+                delivered = self._submit_with_retry(self._seal_for_wire(chunk), actor_id=chunk[0].actor_id)
             except QuarantinedError as exc:
                 self._store.quarantine_outbox(ids, reason=exc.detail)
                 quarantined += len(chunk)
@@ -301,7 +304,7 @@ class SyncEngine:
             sent += len(chunk)
         return PushResult(sent=sent, quarantined=quarantined)
 
-    def _submit_with_retry(self, chunk: list[RelayEnvelope]) -> bool:
+    def _submit_with_retry(self, chunk: list[WireEnvelope], *, actor_id: str | None = None) -> bool:
         """Submit one chunk, sleeping :data:`BACKOFF_SECONDS` between attempts.
 
         Makes at most ``len(BACKOFF_SECONDS) `` attempts per round. Returns
@@ -313,7 +316,7 @@ class SyncEngine:
         """
         for attempt in range(len(BACKOFF_SECONDS)):
             try:
-                self._client.submit_batch(chunk)
+                self._client.submit_batch(chunk, actor_id=actor_id)
                 return True
             except (NetworkError, ServerError, RateLimitedError) as exc:
                 if attempt == len(BACKOFF_SECONDS) - 1:
@@ -365,10 +368,11 @@ class SyncEngine:
                         self._store.set_restore_epoch(self._workspace_id, page.restore_epoch)
                         after = 0
                         continue  # The page came from an obsolete epoch; re-fetch from seq 0.
-                    for env in page.envelopes:
+                    opened_page = [self._open(env) for env in page.envelopes]
+                    for env in opened_page:
                         applied += self._apply_guarded(env)
-                    if page.envelopes:
-                        newest = max(page.envelopes, key=lambda env: (env.hlc.physical, env.hlc.logical)).hlc
+                    if opened_page:
+                        newest = max(opened_page, key=lambda env: (env.hlc.physical, env.hlc.logical)).hlc
                         self._clock.update(newest, _now_ms())
                         if self._received_hlc is None or (newest.physical, newest.logical) > (
                             self._received_hlc.physical,
@@ -393,17 +397,18 @@ class SyncEngine:
             self._maybe_upload_snapshot()
         return PullResult(applied=applied, cursor=self._store.cursor(self._workspace_id))
 
-    def _apply_guarded(self, env: RelayEnvelope) -> int:
+    def _open(self, env: WireEnvelope | RelayEnvelope) -> RelayEnvelope:
+        """Open a sealed v4 wire envelope (already-open local envelopes pass through)."""
+        return self._crypto.decrypt_envelope(env) if isinstance(env, WireEnvelope) else env
+
+    def _apply_guarded(self, env: WireEnvelope | RelayEnvelope) -> int:
         """Apply one envelope, quarantine-and-continue on store guard violations.
 
         The single remote-apply chokepoint (catch-up pages, live frames, the
-        realtime buffer all route here): an encrypted envelope decrypts
-        BEFORE ``store.apply_remote `` — the store's `$e` rejection is
-        unreachable for decrypted envelopes, and everything below reads
-        plaintext. A decryption failure raises — real corruption, fail loud.
+        realtime buffer all route here): a wire envelope decrypts BEFORE
+        ``store.apply_remote ``. A decryption failure raises — real corruption, fail loud.
         """
-        if "$e" in env.payload:
-            env = self._crypto.decrypt_envelope(env)
+        env = self._open(env)
         try:
             return 1 if self._store.apply_remote(env) else 0
         except StoreError as exc:
@@ -476,7 +481,7 @@ class SyncEngine:
             with self._rt_lock:
                 self._drain_rt_buffer_locked()
 
-    def _on_rt_ops(self, envelopes: list[RelayEnvelope], seqs: dict[str, int]) -> None:
+    def _on_rt_ops(self, envelopes: list[WireEnvelope], seqs: dict[str, int]) -> None:
         """Live batch broadcast.
 
         Applies directly unless a catch-up pull is in flight — the consumer
@@ -561,7 +566,7 @@ class SyncEngine:
                 up_to_seq,
             )
             return False
-        blob = self._crypto.decrypt_bytes(blob)
+        blob = self._crypto.decrypt_bytes(blob, meta.key_epoch)
         if not self._store.restore_snapshot(blob, workspace_id=self._workspace_id):
             return False
         self._store.set_cursor(self._workspace_id, up_to_seq)
@@ -607,7 +612,7 @@ class SyncEngine:
         newer_than_uploaded = self._uploaded_snapshot_seq is None or cursor > self._uploaded_snapshot_seq
         if not (newer_than_server and newer_than_uploaded):
             return
-        hlc = self._received_hlc if self._received_hlc is not None else Hlc(physical=0, logical=0)
+        key_epoch = self._crypto.active_epoch
         try:
             # Buffer + seal: the image is sealed before any size decision.
             image = self._store.snapshot_image(self._workspace_id)
@@ -627,10 +632,10 @@ class SyncEngine:
                         self._workspace_id, upload_id, index, sealed[start : start + self._snapshot_part_size]
                     )
                 self._client.commit_snapshot(
-                    self._workspace_id, upload_id, parts=part_count, hlc=hlc, sealed=True
+                    self._workspace_id, upload_id, parts=part_count, up_to_seq=cursor, key_epoch=key_epoch
                 )
             else:
-                self._client.upload_snapshot(self._workspace_id, sealed, hlc=hlc, sealed=True)
+                self._client.upload_snapshot(self._workspace_id, sealed, up_to_seq=cursor, key_epoch=key_epoch)
         except ApiError as exc:
             # Best-effort: a failed upload must not fail sync. The one error
             # that never heals — the relay's body cap (413) — is surfaced

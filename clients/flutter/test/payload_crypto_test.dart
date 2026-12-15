@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/domain/models/relay/operation_envelope.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
+import 'package:notees/domain/services/keyring_crypto.dart';
 
 /// The E2EE decrypt port's acceptance suite (lockstep with the GTK client's
 /// `tests/test_crypto.py` and the monorepo's `packages/protocol/src/crypto.ts`):
@@ -25,10 +26,10 @@ void main() {
   final fixture = loadFixture('envelope-encrypted.json');
   final key = importWorkspaceKey(fixture['crypto']['workspaceKey'] as String);
 
-  List<OperationEnvelope> fixtureEnvelopes() =>
+  List<WireEnvelope> fixtureEnvelopes() =>
       (fixture['envelopes'] as List<dynamic>)
           .cast<Map<String, dynamic>>()
-          .map(OperationEnvelope.fromJson)
+          .map(WireEnvelope.fromJson)
           .toList();
 
   /// The pinned expected plaintexts (verified against the monorepo's
@@ -44,6 +45,12 @@ void main() {
   const expectedUpdate = <String, dynamic>{
     'objectId': '0192a000-0000-7000-8000-0000000000fc',
     'icon': 'book',
+  };
+  const expectedPadded = <String, dynamic>{
+    'objectId': '0192a000-0000-7000-8000-0000000000fc',
+    'contentAst': [
+      {'type': 'text', 'text': 'Padded v4 metadata'},
+    ],
   };
 
   group('b64u helpers', () {
@@ -73,19 +80,23 @@ void main() {
   });
 
   group('fixture vector (envelope-encrypted.json)', () {
-    test('both envelopes open to the pinned plaintexts', () async {
+    test('all three envelopes open to the pinned plaintexts', () async {
       final envelopes = fixtureEnvelopes();
-      expect(envelopes, hasLength(2));
+      expect(envelopes, hasLength(3));
 
       final openedCreate = await decryptEnvelope(key, envelopes[0]);
       expect(openedCreate.payload, expectedCreate);
-      // Every other field is preserved.
       expect(openedCreate.id, envelopes[0].id);
       expect(openedCreate.opType, 'object.create');
+      expect(envelopes[0].toJson().toString(), isNot(contains(openedCreate.actorId)));
 
       final openedUpdate = await decryptEnvelope(key, envelopes[1]);
       expect(openedUpdate.payload, expectedUpdate);
       expect(openedUpdate.opType, 'object.update');
+
+      final openedPadded = await decryptEnvelope(key, envelopes[2]);
+      expect(openedPadded.payload, expectedPadded);
+      expect(openedPadded.opType, 'object.update');
     });
 
     test('the opened payloads pass the strict op registry', () async {
@@ -104,10 +115,11 @@ void main() {
       );
     });
 
-    test('plaintext envelopes refuse loud (E2EE-only wire)', () async {
+    test('plaintext envelopes refuse loud (E2EE-only v4 wire)', () {
       final raw = loadFixture('envelope-minimal.json');
-      final envelope = OperationEnvelope.fromJson(raw);
-      expect(decryptEnvelope(key, envelope), throwsA(isA<FormatException>()));
+      expect(() => WireEnvelope.fromJson(raw), throwsA(isA<FormatException>()));
+      final stub = fixtureEnvelopes()[0].toJson()..['payload'] = {'objectId': 'x'};
+      expect(() => WireEnvelope.fromJson(stub), throwsA(isA<FormatException>()));
     });
   });
 
@@ -341,30 +353,34 @@ void main() {
       );
     });
 
-    test('encryptEnvelope/decryptEnvelope round-trip; other fields preserved',
+    test('encryptEnvelope/decryptEnvelope round-trip; metadata sealed',
         () async {
-      final envelopes = fixtureEnvelopes();
-      final plaintext = envelopes[0];
       final workspaceKey = importWorkspaceKey(
         fixture['crypto']['workspaceKey'] as String,
       );
+      final plaintext = await decryptEnvelope(workspaceKey, fixtureEnvelopes()[0]);
       final sealed = await encryptEnvelope(workspaceKey, plaintext);
       expect(sealed.payload.keys, [r'$e']);
       expect(sealed.id, plaintext.id);
-      expect(sealed.hlc, plaintext.hlc);
-      expect(sealed.opType, plaintext.opType);
-      expect(sealed.affectedNodeIds, plaintext.affectedNodeIds);
+      expect(sealed.keyEpoch, plaintext.keyEpoch);
+      expect(sealed.toJson().keys.toSet(), {'id', 'protocolVersion', 'workspaceId', 'keyEpoch', 'payload'});
       final opened = await decryptEnvelope(workspaceKey, sealed);
-      expect(opened.payload, plaintext.payload);
+      expect(opened.toJson(), plaintext.toJson());
     });
 
-    test('decryptEnvelope refuses a plaintext payload (E2EE-only wire)', () async {
-      final plaintext = fixtureEnvelopes()[0].copyWith(
-        payload: const {'objectId': '20000000-0000-4000-8000-000000000001'},
-      );
-      final workspaceKey = SecretKey(List<int>.filled(32, 1));
+    test('local OperationEnvelope refuses a plaintext \$e payload', () {
       expect(
-        decryptEnvelope(workspaceKey, plaintext),
+        () => OperationEnvelope.fromJson({
+          'id': '0192a000-0000-7000-8000-0000000000fa',
+          'protocolVersion': 4,
+          'workspaceId': '0192a000-0000-7000-8000-000000000001',
+          'actorId': '0192a000-0000-7000-8000-000000000002',
+          'deviceId': 'd',
+          'hlc': {'physical': 1, 'logical': 0},
+          'opType': 'object.create',
+          'timestamp': '2026-01-01T00:00:00Z',
+          'payload': fixtureEnvelopes()[0].payload,
+        }),
         throwsA(isA<FormatException>()),
       );
     });
@@ -420,6 +436,60 @@ void main() {
       expect(raw.length, 32);
       final reimported = importWorkspaceKey(b64uEncode(raw));
       expect(await exportWorkspaceKey(reimported), raw);
+    });
+  });
+
+  group('v4 known-answer vectors (e2ee.json)', () {
+    final vectors = jsonDecode(
+      File('../../packages/protocol/test-vectors/e2ee.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+
+    test('envelopeV4 opens byte-exact inner records and rejects epoch tamper', () async {
+      for (final raw in (vectors['envelopeV4'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        final vecKey = importWorkspaceKey(raw['keyB64u'] as String);
+        final stubMap = Map<String, dynamic>.from(raw['stub'] as Map<String, dynamic>)
+          ..['protocolVersion'] = 4
+          ..['payload'] = {r'$e': raw['slot']};
+        final wire = WireEnvelope.fromJson(stubMap);
+        expect(envelopeAad(wire), raw['aad']);
+        final opened = await decryptEnvelope(vecKey, wire);
+        expect(jsonEncode(opened.toInnerJson()), raw['innerJson']);
+        if (raw['paddedInnerJson'] != null) {
+          expect(
+            utf8.encode(raw['paddedInnerJson'] as String).length % (raw['paddingBucket'] as int),
+            0,
+          );
+        }
+        await expectLater(
+          decryptEnvelope(vecKey, wire.copyWith(keyEpoch: wire.keyEpoch + 1)),
+          throwsA(isA<SecretBoxAuthenticationError>()),
+        );
+      }
+    });
+
+    test('subtreeKeys hashes match the reference', () async {
+      for (final raw in (vectors['subtreeKeys'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        expect(await subtreeKeyIdOf(b64uDecode(raw['subtreeKeyB64u'] as String)), raw['keyId']);
+        expect(await writeCapabilityHashOf(b64uDecode(raw['tokenB64u'] as String)), raw['tokenHash']);
+      }
+    });
+
+    test('KeyringCrypto seals under activeEpoch and opens prior epochs', () async {
+      final key0 = SecretKey(List<int>.filled(32, 0x11));
+      final key1 = SecretKey(List<int>.filled(32, 0x22));
+      final local = await decryptEnvelope(key, fixtureEnvelopes()[0]);
+      final wire0 = await KeyringCrypto(WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: key0}))
+          .encryptEnvelope(local);
+      final rotated = KeyringCrypto(WorkspaceKeyring(activeEpoch: 1, epochKeys: {0: key0, 1: key1}));
+      final wire1 = await rotated.encryptEnvelope(local);
+      expect(wire0.keyEpoch, 0);
+      expect(wire1.keyEpoch, 1);
+      expect((await rotated.decryptEnvelope(wire0)).keyEpoch, 0);
+      expect((await rotated.decryptEnvelope(wire1)).keyEpoch, 1);
+      expect(
+        () => KeyringCrypto(WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: key0})).decryptEnvelope(wire1),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 }

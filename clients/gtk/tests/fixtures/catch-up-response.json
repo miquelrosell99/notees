@@ -2,50 +2,16 @@
   "envelopes": [
     {
       "id": "0192a000-0000-7000-8000-000000000101",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "workspaceId": "0192a000-0000-7000-8000-000000000001",
-      "actorId": "0192a000-0000-7000-8000-000000000002",
-      "deviceId": "test-device-laptop",
-      "client": "web",
-      "hlc": {
-        "physical": 1727200002000,
-        "logical": 0
-      },
-      "affectedNodeIds": [
-        "0192a000-0000-7000-8000-000000000010"
-      ],
-      "opType": "object.update",
-      "timestamp": "2026-09-24T12:00:02.000Z",
+      "keyEpoch": 0,
       "payload": {
-        "objectId": "0192a000-0000-7000-8000-000000000010",
-        "contentAst": [
-          {
-            "type": "text",
-            "text": "Kuhn "
-          },
-          {
-            "type": "typed_link",
-            "verb": "cites",
-            "text": "cites",
-            "metadata": {
-              "locator": "p. 42",
-              "candidateSpans": [
-                "tok_3",
-                "tok_7"
-              ]
-            }
-          },
-          {
-            "type": "text",
-            "text": " earlier work on "
-          },
-          {
-            "type": "mention",
-            "targetNodeId": "0192a000-0000-7000-8000-000000000011",
-            "customLabel": "The Structure of Scientific Revolutions"
-          }
-        ]
-      }
+        "$e": {
+          "iv": "S32frDAHbEPt33NA",
+          "ct": "nvqN5iRGbfwyPo-5jCSTmupVEX6o0--Xe6Km-6wrpRb3n77ttjoJauy-hYEDPGUW2l4Om6r2CY2hwqBMOYfvistr1W7g1BL09WK5vIOICjHzScpq0dKLynVCC_R_bGOIZI1G81jnxFCv9stRu70NmEt6SZZU2V-usF3YglwVmrVCYP3lb9K-AoSl1rNlPvzmuw1QFUiuCpSYYH4J6xvomfk4bFQuCkfdLg0QoBoXOnAQN4wzwzeOafVkygWq39bcAPeURW0huHkYKrOUYifHw9kHDb48yFZl6LyguFb076zbn3uFJ-HGIY8XJqzZMLvhCKhCBNYbHJ1FzoCWiWgNIB6sGXxq91KMsrG19iahjdD1LT3-zsse5fvawt1JbHMFkpieibybgBw_oa6Kq1CypKdTr5zfFsMjGYSEjoPXusxKyKyJ51av4BK7tqIEWI-skD7YruMcAh6SnxB2Lme6Tk_jEEQlcW2eSvLE5WECytfPkekqXIh3Dm66pEnY4Er03dtmYA99QtNDzVv27rrRtJ-1-m3hq4QOGG-5DHyxxPAl01J8BilMPUDr8KhqIozB7wyQHVmQ2xXfLy-CJv5uUn0NxQ5FbeNG-0LBajR8ly_eGBn1vgM55fn9sZyq1T1pPNG-S_EDsYg5zZjahuuGbo6UZRmllEwMsWZVNFMlCcWWkBRrsqMZHx9jXLWgo9uCvqqzLZNshSCZrKBcQe5rcwg-xVYkmBCECBkew5vKujWsJKIG0hFUG7Wsci_wzMuemvmJrV6NGOIhwZHysYjQhhsVa9e9P9buxyH4akpuKf9NL_W_dwbyhLuJMXNURpP_luN8dslz63m6UzDiVjOG31ZI9FSRzZuKYwXwErfVpN8p_h2uhnF7GeSeQOTpqSK99YR8"
+        }
+      },
+      "keyId": null
     }
   ],
   "nextAfterSeq": null,

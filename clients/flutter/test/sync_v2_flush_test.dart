@@ -14,6 +14,8 @@ import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -99,7 +101,7 @@ void main() {
     Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
         (await decryptEnvelope(
           SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
-          OperationEnvelope.fromJson(wire),
+          WireEnvelope.fromJson(wire),
         ))
             .payload;
 
@@ -158,16 +160,18 @@ void main() {
       expect(node!.displayName, 'Shopping');
       expect(node.isPage, isTrue);
 
-      // The wire envelope is a v2 object.create.
+      // The wire stub carries only routing keys; the opened v4 envelope is object.create.
       expect(pushed, hasLength(1));
-      expect(pushed.first['opType'], 'object.create');
-      expect(pushed.first['protocolVersion'], 3);
-      final createPayload = await openPayload(pushed.first);
+      expect(pushed.first['protocolVersion'], 4);
+      expect(pushed.first.keys.toSet(), {'id', 'protocolVersion', 'workspaceId', 'keyEpoch', 'payload'});
+      final openedCreate = await openTestWireEnvelope(pushed.first);
+      expect(openedCreate.opType, 'object.create');
+      final createPayload = openedCreate.payload;
       expect(createPayload['objectId'],
           '20000000-0000-4000-8000-000000000001');
       expect(createPayload['isEmbedded'], isFalse);
-      expect(pushed.first['deviceId'], '40000000-0000-4000-8000-000000000001');
-      expect(pushed.first['client'], 'flutter');
+      expect(openedCreate.deviceId, '40000000-0000-4000-8000-000000000001');
+      expect(openedCreate.client, 'flutter');
 
       final db = await database.database;
       // The outbox is drained and the op recorded as locally applied.
@@ -198,7 +202,7 @@ void main() {
       final node =
           await service.cache.getByUuid('20000000-0000-4000-8000-000000000001');
       expect(node!.displayName, 'Groceries');
-      expect(pushed.last['opType'], 'object.update');
+      expect((await openTestWireEnvelope(pushed.last)).opType, 'object.update');
       expect((await openPayload(pushed.last))['contentAst'], isNotNull);
     });
 
@@ -232,7 +236,7 @@ void main() {
       expect(queuedPayload['color'], isNull);
 
       await service.flush();
-      expect(pushed.last['opType'], 'object.update');
+      expect((await openTestWireEnvelope(pushed.last)).opType, 'object.update');
       final payload = await openPayload(pushed.last);
       expect(payload.containsKey('color'), isTrue);
       expect(payload['color'], isNull);
@@ -247,7 +251,7 @@ void main() {
       // Omitted color: only the rename lands, with no color key at all.
       await repo.updateNode(nodeUuid, name: 'Shopping');
       expect(pushed, hasLength(1));
-      expect(pushed.single['opType'], 'object.update');
+      expect((await openTestWireEnvelope(pushed.single)).opType, 'object.update');
       expect((await openPayload(pushed.single)).containsKey('color'), isFalse);
 
       // Preset token: written verbatim.
@@ -347,7 +351,7 @@ void main() {
       );
       await service.flush();
 
-      expect(pushed.single['opType'], 'object.delete');
+      expect((await openTestWireEnvelope(pushed.single)).opType, 'object.delete');
       expect(await openPayload(pushed.single), {
         'objectId': '20000000-0000-4000-8000-000000000001',
         'permanent': false,

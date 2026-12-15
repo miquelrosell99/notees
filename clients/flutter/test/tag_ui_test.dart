@@ -17,6 +17,8 @@ import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/tag_pills.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 /// Widget/logic acceptance for the tag management surface (web TagsRow /
 /// BlockRow parity): alphabetical pill ordering, effective-color
 /// resolution, the block-row visibility rule, and the write path — assign
@@ -187,7 +189,7 @@ void main() {
   Future<Map<String, dynamic>> openPayload(Map<String, dynamic> wire) async =>
       (await decryptEnvelope(
         SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
-        OperationEnvelope.fromJson(wire),
+        WireEnvelope.fromJson(wire),
       ))
           .payload;
 
@@ -292,7 +294,7 @@ void main() {
       );
       await repo.updateNode(pageId, tags: const [tagId]);
 
-      expect(pushed.last['opType'], 'object.create');
+      expect((await openTestWireEnvelope(pushed.last)).opType, 'object.create');
       final assignPayload = await openPayload(pushed.last);
       expect(assignPayload['objectId'], pageId);
       expect(assignPayload['tagIds'], [tagId]);
@@ -337,7 +339,7 @@ void main() {
       );
       await service.flush();
 
-      expect(pushed.last['opType'], 'tag.unassign');
+      expect((await openTestWireEnvelope(pushed.last)).opType, 'tag.unassign');
       final unassignPayload = await openPayload(pushed.last);
       expect(unassignPayload['objectId'], pageId);
       expect(unassignPayload['tagId'], tagId);

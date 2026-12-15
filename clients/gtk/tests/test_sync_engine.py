@@ -44,6 +44,7 @@ from notees_gtk.core.protocol.models import (
     PROTOCOL_VERSION,
     CatchUpPaginatedResponse,
     RelayEnvelope,
+    WireEnvelope,
     new_envelope,
 )
 from notees_gtk.core.sync import (
@@ -140,30 +141,32 @@ class FakeRelayClient(NoteesClient):
     def __init__(self, workspace_id: str, *, base_url: str = "http://relay.fake", api_key: str | None = None) -> None:
         super().__init__(base_url, api_key=api_key, transport=httpx.MockTransport(_no_http))
         self.workspace_id = workspace_id
-        self._ops: dict[str, tuple[int, RelayEnvelope]] = {}
+        self.crypto: EnvelopeCrypto = TEST_CRYPTO
+        self._ops: dict[str, tuple[int, WireEnvelope]] = {}
         self._next_seq = 0
         self.restore_epoch = 0
         self.snapshot_blob: bytes | None = None
         self.snapshot_up_to_seq: int | None = None
+        self.snapshot_key_epoch = 0
         self.snapshot_sealed = False
-        # Snapshot-upload recordings (the engine's maybeUploadSnapshot
-        # drives these at the end of every pull).
-        self.uploaded_snapshots: list[tuple[bytes, Hlc, bool]] = []
+        # Snapshot-upload recordings: (bytes, upToSeq, keyEpoch).
+        self.uploaded_snapshots: list[tuple[bytes, int, int]] = []
         self.uploaded_parts: list[tuple[str, int, bytes]] = []
-        self.committed_snapshots: list[tuple[str, int, Hlc, bool]] = []
+        self.committed_snapshots: list[tuple[str, int, int, int]] = []
         self.batch_script: list[BaseException] = []
-        self.batch_calls: list[list[RelayEnvelope]] = []
+        self.batch_calls: list[list[WireEnvelope]] = []
         self.catch_up_calls: list[int] = []
         self.snapshot_data_calls = 0
 
-    def receive_remote(self, *envelopes: RelayEnvelope) -> None:
-        """Simulate another device having pushed envelopes (bypasses the batch script)."""
-        for env in envelopes:
+    def receive_remote(self, *envelopes: RelayEnvelope | WireEnvelope) -> None:
+        """Simulate another device having pushed envelopes (sealed onto the v4 wire log)."""
+        for item in envelopes:
+            env = self.crypto.encrypt_envelope(item) if isinstance(item, RelayEnvelope) else item
             if env.id not in self._ops:
                 self._next_seq += 1
                 self._ops[env.id] = (self._next_seq, env)
 
-    def submit_batch(self, envelopes: list[RelayEnvelope]) -> list[str]:
+    def submit_batch(self, envelopes: list[WireEnvelope], *, actor_id: str | None = None) -> list[str]:
         self.batch_calls.append(list(envelopes))
         if self.batch_script:
             raise self.batch_script.pop(0)
@@ -195,10 +198,10 @@ class FakeRelayClient(NoteesClient):
         has_snapshot = self.snapshot_blob is not None
         return SnapshotMeta(
             snapshot_id="snap-1" if has_snapshot else "",
-            hlc=Hlc(physical=0, logical=0),
             has_snapshot=has_snapshot,
             restore_epoch=self.restore_epoch,
             up_to_seq=self.snapshot_up_to_seq if has_snapshot else None,
+            key_epoch=self.snapshot_key_epoch,
             sealed=self.snapshot_sealed,
         )
 
@@ -209,14 +212,20 @@ class FakeRelayClient(NoteesClient):
             raise AssertionError("no snapshot staged")
         return self.snapshot_blob
 
-    def upload_snapshot(self, workspace_id: str, data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
+    def upload_snapshot(
+        self, workspace_id: str, data: bytes, *, up_to_seq: int, key_epoch: int = 0
+    ) -> SnapshotUploadResult:
         assert workspace_id == self.workspace_id
-        self.uploaded_snapshots.append((data, hlc, sealed))
+        self.uploaded_snapshots.append((data, up_to_seq, key_epoch))
+        self.snapshot_blob = data
+        self.snapshot_up_to_seq = up_to_seq
+        self.snapshot_key_epoch = key_epoch
+        self.snapshot_sealed = True
         return SnapshotUploadResult(
             snapshot_id="uploaded-snap",
             workspace_id=workspace_id,
-            up_to_hlc=hlc,
-            up_to_seq=self._next_seq,
+            up_to_seq=up_to_seq,
+            key_epoch=key_epoch,
         )
 
     def upload_snapshot_part(self, workspace_id: str, upload: str, index: int, data: bytes) -> None:
@@ -226,7 +235,7 @@ class FakeRelayClient(NoteesClient):
         self.uploaded_parts.append((upload, index, data))
 
     def commit_snapshot(
-        self, workspace_id: str, upload: str, *, parts: int, hlc: Hlc, sealed: bool = False
+        self, workspace_id: str, upload: str, *, parts: int, up_to_seq: int, key_epoch: int = 0
     ) -> SnapshotUploadResult:
         assert workspace_id == self.workspace_id
         staged = sorted(
@@ -234,12 +243,16 @@ class FakeRelayClient(NoteesClient):
         )
         if len(staged) != parts or (staged and staged[-1][0] != parts - 1):
             raise QuarantinedError("parts mismatch", status=422)
-        self.committed_snapshots.append((upload, parts, hlc, sealed))
+        self.committed_snapshots.append((upload, parts, up_to_seq, key_epoch))
+        self.snapshot_blob = b"".join(data for _, data in staged)
+        self.snapshot_up_to_seq = up_to_seq
+        self.snapshot_key_epoch = key_epoch
+        self.snapshot_sealed = True
         return SnapshotUploadResult(
             snapshot_id="committed-snap",
             workspace_id=workspace_id,
-            up_to_hlc=hlc,
-            up_to_seq=self._next_seq,
+            up_to_seq=up_to_seq,
+            key_epoch=key_epoch,
         )
 
 
@@ -644,7 +657,7 @@ class _NoProgressRelay(FakeRelayClient):
     def catch_up(self, workspace_id: str, after_seq: int = 0, limit: int = 1000) -> CatchUpPaginatedResponse:
         self.catch_up_calls.append(after_seq)
         return CatchUpPaginatedResponse(
-            envelopes=[create_env(uid("stuck"))],
+            envelopes=[TEST_CRYPTO.encrypt_envelope(create_env(uid("stuck")))],
             next_after_seq=after_seq,
             has_more=True,
         )
@@ -662,8 +675,13 @@ class TestPullNoProgressGuard:
 # ---------------------------------------------------------------- realtime
 
 
-def _ops_frame(*envelopes: RelayEnvelope) -> dict[str, object]:
-    serialized = [env.model_dump(mode="json", by_alias=True) for env in envelopes]
+def _ops_frame(*envelopes: RelayEnvelope | WireEnvelope) -> dict[str, object]:
+    serialized = [
+        (TEST_CRYPTO.encrypt_envelope(env) if isinstance(env, RelayEnvelope) else env).model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        )
+        for env in envelopes
+    ]
     return {"type": "ops", "wsProtocolVersion": 2, "envelopes": serialized, "seqs": {}}
 
 
@@ -811,11 +829,13 @@ class TestE2eeBoundary:
     engine (the UI's locked banner), and there is no plaintext fallback."""
 
     def _keyed_engine(self, relay: FakeRelayClient, store: LocalStore, key: bytes) -> SyncEngine:
-        return make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
+        relay.crypto = WorkspaceKeyCrypto(key)
+        return make_engine(relay, store, crypto=relay.crypto)
 
     def test_push_seals_the_wire_copy_but_keeps_the_mirror_plaintext(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         store.enqueue(create_env(uid("n1"), content="secret meeting notes", hlc=(2, 0)))
         engine = self._keyed_engine(relay, store, key)
         assert engine.push() == PushResult(sent=1, quarantined=0)
@@ -830,6 +850,7 @@ class TestE2eeBoundary:
     def test_pull_decrypts_before_apply_and_converges_a_second_device(self, tmp_path: Path) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         pusher_store = LocalStore(tmp_path / "a.db")
         pusher = self._keyed_engine(relay, pusher_store, key)
         pusher_store.enqueue(create_env(uid("shared"), content="shared secret", hlc=(2, 0)))
@@ -846,6 +867,7 @@ class TestE2eeBoundary:
     def test_tampered_ciphertext_with_a_key_fails_loud(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         sealed = WorkspaceKeyCrypto(key).encrypt_envelope(create_env(uid("sealed"), content="hidden"))
         tampered_payload = dict(sealed.payload["$e"])
         tampered_payload["ct"] = tampered_payload["ct"][:-2] + (
@@ -859,6 +881,7 @@ class TestE2eeBoundary:
     def test_set_crypto_swaps_the_provider_between_rounds(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         store.enqueue(create_env(uid("n1"), content="first key", hlc=(2, 0)))
         engine = make_engine(relay, store)  # the harness key seals from the start
         engine.push()
@@ -899,6 +922,7 @@ class TestSealedSnapshotContract:
         catch-up from the durable cursor covers the content instead."""
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         # The server's self-heal image: a plaintext derived store, meta NOT sealed.
         relay.snapshot_blob = make_server_snapshot(
             [{"id": uid("img-node"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "updated_at": None}]
@@ -910,7 +934,8 @@ class TestSealedSnapshotContract:
             relay.receive_remote(create_env(uid(f"filler-{i}"), hlc=(1, i)))
         relay.receive_remote(create_env(uid("log-node"), content="from the log", hlc=(2, 0)))
         store.set_cursor(WS, 5)
-        engine = make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
+        relay.crypto = WorkspaceKeyCrypto(key)
+        engine = make_engine(relay, store, crypto=relay.crypto)
 
         with caplog.at_level(logging.WARNING):
             assert engine.maybe_restore_snapshot() is False
@@ -939,13 +964,15 @@ class TestSealedSnapshotContract:
     def test_keyed_client_restores_only_meta_declared_sealed_blobs(self, store: LocalStore) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         relay.snapshot_blob = encrypt_bytes(
             key, make_server_snapshot([{"id": uid("sealed-node"), "is_class": 1, "workspace_id": WS}])
         )
         relay.snapshot_sealed = True
         relay.snapshot_up_to_seq = 9
         store.set_cursor(WS, 1)
-        engine = make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
+        relay.crypto = WorkspaceKeyCrypto(key)
+        engine = make_engine(relay, store, crypto=relay.crypto)
         assert engine.maybe_restore_snapshot() is True
         assert store.node(WS, uid("sealed-node")) is not None
 
@@ -974,13 +1001,16 @@ class TestSnapshotUpload:
     def test_keyed_pull_seals_and_declares_the_upload(self, store: LocalStore, tmp_path: Path) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         relay.receive_remote(WorkspaceKeyCrypto(key).encrypt_envelope(create_env(uid("n1"), content="sealed", hlc=(3, 0))))
-        engine = make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
+        relay.crypto = WorkspaceKeyCrypto(key)
+        engine = make_engine(relay, store, crypto=relay.crypto)
         assert engine.pull().applied == 1
 
         assert len(relay.uploaded_snapshots) == 1
-        image, _hlc, sealed = relay.uploaded_snapshots[0]
-        assert sealed is True  # sealed=1 — the restore contract's declaration
+        image, up_to_seq, key_epoch = relay.uploaded_snapshots[0]
+        assert up_to_seq == 1
+        assert key_epoch == 0
         # The sealed image opens under the workspace key and restores.
         other = LocalStore(tmp_path / "restored.db")
         assert other.restore_snapshot(decrypt_bytes(key, image), workspace_id=WS) is True
@@ -989,11 +1019,13 @@ class TestSnapshotUpload:
     def test_keyed_upload_chunks_above_the_threshold(self, store: LocalStore, tmp_path: Path) -> None:
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
+        relay.crypto = WorkspaceKeyCrypto(key)
         relay.receive_remote(create_env(uid("n1"), content="chunk me", hlc=(2, 0)))
+        relay.crypto = WorkspaceKeyCrypto(key)
         engine = make_engine(
             relay,
             store,
-            crypto=WorkspaceKeyCrypto(key),
+            crypto=relay.crypto,
             snapshot_chunk_threshold=64,  # tiny thresholds exercise the multipart flow
             snapshot_part_size=32,
         )
@@ -1001,9 +1033,9 @@ class TestSnapshotUpload:
 
         assert relay.uploaded_snapshots == []  # the single PUT stayed unused
         assert len(relay.committed_snapshots) == 1
-        upload_id, parts, hlc, sealed = relay.committed_snapshots[0]
-        assert sealed is True
-        assert hlc == Hlc(physical=2, logical=0)
+        upload_id, parts, up_to_seq, key_epoch = relay.committed_snapshots[0]
+        assert up_to_seq == 1
+        assert key_epoch == 0
         assert parts == len(relay.uploaded_parts)
         assert [index for _upload, index, _data in relay.uploaded_parts] == list(range(parts))
         assert all(upload == upload_id for upload, _index, _data in relay.uploaded_parts)
@@ -1061,7 +1093,7 @@ class TestSnapshotUpload:
         relay = FakeRelayClient(WS)
         relay.receive_remote(create_env(uid("n1"), hlc=(2, 0)))
 
-        def reject(_workspace_id: str, _data: bytes, *, hlc: Hlc, sealed: bool = False) -> SnapshotUploadResult:
+        def reject(_workspace_id: str, _data: bytes, *, up_to_seq: int, key_epoch: int = 0) -> SnapshotUploadResult:
             raise QuarantinedError("entity too large", status=413)
 
         relay.upload_snapshot = reject  # type: ignore[method-assign]

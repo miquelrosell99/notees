@@ -12,6 +12,8 @@ import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/settings/widgets/rebuild_local_tile.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'test_wire.dart';
+
 /// The local-first derived rebuild (`rebuildLocalDerivedState`) — a
 /// mobile-only capability (the web client has no local archive and no
 /// manual rebuild). Covers convergence after corruption, offline operation,
@@ -103,7 +105,7 @@ void main() {
   }) =>
       {
         'id': id,
-        'protocolVersion': 3,
+        'protocolVersion': 4,
         'workspaceId': workspaceId,
         'actorId': user1,
         'deviceId': device,
@@ -250,13 +252,16 @@ void main() {
     test('watermarks are preserved across the rebuild', () async {
       // Seed a server op via pull so the cursor + received HLC advance.
       relay.catchUpPage = {
-        'envelopes': [envelopeJson('0192a000-0000-7000-8000-000000000001',
-            node1, 'server page')],
+        'envelopes': [
+          await sealTestWireEnvelope(envelopeJson(
+              '0192a000-0000-7000-8000-000000000001', node1, 'server page')),
+        ],
         'nextAfterSeq': 1,
         'hasMore': false,
         'restoreEpoch': 0,
         'totalRemaining': 0,
       };
+      service.workspaceKey = workspaceKey;
       await service.pull();
       final before = await watermarkRow();
 
@@ -292,25 +297,23 @@ void main() {
       // A sealed server envelope recorded RAW (as a future recorder might):
       // the rebuild must route it through the same decrypt path as live
       // apply.
-      final sealed = await encryptEnvelope(
-        workspaceKey,
-        OperationEnvelope.fromJson(envelopeJson(
-          '0192a000-0000-7000-8000-000000000099',
-          node2,
-          'sealed archive page',
-        )),
-      );
+      final local = OperationEnvelope.fromJson(envelopeJson(
+        '0192a000-0000-7000-8000-000000000099',
+        node2,
+        'sealed archive page',
+      ));
+      final sealed = await encryptEnvelope(workspaceKey, local);
       final db = await database.database;
       await db.insert('relay_operations', {
         'id': sealed.id,
         'workspace_id': workspaceId,
         'actor_id': user1,
-        'hlc_physical': sealed.hlc.physical,
-        'hlc_logical': sealed.hlc.logical,
-        'affected_node_ids': jsonEncode(sealed.affectedNodeIds),
-        'op_type': sealed.opType,
+        'hlc_physical': local.hlc.physical,
+        'hlc_logical': local.hlc.logical,
+        'affected_node_ids': jsonEncode(local.affectedNodeIds),
+        'op_type': local.opType,
         'payload': jsonEncode(sealed.payload),
-        'timestamp': sealed.timestamp,
+        'timestamp': local.timestamp,
         'is_local': 0,
       });
 

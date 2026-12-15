@@ -28,6 +28,20 @@ void main() {
         'payload': {'objectId': uuidNode, 'isEmbedded': false},
       };
 
+  Map<String, dynamic> wireEnvelopeJson({
+    String id = '0192a000-0000-7000-8000-0000000000f1',
+    int protocolVersion = kRelayProtocolVersion,
+  }) =>
+      {
+        'id': id,
+        'protocolVersion': protocolVersion,
+        'workspaceId': uuidA,
+        'keyEpoch': 0,
+        'payload': {
+          r'$e': {'iv': 'AAECAwQFBgcICQoL', 'ct': 'AAAAAAAAAAAAAAAAAAAAAA'},
+        },
+      };
+
   group('Hlc', () {
     test('orders by physical then logical', () {
       final a = Hlc(physical: 1, logical: 0);
@@ -231,7 +245,7 @@ void main() {
   group('CatchUpResponse', () {
     test('parses envelopes and pagination', () {
       final response = CatchUpResponse.fromJson({
-        'envelopes': [envelopeJson()],
+        'envelopes': [wireEnvelopeJson()],
         'nextAfterSeq': 41,
         'hasMore': true,
         'restoreEpoch': 7,
@@ -239,7 +253,7 @@ void main() {
       });
 
       expect(response.envelopes, hasLength(1));
-      expect(response.envelopes.first.opType, 'object.create');
+      expect(response.envelopes.first.payload.keys, [r'$e']);
       expect(response.nextAfterSeq, 41);
       expect(response.hasMore, isTrue);
       expect(response.restoreEpoch, 7);
@@ -260,7 +274,7 @@ void main() {
 
     test('final page still carries the cursor to adopt', () {
       final response = CatchUpResponse.fromJson({
-        'envelopes': [envelopeJson(), envelopeJson()],
+        'envelopes': [wireEnvelopeJson(), wireEnvelopeJson()],
         'nextAfterSeq': 87,
         'hasMore': false,
         'restoreEpoch': 0,
@@ -276,23 +290,22 @@ void main() {
     test('parses camelCase metadata', () {
       final response = LatestSnapshotResponse.fromJson({
         'snapshotId': 'snap-1',
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': true,
         'restoreEpoch': 3,
         'upToSeq': 512,
+        'keyEpoch': 2,
       });
 
       expect(response.snapshotId, 'snap-1');
-      expect(response.hlc.physical, 100);
+      expect(response.keyEpoch, 2);
       expect(response.hasSnapshot, isTrue);
       expect(response.upToSeq, 512);
       expect(response.restoreEpoch, 3);
     });
 
-    test('upToSeq is nullable for pre-existing snapshots', () {
+    test('upToSeq is nullable when no snapshot exists', () {
       final response = LatestSnapshotResponse.fromJson({
         'snapshotId': null,
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': false,
         'restoreEpoch': 0,
         'upToSeq': null,
@@ -305,7 +318,6 @@ void main() {
     test('parses optional log-pruning metadata and treats legacy/meta offsets as complete', () {
       final legacy = LatestSnapshotResponse.fromJson({
         'snapshotId': 'snap-1',
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': true,
         'restoreEpoch': 0,
         'upToSeq': 512,
@@ -316,7 +328,6 @@ void main() {
 
       final multiWorkspaceUnpruned = LatestSnapshotResponse.fromJson({
         'snapshotId': 'snap-1',
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': true,
         'restoreEpoch': 0,
         'upToSeq': 512,
@@ -329,7 +340,6 @@ void main() {
 
       final pruned = LatestSnapshotResponse.fromJson({
         'snapshotId': 'snap-1',
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': true,
         'restoreEpoch': 0,
         'upToSeq': 512,
@@ -340,7 +350,6 @@ void main() {
 
       final oldestSeqOnly = LatestSnapshotResponse.fromJson({
         'snapshotId': 'snap-1',
-        'hlc': {'physical': 100, 'logical': 0},
         'hasSnapshot': true,
         'restoreEpoch': 0,
         'upToSeq': 512,

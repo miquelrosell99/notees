@@ -58,7 +58,7 @@ from notees_gtk.core.api import NoteesClient
 from notees_gtk.core.api.errors import ApiError
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.crypto import WorkspaceKeyCrypto
-from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
+from notees_gtk.core.protocol.models import WireEnvelope, new_envelope
 from notees_gtk.core.sync import SyncEngine
 from notees_gtk.data.store import LocalStore
 
@@ -375,12 +375,14 @@ def test_live_server_end_to_end(server_url: str, device_factory: Any) -> None:
     assert feed["hasMore"] is False
     for item in feed["operations"]:
         assert set(item["payload"]) == {"$e"}
-    block_create_wire = next(
-        item
-        for item in feed["operations"]
-        if item["opType"] == "object.create" and BLOCK_ONE in item["affectedNodeIds"]
+    opened_operations = [
+        TEST_CRYPTO.decrypt_envelope(WireEnvelope.model_validate(item)) for item in feed["operations"]
+    ]
+    block_create = next(
+        env
+        for env in opened_operations
+        if env.op_type == "object.create" and BLOCK_ONE in env.affected_node_ids
     )
-    block_create = TEST_CRYPTO.decrypt_envelope(RelayEnvelope.model_validate(block_create_wire))
     assert block_create.payload["contentAst"] == [
         {"type": "text", "text": "See "},
         {"type": "mention", "targetNodeId": PAGE_TARGET, "customLabel": "Target Page"},

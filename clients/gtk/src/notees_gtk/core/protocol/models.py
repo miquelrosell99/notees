@@ -1,13 +1,13 @@
-"""Pydantic wire models for the Notees relay sync protocol v3.
+"""Pydantic wire models for the Notees relay sync protocol v4 (sealed metadata).
 
-Mirrors ``packages/protocol/src/envelope.ts `` and ``WIRE.md ``
-(camelCase everywhere on the wire, ``protocolVersion: 3 `` mandatory — only 3
-is accepted, Revision 11, — first-class ``deviceId ``, optional
-``client `` provenance claim, and the E2EE payload slot ``{"$e": {iv, ct}} ``).
-The envelope schema accepts only camelCase keys (``populate_by_name `` is
-deliberately off) and forbids extra keys — the fail-loud parity of the zod
-``.strict() `` schemas. ``seq `` never appears inside an envelope; it rides on
-catch-up responses and WS frames.
+Mirrors ``packages/protocol/src/envelope.ts `` and ``WIRE.md ``: on the wire
+(``WireEnvelope``) only ``{ id, protocolVersion: 4, workspaceId, keyEpoch,
+keyId?, payload: { "$e": { iv, ct } } } `` stays clear; ``actorId ``, ``deviceId ``,
+``client? ``, ``hlc ``, ``timestamp ``, ``opType ``, ``affectedNodeIds ``, and
+``payload `` seal inside ``InnerEnvelopeV4 `` (plus optional ``pad ``). Inside a
+keyed client, ``RelayEnvelope `` is the flat opened record the store appliers
+consume (plaintext payload only — ``$e `` is rejected). CamelCase-only, extra
+keys forbidden; ``seq `` never appears inside an envelope.
 """
 
 from __future__ import annotations
@@ -35,7 +35,9 @@ __all__ = [
     "BatchResponse",
     "CatchUpPaginatedResponse",
     "CatchUpRequest",
+    "InnerEnvelopeV4",
     "RelayEnvelope",
+    "WireEnvelope",
     "WsAckMessage",
     "WsBatchMessage",
     "WsErrorMessage",
@@ -46,9 +48,9 @@ __all__ = [
 ]
 
 #: Version of the relay envelope schema (``envelope.ts `` PROTOCOL_VERSION).
-#: Mandatory on every envelope; only 3 is accepted (Revision 11) — a missing
+#: Mandatory on every envelope; only 4 is accepted (sealed metadata) — a missing
 #: version or any other value fails loud.
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 
 #: Version of the WebSocket message framing (``WIRE.md ``). Versioned
 #: independently of PROTOCOL_VERSION; a newer framing version fails loud.
@@ -75,13 +77,26 @@ def check_payload_size(payload: dict[str, Any]) -> None:
         raise ValueError(f"Payload exceeds maximum payload size of {MAX_ENVELOPE_SIZE_BYTES} bytes")
 
 
-class RelayEnvelope(BaseModel):
-    """Routing metadata plus a plaintext or E2EE-slot operation payload.
+def _validate_client_claim(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if len(value) > 64 or not _CLIENT_CLAIM_RE.match(value):
+        raise ValueError("client must look like 'web', 'cli', or 'agent:<id>'")
+    return value
 
-    Envelope fields are unencrypted so the server can route operations, enforce
-    permissions, and serve catch-up queries without accessing payload contents.
-    The wire format is camelCase-only and rejects unknown keys, matching the
-    zod ``envelopeSchema `` (``.strict() ``) in ``packages/protocol ``.
+
+def _validate_timestamp(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("timestamp must be timezone-aware")
+    return value.astimezone(UTC)
+
+
+class RelayEnvelope(BaseModel):
+    """The flat local v4 envelope (opened inside a keyed client).
+
+    Appliers, conflict detection, and the outbox read this shape; its payload
+    is always plaintext — ``$e `` is rejected. ``to_wire `` / ``from_wire ``
+    convert to and from the sealed wire stub.
     """
 
     model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
@@ -89,6 +104,8 @@ class RelayEnvelope(BaseModel):
     id: str = Field(default_factory=new_uuid7)
     protocol_version: int
     workspace_id: str
+    key_epoch: int = Field(default=0, ge=0)
+    key_id: str | None = Field(default=None, min_length=1, max_length=128)
     actor_id: str
     device_id: str = Field(min_length=1, max_length=128)
     client: str | None = None
@@ -101,42 +118,117 @@ class RelayEnvelope(BaseModel):
     @field_validator("protocol_version")
     @classmethod
     def _validate_protocol_version(cls, value: int) -> int:
-        """Fail loudly on missing or non-v3 envelope versions (WIRE.md)."""
-        if value > PROTOCOL_VERSION:
-            raise ValueError(
-                f"Unsupported protocol_version {value}: this client speaks v{PROTOCOL_VERSION} "
-                "and must fail loud on newer envelopes"
-            )
         if value != PROTOCOL_VERSION:
             raise ValueError(f"Unsupported protocol_version {value}: this client speaks v{PROTOCOL_VERSION}")
         return value
 
     @field_validator("client")
     @classmethod
-    def _validate_client_claim(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if len(value) > 64 or not _CLIENT_CLAIM_RE.match(value):
-            raise ValueError("client must look like 'web', 'cli', or 'agent:<id>'")
-        return value
+    def _check_client(cls, value: str | None) -> str | None:
+        return _validate_client_claim(value)
 
     @field_validator("timestamp")
     @classmethod
-    def _normalize_timestamp(cls, value: datetime) -> datetime:
-        if value.tzinfo is None:
-            raise ValueError("timestamp must be timezone-aware")
-        return value.astimezone(UTC)
+    def _check_timestamp(cls, value: datetime) -> datetime:
+        return _validate_timestamp(value)
+
+    @field_validator("payload")
+    @classmethod
+    def _reject_sealed_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if "$e" in value:
+            raise ValueError("local RelayEnvelope payload must be plaintext ($e belongs on WireEnvelope)")
+        return value
+
+    def to_inner(self) -> InnerEnvelopeV4:
+        """Project the sealed half of this envelope (before optional padding)."""
+        data: dict[str, Any] = {
+            "actorId": self.actor_id,
+            "deviceId": self.device_id,
+            "hlc": self.hlc.model_dump(),
+            "timestamp": self.timestamp.isoformat(),
+            "opType": self.op_type,
+            "affectedNodeIds": self.affected_node_ids,
+            "payload": self.payload,
+        }
+        if self.client is not None:
+            data["client"] = self.client
+        return InnerEnvelopeV4.model_validate(data)
+
+    @classmethod
+    def from_wire(cls, stub: WireEnvelope, inner: InnerEnvelopeV4) -> RelayEnvelope:
+        """Reassemble the flat local envelope from a v4 stub and its opened inner record."""
+        data: dict[str, Any] = {
+            "id": stub.id,
+            "protocolVersion": PROTOCOL_VERSION,
+            "workspaceId": stub.workspace_id,
+            "keyEpoch": stub.key_epoch,
+            "actorId": inner.actor_id,
+            "deviceId": inner.device_id,
+            "hlc": inner.hlc.model_dump(),
+            "affectedNodeIds": inner.affected_node_ids,
+            "opType": inner.op_type,
+            "timestamp": inner.timestamp.isoformat(),
+            "payload": inner.payload,
+        }
+        if stub.key_id is not None:
+            data["keyId"] = stub.key_id
+        if inner.client is not None:
+            data["client"] = inner.client
+        return cls.model_validate(data)
+
+    def known_op_type(self) -> bool:
+        """Return whether ``op_type `` is in the producer registry."""
+        return self.op_type in KNOWN_OP_TYPES
+
+
+class InnerEnvelopeV4(BaseModel):
+    """The sealed inner record of a v4 envelope (``innerEnvelopeV4Schema ``)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
+
+    actor_id: str
+    device_id: str = Field(min_length=1, max_length=128)
+    client: str | None = None
+    hlc: Hlc
+    timestamp: datetime
+    op_type: str = Field(min_length=1)
+    affected_node_ids: list[str] = Field(default_factory=list, max_length=10_000)
+    payload: dict[str, Any]
+    pad: str | None = None
+
+    @field_validator("client")
+    @classmethod
+    def _check_client(cls, value: str | None) -> str | None:
+        return _validate_client_claim(value)
+
+    @field_validator("timestamp")
+    @classmethod
+    def _check_timestamp(cls, value: datetime) -> datetime:
+        return _validate_timestamp(value)
+
+
+class WireEnvelope(BaseModel):
+    """The clear v4 wire stub (``wireEnvelopeSchema ``) — everything else is sealed."""
+
+    model_config = ConfigDict(alias_generator=to_camel, extra="forbid")
+
+    id: str = Field(default_factory=new_uuid7)
+    protocol_version: int
+    workspace_id: str
+    key_epoch: int = Field(default=0, ge=0)
+    key_id: str | None = Field(default=None, min_length=1, max_length=128)
+    payload: dict[str, Any]
+
+    @field_validator("protocol_version")
+    @classmethod
+    def _validate_protocol_version(cls, value: int) -> int:
+        if value != PROTOCOL_VERSION:
+            raise ValueError(f"Unsupported protocol_version {value}: this client speaks v{PROTOCOL_VERSION}")
+        return value
 
     @field_validator("payload")
     @classmethod
     def _validate_payload_shape(cls, value: dict[str, Any]) -> dict[str, Any]:
-        """Validate the E2EE slot shape only — contents stay opaque.
-
-        A payload carrying the ``$e `` key must be exactly ``{"$e": {iv, ct}} ``
-        with string ``iv ``/ ``ct ``; anything else is a plaintext object, free-form.
-        """
-        if "$e" not in value:
-            return value
         if set(value) != {"$e"}:
             raise ValueError('encrypted payload must be exactly {"$e": {...}} with no sibling keys')
         slot = value["$e"]
@@ -146,22 +238,13 @@ class RelayEnvelope(BaseModel):
             raise ValueError('encrypted payload "iv" and "ct" must be strings')
         return value
 
-    def known_op_type(self) -> bool:
-        """Return whether ``op_type `` is in the producer registry.
-
-        The envelope accepts any non-empty op type (``envelope.ts `` validates
-        only ``min(1) ``); unknown types are rejected at relay ingest with a 422
-        ``validation_failed ``. Producers should consult ``KNOWN_OP_TYPES ``.
-        """
-        return self.op_type in KNOWN_OP_TYPES
-
 
 class BatchRequest(BaseModel):
     """A batch of operation envelopes submitted by a client (WIRE.md)."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
-    envelopes: list[RelayEnvelope]
+    envelopes: list[WireEnvelope]
 
 
 class BatchResponse(BaseModel):
@@ -202,7 +285,7 @@ class CatchUpPaginatedResponse(BaseModel):
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
-    envelopes: list[RelayEnvelope]
+    envelopes: list[WireEnvelope]
     next_after_seq: int | None = None
     has_more: bool = False
     restore_epoch: int = 0
@@ -251,7 +334,7 @@ class WsOpsMessage(BaseModel):
 
     type: Literal["ops"] = "ops"
     ws_protocol_version: int = WS_PROTOCOL_VERSION
-    envelopes: list[RelayEnvelope]
+    envelopes: list[WireEnvelope]
     seqs: dict[str, int] = Field(default_factory=dict)
 
     @field_validator("ws_protocol_version")
@@ -270,7 +353,7 @@ class WsBatchMessage(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     type: Literal["batch"] = "batch"
-    envelopes: list[RelayEnvelope]
+    envelopes: list[WireEnvelope]
 
 
 class WsAckMessage(BaseModel):
@@ -308,7 +391,7 @@ def new_envelope(
     affected_node_ids: Sequence[str] = (),
     now_ms: Callable[[], int] = _wall_clock_ms,
 ) -> RelayEnvelope:
-    """Build a new outbound v3 envelope, stamping id, HLC, and timestamp.
+    """Build a new outbound local v4 envelope, stamping id, HLC, and timestamp.
 
     Args:
         workspace_id: Workspace the operation belongs to.
@@ -332,11 +415,10 @@ def new_envelope(
     check_payload_size(payload)
     if op_type not in KNOWN_OP_TYPES:
         raise ValueError(f"Unknown op_type: {op_type!r}")
-    if "$e" not in payload:
-        # Producer-side half of the relay's 422 gate: the strict op payload
-        # schemas (op-types.ts parity) reject retired/renamed keys before the
-        # envelope can enter the outbox.
-        validate_payload(op_type, payload)
+    # Producer-side half of the relay's 422 gate: the strict op payload
+    # schemas (op-types.ts parity) reject retired/renamed keys before the
+    # envelope can enter the outbox.
+    validate_payload(op_type, payload)
     data: dict[str, Any] = {
         "protocolVersion": PROTOCOL_VERSION,
         "workspaceId": workspace_id,

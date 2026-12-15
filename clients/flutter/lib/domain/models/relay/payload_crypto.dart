@@ -275,18 +275,49 @@ Future<Map<String, dynamic>> encryptPayload(
   };
 }
 
-/// Seals an envelope's payload; every other field (id, HLC, …) is preserved
-/// (`encryptEnvelope` in crypto.ts).
-Future<OperationEnvelope> encryptEnvelope(
+/// Size-bucket multiples in bytes (`PADDING_BUCKET_SIZES` in crypto.ts).
+const paddingBucketSizes = [256, 1024, 4096, 16384];
+
+/// Rounds an inner record's serialized byte length up to a multiple of
+/// [bucketSize] by adding a random `pad` field (`padInnerEnvelope` in crypto.ts).
+/// `bucketSize <= 0` leaves [inner] untouched.
+Map<String, dynamic> padInnerEnvelope(Map<String, dynamic> inner, int bucketSize) {
+  if (bucketSize <= 0) return inner;
+  final base = utf8.encode(jsonEncode(inner)).length;
+  final target = ((base + 10 + bucketSize - 1) ~/ bucketSize) * bucketSize;
+  final rawPadBytes = ((target - base - 10) * 3 + 3) ~/ 4;
+  return {
+    ...inner,
+    'pad': b64uEncode(randomBytes(rawPadBytes < 1 ? 1 : rawPadBytes)),
+  };
+}
+
+/// Seals a local v4 envelope into the clear wire stub (`encryptEnvelope` in
+/// crypto.ts): only `{ id, protocolVersion: 4, workspaceId, keyEpoch, keyId?,
+/// payload: { $e } }` stays clear.
+Future<WireEnvelope> encryptEnvelope(
   SecretKey workspaceKey,
-  OperationEnvelope envelope,
-) async {
-  final slot = await encryptPayload(
-    workspaceKey,
-    envelopeAad(envelope),
-    envelope.payload,
+  OperationEnvelope envelope, {
+  int paddingBucket = 0,
+  int? keyEpoch,
+}) async {
+  final epoch = keyEpoch ?? envelope.keyEpoch;
+  final aad = envelopeAad(WireEnvelope(
+    id: envelope.id,
+    workspaceId: envelope.workspaceId,
+    keyEpoch: epoch,
+    keyId: envelope.keyId,
+    payload: const {},
+  ));
+  final inner = padInnerEnvelope(envelope.toInnerJson(), paddingBucket);
+  final slot = await encryptPayload(workspaceKey, aad, inner);
+  return WireEnvelope(
+    id: envelope.id,
+    workspaceId: envelope.workspaceId,
+    keyEpoch: epoch,
+    keyId: envelope.keyId,
+    payload: slot,
   );
-  return envelope.copyWith(payload: slot);
 }
 
 /// Seals a snapshot blob: raw bytes `iv ‖ tag ‖ ct` (`encryptBytes` in
@@ -393,22 +424,17 @@ Future<Uint8List> exportWorkspaceKey(SecretKey workspaceKey) async {
 /// base64url via `dart:convert` with manual padding (the wire form is
 /// UNPADDED b64u; decode re-pads).
 ///
-/// The fixture/envelope contract (SCHEMA.md E2EE, `envelope-encrypted.json`):
+/// The fixture/envelope contract (WIRE.md v4, `envelope-encrypted.json`):
 ///  - `crypto.workspaceKey` = b64u of the raw 32-byte AES key;
-///  - AAD = `${envelope.id}.${envelope.workspaceId}` (binds the ciphertext
-///    to its envelope — a moved ciphertext fails to open);
+///  - AAD = `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ''}`;
 ///  - slot `iv` = b64u of the 12-byte GCM nonce;
-///  - slot `ct` = b64u of `tag(16) ‖ ct` — TAG FIRST (unlike the wrapped
-///    keys' `iv ‖ tag ‖ ct`); package:cryptography's SecretBox wants the
-///    split form, so `mac = raw.sublist(0, 16)`, `cipherText =
-///    raw.sublist(16)`;
-///  - plaintext = UTF-8 JSON of the payload object.
+///  - slot `ct` = b64u of `tag(16) ‖ ct` — TAG FIRST;
+///  - plaintext = UTF-8 JSON of the inner v4 record (plus optional `pad`).
 ///
 /// Runtime custody (sync boundary): SyncV2Service decrypts `$e` envelopes
 /// before apply and encrypts a copy at push when a workspace key is
-/// installed; with no key (locked) it skips them with a counted warning —
-/// the locked semantic shared with the web/GTK clients. Keys are memory-only
-/// (never persisted).
+/// installed; with no key (locked) sealed envelopes fail loud. Keys are
+/// memory-only (never persisted).
 /// Unpadded on the wire (crypto.ts `b64uEncode` strips `=+$/`).
 String b64uEncode(List<int> bytes) {
   final encoded = base64UrlEncode(bytes);
@@ -426,9 +452,28 @@ List<int> b64uDecode(String text) {
   }
 }
 
-/// GCM AAD binds a ciphertext to its envelope (`envelopeAad` in crypto.ts).
-String envelopeAad(OperationEnvelope envelope) =>
-    '${envelope.id}.${envelope.workspaceId}';
+/// GCM AAD binds a ciphertext to its v4 stub (`envelopeAad` in crypto.ts):
+/// `${id}.${workspaceId}.${keyEpoch}.${keyId ?? ''}`.
+String envelopeAad(WireEnvelope wire) =>
+    '${wire.id}.${wire.workspaceId}.${wire.keyEpoch}.${wire.keyId ?? ''}';
+
+/// Fresh random 256-bit subtree key (`generateSubtreeKeyBytes` in crypto.ts).
+Uint8List generateSubtreeKeyBytes() => randomBytes(32);
+
+/// Public routing id of a subtree key: `b64u(SHA-256(key))[0..32]`.
+Future<String> subtreeKeyIdOf(List<int> subtreeKeyBytes) async {
+  final digest = await Sha256().hash(subtreeKeyBytes);
+  return b64uEncode(digest.bytes).substring(0, 32);
+}
+
+/// Fresh random 256-bit bearer write-capability token.
+Uint8List generateWriteCapabilityToken() => randomBytes(32);
+
+/// Server-stored hash of a write-capability token: `b64u(SHA-256(token))`.
+Future<String> writeCapabilityHashOf(List<int> tokenBytes) async {
+  final digest = await Sha256().hash(tokenBytes);
+  return b64uEncode(digest.bytes);
+}
 
 /// The raw 32-byte workspace key behind a fixture's `crypto.workspaceKey`.
 SecretKey importWorkspaceKey(String b64uKey) {
@@ -481,22 +526,18 @@ Future<Map<String, dynamic>> decryptPayload(
   return decoded;
 }
 
-/// Opens an envelope's sealed `{"$e": ...}` payload (`decryptEnvelope` in
-/// crypto.ts). E2EE is the only wire mode: a plaintext payload throws
-/// [FormatException]. Every other field (id, HLC, …) is preserved.
+/// Opens a sealed v4 wire stub back into the flat local envelope
+/// (`decryptEnvelope` in crypto.ts). Plaintext payloads, v3 stubs, and
+/// malformed inner records throw [FormatException].
 Future<OperationEnvelope> decryptEnvelope(
   SecretKey workspaceKey,
-  OperationEnvelope envelope,
+  WireEnvelope wire,
 ) async {
-  if (!envelope.payload.containsKey(r'$e')) {
-    throw FormatException(
-      'refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire',
-    );
-  }
-  final payload = await decryptPayload(
+  final inner = await decryptPayload(
     workspaceKey,
-    envelopeAad(envelope),
-    envelope.payload[r'$e'] as Map<String, dynamic>,
+    envelopeAad(wire),
+    wire.payload[r'$e'] as Map<String, dynamic>,
   );
-  return envelope.copyWith(payload: payload);
+  return OperationEnvelope.fromWire(wire, inner);
 }
+

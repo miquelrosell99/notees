@@ -33,6 +33,7 @@ from notees_gtk.core.protocol.models import (
     CatchUpPaginatedResponse,
     CatchUpRequest,
     RelayEnvelope,
+    WireEnvelope,
     WsAckMessage,
     WsBatchMessage,
     WsErrorMessage,
@@ -142,12 +143,27 @@ def test_fixture_round_trips_through_model(fixture_name: str) -> None:
     _round_trip(raw, parsed.model_dump(mode="json", by_alias=by_alias), fixture_name)
 
 
+def _parse_fixture_envelope(item: dict[str, Any]) -> RelayEnvelope | WireEnvelope:
+    """Sealed `$e` stubs parse as `WireEnvelope`; plaintext fixtures as local `RelayEnvelope`."""
+    payload = item.get("payload")
+    if isinstance(payload, dict) and "$e" in payload:
+        return WireEnvelope.model_validate(item)
+    return RelayEnvelope.model_validate(item)
+
+
+def _dump_fixture_envelope(parsed: RelayEnvelope | WireEnvelope, raw: dict[str, Any]) -> dict[str, Any]:
+    dump = parsed.model_dump(mode="json", by_alias=True, exclude_none=True)
+    if "keyEpoch" not in raw:
+        dump.pop("keyEpoch", None)
+    return dump
+
+
 @pytest.mark.parametrize("fixture_name", WIRE_SINGLE_ENVELOPE_FIXTURES)
 def test_wire_single_envelope_fixture_round_trips(fixture_name: str) -> None:
     """The monorepo's single-envelope fixtures parse and re-serialize exactly."""
     raw = json.loads((FIXTURES_DIR / fixture_name).read_text())
-    parsed = RelayEnvelope.model_validate(raw)
-    _round_trip(raw, parsed.model_dump(mode="json", by_alias=True), fixture_name)
+    parsed = _parse_fixture_envelope(raw)
+    _round_trip(raw, _dump_fixture_envelope(parsed, raw), fixture_name)
 
 
 @pytest.mark.parametrize("fixture_name", WIRE_ENVELOPE_LIST_FIXTURES)
@@ -155,10 +171,8 @@ def test_wire_envelope_list_fixture_round_trips(fixture_name: str) -> None:
     """The monorepo's multi-envelope fixtures: every envelope parses and re-serializes."""
     raw = json.loads((FIXTURES_DIR / fixture_name).read_text())
     envelopes = raw["envelopes"]
-    parsed = [RelayEnvelope.model_validate(item) for item in envelopes]
-    # exclude_none: absent optional claims (e.g. no `client`) stay absent on
-    # the wire — the model represents them as None, the fixture omits the key.
-    serialized = [env.model_dump(mode="json", by_alias=True, exclude_none=True) for env in parsed]
+    parsed = [_parse_fixture_envelope(item) for item in envelopes]
+    serialized = [_dump_fixture_envelope(env, item) for env, item in zip(parsed, envelopes, strict=True)]
     _round_trip(envelopes, serialized, fixture_name)
 
 
@@ -170,10 +184,10 @@ def test_wire_encrypted_fixture_decrypts_and_validates_against_strict_schemas() 
     key = b64u_decode(raw["crypto"]["workspaceKey"])
     assert len(key) == 32
     for item in raw["envelopes"]:
-        envelope = RelayEnvelope.model_validate(item)
-        opened = decrypt_envelope(key, envelope)
+        stub = WireEnvelope.model_validate(item)
+        opened = decrypt_envelope(key, stub)
         assert "$e" not in opened.payload
-        validate_payload(envelope.op_type, opened.payload)
+        validate_payload(opened.op_type, opened.payload)
 
 
 def test_every_fixture_file_is_covered() -> None:
@@ -185,7 +199,7 @@ def test_every_fixture_file_is_covered() -> None:
     )
 
 
-def test_wire_envelopes_declare_protocol_version_three() -> None:
+def test_wire_envelopes_declare_protocol_version_four() -> None:
     for fixture_name in WIRE_SINGLE_ENVELOPE_FIXTURES:
         raw = json.loads((FIXTURES_DIR / fixture_name).read_text())
         assert raw["protocolVersion"] == PROTOCOL_VERSION
