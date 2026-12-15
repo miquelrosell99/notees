@@ -1368,7 +1368,7 @@ void main() {
       expect(await cache.getByUuid(nodeUuid), isNull);
     });
 
-    test('object.update with only contentDeltaB64 fails loud (Yjs pending)',
+    test('object.update with only contentDeltaB64 fails loud (retired carrier)',
         () async {
       const nodeUuid = '00000000-0000-0000-0000-00000000080a';
       await appliers.apply(envelope(

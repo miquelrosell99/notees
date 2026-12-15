@@ -956,7 +956,7 @@ class TestObjectUpdate:
 
     def test_content_delta_b64_without_ast_fails_loud(self, store: LocalStore) -> None:
         store.apply_remote(create_env(hlc=(10, 0)))
-        with pytest.raises(UnsupportedCarrierError, match="Yjs"):
+        with pytest.raises(UnsupportedCarrierError, match="retired carrier"):
             store.apply_remote(update_env(NODE, hlc=(11, 0), contentDeltaB64="AAAA"))
 
     def test_present_as_main_toggle_promotes_and_demotes_in_place(self, store: LocalStore) -> None:

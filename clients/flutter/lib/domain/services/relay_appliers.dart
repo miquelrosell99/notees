@@ -639,8 +639,8 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     final hasAst = payload['contentAst'] != null;
     if (hasDelta && !hasAst) {
       throw UnsupportedCarrierError(
-        '$opType: contentDeltaB64 (canonical CRDT carrier) needs the Yjs '
-        'port; reapply with the contentAst readable carrier',
+        '$opType: contentDeltaB64 is a retired carrier; reapply with '
+        'contentAst (or object.text.merge for concurrent inline edits)',
         opType,
       );
     }
