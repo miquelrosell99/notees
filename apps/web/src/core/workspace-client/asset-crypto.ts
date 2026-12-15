@@ -23,7 +23,7 @@ import {
 } from "@notees/protocol";
 import type { EnvelopeCrypto } from "@notees/sync";
 
-import { getCachedWorkspaceKey } from "../crypto-custody.js";
+import { getCachedWorkspaceKeyAtEpoch } from "../crypto-custody.js";
 
 /** A sealed asset download with no key available: callers show the fallback. */
 export class AssetSealedLockedError extends Error {
@@ -36,7 +36,7 @@ export class AssetSealedLockedError extends Error {
 export interface SealedAssetUpload {
   bytes: Uint8Array;
   /** Multipart declarations for the server's encrypted CAS arm (always sealed). */
-  fields: { encrypted: string; mimeType: string; iv: string };
+  fields: { encrypted: string; mimeType: string; iv: string; keyEpoch?: string };
 }
 
 /** Seal asset bytes for upload under the workspace key (never falls back to plaintext). */
@@ -45,8 +45,16 @@ export async function sealAssetBytes(
   bytes: Uint8Array,
   mimeType: string,
 ): Promise<SealedAssetUpload> {
-  const { iv, blob } = await crypto.encryptAsset(bytes);
-  return { bytes: blob, fields: { encrypted: "1", mimeType, iv: b64uEncode(iv) } };
+  const { iv, blob, keyEpoch } = await crypto.encryptAsset(bytes);
+  return {
+    bytes: blob,
+    fields: {
+      encrypted: "1",
+      mimeType,
+      iv: b64uEncode(iv),
+      ...(keyEpoch !== undefined ? { keyEpoch: String(keyEpoch) } : {}),
+    },
+  };
 }
 
 /**
@@ -59,9 +67,10 @@ export async function openAssetIfSealed(
   workspaceId: string,
   iv: string | null,
   blob: Uint8Array,
+  keyEpoch: number | null = null,
 ): Promise<Uint8Array> {
   if (iv === null) return blob;
-  const raw = await getCachedWorkspaceKey(workspaceId);
+  const raw = await getCachedWorkspaceKeyAtEpoch(workspaceId, keyEpoch ?? 0);
   if (raw === null) throw new AssetSealedLockedError();
   const key = await importWorkspaceKey(raw);
   try {

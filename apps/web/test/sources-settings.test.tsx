@@ -35,12 +35,12 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { WorkspaceSettingsModal } from "../src/features/workspaces/WorkspaceSettingsModal.js";
 import {
   CITEKEY_SAMPLE_ENTRY,
   DEFAULT_CITEKEY_PATTERN,
 } from "../src/features/sources/citekey.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000d2";
@@ -91,8 +91,7 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, physical
 const text = (s: string) => [{ type: "text", text: s }];
 
 /** The roster seed op stream (the store test's shapes, relay-held). */
-async function seededRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
+function seededRelay(): Promise<MemoryRelay> {
   const envelopes: Envelope[] = [];
   let t = 1727200000000;
   const step = () => (t += 1000);
@@ -134,13 +133,12 @@ async function seededRelay(): Promise<MemoryRelay> {
       seedEnvelope("object.update", { objectId: SYSTEM_CLASS_UUIDS[name], active: false }, step()),
     );
   }
-  relay.ingest(await sealTestEnvelopes(envelopes));
-  return relay;
+  return keyedMemoryRelay(envelopes);
 }
 
-async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay?: MemoryRelay): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(await relay),
+    transport: new MemoryTransport(relay ?? (await seededRelay())),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

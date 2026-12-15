@@ -7,6 +7,23 @@
   font-size: var(--font-size-base);
 }
 
+.nt-share__policy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+}
+
+.nt-share__policy-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: min(100%, 12em);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
 .nt-share__loading {
   display: flex;
   justify-content: center;
@@ -76,6 +93,7 @@
 
 .nt-share__people-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-2);
   margin-top: var(--spacing-3);
@@ -99,6 +117,13 @@
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
   font-size: var(--font-size-md);
+}
+
+@media (width <= 480px) {
+  .nt-share__people-input {
+    flex-basis: 100%;
+    min-width: 12ch;
+  }
 }
 
 .nt-share__grant-role {

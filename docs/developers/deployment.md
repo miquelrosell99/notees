@@ -228,9 +228,10 @@ whenever `relay.db` hygiene matters.
 - **No TLS in the server.** Terminate TLS in a reverse proxy (or use an SSH tunnel /
   WireGuard) for anything leaving the machine. The `0.0.0.0` default bind exposes the
   server on all interfaces — for a strictly local deployment set `NOTEES_HOST=127.0.0.1`.
-- **Upload safety** is shape-based, not trust-based: magic-byte sniffing (no
-  extension/MIME trust), per-category size caps (50 MB media / 100 MB documents),
-  request-body limit 128 MB, and rate limits at two levels (per-workspace relay ingest,
+- **Upload safety:** clients seal assets before upload and declare `encrypted=1`,
+  mime type, IV, and current `keyEpoch`; undeclared plaintext is refused. The relay
+  enforces per-category size caps (50 MB media / 100 MB documents), the 128 MB
+  request-body limit, and rate limits at two levels (per-workspace relay ingest,
   global per-IP fallback).
 - **No secrets in the log.** Envelopes carry actor/device/client provenance, not the key.
   `api_key.txt` is written `0600`; keep `NOTEES_DATA_DIR` permissions tight for the same

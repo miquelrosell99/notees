@@ -5,13 +5,17 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../../core/crypto/crypto_custody.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/auth_repository.dart';
 import '../../../data/repositories/workspace_repository.dart';
+import '../../../domain/models/relay/payload_crypto.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/workspace_sharing_sheet.dart';
 
 /// Fullscreen workspace management — the landing screen when the signed-in
 /// account has no valid active workspace, and the switcher surface later
@@ -101,9 +105,18 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
       if (workspace == null) {
         // Create → enter (the web client's flow); an empty name is unnamed
         // and the server names it by default.
+        final master = currentMasterKey();
+        if (master == null) {
+          throw StateError('Workspace creation requires the unlocked account key.');
+        }
+        final workspaceKey = generateWorkspaceKey();
+        final wrappedKey = await wrapWorkspaceKey(master, workspaceKey);
         final created = await repo.createWorkspace(
           name: name.trim().isEmpty ? null : name.trim(),
+          id: const Uuid().v7(),
+          wrappedKey: wrappedKey,
         );
+        cacheWorkspaceKey(created.uuid, workspaceKey);
         await auth.switchWorkspace(created.uuid);
         if (mounted) context.go(Routes.dashboard);
       } else {
@@ -160,11 +173,20 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
           else if (workspaces == null)
             _ListError(message: error!, onRetry: _refresh)
           else if (workspaces.isEmpty)
-            _EmptyList(onCreate: () => _showNameSheet())
+            ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                AccountEncryptionCard(dio: auth.dio),
+                const SizedBox(height: 12),
+                _EmptyList(onCreate: () => _showNameSheet()),
+              ],
+            )
           else
             ListView(
               padding: const EdgeInsets.all(20),
               children: [
+                AccountEncryptionCard(dio: auth.dio),
+                const SizedBox(height: 12),
                 // Fail-loud refusal: a keyed workspace this session cannot
                 // open stays visible with the unlock re-prompt until an
                 // open succeeds (or the state clears).
@@ -256,15 +278,31 @@ class _WorkspaceManagementScreenState extends State<WorkspaceManagementScreen> {
           if (workspace.encrypted) const SizedBox(width: 8),
           if (isActive)
             Icon(MdiIcons.check, color: colors.primary),
-          // Owner-only, matching the server's PATCH semantics; the web
-          // manager's per-card actions menu is a single rename here.
-          if (workspace.isOwner)
+          if (workspace.isOwner) ...[
+            IconButton(
+              icon: Icon(MdiIcons.accountMultipleOutline),
+              tooltip: 'Members & keys for ${workspace.displayName}',
+              onPressed: () {
+                final dio = auth.dio;
+                if (dio == null) return;
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => WorkspaceSharingSheet(
+                    dio: dio,
+                    workspaceId: workspace.uuid,
+                    workspaceName: workspace.displayName,
+                  ),
+                );
+              },
+            ),
             IconButton(
               icon: Icon(MdiIcons.dotsVertical),
               tooltip: 'Rename ${workspace.displayName}',
               onPressed: () => _showNameSheet(workspace: workspace),
-            )
-          else if (!isActive)
+            ),
+          ] else if (!isActive)
             Icon(MdiIcons.chevronRight),
         ],
       ),

@@ -69,6 +69,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.{ts,tsx}"],
+    exclude: ["test/shared-space-live.test.ts"],
     // The serial pnpm-chain run starves the jsdom timers (994 tests, CPU
     // contention with the sibling packages): the default 5 s timeout flakes
     // a different timing-sensitive spec on nearly every chain run while the

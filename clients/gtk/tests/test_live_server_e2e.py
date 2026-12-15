@@ -57,8 +57,20 @@ from conftest import wait_until
 from notees_gtk.core.api import NoteesClient
 from notees_gtk.core.api.errors import ApiError
 from notees_gtk.core.protocol.clock import Clock
-from notees_gtk.core.protocol.crypto import WorkspaceKeyCrypto
+from notees_gtk.core.protocol.crypto import (
+    KdfRecord,
+    KeyringCrypto,
+    WorkspaceKeyCrypto,
+    b64u_decode,
+    b64u_encode,
+    keyring_from_wraps,
+    unwrap_master_key,
+    unwrap_workspace_key,
+    wrap_workspace_key,
+)
+from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import WireEnvelope, new_envelope
+from notees_gtk.core.sharing import ensure_account_seed, invite_member, rotate_workspace
 from notees_gtk.core.sync import SyncEngine
 from notees_gtk.data.store import LocalStore
 
@@ -158,6 +170,7 @@ def server_url(tmp_path: Path) -> Iterator[str]:
         "NOTEES_PORT": str(port),
         "NOTEES_HOST": "127.0.0.1",
         "NOTEES_API_KEY": API_KEY,
+        "NOTEES_SIGNUP_ENABLED": "true",
         "NOTEES_LOG": "false",
     }
     proc = subprocess.Popen(
@@ -564,3 +577,143 @@ def test_live_login_and_workspace_listing(server_url: str) -> None:
     workspaces = client.list_workspaces()
     assert len(workspaces) == 1
     assert workspaces[0].id
+
+
+def _keyring_provider(client: NoteesClient, master_key: bytes, workspace_id: str) -> KeyringCrypto:
+    wire = client.fetch_workspace_keyring(workspace_id)
+    assert wire is not None and wire["keys"]
+    keypair = client.fetch_account_keypair()
+    seed = unwrap_workspace_key(master_key, keypair["wrappedPrivateKey"]) if keypair is not None else None
+    return keyring_from_wraps(master_key, int(wire["activeEpoch"]), wire["keys"], private_seed=seed)
+
+
+def test_live_two_account_rotation_and_removal(server_url: str, tmp_path: Path) -> None:
+    """Two X25519 accounts share mixed-epoch ops + assets, then removal closes writes."""
+    owner_password = "owner-live-password-9"
+    recipient_password = "recipient-live-password-7"
+    assert httpx.post(
+        f"{server_url}/api/setup",
+        json={"email": "owner-live@example.com", "password": owner_password},
+    ).status_code == 201
+    assert httpx.post(
+        f"{server_url}/api/auth/signup",
+        json={"email": "recipient-live@example.com", "password": recipient_password},
+    ).status_code == 201
+
+    owner_client = NoteesClient(server_url)
+    owner_auth = owner_client.login("owner-live@example.com", owner_password)
+    recipient_client = NoteesClient(server_url)
+    recipient_auth = recipient_client.login("recipient-live@example.com", recipient_password)
+    assert owner_auth.kdf is not None and recipient_auth.kdf is not None
+    owner_master = unwrap_master_key(owner_password, KdfRecord.from_dict(owner_auth.kdf))
+    recipient_master = unwrap_master_key(recipient_password, KdfRecord.from_dict(recipient_auth.kdf))
+    owner_id = str(owner_auth.user["id"])
+    recipient_id = str(recipient_auth.user["id"])
+    ensure_account_seed(owner_client, owner_master)
+    ensure_account_seed(recipient_client, recipient_master)
+
+    workspace_id = new_uuid7()
+    created_ws = owner_client._post_json(
+        "/api/workspaces",
+        {
+            "id": workspace_id,
+            "name": "Live X25519 sharing",
+            "wrappedKey": wrap_workspace_key(owner_master, bytes([0x77] * 32)),
+        },
+    )
+    assert created_ws["id"] == workspace_id
+    invite_member(owner_client, owner_master, workspace_id, "recipient-live@example.com", role="editor")
+
+    owner_store = LocalStore(tmp_path / "owner.db")
+    recipient_store = LocalStore(tmp_path / "recipient.db")
+    owner_clock = Clock("owner-live-device")
+    recipient_clock = Clock("recipient-live-device")
+    owner_provider = _keyring_provider(owner_client, owner_master, workspace_id)
+    recipient_provider = _keyring_provider(recipient_client, recipient_master, workspace_id)
+    owner_engine = SyncEngine(
+        owner_client, owner_store, actor_id=owner_id, workspace_id=workspace_id, clock=owner_clock, crypto=owner_provider
+    )
+    recipient_engine = SyncEngine(
+        recipient_client, recipient_store, actor_id=recipient_id, workspace_id=workspace_id, clock=recipient_clock, crypto=recipient_provider
+    )
+    page_id = new_uuid7()
+    try:
+        owner_store.enqueue(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=owner_id,
+                device_id="owner-live-device",
+                op_type="object.create",
+                payload={
+                    "objectId": page_id,
+                    "classIds": [],
+                    "contentAst": [{"type": "text", "text": "epoch zero"}],
+                    "isEmbedded": False,
+                },
+                clock=owner_clock,
+                affected_node_ids=(page_id,),
+            )
+        )
+        assert owner_engine.push().sent == 1
+        assert recipient_engine.pull().applied == 1
+
+        old_asset = owner_provider.seal_asset(b"epoch-zero asset")
+        old_upload = owner_client.post_asset(
+            old_asset.sealed.blob,
+            filename="epoch-zero.txt",
+            mime_type="text/plain",
+            iv=b64u_encode(old_asset.sealed.iv),
+            key_epoch=old_asset.key_epoch,
+            workspace_id=workspace_id,
+        )
+        assert old_upload.key_epoch == 0
+
+        assert rotate_workspace(owner_client, owner_master, workspace_id, owner_id) == 1
+        recipient_provider = _keyring_provider(recipient_client, recipient_master, workspace_id)
+        recipient_engine.set_crypto(recipient_provider)
+        assert recipient_provider.active_epoch == 1
+
+        recipient_store.enqueue(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=recipient_id,
+                device_id="recipient-live-device",
+                op_type="object.update",
+                payload={"objectId": page_id, "contentAst": [{"type": "text", "text": "epoch one"}]},
+                clock=recipient_clock,
+                affected_node_ids=(page_id,),
+            )
+        )
+        assert recipient_engine.push().sent == 1
+        owner_provider = _keyring_provider(owner_client, owner_master, workspace_id)
+        owner_engine.set_crypto(owner_provider)
+        assert owner_engine.pull().applied == 1
+        row = owner_store.node(workspace_id, page_id)
+        assert row is not None and row.content_plain == "epoch one"
+
+        old_download = recipient_client.download_asset(old_upload.asset_id, workspace_id=workspace_id)
+        assert old_download.key_epoch == 0
+        assert recipient_provider.open_asset(
+            b64u_decode(old_download.iv or ""), old_download.data, old_download.key_epoch
+        ) == b"epoch-zero asset"
+
+        assert rotate_workspace(owner_client, owner_master, workspace_id, owner_id, remove_user_id=recipient_id) == 2
+        refused = new_envelope(
+            workspace_id=workspace_id,
+            actor_id=recipient_id,
+            device_id="recipient-live-device",
+            op_type="object.update",
+            payload={"objectId": page_id, "contentAst": [{"type": "text", "text": "must not leave the outbox"}]},
+            clock=recipient_clock,
+            affected_node_ids=(page_id,),
+        )
+        recipient_store.enqueue(refused)
+        with pytest.raises(ApiError):
+            recipient_engine.push()
+        pending = recipient_store.pending_outbox(workspace_id)
+        assert [item.id for item in pending] == [refused.id]
+        assert recipient_client.fetch_workspace_keyring(workspace_id) is None
+    finally:
+        owner_store.close()
+        recipient_store.close()
+

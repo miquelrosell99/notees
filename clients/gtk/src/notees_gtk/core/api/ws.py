@@ -75,6 +75,7 @@ class HelloInfo:
 
     latest_seq: int
     restore_epoch: int
+    key_epoch: int = 0
 
 
 def build_ws_url(base_url: str, workspace_id: str) -> str:
@@ -278,7 +279,12 @@ class RealtimeClient:
         self._hello_restore_epoch = _int_or_zero(frame.get("restoreEpoch"))
         if self._on_hello_cb is not None:
             self._emit(
-                self._on_hello_cb, HelloInfo(latest_seq=self._hello_latest_seq, restore_epoch=self._hello_restore_epoch)
+                self._on_hello_cb,
+                HelloInfo(
+                    latest_seq=self._hello_latest_seq,
+                    restore_epoch=self._hello_restore_epoch,
+                    key_epoch=_int_or_zero(frame.get("keyEpoch")),
+                ),
             )
 
     def _on_ops_frame(self, frame: dict[str, object]) -> None:

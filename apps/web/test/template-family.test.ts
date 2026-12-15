@@ -19,12 +19,12 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { SYSTEM_CLASS_UUIDS, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import {
   ensureTemplateProperty,
   listClassTemplates,
   templatePropertyPresent,
 } from "../src/features/templates/templateFamily.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000f1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000f2";
@@ -60,9 +60,8 @@ function seedEnvelope(
 }
 
 /** A server-seeded workspace carries the template class from boot. */
-async function seededRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
-  relay.ingest(await sealTestEnvelopes([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope(
       "class.create",
       {
@@ -72,13 +71,12 @@ async function seededRelay(): Promise<MemoryRelay> {
       },
       [SYSTEM_CLASS_UUIDS.template],
     ),
-  ]));
-  return relay;
+  ]);
 }
 
-async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay?: MemoryRelay): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(await relay),
+    transport: new MemoryTransport(relay ?? (await seededRelay())),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

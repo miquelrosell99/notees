@@ -1,0 +1,58 @@
+{
+  "comment": "Mixed-epoch E2EE fixture: absent keyEpoch selects workspaceKeys[0], while the second envelope explicitly selects epoch 1. Payload bytes, AAD = envelope.id.envelope.workspaceId, and the tag-first $e layout are identical across epochs. Companion clients select the key before decrypting and then validate and apply each plaintext payload.",
+  "crypto": {
+    "version": 2,
+    "aad": "envelope.id.envelope.workspaceId",
+    "workspaceKeys": {
+      "0": "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo",
+      "1": "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI"
+    }
+  },
+  "envelopes": [
+    {
+      "id": "0192a000-0000-7000-8000-0000000001a1",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "hlc": {
+        "physical": 1727200000000,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-0000000000fc"
+      ],
+      "opType": "object.create",
+      "timestamp": "2024-09-24T17:46:40.000Z",
+      "payload": {
+        "$e": {
+          "iv": "FO6CtBoEWNh065w4",
+          "ct": "jqZIHrMS4v8XMswdZ2N9q1-QfVBWxgqPoDxR743Ccxl8JnkAIA4ijZsRrupqYlRTJQw5-q8NH6ZIp0Sc5Vji4_HVlFo1LBvQFk7Ox0LJ6lUYQm73dOlp166qkIYS6rliwbOkD3P_qV9kFgKOf_w5XJK54JiI9Er5UV-du4tREBF0FYifjbU045Y1Z19B2QDUxsC2xSCyRKqblfgngr07c_hntQ"
+        }
+      }
+    },
+    {
+      "id": "0192a000-0000-7000-8000-0000000001a2",
+      "protocolVersion": 3,
+      "workspaceId": "0192a000-0000-7000-8000-000000000001",
+      "actorId": "0192a000-0000-7000-8000-000000000002",
+      "deviceId": "test-device-laptop",
+      "hlc": {
+        "physical": 1727200002000,
+        "logical": 0
+      },
+      "affectedNodeIds": [
+        "0192a000-0000-7000-8000-0000000000fc"
+      ],
+      "opType": "object.update",
+      "timestamp": "2024-09-24T17:46:42.000Z",
+      "keyEpoch": 1,
+      "payload": {
+        "$e": {
+          "iv": "uUUuXWyhkChx6Fyv",
+          "ct": "B1mB-1N7xlTttjzinJpGyuhOlSLCvOBsueqXdy4Hc6QHzl_lzTzfju29081N--l6vD6p9ffiwvTfwXKcXluFoI1tnzHuc2hTbgo_BcKR7tUt"
+        }
+      }
+    }
+  ]
+}

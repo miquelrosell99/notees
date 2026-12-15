@@ -9,10 +9,11 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { deriveDisplayName, DEFAULT_CLASS_ICON, DEFAULT_PAGE_ICON } from "@notees/domain";
-import { newEnvelope } from "@notees/protocol";
-import { MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
+import { importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
+import { keyCryptoProvider, MemoryRelay, MemoryTransport, type SyncConflict } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { TEST_WORKSPACE_KEY } from "./keyed-relay.js";
 import { classIconMap, nodeIcon } from "../src/ui/iconFor.js";
 import { withoutSeedPages } from "./seeded";
 import { sealTestEnvelopes } from "./seal.js";
@@ -164,6 +165,40 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     expect(clientB.listPages().map((p) => p.id)).not.toContain(pageId);
     // A's own local view agrees.
     expect(clientA.getPage(pageId)).toBeUndefined();
+  });
+
+  it("declares the complete pre-delete subtree inside the sealed object.delete envelope", async () => {
+    const ctx = makeContext();
+    const client = await createClient(ctx);
+    await client.bootstrapWorkspace(WS);
+    const pageId = await client.createObject({ isEmbedded: false, name: "Parent" });
+    const blockId = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "Child" }] });
+    const grandchildId = await client.createObject({ parentId: blockId, contentAst: [{ type: "text", text: "Grandchild" }] });
+    await client.sync();
+
+    await client.deleteObject(pageId);
+    await client.sync();
+    const crypto = keyCryptoProvider(await importWorkspaceKey(TEST_WORKSPACE_KEY));
+    const opened = await Promise.all(ctx.relay.catchUp(0, 1_000).envelopes.map((wire) => crypto.decryptEnvelope(wire)));
+    const deletion = opened.findLast((envelope): envelope is Envelope => envelope.opType === "object.delete");
+    expect(deletion?.affectedNodeIds).toEqual(expect.arrayContaining([pageId, blockId, grandchildId]));
+  });
+
+  it("declares the pre-empty trashed subtree inside the sealed trash.empty envelope", async () => {
+    const ctx = makeContext();
+    const client = await createClient(ctx);
+    await client.bootstrapWorkspace(WS);
+    const pageId = await client.createObject({ isEmbedded: false, name: "Parent" });
+    const blockId = await client.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "Child" }] });
+    await client.deleteObject(pageId);
+    await client.sync();
+
+    await client.emptyTrash();
+    await client.sync();
+    const crypto = keyCryptoProvider(await importWorkspaceKey(TEST_WORKSPACE_KEY));
+    const opened = await Promise.all(ctx.relay.catchUp(0, 1_000).envelopes.map((wire) => crypto.decryptEnvelope(wire)));
+    const emptied = opened.findLast((envelope): envelope is Envelope => envelope.opType === "trash.empty");
+    expect(emptied?.affectedNodeIds).toEqual(expect.arrayContaining([pageId, blockId]));
   });
 
   it("surfaces semantic conflicts to the caller's onConflict callback", async () => {

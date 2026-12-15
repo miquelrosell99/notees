@@ -35,6 +35,17 @@
   display: none;
 }
 
+@media (width <= 480px) {
+  .tabs__list {
+    scrollbar-width: thin;
+  }
+
+  .tabs__list::-webkit-scrollbar {
+    display: block;
+    height: var(--spacing-1);
+  }
+}
+
 /* Contained variant — node-tab pill bar */
 .tabs__list--contained {
   background: var(--md-sys-color-surface-container);

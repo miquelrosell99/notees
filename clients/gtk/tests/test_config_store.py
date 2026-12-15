@@ -86,6 +86,15 @@ def test_load_api_key_none_when_unconfigured(config_home: Path) -> None:
     assert config_store.load_api_key() is None
 
 
+def test_fingerprint_verification_is_explicit_and_exact(config_home: Path) -> None:
+    server = "http://server:8001/"
+    assert not config_store.is_workspace_fingerprint_verified(server, "user", "fingerprint")
+    config_store.set_workspace_fingerprint_verified(server, "user", "fingerprint")
+    assert config_store.is_workspace_fingerprint_verified("http://server:8001", "user", "fingerprint")
+    assert not config_store.is_workspace_fingerprint_verified(server, "user", "replacement")
+    assert not config_store.is_workspace_fingerprint_verified(server, "other-user", "fingerprint")
+
+
 def test_cards_algorithm_round_trip(config_home: Path) -> None:
     config_store.save_cards_algorithm("sm2")
     assert config_store.load_cards_algorithm() == "sm2"

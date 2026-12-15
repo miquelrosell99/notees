@@ -484,6 +484,45 @@ describe("privacy: no external resources", () => {
   });
 });
 
+describe("privacy: reference access gates", () => {
+  it("redacts every out-of-scope reference without inlining or exposing its id", () => {
+    const rootId = "aaaaaaaa-0000-4000-8000-000000000090";
+    const privateId = "aaaaaaaa-0000-4000-8000-000000000091";
+    const privateNode = page(privateId, "Private title", [{ type: "text", text: "Private body" }]);
+    const node = page(rootId, "Shared root", [
+      { type: "mention", targetNodeId: privateId },
+      { type: "class_link", classId: privateId },
+      {
+        type: "typed_link",
+        verb: { propertySchemaId: privateId },
+        text: "authored text",
+      },
+      { type: "embed_ref", nodeId: privateId },
+    ], {
+      properties: [
+        {
+          schemaId: "schema",
+          schemaName: "private relation",
+          value: { nodeId: privateId },
+          metadata: { related: { nodeId: privateId } },
+        },
+      ],
+    });
+    const html = toHtml(
+      node,
+      makeCtx({
+        nameOf: (id) => (id === privateId ? "Private title" : NAMES.get(id)),
+        nodeOf: (id) => (id === privateId ? privateNode : undefined),
+      }),
+      { includeEmbedded: true, refAccessGate: (id) => id === rootId },
+    );
+    expect(html).toContain("not shared");
+    expect(html).not.toContain("Private title");
+    expect(html).not.toContain("Private body");
+    expect(html).not.toContain(privateId);
+  });
+});
+
 describe("display-time rule", () => {
   it("maps a block whose content is exactly --- to <hr>", () => {
     const html = toHtml(

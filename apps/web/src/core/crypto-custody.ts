@@ -45,6 +45,7 @@ import {
   type KdfRecord,
 } from "@notees/protocol";
 import type { SerializedWorkspaceKeyring } from "@notees/sync";
+import { uuidv7 } from "uuidv7";
 
 import {
   fetchAccountKeypair,
@@ -60,11 +61,15 @@ import {
 import {
   deleteMasterKey,
   getDeviceWorkspaceKey,
+  getDeviceWorkspaceKeyring,
   loadMasterKeyRecord,
   persistDeviceWorkspaceKey,
   storeMasterKey,
   storeMasterKeyBytes,
 } from "./master-key-storage.js";
+import type { WorkspaceEpochKeyList } from "./workspace-client/types.js";
+
+export type { WorkspaceEpochKey, WorkspaceEpochKeyList } from "./workspace-client/types.js";
 
 /**
  * Opaque handle on the account master key (one per session). `fp` is the
@@ -225,14 +230,22 @@ function assertKeyingAvailable(): void {
  * the mint). There is no 409 to adopt against: a creation either stores its
  * bundle or the workspace does not exist.
  */
-export async function keyBundleForCreate(): Promise<{ wrappedKey: string } | null> {
+export async function keyBundleForCreate(
+  serverUrl?: string,
+  token?: string,
+): Promise<{ wrappedKey: string; workspaceKey: Uint8Array; id?: string } | null> {
   const master = currentMasterKey();
   if (master === null) return null;
   // Minting needs Web Crypto: outside a secure context (plain-http LAN) the
   // honest no-Web-Crypto error names the cause — never a raw TypeError.
   assertKeyingAvailable();
   const workspaceKey = await generateWorkspaceKey();
-  return { wrappedKey: await wrapWorkspaceKey(master.key, workspaceKey) };
+  const workspaceKeyBytes = await exportWorkspaceKey(workspaceKey);
+  return {
+    wrappedKey: await wrapWorkspaceKey(master.key, workspaceKey),
+    workspaceKey: workspaceKeyBytes,
+    ...(serverUrl !== undefined && token !== undefined ? { id: uuidv7() } : {}),
+  };
 }
 
 /**
@@ -345,6 +358,18 @@ export async function getCachedWorkspaceKey(workspaceId: string): Promise<Uint8A
   return deviceKey === null ? null : exportWorkspaceKey(deviceKey);
 }
 
+/** Resolve the exact epoch declared by a sealed asset, never substituting the newest key. */
+export async function getCachedWorkspaceKeyAtEpoch(
+  workspaceId: string,
+  keyEpoch: number,
+): Promise<Uint8Array | null> {
+  if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) return null;
+  const inMemory = workspaceKeyringCache.get(workspaceId)?.epochs.find((entry) => entry.epoch === keyEpoch);
+  if (inMemory !== undefined) return inMemory.key;
+  const deviceKey = await getDeviceWorkspaceKey(workspaceId, keyEpoch);
+  return deviceKey === null ? null : exportWorkspaceKey(deviceKey);
+}
+
 /**
  * The device-custody key of an offline-born workspace, restoring it from
  * custody or GENERATING + persisting one when custody is empty (Task 9).
@@ -392,8 +417,9 @@ export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Ui
 export async function persistWorkspaceKeyForDevice(
   workspaceId: string,
   rawKey: Uint8Array,
+  keyEpoch = 0,
 ): Promise<void> {
-  await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(rawKey));
+  await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(rawKey), keyEpoch);
 }
 
 /** Drop the raw workspace keys (keeps the master key — a per-workspace refresh). */
@@ -423,6 +449,18 @@ export function __clearMasterKeySlotForTests(): void {
 }
 
 // --- account X25519 key-distribution keypair + multi-epoch workspace keyring ----
+
+/** Fire-and-forget X25519 keypair publication after password unlock. */
+export function publishAccountIdentityAfterUnlock(serverUrl: string, token: string, _userId: string): void {
+  const master = currentMasterKey();
+  if (master === null) return;
+  void ensureAccountPrivateSeed(serverUrl, token, master).catch((error: unknown) => {
+    console.warn(
+      "[notees-web] account encryption keypair is not published yet; sharing will retry on open:",
+      error instanceof Error ? error.message : String(error),
+    );
+  });
+}
 
 /**
  * READ-ONLY account keypair fetch (the workspace-open path): unwraps the
@@ -548,6 +586,25 @@ export async function readWorkspaceKeyring(
   };
   workspaceKeyringCache.set(workspaceId, resolved);
   return resolved;
+}
+
+/** Epoch-list view of the v4 keyring for shared-space asset re-encryption; persists every epoch to device custody. */
+export async function readWorkspaceEpochKeyList(
+  serverUrl: string,
+  token: string,
+  workspaceId: string,
+): Promise<WorkspaceEpochKeyList | null> {
+  const master = currentMasterKey();
+  if (master === null) return null;
+  const keyring = await readWorkspaceKeyring(serverUrl, token, workspaceId, master);
+  if (keyring === null) return null;
+  for (const entry of keyring.epochs) {
+    await persistDeviceWorkspaceKey(workspaceId, await importWorkspaceKey(entry.key), entry.epoch);
+  }
+  return {
+    currentEpoch: keyring.activeEpoch,
+    keys: keyring.epochs.map((entry) => ({ keyEpoch: entry.epoch, key: entry.key })),
+  };
 }
 
 /**

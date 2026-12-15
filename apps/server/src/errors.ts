@@ -16,7 +16,7 @@ export type ErrorCode =
   | "scope_denied"
   | "validation_failed"
   | "keying_required"
-  | "keypair_required"
+  | "e2ee_required"
   | "not_found"
   | "rate_limited"
   | "conflict"
@@ -72,11 +72,9 @@ export const ERROR_TAXONOMY: Readonly<
     aliases: [400, 416],
     description: "body/query/payload failed schema validation (fail loud, never half-applied)",
   },
-  // the creation gate: POST /workspaces and the clone route refuse to mint
-  // a workspace without a wrappedKey bundle (keying is unconditional — no
-  // env switch) — the 422 names the missing bundle and precedes the mint.
+  // Workspace creation refuses to mint without client key custody.
   keying_required: { status: 422, description: "workspace creation requires a wrappedKey bundle (keying is mandatory)" },
-  keypair_required: { status: 422, description: "the invited account has no X25519 key-distribution keypair yet (sign in once to generate it)" },
+  e2ee_required: { status: 409, description: "the workspace requires sealed client-authored content" },
   not_found: { status: 404, description: "the addressed object/class/asset/workspace/snapshot does not exist" },
   rate_limited: { status: 429, description: "a fixed-window limiter refused the call (global IP, relay batch, login)" },
   conflict: { status: 409, description: "write rejected: id already exists, stale base revision, or conflicting state" },
@@ -84,16 +82,10 @@ export const ERROR_TAXONOMY: Readonly<
   invalid_credentials: { status: 401, description: "login rejected (unknown email or wrong password, indistinguishable)" },
   account_locked: { status: 429, description: "per-account login lockout after 5 failures in 15 minutes" },
   idempotency_replay: { status: 409, description: "an Idempotency-Key was replayed with a different request than the original" },
-  // the upload route's fail-loud guard — the CAS bytes stored but the
-  // GET /api/resolve metadata egress: the workspace's sources settings turned
-  // the resolver's upstream provider (Crossref / OpenLibrary / arXiv) failed,
-  // answered an error status, or timed out — the identifier never resolved.
+  // The resolver's upstream provider failed, answered an error status, or timed out.
   resolver_unavailable: { status: 502, description: "the metadata provider failed or timed out" },
-  // POST /api/resolve/pdf: the PDF bytes carried no extractable DOI — there
-  // is nothing to resolve (the scan is documented on the route).
+  // POST /api/resolve/pdf: the PDF bytes carried no extractable DOI.
   no_identifier_found: { status: 422, description: "the PDF carried no extractable identifier (DOI)" },
-  // POST /api/capture/web-page: the workspace's readItLater feature row is
-  // POST /api/calendars: the subscription's timezone must be a real IANA
   no_snapshot: { status: 409, description: "a log prune was requested for a workspace no stored snapshot covers — upload a restore point first" },
   internal: { status: 500, description: "unclassified server failure (the only code not thrown by route code)" },
 };

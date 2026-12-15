@@ -147,11 +147,12 @@ async function boot(): Promise<Harness> {
         payload,
       }),
     );
+    const sealed = await Promise.all(envelopes.map((envelope) => encryptEnvelope(workspaceKey, envelope)));
     const res = await app.inject({
       method: "POST",
       url: "/api/relay/v2/batch",
       headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      payload: { envelopes: await Promise.all(envelopes.map((e) => encryptEnvelope(workspaceKey, e))) },
+      payload: { envelopes: sealed },
     });
     if (res.statusCode !== 200) throw new Error(`harness seed failed: HTTP ${res.statusCode}`);
   };

@@ -125,7 +125,15 @@ def load_fixture(name: str) -> list[dict[str, Any]]:
     envelopes = raw.get("envelopes") if isinstance(raw, dict) else None
     docs: list[dict[str, Any]] = envelopes if isinstance(envelopes, list) else [raw]
     crypto = raw.get("crypto") if isinstance(raw, dict) else None
-    if isinstance(crypto, dict) and isinstance(crypto.get("workspaceKey"), str):
+    if isinstance(crypto, dict) and isinstance(crypto.get("workspaceKeys"), dict):
+        keys = {int(epoch): b64u_decode(encoded) for epoch, encoded in crypto["workspaceKeys"].items()}
+        docs = [
+            decrypt_envelope(
+                keys[WireEnvelope.model_validate(item).key_epoch], WireEnvelope.model_validate(item)
+            ).model_dump(mode="json", by_alias=True, exclude_none=True)
+            for item in docs
+        ]
+    elif isinstance(crypto, dict) and isinstance(crypto.get("workspaceKey"), str):
         key = b64u_decode(crypto["workspaceKey"])
         docs = [
             decrypt_envelope(key, WireEnvelope.model_validate(item)).model_dump(

@@ -22,11 +22,11 @@ import { newEnvelope, type Envelope } from "@notees/protocol";
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { PageView } from "../src/ui/PageView.js";
 import { SourcesHub } from "../src/features/sources/SourcesHub.js";
 import { DEFAULT_SOURCES_QUERY } from "../src/features/sources/sourcesQuery.js";
 import { attachFilesToNode } from "../src/features/metadata/attachFiles.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000b1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000b2";
@@ -76,9 +76,8 @@ function seedEnvelope(opType: string, payload: Record<string, unknown>, affected
 
 /** The server-style seed: the asset + source classes and the attachments
  *  schema in its GLOBAL shape (no scopeClassIds — the post-flip seed). */
-async function seedRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
-  relay.ingest(await sealTestEnvelopes([
+function seedRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedEnvelope("class.create", { classId: ASSET_CLASS, contentAst: [{ type: "text", text: "asset" }], icon: "mdiPaperclip" }, [ASSET_CLASS]),
     seedEnvelope("class.create", { classId: SOURCE_CLASS, contentAst: [{ type: "text", text: "source" }], icon: "mdiBookshelf" }, [SOURCE_CLASS]),
     seedEnvelope(
@@ -91,8 +90,7 @@ async function seedRelay(): Promise<MemoryRelay> {
       },
       [],
     ),
-  ]));
-  return relay;
+  ]);
 }
 
 async function seedClient(options?: { rest?: boolean }): Promise<WorkspaceClient> {

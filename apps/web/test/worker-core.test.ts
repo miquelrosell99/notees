@@ -10,9 +10,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
-import { deriveDisplayName } from "@notees/domain";
+import { createSharedSpaceMirrorState, deriveDisplayName } from "@notees/domain";
 import { newEnvelope } from "@notees/protocol";
-import { MemoryRelay, MemoryTransport } from "@notees/sync";
+import { MemoryRelay, MemoryTransport, type SharedSpaceMirrorPersistedState } from "@notees/sync";
 
 import type { OpfsStore } from "../src/worker/opfs.js";
 import { WorkerCore, type WorkerCoreOptions } from "../src/worker/worker-core.js";
@@ -112,6 +112,92 @@ describe("WorkerCore OPFS persistence", () => {
     expect(stats.activeNodes).toBeGreaterThanOrEqual(3);
     expect(stats.appliedEnvelopes).toBe(persistedAppliedCount);
     await core2.close();
+  });
+
+  it("persists shared-space runner state and forwards local envelopes", async () => {
+    const { opfs } = createMemoryOpfs();
+    const sharedSpaceId = "0192a000-0000-7000-8000-0000000000aa";
+    const forwarded: string[] = [];
+    const core = await createCore({
+      opfs,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+      onSharedSpaceEnvelope: (envelope) => forwarded.push(envelope.id),
+    });
+    await core.invoke("setSharedSpaceEnvelopeListener", [true]);
+    const state: SharedSpaceMirrorPersistedState = {
+      version: 1,
+      mirror: createSharedSpaceMirrorState(),
+      scope: {
+        sharedNodeIds: ["0192a000-0000-7000-8000-0000000000bb"],
+        supportIds: { classIds: [], propertySchemaIds: [], collectionIds: [] },
+      },
+      cursors: { source: 12, shared: 34 },
+      incoming: [],
+      outgoing: [],
+      rejected: {},
+      nextSequence: 0,
+      bootstrapped: true,
+    };
+    await core.invoke("saveSharedSpaceMirrorState", [sharedSpaceId, state]);
+    await core.createObject({ isEmbedded: false, name: "Mirror me" });
+    await core.flush();
+    await core.close();
+
+    const restored = await createCore({
+      opfs,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+    });
+    expect(await restored.invoke("loadSharedSpaceMirrorState", [sharedSpaceId])).toEqual(state);
+    expect(forwarded.length).toBeGreaterThan(0);
+  });
+
+  it("resolves shared-space state saves only after OPFS bytes land", async () => {
+    const { opfs, files } = createMemoryOpfs();
+    let releaseSave!: () => void;
+    let markSaveStarted!: () => void;
+    const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve; });
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const gated: OpfsStore = {
+      loadFile: opfs.loadFile,
+      saveFile: async (name, bytes) => {
+        markSaveStarted();
+        await saveGate;
+        await opfs.saveFile(name, bytes);
+      },
+    };
+    const core = await createCore({
+      opfs: gated,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+    });
+    const state: SharedSpaceMirrorPersistedState = {
+      version: 1,
+      mirror: createSharedSpaceMirrorState(),
+      scope: { sharedNodeIds: [], supportIds: { classIds: [], propertySchemaIds: [], collectionIds: [] } },
+      cursors: { source: null, shared: null },
+      incoming: [],
+      outgoing: [],
+      rejected: {},
+      nextSequence: 0,
+      bootstrapped: true,
+      mode: "read",
+    };
+    let settled = false;
+    const saving = core.invoke("saveSharedSpaceMirrorState", ["shared-space", state])
+      .then(() => { settled = true; });
+    await saveStarted;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(files.has(FILE)).toBe(false);
+    releaseSave();
+    await saving;
+    expect(files.has(FILE)).toBe(true);
+    expect(await core.invoke("loadSharedSpaceMirrorState", ["shared-space"])).toEqual(state);
   });
 
   it("roots() returns top-level pages only (parented children excluded)", async () => {
@@ -385,6 +471,22 @@ describe("notification coalescing", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("rejects flush when both OPFS save attempts fail", async () => {
+    const { opfs } = createMemoryOpfs();
+    const saveFile = vi.fn<OpfsStore["saveFile"]>(async () => {
+      throw new Error("OPFS unavailable");
+    });
+    const core = await createCore({
+      opfs: { loadFile: opfs.loadFile, saveFile },
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+    });
+    await expect(core.flush()).rejects.toThrow("OPFS unavailable");
+    expect(saveFile).toHaveBeenCalledTimes(2);
+    saveFile.mockImplementation(opfs.saveFile);
   });
 
   it("flush() emits a pending trailing notification", async () => {

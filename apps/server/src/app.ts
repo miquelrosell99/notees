@@ -25,7 +25,7 @@ import { StoreError, NotFoundError } from "@notees/store";
 import type { ServerConfig } from "./config.js";
 import { ServerContext } from "./context.js";
 import { AppError, errorBody, type ErrorCode } from "./errors.js";
-import { registerAssetRoutes } from "./assets.js";
+import { registerAssetRoutes, workspaceFor as assetWorkspaceFor } from "./assets.js";
 import { registerAdminRoutes } from "./routes-admin.js";
 import { registerIdempotencyHooks } from "./idempotency.js";
 import { registerAuthRoutes, resolvePrincipal } from "./routes-auth.js";
@@ -40,6 +40,8 @@ import { registerPublicShareRoute, registerShareRoutes } from "./routes-shares.j
 import { registerGrantRoutes, registerSubtreeKeyRoutes } from "./routes-grants.js";
 import { registerConfidentialShareRoutes } from "./routes-confidential.js";
 import { registerSharingRoutes } from "./routes-sharing.js";
+import { registerSharedSpaceRoutes } from "./routes-shared-spaces.js";
+import { registerCustodyRoutes } from "./routes-custody.js";
 import { registerWorkflowRoutes } from "./routes-workflows.js";
 import { registerWordAddinRoutes } from "./word-addin.js";
 import { buildOpenApiDocument, documentedRoutes } from "./openapi.js";
@@ -92,7 +94,7 @@ export async function buildServer(
       // The sealed-asset IV rides asset downloads; browsers refuse to hand a
       // cross-origin client a non-exposed header (the web client reads it to
       // decrypt).
-      exposedHeaders: ["x-notees-asset-iv"],
+      exposedHeaders: ["x-notees-asset-iv", "x-notees-asset-key-epoch"],
     });
   }
 
@@ -194,9 +196,10 @@ export async function buildServer(
   );
 
   // The object/assets machine API: any authenticated principal (operator API
-  // key, account session, or per-user API key) — multi-account object
-  // authorization is the default workspace, claimed by the first account
-  // (see routes-auth /setup). Scoped API keys pass auth here
+  // key, account session, or per-user API key). X-Workspace-Id selects the
+  // membership boundary; GET/HEAD require read and mutations require write.
+  // External metadata resolution has no workspace-content authorization.
+  // Scoped API keys pass auth here
   // and are then checked against the route's scope from the OpenAPI table;
   // the relay surface rejects them outright.
   const routeScopes = buildRouteScopeMap(documentedRoutes());
@@ -205,8 +208,11 @@ export async function buildServer(
     if (resolved === null) {
       throw new AppError(401, "unauthenticated", "invalid or missing credentials");
     }
-    authorizeWorkspace(ctx, resolved.principal, ctx.defaultWorkspace, "write");
     enforceRouteScope(request, resolved.scopes, routeScopes);
+    const access = request.method === "GET" || request.method === "HEAD" ? "read" : "write";
+    if (!request.url.startsWith("/api/resolve")) {
+      authorizeWorkspace(ctx, resolved.principal, assetWorkspaceFor(ctx, request), access);
+    }
   };
 
   await app.register(
@@ -247,6 +253,8 @@ export async function buildServer(
       registerSubtreeKeyRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);
       registerSharingRoutes(api, ctx);
+      registerSharedSpaceRoutes(api, ctx, ctx.sharedSpaces);
+      registerCustodyRoutes(api, ctx);
     },
     { prefix: "/api" },
   );

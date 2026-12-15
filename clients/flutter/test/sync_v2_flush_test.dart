@@ -9,6 +9,7 @@ import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/domain/models/relay/operation_envelope.dart';
+import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
@@ -356,6 +357,127 @@ void main() {
         'objectId': '20000000-0000-4000-8000-000000000001',
         'permanent': false,
       });
+    });
+
+    test('object.delete declares the complete pre-delete subtree', () async {
+      const parent = '20000000-0000-4000-8000-000000000001';
+      const child = '20000000-0000-4000-8000-000000000002';
+      const grandchild = '20000000-0000-4000-8000-000000000003';
+      final service = await buildService(buildDio());
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: parent,
+        contentAst: AstBuilder.parseInline('Parent'),
+        isPage: true,
+      );
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: child,
+        parentUuid: parent,
+        contentAst: AstBuilder.parseInline('Child'),
+      );
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: grandchild,
+        parentUuid: child,
+        contentAst: AstBuilder.parseInline('Grandchild'),
+      );
+
+      await service.enqueue(type: 'archive', nodeUuid: parent);
+      await service.flush();
+
+      final opened = await Future.wait(pushed.map(openTestWireEnvelope));
+      final deletion = opened.lastWhere(
+        (envelope) => envelope.opType == 'object.delete',
+      );
+      expect(deletion.affectedNodeIds, [parent, child, grandchild]);
+    });
+
+    test('trash.empty declares every pre-empty trashed subtree id', () async {
+      const parent = '20000000-0000-4000-8000-000000000001';
+      const child = '20000000-0000-4000-8000-000000000002';
+      final service = await buildService(buildDio());
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: parent,
+        contentAst: AstBuilder.parseInline('Parent'),
+        isPage: true,
+      );
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: child,
+        parentUuid: parent,
+        contentAst: AstBuilder.parseInline('Child'),
+      );
+      await service.enqueue(type: 'archive', nodeUuid: parent);
+
+      await service.emitLocal(
+        opType: 'trash.empty',
+        payload: OperationPayloads.trashEmpty(),
+        affectedNodeIds: const [],
+      );
+      await service.flush();
+
+      final opened = await Future.wait(pushed.map(openTestWireEnvelope));
+      final emptied = opened.lastWhere(
+        (envelope) => envelope.opType == 'trash.empty',
+      );
+      expect(emptied.affectedNodeIds, [parent, child]);
+    });
+
+    test('delete and trash.empty fail loudly above the 10,000-id cap',
+        () async {
+      const root = '20000000-0000-4000-8000-000000010000';
+      final service = await buildService(buildDio());
+      final db = await database.database;
+      final batch = db.batch();
+      batch.insert('node_cache', {
+        'uuid': root,
+        'payload': jsonEncode({'uuid': root, 'content_ast': <dynamic>[]}),
+        'synced_at': 0,
+        'is_embedded': 0,
+      });
+      for (var i = 0; i < 10000; i++) {
+        final id = '20000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';
+        batch.insert('node_cache', {
+          'uuid': id,
+          'parent_uuid': root,
+          'payload': jsonEncode({'uuid': id, 'parent_uuid': root, 'content_ast': <dynamic>[]}),
+          'synced_at': 0,
+        });
+      }
+      await batch.commit(noResult: true);
+
+      await expectLater(
+        service.enqueue(type: 'delete', nodeUuid: root),
+        throwsA(
+          isA<SyncV2Exception>().having(
+            (error) => error.message,
+            'message',
+            'Cannot delete a subtree with more than 10,000 nodes in one operation.',
+          ),
+        ),
+      );
+      await service.cache.recordTrashRoot(
+        root,
+        deletedAt: '2026-12-14T00:00:00.000Z',
+      );
+      await expectLater(
+        service.emitLocal(
+          opType: 'trash.empty',
+          payload: OperationPayloads.trashEmpty(),
+          affectedNodeIds: const [],
+        ),
+        throwsA(
+          isA<SyncV2Exception>().having(
+            (error) => error.message,
+            'message',
+            'Cannot empty a trash with more than 10,000 nodes in one operation.',
+          ),
+        ),
+      );
+      expect(await service.pendingOutboxCount(), 0);
+      expect(pushed, isEmpty);
     });
 
     test('validation_failed wire error quarantines the chunk with the code',

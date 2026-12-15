@@ -11,10 +11,10 @@
 
 import { randomBytes } from "node:crypto";
 
-import type { WireEnvelope } from "@notees/protocol";
+import { isEncryptedPayload, type Envelope } from "@notees/protocol";
 
 import type { ServerConfig } from "./config.js";
-import { actorIdForKey, defaultWorkspaceId } from "./identity.js";
+import { actorIdForKey, defaultWorkspaceId, type Principal } from "./identity.js";
 import { AuthStorage, AccountLockout, hashPassword } from "./auth.js";
 import { AppError } from "./errors.js";
 import { IdempotencyStore } from "./idempotency.js";
@@ -24,7 +24,8 @@ import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 
 import { ShareEnvelopeStorage } from "./share-envelope.js";
-import { ShareStorage } from "./shares.js";
+import { SharedSpaceStorage } from "./shared-spaces.js";
+import { WorkspaceWriteCoordinator } from "./workspace-writes.js";
 import { EditLeaseStorage } from "./edit-leases.js";
 import { ExternalRefStorage } from "./external-refs.js";
 import { SubscriptionBus } from "./bus.js";
@@ -42,8 +43,8 @@ export class ServerContext {
   readonly auth: AuthStorage;
   /** The inert plugin-manifest registry (runtime parked). */
   readonly plugins: PluginRegistry;
-  /** Read-only public share tokens (server coordination). */
-  readonly shares: ShareStorage;
+  readonly sharedSpaces: SharedSpaceStorage;
+  readonly workspaceWrites: WorkspaceWriteCoordinator;
   /**
    * The unified share envelope + audit: one table for all three share kinds
    * (digest-only tokens, CHECK-constrained shapes) plus the
@@ -96,7 +97,8 @@ export class ServerContext {
     this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
-    this.shares = new ShareStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
+    this.sharedSpaces = new SharedSpaceStorage(`${config.dataDir}/relay.db`);
+    this.workspaceWrites = new WorkspaceWriteCoordinator();
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
     this.editLeases = new EditLeaseStorage(`${config.dataDir}/relay.db`);
     this.resolverCache = new ResolveCache(`${config.dataDir}/relay.db`);
@@ -117,14 +119,42 @@ export class ServerContext {
     });
   }
 
-  /**
-   * The one write path: persist sealed envelopes to the relay log
-   * (idempotent on envelope id) and broadcast the committed batch to WS
-   * subscribers. No derived apply happens on the server — keyed clients
-   * decrypt and project the log locally.
-   */
-  async ingestBatch(envelopes: WireEnvelope[]): Promise<IngestOutcome> {
-    const groups = new Map<string, WireEnvelope[]>();
+  assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: Envelope[]): void {
+    if (this.auth.workspaceKeyStatus(workspaceId) === "missing" && !this.relay.isSealedWorkspace(workspaceId)) return;
+    if (envelopes.some((envelope) => !isEncryptedPayload(envelope.payload))) {
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — plaintext envelope ingest is refused; write through a keyed client",
+      );
+    }
+  }
+
+  private assertCurrentEnvelopeEpochs(workspaceId: string, envelopes: Envelope[]): void {
+    const currentEpoch = this.auth.currentKeyEpoch(workspaceId);
+    for (const envelope of envelopes) {
+      if (!isEncryptedPayload(envelope.payload)) continue;
+      const keyEpoch = envelope.keyEpoch ?? 0;
+      if (keyEpoch !== currentEpoch || (currentEpoch > 0 && envelope.keyEpoch === undefined)) {
+        throw new AppError(
+          409,
+          "conflict",
+          `sealed envelope keyEpoch ${envelope.keyEpoch ?? "absent"} does not match current workspace epoch ${currentEpoch}`,
+        );
+      }
+    }
+  }
+
+  private assertWriter(workspaceId: string, principal?: Principal): void {
+    if (principal === undefined || principal.kind !== "user") return;
+    const role = this.auth.membership(workspaceId, principal.userId);
+    if (role === null) throw new AppError(403, "forbidden", "you are not a member of this workspace");
+    if (role === "reader") throw new AppError(403, "forbidden", "readers cannot write workspace content");
+  }
+
+  /** Persist and fan out sealed envelopes under per-workspace write serialization. */
+  async ingestBatch(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
+    const groups = new Map<string, Envelope[]>();
     for (const env of envelopes) {
       const group = groups.get(env.workspaceId);
       if (group !== undefined) group.push(env);
@@ -146,10 +176,26 @@ export class ServerContext {
           `relay batch rate limit exceeded (${this.config.relayBatchPerMinute} envelopes/min/workspace)`,
         );
       }
-      const outcome = this.relay.ingest(group);
+      const fresh = group.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
+      if (fresh.length === 0) continue;
+      const outcome = await this.workspaceWrites.runExclusive(workspaceId, async () => {
+        this.assertWriter(workspaceId, principal);
+        if (expectedEpoch !== undefined && this.auth.currentKeyEpoch(workspaceId) !== expectedEpoch) {
+          throw new AppError(409, "conflict", `write keyEpoch ${expectedEpoch} no longer matches the current workspace epoch`);
+        }
+        const stillFresh = fresh.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
+        this.assertEncryptedEnvelopesRequired(workspaceId, stillFresh);
+        this.assertCurrentEnvelopeEpochs(workspaceId, stillFresh);
+        if (stillFresh.length === 0) return { savedIds: [], seqs: {} };
+        return this.relay.ingest(stillFresh);
+      });
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
-        const committed = group.filter((env) => committedById.has(env.id));
+        const committed = fresh.filter((env) => committedById.has(env.id));
+        const deletedNodeIds = committed
+          .filter((env) => env.opType === "object.delete" || env.opType === "trash.empty")
+          .flatMap((env) => env.affectedNodeIds);
+        if (deletedNodeIds.length > 0) this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
         this.bus.broadcast(
           workspaceId,
           JSON.stringify({
@@ -168,7 +214,7 @@ export class ServerContext {
 
   async close(): Promise<void> {
     this.plugins.close();
-    this.shares.close();
+    this.sharedSpaces.close();
     this.shareEnvelope.close();
     this.externalRefs.close();
     this.editLeases.close();

@@ -972,6 +972,16 @@ export async function createAnnotation(
   return id;
 }
 
+export interface WorkspaceEpochKey {
+  keyEpoch: number;
+  key: Uint8Array;
+}
+
+export interface WorkspaceEpochKeyList {
+  currentEpoch: number;
+  keys: WorkspaceEpochKey[];
+}
+
 export interface WorkspaceClientOptions {
   transport: Transport;
   /** Defaults to a fixed local actor; pass a real user id when known. */

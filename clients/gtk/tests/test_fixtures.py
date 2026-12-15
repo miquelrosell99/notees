@@ -82,6 +82,7 @@ WIRE_ENVELOPE_LIST_FIXTURES = [
     "wire/code-block.json",
     "wire/embed-ref-view.json",
     "wire/envelope-encrypted.json",
+    "wire/envelope-encrypted-mixed-epochs.json",
     "wire/hr.json",
     "wire/heading-content.json",
     "wire/is-embedded-date-chain.json",

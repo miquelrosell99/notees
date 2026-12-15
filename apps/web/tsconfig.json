@@ -12,5 +12,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts"],
+  "exclude": ["test/shared-space-live.test.ts", "test/server-integration.vitest.config.ts"]
 }

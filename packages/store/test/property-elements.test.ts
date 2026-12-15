@@ -893,11 +893,25 @@ describe("fixture convergence (property-wire batch)", () => {
   async function loadFixture(name: string): Promise<Record<string, unknown>[]> {
     const raw = JSON.parse(readFileSync(join(fixturesDir, name), "utf8")) as {
       envelopes?: Record<string, unknown>[];
-      crypto?: { workspaceKey: string };
+      crypto?: { workspaceKey?: string; workspaceKeys?: Record<string, string> };
     };
     const envelopes = Array.isArray(raw.envelopes)
       ? raw.envelopes
       : [raw as Record<string, unknown>];
+    if (raw.crypto?.workspaceKeys !== undefined) {
+      const keys = new Map<number, Awaited<ReturnType<typeof importWorkspaceKey>>>();
+      for (const [epoch, encoded] of Object.entries(raw.crypto.workspaceKeys)) {
+        keys.set(Number(epoch), await importWorkspaceKey(b64uDecode(encoded)));
+      }
+      const opened: Record<string, unknown>[] = [];
+      for (const env of envelopes) {
+        const parsed = envelopeSchema.parse(env);
+        const key = keys.get(parsed.keyEpoch ?? 0);
+        if (key === undefined) throw new Error(`fixture has no workspace key for epoch ${parsed.keyEpoch ?? 0}`);
+        opened.push(await decryptEnvelope(key, parsed));
+      }
+      return opened;
+    }
     if (raw.crypto?.workspaceKey === undefined) return envelopes;
     const key = await importWorkspaceKey(b64uDecode(raw.crypto.workspaceKey));
     const opened: Record<string, unknown>[] = [];

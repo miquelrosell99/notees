@@ -43,6 +43,7 @@ import {
 } from "../src/core/crypto-custody.js";
 import {
   getDeviceWorkspaceKey,
+  persistDeviceWorkspaceKey,
   setWorkspaceKeyStoreForTests,
   type WorkspaceKeyRecord,
   type WorkspaceKeyStore,
@@ -255,6 +256,68 @@ describe("device custody — the open persists (persistWorkspaceKeyForDevice)", 
 
     const restored = await getDeviceWorkspaceKey(WS);
     expect(await exportWorkspaceKey(restored!)).toEqual(raw);
+  });
+});
+
+describe("mixed-epoch device custody", () => {
+  function epochStore() {
+    const records = new Map<string, WorkspaceKeyRecord & { id: string }>();
+    const store: WorkspaceKeyStore = {
+      async store(id, record) {
+        records.set(id, { id, ...record });
+      },
+      async load(id) {
+        return records.get(id) ?? null;
+      },
+      async loadAll() {
+        return [...records.values()];
+      },
+      async delete(id) {
+        records.delete(id);
+      },
+    };
+    return store;
+  }
+
+  it("reopens offline with every persisted epoch and the newest write epoch", async () => {
+    const store = epochStore();
+    setWorkspaceKeyStoreForTests(store);
+    const epoch0 = await generateWorkspaceKey();
+    const epoch1 = await generateWorkspaceKey();
+    await persistDeviceWorkspaceKey(WS, epoch0, 0);
+    await persistDeviceWorkspaceKey(WS, epoch1, 1);
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+
+    const resolution = await resolveWorkspaceKey(SERVER, TOKEN, WS, {
+      isOffline: false,
+      credentialType: "session",
+      label: "Workspace",
+    });
+
+    expect(resolution.locked).toBe(false);
+    expect(resolution.keyring?.activeEpoch).toBe(1);
+    expect(resolution.keyring?.epochs.map((entry) => entry.epoch)).toEqual([0, 1]);
+    expect(resolution.key).toEqual(await exportWorkspaceKey(epoch1));
+  });
+
+  it("fails closed on removal instead of reopening new writes with an old custody key", async () => {
+    const store = epochStore();
+    setWorkspaceKeyStoreForTests(store);
+    await persistDeviceWorkspaceKey(WS, await generateWorkspaceKey(), 0);
+    await masterInMemory();
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ error: { message: "membership revoked" } }, { status: 403 }),
+    ));
+
+    const resolution = await resolveWorkspaceKey(SERVER, TOKEN, WS, {
+      isOffline: false,
+      credentialType: "session",
+      label: "Workspace",
+    });
+
+    expect(resolution).toEqual({ key: undefined, locked: true, plaintext: false });
   });
 });
 

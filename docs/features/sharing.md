@@ -1,55 +1,107 @@
 # Sharing
 
-Sharing a page seals a point-in-time snapshot of its subtree into an unguessable link: your client renders the page, seals the HTML artifact, and uploads only ciphertext — revocation or expiry ends it immediately on the next request. Public sharing is **read-only by design**: anyone holding the link reads that sealed render in a self-contained viewer — no account, no app, no write path. Sharing **with people** is the other half: per-node grants give a workspace member read or edit access to a node and its whole subtree (below). The HTTP endpoints are [api.md](../api.md)'s.
+Notees has four sharing surfaces with different security and freshness guarantees:
 
-## Create
+- **Snapshot links** publish a static, client-sealed HTML snapshot to anyone holding the URL.
+- **Live links** stream one subtree's edits to anyone holding the URL, sealed under a dedicated subtree key.
+- **Confidential shares** publish a static, password-sealed snapshot to a matching account.
+- **Shared spaces** provide live collaboration through an isolated, independently keyed target workspace.
 
-The node menu (context menu / page header / "…" button) → **Share…** → choose **Snapshot** or **Live** → **Create link**. Your client renders the page's current subtree, seals it with a fresh random key (the key rides only in the URL's `#fragment`, which browsers never send to the server), and attaches the ciphertext to the minted token. The modal shows the full URL with a **Copy** button; every link ever minted for the page lists there (newest first), each revocable on its own. **The link is the whole contract.** No viewer accounts, no permissions matrix — possession of the unguessable URL (with its fragment key) is the capability. No directory listing (unknown, revoked, expired, and unsealed links answer the identical 404), optional expiry, immediate revocation.
+Per-node grants additionally restrict selected members inside a workspace; a restricted member's writes are cryptographically bound to a granted subtree key. The HTTP endpoints are listed in [api.md](../api.md), and the security contract is detailed in [the sharing threat model](../developers/sharing-threat-model.md).
 
-- **Snapshot** publishes a sealed, point-in-time HTML copy of the page.
-- **Live** registers a **subtree capability key** for that page, seals an initial `{ html, nodes }` bundle under it, and streams subsequent edits to the page and its blocks in real time over a read-only event stream. Revoking the link — or rotating/revoking the subtree key — cuts off future reads immediately.
+From the node menu (context menu / page header / **…**) → **Share…**, choose **Snapshot** or **Live** and **Create link**. Your client renders the page's current subtree, seals it on-device, and mints the link in one atomic request. The decryption key rides only in the URL's `#fragment`, which browsers never send to the server. The modal shows the full URL once, when created; every link ever minted for the page lists there (newest first), each revocable on its own.
 
-## What the visitor gets
+## Public links — sealed snapshots and live streams
 
-`GET /s/<token>` answers one self-contained HTML viewer (inline JavaScript + WebCrypto, zero external dependencies) under a strict content-security-policy, `no-store` caching, and a no-referrer policy. The viewer decrypts the sealed artifact locally with the key from the link's `#fragment` and renders the page title, its block tree as nested lists, and its properties — the same projection the HTML export uses ([exporting.md](exporting.md)). A missing key, wrong key, or tampered artifact shows a clear error page, never a partial render; asset tokens stay placeholders (the artifact is text-only by construction). The viewer gets a document, not the app — no app chrome, no write surface of any kind.
+### Snapshot links
 
-**References to nodes outside the shared subtree are redacted before sealing.** A mention, class link, or relation value pointing at anything that is not a descendant of the shared node renders as the neutral "not shared" label — never the target's title, never its raw uuid. A link to a node inside the subtree (including standalone subpages, which the single-file render does not otherwise include) resolves normally. This closes the title-leak a shared page's link into a private node used to be.
+A **Snapshot** link publishes a sealed, point-in-time HTML copy of the page. Later edits do not appear implicitly. **Refresh** renders and seals the current subtree, mints a replacement URL, and revokes its predecessor.
 
-## The Shares hub and the manager
+Anyone holding the complete unguessable URL (with its fragment key) can read that one snapshot without an account. Expiry (24 hours, 7 days, 30 days, or never) and an optional positive maximum view count apply at the server. Only the token's SHA-256 digest is stored, so an existing URL cannot be copied again from the Shares hub — re-mint instead.
 
-Every share in the workspace rides the **Shares** hub (the account popup → Shares, deep-linkable at `/shares`): public links, people grants, and confidential shares in one list — the shared node's icon and name, the kind and capability, created/expiry stamps, the **snapshot export time** for sealed artifacts (or an honest "No sealed artifact (404s)" marker for links that predate sealing), **Open**, and the same inline-confirmed **Revoke**. Top-bar tabs separate this list from **Activity**, which presents the audit trail as its own view and loads it on demand. The hub reads the unified digest-only API: **a link's full URL is shown once, when it is created** (the Share dialog shows it with Copy) — tokens are stored only as cryptographic digests, so older links stay listed and revocable but cannot be re-copied; re-mint instead. **The manager is deliberately small.** No per-link analytics exist beyond the audit trail: the server records share lifecycle and artifact-access events (never viewers, never content), and the UI doesn't pretend otherwise.
+`GET /s/<token>` answers a self-contained viewer. Decryption is local, a wrong or missing fragment key fails without a partial render, and the decrypted document is sandboxed. The response carries a strict content-security policy, `no-store`, `nosniff`, and `no-referrer`. There is no app chrome, directory listing, or write path. Unknown, revoked, expired, exhausted, and purged links answer the same 404.
 
-## Sharing with people — per-node grants (trusted-circle v1)
+Versioned artifacts authenticate the workspace id, root id, source revision, and export time as AES-GCM associated data. References to nodes outside the exported subtree—including mentions, class links, embeds, relation values, and qualifiers—are redacted without revealing the target's title or private id. In-subtree references resolve normally.
 
-The Share dialog's **People with access** section grants a workspace member **read or edit** access to one node and **everything under it** — coverage is the grant root's whole descendant closure, derived at read time over parentage, so children created later are covered automatically (share a project node and the whiteboard child inside it is shared with zero extra grants). **Read is the default role**; edit is an explicit choice. The grantee needs an account on this server: the owner demotes her membership to role **"member"** (restricted) via the workspace's member settings, and an email that matches no account yet rides as a **pending** grant — it starts working the moment someone registers with that email (no invite tokens).
+### Live links
+
+A **Live** link registers (or reuses) a random **subtree capability key** bound to that page, records the binding in the sealed log (`workspace.capability.set`), seals an initial `{ v: 1, rootNodeId, html, nodes }` bundle under the subtree key, and mints a `mode: "live"` link whose `#fragment` carries the subtree key.
+
+The viewer at `/s/<token>` decrypts locally, catches up over `POST /api/shares/:token/catch-up` (which returns only envelopes stamped with that `keyId`), and applies live `ops` frames from the read-only server-sent event stream `GET /api/shares/:token/events`. Revoking the link — or revoking/rotating the subtree key — closes the stream immediately. A live link is read-only: it never grants write access to the workspace.
+
+## Confidential shares — static password-sealed reads
+
+**Confidential share** is for a recipient who has no workspace membership or workspace key. Your client seals the subtree with a key derived from a password you deliver separately (scrypt → AES-GCM). The dialog can generate and copy a 130-bit unambiguous passphrase; a custom password is also supported. The server stores the sealed artifact, recipient addressing, display label, lifecycle state, and KDF salt/parameters, but never the password or plaintext.
+
+The recipient opens the row under **Shared with me**, authenticates with the account matching the recipient email, and enters the password. Ciphertext is released only to that account; decryption and GCM authentication happen locally, and a wrong password fails without rendering partial plaintext. Expiry and maximum-view controls work as they do for public links.
+
+Confidential shares are read-only point-in-time snapshots. Publishing newer content means creating another sealed snapshot; the confidential artifact is not a live collaboration channel.
+
+## Shared spaces — live collaboration in an isolated workspace
+
+A shared space mirrors one source subtree into a **separate target workspace with its own operation log, workspace key, key epochs, memberships, and sealed assets**. From the source page's **Share… → Live shared space**, choose Reader or Editor and **Create shared space**. Creating the link requires ownership of both source and target workspaces; the client can create that target during the flow. Invited collaborators join the target workspace only: they receive sealed target epoch keys, not source membership, the source key, or access to the source log. **Open target** switches to the shared workspace; confirmed **Revoke** stops mirroring without deleting the target.
+
+### Bootstrap and mirroring
+
+A keyed client builds the initial authored projection of the root and its descendants, including required classes, property schemas, bindings, extends edges, collections, properties, and assets. It then runs the bidirectional mirror:
+
+- Mirrored node ids are preserved. The shared root is detached in the target; its source parent and sibling anchors are not exposed.
+- Every converted operation receives a **fresh envelope id** and seals under the destination workspace's active epoch. Durable source ↔ target envelope mappings make retries idempotent and suppress reflections, while actor/device/client attribution, HLC, timestamps, and ordered affected-node ids are preserved inside the v4 sealed payload.
+- An authoritative `sourceNodeIds` check prevents a target-side create from capturing an existing private source node. New descendants must remain beneath the shared root. Moving an existing unshared node into the root is rejected without creating a partial subtree or blocking later valid edits; moves of already mirrored nodes remain supported.
+- References inside the shared scope stay intact. References outside it become stable neutral placeholders; the leader's private mapping restores the original reference on reverse conversion without exposing the private title to target members.
+- Node-, class-, schema-, collection-, alias-, query-, whiteboard-, property-, and asset references are remapped where required. Scalar values, including UUID-shaped text, pass through unchanged.
+- Assets are decrypted by the keyed leader and uploaded again under the target workspace's active key epoch, with copied-asset ids and durable source ↔ target mappings. Destination `assetMetadata` records each copy's post-encryption hash and size in the runner scope so mirrored attachments never reuse source CAS metadata. The relay never performs this conversion.
+- Deletion and restoration are source-authoritative. Class, schema, and collection support definitions are also source-authoritative; target-side lifecycle and support-definition writes are not converted back to the source.
+
+The mirror uses existing protocol operations. Opaque `contentDeltaB64`, `trash.empty`, unsupported operations, root escapes, unknown reverse references, and unmapped assets fail conversion loudly. Rejected inputs are recorded durably for inspection and retry; a rejected conversion produces no partial output envelope.
+
+### Read-only publication and edit authorization
+
+A shared space created in **`read` mode** mirrors source changes to the target while a leader runs but suppresses target-to-source conversion. **`read-write` mode** enables both directions. Mirror mode is separate from workspace permission: an editor can still write the target locally in `read` mode, although those edits do not propagate to the source. For server-enforced read-only publication, invite recipients with a read-only grant rather than an editor role.
+
+Target **editors** and **owners** can read and write target content and upload sealed assets. Target owners manage the target's members and key epochs. A restricted **member** can instead be limited by per-node grants, subject to the subtree write guard described below.
+
+Public and confidential snapshots have no editing path. Live editing belongs to the target workspace's membership and role checks, not to a public link or password-sealed artifact.
+
+### Leader, offline work, and convergence
+
+Either the source or target owner can manage or revoke shared-space coordination. Only the source owner can acquire, renew, or release its mirror-leader lease. One leader at a time holds the lease, which expires after at most 30 seconds unless renewed; a different live leader cannot acquire it. The lease serializes conversion, not ordinary editing.
+
+The leader durably stores its cursors, envelope/reference/asset mappings, destination asset metadata, incoming and outgoing queues, rejected inputs, bootstrap state, and initial mirror mode. An explicit mode option overrides the persisted mode on a later open; state without a mode is read-only. A converted envelope is accepted into the target's durable local outbox or acknowledged by the relay before the runner advances its queue. After a restart or disconnect, catch-up and queued submissions resume from that state without reusing envelope ids. Offline edits therefore converge after the relevant clients and a mirror leader reconnect, using the normal LWW and OR-set operation semantics. This is eventual convergence, not a sequence-CRDT coediting guarantee.
+
+Revoking a shared space clears its leader lease and prevents further leader acquisition. It does not delete the target log or target membership, and it cannot erase content already synchronized or downloaded. Remove target members and rotate the target key epoch separately when forward access must change.
+
+Headless operation is available through `notees workspace share create <source> <root> [--mode read|read-write]` and `notees workspace share run <shared-space> [--once]`. The API exposes shared-space lifecycle, state, bounded history, and leader acquire/renew/release routes; it never exposes mirror mappings or plaintext content.
+
+## Workspace members and key epochs
+
+Each account has an **X25519 key-distribution keypair** whose 32-byte private seed is wrapped under the account master key (`GET/PUT /api/auth/me/keys`). Owners invite an existing account by email (`POST /api/workspaces/:id/members`) with a role — **Editor** (full-workspace read/write), **Owner** (full peer + member/key management), or **Restricted member** (subtree-scoped writes) — sealing every retained workspace epoch key to the invitee's X25519 public key (`ephPub‖iv‖tag‖ct`, X25519 + HKDF-SHA256 + AES-256-GCM). The invitee must have signed in once with a key-capable client so its public key exists (`422 keypair_required` otherwise).
+
+Workspace keys rotate by monotonically increasing epoch (`POST /api/workspaces/:id/keys/rotate`). Rotation installs exactly one new-epoch wrap for every remaining member. Retained members keep earlier wraps needed to read mixed-epoch history and to drain pre-rotation outbox backlogs (`keyEpoch <= activeEpoch`); envelopes or asset uploads declaring `keyEpoch > activeEpoch` are refused with 409. Removing a member (`DELETE /api/workspaces/:id/members/:userId`) requires fresh wraps for every remaining member, revokes the removed member's grants, and closes their live sockets in one step. Revocation is forward-only: previously synchronized ciphertext, downloaded plaintext, and content a former member already decrypted remain outside revocation.
+
+## Per-node grants for restricted members
+
+The Share dialog's **People with access** section can give a workspace member read or edit access to one node and its descendant closure. Coverage is derived from current parentage, so later children are included automatically. Read is the default role; edit is explicit. Classes are not grant roots.
+
+Grants target members of the same workspace. An email without an account remains pending until that account exists. Every workspace member holds the workspace epoch keys (the op log is the sync boundary), so hiding out-of-scope nodes in the UI is a user-experience boundary, not confidentiality. Use an isolated shared space when the recipient must not receive the source log or key.
 
 Two enforcement levels, stated honestly (envelope v4):
 
 - **Write is a cryptographic boundary, with zero plaintext routing metadata.** Granting edit access seals a random **subtree key** to the member's X25519 public key and stores only its SHA-256 write-token digest on the server. A restricted member's batch is admitted only when every envelope carries that subtree's `keyId` AND the request presents the matching `X-Write-Capability` bearer token (403 otherwise). After opening `$e`, every receiving client independently checks the sealed `workspace.capability.set` binding and rejects (`SubtreeScopeError`, never applied) any subtree-keyed op whose targets — or create/move destination parent — fall outside the granted root's descendant closure.
-- **View is a UX boundary.** A restricted member holds the workspace key (the op log is the sync boundary), so hiding is not confidentiality: the app shows her the **Shares hub's "Shared with me"** list, gates hover previews of out-of-closure nodes to an honest "not shared with you" chip, and the server + client appliers stop her WRITES outside the closures.
+- **View is a UX boundary.** The app shows the restricted member the **Shares hub's "Shared with me"** list and gates hover previews of out-of-closure nodes to an honest "not shared with you" chip.
 
-Grants are coordination state, not op-log state, and manage like shares: the Share dialog lists them per node with per-grant Revoke; revocation drops the grant from the write-guard and every inbox immediately.
+Grant state is coordination state, not operation-log state. Revoking a grant removes it from the write guard and inbox immediately; it does not revoke workspace membership or any key epoch by itself.
 
-## Confidential shares — password-sealed reads for non-members
+## Shares hub, revocation, and audit
 
-The Share dialog's **Confidential share** section is for someone with **no access to this workspace at all**: the subtree render is sealed client-side with a key derived from a **password you share out of band** (scrypt → AES-GCM — the Bitwarden-Send / Proton link-password pattern). The server stores only the ciphertext and the KDF salt/params; **the password never reaches any route**, and the addressee needs nothing but an account matching the recipient email and the password — the **Shares hub's "Shared with me"** carries the row under a lock, and opening prompts for the password: decryption happens locally, GCM auth fails loudly on a wrong password (never a partial render), and the render rides a sandboxed iframe. Honest limits: it is a point-in-time seal (re-publish to refresh), and **edit** over confidential shares stays parked (the shadow-workspace bridge).
+The **Shares** hub (account popup → Shares, `/shares`) lists public links, per-node grants, and confidential shares with their kind, capability, lifecycle timestamps, snapshot metadata, and view counters. **Shared with me** shows incoming grants and confidential snapshots. **Activity** loads the audit trail on demand. Live shared-space coordination and leader history use their own API rather than snapshot-artifact rows.
 
-Headless: `POST /api/confidential-shares {nodeId, recipientEmail, displayName, artifact, salt, kdf}` → `{share}`, `GET /api/confidential-shares/inbox`, `GET /api/confidential-shares/:id/artifact` (ciphertext + salt + kdf, addressee only), `DELETE /api/confidential-shares/:id`. The grant routes above ride the same file. See [api.md](../api.md).
+Static-share revocation takes effect on the next request. Trashing or permanently deleting a share root revokes its public and confidential artifacts (the deleting client reports the full pre-delete / pre-empty subtree to `POST /api/sharing/revoke-deleted`); restoring the node does not reactivate them. **Delete copy** purges the stored ciphertext while retaining minimal audit history. Workspace deletion purges share artifacts and shared-space coordination metadata. Previously downloaded plaintext is outside revocation in every sharing model.
 
-## Revoke and expiry
+Share audit rows contain the share id, kind, actor where known, timestamp, event, and outcome. They do not contain tokens, token digests, fragment keys, passwords, IP addresses, user agents, titles, or content. Shared-space history separately records creation, revocation, and leader acquire/renew/release metadata.
 
-Revocation is immediate: the next request on that link 404s. Because the server never reads workspace content, trashing a page in the app does **not** revoke its links automatically — revoke the link in the Share dialog or the Shares hub. Minting may also set an `expiresAt` (API/CLI option) after which a link dies on its own.
+## Calendar feeds
 
-## Links without a sealed artifact
+Published ICS feeds have the same bearer-capability shape as public links, aimed at calendar applications rather than browsers. Feed tokens are stored only as digests, rotation and revocation take effect on the next request, and unknown, revoked, and expired URLs answer the same 404. Feeds expose only supported event fields, never notes, backlinks, or unrelated properties.
 
-Server-rendered plaintext shares are retired: `/s/<token>` serves **only client-sealed artifacts**, and artifact-less links answer 404. The Shares hub marks them ("No sealed artifact (404s)") and offers **Re-publish sealed**: your client re-renders the live subtree, seals a replacement artifact, and the server mints the replacement link (its full URL is shown once) and revokes the predecessor — the refresh is always client-side, because the server cannot read or reseal encrypted content. Snapshot artifacts are immutable and labeled with their export time in the hub; refreshing one means re-publishing the same way.
-
-## The threat model, honestly
-
-Possession of the link IS the capability — treat a shared URL like a password: anyone it reaches can read the page until you revoke. There is no directory listing: tokens are 24 random bytes (base64url) stored only as SHA-256 digests (a server-database leak does not leak live links), and unknown, revoked, expired, and unsealed links answer the *same* 404, so nothing can be enumerated or probed. Share state lives in the sync server's coordination database — it is deliberately NOT operation-log state (nothing about an expiry or a revocation belongs in the semantic graph every client converges on). Only the server's default workspace can be shared, and only its owner/admin (or the operator key) can mint, list, or revoke. The full normative contract — including the audit privacy rules and the honest limits of the restricted-member write guard — is the developer runbook `docs/developers/sharing-threat-model.md`.
-
-**The audit trail.** Every share lifecycle event — created, refreshed, revoked, expired, artifact opened, access denied, migrated — is recorded with the share's id, kind, actor (where known), timestamp, and outcome, and NOTHING else: never tokens, keys, passwords, IPs, user agents, titles, or content (there is no column that could hold them). The hub's **Activity** tab reads it (`GET /api/sharing/audit`, owner/admin only); events are kept for the deployment's life, export is that route, and deletion rides workspace deletion — there is no per-row deletion, so the trail cannot be selectively laundered.
-
-**What is parked.** **Edit** over confidential shares (the shadow-workspace bridge: a mirrored subtree in its own workspace, kept in step by a bidirectional client-side converter) stays parked: the read half above ships the confidential-delivery story, and the trusted-circle grants cover collaborative editing for members. Collaborative editing over public links stays parked with it: the public link is read-only, people grants are the members' write path.
-
-Headless: `POST /api/shares {nodeId, expiresAt?}` → `{share: {token, urlPath, …}}`, `PUT /api/shares/:token/artifact {ciphertext}`, `GET /api/shares?nodeId=`, `DELETE /api/shares/:token` (see [api.md](../api.md)).
+Calendar-feed minting is unavailable for keyed workspaces (`409 e2ee_required`), and the server does not render plaintext workspace content as a feed.

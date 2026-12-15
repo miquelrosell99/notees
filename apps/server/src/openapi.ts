@@ -560,17 +560,19 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/workspaces", {
     summary: "Create a workspace (the creator becomes owner; session required)",
     description:
-      "The body MAY carry a client-chosen `id` (uuid): an offline-created workspace publishes under its EXISTING id (its local store is keyed by it). A taken id answers 409 and nothing is minted. A wrappedKey bundle is mandatory — the keying gate is unconditional.",
+      "The body MAY carry a client-chosen `id` (uuid). Keying is mandatory: `wrappedKey` (the fresh epoch-0 workspace key wrapped under the creator's account master key) is required (422 keying_required otherwise). A taken id answers 409 and nothing is minted.",
     tags: ["Workspaces"],
     requestBody: {
       type: "object",
       additionalProperties: false,
+      required: ["wrappedKey"],
       properties: {
         id: { type: "string", format: "uuid" },
         name: { type: "string" },
+        wrappedKey: { type: "string", description: "creator epoch-0 wrap under the account master key" },
       },
     },
-    success: { status: 201, description: "the new workspace id" },
+    success: { status: 201, description: "the new workspace id, owner role, currentKeyEpoch, and keyStatus" },
     errors: ["validation_failed", "keying_required", "conflict"],
   }],
   ["patch", "/api/workspaces/:id", {
@@ -585,7 +587,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found", "conflict"],
   }],
   ["delete", "/api/workspaces/:id", {
-    summary: "Delete a workspace AND its data (relay log, snapshots, derived db; owner-only)",
+    summary: "Delete a workspace AND its data (relay log, snapshots, sealed assets, and custody; owner-only)",
     tags: ["Workspaces"],
     errors: ["not_found", "conflict"],
   }],
@@ -611,72 +613,40 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { status: 204, description: "stored" },
     errors: ["unauthenticated", "forbidden", "validation_failed", "conflict"],
   }],
-  ["get", "/api/auth/me/keys", {
-    summary: "The account's X25519 key-distribution keypair (public key + master-wrapped private seed)",
-    tags: ["Account"],
-    success: { description: "{ publicKey, wrappedPrivateKey }" },
-    errors: ["unauthenticated", "not_found"],
-  }],
-  ["put", "/api/auth/me/keys", {
-    summary: "Install the account's X25519 key-distribution keypair (FIRST write wins)",
-    description: "Generated client-side; the private seed is stored only wrapped under the account master key. A second PUT with different material answers 409 so an account's keypair can never be silently replaced.",
-    tags: ["Account"],
-    success: { status: 204, description: "stored" },
-    errors: ["unauthenticated", "validation_failed", "conflict"],
-  }],
-  ["get", "/api/users/lookup", {
-    summary: "Look up an account by exact email for workspace invites (includes its X25519 public key)",
-    tags: ["Account"],
-    query: { email: { description: "exact account email", type: "string", required: true } },
-    errors: ["unauthenticated", "validation_failed", "not_found"],
-  }],
   ["get", "/api/workspaces/:id/keys", {
-    summary: "The caller's workspace keyring: activeEpoch + all of the caller's epoch wraps",
-    description: "Member-only (404 for non-members, 403 for the operator key). Each wrap is either under the caller's master key or sealed to the caller's X25519 public key via sealKeyForPublicKey.",
+    summary: "Read the caller's epoch wraps and the workspace active epoch",
+    description: "Returns {workspaceId, activeEpoch, keys: [{epoch, wrappedKey}]}. Wraps are 92-byte X25519-sealed keys (ephPub‖iv‖tag‖ct) or 60-byte master-key wraps. Removed users and non-members receive 404.",
     tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "not_found"],
+    success: {
+      description: "caller-scoped custody",
+      schema: {
+        type: "object", additionalProperties: false, required: ["workspaceId", "activeEpoch", "keys"],
+        properties: {
+          workspaceId: objectIdField,
+          activeEpoch: { type: "integer", minimum: 0 },
+          keys: {
+            type: "array",
+            items: {
+              type: "object", additionalProperties: false, required: ["epoch", "wrappedKey"],
+              properties: { epoch: { type: "integer", minimum: 0 }, wrappedKey: { type: "string" } },
+            },
+          },
+        },
+      },
+    },
+    errors: ["not_found"],
   }],
   ["get", "/api/workspaces/:id/members", {
-    summary: "List workspace members with roles, key-distribution public keys, and key status",
+    summary: "List workspace members and the active key epoch",
     tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "not_found"],
-  }],
-  ["post", "/api/workspaces/:id/members", {
-    summary: "Invite a member by email with sealed wraps for every epoch 0..activeEpoch (owner-only)",
-    description: "The owner seals the workspace keys to the invitee's X25519 public key client-side and posts all wraps in one transaction. 422 keypair_required when the invitee has not signed in to generate a keypair yet.",
-    tags: ["Workspaces"],
-    success: { status: 201, description: "{ ok, userId, role }" },
-    errors: ["unauthenticated", "forbidden", "validation_failed", "keypair_required", "not_found", "conflict"],
-  }],
-  ["post", "/api/workspaces/:id/keys/rotate", {
-    summary: "Rotate the workspace keyring to activeEpoch + 1 (owner-only; optional atomic member removal)",
-    description: "Stores wraps of the fresh epoch key for EVERY remaining member in one transaction, optionally removes `removeUserId` (membership + wraps + node grants), and bumps activeEpoch. Fails 422 without partial writes if any remaining member lacks a wrap. Key material never enters the op log; clients author the key-free `workspace.key.rotate` marker op.",
-    tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+    errors: ["not_found"],
   }],
   ["delete", "/api/workspaces/:id/members/:userId", {
-    summary: "Remove & rotate: revoke a member and rotate the workspace keyring in one transaction (owner-only)",
-    description: "Requires fresh epoch wraps for all remaining members on keyed workspaces — the removed member keeps only what they already synced and can never open post-rotation epochs.",
+    summary: "Remove a member and atomically rotate the workspace keyring",
+    description: "Owner-only. Requires fresh wraps for every remaining member (remove & rotate); revokes membership and grants and closes the removed user's live WebSocket subscriptions immediately. Self-removal and last-owner removal are refused.",
     tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
-  }],
-  ["get", "/api/workspaces/:id/subtree-keys", {
-    summary: "List the caller's subtree capability keys (X25519-sealed wraps + role)",
-    description: "Member-only. Returns every active subtree grant the caller holds a wrap for: { keyId, rootNodeId, role: 'read'|'edit', wrappedKey (92-byte X25519 sealed wrap), canWrite }. The raw subtree key never reaches the server.",
-    tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "not_found"],
-  }],
-  ["put", "/api/workspaces/:id/subtree-keys/:keyId", {
-    summary: "Register or rotate a subtree capability key and per-member wraps (owner-only)",
-    description: "Binds the opaque keyId (b64u SHA-256(key)[0..32]) to rootNodeId and stores per-member X25519-sealed wraps. Edit wraps MUST carry writeTokenHash = b64u(SHA-256(raw 32-byte bearer token)); restricted writers present the raw token in X-Write-Capability on /batch (or WS batch writeCapability). Rebinding a live keyId to a different rootNodeId fails 422 — rotate to a fresh key instead.",
-    tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
-  }],
-  ["delete", "/api/workspaces/:id/subtree-keys/:keyId", {
-    summary: "Revoke a subtree capability key and all its wraps (owner-only)",
-    description: "Revocation is immediate: restricted writers lose batch admission on the next request and live read-only links bound to this keyId stop serving.",
-    tags: ["Workspaces"],
-    errors: ["unauthenticated", "forbidden", "not_found"],
+    params: { userId: "the member account uuid" },
+    errors: ["not_found", "forbidden", "validation_failed"],
   }],
   ["put", "/api/workspaces/:id/edit-leases/:nodeId", {
     summary: "Acquire or renew this device's advisory edit lease on a node (upsert; TTL-extending)",
@@ -864,7 +834,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/assets", {
     summary: "Workspace asset index (newest first, ?limit=1..1000, default 100)",
     description:
-      "Every asset row for the workspace (dedupe note: identical bytes still create one asset row per upload) with the object ids each asset is attached to (from the derived node_asset projection). Response: { assets: [{ assetId, hash, mimeType, size, originalName, uploadedAt, refs, objects }], limit, total }.",
+      "Every sealed CAS metadata row for the workspace. Response: { assets: [{ assetId, hash, mimeType, size, originalName, uploadedAt, refs, keyEpoch }], limit, total }. Attachment relationships are client-authored operation-log state.",
     tags: ["Assets"],
     requiredScope: "assets.read",
     errors: ["validation_failed"],
@@ -872,12 +842,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/assets", {
     summary: "Multipart upload (magic-byte sniffed, audio extension fallback; CAS by sha256)",
     description:
-      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash, which is the honest idempotency story for uploads. Sniffing runs first (jpeg/png/webp/pdf/epub/audio); when it is inconclusive an audio extension hint (aac/m4a/ogg/flac, from the filename, media size cap) rescues container-less audio such as ADTS .aac — genuinely unknown binaries still reject 422. Optional multipart field `objectId` emits an asset.attach envelope.",
+      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Every upload requires encrypted=1 with sealed bytes, declared mimeType, and iv; undeclared plaintext refuses 422, or 409 e2ee_required when the workspace already carries key custody or sealed history. The retired objectId field refuses 422; keyed clients author asset.attach through the operation log. Multipart keyEpoch must match the workspace current epoch. X-Workspace-Id selects and authorizes the workspace.",
     tags: ["Assets"],
     requestBody: { type: "string", format: "binary", description: "multipart/form-data with one file part" },
-    success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs }" },
+    success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs, keyEpoch }" },
     requiredScope: "assets.write",
-    errors: ["validation_failed", "not_found"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict", "e2ee_required"],
   }],
   ["get", "/api/assets/:id", {
     summary: "Download asset bytes (Range requests → 206)",
@@ -894,12 +864,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
 
   // --- capture ---------------------------------------------------------------------------
   ["post", "/api/relay/v2/batch", {
-    summary: "Ingest a batch of v4 sealed envelopes (idempotent by envelope id)",
+    summary: "Ingest a batch of envelopes (idempotent by envelope id)",
     description:
-      "Every envelope is a protocol-v4 wire stub { id, protocolVersion: 4, workspaceId, keyEpoch, keyId?, payload: { $e: { iv, ct } } } — actor, device, HLC, opType, affectedNodeIds, and payload all seal inside $e. A user principal may send X-Actor-Id to claim its own device actor (GET /api/actors); restricted members (role \"member\") must carry a subtree capability keyId. Scoped API keys are rejected on the whole relay surface with 403 scope_denied.",
+      "Scoped API keys are rejected on the whole relay surface with 403 scope_denied. Keyed or sealed workspaces reject plaintext envelope ingest with 409 e2ee_required; unkeyed legacy workspaces retain plaintext ingest.",
     tags: ["Relay"],
     requestBody: { type: "object", additionalProperties: true, required: ["envelopes"], properties: { envelopes: { type: "array", items: { type: "object", additionalProperties: true } } } },
-    errors: ["validation_failed", "scope_denied"],
+    errors: ["validation_failed", "scope_denied", "e2ee_required"],
   }],
   ["post", "/api/relay/v2/catch-up", {
     summary: "Envelopes after a seq cursor (paginated log read)",
@@ -919,7 +889,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/relay/v2/snapshot", {
     summary: "Latest snapshot pointer and log-completeness metadata for a workspace",
     description:
-      "Returns {snapshotId, hasSnapshot, restoreEpoch, upToSeq, keyEpoch, sealed, oldestSeq, prunedEnvelopeCount}. upToSeq is the server seq watermark the sealed checkpoint covers and keyEpoch names the keyring epoch it was sealed under. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
+      "Returns {snapshotId, hlc, hasSnapshot, restoreEpoch, upToSeq, sealed, oldestSeq, prunedEnvelopeCount}. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -939,25 +909,28 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["put", "/api/relay/v2/snapshot/data", {
     summary: "Publish a sealed snapshot checkpoint (raw body)",
     description:
-      "Publishes a client-produced checkpoint. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. upToSeq must not exceed the relay's latest seq (422). The retired mode=import (a plaintext derived-image install) refuses with 404 and delegates to the client-side sealed import flows. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before the store — the 512 MiB route cap bounds the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
+      "Publishes a client-produced checkpoint at the producer-covered upToSeq watermark, which is required and must not exceed the current workspace log tip when the write lock commits. Concurrent later ops remain outside the checkpoint and must be caught up. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. The retired mode=import refuses with 404. A gzipped upload is transparently decompressed before the store; invalid gzip is rejected 400 and nothing is stored.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
-      upToSeq: { description: "server seq watermark the checkpoint covers", type: "integer", required: true },
-      keyEpoch: { description: "keyring epoch the checkpoint was sealed under (default 0)", type: "integer" },
+      physical: { description: "HLC physical component", type: "integer", required: true },
+      logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; nonnegative integer no greater than the current log tip", type: "integer", required: true },
+      keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
-    success: { status: 201, description: "the new snapshot id" },
-    errors: ["validation_failed", "not_found"],
+    success: { status: 201, description: "the new snapshot id, sequence watermark, and keyEpoch" },
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["put", "/api/relay/v2/snapshot/data/part", {
     summary: "Stage one chunk of a multipart snapshot upload",
     description:
-      "Part of the multipart flow for checkpoint images past the single-body threshold: the client PUTs each chunk (index-addressed, ≤64 MiB, gzip transfer encoding like the single PUT — decompressed before staging) and commits with POST /snapshot/data/commit. Each index stages exactly once; a duplicate index is rejected 422. Stale part dirs from a torn upload are wiped at boot.",
+      "Part of the multipart flow for checkpoint images past the single-body threshold. The first part binds the upload id to its workspace, initiating principal, and producer-covered upToSeq; every later part and commit must repeat that binding. Each index stages exactly once; a duplicate index is rejected 422. Stale part dirs and bindings from a torn upload are wiped at boot.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       upload: { description: "client-generated multipart upload id (uuid)", type: "string", required: true },
       index: { description: "zero-based part index", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; must match the first part on every later part", type: "integer", required: true },
     },
     success: { status: 201, description: "the staged upload id and index" },
     errors: ["validation_failed"],
@@ -965,22 +938,24 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/relay/v2/snapshot/data/commit", {
     summary: "Concatenate a multipart snapshot upload and store the checkpoint",
     description:
-      "Concatenates the upload's parts 0..parts-1 in order and stores the checkpoint — SEALED by construction like the single PUT (the server never inspects the bytes) — then deletes the staged parts. Unknown upload 404; a parts count that does not match the staged indexes 422.",
+      "Concatenates the upload's parts 0..parts-1 in order and stores the checkpoint at the upload's bound upToSeq, then deletes the staged parts. The workspace, principal, and upToSeq must match the first part; the watermark is revalidated against the current log tip under the write lock. Unknown upload 404; a parts count that does not match the staged indexes 422.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       upload: { description: "multipart upload id (uuid)", type: "string", required: true },
       parts: { description: "number of parts (must match the staged indexes exactly)", type: "integer", required: true },
-      upToSeq: { description: "server seq watermark the checkpoint covers", type: "integer", required: true },
-      keyEpoch: { description: "keyring epoch the checkpoint was sealed under (default 0)", type: "integer" },
+      physical: { description: "HLC physical component", type: "integer", required: true },
+      logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; nonnegative integer no greater than the current log tip", type: "integer", required: true },
+      keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
-    errors: ["validation_failed", "not_found"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["get", "/api/relay/v2/stats", {
-    summary: "Workspace relay stats (envelope/snapshot counts, seq watermarks, log-pruning metadata, restore epoch)",
+    summary: "Workspace relay stats (envelope/snapshot counts, log-pruning metadata, max HLC, restore epoch)",
     description:
-      "Pure relay metadata: envelopeCount, snapshotCount, compactedOperationCount, oldestSeq (oldest surviving envelope seq, null when empty), latestSeq (newest server seq, 0 when empty), prunedEnvelopeCount (> 0 when the log was pruned), restoreEpoch, latestSnapshotSeq, latestSnapshotKeyEpoch. The server holds no derived workspace projection (E2EE is the only mode), so no HLC or projection* fields are reported.",
+      "Pure relay metadata: envelopeCount, snapshotCount, compactedOperationCount, oldestSeq (oldest surviving envelope seq, null when empty), prunedEnvelopeCount (> 0 when the log was pruned), maxHlc, restoreEpoch, latestSnapshotHlc. The server holds no derived workspace projection (E2EE is the only mode), so no projection* readiness fields are reported.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -1054,61 +1029,96 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found"],
   }],
 
-  // --- shares (READ-ONLY public page shares; the write-collab variant stays parked) ----
+  // --- isolated shared spaces -------------------------------------------------
+  ["post", "/api/shared-spaces", {
+    summary: "Link a source subtree to an independently keyed shared workspace (both workspace owners required)",
+    description: "Creates a metadata-only shared-space record and never copies content or keys through the relay. Account callers must own both source and target workspaces. The client performs keyed bootstrap and mirroring. Active roots and target workspaces are unique.",
+    tags: ["Shares"],
+    requestBody: {
+      type: "object", additionalProperties: false, required: ["sourceWorkspaceId", "rootNodeId", "sharedWorkspaceId"],
+      properties: { sourceWorkspaceId: { type: "string" }, rootNodeId: { type: "string" }, sharedWorkspaceId: { type: "string" } },
+    },
+    success: { status: 201, description: "{ space: metadata-only shared-space record }" },
+    errors: ["validation_failed", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces", {
+    summary: "List shared spaces for a source or target workspace (owner only)",
+    description: "Exactly one of sourceWorkspaceId or sharedWorkspaceId selects the owner-scoped discovery direction. Returns metadata only: source/root/target ids, owner, and lifecycle timestamps. No titles, keys, plaintext, or mirror mappings.",
+    tags: ["Shares"],
+    query: {
+      sourceWorkspaceId: { type: "string", description: "source workspace UUID; mutually exclusive with sharedWorkspaceId" },
+      sharedWorkspaceId: { type: "string", description: "target workspace UUID; mutually exclusive with sourceWorkspaceId" },
+    },
+    success: { description: "{ spaces: metadata-only records }" },
+    errors: ["validation_failed", "forbidden"],
+  }],
+  ["delete", "/api/shared-spaces/:id", {
+    summary: "Revoke a shared-space link and its mirror leadership (source or target workspace owner)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces/:id/state", {
+    summary: "Read a shared-space record and current leader (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ space, leader }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["get", "/api/shared-spaces/:id/history", {
+    summary: "Read bounded shared-space lifecycle history (owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    query: { limit: { type: "integer", description: "maximum rows (bounded)" } },
+    success: { description: "{ events: metadata-only lifecycle history }" }, errors: ["not_found", "forbidden"],
+  }],
+  ["post", "/api/shared-spaces/:id/leader/acquire", {
+    summary: "Acquire the single mirror-leader lease for a shared space (source workspace owner only)",
+    description: "A bounded 30-second lease rejects a different live leader; the same leader may acquire again. Leader state contains no content or mirror mappings.",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
+    success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
+  }],
+  ["post", "/api/shared-spaces/:id/leader/renew", {
+    summary: "Renew the caller's mirror-leader lease (source workspace owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
+    requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
+    success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
+  }],
+  ["delete", "/api/shared-spaces/:id/leader", {
+    summary: "Release the caller's mirror-leader lease (source workspace owner only)",
+    tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
+  }],
+
+  // --- sealed static publications and trusted-circle grants -------------------
   ["post", "/api/shares", {
-    summary: "Mint a public read-only share token for a page (owner/admin only)",
+    summary: "Atomically publish a sealed public read-only artifact (owner/admin only)",
     description:
-      "Share state is server-side coordination (like prefs), NOT operation-log state — no envelope, no op type. Returns the token and the public urlPath (`/s/<token>`; prefix the server origin for the full link). Threat note: possession of the URL IS the capability — the token is 24 random bytes (base64url), there is NO directory listing (unguessable tokens; unknown/revoked/expired all answer the same 404), revocation takes effect on the next request, and an optional expiresAt dies on its own. Classes are not shareable (422); trashed pages stop resolving immediately. Only the object API's default workspace can be shared (the object-authz scope).",
+      "One request carries the client-sealed artifact (legacy base64url iv ‖ tag ‖ ct or a version 2 envelope authenticating workspaceId, nodeId, sourceRevision, and sealedAt; 5 MiB cap) and its lifecycle policy; there is no plaintext mint or separate artifact PUT. The server reads no workspace content. Returns the 24-byte base64url token and urlPath exactly once; only its SHA-256 digest is stored. expiresAt and maxAccesses are optional positive controls. Unknown, revoked, expired, and exhausted capabilities answer the same 404.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
       additionalProperties: false,
-      required: ["nodeId"],
+      required: ["nodeId", "artifact"],
       properties: {
         nodeId: objectIdField,
-        expiresAt: { type: "integer", description: "epoch millis after which the link stops resolving; omit = no expiry (must be in the future)" },
-        mode: { type: "string", enum: ["snapshot", "live"], default: "snapshot", description: "snapshot = sealed static HTML; live = subtree-key-sealed bundle + key-scoped catch-up + SSE" },
-        keyId: { type: "string", description: "required when mode='live': the 32-char subtree capability keyId already bound to nodeId via PUT /api/workspaces/:id/subtree-keys/:keyId" },
+        artifact: { type: "string", minLength: 1, description: "legacy base64url or version 2 sealed artifact, maximum 5 MiB" },
+        sourceRevision: { type: "integer", description: "client revision; must match a version 2 artifact" },
+        sealedAt: { type: "integer", description: "export epoch millis; must match a version 2 artifact" },
+        expiresAt: { type: "integer", description: "future epoch millis after which the link stops resolving" },
+        maxAccesses: { type: "integer", description: "positive maximum number of successful artifact claims" },
       },
     },
-    success: { status: 201, description: "{ share: { token, urlPath, nodeId, workspaceId, createdBy, createdAt, expiresAt, revokedAt } }" },
-    errors: ["validation_failed", "not_found"],
+    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdBy, createdAt, expiresAt, revokedAt, accessCount, maxAccesses, hasArtifact, sealedAt, sourceRevision } }" },
+    errors: ["validation_failed"],
   }],
   ["get", "/api/shares", {
-    summary: "List share tokens (owner/admin only; ?nodeId= filters to one page)",
+    summary: "List public share lifecycle rows (owner/admin only; ?nodeId= filters)",
     description:
-      "Every share of the default workspace, newest first — including revoked rows (revokedAt set), so managers see history. Scoped API keys authenticate as their user; the user must still be owner/admin.",
+      "Every public link of the default workspace, newest first, including revoked history. Rows carry accessCount/maxAccesses and artifact metadata, never a raw token or artifact bytes.",
     tags: ["Shares"],
     query: {
       nodeId: { description: "filter to one node's shares", type: "string" },
     },
   }],
-  ["put", "/api/shares/:token/artifact", {
-    summary: "Attach (or replace) a share's sealed artifact — key-in-fragment",
-    description:
-      "Stores the SEALED artifact (b64u iv ‖ tag ‖ ct, self-contained HTML render sealed with the share key) verbatim. The decryption key never reaches any route — it lives only in the published link's #fragment; the viewer at GET /s/:token decrypts locally. Re-publish replaces the artifact; legacy rows without one keep the server-rendered path.",
-    tags: ["Shares"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["ciphertext"],
-      properties: { ciphertext: { type: "string", minLength: 1 } },
-    },
-    success: { status: 204, description: "stored" },
-    errors: ["unauthenticated", "forbidden", "not_found", "validation_failed"],
-  }],
-["delete", "/api/shares/:token", {
-    summary: "Revoke a share link (owner/admin only; effective immediately)",
-    description:
-      "Sets revoked_at — the next GET /s/:token answers 404. The row stays for history; already-revoked or unknown tokens 404.",
-    tags: ["Shares"],
-    params: { token: { description: "the opaque share token (base64url, NOT a uuid)", format: "opaque" } },
-    errors: ["not_found"],
-  }],
   ["post", "/api/grants", {
     summary: "Grant a user read/edit access to a node's whole subtree (owner/admin only)",
     description:
-      "The per-node-sharing grant: coverage is the grant root's descendant closure, derived at read time over parentage — children created later are covered automatically. The grantee must hold a membership on the workspace (role \"member\" = restricted, write-guarded to subtree capability keys; role \"owner\" = full peer) — the op log is the sync boundary, so per-node grants ride membership, not replace it. Pass exactly one of granteeUserId (an existing account) or granteeEmail (a PENDING grant that starts matching the moment an account with that email exists — no invite tokens). Role read|edit, read by default.",
+      "The per-node-sharing trusted-circle v1 grant: coverage is the grant root's descendant closure, derived at read time over parentage — children created later are covered automatically. The grantee must hold a membership on the workspace (role \"member\" = restricted, write-guarded to her edit closures via the relay's affectedNodeIds check; role \"owner\" = full peer) — the op log is the sync boundary, so per-node grants ride membership, not replace it. Pass exactly one of granteeUserId (an existing account) or granteeEmail (a PENDING grant that starts matching the moment an account with that email exists — no invite tokens). Role read|edit, read by default. Confidential sharing for non-members stays parked (user keypairs / shadow workspaces).",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1147,9 +1157,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     tags: ["Shares"],
   }],
   ["put", "/api/workspaces/:id/members/:userId", {
-    summary: "Set a member's role — \"owner\" full peer | \"member\" RESTRICTED (owner-only)",
+    summary: "Set a member's role — owner, editor, reader, or restricted member (owner-only)",
     description:
-      "The seam behind per-node grants: the owner demotes a family/team account to \"member\", after which the relay's write-guard refuses unscoped ingest (403) — protocol v4 seals affectedNodeIds inside $e, so restricted writers must present a subtree capability keyId. The owner cannot demote themselves; non-members get 404 (existence not revealed).",
+      "Readers cannot ingest or upload snapshots/assets. Editors have ordinary read/write access without workspace/member management. Restricted members retain the existing edit-grant write guard. The last owner cannot be demoted; non-members get 404.",
     tags: ["Account"],
     params: {
       id: { description: "the workspace uuid" },
@@ -1159,14 +1169,14 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       type: "object",
       additionalProperties: false,
       required: ["role"],
-      properties: { role: { type: "string", enum: ["owner", "member"] } },
+      properties: { role: { type: "string", enum: ["owner", "editor", "reader", "member"] } },
     },
     errors: ["validation_failed", "not_found", "forbidden"],
   }],
   ["post", "/api/confidential-shares", {
     summary: "Publish a CONFIDENTIAL read share — a password-sealed subtree render for a non-member (owner/admin only)",
     description:
-      "The shipped half of confidential sharing (read-only): the owner's client renders the subtree, seals it with a key derived from a password shared OUT OF BAND (scrypt → AES-GCM, the iv‖tag‖ct layout), and this route stores ONLY the ciphertext + the KDF salt/params (non-secret) + the recipient email (the delivery hint). The password never reaches any route. The grantee needs no membership on the source workspace — an account on this server matching the recipient email (the inbox can address her) + the password is the whole capability. displayName is the owner's plaintext label (often the node title): the grantee cannot resolve the node (not a member), so the row carries its own name.",
+      "One atomic request stores ONLY the client-sealed ciphertext + KDF salt/params + recipient email and lifecycle policy. The server never reads workspace content, plaintext, or password. The addressee needs an account matching recipientEmail and the out-of-band password. expiresAt and maxAccesses use the same liveness and transactional claim rules as public links; displayName is the owner-written label for a recipient who cannot resolve the node.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1189,6 +1199,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
             p: { type: "integer" },
           },
         },
+        expiresAt: { type: "integer", description: "future epoch millis after which the artifact stops resolving" },
+        maxAccesses: { type: "integer", description: "positive maximum number of successful artifact claims" },
       },
     },
     errors: ["validation_failed", "not_found"],
@@ -1196,13 +1208,13 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/confidential-shares/inbox", {
     summary: "The confidential-share inbox — password-sealed reads addressed to the caller's email",
     description:
-      "Every LIVE confidential share whose recipient email matches the caller, with the granter's identity and the plaintext display name (the caller is not a member of the source workspace — the row carries its own label). The operator key is not an addressee and answers an empty list. Opening rides GET /api/confidential-shares/:id/artifact + the out-of-band password.",
+      "Every live confidential share whose recipient email matches the caller, with granter identity, display name, expiresAt, accessCount, and maxAccesses. Revoked, expired, exhausted, and purged rows stay out. The operator key answers an empty list.",
     tags: ["Shares"],
   }],
   ["get", "/api/confidential-shares/:id/artifact", {
     summary: "Fetch one confidential share's CIPHERTEXT (the addressee's session only)",
     description:
-      "The artifact + KDF salt/params for a live confidential share whose recipient email matches the caller. Ciphertext only — decryption happens client-side with the out-of-band password; a wrong password fails GCM auth locally, never a partial render. Unknown, revoked, or not-addressed-to-this-account ids answer the same 404.",
+      "Atomically claims the artifact + KDF salt/params for a live confidential share whose recipient email matches the caller. Successful claims increment accessCount; denied, expired, revoked, exhausted, and wrong-account reads return the same 404 without incrementing it.",
     tags: ["Shares"],
     params: { id: { description: "the confidential share uuid" } },
     errors: ["not_found"],
@@ -1218,7 +1230,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/sharing/shares", {
     summary: "The unified share list across all three kinds (owner/admin only)",
     description:
-      "The share-management consolidation's single management surface: every share of the default workspace — public links, member grants, and confidential shares — newest first, revoked included (history). Filter with ?kind=link|grant|sealed and/or ?nodeId=. Rows carry the internal id and lifecycle ONLY: never the token (digest-only at rest — the raw token exists exactly once, in the mint response) and never artifact bytes; hasArtifact/sealedAt describe the snapshot. Reads come from the consolidated envelope.",
+      "Every share of the default workspace — public links, member grants, and confidential shares — newest first, revoked included. Filter with ?kind=link|grant|sealed and/or ?nodeId=. Rows carry identity, lifecycle, accessCount/maxAccesses, hasArtifact, and sealedAt; never a raw token, token digest, or artifact bytes.",
     tags: ["Shares"],
     query: {
       kind: { description: "filter to one share kind: link | grant | sealed", type: "string" },
@@ -1228,9 +1240,18 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["delete", "/api/sharing/shares/:id", {
     summary: "Revoke any share by its internal id (owner/admin only; effective immediately)",
     description:
-      "Revokes the envelope row and mirrors the revocation into the retained legacy table. The next public/inbox/artifact read 404s. Unknown or already-revoked ids 404.",
+      "Revokes the envelope row; the next public, inbox, or artifact read denies it. Unknown or already-revoked ids 404.",
     tags: ["Shares"],
     params: { id: { description: "the unified share id" } },
+    errors: ["not_found"],
+  }],
+  ["delete", "/api/sharing/shares/:id/artifact", {
+    summary: "Purge a public or confidential artifact while retaining minimal audit (owner/admin only)",
+    description:
+      "Deletes the ciphertext and its envelope row in one transaction. The public capability or confidential inbox entry dies immediately; mint/revoke/access/purge audit events remain without token, digest, content, or ciphertext. Unknown rows and grants 404.",
+    tags: ["Shares"],
+    params: { id: { description: "the unified share id" } },
+    success: { status: 204, description: "purged" },
     errors: ["not_found"],
   }],
   ["get", "/api/sharing/inbox", {
@@ -1242,7 +1263,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/sharing/shares/:id/reseal", {
     summary: "Reseal a link share: mint the sealed replacement, revoke the predecessor (owner/admin only)",
     description:
-      "The authorized owner CLIENT rendered the live subtree and sealed the replacement artifact (b64u iv‖tag‖ct — the fragment key never reaches any route); this route mints the replacement link (a fresh token, returned ONCE in this response), revokes the predecessor immediately, and chains them via replacesId under new audit events. The snapshot's export time is the new row's sealedAt; omit expiresAt to inherit the predecessor's. Both sides mirror into the retained legacy tables (rollback safety). Unknown, revoked, or non-link ids 404.",
+      "Atomically mints a sealed replacement and revokes its predecessor in one SQLite transaction. The fresh token is returned once and chained via replacesId. Omit expiresAt or maxAccesses to inherit the predecessor's policy; accessCount starts at zero. Unknown, expired, exhausted, revoked, or non-link ids 404; any failure rolls back both sides.",
     tags: ["Shares"],
     params: { id: { description: "the unified share id of the link to replace" } },
     requestBody: {
@@ -1251,16 +1272,17 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       required: ["artifact"],
       properties: {
         artifact: { type: "string", minLength: 1 },
-        expiresAt: { type: "integer", description: "epoch millis; omit to inherit the predecessor's expiry (must be in the future)" },
+        expiresAt: { type: "integer", description: "future epoch millis; omit to inherit the predecessor's expiry" },
+        maxAccesses: { type: "integer", description: "positive access limit; omit to inherit the predecessor's limit" },
       },
     },
-    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId } } — the token rides this response only" },
+    success: { status: 201, description: "{ share: { id, token, urlPath, nodeId, workspaceId, createdAt, expiresAt, sealedAt, replacesId, accessCount, maxAccesses } } — the token rides this response only" },
     errors: ["validation_failed", "not_found"],
   }],
   ["get", "/api/sharing/audit", {
     summary: "The share audit trail (owner/admin only) — lifecycle and access events, never secrets or content",
     description:
-      "Mint, refresh, revoke, expire, artifact access (ok/denied), backfill, and cutoff-revocation events for the default workspace, newest first; filter with ?shareId= / ?kind= / ?limit= (default 200, max 1000). A row carries the share id, kind, event, actor (where known), timestamp, and outcome — and NOTHING else: the audit table has no column that could hold a raw token, a digest, a fragment key, a password, an IP, a user agent, a title, or plaintext/ciphertext (the privacy contract in docs/developers/sharing-threat-model.md). Retention: rows live for the deployment's life; export is this route; deletion rides workspace deletion (no per-row deletion, so the trail cannot be selectively laundered).",
+      "Mint, revoke, expire, purge, artifact access (ok/denied), and backfill events for the default workspace, newest first; filter with ?shareId= / ?kind= / ?limit=. A row carries only share id, kind, event, actor, timestamp, and outcome. Artifact and workspace purge delete envelope rows and ciphertext but retain this minimal audit trail.",
     tags: ["Shares"],
     query: {
       shareId: { description: "filter to one share's events", type: "string" },
@@ -1268,27 +1290,70 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       limit: { description: "max events (default 200, cap 1000)", type: "integer" },
     },
   }],
+  ["get", "/api/auth/me/keys", {
+    summary: "Fetch the account X25519 key-distribution keypair (private seed wrapped under the master key)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "not_found"],
+  }],
+  ["put", "/api/auth/me/keys", {
+    summary: "Install the account X25519 key-distribution keypair (first write wins; 409 on reinstall)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "validation_failed", "conflict"],
+  }],
+  ["get", "/api/users/lookup", {
+    summary: "Look up an account by email to read its X25519 public key for sealing invites",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "validation_failed", "not_found"],
+  }],
+  ["post", "/api/workspaces/:id/members", {
+    summary: "Invite a member by email with sealed wraps for every epoch 0..activeEpoch (owner-only)",
+    tags: ["Workspaces"],
+    success: { status: 201, description: "{ ok, userId, role }" },
+    errors: ["unauthenticated", "forbidden", "validation_failed", "keypair_required", "not_found", "conflict"],
+  }],
+  ["post", "/api/workspaces/:id/keys/rotate", {
+    summary: "Rotate the workspace keyring to activeEpoch + 1 (owner-only; optional atomic member removal)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+  }],
+  ["get", "/api/workspaces/:id/subtree-keys", {
+    summary: "List the caller's subtree capability keys (X25519-sealed wraps + role)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
+  ["put", "/api/workspaces/:id/subtree-keys/:keyId", {
+    summary: "Register or rotate a subtree capability key and per-member wraps (owner-only)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "validation_failed", "not_found"],
+  }],
+  ["delete", "/api/workspaces/:id/subtree-keys/:keyId", {
+    summary: "Revoke a subtree capability key and all its wraps (owner-only)",
+    tags: ["Workspaces"],
+    errors: ["unauthenticated", "forbidden", "not_found"],
+  }],
   ["post", "/api/shares/:token/catch-up", {
     summary: "Public live-share catch-up: envelopes stamped with the share's subtree keyId ONLY (UNAUTHENTICATED)",
-    description: "Possession of the live share token is the capability. Returns ascending v4 envelopes whose clear key_id equals the share's subtree keyId (never workspace-epoch envelopes), plus latestSeq. Missing, revoked, expired, or snapshot-mode tokens all answer the same 404.",
     tags: ["Shares"],
-    params: { token: { description: "the opaque live share token", format: "opaque" } },
     public: true,
     errors: ["not_found", "validation_failed"],
   }],
+  ["post", "/api/sharing/revoke-deleted", {
+    summary: "Keyed-client share revocation for deleted/trashed subtrees (owner/admin only)",
+    description: "Under envelope v4 the relay cannot read sealed opType/affectedNodeIds; keyed clients call this with the affected subtree ids right after authoring object.delete or trash.empty.",
+    tags: ["Shares"],
+    errors: ["unauthenticated", "forbidden", "validation_failed"],
+  }],
   ["get", "/api/shares/:token/events", {
     summary: "Public live-share Server-Sent Events stream of subtree-key envelopes (UNAUTHENTICATED)",
-    description: "Read-only text/event-stream of `ops` frames filtered to the share's subtree keyId. Revocation or expiry closes the stream on the next frame or 15 s heartbeat. Missing, revoked, expired, or snapshot-mode tokens answer 404.",
     tags: ["Shares"],
-    params: { token: { description: "the opaque live share token", format: "opaque" } },
     public: true,
-    success: { description: "text/event-stream — `ops` frames carrying only this subtree key's sealed envelopes" },
+    success: { description: "text/event-stream — ops frames carrying only this subtree key's sealed envelopes" },
     errors: ["not_found"],
   }],
   ["get", "/s/:token", {
-    summary: "The public share view: one static read-only HTML document (UNAUTHENTICATED BY DESIGN)",
+    summary: "The sealed public share viewer (UNAUTHENTICATED BY DESIGN)",
     description:
-      "GET-only, no credentials, no app — the page title, its block tree as nested lists, and its properties, projected by the export serializer (no JavaScript, no external resource; a strict CSP, no-store caching, nosniff, and no-referrer ride along). Missing, revoked, expired tokens and trashed pages are indistinguishable 404s (no enumeration oracle). The global per-IP rate limit is the only throttle.",
+      "Transactionally claims the stored ciphertext and returns the local-decryption viewer; the key remains in the URL fragment. Successful claims increment accessCount and can exhaust the link. Missing, revoked, expired, exhausted, purged, and source-deleted capabilities are indistinguishable 404s. Responses carry no-store, nosniff, no-referrer, and a strict CSP.",
     tags: ["Shares"],
     params: { token: { description: "the opaque share token from POST /api/shares", format: "opaque" } },
     success: { description: "text/html — the standalone read-only share document" },

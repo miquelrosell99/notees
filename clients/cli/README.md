@@ -58,6 +58,28 @@ Every command takes a credential via `--key` / `NOTEES_API_KEY`, or falls back t
 - `notees auth store --key <credential>` (or `--key-stdin`) — probe-verify an existing API key against the server, then store it as the standing credential. On a TTY, `--key-stdin` prompts for one hidden line instead of reading silently until Ctrl-D, and a bare `notees auth store` prompts for the key directly. Stored keys are not CLI-minted, so `auth logout` clears them locally only — server-side revocation applies to login-minted keys.
 - `notees auth status` / `notees auth logout` — probe / clear the stored credential (logout also clears the cached master key).
 - `notees auth unlock` / `notees auth lock` — encrypted workspaces: derive the master key from `NOTEES_EMAIL` + `NOTEES_PASSWORD` once and cache it in the state file (later keyed commands need no password) / drop the cache so the password is required again.
+- `notees auth key show` — print the account encryption key's public fingerprint, creating the master-wrapped identity when missing. Login stores the account session needed by the identity routes alongside the machine credential.
+
+Shared workspaces use X25519 account key-distribution keypairs (`notees auth key show`) and per-epoch workspace keys sealed with AES-256-GCM (`ephPub‖iv‖tag‖ct`). The CLI opens every historical epoch it has received and writes new envelopes, snapshots, and assets under the current epoch. Onboarding and owner operations are headless and support `--json`:
+
+```bash
+notees workspace members <workspace>
+notees workspace invite <workspace> <email> --role editor   # editor (full peer, default) · member (subtree-restricted) · owner
+notees workspace revoke <workspace> <email-or-user-id>      # removes the member AND rotates the keyring
+notees workspace rotate <workspace>
+```
+
+Inviting seals every historical epoch key to the invitee's X25519 public key in one step (the invitee must have signed in once so their account keypair exists). Revoking removes the member, rotates to a fresh epoch wrapped only for the remaining members, and closes their live sockets. Rotation advances the epoch and seals the new key for every current member.
+
+Isolated live shares use a separate target workspace and key. Creation gathers the authored root-first subtree, support definitions, properties, and referenced assets; assets are decrypted under the source key and re-encrypted under the target key with fresh ids. Recipients receive wraps only for the target workspace, never the source. `--mode read` mirrors source→target only; the default `read-write` converges ordinary edits in both directions.
+
+```bash
+notees workspace share create <source> <root> --name "Shared subtree" --mode read-write
+notees workspace share run <shared-space-id>          # long-running leaseholder; Ctrl-C releases
+notees workspace share run <shared-space-id> --once   # recover, flush, release, and exit
+```
+
+The runner persists cursors, mappings, converted queues, and rejected inputs atomically under the state home. It acquires and renews the server leader lease while active and releases it on clean shutdown. `--json` results include rejected envelopes and runner state; errors also go to stderr. Invite recipients to the target workspace after creation (`notees workspace invite <target> <email>`).
 
 `notees doctor` exercises the same resolution chain: it resolves server, workspace, and credential flag > env > stored (a stored credential counts, and the `authentication:` probe sends it), reports every check as ok/FAIL — failing checks report FAILs, not a bare usage error — and exits non-zero when any check fails. Three more checks ride along: the **projection ready** advisory (while the server's search index rebuilds — `results may be incomplete`, with the pending count and the rebuild remedy; the same probe makes `notees search` print a stderr warning instead of silently answering incomplete results), the **native store module** probe (a better-sqlite3 built for a different Node ABI fails here, with the rebuild remedy, instead of crashing the first content command with a raw loader stack) and the **keyed-workspace** custody advisory on encrypted workspaces (operator key only? it names `auth login` + `auth unlock` as the way in; key already cached? it says so).
 
@@ -79,7 +101,8 @@ Every command takes a credential via `--key` / `NOTEES_API_KEY`, or falls back t
 | `tag` | tag membership (a tag is any page) | `assign`, `unassign` |
 | `workflow` | workflow vocabulary — opt-in materialized class families (install state derives from one anchor-page probe, never a ledger) | `list`, `enable <id>`, `disable <id>` |
 | `feature` | workspace feature toggles (the core class families + the journal surfaces) | `list`, `enable <feature>`, `disable <feature>` |
-| `auth` | sign in / store / probe the credential | `login`, `store --key-stdin`, `status` |
+| `auth` | sign in / store / probe the credential and account encryption key | `login`, `store --key-stdin`, `status`, `key show` |
+| `workspace` | members, X25519 key epochs, and isolated live shares | `members`, `invite --role`, `revoke`, `rotate`, `share create`, `share run [--once]` |
 | `config` | per-profile default server / workspace | `set`, `get`, `list` |
 | `ops` | the operation catalog (or one op's shape) | `[opType]` |
 | `backlinks` | list backlinks to an object | — |

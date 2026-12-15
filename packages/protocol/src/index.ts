@@ -8,3 +8,4 @@ export * from "./map-query-ast-v1-v2.js";
 export * from "./content-mark.js";
 export * from "./plugin-manifest.js";
 export * from "./crypto.js";
+export * from "./recipient-crypto.js";

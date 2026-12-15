@@ -619,6 +619,14 @@ class SealedAsset:
     blob: bytes
 
 
+@dataclass(frozen=True)
+class EpochSealedAsset:
+    """An asset seal paired with the workspace key epoch that sealed it."""
+
+    sealed: SealedAsset
+    key_epoch: int
+
+
 def encrypt_asset_bytes(workspace_key: bytes, data: bytes) -> SealedAsset:
     """Seal CAS asset bytes for upload (the ``encryptAssetBytes `` port).
 
@@ -760,6 +768,17 @@ class KeyringCrypto:
         """Bearer write-capability token for a subtree keyId (restricted writers)."""
         return self.keyring.write_capabilities.get(key_id)
 
+    def seal_asset(self, data: bytes) -> EpochSealedAsset:
+        """Seal CAS asset bytes under the active epoch, reporting that epoch."""
+        return EpochSealedAsset(
+            sealed=encrypt_asset_bytes(self._epoch_key(self.keyring.active_epoch), data),
+            key_epoch=self.keyring.active_epoch,
+        )
+
+    def open_asset(self, iv: bytes, blob: bytes, key_epoch: int | None = None) -> bytes:
+        """Open CAS asset bytes under their declared epoch (never substituting the active key)."""
+        return decrypt_asset_bytes(self._epoch_key(self.keyring.active_epoch if key_epoch is None else key_epoch), iv, blob)
+
 
 @dataclass(frozen=True)
 class WorkspaceKeyCrypto:
@@ -798,3 +817,9 @@ class WorkspaceKeyCrypto:
         if key_epoch is not None and key_epoch != self.active_epoch:
             raise ValueError(f"workspace key epoch {key_epoch} is not in this device's keyring")
         return decrypt_bytes(self.workspace_key, data)
+
+    def seal_asset(self, data: bytes) -> EpochSealedAsset:
+        return self._provider().seal_asset(data)
+
+    def open_asset(self, iv: bytes, blob: bytes, key_epoch: int | None = None) -> bytes:
+        return self._provider().open_asset(iv, blob, key_epoch)

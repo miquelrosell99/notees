@@ -159,6 +159,7 @@ class AssetInfo(BaseModel):
     original_name: str
     refs: int
     iv: str | None = None
+    key_epoch: int = 0
 
 
 class AssetUploadResult(BaseModel):
@@ -180,6 +181,16 @@ class AssetUploadResult(BaseModel):
     refs: int
     iv: str | None = None
     object_id: str | None = None
+    key_epoch: int = 0
+
+
+@dataclass(frozen=True)
+class AssetDownload:
+    """Raw stored asset bytes plus their external seal metadata from download headers."""
+
+    data: bytes
+    iv: str | None
+    key_epoch: int
 
 
 def _as_id_list(input_value: Any) -> tuple[str, ...]:
@@ -427,6 +438,76 @@ class NoteesClient:
             raise ValueError(f"malformed workspace keyring body: {data!r}")
         return data
 
+    def store_account_keypair(self, public_key: str, wrapped_private_key: str) -> None:
+        """Publish the account X25519 public key + master-wrapped seed (``PUT /api/auth/me/keys ``)."""
+        try:
+            self._send(
+                "PUT",
+                "/api/auth/me/keys",
+                json={"publicKey": public_key, "wrappedPrivateKey": wrapped_private_key},
+            )
+        except QuarantinedError as exc:
+            if exc.status != 409:
+                raise
+
+    def lookup_user(self, email: str) -> dict[str, Any]:
+        """Look up an account + its X25519 public key by email (``GET /api/users/lookup ``)."""
+        data = self._get_json("/api/users/lookup", params={"email": email})
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            raise ValueError(f"malformed user lookup body: {data!r}")
+        return data
+
+    def list_workspace_members(self, workspace_id: str) -> dict[str, Any]:
+        """List workspace members and the active epoch (``GET /api/workspaces/:id/members ``)."""
+        data = self._get_json(f"/api/workspaces/{workspace_id}/members")
+        if not isinstance(data, dict) or not isinstance(data.get("members"), list):
+            raise ValueError(f"malformed workspace members body: {data!r}")
+        return data
+
+    def invite_workspace_member(
+        self,
+        workspace_id: str,
+        email: str,
+        role: str,
+        keys: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Add a member with every epoch key sealed to their X25519 public key."""
+        result: dict[str, Any] = self._post_json(
+            f"/api/workspaces/{workspace_id}/members",
+            {"email": email, "role": role, "keys": keys},
+        )
+        return result
+
+    def rotate_workspace_keys(
+        self,
+        workspace_id: str,
+        keys: list[dict[str, str]],
+        *,
+        reason: str = "manual",
+        remove_user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Rotate the workspace keyring for the listed members (optionally removing one)."""
+        body: dict[str, Any] = {"reason": reason, "keys": keys}
+        if remove_user_id is not None:
+            body["removeUserId"] = remove_user_id
+        result: dict[str, Any] = self._post_json(f"/api/workspaces/{workspace_id}/keys/rotate", body)
+        return result
+
+    def remove_workspace_member(
+        self,
+        workspace_id: str,
+        user_id: str,
+        keys: list[dict[str, str]],
+    ) -> dict[str, Any]:
+        """Remove a member and atomically rotate the keyring for the remaining members."""
+        response = self._send(
+            "DELETE",
+            f"/api/workspaces/{workspace_id}/members/{user_id}",
+            json={"keys": keys},
+        )
+        result: dict[str, Any] = response.json()
+        return result
+
     # ------------------------------------------------------------------ prefs
 
     def get_prefs(self) -> UserPrefs:
@@ -590,6 +671,7 @@ class NoteesClient:
         filename: str,
         mime_type: str,
         iv: str,
+        key_epoch: int = 0,
         workspace_id: str | None = None,
     ) -> AssetUploadResult:
         """Upload sealed bytes to CAS (``POST /api/assets ``, multipart; E2EE-only).
@@ -614,7 +696,9 @@ class NoteesClient:
         """
         if not mime_type or not iv:
             raise ValueError("a sealed asset upload must declare its mime_type and iv")
-        fields = {"encrypted": "1", "mimeType": mime_type, "iv": iv}
+        if key_epoch < 0:
+            raise ValueError("key_epoch must be nonnegative")
+        fields = {"encrypted": "1", "mimeType": mime_type, "iv": iv, "keyEpoch": str(key_epoch)}
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
         response = self._send(
             "POST",
@@ -632,9 +716,18 @@ class NoteesClient:
         ``tag ‖ ct `` blob; openness is the caller's job via the asset info's
         ``iv `` (see :func:`notees_gtk.core.protocol.crypto.open_asset_if_sealed`).
         """
+        return self.download_asset(asset_id, workspace_id=workspace_id).data
+
+    def download_asset(self, asset_id: str, *, workspace_id: str | None = None) -> AssetDownload:
+        """Download raw asset bytes plus the ``x-notees-asset-iv`` / ``x-notees-asset-key-epoch`` headers."""
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
         response = self._send("GET", f"/api/assets/{asset_id}", headers=headers)
-        return response.content
+        raw_epoch = response.headers.get("x-notees-asset-key-epoch")
+        return AssetDownload(
+            data=response.content,
+            iv=response.headers.get("x-notees-asset-iv"),
+            key_epoch=int(raw_epoch) if raw_epoch is not None else 0,
+        )
 
     def get_asset_info(self, asset_id: str) -> AssetInfo:
         """Fetch an asset's metadata (``GET /api/assets/:id/info ``).

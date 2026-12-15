@@ -124,6 +124,8 @@ void resetInMemoryCustodyForTests() {
   _activeWorkspaceId = null;
   _accountSeed = null;
   _workspaceKeys.clear();
+  _workspaceKeyrings.clear();
+  _workspaceKeyrings.clear();
 }
 
 /// Installs [key] as [workspaceId]'s cached workspace key — a test hook for
@@ -132,17 +134,63 @@ void resetInMemoryCustodyForTests() {
 @visibleForTesting
 void installWorkspaceKeyForTests(String workspaceId, SecretKey key) {
   _activeWorkspaceId = workspaceId;
+  cacheWorkspaceKey(workspaceId, key);
+}
+
+/// Caches a freshly minted or rotated workspace key in memory for the session.
+void cacheWorkspaceKey(String workspaceId, SecretKey key, {int keyEpoch = 0}) {
   _workspaceKeys[workspaceId] = key;
+  final existing = _workspaceKeyrings[workspaceId];
+  final epochs = <int, SecretKey>{...?existing?.epochKeys, keyEpoch: key};
+  _workspaceKeyrings[workspaceId] = WorkspaceKeyring(
+    activeEpoch: keyEpoch >= (existing?.activeEpoch ?? 0) ? keyEpoch : existing!.activeEpoch,
+    epochKeys: epochs,
+  );
 }
 
 /// Whether this session holds an account master key.
 bool get hasMasterKey => _masterKey != null;
+
+SecretKey? currentMasterKey() => _masterKey;
+
+final Map<String, WorkspaceKeyring> _workspaceKeyrings = <String, WorkspaceKeyring>{};
+
+WorkspaceKeyring? get activeWorkspaceKeyring {
+  final id = _activeWorkspaceId;
+  return id == null ? null : _workspaceKeyrings[id];
+}
+
+Future<WorkspaceKeyring?> refreshActiveWorkspaceKeyring(Dio dio) async {
+  final master = _masterKey;
+  final workspaceId = _activeWorkspaceId;
+  if (master == null || workspaceId == null) return activeWorkspaceKeyring;
+  try {
+    final resolved = await resolveWorkspaceKeyring(dio, workspaceId);
+    if (resolved != null) return resolved.keyring;
+  } on DioException {
+    // Offline / unreachable relay: fall back to the session's cached keyring.
+  }
+  final cached = activeWorkspaceKeyring;
+  if (cached != null) return cached;
+  final legacy = _workspaceKeys[workspaceId];
+  if (legacy == null) return null;
+  final fallback = WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: legacy});
+  _workspaceKeyrings[workspaceId] = fallback;
+  return fallback;
+}
 
 /// Notes the session's active workspace (called on every workspace switch).
 /// With no master held the key cache stays empty, so asset I/O keeps the
 /// honest plaintext path regardless.
 void noteActiveWorkspace(String workspaceId) {
   _activeWorkspaceId = workspaceId;
+  final legacy = _workspaceKeys[workspaceId];
+  if (legacy != null) {
+    _workspaceKeyrings.putIfAbsent(
+      workspaceId,
+      () => WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: legacy}),
+    );
+  }
 }
 
 /// The raw workspace key for the active workspace, or null when the
@@ -150,6 +198,8 @@ void noteActiveWorkspace(String workspaceId) {
 /// Asset I/O seals uploads and opens sealed downloads through this — the
 /// web client's asset layer reads its custody cache the same way.
 SecretKey? get activeWorkspaceKey {
+  final ring = activeWorkspaceKeyring;
+  if (ring != null) return ring.epochKeys[ring.activeEpoch];
   final id = _activeWorkspaceId;
   return id == null ? null : _workspaceKeys[id];
 }
@@ -169,6 +219,7 @@ Future<SecretKey> deriveMasterKey(
   final key = await unwrapMasterKey(password, KdfRecord.fromJson(kdfJson));
   _masterKey = key;
   _workspaceKeys.clear();
+  _workspaceKeyrings.clear();
   unawaited(_persistMasterKey(key));
   return key;
 }
@@ -202,7 +253,8 @@ Future<bool> restoreMasterKeyFromStorage() async {
     if (bytes == null || bytes.length != _masterKeyLength) return false;
     _masterKey = SecretKey(bytes);
     _workspaceKeys.clear();
-    return true;
+  _workspaceKeyrings.clear();
+      return true;
   } catch (_) {
     return false;
   }
@@ -217,6 +269,7 @@ void clearCryptoCustody() {
   _activeWorkspaceId = null;
   _accountSeed = null;
   _workspaceKeys.clear();
+  _workspaceKeyrings.clear();
   final store = _resolveStore();
   if (store == null) return;
   unawaited(store.delete().catchError((Object _) {}));
@@ -390,6 +443,7 @@ Future<KeyringCrypto?> resolveWorkspaceKeyring(Dio dio, String workspaceId) asyn
   if (active != null) {
     _workspaceKeys[workspaceId] = active;
   }
+  _workspaceKeyrings[workspaceId] = keyring.keyring;
   return keyring;
 }
 

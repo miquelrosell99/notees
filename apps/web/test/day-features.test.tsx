@@ -30,6 +30,7 @@ import {
 } from "@notees/domain";
 
 import { WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { keyedMemoryRelay } from "./keyed-relay.js";
 import { PageView } from "../src/ui/PageView.js";
 import { HubView } from "../src/ui/app/HubView.js";
 import { openTodayKeyHandler } from "../src/ui/app/keymap.js";
@@ -44,7 +45,6 @@ import {
 } from "../src/features/calendar/calendarViewUtils.js";
 import { DayStepper } from "../src/features/calendar/DayPageHeader.js";
 import { ensureTaskFamily } from "../src/features/classview/taskFamily.js";
-import { sealTestEnvelopes } from "./seal.js";
 
 const WS = "0192a000-0000-7000-8000-0000000000d1";
 const ACTOR = "0192a000-0000-7000-8000-0000000000d2";
@@ -104,20 +104,18 @@ function seedClass(classId: string, name: string): Envelope {
 }
 
 /** A real workspace is server-seeded: task + date-chain system classes. */
-async function seededRelay(): Promise<MemoryRelay> {
-  const relay = new MemoryRelay();
-  relay.ingest(await sealTestEnvelopes([
+function seededRelay(): Promise<MemoryRelay> {
+  return keyedMemoryRelay([
     seedClass(SYSTEM_CLASS_UUIDS.task, "task"),
     seedClass(SYSTEM_CLASS_UUIDS.day, "day"),
     seedClass(SYSTEM_CLASS_UUIDS.month, "month"),
     seedClass(SYSTEM_CLASS_UUIDS.year, "year"),
-  ]));
-  return relay;
+  ]);
 }
 
-async function seedClient(relay: MemoryRelay | Promise<MemoryRelay> = seededRelay()): Promise<WorkspaceClient> {
+async function seedClient(relay?: MemoryRelay): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(await relay),
+    transport: new MemoryTransport(relay ?? (await seededRelay())),
     actorId: ACTOR,
     sqlJs: sqlModule,
   });

@@ -144,6 +144,67 @@ class RelayClient {
     }
   }
 
+  /// Looks up an account + its X25519 public key by email (`GET /users/lookup`).
+  Future<Map<String, dynamic>> lookupUser(String email) async {
+    final response = await dio.get<Map<String, dynamic>>(
+      '/users/lookup',
+      queryParameters: {'email': email},
+    );
+    return response.data!;
+  }
+
+  /// Lists workspace members + the active epoch (`GET /workspaces/:id/members`).
+  Future<Map<String, dynamic>> listWorkspaceMembers(String workspaceId) async {
+    final response = await dio.get<Map<String, dynamic>>(
+      '/workspaces/$workspaceId/members',
+    );
+    return response.data!;
+  }
+
+  /// Adds a member with every epoch key sealed to their X25519 public key.
+  Future<void> inviteWorkspaceMember({
+    required String workspaceId,
+    required String email,
+    required String role,
+    required List<Map<String, dynamic>> keys,
+  }) async {
+    await dio.post<void>(
+      '/workspaces/$workspaceId/members',
+      data: {'email': email, 'role': role, 'keys': keys},
+    );
+  }
+
+  /// Rotates the workspace keyring for the listed members (optionally removing one).
+  Future<int> rotateWorkspaceKeys({
+    required String workspaceId,
+    required List<Map<String, String>> keys,
+    String reason = 'manual',
+    String? removeUserId,
+  }) async {
+    final response = await dio.post<Map<String, dynamic>>(
+      '/workspaces/$workspaceId/keys/rotate',
+      data: {
+        'reason': reason,
+        'keys': keys,
+        'removeUserId': ?removeUserId,
+      },
+    );
+    return (response.data!['activeEpoch'] as num).toInt();
+  }
+
+  /// Removes a member and atomically rotates the keyring for remaining members.
+  Future<int> removeWorkspaceMember({
+    required String workspaceId,
+    required String userId,
+    required List<Map<String, String>> keys,
+  }) async {
+    final response = await dio.delete<Map<String, dynamic>>(
+      '/workspaces/$workspaceId/members/$userId',
+      data: {'keys': keys},
+    );
+    return (response.data!['activeEpoch'] as num).toInt();
+  }
+
   /// Fetch the newest derived-state snapshot for [workspaceId].
   Future<LatestSnapshotResponse> latestSnapshot(String workspaceId) async {
     final response = await dio.get<Map<String, dynamic>>(

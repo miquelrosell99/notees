@@ -23,7 +23,7 @@
 
 import { startTransition } from "react";
 
-import { importWorkspaceKey, type ContentAst, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
+import { importWorkspaceKey, type ContentAst, type Envelope, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
 import { deserializeWorkspaceKeyring, keyringCryptoProvider } from "@notees/sync";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
@@ -530,7 +530,12 @@ export class WorkerClient {
       | { type: "syncPhase"; phase: string; message: string }
       | { type: "syncProgress"; applied: number; total: number }
       | { type: "keyEpochRotate"; newEpoch: number; reason: string }
+      | { type: "sharedSpaceEnvelope"; envelope: Envelope }
       | ({ type: "storageHealth" } & StorageHealth);
+    if ("type" in message && message.type === "sharedSpaceEnvelope") {
+      this.sharedSpaceEnvelopeListener?.(message.envelope);
+      return;
+    }
     if ("type" in message && message.type === "keyEpochRotate") {
       this.onKeyEpochRotate?.(message.newEpoch, message.reason);
       return;
@@ -1644,6 +1649,56 @@ export class WorkerClient {
     const active = keyring.epochs.find((entry) => entry.epoch === keyring.activeEpoch);
     if (active !== undefined) this.workspaceKey = active.key;
     this.cryptoProvider = null;
+  }
+
+  private sharedSpaceEnvelopeListener: ((envelope: Envelope) => void) | null = null;
+
+  sharedSpaceLatestSeq(): Promise<number> {
+    return this.call("sharedSpaceLatestSeq", []) as Promise<number>;
+  }
+
+  sharedSpaceCatchUp(afterCursor: import("@notees/sync").SharedSpaceMirrorCursor) {
+    return this.call("sharedSpaceCatchUp", [afterCursor]) as Promise<{
+      envelopes: Envelope[];
+      nextCursor: import("@notees/sync").SharedSpaceMirrorCursor;
+    }>;
+  }
+
+  async submitSharedSpaceEnvelope(envelope: Envelope): Promise<void> {
+    await this.call("submitSharedSpaceEnvelope", [envelope]);
+  }
+
+  async setSharedSpaceEnvelopeListener(listener: ((envelope: Envelope) => void) | null): Promise<void> {
+    this.sharedSpaceEnvelopeListener = listener;
+    await this.call("setSharedSpaceEnvelopeListener", [listener !== null]);
+  }
+
+  async listNodeIdsFresh(): Promise<string[]> {
+    return (await this.call("listNodeIdsFresh", [])) as string[];
+  }
+
+  async loadSharedSpaceMirrorState(sharedSpaceId: string): Promise<import("@notees/sync").SharedSpaceMirrorPersistedState | null> {
+    return (await this.call("loadSharedSpaceMirrorState", [sharedSpaceId])) as import("@notees/sync").SharedSpaceMirrorPersistedState | null;
+  }
+
+  async saveSharedSpaceMirrorState(sharedSpaceId: string, state: import("@notees/sync").SharedSpaceMirrorPersistedState): Promise<void> {
+    await this.call("saveSharedSpaceMirrorState", [sharedSpaceId, state]);
+  }
+
+  async sharedSpaceAuthoredProjection(rootNodeId: string): Promise<import("./workspace-client/client-shared-space.js").SharedSpaceAuthoredProjection> {
+    return (await this.call("sharedSpaceAuthoredProjection", [rootNodeId])) as import("./workspace-client/client-shared-space.js").SharedSpaceAuthoredProjection;
+  }
+
+  async loadSharedSpaceCreation(creationId: string): Promise<import("./workspace-client/client-shared-space.js").SharedSpaceCreationRecord | null> {
+    return (await this.call("loadSharedSpaceCreation", [creationId])) as import("./workspace-client/client-shared-space.js").SharedSpaceCreationRecord | null;
+  }
+
+  async saveSharedSpaceCreation(creationId: string, record: import("./workspace-client/client-shared-space.js").SharedSpaceCreationRecord): Promise<void> {
+    await this.call("saveSharedSpaceCreation", [creationId, record]);
+  }
+
+  async deleteSharedSpaceCreation(creationId: string): Promise<void> {
+    await this.call("deleteSharedSpaceCreation", [creationId]);
   }
 
   async markWorkspaceKeyRotated(

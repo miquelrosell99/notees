@@ -23,18 +23,29 @@ with access to your unlocked device, your browser profile, or your account
 password can read what you can read. That trade is the same one every
 offline-capable E2EE product makes, stated here rather than assumed.
 
+The public share viewer has the related active-delivery boundary: although
+fragment keys never appear in HTTP requests, the relay serves the JavaScript
+that reads them. A malicious relay could replace that script to capture a key
+or decrypted page. Use a verified native client or independently obtained
+viewer when that active-server case matters; passive host, disk, and backup
+disclosure still exposes only ciphertext.
+
 ## How it works, in five sentences
 
 Your account has a master key, derived from your password via scrypt the
 moment you sign in — the server never sees the password or the key, only a
-key-check record. Each workspace has its own random 256-bit key; the server
-stores that key wrapped under your master key (user custody — the wrap only
-opens for a signed-in member). Every operation's payload is AES-256-GCM
-sealed with the workspace key before it leaves your device, with the
-ciphertext cryptographically bound to its envelope's id and workspace.
-Snapshots and file assets are sealed the same way. While the server is
-unreachable, your device keeps the workspace key in local custody, so edits
-stay sealed in the outbox and go out encrypted on recovery — never plaintext.
+key-check record. It also has an X25519 key-distribution keypair whose private
+seed is wrapped under that master key. Each workspace key epoch has its own
+independent random 256-bit key; the server stores a separate sealed wrap for
+each member and epoch, opened through ephemeral X25519 + HKDF-SHA256 +
+AES-256-GCM. Every operation's metadata and payload are sealed before they
+leave your device, with the ciphertext cryptographically bound to its
+envelope's id, workspace, key epoch, and subtree key id. Snapshots and file
+assets carry the same epoch selection. While the server is unreachable, your
+device keeps every retained epoch in local custody, so history stays readable
+and new edits are sealed under the current epoch — never plaintext. Removing a
+member stops their later membership and wraps; previously synced history
+remains readable to them, while remaining members receive the fresh epoch.
 
 What the relay still sees (envelope v4): which workspace an op belongs to,
 its id, its key epoch (and subtree key id, when scoped sharing is used), the
@@ -76,12 +87,13 @@ Two honest boundaries:
 
 One active-attacker defense worth naming: the password proves you know the
 secret, but a malicious server could in theory serve you a *different* wrapped
-master key and hope you don't notice. Notees notices — the account key's
-public fingerprint pins on your device at first sign-in (Settings → Security →
-Account Key shows it; it is safe to compare out of band), and a later sign-in
-whose key fingerprints differently is refused before any workspace opens. An
-account re-create or backup restore also changes the key — exactly when the
-warning should fire — and the pin reset there is the deliberate escape hatch.
+master key and hope you don't notice. Notees notices — the account master key's
+fingerprint pins on your device at first sign-in, and your X25519 public key
+is visible and copyable from Settings → Security for out-of-band comparison.
+A later sign-in whose master fingerprint differs is refused before any
+workspace opens. An account re-create or backup restore also changes the key —
+exactly when the warning should fire — and the pin reset there is the deliberate
+escape hatch.
 
 ## Verifying it yourself
 
@@ -108,7 +120,8 @@ no key. The run is read-only (one login plus reads). Because the key
 derivation starts from your password and the kdf record the server hands
 you, a server that stored anything readable would fail the decrypt step
 here — this is the check that catches a lying server, not just a
-misconfigured one.
+misconfigured one. Recipient and legacy wraps are opened per epoch, so a
+mixed-epoch log passes only when every ciphertext opens under its own key.
 
 ### 2. The operator checks (no account needed)
 
@@ -190,4 +203,7 @@ is `tag(16) ‖ ct`; key wraps are `iv(12) ‖ tag(16) ‖ ct`). An independent
 implementation that reproduces the ciphertext from the plaintext has a
 working, compatible encryptor — no source reading required. The vectors are
 covered by `packages/protocol/test/e2ee-vectors.test.ts`; a vector change is
-a wire change.
+a wire change. The `sealedKeyWrap` vector in `e2ee.json` pins the X25519 +
+HKDF-SHA256 + AES-256-GCM member wrap byte-for-byte across TypeScript, GTK, and
+Flutter, while `packages/protocol/fixtures/envelope-encrypted-mixed-epochs.json`
+pins replay across multiple workspace key epochs.

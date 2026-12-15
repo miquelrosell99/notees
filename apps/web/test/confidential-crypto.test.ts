@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CONFIDENTIAL_KDF,
+  generateConfidentialPassphrase,
   openConfidentialArtifact,
   sealConfidentialHtml,
 } from "../src/features/sharing/confidentialCrypto.js";
@@ -29,6 +30,15 @@ describe("confidential-share crypto", () => {
     expect(new TextDecoder().decode(opened)).toBe(new TextDecoder().decode(HTML));
   });
 
+  it("authenticates the versioned workspace, root, and source revision metadata", async () => {
+    const context = { workspaceId: "ws1", nodeId: "page-1", sourceRevision: 7, sealedAt: 123 };
+    const sealed = await sealConfidentialHtml(HTML, "correct horse", FAST_KDF, context);
+    const opened = await openConfidentialArtifact(sealed.artifact, "correct horse", sealed.salt, sealed.kdf);
+    expect(new TextDecoder().decode(opened)).toBe(new TextDecoder().decode(HTML));
+    const tampered = sealed.artifact.replace('"sourceRevision":7', '"sourceRevision":8');
+    await expect(openConfidentialArtifact(tampered, "correct horse", sealed.salt, sealed.kdf)).rejects.toThrow();
+  });
+
   it("a wrong password fails GCM auth — throws, never a partial render", async () => {
     const sealed = await sealConfidentialHtml(HTML, "right", FAST_KDF);
     await expect(openConfidentialArtifact(sealed.artifact, "wrong", sealed.salt, sealed.kdf)).rejects.toThrow();
@@ -39,6 +49,12 @@ describe("confidential-share crypto", () => {
     const b = await sealConfidentialHtml(HTML, "two", FAST_KDF);
     expect(a.artifact).not.toBe(b.artifact);
     await expect(openConfidentialArtifact(a.artifact, "two", a.salt, a.kdf)).rejects.toThrow();
+  });
+
+  it("generates a 130-bit passphrase in unambiguous groups for out-of-band delivery", () => {
+    const passphrase = generateConfidentialPassphrase();
+    expect(passphrase).toMatch(/^([A-HJ-NP-Z2-9]{5}-){5}[A-HJ-NP-Z2-9]$/);
+    expect(passphrase.replaceAll("-", "")).toHaveLength(26);
   });
 
   it("the minting defaults pin the account-KDF scrypt triple", () => {

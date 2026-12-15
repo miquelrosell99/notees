@@ -11,14 +11,19 @@ import { b64uDecode, b64uEncode } from "@notees/protocol";
 
 import {
   publishSealedShare,
+  renderShareHtml,
   sealShareHtml,
 } from "../src/features/sharing/sealShare.js";
+import type { ExportClient } from "../src/features/export/exportSubtree.js";
+import { resolveSharePolicy } from "../src/features/sharing/SharePolicyControls.js";
+import { parseShareArtifact } from "../src/features/sharing/shareArtifact.js";
 
 const SERVER = "https://notees.example.com";
 const HTML = new TextEncoder().encode("<html><body><h1>Quarterly plan</h1><p>secret body</p></body></html>");
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("sealShareHtml", () => {
@@ -41,8 +46,58 @@ describe("sealShareHtml", () => {
   });
 });
 
+describe("share policy", () => {
+  it("resolves expiry and view limits, rejecting a non-positive view cap", () => {
+    vi.useFakeTimers().setSystemTime(1_000);
+    expect(resolveSharePolicy({ expiresIn: "day", maxAccesses: "2" })).toEqual({
+      expiresAt: 1_000 + 24 * 60 * 60 * 1000,
+      maxAccesses: 2,
+    });
+    expect(() => resolveSharePolicy({ expiresIn: "never", maxAccesses: "0" })).toThrow("positive whole number");
+    vi.useRealTimers();
+  });
+});
+
+describe("renderShareHtml", () => {
+  it("redacts references outside the exported subtree instead of resolving them through the full client", async () => {
+    const rootId = "11111111-1111-4111-8111-111111111111";
+    const privateId = "22222222-2222-4222-8222-222222222222";
+    const root = {
+      id: rootId,
+      isClass: false,
+      isEmbedded: false,
+      parentId: null,
+      isActive: true,
+      contentAst: [
+        { type: "text", text: "Shared root" },
+        { type: "mention", targetNodeId: privateId },
+        { type: "embed_ref", nodeId: privateId },
+      ],
+      classIds: [],
+    };
+    const client = {
+      getNode: (id: string) => (id === rootId ? root : undefined),
+      getNodeFresh: async (id: string) => (id === rootId ? root : undefined),
+      getChildren: () => [],
+      getChildrenFresh: () => [],
+      getEffectiveProperties: () => [],
+      getEffectivePropertiesFresh: () => [],
+      listPropertySchemas: () => [],
+      listPropertySchemasFresh: () => [],
+      effectiveClassColor: () => null,
+      effectiveClassIcons: () => new Map(),
+      effectiveClassParentlessBlock: () => false,
+      getDisplayName: (id: string) => (id === privateId ? "Private title" : null),
+    } as unknown as ExportClient;
+    const html = new TextDecoder().decode(await renderShareHtml(client, rootId));
+    expect(html).toContain("not shared");
+    expect(html).not.toContain("Private title");
+    expect(html).not.toContain(privateId);
+  });
+});
+
 describe("publishSealedShare", () => {
-  it("mints, renders, and PUTs CIPHERTEXT ONLY; the link pins the #fragment key", async () => {
+  it("renders and seals before one atomic mint; the link pins the #fragment key", async () => {
     const calls: Array<{ url: string; method: string; body: string | null }> = [];
     vi.stubGlobal(
       "fetch",
@@ -68,20 +123,59 @@ describe("publishSealedShare", () => {
       }),
     );
 
-    const fakeClient = {} as never; // render is injected — the client never touches the store here
-    const sealed = await publishSealedShare(fakeClient, SERVER, "session-token", "page-1", async () => HTML);
+    const fakeClient = {
+      getNodeFresh: async () => ({ workspaceId: "ws1", isActive: true }),
+      revision: 7,
+    } as never;
+    const sealed = await publishSealedShare(
+      fakeClient,
+      SERVER,
+      "session-token",
+      "page-1",
+      async () => HTML,
+      { expiresAt: 123, maxAccesses: 2 },
+    );
 
-    // The URL carries the fragment; the key is b64u 32 bytes.
     expect(sealed.url).toMatch(/^https:\/\/notees\.example\.com\/s\/tok_sealed_[A-Za-z0-9_-]+#[A-Za-z0-9_-]{43}$/);
     expect(b64uDecode(sealed.url.split("#")[1]!).length).toBe(32);
 
-    // The artifact PUT carried ONLY the ciphertext: no HTML marker, no key.
-    const put = calls.find((c) => c.method === "PUT")!;
-    expect(put.url).toBe(`${SERVER}/api/shares/tok_sealed_000000000000000000000/artifact`);
-    const body = JSON.parse(put.body!) as { ciphertext: string };
-    expect(body.ciphertext).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(body.ciphertext).not.toContain("Quarterly plan");
-    expect(body.ciphertext).not.toContain(b64uEncode(sealed.keyBytes));
-    expect(Object.keys(body)).toEqual(["ciphertext"]);
+    expect(calls).toHaveLength(1);
+    const post = calls[0]!;
+    expect(post.method).toBe("POST");
+    expect(post.url).toBe(`${SERVER}/api/shares`);
+    const body = JSON.parse(post.body!) as {
+      nodeId: string;
+      artifact: string;
+      sourceRevision: number;
+      sealedAt: number;
+      expiresAt: number;
+      maxAccesses: number;
+    };
+    expect(body.nodeId).toBe("page-1");
+    const envelope = parseShareArtifact(body.artifact)!;
+    expect(envelope.context).toEqual({
+      workspaceId: "ws1",
+      nodeId: "page-1",
+      sourceRevision: 7,
+      sealedAt: body.sealedAt,
+    });
+    expect(envelope.rawArtifact).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(body.artifact).not.toContain("Quarterly plan");
+    expect(body.artifact).not.toContain(b64uEncode(sealed.keyBytes));
+    expect(body.sourceRevision).toBe(7);
+    expect(body.expiresAt).toBe(123);
+    expect(body.maxAccesses).toBe(2);
+    expect(Object.keys(body)).toEqual(["nodeId", "artifact", "sourceRevision", "sealedAt", "expiresAt", "maxAccesses"]);
+  });
+
+  it("mints nothing when client-side rendering fails", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      publishSealedShare({} as never, SERVER, "session-token", "page-1", async () => {
+        throw new Error("render failed");
+      }),
+    ).rejects.toThrow("render failed");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

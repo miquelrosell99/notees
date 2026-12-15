@@ -268,7 +268,7 @@ export function WorkspaceMembersCard({
   const workspaceId = client.getWorkspaceId();
   const [members, setMembers] = useState<WorkspaceMemberEntry[]>([]);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"owner" | "member">("owner");
+  const [role, setRole] = useState<"owner" | "editor" | "member">("editor");
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<WorkspaceMemberEntry | null>(null);
   const [notice, setNotice] = useState<CardNotice | null>(null);
@@ -373,16 +373,17 @@ export function WorkspaceMembersCard({
             onChange={(event) => setEmail(event.target.value)}
             disabled={busy}
           />
-          <Dropdown<"owner" | "member">
+          <Dropdown<"owner" | "editor" | "member">
             id="invite-role"
             ariaLabel="Member role"
             size="sm"
             options={[
-              { value: "owner", label: "Full peer", description: "Read and write the whole workspace" },
+              { value: "editor", label: "Editor", description: "Read and write the whole workspace" },
+              { value: "owner", label: "Owner", description: "Full peer + manage members and keys" },
               { value: "member", label: "Restricted", description: "Scoped to granted subtrees" },
             ]}
             value={role}
-            onChange={(next) => setRole(next ?? "owner")}
+            onChange={(next) => setRole(next ?? "editor")}
             disabled={busy}
           />
           <Button

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/data/local/app_database.dart';
@@ -119,6 +120,17 @@ void main() {
     final raws = loadFixture(name);
     final crypto = fixtureJson['crypto'];
     if (crypto is! Map<String, dynamic>) return fixtureEnvelopes(name);
+    final multi = crypto['workspaceKeys'];
+    if (multi is Map<String, dynamic>) {
+      final keys = <int, SecretKey>{
+        for (final entry in multi.entries)
+          int.parse(entry.key): importWorkspaceKey(entry.value as String),
+      };
+      return [
+        for (final raw in raws)
+          await decryptEnvelope(keys[WireEnvelope.fromJson(raw).keyEpoch]!, WireEnvelope.fromJson(raw)),
+      ];
+    }
     final key = importWorkspaceKey(crypto['workspaceKey'] as String);
     return [
       for (final raw in raws)

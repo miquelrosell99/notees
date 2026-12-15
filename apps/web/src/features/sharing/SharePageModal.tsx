@@ -1,25 +1,24 @@
 /**
  * SharePageModal — create / list / revoke a page's READ-ONLY public share
- * links over the unified digest-only API.
+ * links (sealed snapshot or live E2EE stream) over the unified digest-only
+ * API, create an independently keyed live shared space for this subtree,
+ * grant people read/edit access, or publish a password-sealed confidential
+ * read.
  *
  * Anyone holding a link gets a static, read-only render of the page (the
  * server's `GET /s/<token>` — no app, no account, no write path); revocation
- * is immediate and an optional server-side expiry exists for agents (the
- * modal keeps the one honest default: links live until revoked). The listing
- * rides GET /api/sharing/shares (kind=link): rows carry lifecycle only —
- * tokens are digest-only at rest, so the full URL is shown ONLY for links
- * minted in this session (the mint response is the one and only time the
- * raw token exists server-side). Older links list with their status and
+ * is immediate and an optional server-side expiry / access cap exists. The
+ * listing rides GET /api/sharing/shares (kind=link): rows carry lifecycle
+ * only — tokens are digest-only at rest, so the full URL is shown ONLY for
+ * links minted in this session (the mint response is the one and only time
+ * the raw token exists server-side). Older links list with their status and
  * stay revocable, but cannot be re-copied — re-mint instead. Revoke rides
- * the unified DELETE by envelope id. Kit primitives only (Modal / Button /
- * Spinner / EmptyState).
+ * the unified DELETE by envelope id. Kit primitives only.
  *
- * (key-in-fragment): when a store client is present, creating a link
- * publishes a SEALED artifact — the subtree renders client-side, seals with
- * a fresh random key, and only the ciphertext reaches the server; the link
- * carries the key in its #fragment. Copy preserves the fragment; copying a
- * sealed link WITHOUT the key warns (it would be undecryptable). Legacy
- * links (created before sealing, or without a client) keep the plain URL.
+ * (key-in-fragment): creating a link renders + seals client-side; only the
+ * ciphertext reaches the server, and the key travels in the link's
+ * `#fragment`. Copy preserves the fragment; copying a sealed link WITHOUT
+ * the key warns (it would be undecryptable).
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -34,7 +33,6 @@ import { Pill } from "../../components/ui/kit/Pill.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { copyToClipboard } from "../modals/clipboard.js";
 import {
-  createShare,
   listUnifiedShares,
   revokeUnifiedShare,
   type UnifiedShareEntry,
@@ -42,6 +40,9 @@ import {
 import { GrantPeopleSection } from "./GrantPeopleSection.js";
 import { ConfidentialSection } from "./ConfidentialSection.js";
 import { publishLiveShare, publishSealedShare } from "./sealShare.js";
+import { LiveSharedSpaceSection } from "./LiveSharedSpaceSection.js";
+import type { AnyClient } from "@/ui/app/clients.js";
+import { resolveSharePolicy, SharePolicyControls, type SharePolicyDraft } from "./SharePolicyControls.js";
 import "./SharePageModal.css";
 
 export interface SharePageModalProps {
@@ -52,11 +53,8 @@ export interface SharePageModalProps {
   token: string;
   nodeUuid: string;
   nodeName?: string | undefined;
-  /**
-   * The store client — present in the app chrome, absent in bare tests.
-   * When present, new links publish SEALED (key-in-fragment) artifacts.
-   */
-  client?: import("../export/exportSubtree.js").ExportClient | undefined;
+  /** The store client — required to publish sealed links. */
+  client?: AnyClient | undefined;
 }
 
 function statusLabel(entry: UnifiedShareEntry): string {
@@ -74,6 +72,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [linkMode, setLinkMode] = useState<"snapshot" | "live">("snapshot");
+  const [policy, setPolicy] = useState<SharePolicyDraft>({ expiresIn: "never", maxAccesses: "" });
 
   const refresh = useCallback(async () => {
     const { shares: list } = await listUnifiedShares(serverUrl, token, { kind: "link", nodeId: nodeUuid });
@@ -99,27 +98,19 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
   }, [isOpen, refresh]);
 
   async function handleCreate() {
+    if (client === undefined) {
+      setError("Publishing needs the app client — open this dialog in the app.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      if (client !== undefined) {
-        // render + seal client-side; the server stores ciphertext
-        // only and the key travels in the link's #fragment.
-        const sealed =
-          linkMode === "live"
-            ? await publishLiveShare(client, serverUrl, token, nodeUuid)
-            : await publishSealedShare(client, serverUrl, token, nodeUuid);
-        if (sealed.entry.id != null) {
-          setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
-        }
-      } else {
-        const { share } = await createShare(serverUrl, token, nodeUuid);
-        if (share.id != null) {
-          setSessionUrls((prev) => ({
-            ...prev,
-            [share.id as string]: { url: `${serverUrl.replace(/\/$/, "")}${share.urlPath}`, sealed: false },
-          }));
-        }
+      const sealed =
+        linkMode === "live"
+          ? await publishLiveShare(client, serverUrl, token, nodeUuid, undefined, resolveSharePolicy(policy))
+          : await publishSealedShare(client, serverUrl, token, nodeUuid, undefined, resolveSharePolicy(policy));
+      if (sealed.entry.id != null) {
+        setSessionUrls((prev) => ({ ...prev, [sealed.entry.id as string]: { url: sealed.url, sealed: true } }));
       }
       await refresh();
     } catch (err) {
@@ -144,8 +135,6 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
     if (session === undefined) return;
     try {
       if (session.sealed && options.withKey === false) {
-        // The fragment-less link: the ciphertext share is undecryptable
-        // without the key — copy it, but say so.
         await copyToClipboard(session.url.split("#")[0] as string);
         setCopiedId(null);
         setError("Copied the link WITHOUT its key — anyone opening it alone cannot decrypt the share. Send the full link (with #…) instead.");
@@ -178,6 +167,10 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
         revoked. A link's full URL is shown once, when it is created — older links stay listed
         and revocable, but cannot be re-copied (re-mint instead).
       </p>
+      {client === undefined && (
+        <p className="nt-share__hint">Publishing needs the app client — open this dialog in the app.</p>
+      )}
+      <SharePolicyControls value={policy} onChange={setPolicy} disabled={busy || client === undefined} />
 
       {loading ? (
         <div className="nt-share__loading">
@@ -188,8 +181,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           icon={<Icon path="mdi-share-variant" size={1.5} />}
           title="No share links yet"
           description="Create a link to publish a read-only copy of this page."
-          actionLabel="Create link"
-          onAction={() => void handleCreate()}
+          {...(client !== undefined ? { actionLabel: "Create link", onAction: () => void handleCreate() } : {})}
         />
       ) : (
         <ul className="nt-share__list">
@@ -273,20 +265,23 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           </p>
         </div>
       )}
-      {(shares.length === 0 || liveShares.length > 0 || !loading) && (
+      {!loading && (
         <div className="nt-share__create">
-          <Button variant="primary" icon="mdi mdi-plus" disabled={busy} onClick={() => void handleCreate()}>
-            {busy ? "Creating…" : shares.length > 0 && liveShares.length > 0 ? "Create another link" : "Create a new link"}
+          <Button variant="primary" icon="mdi mdi-plus" disabled={busy || client === undefined} onClick={() => void handleCreate()}>
+            {busy ? "Creating…" : liveShares.length > 0 ? "Create another link" : "Create a new link"}
           </Button>
         </div>
       )}
 
-      {/* The people half: per-node read/edit grants (trusted-circle v1).
-          Rides the same modal; its own loading/error state. */}
+      <LiveSharedSpaceSection
+        serverUrl={serverUrl}
+        credential={token}
+        rootNodeId={nodeUuid}
+        client={client}
+      />
+
       {!loading && <GrantPeopleSection serverUrl={serverUrl} token={token} nodeUuid={nodeUuid} client={client} />}
 
-      {/* The confidential half: a password-sealed read for a non-member
-          (the parked §3.3's read half — edit stays parked). */}
       {!loading && (
         <ConfidentialSection
           serverUrl={serverUrl}
@@ -294,6 +289,7 @@ export function SharePageModal({ isOpen, onClose, serverUrl, token, nodeUuid, no
           nodeUuid={nodeUuid}
           nodeName={nodeName}
           client={client}
+          policy={policy}
         />
       )}
 

@@ -100,7 +100,7 @@ describe("GET /api/operations", () => {
 describe("Idempotency-Key", () => {
   // The vehicle is POST /api/shares (JSON write in the /api plugin group).
   const SHARES = "/api/shares";
-  const shareBody = () => ({ nodeId: crypto.randomUUID() });
+  const shareBody = () => ({ nodeId: crypto.randomUUID(), artifact: "c2VhbGVkLWFydGlmYWN0" });
 
   it("replays the original response without a second write", async () => {
     server = await makeTestServer();
@@ -115,7 +115,7 @@ describe("Idempotency-Key", () => {
     expect(replay.statusCode).toBe(201);
     expect(replay.headers[IDEMPOTENCY_REPLAY_HEADER]).toBe("true");
     expect(replay.json().share.id).toBe(createdId);
-    expect(server.ctx.shares.list(server.ctx.defaultWorkspace)).toHaveLength(1);
+    expect(server.ctx.shareEnvelope.list(server.ctx.defaultWorkspace)).toHaveLength(1);
   });
 
   it("fails loud (409 idempotency_replay) when the key is reused with a different request", async () => {
@@ -190,9 +190,16 @@ describe("scoped API keys", () => {
 
     const form = new FormData();
     form.append("file", new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])]), "x.png");
-    const write = await server.app.inject({ method: "POST", url: "/api/assets", headers, payload: form });
+    const unclaimedWorkspace = crypto.randomUUID();
+    const write = await server.app.inject({
+      method: "POST",
+      url: "/api/assets",
+      headers: { ...headers, "x-workspace-id": unclaimedWorkspace },
+      payload: form,
+    });
     expect(write.statusCode).toBe(403);
     expect(write.json().error.code).toBe("scope_denied");
+    expect(server.ctx.auth.hasAnyMembership(unclaimedWorkspace)).toBe(false);
   });
 
   it("keys minted without scopes stay unrestricted", async () => {

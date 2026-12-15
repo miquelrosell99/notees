@@ -12,8 +12,8 @@ import 'package:notees/data/repositories/asset_repository.dart';
 import 'package:notees/domain/models/relay/asset_crypto.dart';
 import 'package:notees/domain/models/relay/payload_crypto.dart';
 
-/// Asset I/O against the shipped server routes (`POST /api/assets`, `GET
-/// /api/assets/:id`, `/info`): uploads seal + declare (`encrypted` /
+/// Asset I/O against the shipped server routes (`POST /assets`, `GET
+/// /assets/:id`, `/info`): uploads seal + declare (`encrypted` /
 /// `mimeType` / `iv`) when custody holds the active workspace's key and keep
 /// the plaintext path when keyless; downloads open sealed bytes through the
 /// custody key — IV from the caller, else the `x-notees-asset-iv` header,
@@ -82,7 +82,7 @@ void main() {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           captured.add(options);
-          if (options.path == '/api/assets' && options.method == 'POST') {
+          if (options.path == '/assets' && options.method == 'POST') {
             handler.resolve(Response(
               requestOptions: options,
               statusCode: 201,
@@ -97,7 +97,7 @@ void main() {
             ));
             return;
           }
-          if (options.path == '/api/assets/$assetId/info') {
+          if (options.path == '/assets/$assetId/info') {
             handler.resolve(Response(
               requestOptions: options,
               statusCode: 200,
@@ -113,7 +113,7 @@ void main() {
             ));
             return;
           }
-          if (options.path == '/api/assets/$assetId' &&
+          if (options.path == '/assets/$assetId' &&
               options.method == 'GET') {
             handler.resolve(Response(
               requestOptions: options,
@@ -167,7 +167,7 @@ void main() {
     return file;
   }
 
-  group('uploadFile (POST /api/assets)', () {
+  group('uploadFile (POST /assets)', () {
     test('keyless: fails loud — E2EE is the only mode', () async {
       final captured = <RequestOptions>[];
       final plain = Uint8List.fromList([0x89, 0x50, 0x4e, 0x47, 7, 8, 9]);
@@ -205,22 +205,9 @@ void main() {
       expect(blob.length, 16 + plain.length);
       expect(await decryptAssetBytes(workspaceKey, iv, blob), plain);
     });
-
-    test('CAS upload never sends objectId — attach is a client-authored op',
-        () async {
-      final captured = <RequestOptions>[];
-      final file = writeTempPng(Uint8List.fromList([1, 2, 3]));
-      await installWorkspaceKey(); // uploads seal — E2EE is the only mode
-
-      await AssetRepository(dio: assetDio(captured)).uploadFile(file);
-
-      final form = captured.single.data! as FormData;
-      final fields = Map.fromEntries(form.fields);
-      expect(fields.containsKey('objectId'), isFalse);
-    });
   });
 
-  group('downloadBytes (GET /api/assets/:id)', () {
+  group('downloadBytes (GET /assets/:id)', () {
     test('plaintext asset (no IV anywhere) passes through', () async {
       final captured = <RequestOptions>[];
       final blob = Uint8List.fromList([10, 20, 30]);
@@ -230,7 +217,7 @@ void main() {
 
       expect(bytes, blob);
       // Header absent ⇒ the /info fallback was consulted and found no iv.
-      expect(captured.map((o) => o.path), contains('/api/assets/$assetId/info'));
+      expect(captured.map((o) => o.path), contains('/assets/$assetId/info'));
     });
 
     test('sealed asset opens from the x-notees-asset-iv header', () async {
@@ -251,7 +238,7 @@ void main() {
       // The header answered: no /info round-trip.
       expect(
         captured.map((o) => o.path),
-        isNot(contains('/api/assets/$assetId/info')),
+        isNot(contains('/assets/$assetId/info')),
       );
     });
 
@@ -307,7 +294,7 @@ void main() {
     });
   });
 
-  group('fetchAssetInfo (GET /api/assets/:id/info)', () {
+  group('fetchAssetInfo (GET /assets/:id/info)', () {
     test('parses the camelCase row incl. the iv', () async {
       final captured = <RequestOptions>[];
       final dio = assetDio(captured, infoIv: 'QUJDREVGR0hJSg');

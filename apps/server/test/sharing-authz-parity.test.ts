@@ -16,6 +16,8 @@
  * design.
  */
 
+import Database from "better-sqlite3";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
@@ -95,15 +97,8 @@ const MANAGEMENT_ROUTES: Array<{
   url: (nodeId: string) => string;
   payload?: (nodeId: string) => Record<string, unknown>;
 }> = [
-  { name: "POST /api/shares", method: "POST", url: () => "/api/shares", payload: (n) => ({ nodeId: n }) },
+  { name: "POST /api/shares", method: "POST", url: () => "/api/shares", payload: (n) => ({ nodeId: n, artifact: "YWFhLXNlYWxlZA" }) },
   { name: "GET /api/shares", method: "GET", url: () => "/api/shares" },
-  { name: "DELETE /api/shares/:token", method: "DELETE", url: () => "/api/shares/no-such-token" },
-  {
-    name: "PUT /api/shares/:token/artifact",
-    method: "PUT",
-    url: () => "/api/shares/no-such-token/artifact",
-    payload: () => ({ ciphertext: "YWFh" }),
-  },
   {
     name: "POST /api/grants",
     method: "POST",
@@ -225,20 +220,23 @@ describe("failure-shape parity — the public route never distinguishes", () => 
       method: "POST",
       url: "/api/shares",
       headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: { nodeId },
+      payload: { nodeId, artifact: "YWFhLXNlYWxlZA" },
     });
-    const token = minted.json().share.token as string;
-    await server.ctx.shares.putArtifact(token, Buffer.from("sealed").toString("base64url"));
-    await server.ctx.shares.revoke(token);
-    const expired = server.ctx.shares.create({
-      workspaceId: server.ctx.defaultWorkspace,
-      nodeId,
-      createdBy: null,
-      expiresAt: Date.now() - 1000,
+    const share = minted.json().share;
+    await server.ctx.shareEnvelope.revoke(share.id);
+    const expiredMint = await server.app.inject({
+      method: "POST",
+      url: "/api/shares",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { nodeId, artifact: "YWFhLXNlYWxlZA" },
     });
+    const expired = expiredMint.json().share;
+    const db = new Database(join(server.dataDir, "relay.db"));
+    db.prepare("UPDATE share_envelope SET expires_at = ? WHERE id = ?").run(Date.now() - 1000, expired.id);
+    db.close();
 
     const unknown = await server.app.inject({ method: "GET", url: "/s/never-existed-000000000000000000" });
-    const revoked = await server.app.inject({ method: "GET", url: `/s/${token}` });
+    const revoked = await server.app.inject({ method: "GET", url: `/s/${share.token}` });
     const lapsed = await server.app.inject({ method: "GET", url: `/s/${expired.token}` });
     for (const response of [unknown, revoked, lapsed]) {
       expect(response.statusCode).toBe(404);
@@ -254,10 +252,8 @@ describe("failure-shape parity — the public route never distinguishes", () => 
       method: "POST",
       url: "/api/shares",
       headers: { "content-type": "application/json", ...server.authHeaders },
-      payload: { nodeId },
+      payload: { nodeId, artifact: "YWFhLXNlYWxlZA" },
     });
-    const token = minted.json().share.token as string;
-    await server.ctx.shares.putArtifact(token, Buffer.from("sealed").toString("base64url"));
     const ok = await server.app.inject({ method: "GET", url: minted.json().share.urlPath as string });
     expect(ok.statusCode).toBe(200);
     expect(ok.headers["cache-control"]).toBe("no-store");

@@ -516,7 +516,7 @@ export function inviteWorkspaceMember(
   workspaceId: string,
   input: {
     email: string;
-    role: "owner" | "member";
+    role: "owner" | "editor" | "member";
     keys: Array<{ epoch: number; wrappedKey: string }>;
   },
 ): Promise<{ ok: boolean; userId: string; role: string }> {

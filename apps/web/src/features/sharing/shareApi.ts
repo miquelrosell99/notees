@@ -20,6 +20,8 @@ export interface ShareEntry {
   revokedAt: number | null;
   mode?: "snapshot" | "live";
   keyId?: string | null;
+  accessCount?: number;
+  maxAccesses?: number | null;
 }
 
 // --- The unified sharing surface (the consolidation's digest-only API) --------
@@ -47,11 +49,14 @@ export interface UnifiedShareEntry {
   hasArtifact: boolean;
   /** Snapshot export time — when the client sealed the attached artifact. */
   sealedAt: number | null;
+  sourceRevision?: number | null;
   /** Refresh chain: the row this one replaced (a reseal's predecessor). */
   replacesId: string | null;
   /** 'snapshot' (static sealed HTML) or 'live' (subtree-key live bundle + SSE). */
   mode?: "snapshot" | "live";
   keyId?: string | null;
+  accessCount?: number;
+  maxAccesses?: number | null;
 }
 
 /** The unified management list across all three share kinds (owner/admin only). */
@@ -87,6 +92,7 @@ export function resealShare(
   shareId: string,
   artifact: string,
   expiresAt?: number,
+  revision?: { sourceRevision: number; sealedAt: number },
 ): Promise<{
   share: {
     id: string;
@@ -103,9 +109,25 @@ export function resealShare(
   return request(
     serverUrl,
     `/sharing/shares/${encodeURIComponent(shareId)}/reseal`,
-    { method: "POST", body: JSON.stringify(expiresAt === undefined ? { artifact } : { artifact, expiresAt }) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        artifact,
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+        ...(revision !== undefined ? revision : {}),
+      }),
+    },
     token,
   );
+}
+
+/** Revoke a share and delete its stored ciphertext, preserving the audit tombstone. */
+export function purgeShareArtifact(
+  serverUrl: string,
+  token: string,
+  shareId: string,
+): Promise<void> {
+  return request<void>(serverUrl, `/sharing/shares/${encodeURIComponent(shareId)}/artifact`, { method: "DELETE" }, token);
 }
 
 /** The aggregated Shares Inbox — pending grants AND confidential shares in one read. */
@@ -182,26 +204,25 @@ async function request<T>(
   return (text === "" ? undefined : (JSON.parse(text) as T)) as T;
 }
 
-/** Mint a read-only public share link for a page (expiresAt omitted = never). */
+/** Atomically publish one client-sealed read-only snapshot. */
 export function createShare(
   serverUrl: string,
   token: string,
-  nodeId: string,
-  expiresAt?: number,
-  options: { mode?: "snapshot" | "live"; keyId?: string } = {},
+  input: {
+    nodeId: string;
+    artifact: string;
+    sourceRevision?: number;
+    sealedAt?: number;
+    expiresAt?: number;
+    maxAccesses?: number;
+    mode?: "snapshot" | "live";
+    keyId?: string;
+  },
 ): Promise<{ share: ShareEntry }> {
   return request<{ share: ShareEntry }>(
     serverUrl,
     "/shares",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        nodeId,
-        ...(expiresAt !== undefined ? { expiresAt } : {}),
-        ...(options.mode !== undefined ? { mode: options.mode } : {}),
-        ...(options.keyId !== undefined ? { keyId: options.keyId } : {}),
-      }),
-    },
+    { method: "POST", body: JSON.stringify(input) },
     token,
   );
 }
@@ -230,26 +251,6 @@ export function revokeShare(
     serverUrl,
     `/shares/${encodeURIComponent(shareToken)}`,
     { method: "DELETE" },
-    token,
-  );
-}
-
-/**
- * Attach (or replace) a share's sealed artifact — the b64u iv ‖ tag ‖ ct
- * ciphertext. The decryption key NEVER travels here: it lives only
- * in the published link's #fragment.
- */
-export function putShareArtifact(
-  serverUrl: string,
-  token: string,
-  shareToken: string,
-  ciphertext: string,
-  upToSeq?: number,
-): Promise<void> {
-  return request<void>(
-    serverUrl,
-    `/shares/${encodeURIComponent(shareToken)}/artifact`,
-    { method: "PUT", body: JSON.stringify(upToSeq === undefined ? { ciphertext } : { ciphertext, upToSeq }) },
     token,
   );
 }
@@ -312,6 +313,9 @@ export interface ConfidentialShareEntry {
   grantedByEmail: string | null;
   grantedByDisplayName: string | null;
   createdAt: number;
+  expiresAt?: number | null;
+  accessCount?: number;
+  maxAccesses?: number | null;
 }
 
 export interface ConfidentialKdfWire {
@@ -332,6 +336,10 @@ export function createConfidentialShare(
     artifact: string;
     salt: string;
     kdf: ConfidentialKdfWire;
+    sourceRevision?: number;
+    sealedAt?: number;
+    expiresAt?: number;
+    maxAccesses?: number;
   },
 ): Promise<{ share: { id: string; nodeId: string; createdAt: number } }> {
   return request<{ share: { id: string; nodeId: string; createdAt: number } }>(

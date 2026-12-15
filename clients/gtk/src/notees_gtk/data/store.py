@@ -1722,17 +1722,7 @@ class LocalStore:
         return incoming > stored
 
     def _subtree_ids(self, workspace_id: str, node_id: str) -> list[str]:
-        rows = self._conn.execute(
-            """WITH RECURSIVE subtree(id) AS (
-                 SELECT id FROM nodes WHERE workspace_id = ? AND id = ?
-                 UNION ALL
-                 SELECT n.id FROM subtree s JOIN nodes n ON n.parent_id = s.id
-                 WHERE n.workspace_id = ?
-               )
-               SELECT id FROM subtree ORDER BY id""",
-            (workspace_id, node_id, workspace_id),
-        ).fetchall()
-        return [str(row[0]) for row in rows]
+        return self.subtree_ids(workspace_id, (node_id,))
 
     def _ancestor_ids(self, workspace_id: str, node_id: str) -> list[str]:
         """Ancestor ids (exclusive, the node itself excluded) via a parent_id
@@ -5012,6 +5002,43 @@ class LocalStore:
             sql += " AND is_active = 1"
         sql += " ORDER BY id"
         return [self._to_node_row(row) for row in self._conn.execute(sql, params).fetchall()]
+
+    @_synchronized
+    def subtree_ids(self, workspace_id: str, node_ids: Sequence[str]) -> list[str]:
+        """Return the self-inclusive descendant closure, including inactive rows.
+
+        Overlapping roots are deduplicated by the recursive ``UNION``. The
+        anchor retains authored root ids even when their row is absent, matching
+        the web ``descendantsOf`` read used before delete and trash-empty writes.
+        """
+        if not node_ids:
+            return []
+        rows = self._conn.execute(
+            """WITH RECURSIVE subtree(id) AS (
+                 SELECT value AS id FROM json_each(?)
+                 UNION
+                 SELECT n.id FROM nodes n JOIN subtree s ON n.parent_id = s.id
+                 WHERE n.workspace_id = ?
+               )
+               SELECT id FROM subtree ORDER BY id""",
+            (json.dumps(list(node_ids)), workspace_id),
+        ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    @_synchronized
+    def trashed_subtree_ids(self, workspace_id: str) -> list[str]:
+        """Return the full pre-empty closure of every soft-trashed root."""
+        root_ids = [
+            str(row[0])
+            for row in self._conn.execute(
+                """SELECT t.node_id FROM trash t
+                   JOIN nodes n ON n.workspace_id = ? AND n.id = t.node_id
+                   WHERE n.is_active = 0 AND t.is_permanent = 0
+                   ORDER BY t.node_id""",
+                (workspace_id,),
+            ).fetchall()
+        ]
+        return self.subtree_ids(workspace_id, root_ids)
 
     @_synchronized
     def children(self, workspace_id: str, parent_id: str) -> list[NodeRow]:

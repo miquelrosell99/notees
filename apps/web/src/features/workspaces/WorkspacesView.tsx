@@ -238,8 +238,14 @@ export function WorkspacesView({
       // Keyless (API-key session): null bundle → the POST fires WITHOUT a
       // wrappedKey and the server decides — keying is mandatory, so the
       // 422's own directional sentence surfaces through the name error.
-      keyBundleForCreate()
-        .then((bundle) => createWorkspace(serverUrl, credential, name, bundle?.wrappedKey))
+      keyBundleForCreate(serverUrl, credential)
+        .then((bundle) => createWorkspace(
+          serverUrl,
+          credential,
+          name,
+          bundle?.wrappedKey,
+          bundle?.id,
+        ))
         .then((created) => {
           setSubmitting(false);
           setNameModal(null);

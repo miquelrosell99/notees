@@ -15,9 +15,11 @@
 import { useState } from "react";
 
 import { Button } from "../../components/ui/kit/Button.js";
-import { blobBytes } from "../../core/workspace-client/asset-transport.js";
-import { exportSubtreeFile, freshSubtreeSurface, type ExportClient } from "../export/exportSubtree.js";
-import { sealConfidentialHtml } from "./confidentialCrypto.js";
+import { type ExportClient } from "../export/exportSubtree.js";
+import { generateConfidentialPassphrase, sealConfidentialHtml } from "./confidentialCrypto.js";
+import { renderShareHtml, shareArtifactContext } from "./sealShare.js";
+import { copyToClipboard } from "../modals/clipboard.js";
+import { resolveSharePolicy, type SharePolicyDraft } from "./SharePolicyControls.js";
 import { createConfidentialShare } from "./shareApi.js";
 
 export function ConfidentialSection({
@@ -26,6 +28,7 @@ export function ConfidentialSection({
   nodeUuid,
   nodeName,
   client,
+  policy,
 }: {
   serverUrl: string;
   token: string;
@@ -33,9 +36,12 @@ export function ConfidentialSection({
   nodeName: string | undefined;
   /** The store client — renders the subtree. Absent in bare tests: disabled. */
   client: ExportClient | undefined;
+  policy: SharePolicyDraft;
 }) {
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState(generateConfidentialPassphrase);
+  const [lastPassword, setLastPassword] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,10 +55,9 @@ export function ConfidentialSection({
       // The sealed artifact must carry the WHOLE subtree — the render reads
       // the fresh subtree surface (never the render cache, which drops
       // folded / off-screen descendants the same way the clipboard did).
-      const surface = await freshSubtreeSurface(client, [nodeUuid]);
-      const exported = await exportSubtreeFile(surface, nodeUuid, { format: "html" });
-      const html = await blobBytes(exported.blob);
-      const sealed = await sealConfidentialHtml(html, password);
+      const html = await renderShareHtml(client, nodeUuid);
+      const context = await shareArtifactContext(client, nodeUuid);
+      const sealed = await sealConfidentialHtml(html, password, undefined, context);
       await createConfidentialShare(serverUrl, token, {
         nodeId: nodeUuid,
         recipientEmail: email.trim(),
@@ -60,13 +65,30 @@ export function ConfidentialSection({
         artifact: sealed.artifact,
         salt: sealed.salt,
         kdf: sealed.kdf,
+        sourceRevision: context.sourceRevision,
+        sealedAt: context.sealedAt,
+        ...resolveSharePolicy(policy),
       });
       setDone(true);
+      setLastPassword(password);
+      setCopied(false);
       setPassword("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCopyPassword(): Promise<void> {
+    const value = password.length > 0 ? password : lastPassword;
+    if (value === null || value.length === 0) return;
+    try {
+      await copyToClipboard(value);
+      setCopied(true);
+      setError(null);
+    } catch {
+      setError("Clipboard access was denied — copy the password manually.");
     }
   }
 
@@ -92,8 +114,29 @@ export function ConfidentialSection({
           placeholder="Password"
           aria-label="Confidential password"
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={(event) => {
+            setPassword(event.target.value);
+            setLastPassword(null);
+            setDone(false);
+            setCopied(false);
+          }}
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            setPassword(generateConfidentialPassphrase());
+            setLastPassword(null);
+            setDone(false);
+            setCopied(false);
+          }}
+        >
+          Regenerate
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy || (password.length === 0 && lastPassword === null)} onClick={() => void handleCopyPassword()}>
+          {copied ? "Copied" : "Copy password"}
+        </Button>
         <Button
           variant="outline"
           size="sm"

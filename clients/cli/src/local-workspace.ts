@@ -41,7 +41,10 @@ import {
   b64uDecode,
   b64uEncode,
   compareHlc,
+  decryptAssetBytes,
   deriveMachineKey,
+  encryptAssetBytes,
+  generateKeyDistributionKeypair,
   importMasterKey,
   importWorkspaceKey,
   maxHlc,
@@ -50,6 +53,7 @@ import {
   SEALED_KEY_RAW_BYTES,
   unwrapMasterKeyWithBytes,
   unwrapWorkspaceKey,
+  wrapWorkspaceKey,
   type ContentAst,
   type Envelope,
   type Hlc,
@@ -77,10 +81,13 @@ import {
   keyCryptoProvider,
   keyringCryptoProvider,
   type EnvelopeCrypto,
+  type SharedSpaceMirrorCatchUp,
+  type SharedSpaceMirrorCursor,
+  type WorkspaceKeyring,
 } from "@notees/sync";
 
 import { CliError, EXIT } from "./exit-codes.js";
-import { cachedMasterKey, storeCachedMasterKey } from "./state.js";
+import { cachedMasterKey, serverState, storeCachedMasterKey } from "./state.js";
 import { deriveUuid, uuidv7 } from "./uuid.js";
 
 /** The device identity stamped on CLI-authored envelopes. */
@@ -113,6 +120,29 @@ export interface LocalWorkspaceOptions {
   bestEffortSync?: boolean;
   /** Warning sink for the best-effort path (and future advisory notes). */
   onWarning?: (message: string) => void;
+  /** Fresh isolated shared-space targets receive only their mirror bootstrap. */
+  seedEmpty?: boolean;
+}
+
+export interface CliCryptoProvider extends EnvelopeCrypto {
+  encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch: number }>;
+  decryptAsset(iv: Uint8Array, blob: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
+}
+
+function withAssetCrypto(
+  provider: EnvelopeCrypto,
+  keyForEpoch: (epoch: number) => Promise<MasterCryptoKey>,
+  currentEpoch: () => number,
+): CliCryptoProvider {
+  return {
+    ...provider,
+    encryptAsset: async (bytes) => {
+      const keyEpoch = currentEpoch();
+      const sealed = await encryptAssetBytes(await keyForEpoch(keyEpoch), bytes);
+      return { ...sealed, keyEpoch };
+    },
+    decryptAsset: async (iv, bytes, keyEpoch = 0) => decryptAssetBytes(await keyForEpoch(keyEpoch), iv, bytes),
+  };
 }
 
 interface ApiObject {
@@ -222,9 +252,9 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
       throw error;
     }
   }
-  let crypto: EnvelopeCrypto | undefined;
+  let crypto: CliCryptoProvider | undefined;
   let keySource: KeySource | null = null;
-  let refreshCrypto: (() => Promise<EnvelopeCrypto>) | undefined;
+  let refreshCrypto: (() => Promise<CliCryptoProvider>) | undefined;
   if (custody !== null && custody.keyed) {
     if (custody.wrappedKey === undefined) {
       throw new CliError(
@@ -321,10 +351,13 @@ export interface ResolveKeyedCryptoOptions {
  */
 export async function resolveKeyedCrypto(
   options: ResolveKeyedCryptoOptions,
-): Promise<{ provider: EnvelopeCrypto; source: KeySource; masterKey: MasterCryptoKey }> {
-  const conn = {
+): Promise<{ provider: CliCryptoProvider; source: KeySource; masterKey: MasterCryptoKey }> {
+  const conn: KeyringConn = {
     base: options.base,
     apiKey: options.apiKey,
+    ...(options.statePath !== undefined && options.stateKey !== undefined
+      ? { sessionToken: serverState(options.statePath, options.stateKey).credential?.sessionToken }
+      : {}),
     workspaceId: options.workspaceId,
     fetchImpl: options.fetchImpl,
   };
@@ -342,6 +375,7 @@ export async function resolveKeyedCrypto(
     options.workspaceId,
     options.wrappedKey,
     options.fetchImpl,
+    conn.sessionToken,
   );
   if (fromMachine !== undefined) return { ...fromMachine, source: "machine" };
 
@@ -368,13 +402,21 @@ export async function resolveKeyedCrypto(
   return { provider, source: "password", masterKey: key };
 }
 
+interface KeyringConn {
+  base: string;
+  apiKey: string;
+  sessionToken?: string | undefined;
+  workspaceId: string;
+  fetchImpl: typeof fetch;
+}
+
 /** Cache hit → the envelope crypto + master, or undefined (no cache / stale bytes). */
 async function unlockFromCache(
   statePath: string,
   stateKey: string,
   wrappedKey: string,
-  conn: { base: string; apiKey: string; workspaceId: string; fetchImpl: typeof fetch },
-): Promise<{ provider: EnvelopeCrypto; masterKey: MasterCryptoKey } | undefined> {
+  conn: KeyringConn,
+): Promise<{ provider: CliCryptoProvider; masterKey: MasterCryptoKey } | undefined> {
   const cached = cachedMasterKey(statePath, stateKey);
   if (cached === undefined) return undefined;
   try {
@@ -398,7 +440,8 @@ async function unlockFromMachineKey(
   workspaceId: string,
   wrappedKey: string,
   fetchImpl: typeof fetch,
-): Promise<{ provider: EnvelopeCrypto; masterKey: MasterCryptoKey } | undefined> {
+  sessionToken?: string,
+): Promise<{ provider: CliCryptoProvider; masterKey: MasterCryptoKey } | undefined> {
   try {
     const response = await fetchImpl(`${base}/api/api-keys/self/custody`, {
       headers: { "x-api-key": apiKey },
@@ -414,7 +457,13 @@ async function unlockFromMachineKey(
     const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", unwrapped as never));
     const masterKey = await importMasterKey(raw);
     return {
-      provider: await workspaceCryptoFromMaster(masterKey, wrappedKey, { base, apiKey, workspaceId, fetchImpl }),
+      provider: await workspaceCryptoFromMaster(masterKey, wrappedKey, {
+        base,
+        apiKey,
+        ...(sessionToken !== undefined ? { sessionToken } : {}),
+        workspaceId,
+        fetchImpl,
+      }),
       masterKey,
     };
   } catch {
@@ -422,7 +471,135 @@ async function unlockFromMachineKey(
   }
 }
 
-type MasterCryptoKey = Parameters<typeof unwrapWorkspaceKey>[0];
+export type MasterCryptoKey = Parameters<typeof unwrapWorkspaceKey>[0];
+
+/** Resolve the account master key via cache → machine-key custody → password unlock (caching on password success). */
+export async function resolveAccountMasterKey(options: {
+  base: string;
+  apiKey: string;
+  fetchImpl?: typeof fetch;
+  statePath?: string;
+  stateKey?: string;
+}): Promise<{ key: MasterCryptoKey; bytes: Uint8Array; source: KeySource }> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    const cached = cachedMasterKey(options.statePath, options.stateKey);
+    if (cached !== undefined) {
+      try {
+        const key = await importMasterKey(b64uDecode(cached.bytes));
+        return { key, bytes: b64uDecode(cached.bytes), source: "cache" };
+      } catch {
+        // Stale cache falls through.
+      }
+    }
+  }
+  try {
+    const response = await fetchImpl(`${options.base}/api/api-keys/self/custody`, {
+      headers: { "x-api-key": options.apiKey },
+    });
+    if (response.ok) {
+      const body = (await response.json()) as { salt: string; wrappedMaster: string };
+      const machineKey = await importMasterKey(deriveMachineKey(options.apiKey, b64uDecode(body.salt)));
+      const unwrapped = await unwrapWorkspaceKey(machineKey, body.wrappedMaster);
+      const bytes = await exportRaw(unwrapped);
+      return { key: await importMasterKey(bytes), bytes, source: "machine" };
+    }
+  } catch {
+    // Machine custody miss falls through to password.
+  }
+  const email = process.env.NOTEES_EMAIL;
+  const password = process.env.NOTEES_PASSWORD;
+  if (email === undefined || email.length === 0 || password === undefined || password.length === 0) {
+    throw new CliError(
+      EXIT.auth,
+      "account master key unavailable — set NOTEES_EMAIL and NOTEES_PASSWORD (or run `notees auth unlock`)",
+    );
+  }
+  const kdfRecord = await fetchKdfRecord(options.base, options.apiKey, fetchImpl);
+  const { key, bytes } = await unwrapMasterKeyWithBytes(password, kdfRecord);
+  if (options.statePath !== undefined && options.stateKey !== undefined) {
+    try {
+      storeCachedMasterKey(options.statePath, options.stateKey, b64uEncode(bytes));
+    } catch {
+      // Best-effort cache write.
+    }
+  }
+  return { key, bytes, source: "password" };
+}
+
+/** Build the full multi-epoch `WorkspaceKeyring` (opening 60B master wraps + 92B X25519 sealed wraps). */
+export async function workspaceKeyringFromMaster(
+  masterKey: MasterCryptoKey,
+  conn: { base: string; apiKey: string; workspaceId: string; fetchImpl?: typeof fetch },
+): Promise<WorkspaceKeyring> {
+  const fetchImpl = conn.fetchImpl ?? fetch;
+  const headers = { "x-api-key": conn.apiKey };
+  let seed: Uint8Array | null = null;
+  const kpRes = await fetchImpl(`${conn.base}/api/auth/me/keys`, { headers }).catch(() => null);
+  if (kpRes !== null && kpRes.ok) {
+    const kp = (await kpRes.json()) as { wrappedPrivateKey: string };
+    try {
+      seed = await exportRaw(await unwrapWorkspaceKey(masterKey, kp.wrappedPrivateKey));
+    } catch {
+      seed = null;
+    }
+  }
+  const keysRes = await fetchImpl(
+    `${conn.base}/api/workspaces/${encodeURIComponent(conn.workspaceId)}/keys`,
+    { headers },
+  ).catch(() => null);
+  if (keysRes !== null && keysRes.ok) {
+    const body = (await keysRes.json()) as { activeEpoch: number; keys: Array<{ epoch: number; wrappedKey: string }> };
+    if (body.keys.length > 0) {
+      const epochKeys = new Map<number, MasterCryptoKey>();
+      for (const row of body.keys) {
+        if (b64uDecode(row.wrappedKey).length === SEALED_KEY_RAW_BYTES) {
+          if (seed === null) throw new CliError(EXIT.auth, "account keypair unavailable for sealed workspace key");
+          epochKeys.set(row.epoch, await importWorkspaceKey(await openSealedKey(seed, row.wrappedKey)));
+        } else {
+          epochKeys.set(row.epoch, await unwrapWorkspaceKey(masterKey, row.wrappedKey));
+        }
+      }
+      if (!epochKeys.has(body.activeEpoch)) {
+        throw new CliError(EXIT.auth, `active key epoch ${body.activeEpoch} missing from member keyring`);
+      }
+      return { activeEpoch: body.activeEpoch, epochKeys };
+    }
+  }
+  const single = await fetchImpl(
+    `${conn.base}/api/workspaces/${encodeURIComponent(conn.workspaceId)}/key`,
+    { headers },
+  );
+  if (!single.ok) throw new CliError(EXIT.auth, `workspace ${conn.workspaceId} has no readable wrapped key`);
+  const row = (await single.json()) as { wrappedKey: string };
+  return { activeEpoch: 0, epochKeys: new Map([[0, await unwrapWorkspaceKey(masterKey, row.wrappedKey)]]) };
+}
+
+/** Provision the account X25519 keypair (`GET/PUT /api/auth/me/keys`) when absent. */
+export async function ensureAccountPrivateSeed(
+  client: { server: string; apiKey: string },
+  masterKey: MasterCryptoKey,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array> {
+  const headers = { "x-api-key": client.apiKey, "content-type": "application/json" };
+  const existing = await fetchImpl(`${client.server}/api/auth/me/keys`, { headers });
+  if (existing.ok) {
+    const body = (await existing.json()) as { wrappedPrivateKey: string };
+    return exportRaw(await unwrapWorkspaceKey(masterKey, body.wrappedPrivateKey));
+  }
+  if (existing.status !== 404) throw new CliError(EXIT.auth, `account keypair fetch failed (${existing.status})`);
+  const pair = await generateKeyDistributionKeypair();
+  const put = await fetchImpl(`${client.server}/api/auth/me/keys`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({
+      publicKey: b64uEncode(pair.publicKey),
+      wrappedPrivateKey: await wrapWorkspaceKey(masterKey, await importWorkspaceKey(pair.privateKey)),
+    }),
+  });
+  if (!put.ok && put.status !== 409) throw new CliError(EXIT.auth, `account keypair install failed (${put.status})`);
+  return pair.privateKey;
+}
 
 async function exportRaw(key: MasterCryptoKey): Promise<Uint8Array> {
   return new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", key as never));
@@ -439,12 +616,13 @@ async function exportRaw(key: MasterCryptoKey): Promise<Uint8Array> {
 async function workspaceCryptoFromMaster(
   masterKey: MasterCryptoKey,
   wrappedKey: string,
-  conn?: { base: string; apiKey: string; workspaceId: string; fetchImpl: typeof fetch },
-): Promise<EnvelopeCrypto> {
+  conn?: KeyringConn,
+): Promise<CliCryptoProvider> {
   if (conn !== undefined) {
     const headers = { "x-api-key": conn.apiKey };
+    const accountHeaders = { "x-api-key": conn.sessionToken ?? conn.apiKey };
     let seed: Uint8Array | null = null;
-    const kpRes = await conn.fetchImpl(`${conn.base}/api/auth/me/keys`, { headers }).catch(() => null);
+    const kpRes = await conn.fetchImpl(`${conn.base}/api/auth/me/keys`, { headers: accountHeaders }).catch(() => null);
     if (kpRes !== null && kpRes.ok) {
       const kp = (await kpRes.json()) as { wrappedPrivateKey: string };
       try {
@@ -459,11 +637,12 @@ async function workspaceCryptoFromMaster(
     if (keysRes !== null && keysRes.ok) {
       const body = (await keysRes.json()) as {
         activeEpoch: number;
-        keys: Array<{ epoch: number; wrappedKey: string }>;
+        keys?: Array<{ epoch: number; wrappedKey: string }>;
       };
-      if (body.keys.length > 0) {
+      const rows = Array.isArray(body.keys) ? body.keys : [];
+      if (rows.length > 0) {
         const epochKeys = new Map<number, MasterCryptoKey>();
-        for (const row of body.keys) {
+        for (const row of rows) {
           if (b64uDecode(row.wrappedKey).length === SEALED_KEY_RAW_BYTES) {
             if (seed === null) {
               throw new CliError(EXIT.auth, `workspace key epoch ${row.epoch} is X25519-sealed but the account keypair could not be opened`);
@@ -476,12 +655,21 @@ async function workspaceCryptoFromMaster(
         if (!epochKeys.has(body.activeEpoch)) {
           throw new CliError(EXIT.auth, `workspace active key epoch ${body.activeEpoch} is missing from this member's keyring`);
         }
-        return keyringCryptoProvider({ activeEpoch: body.activeEpoch, epochKeys });
+        const keyFor = (epoch: number): MasterCryptoKey => {
+          const key = epochKeys.get(epoch);
+          if (key === undefined) throw new CliError(EXIT.auth, `missing workspace key for epoch ${epoch}`);
+          return key;
+        };
+        return withAssetCrypto(
+          keyringCryptoProvider({ activeEpoch: body.activeEpoch, epochKeys }),
+          async (epoch) => keyFor(epoch),
+          () => body.activeEpoch,
+        );
       }
     }
   }
-  const workspaceKey = await unwrapWorkspaceKey(masterKey, wrappedKey);
-  return keyCryptoProvider(await importWorkspaceKey(await exportRaw(workspaceKey)));
+  const workspaceKey = await importWorkspaceKey(await exportRaw(await unwrapWorkspaceKey(masterKey, wrappedKey)));
+  return withAssetCrypto(keyCryptoProvider(workspaceKey), async () => workspaceKey, () => 0);
 }
 
 /**
@@ -604,14 +792,16 @@ export class LocalWorkspace {
   keySource: KeySource | null = null;
   private cursorSeq = 0;
   private restoreEpoch = 0;
+  private readonly mirrorChangeListeners = new Set<() => void>();
+  private readonly mirrorEnvelopeListeners = new Set<(envelope: Envelope) => void>();
 
   constructor(
     readonly options: LocalWorkspaceOptions,
     readonly store: Store,
     private readonly transport: HttpTransport,
     private readonly clock: Clock,
-    private crypto: EnvelopeCrypto | undefined,
-    private readonly refreshCrypto?: () => Promise<EnvelopeCrypto>,
+    private crypto: CliCryptoProvider | undefined,
+    private readonly refreshCrypto?: () => Promise<CliCryptoProvider>,
   ) {}
 
   /** Engine bootstrap + one sync cycle (mirrors the web client's bootstrap). */
@@ -629,7 +819,7 @@ export class LocalWorkspace {
     // Client-side seeding of an EMPTY workspace (every workspace is keyed
     // and client-seeded — the server retired its seed shim in the E2EE-only
     // removal): fixed system-class UUIDs converge across devices.
-    if (this.storeIsEmpty()) {
+    if (this.options.seedEmpty !== false && this.storeIsEmpty()) {
       const stamp = (
         opType: string,
         payload: Record<string, unknown>,
@@ -662,7 +852,7 @@ export class LocalWorkspace {
   }
 
   /** The workspace's E2EE provider (fails loud when custody is unresolved — e.g. the best-effort offline path). */
-  requireCrypto(): EnvelopeCrypto {
+  requireCrypto(): CliCryptoProvider {
     if (this.crypto === undefined) {
       throw new CliError(EXIT.auth, "workspace key unavailable — run `notees auth unlock` first");
     }
@@ -683,7 +873,12 @@ export class LocalWorkspace {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log: locally-authored envelopes survive the
           // process exit; acknowledged ones clear.
-          onEnqueued: (envelope) => this.store.recordLocalEnvelope(envelope),
+          onEnqueued: (envelope) => {
+            this.store.recordLocalEnvelope(envelope);
+            for (const listener of this.mirrorEnvelopeListeners) listener(envelope as Envelope);
+            this.notifyMirrorChange();
+          },
+          onBatchApplied: () => this.notifyMirrorChange(),
           onAcknowledged: (ids) => {
             this.store.markLocalEnvelopesPushed(ids);
             this.store.prunePushedLocalEnvelopes();
@@ -711,6 +906,55 @@ export class LocalWorkspace {
   /** Stable per-credential actor attribution (envelope actorId — a uuid). */
   private actorId(): string {
     return deriveUuid(`notees:actor:cli:${this.options.apiKey}:${this.options.workspaceId}`);
+  }
+
+  private notifyMirrorChange(): void {
+    for (const listener of this.mirrorChangeListeners) listener();
+  }
+
+  subscribeMirrorChanges(listener: () => void): () => void {
+    this.mirrorChangeListeners.add(listener);
+    return () => this.mirrorChangeListeners.delete(listener);
+  }
+
+  subscribeMirrorEnvelopes(listener: (envelope: Envelope) => void): () => void {
+    this.mirrorEnvelopeListeners.add(listener);
+    return () => this.mirrorEnvelopeListeners.delete(listener);
+  }
+
+  async mirrorCatchUp(afterCursor: SharedSpaceMirrorCursor): Promise<SharedSpaceMirrorCatchUp> {
+    const after = afterCursor === null ? 0 : Number(afterCursor);
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error(`invalid shared-space cursor ${String(afterCursor)}`);
+    const page = await this.transport.catchUp(after, 1000);
+    const crypto = this.requireCrypto();
+    const envelopes = await Promise.all(page.envelopes.map((envelope) => crypto.decryptEnvelope(envelope)));
+    if (envelopes.length > 0) {
+      this.store.applyMany(envelopes, { quarantinePoisonOps: true, deferNotFoundOps: true });
+      this.notifyMirrorChange();
+    }
+    return { envelopes, nextCursor: page.nextAfterSeq ?? afterCursor };
+  }
+
+  async mirrorSubmit(envelope: Envelope): Promise<void> {
+    await this.submitEnvelope(envelope, { push: false });
+  }
+
+  async mirrorFlush(): Promise<void> {
+    await this.engine.push();
+    await this.engine.sync({ skipSnapshotUpload: true });
+    await this.engine.whenRealtimeIdle();
+  }
+
+  startMirrorRealtime(): () => void {
+    return this.engine.startRealtime();
+  }
+
+  async sealAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch: number }> {
+    return this.requireCrypto().encryptAsset(bytes);
+  }
+
+  async openAsset(bytes: Uint8Array, iv: Uint8Array, keyEpoch = 0): Promise<Uint8Array> {
+    return this.requireCrypto().decryptAsset(iv, bytes, keyEpoch);
   }
 
   private storeIsEmpty(): boolean {
@@ -746,7 +990,7 @@ export class LocalWorkspace {
     }
   }
 
-  async serverStats(): Promise<{ envelopeCount: number; restoreEpoch: number }> {
+  async serverStats(): Promise<{ envelopeCount: number; latestSeq: number; restoreEpoch: number }> {
     const response = await (this.options.fetchImpl ?? fetch)(
       `${this.options.server.replace(/\/+$/, "")}/api/relay/v2/stats?workspaceId=${encodeURIComponent(this.options.workspaceId)}`,
       { headers: { "x-api-key": this.options.apiKey } },
@@ -754,8 +998,8 @@ export class LocalWorkspace {
     if (!response.ok) {
       throw new CliError(EXIT.domain, `relay stats answered HTTP ${response.status}`);
     }
-    const body = (await response.json()) as { envelopeCount: number; restoreEpoch: number };
-    return body;
+    const body = (await response.json()) as { envelopeCount: number; latestSeq?: number; restoreEpoch: number };
+    return { ...body, latestSeq: body.latestSeq ?? body.envelopeCount };
   }
 
   localCursor(): { cursorSeq: number; restoreEpoch: number } {
@@ -770,6 +1014,8 @@ export class LocalWorkspace {
   }
 
   close(): void {
+    this.mirrorChangeListeners.clear();
+    this.mirrorEnvelopeListeners.clear();
     this.store.close();
   }
 

@@ -12,6 +12,7 @@ import '../../data/local/app_database.dart';
 import '../../data/repositories/asset_repository.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../../data/repositories/pending_asset_repository.dart';
+import './keyring_crypto.dart';
 import './local_asset_store.dart';
 import './sync_v2_service.dart';
 
@@ -169,6 +170,16 @@ class PendingAssetService {
       }
     }
 
+    final WorkspaceKeyring keyring;
+    try {
+      keyring = (await refreshActiveWorkspaceKeyring(dio)) ??
+          WorkspaceKeyring(activeEpoch: 0, epochKeys: {0: key});
+    } catch (e) {
+      debugPrint('PendingAssetService: workspace key refresh failed, '
+          'deferring the drain: $e');
+      return errors;
+    }
+
     final cache = NodeCacheRepository(database);
     for (final row in rows) {
       try {
@@ -186,23 +197,18 @@ class PendingAssetService {
           );
           continue;
         }
-        final asset = await AssetRepository(dio: dio).uploadPath(
+        await AssetRepository(
+          dio: dio,
+          syncService: syncService,
+        ).uploadPath(
           row.localPath,
+          existingNodeUuid: row.nodeUuid,
+          parentUuid: row.nodeUuid == null ? row.parentUuid : null,
           mimeType: row.mime,
           originalName: row.originalName,
           sealKey: key,
+          keyEpoch: keyring.activeEpoch,
         );
-        final sync = syncService;
-        if (sync != null && nodeUuid != null) {
-          await sync.attachUploadedAsset(
-            objectId: nodeUuid,
-            assetId: asset.assetId,
-            hash: asset.hash ?? '',
-            mimeType: asset.mimeType,
-            size: asset.sizeBytes,
-            originalName: asset.filename,
-          );
-        }
         await _repository.markDone(row.id);
         try {
           await File(row.localPath).delete();
@@ -272,6 +278,9 @@ class PendingAssetService {
     if (!hasMasterKey) return null;
     final workspaceId = await sync.getWorkspaceId();
     if (workspaceId == null) return null;
+    noteActiveWorkspace(workspaceId);
+    final keyring = await refreshActiveWorkspaceKeyring(dio);
+    if (keyring != null) return keyring.epochKeys[keyring.activeEpoch];
     return ensureWorkspaceKey(dio, workspaceId);
   }
 }

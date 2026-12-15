@@ -21,9 +21,8 @@
  * - Failure modes (no IndexedDB, no record, corrupt read) are SILENT: the
  *   memory-only fallback and the locked banner cover them.
  *
- * A SECOND store, `workspaceKeys` (added Task 9, DB version 2), holds the
- * DEVICE-CUSTODY keys of workspaces — one record per workspace id,
- * `{ id: <workspaceId>, key?: CryptoKey, keyBytes?: Uint8Array }`, same
+ * A SECOND store, `workspaceKeys`, holds DEVICE-CUSTODY keys by workspace and
+ * key epoch — `{ id, keyEpoch, key?: CryptoKey, keyBytes?: Uint8Array }`, same
  * preferred/fallback shapes. Two kinds of workspaces land here: (a)
  * offline-born workspaces, keyed at creation (the "Work offline" path);
  * (b) ANY workspace opened online with a resolved key — the open path
@@ -77,8 +76,8 @@ export interface MasterKeyStore {
 const DB_NAME = "notees-custody";
 const STORE_NAME = "keys";
 const WORKSPACE_STORE_NAME = "workspaceKeys";
-/** Version 2 adds the `workspaceKeys` store (Task 9); v1 databases upgrade in place. */
-const DB_VERSION = 2;
+/** Version 3 keeps the existing stores and adds epoch-keyed record ids. */
+const DB_VERSION = 3;
 const RECORD_ID = "masterKey";
 
 function openCustodyDb(): Promise<IDBDatabase | null> {
@@ -238,8 +237,8 @@ export async function deleteMasterKey(): Promise<void> {
 
 // --- device workspace-key custody (Task 9; generalized to every workspace) -------------
 //
-// The `workspaceKeys` store holds one device-custody key per workspace id
-// (`{ id, key?|keyBytes? }` — the identical Chromium-handle / Firefox-bytes
+// The `workspaceKeys` store holds device-custody keys by workspace and epoch
+// (`{ id, keyEpoch, key?|keyBytes? }` — the identical Chromium-handle / Firefox-bytes
 // shapes). Offline-born workspaces land here at creation ("Work offline" is
 // born keyed); EVERY workspace opened online with a resolved key lands here
 // too — the open path persists it (see `persistWorkspaceKeyForDevice` in
@@ -253,17 +252,24 @@ export async function deleteMasterKey(): Promise<void> {
 // fresh key.
 
 export interface WorkspaceKeyRecord {
+  keyEpoch?: number;
   key?: CryptoKey;
   keyBytes?: Uint8Array;
 }
 
 export interface WorkspaceKeyStore {
-  /** Put the record under the workspace id. Rejects on failure (incl. the Firefox CryptoKey clone refusal). */
+  /** Put the record under its workspace/epoch id. Rejects on failure (incl. the Firefox CryptoKey clone refusal). */
   store(id: string, record: WorkspaceKeyRecord): Promise<void>;
   /** The raw record (id-stamped), or null when absent/unavailable. Never rejects. */
   load(id: string): Promise<unknown>;
+  loadAll?(): Promise<unknown[]>;
   /** Delete the record. Never rejects. */
   delete(id: string): Promise<void>;
+  deleteAll?(workspaceId: string): Promise<void>;
+}
+
+function workspaceKeyRecordId(workspaceId: string, keyEpoch: number): string {
+  return keyEpoch === 0 ? workspaceId : `${workspaceId}:epoch:${keyEpoch}`;
 }
 
 class IdbWorkspaceKeyStore implements WorkspaceKeyStore {
@@ -306,6 +312,32 @@ class IdbWorkspaceKeyStore implements WorkspaceKeyStore {
     });
   }
 
+  async loadAll(): Promise<unknown[]> {
+    const db = await this.open();
+    if (db === null) return [];
+    return new Promise<unknown[]>((resolve) => {
+      try {
+        const tx = db.transaction(WORKSPACE_STORE_NAME, "readonly");
+        const request = tx.objectStore(WORKSPACE_STORE_NAME).getAll();
+        request.onsuccess = () => resolve(request.result as unknown[]);
+        request.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  async deleteAll(workspaceId: string): Promise<void> {
+    const records = await this.loadAll();
+    await Promise.all(records.map((record) => {
+      const id = (record as { id?: unknown }).id;
+      if (typeof id === "string" && (id === workspaceId || id.startsWith(`${workspaceId}:epoch:`))) {
+        return this.delete(id);
+      }
+      return Promise.resolve();
+    }));
+  }
+
   async delete(id: string): Promise<void> {
     const db = await this.open();
     if (db === null) return;
@@ -342,13 +374,15 @@ export function setWorkspaceKeyStoreForTests(store: WorkspaceKeyStore | null | u
  * record (the workspace key is extractable by construction, so the bytes are
  * always obtainable). Rejects only when BOTH shapes fail.
  */
-export async function persistDeviceWorkspaceKey(workspaceId: string, key: CryptoKey): Promise<void> {
+export async function persistDeviceWorkspaceKey(workspaceId: string, key: CryptoKey, keyEpoch = 0): Promise<void> {
+  if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) throw new Error(`Invalid workspace key epoch: ${keyEpoch}`);
   const store = resolveWorkspaceStore();
   if (store === null) throw new Error("IndexedDB unavailable");
+  const id = workspaceKeyRecordId(workspaceId, keyEpoch);
   try {
-    await store.store(workspaceId, { key });
+    await store.store(id, { keyEpoch, key });
   } catch {
-    await store.store(workspaceId, { keyBytes: await exportWorkspaceKey(key) });
+    await store.store(id, { keyEpoch, keyBytes: await exportWorkspaceKey(key) });
   }
 }
 
@@ -359,11 +393,11 @@ export async function persistDeviceWorkspaceKey(workspaceId: string, key: Crypto
  * exportable/wrappable (the wrap publish and the engine init both ride it).
  * Never rejects.
  */
-export async function getDeviceWorkspaceKey(workspaceId: string): Promise<CryptoKey | null> {
+export async function getDeviceWorkspaceKey(workspaceId: string, keyEpoch = 0): Promise<CryptoKey | null> {
   try {
     const store = resolveWorkspaceStore();
     if (store === null) return null;
-    const raw = await store.load(workspaceId);
+    const raw = await store.load(workspaceKeyRecordId(workspaceId, keyEpoch));
     if (raw === null || typeof raw !== "object") return null;
     const record = raw as WorkspaceKeyRecord;
     if (record.key instanceof CryptoKey) return record.key;
@@ -382,6 +416,35 @@ export async function getDeviceWorkspaceKey(workspaceId: string): Promise<Crypto
   }
 }
 
+export interface DeviceWorkspaceKeyring {
+  currentEpoch: number;
+  keys: Map<number, CryptoKey>;
+}
+
+export async function getDeviceWorkspaceKeyring(workspaceId: string): Promise<DeviceWorkspaceKeyring> {
+  const store = resolveWorkspaceStore();
+  const keys = new Map<number, CryptoKey>();
+  if (store === null) return { currentEpoch: 0, keys };
+  const records = store.loadAll !== undefined
+    ? await store.loadAll()
+    : [await store.load(workspaceId)];
+  let currentEpoch = 0;
+  for (const raw of records) {
+    if (raw === null || typeof raw !== "object") continue;
+    const record = raw as WorkspaceKeyRecord & { id?: unknown };
+    const id = record.id;
+    if (typeof id === "string" && id !== workspaceId && !id.startsWith(`${workspaceId}:epoch:`)) continue;
+    const keyEpoch = record.keyEpoch ?? 0;
+    if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) continue;
+    const key = await getDeviceWorkspaceKey(workspaceId, keyEpoch);
+    if (key !== null) {
+      keys.set(keyEpoch, key);
+      currentEpoch = Math.max(currentEpoch, keyEpoch);
+    }
+  }
+  return { currentEpoch, keys };
+}
+
 /**
  * Delete one workspace's custody record (workspace delete/forget). Missing
  * records are fine — resolves silently. Never rejects.
@@ -389,7 +452,10 @@ export async function getDeviceWorkspaceKey(workspaceId: string): Promise<Crypto
 export async function deleteDeviceWorkspaceKey(workspaceId: string): Promise<void> {
   try {
     const store = resolveWorkspaceStore();
-    if (store !== null) await store.delete(workspaceId);
+    if (store !== null) {
+      if (store.deleteAll !== undefined) await store.deleteAll(workspaceId);
+      else await store.delete(workspaceId);
+    }
   } catch {
     // Deletion is best-effort by design.
   }

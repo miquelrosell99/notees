@@ -63,7 +63,36 @@ export async function assertObjectExists(local: LocalWorkspace, objectId: string
   await local.getObject(objectId);
 }
 
-export interface UploadedAssetInfo {
+const EXTENSION_MIME: Record<string, string> = {
+  ".aac": "audio/aac",
+  ".flac": "audio/flac",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+};
+
+function assetMimeType(bytes: Uint8Array, filePath: string): string | null {
+  const ascii = (offset: number, length: number): string => Buffer.from(bytes.slice(offset, offset + length)).toString("latin1");
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && ascii(1, 3) === "PNG") return "image/png";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return "image/webp";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WAVE") return "audio/wav";
+  if (ascii(0, 5) === "%PDF-") return "application/pdf";
+  if (ascii(0, 4) === "PK\u0003\u0004" && ascii(30, 31) === "mimetypeapplication/epub+zip") {
+    return "application/epub+zip";
+  }
+  if (
+    ascii(0, 3) === "ID3" ||
+    (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] === 0xfb || bytes[1] === 0xf3 || bytes[1] === 0xf2))
+  ) {
+    return "audio/mpeg";
+  }
+  if (ascii(0, 4) === "OggS") return "audio/ogg";
+  if (ascii(0, 4) === "fLaC") return "audio/flac";
+  if (ascii(4, 4) === "ftyp") return "audio/mp4";
+  return EXTENSION_MIME[extname(filePath).toLowerCase()] ?? null;
+}
+
+export interface UploadedAsset {
   assetId: string;
   hash: string;
   mimeType: string;
@@ -71,50 +100,53 @@ export interface UploadedAssetInfo {
   originalName: string;
 }
 
-/** Fetch CAS asset metadata (used to author the sealed `asset.attach` op locally). */
-export async function fetchAssetInfo(client: ApiClient, assetId: string): Promise<UploadedAssetInfo> {
-  return client.getJson<UploadedAssetInfo>(`/api/assets/${encodeURIComponent(assetId)}/info`);
+export async function uploadAssetBytes(
+  client: ApiClient,
+  local: LocalWorkspace,
+  bytes: Uint8Array,
+  mimeType: string,
+  originalName: string,
+): Promise<UploadedAsset> {
+  const sealed = await local.sealAsset(bytes);
+  const form = new FormData();
+  form.append("file", new Blob([Buffer.from(sealed.blob)]), originalName);
+  form.append("encrypted", "1");
+  form.append("mimeType", mimeType);
+  form.append("iv", b64uEncode(sealed.iv));
+  form.append("keyEpoch", String(sealed.keyEpoch));
+  return client.postMultipart<UploadedAsset>("/api/assets", form);
 }
 
-const MIME_BY_EXTENSION: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".pdf": "application/pdf",
-  ".epub": "application/epub+zip",
-  ".mp3": "audio/mpeg",
-  ".aac": "audio/aac",
-  ".m4a": "audio/mp4",
-  ".ogg": "audio/ogg",
-  ".flac": "audio/flac",
-  ".wav": "audio/wav",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-};
-
-/**
- * Seal one file's bytes under the workspace key and upload to CAS — returns
- * the asset id. Attaching to a node is a separate sealed `asset.attach` op
- * authored by the keyed client (the zero-knowledge server never writes
- * workspace envelopes). An unreadable file is a usage error, matching the
- * CLI contract.
- */
-export async function uploadAssetFile(client: ApiClient, local: LocalWorkspace, filePath: string): Promise<string> {
+/** Encrypt and upload one file under the workspace's current key epoch. */
+export async function uploadAssetFile(
+  client: ApiClient,
+  local: LocalWorkspace,
+  filePath: string,
+  objectId?: string,
+): Promise<string> {
   let bytes: Buffer;
   try {
     bytes = readFileSync(filePath);
   } catch (error) {
     throw new CliError(EXIT.usage, `cannot read ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const { iv, blob } = await local.requireCrypto().encryptAsset(new Uint8Array(bytes));
-  const mimeType = MIME_BY_EXTENSION[extname(filePath).toLowerCase()] ?? "application/octet-stream";
-  const form = new FormData();
-  form.append("encrypted", "1");
-  form.append("mimeType", mimeType);
-  form.append("iv", b64uEncode(iv));
-  form.append("file", new Blob([Buffer.from(blob)]), basename(filePath));
-  const body = await client.postMultipart<{ assetId: string }>("/api/assets", form);
-  return body.assetId;
+  const mimeType = assetMimeType(bytes, filePath);
+  if (mimeType === null) {
+    throw new CliError(
+      EXIT.domain,
+      "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
+    );
+  }
+  const uploaded = await uploadAssetBytes(client, local, bytes, mimeType, basename(filePath));
+  if (objectId !== undefined) {
+    await local.submit("asset.attach", {
+      objectId,
+      assetId: uploaded.assetId,
+      hash: uploaded.hash,
+      mimeType: uploaded.mimeType,
+      size: uploaded.size,
+      originalName: uploaded.originalName,
+    }, [objectId, uploaded.assetId]);
+  }
+  return uploaded.assetId;
 }

@@ -312,7 +312,10 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         self._edit_toggle = Gtk.ToggleButton(label="Edit")
         self._edit_toggle.connect("toggled", self._on_edit_toggled)
+        sharing_button = Gtk.Button(icon_name="system-users-symbolic", tooltip_text="Sharing and encryption")
+        sharing_button.connect("clicked", self._on_sharing_clicked)
         content_bar = Adw.HeaderBar(show_title=False)
+        content_bar.pack_end(sharing_button)
         content_bar.pack_end(self._edit_toggle)
         content_view = Adw.ToolbarView()
         content_view.add_top_bar(content_bar)
@@ -836,6 +839,21 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
+    def _on_sharing_clicked(self, *_args: object) -> None:
+        client = self._require_client()
+        master_key = self._master_key
+        workspace_id = self._workspace_id
+        if client is None or master_key is None or workspace_id is None:
+            self.show_toast("Sign in with your password to manage workspace sharing and keys")
+            return
+        from notees_gtk.ui.sharing_dialog import SharingDialog
+
+        SharingDialog(
+            client=client,
+            master_key=master_key,
+            workspace_id=workspace_id,
+            on_changed=self._load_workspaces,
+        ).present(self)
 
     def _resolve_workspace_keyring(self, client: NoteesClient, workspace_id: str) -> EnvelopeCrypto | None:
         """Open every epoch wrap this member holds (``GET /workspaces/:id/keys ``), or ``None `` when absent."""

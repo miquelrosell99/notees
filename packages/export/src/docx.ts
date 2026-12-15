@@ -229,11 +229,13 @@ function renderBlock(block: ExportBlock, bullet?: number): Paragraph[] {
         new Paragraph(
           atLevel({
             children:
-              block.link !== undefined
-                ? // Multi-file delivery: the target's name with its file in
-                  // parentheses (same plain-text convention as external links).
-                  [new TextRun({ text: `${block.link.name} (${block.link.path})` })]
-                : [new TextRun(`![[${block.nodeId}]]`)],
+              block.redactedLabel !== undefined
+                ? [new TextRun({ text: block.redactedLabel })]
+                : block.link !== undefined
+                  ? // Multi-file delivery: the target's name with its file in
+                    // parentheses (same plain-text convention as external links).
+                    [new TextRun({ text: `${block.link.name} (${block.link.path})` })]
+                  : [new TextRun(`![[${block.nodeId}]]`)],
           }),
         ),
       ];

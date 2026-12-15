@@ -7,3 +7,5 @@ export * from "./transport.js";
 export * from "./sync-engine.js";
 export * from "./change-info.js";
 export * from "./crypto-provider.js";
+export * from "./shared-space-bootstrap.js";
+export * from "./shared-space-runner.js";

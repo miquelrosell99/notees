@@ -79,7 +79,6 @@ describe("publishLiveShare", () => {
             },
           });
         }
-        if (url.endsWith("/artifact") && method === "PUT") return new Response(null, { status: 204 });
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );
@@ -122,9 +121,9 @@ describe("publishLiveShare", () => {
 
     const mintCall = calls.find((c) => c.url.endsWith("/api/shares"))!;
     expect(mintCall.body).toMatchObject({ nodeId: ROOT, mode: "live" });
+    expect(calls.some((c) => c.url.endsWith("/artifact"))).toBe(false);
 
-    const artifactPut = calls.find((c) => c.url.endsWith("/artifact"))!;
-    const raw = b64uDecode(artifactPut.body!.ciphertext as string);
+    const raw = b64uDecode(mintCall.body!.artifact as string);
     const plain = JSON.parse(
       new TextDecoder().decode(
         await decryptBytes(

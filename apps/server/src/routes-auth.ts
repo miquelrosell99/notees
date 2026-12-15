@@ -193,7 +193,7 @@ const memberWrapSchema = z
 const inviteMemberSchema = z
   .object({
     email: emailSchema,
-    role: z.enum(["owner", "member"]).default("member"),
+    role: z.enum(["owner", "editor", "member"]).default("editor"),
     keys: z.array(memberWrapSchema).min(1).max(1024),
   })
   .strict();
@@ -870,7 +870,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
       throw new AppError(403, "forbidden", "only the workspace owner can manage members");
     }
     const parsed = z
-      .object({ role: z.enum(["owner", "member"]) })
+      .object({ role: z.enum(["owner", "editor", "member"]) })
       .strict()
       .safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -898,8 +898,11 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     if (role !== "owner") {
       throw new AppError(403, "forbidden", "only the workspace owner can delete it");
     }
+    ctx.sharedSpaces.cleanupWorkspace(id);
+    ctx.shareEnvelope.purgeWorkspace(id, principal.userId);
     ctx.relay.deleteWorkspaceData(id);
     ctx.auth.deleteWorkspace(id);
+    ctx.bus.closeWorkspace(id);
     return { ok: true };
   });
 
@@ -1063,6 +1066,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     } catch (error) {
       throw new AppError(422, "validation_failed", error instanceof Error ? error.message : String(error));
     }
+    if (parsed.data.removeUserId !== undefined) ctx.bus.closeUsers(id, [parsed.data.removeUserId]);
     return { activeEpoch: newEpoch, removedUserId: parsed.data.removeUserId ?? null };
   });
 
@@ -1085,6 +1089,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     } catch (error) {
       throw new AppError(422, "validation_failed", error instanceof Error ? error.message : String(error));
     }
+    ctx.bus.closeUsers(id, [userId]);
     return { ok: true, activeEpoch: newEpoch, removedUserId: userId };
   });
 

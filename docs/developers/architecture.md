@@ -27,18 +27,15 @@ Sources: `packages/protocol/SCHEMA.md`, `packages/protocol/WIRE.md`, and the cod
 
 Notees is a local-first personal knowledge environment built around one idea: **an
 append-only operation log is the only authority for semantic state**. Every mutation is an
-*envelope* (a versioned, validated op with HLC causality and actor provenance), sealed
-client-side under the workspace key (`{"$e": {iv, ct}}`) before it leaves the device — E2EE
-is the only mode. Each keyed client computes a per-workspace **derived store** (SQLite) from
-the log by *appliers*; it can be wiped and rebuilt by replay, and replay is idempotent and
-deterministic. All user surfaces — CLI, web client, GTK, Flutter — read their local derived
-store and write *only* through the envelope pipeline. One implementation of the TS
-store/sync/query stack runs in the browser WASM worker, the Tauri shell, and the CLI (with
-Python and Dart ports in GTK and Flutter) so semantics cannot drift between them. **The sync
-server holds no derived workspace database**: it is a zero-knowledge relay (sealed envelopes,
-client-sealed snapshots, sealed CAS blobs) plus coordination state (accounts, wrapped keys,
-shares/grants, prefs, workflow-rule storage). Import and duplication ride keyed clients,
-which author sealed envelopes through the normal write path.
+*envelope* (a versioned, validated op with HLC causality and actor provenance). A
+per-workspace **derived store** (SQLite) is computed from the log by *appliers*; it can be
+wiped and rebuilt by replay, and replay is idempotent and deterministic. All user surfaces —
+HTTP API, CLI, web client — read the derived store and write *only* through the envelope
+pipeline. One implementation of the store/sync/query stack runs in the browser
+WASM worker and CLI, with native client ports over the same fixtures, so semantics
+cannot drift between them. Imports and duplication run on keyed clients, which
+author sealed envelopes into the target log; the zero-knowledge relay has no
+server-side plaintext image install or clone path.
 
 ## 2. The operation log — the sole authority
 
@@ -83,7 +80,7 @@ which author sealed envelopes through the normal write path.
   state, which is exactly what the store's own tests assert
   (`packages/store/test/store.test.ts`).
 
-**Shipped (2026-11-03; E2EE-only hard cutover 2026-12-14):** the E2EE slot and client crypto primitives (`@notees/protocol` `crypto.ts`: scrypt KDF record, key wrap, envelope/snapshot/asset sealing), the required `EnvelopeCrypto` boundary in `@notees/sync`, and key custody for the web client: the server stores one opaque wrapped key per workspace (`workspace_key` table + member-scoped GET/PUT routes, key existence never revealed), the client derives the account master key at login (wrong password fails loud; the derivation honors the record-carried scrypt parameters — the record is the versioned KDF contract, so a future strengthening of N/r/p opens on every shipped client without a format break — bounded by an accepted window (N a power of two with 2^14 ≤ N ≤ 2^18, r ≤ 8, p ≤ 4), below which a record fails loud rather than unwrap under a weak KDF and above which a hostile record would allocate unreasonable scratch before any verifier check) and ensures a wrapped workspace key per workspace (fetch-or-create), raw keys live in memory only and ride the worker init message into the engine boundary. **Client-side seeding:** an empty workspace is seeded by the opening keyed client (the shared `@notees/domain` `buildSystemSeedEnvelopes` + `planSeedSweep` reconcile) and pushed sealed; the server never seeds. **Fail-loud open + unlock (fail-loud ruling 2026-11-04 — supersedes the 2026-11-03 keyless degrade):** a session that reloaded without its master key CANNOT open a keyed workspace — the connect refuses before any client is created or anything is persisted, and the UI shows the unlock re-prompt instead (re-login re-derives the master key; the workspace then opens sealed, no sign-out; cancel returns to the workspace selector). The refusal covers every no-usable-key case — no master key in memory after a reload, OR the master present but the stored key failing to unwrap under it (e.g. the account password changed on another device); the workspace never half-opens with a locally generated key other members cannot read (first-write-wins on the server plus 409-adoption on the client prevents the split-key race). API-key sessions have no password path: the workspaces listing carries a per-workspace `encrypted` flag, the selector marks encrypted rows with a lock badge, and the refusal re-prompt directs to signing in with email + password. There is no keyless engine or locked-skip mode: `SyncEngine.crypto` is required, `decryptEnvelope` refuses plaintext envelopes loud, and every open without a usable key fails closed into the unlock prompt (device custody covers offline reopens). **Snapshot sealed flag (shipped 2026-11-04; strict refusal 2026-12-14):** every uploaded snapshot is sealed (`sealed = 1` by construction), and `GET /snapshot` meta serves the flag back; a keyed client decrypts and restores ONLY a `sealed: true` blob, and REFUSES `sealed: false` loud (never restored, never skipped into a from-scratch replay of a potentially pruned log). **Recovery codes (shipped 2026-11-05):** the ONLY account-recovery path — a code derives a key (fast scrypt; the code's entropy is the defense) that wraps the master key, and the server stores only the opaque wrap + salt + an HMAC verifier keyed by b64u(SHA256(code)) — the plaintext code, the recovery key, and the master key never reach the server. Redeeming (`POST /api/auth/redeem-recovery`, public — the caller is locked out; login rate limits apply) verifies the HMAC (wrong code → 401, the one-time code is NOT burned), runs the SAME keyFp sameness gate, then burns the record and installs the new password record. Lost password with no recovery code = lost history — the settings and login copy state it verbatim. **Machine keys (shipped 2026-11-05):** an API key can carry custody — the recovery-code shape applied to `nk_` tokens. Minting is two-phase (`POST /api-keys` shows the token once, then `POST /api-keys/:id/custody` installs the opaque record the client built from it): the token derives a fast-scrypt machine key (`deriveMachineKey`, the token's ~190 bits are the defense) that wraps the MASTER key (`wrapWorkspaceKey` verbatim), and the server stores only `{salt, wrap}` beside the api_key row — never the token, never key material. `GET /api-keys/self/custody` (the key authenticates itself; sessions and the operator key are refused, same user-custody rule as the workspace-key surface) hands the wrap to a client holding the machine key, which unwraps locally: encrypted workspaces with no password, ever. The wrap is AES-GCM self-authenticating, so the record carries no separate verifier (unlike recovery codes, whose verifier gates the server-side burn). Revocation clears the wrap with the key. Possession of a machine key IS possession of content — mint-time opt-in, visually distinct in settings, composable with API-key scopes (a read-only export bot decrypts only what it reads). GTK/Flutter adopt the routes through their vendor pins when they ship key management. **Compact + chunked snapshot uploads (shipped 2026-11-04):** a large checkpoint no longer 413s into the skip latch — the buffered image is VACUUMed first (`Store.compact()`; replay-derived free pages don't ride along), sealed, and, when still past the single-body threshold, uploaded as ordered parts (`PUT /snapshot/data/part`, staged under the data dir, boot-wiped) committed by `POST /snapshot/data/commit` — which reassembles the bytes and runs the same sanity gate and sealed flag. Failures keep the best-effort contract (report once, retry next pull). **Upload min-interval throttle (shipped 2026-11-16):** a client-produced snapshot upload rides a 6-hour minimum interval (`SNAPSHOT_UPLOAD_MIN_INTERVAL_MS`; durable `app_meta` anchor, epoch-reset with the other watermarks; `SyncEngineOptions.snapshotUploadMinIntervalMs`, 0 disables) — on a sealed workspace the relay's snapshot watermark only advances via client uploads, and without the floor every watermark-advancing sync cycle re-ran compact+seal+upload of the whole projection, blocking the embedding thread for seconds per cycle on a large sealed workspace. Two escapes keep restore honest: the relay has no snapshot at all, or its watermark trails the applied log head by ≥ `snapshotUploadBehindOps` envelopes (default 50k). Snapshots stay an optimization, never authority — seq catch-up covers every skipped upload. **Key-in-fragment shares (shipped 2026-11-04):** public page shares are SEALED ARTIFACTS — the publisher renders the subtree client-side (redacting out-of-subtree references), seals it with a fresh random key, and the server stores only the ciphertext (`share_envelope.artifact`); `GET /s/:token` serves a dependency-free viewer that decrypts locally with the key from the link `#fragment` (the key never reaches any route). Plaintext server-rendered shares and the `NOTEES_SHARE_READS=legacy` rollback switch are retired — artifact-less links 404. All clients (web, CLI, GTK, Flutter) seal envelopes, snapshots, and CAS assets under the workspace key.
+**Shipped (2026-11-03):** the E2EE slot and client crypto primitives (`@notees/protocol` `crypto.ts`: scrypt KDF record, key wrap, envelope/snapshot sealing), the optional `EnvelopeCrypto` boundary in `@notees/sync`, and — same day — key custody for the web client: the server stores one opaque wrapped key per workspace (`workspace_key` table + member-scoped GET/PUT routes, key existence never revealed), the client derives the account master key at login (wrong password fails loud; the derivation honors the record-carried scrypt parameters — the record is the versioned KDF contract, so a future strengthening of N/r/p opens on every shipped client without a format break — bounded by an accepted window (N a power of two with 2^14 ≤ N ≤ 2^18, r ≤ 8, p ≤ 4), below which a record fails loud rather than unwrap under a weak KDF and above which a hostile record would allocate unreasonable scratch before any verifier check) and ensures a wrapped workspace key per workspace (fetch-or-create), raw keys live in memory only and ride the worker init message into the engine boundary. **Seed shim:** the server seeds only KEYLESS workspaces; an empty keyed workspace is seeded client-side (the shared `@notees/domain` `buildSystemSeedEnvelopes`, stamped per side) and pushed sealed. **Fail-loud open + unlock (fail-loud ruling 2026-11-04 — supersedes the 2026-11-03 keyless degrade):** a session that reloaded without its master key CANNOT open a keyed workspace — the connect refuses before any client is created or anything is persisted, and the UI shows the unlock re-prompt instead (re-login re-derives the master key; the workspace then opens sealed, no sign-out; cancel returns to the workspace selector). The refusal covers every no-usable-key case — no master key in memory after a reload, OR the master present but the stored key failing to unwrap under it (e.g. the account password changed on another device); the workspace never half-opens with a locally generated key other members cannot read (first-write-wins on the server plus 409-adoption on the client prevents the split-key race). API-key sessions have no password path: the workspaces listing carries a per-workspace `encrypted` flag, the selector marks encrypted rows with a lock badge, and the refusal re-prompt directs to signing in with email + password. The engine's locked-skip SYNC semantics remain as the runtime safety net only: with no provider, remote `$e` envelopes are skipped with a counted warning (cursor advances, plaintext applies — never an error-loop); with a provider, decrypt failure throws. Offline/keyless workspaces stay plaintext until history migration. **Snapshot sealed flag (shipped 2026-11-04):** the snapshot declares its own encoding on the wire — `PUT /snapshot/data?sealed=1` marks a client-sealed blob, the row carries `sealed`, and `GET /snapshot` meta serves it back; a keyed client decrypts and restores ONLY a `sealed: true` blob, and SKIPS a plaintext snapshot outright (a keyless upload or the server's own self-heal image — content-empty for a keyed workspace while claiming the log tip; restoring it + jumping the cursor reproduces the empty-store trap — catch-up replays the log from the current cursor instead). This is WIRE.md surface the GTK/Flutter plan-04 ports must adopt: their "decrypt whenever keyed" assumption is the same bug. **Recovery codes (shipped 2026-11-05):** the ONLY account-recovery path — a code derives a key (fast scrypt; the code's entropy is the defense) that wraps the master key, and the server stores only the opaque wrap + salt + an HMAC verifier keyed by b64u(SHA256(code)) — the plaintext code, the recovery key, and the master key never reach the server. Redeeming (`POST /api/auth/redeem-recovery`, public — the caller is locked out; login rate limits apply) verifies the HMAC (wrong code → 401, the one-time code is NOT burned), runs the SAME keyFp sameness gate, then burns the record and installs the new password record. Lost password with no recovery code = lost history — the settings and login copy state it verbatim. **Machine keys (shipped 2026-11-05):** an API key can carry custody — the recovery-code shape applied to `nk_` tokens. Minting is two-phase (`POST /api-keys` shows the token once, then `POST /api-keys/:id/custody` installs the opaque record the client built from it): the token derives a fast-scrypt machine key (`deriveMachineKey`, the token's ~190 bits are the defense) that wraps the MASTER key (`wrapWorkspaceKey` verbatim), and the server stores only `{salt, wrap}` beside the api_key row — never the token, never key material. `GET /api-keys/self/custody` (the key authenticates itself; sessions and the operator key are refused, same user-custody rule as the workspace-key surface) hands the wrap to a client holding the machine key, which unwraps locally: encrypted workspaces with no password, ever. The wrap is AES-GCM self-authenticating, so the record carries no separate verifier (unlike recovery codes, whose verifier gates the server-side burn). Revocation clears the wrap with the key. Possession of a machine key IS possession of content — mint-time opt-in, visually distinct in settings, composable with API-key scopes (a read-only export bot decrypts only what it reads). GTK/Flutter adopt the routes through their vendor pins when they ship key management. **Compact + chunked snapshot uploads (shipped 2026-11-04):** a large checkpoint no longer 413s into the skip latch — the buffered image is VACUUMed first (`Store.compact()`; replay-derived free pages don't ride along), sealed, and, when still past the single-body threshold, uploaded as ordered parts (`PUT /snapshot/data/part`, staged under the data dir, boot-wiped) committed by `POST /snapshot/data/commit` — which reassembles the bytes and runs the same sanity gate and sealed flag. Failures keep the best-effort contract (report once, retry next pull). **Upload min-interval throttle (shipped 2026-11-16):** a client-produced snapshot upload rides a 6-hour minimum interval (`SNAPSHOT_UPLOAD_MIN_INTERVAL_MS`; durable `app_meta` anchor, epoch-reset with the other watermarks; `SyncEngineOptions.snapshotUploadMinIntervalMs`, 0 disables) — on a sealed workspace the relay's snapshot watermark only advances via client uploads, and without the floor every watermark-advancing sync cycle re-ran compact+seal+upload of the whole projection, blocking the embedding thread for seconds per cycle on a large sealed workspace. Two escapes keep restore honest: the relay has no snapshot at all, or its watermark trails the applied log head by ≥ `snapshotUploadBehindOps` envelopes (default 50k). Snapshots stay an optimization, never authority — seq catch-up covers every skipped upload. **Key-in-fragment shares (shipped 2026-11-04, plan 08, spec §4):** public page shares can be SEALED ARTIFACTS — the publisher renders the subtree client-side, seals it with a fresh random key, and the server stores only the ciphertext (`share_tokens.artifact`); `GET /s/:token` serves a dependency-free viewer that decrypts locally with the key from the link `#fragment` (the key never reaches any route); legacy rows keep the server-rendered path until re-published. GTK/Flutter/CLI keep working via the keyless-seed shim.
 
 ## 3. The derived store — wipe, replay, identical
 
@@ -125,21 +122,19 @@ applier changes, no fixture gate). Guards (`MergeGuardError`: class/collection/t
 source, target in the subtree, source === target) fail loud before anything reaches the
 log. The web client applies the plan as one undo-journal batch.
 
-**The server is a zero-knowledge relay.** `WorkspaceManager` and `derived/<workspaceId>.db`
-are deleted: the server never replays envelopes into a projection, never opens `$e`
-payloads, and never mints a snapshot from server-side state. Keyed clients restore sealed
-checkpoints (`GET /snapshot/data`, `sealed: true` only — a `sealed: false` meta is refused
-loud, never restored and never skipped into a from-scratch replay of a pruned log) and
-catch up from `upToSeq`. Payload-semantic validation runs on the authoring keyed client
-before an op enters its outbox, and on every receiving keyed client at apply (a poison op
-quarantines locally and reports to its author/sync UI rather than blocking the relay).
+The relay (`apps/server/src/relay-storage.ts`) stores sealed envelopes and opaque
+client-produced checkpoints only. It has no derived workspace store and never opens,
+restores, probes, or compacts workspace content. Per-workspace write serialization
+protects epoch checks, ingest, and checkpoint publication. Snapshots stay an
+optimization, never authority: the sealed log and client-authored checkpoint coverage
+watermarks remain the recovery contract.
 
-**Sealed-only snapshots (`apps/server/src/relay-storage.ts`).** `RelayStorage.saveSnapshot`
-always stores `sealed = 1` and prunes older snapshot rows+blobs for the workspace only
-after the new blob is durably written. `POST /compact`, `POST /workspaces/:id/clone`, and
-`PUT /snapshot/data?mode=import` are retired (404 / 422): compaction is a keyed client
-uploading a fresh sealed checkpoint (`PUT /snapshot/data`) followed by
-`POST /api/admin/prune`, and duplication/import ride keyed clients.
+**Sealed-snapshot guards.** `saveSnapshot` rejects empty images and any checkpoint whose
+`upToSeq` is older than the current checkpoint before writing or pruning older rows and
+blobs. Single and multipart routes require the producer's watermark, reject watermarks
+above the current log tip, bind multipart uploads to workspace/principal/watermark, and
+validate the declared snapshot epoch against both its sealed header and the workspace's
+current epoch. Snapshot bytes remain opaque throughout.
 
 **The bulk replay window** (`Store.beginBulk()`/`endBulk()`, `store.ts`): a full
 wipe-rebuild replay (server hydration, the sync engine's epoch-change resync) wraps its
@@ -350,9 +345,10 @@ plaintext.
 
 **Freshness contract.** The index is maintained synchronously: every content,
 property, class, and delete applier rewrites its owner's FTS row inside the same
-transaction that applies the op (`packages/store/src/appliers.ts`) on the keyed client.
-There is no pending
-queue, debounce, or batch anywhere on the path — an applied local write is
+transaction that applies the op (`packages/store/src/appliers.ts`). The keyed
+client applies locally before enqueueing and pushing; the relay persists only
+the sealed envelope. There is no pending index queue, debounce, or batch on
+the local path — an acknowledged local write is
 immediately visible to `search`/`searchPage`, and a tombstone immediately drops
 its row (`removeSearchIndexEntry`) plus the routes' `is_active` filter. Read
 surfaces that ride this index (the web client's local `search`/`searchPage`
@@ -471,6 +467,16 @@ WIRE.md `GET /snapshot/data`), jumps its cursor to `upToSeq`, then catches up fr
 envelope-id dedupe makes the overlap harmless. Clients may also *upload* a snapshot when
 theirs is newer (best-effort; failure never fails sync).
 
+**Checkpoint upload coverage and binding.** Single PUT, multipart part, and
+multipart commit all require the producer-covered `upToSeq`. The relay validates
+it under the workspace write lock: above the current log tip is 422, and a
+checkpoint older than the current snapshot is 409 and cannot displace it.
+Multipart's first part binds the upload id to workspace, authenticated principal,
+and watermark. Later-part mismatches are 403; commit workspace/principal
+mismatches are 403 and watermark mismatch is 422. Unknown uploads are 404 and
+part-count mismatches 422. Successful commits delete the staged parts. These
+checks bound declared coverage without inspecting the sealed image.
+
 **Verified rebuild & pruned logs.** A restored image is upstream trust (`verifiedSeq`
 resets to 0), so the upload gate blocks re-uploading until content is locally verified.
 When the relay snapshot trails the log head by more than `snapshotSelfHealBehindOps`
@@ -500,6 +506,36 @@ seeding different `classIds` — the OR-Set unions, intent is ambiguous),
 edits and set-vs-set LWW are deliberately *not* conflicts; the merge is authoritative.
 Conflicts surface through callbacks/subscriptions; apply proceeds regardless.
 
+**Isolated shared-space mirroring.** `packages/sync/src/shared-space-bootstrap.ts`
+and `shared-space-runner.ts` drive live collaboration between two independently
+keyed workspaces. Bootstrap projects the authored source subtree and its explicit
+class/schema/collection support set into the target. The runner then pulls
+plaintext envelopes from keyed source and target sessions, converts them through
+`packages/domain/src/shared-space-mirror.ts`, and submits the result to the other
+session's durable local outbox; each session seals its own outgoing log entries.
+Mirrored node ids are stable, but every converted envelope gets a fresh id.
+Durable input/output mappings provide retry idempotency and reflection
+suppression, and durable cursors, incoming/outgoing queues, rejected inputs, and
+scope state resume interrupted work without reconverting under a new identity.
+`read` mode suppresses target-to-source conversion; `read-write` converts both
+ways. Target workspace roles independently authorize writes.
+
+The shared root is detached in the target. The converter preserves attribution,
+HLC, timestamps, order, and ordered affected-node ids; checks new reverse creates
+against the authoritative full `sourceNodeIds` set; remaps typed references to
+shared ids or stable neutral placeholders; and keeps deletion/restoration and
+support definitions source-authoritative. Referenced assets are decrypted and
+independently re-encrypted by the keyed client under copied ids; destination-keyed
+`assetMetadata` persists their post-encryption hash/size in runner scope and
+rewrites copied attachments. Unsupported operations, opaque `contentDeltaB64`,
+`trash.empty`, root escapes, unknown reverse references, and unmapped assets
+reject without a partial plan and remain available for explicit retry. The
+initial mirror mode is persisted; explicit options then override persisted mode,
+and mode-less legacy state is read-only. Link creation requires the caller to own
+both workspaces; either owner can manage/revoke the link and its 30-second leader lease.
+Offline edits converge after clients and a leader reconnect under the normal
+LWW/OR-set rules.
+
 **WebSocket acceleration.** `/ws/{workspaceId}` (framing version 2, versioned
 independently of the envelope `protocolVersion`): server sends `hello` (restoreEpoch,
 latestSeq), then `ops` frames with `seqs` (envelope id → server seq) so clients can
@@ -516,30 +552,32 @@ client hook surface; no WS *client* ships.
 `apps/server` is a Fastify 5 app (`src/app.ts`, version `2.0.0-m6`). Route groups:
 
 - **Relay API** — prefix `/api/relay/v2` (`src/routes-relay.ts`), exactly per WIRE.md:
-  `POST /batch` (`wireEnvelopeSchema` — `$e` payloads required), `POST /catch-up`,
-  `GET /snapshot`, `GET|PUT /snapshot/data` (PUT stores an opaque sealed checkpoint;
-  `?mode=import` is retired), `POST /snapshot/data/part` + `POST /snapshot/data/commit`,
-  `GET /stats` (pure relay metadata — no `projection*` fields), `POST /tickets`,
-  WS `/ws/:workspaceId`. `POST /compact` is retired (404). Auth: `X-API-Key` header (or
-  `Authorization: Bearer`), socket via single-use `?ticket=` or header; constant-time
-  compare (`src/identity.ts`).
+  `POST /batch`, `POST /catch-up`, `GET /snapshot`, `GET|PUT /snapshot/data`
+  (single/part/commit require producer-covered `upToSeq`; stale checkpoints cannot
+  displace newer ones, multipart binds workspace/principal/watermark, and
+  `?mode=import` is retired with 404). Keyed workspaces reject plaintext
+  envelopes with 409 `e2ee_required`. `POST /compact` is retired with 404,
+  and `GET /stats` returns pure relay metadata. WS `/ws/:workspaceId` uses
+  `X-API-Key` or `Authorization: Bearer`, with browser admission through a
+  single-use `?ticket=` (`src/identity.ts`).
 - **Coordination/assets API** — prefix `/api` with an API-key preHandler
-  (`src/routes-objects.ts`, `src/assets.ts`): **there are NO server content routes** —
-  node CRUD, `/search`, `/query`, backlinks, effective-properties, merge, `export.zip`,
-  node location, `/classes*`, `/property-schemas*`, `/classes/:id/properties*`,
-  `/properties/:id/values`, `/features`, `/resolve?name=`, `/calendars*`,
-  `/calendar-feeds*`, `/kosync*`, and `/capture*` are all retired (404). What stays:
-  the external metadata resolver (`GET /resolve?doi|isbn|arxiv|pmid|ads`,
-  `POST /resolve/pdf`); and sealed CAS asset upload/download/info (`POST /assets`
-  REQUIRES `encrypted=1` + `mimeType` + b64u 12-byte `iv` — plaintext uploads 422; size
-  caps 50MB media / 100MB documents; Range requests; `x-notees-asset-iv` on download).
-  Auth/account routes (`src/routes-auth.ts`, same `/api` prefix): setup
+  (`src/assets.ts`): the server has no content routes or derived workspace
+  database. Clients read and mutate their local derived stores through the
+  sealed relay log. The metadata resolver (`GET /resolve`, `POST /resolve/pdf`)
+  is the remaining external-content lookup. Asset upload/download/info uses
+  client-sealed bytes with declared `encrypted=1`, mime type, IV, and current
+  `keyEpoch`, size caps (50MB media / 100MB documents), and Range requests.
+  Undeclared plaintext uploads refuse 422 (or 409 `e2ee_required` for an
+  already-keyed workspace), the retired `objectId` field refuses 422, and
+  keyed clients author `asset.attach` themselves. Downloads expose the IV and
+  epoch so historical assets open with their own key. Auth/account routes
+  (`src/routes-auth.ts`, same `/api` prefix): setup
   (first account only), env-gated signup (`NOTEES_SIGNUP_ENABLED`, default off —
   404 when disabled, advertised via `GET /server-info`'s `signupEnabled`),
-  login/logout/me, workspaces CRUD (`POST /workspaces` requires `wrappedKey`;
-  `/workspaces/:id/clone` is retired), API-key management
-  (`GET/POST/DELETE /api-keys`, optional per-key scope sets + machine-key custody),
-  `GET /server-info`. Per-user prefs ride ONE opaque blob, wrapped
+  login/logout/me, workspaces CRUD (the export zip is CLIENT-side since
+  plan 07 — built from the connected workspace's local store), API-key management
+  (`GET/POST/DELETE /api-keys`, optional per-key scope sets),
+  `GET /server-info`. Per-user prefs ride ONE opaque blob, always wrapped
   under the account master key (the unwrapped keyless read retired with the
   E2EE-only removal; the web client passes the ADS credential via the
   `x-ads-api-token` header); workflow rules + run audit stay coordination data — probes
@@ -588,6 +626,31 @@ client hook surface; no WS *client* ships.
   limiter (240 req/min per workspace+device) bounds the renew traffic. The
   advisory contract is law: no route refuses a content write over a lease —
   the op log stays the only authority and LWW the merge semantic.
+- **Sharing, member key custody, and shared spaces** (`src/routes-shares.ts`,
+  `routes-confidential.ts`, `routes-sharing.ts`, `routes-grants.ts`,
+  `routes-auth.ts`, `routes-shared-spaces.ts`): public snapshot/live links and
+  confidential publications store client-sealed artifacts and lifecycle metadata;
+  public tokens are digest-only and fragment keys/passwords never reach a
+  route. Account key-distribution identities are X25519, with raw 32-byte seeds
+  wrapped by the account master key (`GET/PUT /api/auth/me/keys`) and workspace
+  epoch keys sealed per member (`ephPub‖iv‖tag‖ct`, X25519 + HKDF-SHA256 +
+  AES-256-GCM). Invitations (`POST /api/workspaces/:id/members`) install target
+  membership plus sealed wraps covering every retained epoch; monotonic rotation
+  (`POST /:id/keys/rotate`) and remove-and-rotate (`DELETE /:id/members/:userId`)
+  cover every remaining member and close removed members' sockets. Keyed
+  workspaces reject plaintext envelopes and non-`encrypted=1` asset uploads;
+  writes declaring `keyEpoch > activeEpoch` fail 409 while historical-epoch
+  outboxes drain. Owners/editors write the whole workspace; restricted members
+  (`role: "member"`) write only under a single subtree `keyId` bearing a valid
+  `X-Write-Capability` token, and clients enforce the sealed
+  `workspace.capability.set` closure (`SubtreeScopeError`).
+  `shared-spaces.ts` stores only source/root/target ids, ownership,
+  lifecycle, leader lease, and leader/history metadata (up to 500 entries per
+  history read). The keyed
+  client performs all bootstrap, reference/asset mapping, encryption, and
+  mirroring; recipients join only the independent target workspace. The relay
+  holds no plaintext keys/content or mirror mappings. See
+  [sharing-threat-model.md](sharing-threat-model.md).
 - **Developer self-description** (`src/routes-meta.ts`, prefix
   `/api`, per-route auth): `GET /meta` (version, wire protocol versions, default
   workspace, setup state — auth-free), `GET /openapi.json` (the OpenAPI 3.1
@@ -616,12 +679,16 @@ client hook surface; no WS *client* ships.
 - Public, auth-free probes: `GET /healthz`, `GET /api/version`.
 
 **The one-write-path invariant.** Every write — a relay `/batch`, a WS batch frame, an
-an asset attach, a share publish — becomes an envelope and flows
+object API mutation, an asset upload with `objectId` — becomes an envelope and flows
 through a single funnel, `ServerContext.ingestBatch` (`src/context.ts`):
 
-1. validate every envelope against `wireEnvelopeSchema` (`$e` sealed payload required)
-   and check the restricted-member write guard (`affectedNodeIds` ⊆ edit-grant roots);
-2. persist the sealed envelopes to the relay log (`relay.db`, idempotent
+1. apply the candidate envelopes to the workspace's derived store FIRST
+   (`WorkspaceManager.applyNow`, apply-before-persist order) — `applyMany` is
+   one transaction, so a payload-semantic rejection (a 422, e.g. a
+   wrong-typed `propertySchema.defaultValue`) rolls the store back untouched
+   and nothing persists: a rejected envelope never enters the log (every
+   hydration, sweep, and fresh-client catch-up would re-hit it otherwise);
+2. persist the applied envelopes to the relay log (`relay.db`, idempotent
    ingest) — the log is the durability boundary;
 3. broadcast an `ops` frame to that workspace's WS subscribers (`src/bus.ts`).
 
@@ -855,13 +922,13 @@ master keys; the per-profile defaults (the config half) live in
 
 | Path | Responsibility | Key entry points |
 |---|---|---|
-| `packages/protocol` | Wire format: HLC, envelope, op registry, content grammar; canonical fixtures | `src/index.ts` (`hlc`, `envelope`, `op-types`, `content-mark`); specs `SCHEMA.md`, `WIRE.md`; `fixtures/`; gate `test/protocol.test.ts` |
-| `packages/domain` | System seeds (fixed UUIDs), node helpers | `src/index.ts` (`seeds.ts`, `node.ts` — `deriveDisplayName`, `plainTextExcerpt`) |
+| `packages/protocol` | Wire format: HLC, v4 sealed envelope, op registry, content grammar, X25519 key wraps and key epochs, subtree capability helpers; canonical fixtures | `src/index.ts` (`hlc`, `envelope`, `op-types`, `content-mark`, `crypto`); specs `SCHEMA.md`, `WIRE.md`; `fixtures/`; gate `test/protocol.test.ts` |
+| `packages/domain` | System seeds (fixed UUIDs), node helpers, pure isolated shared-space conversion | `src/index.ts` (`seeds.ts`, `node.ts` — `deriveDisplayName`, `plainTextExcerpt`), `src/shared-space-mirror.ts` |
 | `packages/store` | Derived store: schema, appliers, edge index, stats, search, merge planner, adapter interface + all three adapters | `src/index.ts`; `src/schema.ts` (DDL + `migrate`), `src/appliers.ts`, `src/edges.ts`, `src/merge.ts` (`planMerge` — the node-merge planner, SCHEMA.md "Node merge"), `src/db.ts`, `src/store.ts`, `src/adapters/better-sqlite3.ts`, `src/adapters/sqljs.ts` (export `@notees/store/sqljs`), `src/adapters/sqlitewasm.ts` (export `@notees/store/sqlitewasm`) |
-| `packages/sync` | SyncEngine, outbox, conflicts, watermark persistence, transports | `src/index.ts`; `src/sync-engine.ts`, `src/outbox.ts`, `src/conflicts.ts`, `src/meta.ts`, `src/transport.ts` (`HttpTransport`, `MemoryTransport`, `MemoryRelay`) |
+| `packages/sync` | SyncEngine, outbox, conflicts, watermark persistence, transports, shared-space bootstrap + durable mirror runner | `src/index.ts`; `src/sync-engine.ts`, `src/outbox.ts`, `src/conflicts.ts`, `src/meta.ts`, `src/transport.ts` (`HttpTransport`, `MemoryTransport`, `MemoryRelay`), `src/shared-space-bootstrap.ts`, `src/shared-space-runner.ts` |
 | `packages/query` | QueryAST model + SQLite compiler over the derived store (live queries) | `src/index.ts` (`ast.ts` zod model, `compiler.ts` `compile(ast)`, `execute.ts` `runQuery`/`countQuery`/`matches`); 7 condition types; deferred set in README |
 | `packages/export` | Export projections over the object graph: `ExportDocument` IR + serializers (markdown/html/docx/latex package-side — options bag with per-format gating, escaping, full-closure outline, whiteboard sidecars, id8 filename policy, `linkTarget`/`assetPath` hooks, LaTeX CSL bibliography; pdf renders client-side in the web app), format registry (`SerializedExport` union), bundles + manifest v2, BibTeX/CSL; plus the two view-shaped serializers beside the IR registry: `csv.ts` (RFC-4180 view export — the web table toolbar downloads the visible columns × current results) and `json-archive.ts` (the Tier-1 `notees-json-archive` v1 envelope; `notees export json` + the web modal's JSON card) | `src/index.ts`; `document.ts` (IR + context hooks), `markdown.ts`, `html.ts`, `docx.ts`, `latex.ts`, `options.ts`, `formats.ts`, `bundle.ts`, `bibtex.ts`, `csl.ts` |
-| `apps/server` | Zero-knowledge Fastify sync relay + coordination + sealed CAS assets (no derived workspace DB) | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`), `src/relay-storage.ts`, `src/routes-relay.ts`, `src/routes-auth.ts`, `src/routes-sharing.ts`, `src/routes-shares.ts`, `src/routes-grants.ts`, `src/routes-confidential.ts`, `src/routes-objects.ts` (external resolver only), `src/assets.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
+| `apps/server` | Zero-knowledge Fastify relay + sealed assets + sharing/recipient/shared-space coordination | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`/`submit`), `src/relay-storage.ts`, `src/routes-relay.ts`, `src/routes-objects.ts`, `src/assets.ts`, `src/routes-custody.ts`, `src/routes-shared-spaces.ts`, `src/shared-spaces.ts`, `src/share-envelope.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
 | `apps/web` | Browser client: workspace data path + outliner UI + export delivery (modal, workspace zip, PDF renderer) + presentation mode + the session undo journal | `src/core/workspace-client/` (folder module), `src/core/undo-journal.ts` (the op-inverse journal + inversion matrix), `src/main.tsx`, `src/ui/{App,PageView,BlockRow,InlineTokens}.tsx`, `src/ui/presentation/` (deck builder + `DeckView` + session resume), `src/ui/export-pdf/` (client-side PDF — `@react-pdf/renderer`, code-split, vendored OFL Gentium), `src/shims/` (node built-ins stubbed for the browser bundle) |
 | `packages/protocol/fixtures` | Canonical op fixtures — the blocking gate | seven JSON files, validated by `packages/protocol/test` and replayed by the store suite |
 
