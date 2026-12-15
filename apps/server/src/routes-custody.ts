@@ -70,13 +70,10 @@ function validateInvitationWrapSet(
   input: unknown[],
   ctx: ServerContext,
   workspaceId: string,
-  inviterUserId: string,
   recipientId: string,
 ): RecipientWorkspaceKeyWrap[] {
   const currentEpoch = ctx.auth.currentKeyEpoch(workspaceId);
-  const expectedEpochs = new Set(
-    ctx.auth.recipientWraps(workspaceId, inviterUserId).map((wrap) => wrap.keyEpoch),
-  );
+  const expectedEpochs = new Set(ctx.auth.workspaceKeyEpochs(workspaceId));
   expectedEpochs.add(currentEpoch);
   const seenEpochs = new Set<number>();
   const wraps = input.map((candidate) => {
@@ -178,7 +175,7 @@ export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext):
       if (recipient === null || keys === null) {
         throw new AppError(422, "validation_failed", "recipient wraps require an existing recipient account public key");
       }
-      wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, principal.userId, recipient.id);
+      wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, recipient.id);
     }
     const invitation = ctx.auth.createInvitation({
       workspaceId: id,
@@ -227,7 +224,7 @@ export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext):
       if (recipient === null) throw new AppError(409, "conflict", "recipient account does not exist yet");
       const keys = ctx.auth.getAccountKeys(recipient.id);
       if (keys === null) throw new AppError(409, "conflict", "recipient account public key is not available yet");
-      const wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, principal.userId, recipient.id);
+      const wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, recipient.id);
       const updated = ctx.auth.updateInvitationWraps(invitationId, {
         recipientUserId: recipient.id,
         recipientPublicJwk: keys.publicJwk,

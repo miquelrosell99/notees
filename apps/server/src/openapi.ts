@@ -1435,20 +1435,20 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { description: "{ events: metadata-only lifecycle history }" }, errors: ["not_found", "forbidden"],
   }],
   ["post", "/api/shared-spaces/:id/leader/acquire", {
-    summary: "Acquire the single mirror-leader lease for a shared space (owner only)",
+    summary: "Acquire the single mirror-leader lease for a shared space (source workspace owner only)",
     description: "A bounded 30-second lease rejects a different live leader; the same leader may acquire again. Leader state contains no content or mirror mappings.",
     tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
     requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
     success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
   }],
   ["post", "/api/shared-spaces/:id/leader/renew", {
-    summary: "Renew the caller's mirror-leader lease (owner only)",
+    summary: "Renew the caller's mirror-leader lease (source workspace owner only)",
     tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } },
     requestBody: { type: "object", additionalProperties: false, required: ["leaderId"], properties: { leaderId: { type: "string", minLength: 1, maxLength: 128 } } },
     success: { description: "{ leader: lease }" }, errors: ["validation_failed", "forbidden", "conflict"],
   }],
   ["delete", "/api/shared-spaces/:id/leader", {
-    summary: "Release the caller's mirror-leader lease (owner only)",
+    summary: "Release the caller's mirror-leader lease (source workspace owner only)",
     tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
   }],
 

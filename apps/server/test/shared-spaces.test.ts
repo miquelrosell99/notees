@@ -390,7 +390,7 @@ describe("shared-space routes", () => {
     await createRouteSpace(harness, owner.token, sourceWorkspaceId, sharedWorkspaceId);
   });
 
-  it("requires target ownership at creation and lets the target owner discover and revoke the link", async () => {
+  it("requires target ownership at creation and lets the target owner discover and revoke without source leadership", async () => {
     const harness = await makeRoutes();
     const sourceOwner = createUser(harness.ctx, "source-owner-target-check@example.com");
     const targetOwner = createUser(harness.ctx, "target-owner@example.com");
@@ -409,6 +409,14 @@ describe("shared-space routes", () => {
     harness.ctx.auth.addMember(sharedWorkspaceId, sourceOwner.id, "owner");
     const created = await createRouteSpace(harness, sourceOwner.token, sourceWorkspaceId, sharedWorkspaceId);
     harness.ctx.auth.removeMember(sharedWorkspaceId, sourceOwner.id);
+    const leaderUrl = `/api/shared-spaces/${created.id}/leader`;
+    const sourceLease = await harness.app.inject({
+      method: "POST",
+      url: `${leaderUrl}/acquire`,
+      headers: asUser(sourceOwner.token),
+      payload: { leaderId: LEADER_A },
+    });
+    expect(sourceLease.statusCode).toBe(200);
 
     const targetList = await harness.app.inject({
       method: "GET",
@@ -423,6 +431,29 @@ describe("shared-space routes", () => {
       headers: asUser(targetOwner.token),
     });
     expect(targetState.statusCode).toBe(200);
+    const targetAcquire = await harness.app.inject({
+      method: "POST",
+      url: `${leaderUrl}/acquire`,
+      headers: asUser(targetOwner.token),
+      payload: { leaderId: LEADER_B },
+    });
+    expect(targetAcquire.statusCode).toBe(404);
+    const targetRenew = await harness.app.inject({
+      method: "POST",
+      url: `${leaderUrl}/renew`,
+      headers: asUser(targetOwner.token),
+      payload: { leaderId: LEADER_A },
+    });
+    expect(targetRenew.statusCode).toBe(404);
+    const targetRelease = await harness.app.inject({
+      method: "DELETE",
+      url: leaderUrl,
+      headers: asUser(targetOwner.token),
+      payload: { leaderId: LEADER_A },
+    });
+    expect(targetRelease.statusCode).toBe(404);
+    expect(harness.storage.state(created.id, T0).leader?.leaderId).toBe(LEADER_A);
+
     const revoked = await harness.app.inject({
       method: "DELETE",
       url: `/api/shared-spaces/${created.id}`,

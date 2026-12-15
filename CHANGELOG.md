@@ -9,6 +9,14 @@ predating this file.
 
 ## 2026-12-15
 
+- **fix(flutter): author keyed attachments after sealed CAS upload.** Ordinary, pending, and recovery asset flows no longer send `objectId` to the CAS route; they upload epoch-sealed bytes and emit `asset.attach` through the durable keyed outbox with complete metadata and affected ids. Offline retries preserve the same sequence.
+  - Verification: affected 57 tests + full Flutter 1543 tests and analyze clean, including forward/recovery upload and outbox assertions.
+  - Files: `clients/flutter/lib/{data/repositories/asset_repository.dart,domain/services/{local_asset_store.dart,pending_asset_service.dart,quick_capture.dart}}`, `clients/flutter/test/{asset_attach_flow_test.dart,asset_repository_e2ee_test.dart,pending_asset_test.dart}`, `clients/flutter/{docs/recipient-custody.md,CHANGELOG.md}`, `CHANGELOG.md`.
+
+- **fix(server): align invitation epoch validation and source-only mirror leadership.** Invitation create/handoff now requires the same workspace-wide epoch set acceptance will install, rejecting incomplete handoffs immediately even when the inviter joined after rotation. Target-only owners retain discovery and revocation but cannot acquire, renew, or release the source mirror lease.
+  - Verification: focused custody/shared-space/OpenAPI 24 tests + full server 676 tests and typecheck green.
+  - Files: `apps/server/src/{routes-custody.ts,routes-shared-spaces.ts,openapi.ts}`, `apps/server/test/{recipient-custody.test.ts,shared-spaces.test.ts}`, `CHANGELOG.md`.
+
 - **feat(cli): ship crash-safe isolated shared-space mirroring.** `workspace share create/run` bootstraps a separately keyed target, copies sealed assets, and mirrors edits under a single leader with durable cursor/scope/mode state. Scope validation precedes uploads, interrupted bootstrap resumes without duplicates, copied attachments use destination CAS metadata, first-time move-ins reject without poisoning later moves, and missing IV/epoch metadata fails closed. Recipient onboarding now uses complete epoch wrap sets.
   - Verification: full CLI 364 tests + typecheck/build and built CLI smoke; real two-account source/target isolation, bidirectional edits/assets, offline recovery, leader conflict, and reader-mode acceptance green; nine focused crash/scope regression tests.
   - Files: `clients/cli/src/{shared-space-runtime.ts,shared-space-projection.ts,shared-space-id-codec.ts,assets-lib.ts,local-workspace.ts,workspace-sharing.ts,cli.ts,client.ts}`, `clients/cli/test/{shared-space.test.ts,shared-space-regression.test.ts,workspace-sharing.test.ts}` plus affected CLI suites, `clients/cli/README.md`, `CHANGELOG.md`.
