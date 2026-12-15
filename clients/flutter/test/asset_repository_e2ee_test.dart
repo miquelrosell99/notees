@@ -205,19 +205,6 @@ void main() {
       expect(blob.length, 16 + plain.length);
       expect(await decryptAssetBytes(workspaceKey, iv, blob), plain);
     });
-
-    test('CAS upload never sends objectId — attach is a client-authored op',
-        () async {
-      final captured = <RequestOptions>[];
-      final file = writeTempPng(Uint8List.fromList([1, 2, 3]));
-      await installWorkspaceKey(); // uploads seal — E2EE is the only mode
-
-      await AssetRepository(dio: assetDio(captured)).uploadFile(file);
-
-      final form = captured.single.data! as FormData;
-      final fields = Map.fromEntries(form.fields);
-      expect(fields.containsKey('objectId'), isFalse);
-    });
   });
 
   group('downloadBytes (GET /assets/:id)', () {

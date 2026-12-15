@@ -11,9 +11,8 @@ import '../../core/constants/system.dart';
 import '../../core/crypto/crypto_custody.dart';
 import '../../core/utils/ast_builder.dart';
 import '../../core/utils/uuid7.dart';
-import '../models/relay/asset_crypto.dart';
+import '../../data/repositories/asset_repository.dart';
 import '../models/relay/operation_payloads.dart';
-import '../models/relay/payload_crypto.dart' show b64uEncode;
 import './sync_v2_service.dart';
 
 /// Metadata sidecar for a locally stored asset, mirroring the server's
@@ -250,33 +249,24 @@ class LocalAssetService {
             'asset bytes missing locally (hash ${asset.assetHash})',
           );
         }
-        // Same seal rule as AssetRepository.uploadFile: keyed sessions seal
-        // and declare (`encrypted`/`mimeType`/`iv`); keyless sessions post
-        // the plaintext bytes and the server sniffs as today. The replayed
-        // asset node already exists — attach via the `objectId` multipart
-        // field the shipped POST /api/assets accepts.
-        final key = activeWorkspaceKey;
-        final fields = <String, dynamic>{'objectId': asset.nodeId};
-        var payload = bytes;
-        if (key != null) {
-          final sealed = await encryptAssetBytes(key, bytes);
-          payload = sealed.blob;
-          fields['encrypted'] = '1';
-          fields['mimeType'] = asset.mimeType;
-          fields['iv'] = b64uEncode(sealed.iv);
-          fields['keyEpoch'] = '${keyring?.currentEpoch ?? 0}';
-        }
-        final formData = FormData.fromMap(<String, dynamic>{
-          'file': MultipartFile.fromBytes(
-            payload,
-            filename: asset.originalName,
-            contentType: DioMediaType.parse(asset.mimeType),
+        final uploaded = await AssetRepository(dio: dio).uploadPath(
+          (await store.blobFile(asset.assetHash))!.path,
+          mimeType: asset.mimeType,
+          originalName: asset.originalName,
+          sealKey: activeWorkspaceKey,
+          keyEpoch: keyring?.currentEpoch ?? 0,
+        );
+        await _sync.emitLocal(
+          opType: 'asset.attach',
+          payload: OperationPayloads.assetAttach(
+            objectId: asset.nodeId,
+            assetId: uploaded.assetId,
+            hash: uploaded.hash!,
+            mimeType: uploaded.mimeType,
+            size: uploaded.sizeBytes,
+            originalName: uploaded.filename,
           ),
-          ...fields,
-        });
-        await dio.post<Map<String, dynamic>>(
-          '/assets',
-          data: formData,
+          affectedNodeIds: [asset.nodeId, uploaded.assetId],
         );
       } catch (e) {
         errors.add('${asset.nodeId}: $e');

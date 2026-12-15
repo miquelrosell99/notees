@@ -50,6 +50,10 @@ honor `x-notees-asset-key-epoch`. Asset API paths are relative to the configured
 `/api` base URL (`/assets`, not `/api/assets`). Every snapshot single PUT, file
 PUT, multipart part, and commit carries `upToSeq` from the producer's local
 cursor captured when snapshot creation starts, never the relay's latest seq.
+Multipart uploads carry sealed CAS bytes and metadata only, never `objectId`.
+Attachments are authored as `asset.attach` through the same keyed sync outbox,
+including pending-queue drains and local-store recovery, so offline retries
+preserve the durable operation sequence.
 
 ## Live verification
 

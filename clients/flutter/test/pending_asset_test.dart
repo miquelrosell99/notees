@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -63,7 +64,11 @@ class FakeAssetsApi {
             handler.resolve(Response(
               requestOptions: options,
               data: {
-                'assetId': 'asset-${uploads.length}',
+                'assetId':
+                    '20000000-0000-4000-8000-${uploads.length.toString().padLeft(12, '0')}',
+                'hash': 'a' * 64,
+                'mimeType': fields['mimeType'],
+                'size': bytes.length,
                 'originalName': file.filename,
               },
               statusCode: 200,
@@ -150,14 +155,23 @@ void main() {
   group('PendingAssetService', () {
     late AppDatabase database;
     late PendingAssetService service;
+    late SyncV2Service syncService;
     late FakeAssetsApi api;
 
     setUp(() async {
       database = await freshDatabase();
       api = FakeAssetsApi();
+      syncService = SyncV2Service(
+        database: database,
+        dio: api.buildDio(),
+        clientId: device,
+        serverless: true,
+      );
+      await syncService.setWorkspaceId(workspaceId);
       service = PendingAssetService(
         database: database,
         dio: api.buildDio(),
+        syncService: syncService,
         foregroundKeyResolver: () async => testWorkspaceKey,
         backoff: (retryCount) => Duration.zero, // rounds are manual here
       );
@@ -210,6 +224,21 @@ void main() {
       expect(errors, isEmpty);
       expect(api.uploads, hasLength(2));
       expect(api.uploads.first.containsKey('objectId'), isFalse);
+      final db = await database.database;
+      final attachOps = await db.query(
+        'relay_operations',
+        where: 'op_type = ?',
+        whereArgs: ['asset.attach'],
+      );
+      expect(attachOps, hasLength(2));
+      final attach = jsonDecode(attachOps.first['payload'] as String)
+          as Map<String, dynamic>;
+      expect(attach['objectId'], node1);
+      expect(attach['assetId'], '20000000-0000-4000-8000-000000000001');
+      expect(
+        await syncService.pendingOutboxCount(),
+        greaterThanOrEqualTo(2),
+      );
       // Creation order, oldest first. Uploads seal: open the first body
       // with the harness key and check the capture's first byte.
       final opened = await decryptAssetBytes(
@@ -459,10 +488,10 @@ void main() {
               handler.resolve(Response(
                 requestOptions: options,
                 data: {
-                  'assetId': '50000000-0000-4000-8000-0000000000a1',
-                  'hash': List.filled(64, 'a').join(),
+                  'assetId': '20000000-0000-4000-8000-0000000000a1',
+                  'hash': 'a' * 64,
                   'mimeType': 'image/jpeg',
-                  'size': 128,
+                  'size': 64,
                   'originalName': 'worker.jpg',
                 },
                 statusCode: 200,
@@ -523,7 +552,6 @@ void main() {
         dio: dio,
         clientId: device,
       );
-      syncService.workspaceKey = testWorkspaceKey;
       await syncService.setWorkspaceId(workspaceId);
       final pending = PendingAssetService(
         database: database,

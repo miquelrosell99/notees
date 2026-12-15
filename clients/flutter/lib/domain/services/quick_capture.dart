@@ -109,18 +109,14 @@ class QuickCaptureService {
       return const AssetUploadResult(AssetUploadOutcome.queued);
     }
     try {
-      final asset = await AssetRepository(dio: dio).uploadFile(file);
-      final targetId = existingNodeUuid ?? parentUuid;
-      if (sync != null && targetId != null) {
-        await sync.attachUploadedAsset(
-          objectId: targetId,
-          assetId: asset.assetId,
-          hash: asset.hash ?? '',
-          mimeType: asset.mimeType,
-          size: asset.sizeBytes,
-          originalName: asset.filename,
-        );
-      }
+      final asset = await AssetRepository(
+        dio: dio,
+        syncService: sync,
+      ).uploadFile(
+        file,
+        parentUuid: parentUuid,
+        existingNodeUuid: existingNodeUuid,
+      );
       return AssetUploadResult(AssetUploadOutcome.uploaded, assetId: asset.assetId);
     } on DioException {
       // Transient server/network failure: queue for the background drain
