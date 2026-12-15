@@ -508,11 +508,19 @@ Workflows do not ride `workspace.feature.set`: a feature toggle names a seeded s
 Each workspace key epoch has an independent random 256-bit AES key. `keyEpoch`
 is an optional nonnegative safe-integer envelope field; absent means epoch 0.
 New envelope writes, sealed checkpoints, and asset uploads use the workspace's
-current epoch; the relay rejects a stale write epoch. Replay selects each
-ciphertext's own epoch. Envelope ids, workspace ids, payload layouts, and the
-existing `${envelope.id}.${envelope.workspaceId}` AAD stay unchanged. Epoch-tagged
-snapshots carry the self-describing `notees-key-epoch:v1:<epoch>\n` prefix;
-unprefixed snapshots and envelopes without `keyEpoch` are epoch 0.
+current epoch; the relay rejects a stale write epoch. A keyed workspace refuses
+plaintext envelope ingest and asset uploads without `encrypted=1` with
+`409 e2ee_required`; keyed clients author `asset.attach` themselves rather than
+using the plaintext upload attachment path. Replay selects each ciphertext's own
+epoch. Envelope ids, workspace ids, payload layouts, and the existing
+`${envelope.id}.${envelope.workspaceId}` AAD stay unchanged.
+
+Single, multipart-part, and multipart-commit snapshot uploads require the
+producer-covered `upToSeq` watermark. It may not exceed the workspace log tip,
+and an older checkpoint cannot displace a newer one. Multipart uploads bind the
+workspace, principal, and watermark from their first part through commit.
+Epoch-tagged snapshots carry the self-describing `notees-key-epoch:v1:<epoch>\n`
+prefix; unprefixed snapshots and envelopes without `keyEpoch` are epoch 0.
 
 Account agreement identities are P-256 ECDH keypairs. The public fingerprint is
 `b64u(SHA-256(JSON canonical public JWK))` with lexicographically ordered
@@ -522,10 +530,14 @@ key with the existing `iv(12) ‖ tag(16) ‖ ct` AES-GCM layout.
 A recipient workspace-key wrap uses a fresh ephemeral P-256 keypair and 16-byte
 salt per wrap. HKDF-SHA256 binds the purpose, suite
 `notees-p256-ecdh-hkdf-sha256-aes-256-gcm`, version 1, workspace id, recipient
-id, and epoch; the workspace key is sealed with AES-256-GCM. An invitation
-carries a wrap for the current epoch and acceptance atomically installs target
-membership plus that wrap. A recipient without a registered agreement identity
-remains awaiting-key; email matching alone grants no key access.
+id, and epoch; the workspace key is sealed with AES-256-GCM. Invitation requests
+and responses use `wraps[]`: a complete handoff covers every retained workspace
+key epoch exactly once, including the current epoch, and every invitation
+response carries the array (empty while awaiting-key). Acceptance revalidates
+the complete set and atomically installs target membership plus all wraps. An
+incomplete pending invitation cannot be accepted and requires a fresh handoff.
+A recipient without a registered agreement identity remains awaiting-key;
+email matching alone grants no key access.
 
 Rotation is monotonic and requires exactly one new-epoch wrap for every retained
 member. Retained members keep earlier wraps required for mixed-epoch replay.
@@ -574,14 +586,22 @@ defaults, pass through verbatim; only node/asset-typed references remap. Query
 ASTs, whiteboard card keys, aliases, links, properties, qualifiers, and
 cover/banner/asset references follow the same rule. Assets require an explicit
 copied-id map and independent client-side re-encryption under the destination
-workspace key.
+workspace key. Destination `assetMetadata` maps each copied asset id to its
+post-encryption CAS hash and size; copied `asset.attach` operations use that
+metadata, and missing hash/size fails loudly.
 
 `packages/domain/src/shared-space-mirror.ts` is the pure conversion authority.
 `packages/sync/src/shared-space-bootstrap.ts` builds the initial authored
-projection, and `shared-space-runner.ts` durably persists cursors, scope,
-mappings, incoming/outgoing queues, rejected inputs, and bootstrap state. One
-source-owner-managed leader lease (maximum 30-second TTL) serializes conversion.
-Mirror `read` mode suppresses target-to-source conversion; `read-write` converts
-both directions. Workspace roles independently enforce target edit rights.
-Offline work resumes from durable queues and cursors and converges under the
-existing LWW/OR-set rules.
+projection, and `shared-space-runner.ts` durably persists cursors, scope
+(including copied ids and destination asset metadata), mappings,
+incoming/outgoing queues, rejected inputs, and bootstrap state. The initial open
+persists the selected mirror mode. An explicit mode option takes precedence on
+later opens, then persisted mode; mode-less legacy state is read-only. Mirror
+`read` mode suppresses target-to-source conversion; `read-write` converts both
+directions. Workspace roles independently enforce target edit rights.
+
+Link creation requires ownership of both source and target workspaces. Each
+side's owner can discover from that side; either owner can manage or revoke the
+link and operate its single leader lease (maximum 30-second TTL). Offline work
+resumes from durable queues and cursors and converges under the existing
+LWW/OR-set rules.
