@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-15
 
+- **fix(sync): checkpoint mirror scope without re-entering the flush queue.** `SharedSpaceMirrorRunner.checkpointScope` persists incremental resolver progress while the runner already owns the flush, allowing live asset copies to become durable before conversion instead of deadlocking on an exclusive `refreshScope` call.
+  - Verification: shared-space runner 12 tests + sync typecheck green, including a resolver that checkpoints during an active flush.
+  - Files: `packages/sync/{src/shared-space-runner.ts,test/shared-space-runner.test.ts}`, `CHANGELOG.md`.
+
 - **fix(flutter): author keyed attachments after sealed CAS upload.** Ordinary, pending, and recovery asset flows no longer send `objectId` to the CAS route; they upload epoch-sealed bytes and emit `asset.attach` through the durable keyed outbox with complete metadata and affected ids. Offline retries preserve the same sequence.
   - Verification: affected 57 tests + full Flutter 1543 tests and analyze clean, including forward/recovery upload and outbox assertions.
   - Files: `clients/flutter/lib/{data/repositories/asset_repository.dart,domain/services/{local_asset_store.dart,pending_asset_service.dart,quick_capture.dart}}`, `clients/flutter/test/{asset_attach_flow_test.dart,asset_repository_e2ee_test.dart,pending_asset_test.dart}`, `clients/flutter/{docs/recipient-custody.md,CHANGELOG.md}`, `CHANGELOG.md`.

@@ -237,6 +237,13 @@ export class SharedSpaceMirrorRunner {
     });
   }
 
+  /** Persist incremental resolver progress while this runner already owns the flush queue. */
+  checkpointScope(scope: SharedSpaceMirrorScope): Promise<void> {
+    return this.commit((draft) => {
+      draft.scope = clone(scope);
+    });
+  }
+
   retryRejected(): Promise<void> {
     return this.exclusive(async () => {
       const rejected = Object.values(this.state.rejected).sort((a, b) => a.sequence - b.sequence);
