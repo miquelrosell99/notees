@@ -129,6 +129,7 @@ class RelayClient {
     required String workspaceId,
     required Uint8List bytes,
     required Hlc hlc,
+    required int cursorSeq,
     bool sealed = false,
   }) async {
     await dio.put<List<int>>(
@@ -137,6 +138,7 @@ class RelayClient {
         'workspaceId': workspaceId,
         'physical': hlc.physical,
         'logical': hlc.logical,
+        'upToSeq': cursorSeq,
         if (sealed) 'sealed': '1',
       },
       data: bytes,
@@ -155,6 +157,7 @@ class RelayClient {
     required String workspaceId,
     required String path,
     required Hlc hlc,
+    required int cursorSeq,
     bool sealed = false,
   }) async {
     final file = File(path);
@@ -165,6 +168,7 @@ class RelayClient {
         'workspaceId': workspaceId,
         'physical': hlc.physical,
         'logical': hlc.logical,
+        'upToSeq': cursorSeq,
         if (sealed) 'sealed': '1',
       },
       data: file.openRead(),
@@ -183,6 +187,7 @@ class RelayClient {
     required String uploadId,
     required int index,
     required Uint8List bytes,
+    required int cursorSeq,
   }) async {
     // 201 returns {upload, index} (WIRE.md).
     await dio.put<Map<String, dynamic>>(
@@ -191,6 +196,7 @@ class RelayClient {
         'workspaceId': workspaceId,
         'upload': uploadId,
         'index': index,
+        'upToSeq': cursorSeq,
       },
       data: bytes,
       options: Options(
@@ -207,6 +213,7 @@ class RelayClient {
     required String uploadId,
     required int parts,
     required Hlc hlc,
+    required int cursorSeq,
     bool sealed = false,
   }) async {
     await dio.post<void>(
@@ -217,6 +224,7 @@ class RelayClient {
         'logical': hlc.logical,
         'upload': uploadId,
         'parts': parts,
+        'upToSeq': cursorSeq,
         if (sealed) 'sealed': '1',
       },
     );

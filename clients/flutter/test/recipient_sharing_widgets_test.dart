@@ -115,8 +115,8 @@ WorkspaceInvitation _invitation({
     createdBy: 'owner-id',
     createdAt: 0,
     updatedAt: 0,
-    wrap: includeWrap
-        ? const RecipientWorkspaceKeyWrap(
+    wraps: includeWrap
+        ? const [RecipientWorkspaceKeyWrap(
             suite: recipientWrapSuite,
             version: 1,
             workspaceId: '10000000-0000-4000-8000-000000000001',
@@ -125,7 +125,7 @@ WorkspaceInvitation _invitation({
             ephemeralPublicJwk: publicJwk,
             salt: 'salt',
             sealedKey: 'sealed',
-          )
-        : null,
+          )]
+        : const [],
   );
 }

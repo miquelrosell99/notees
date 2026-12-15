@@ -192,6 +192,74 @@ void main() {
     expect(await keyring.keys[1]!.extractBytes(), await currentKey.extractBytes());
   });
 
+  test('invitation wrapping covers every keyring epoch and requires the current key',
+      () async {
+    final pair = crypto.generateAccountAgreementKeyPair();
+    final publicJwk = crypto.exportAccountAgreementPublicKey(pair.publicKey);
+    final fingerprint =
+        await crypto.accountAgreementPublicKeyFingerprint(publicJwk);
+    final oldKey = generateWorkspaceKey();
+    final currentKey = generateWorkspaceKey();
+    final keyring = WorkspaceKeyring(
+      keys: {0: oldKey, 1: currentKey},
+      currentEpoch: 1,
+    );
+    final dio = Dio();
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path == '/users/$userId/key') {
+            handler.resolve(Response(
+              requestOptions: options,
+              data: {
+                'userId': userId,
+                'publicJwk': publicJwk.toJson(),
+                'fingerprint': fingerprint,
+              },
+            ));
+            return;
+          }
+          handler.reject(DioException(
+            requestOptions: options,
+            error: 'unexpected ${options.path}',
+          ));
+        },
+      ),
+    );
+
+    final wraps = await wrapWorkspaceKeyringForUser(
+      dio,
+      workspaceId,
+      keyring,
+      userId,
+    );
+    expect(wraps.map((wrap) => wrap.keyEpoch), [0, 1]);
+    for (final wrap in wraps) {
+      final opened = await crypto.openWorkspaceKeyForRecipient(
+        pair.privateKey,
+        wrap,
+        crypto.RecipientKeyContext(
+          workspaceId: workspaceId,
+          recipientId: userId,
+          keyEpoch: wrap.keyEpoch,
+        ),
+      );
+      expect(
+        await opened.extractBytes(),
+        await keyring.keys[wrap.keyEpoch]!.extractBytes(),
+      );
+    }
+    await expectLater(
+      wrapWorkspaceKeyringForUser(
+        dio,
+        workspaceId,
+        WorkspaceKeyring(keys: {0: oldKey}, currentEpoch: 1),
+        userId,
+      ),
+      throwsA(isA<WorkspaceRecipientKeyError>()),
+    );
+  });
+
   test('accept validates the handoff before posting and pending stays closed',
       () async {
     final master = generateMasterKey();
@@ -219,7 +287,7 @@ void main() {
       createdBy: 'owner-id',
       createdAt: 0,
       updatedAt: 0,
-      wrap: wrap,
+      wraps: [wrap],
     );
     var acceptCalls = 0;
     var wrappedPrivate = 'unused';
@@ -432,5 +500,5 @@ Map<String, dynamic> _invitationJson(WorkspaceInvitation invitation) => {
       'createdBy': invitation.createdBy,
       'createdAt': invitation.createdAt,
       'updatedAt': invitation.updatedAt,
-      'wrap': invitation.wrap?.toJson(),
+      'wraps': [for (final wrap in invitation.wraps) wrap.toJson()],
     };

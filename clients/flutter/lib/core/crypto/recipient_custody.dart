@@ -441,15 +441,35 @@ Future<recipient_crypto.RecipientWorkspaceKeyWrap> wrapWorkspaceKeyForUser(
   );
 }
 
+Future<List<recipient_crypto.RecipientWorkspaceKeyWrap>>
+    wrapWorkspaceKeyringForUser(
+  Dio dio,
+  String workspaceId,
+  WorkspaceKeyring keyring,
+  String recipientUserId,
+) async {
+  _assertKeyring(keyring);
+  final epochs = keyring.keys.keys.toList()..sort();
+  return [
+    for (final keyEpoch in epochs)
+      await wrapWorkspaceKeyForUser(
+        dio,
+        workspaceId,
+        keyring.keys[keyEpoch]!,
+        keyEpoch,
+        recipientUserId,
+      ),
+  ];
+}
+
 Future<WorkspaceInvitation> acceptWorkspaceInvitation(
   SecretKey masterKey,
   Dio dio,
   WorkspaceInvitation invitation,
 ) async {
   final identity = await ensureAccountIdentity(masterKey, dio);
-  final wrap = invitation.wrap;
   final recipientId = invitation.recipientUserId;
-  if (invitation.needsHandoff || wrap == null || recipientId == null) {
+  if (invitation.needsHandoff || recipientId == null) {
     throw WorkspaceHandoffRequiredError(invitation.workspaceId);
   }
   if (recipientId != identity.userId) {
@@ -457,15 +477,23 @@ Future<WorkspaceInvitation> acceptWorkspaceInvitation(
       'This invitation belongs to a different recipient.',
     );
   }
-  await recipient_crypto.openWorkspaceKeyForRecipient(
-    identity.privateKey,
-    wrap,
-    recipient_crypto.RecipientKeyContext(
-      workspaceId: invitation.workspaceId,
-      recipientId: identity.userId,
-      keyEpoch: wrap.keyEpoch,
-    ),
-  );
+  final seenEpochs = <int>{};
+  for (final wrap in invitation.wraps) {
+    if (!seenEpochs.add(wrap.keyEpoch)) {
+      throw WorkspaceRecipientKeyError(
+        'Invitation wraps repeat epoch ${wrap.keyEpoch}.',
+      );
+    }
+    await recipient_crypto.openWorkspaceKeyForRecipient(
+      identity.privateKey,
+      wrap,
+      recipient_crypto.RecipientKeyContext(
+        workspaceId: invitation.workspaceId,
+        recipientId: identity.userId,
+        keyEpoch: wrap.keyEpoch,
+      ),
+    );
+  }
   final accepted = await RecipientRepository(dio: dio).acceptInvitation(
     invitation.id,
   );
