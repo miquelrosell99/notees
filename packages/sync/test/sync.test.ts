@@ -550,9 +550,9 @@ describe("snapshot upload — the content-verification gate", () => {
     const b = makeDevice(relay, DEVICE_B, () => nowMs);
     let bUploads = 0;
     const realUpload = b.transport.uploadSnapshot.bind(b.transport);
-    b.transport.uploadSnapshot = async (bytes, hlc) => {
+    b.transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       bUploads += 1;
-      return realUpload(bytes, hlc);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     await b.engine.pull();
     expect(b.engine.getCursorSeq()).toBe(5);
@@ -622,9 +622,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     });
     let uploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return { relay, a, store, transport, engine, phases, uploads: () => uploads, advanceClock: (ms: number) => { nowMs += ms; } };
   }
@@ -756,9 +756,9 @@ describe("snapshot upload — the verified-rebuild self-heal", () => {
     transport.catchUp = realCatchUp;
     let resumedUploads = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       resumedUploads += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     const resumed = new SyncEngine(store, transport, new Clock(DEVICE_B), {
     crypto: testCrypto(),
@@ -850,9 +850,9 @@ describe("snapshot self-heal on a pruned relay log", () => {
     });
     const uploads = { count: 0 };
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads.count += 1;
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return {
       relay,
@@ -1276,9 +1276,9 @@ describe("snapshot upload — the pre-flight size guard", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1329,9 +1329,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1395,9 +1395,9 @@ describe("snapshot upload — the min-interval throttle", () => {
     const transport = new MemoryTransport(relay);
     let uploadCalls = 0;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploadCalls++;
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
     const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
     crypto: testCrypto(),
@@ -1497,11 +1497,11 @@ describe("snapshot upload — the 413 honesty", () => {
     // size cliff. Shadow the transport method the way a capped server answers.
     let failWith413 = true;
     const realUpload = transport.uploadSnapshot.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       if (failWith413) {
         throw new TransportError("entity_too_large", "Request body is too large", 413);
       }
-      await realUpload(bytes, hlc);
+      await realUpload(bytes, hlc, upToSeq, sealed);
     };
 
     for (const envelope of baseEnvelopes(DEVICE_A)) engine.enqueue(envelope);
@@ -1590,9 +1590,9 @@ describe("snapshot upload — the watermark survives restarts", () => {
   function countingTransport(relay: MemoryRelay, uploads: Array<{ physical: number }>) {
     const transport = new MemoryTransport(relay);
     const realUpload = transport.uploadSnapshot!.bind(transport);
-    transport.uploadSnapshot = async (bytes, hlc, sealed) => {
+    transport.uploadSnapshot = async (bytes, hlc, upToSeq, sealed) => {
       uploads.push(hlc);
-      return realUpload(bytes, hlc, sealed);
+      return realUpload(bytes, hlc, upToSeq, sealed);
     };
     return transport;
   }
@@ -1627,7 +1627,7 @@ describe("snapshot upload — the watermark survives restarts", () => {
     // The relay's checkpoint is replaced by a LOWER-hlc image — a lagging
     // device's upload landing after ours, or a backup restore. Below our
     // watermark, so nothing this device holds is new to the world.
-    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 });
+    relay.putSnapshot(relay.snapshotBlob()!, { physical: T0 + 20, logical: 0 }, relay.latestSeq);
 
     // Invocation 2 (a fresh engine — the CLI shape): no re-upload.
     {

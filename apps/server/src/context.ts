@@ -166,6 +166,17 @@ export class ServerContext {
     return this.ingestInternal(envelopes, principal, expectedEpoch);
   }
 
+  private assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: Envelope[]): void {
+    if (this.auth.workspaceKeyStatus(workspaceId) === "missing" && !this.relay.isSealedWorkspace(workspaceId)) return;
+    if (envelopes.some((envelope) => !isEncryptedPayload(envelope.payload))) {
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — plaintext envelope ingest is refused; write through a keyed client",
+      );
+    }
+  }
+
   private assertCurrentEnvelopeEpochs(workspaceId: string, envelopes: Envelope[]): void {
     const currentEpoch = this.auth.currentKeyEpoch(workspaceId);
     for (const envelope of envelopes) {
@@ -219,6 +230,7 @@ export class ServerContext {
           throw new AppError(409, "conflict", `write keyEpoch ${expectedEpoch} no longer matches the current workspace epoch`);
         }
         const stillFresh = fresh.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
+        this.assertEncryptedEnvelopesRequired(workspaceId, stillFresh);
         this.assertCurrentEnvelopeEpochs(workspaceId, stillFresh);
         if (stillFresh.length === 0) return { savedIds: [], seqs: {}, summaries: [] };
         return this.workspaces.apply(workspaceId, stillFresh);

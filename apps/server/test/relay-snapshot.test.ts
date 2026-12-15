@@ -41,10 +41,11 @@ function seededImageBytes(): Buffer {
   }
 }
 
-async function putSnapshot(physical: number, logical: number, bytes: Buffer = SNAPSHOT_BYTES) {
+async function putSnapshot(physical: number, logical: number, bytes: Buffer = SNAPSHOT_BYTES, upToSeq?: number) {
+  const coveredSeq = upToSeq ?? server!.ctx.relay.latestSeq(server!.workspaceId);
   return server!.app.inject({
     method: "PUT",
-    url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}&physical=${physical}&logical=${logical}`,
+    url: `/api/relay/v2/snapshot/data?workspaceId=${server!.workspaceId}&physical=${physical}&logical=${logical}&upToSeq=${coveredSeq}`,
     headers: { "content-type": "application/octet-stream", ...server!.authHeaders },
     payload: bytes,
   });
@@ -116,12 +117,48 @@ describe("snapshots", () => {
     expect(Buffer.from(data.rawPayload).equals(SNAPSHOT_BYTES)).toBe(true);
   });
 
+  it("persists the producer-covered watermark instead of skipping ops appended before upload", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("covered") })]);
+    const coveredSeq = server.ctx.relay.latestSeq(server.workspaceId);
+    const concurrent = testEnvelope({ opType: "object.create", payload: pagePayload("concurrent") });
+    await ingest(server, [concurrent]);
+
+    const put = await putSnapshot(100, 2, SNAPSHOT_BYTES, coveredSeq);
+    expect(put.statusCode).toBe(201);
+    expect(put.json().upToSeq).toBe(coveredSeq);
+    expect(server.ctx.relay.latestSeq(server.workspaceId)).toBeGreaterThan(coveredSeq);
+
+    const catchUp = await server.app.inject({
+      method: "POST",
+      url: "/api/relay/v2/catch-up",
+      headers: { "content-type": "application/json", ...server.authHeaders },
+      payload: { workspaceId: server.workspaceId, afterSeq: put.json().upToSeq, limit: 100 },
+    });
+    expect(catchUp.json().envelopes.map((envelope: { id: string }) => envelope.id)).toEqual([concurrent.id]);
+  });
+
+  it("requires a nonnegative integer watermark no greater than the current log tip", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
+    for (const suffix of ["", "&upToSeq=-1", "&upToSeq=1.5", "&upToSeq=2"]) {
+      const put = await server.app.inject({
+        method: "PUT",
+        url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2${suffix}`,
+        headers: { "content-type": "application/octet-stream", ...server.authHeaders },
+        payload: SNAPSHOT_BYTES,
+      });
+      expect(put.statusCode, suffix).toBe(422);
+    }
+    expect(server.ctx.relay.latestSnapshot(server.workspaceId)).toBeNull();
+  });
+
   it("every checkpoint is SEALED by construction — the flag round-trips sealed:true (E2EE is the only mode; the sealed query param is retired)", async () => {
     server = await makeTestServer();
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&upToSeq=1`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: SNAPSHOT_BYTES,
     });
@@ -174,6 +211,18 @@ describe("snapshots", () => {
       headers: server.authHeaders,
     });
     expect(meta.json().snapshotId).toBe(second.json().snapshotId);
+  });
+
+  it("an older producer watermark cannot displace a newer checkpoint", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("first") })]);
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("second") })]);
+    const newer = await putSnapshot(100, 2, SNAPSHOT_BYTES, 2);
+    expect(newer.statusCode).toBe(201);
+    const stale = await putSnapshot(90, 1, Buffer.from("stale"), 1);
+    expect(stale.statusCode).toBe(409);
+    expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.id).toBe(newer.json().snapshotId);
+    expect(server.ctx.relay.readSnapshotData(newer.json().snapshotId)?.equals(SNAPSHOT_BYTES)).toBe(true);
   });
 
   it("GET /snapshot/data?snapshotId= pins the fetch: the named image or a 404", async () => {
@@ -238,19 +287,21 @@ describe("multipart snapshot uploads (part + commit)", () => {
     }
   }
 
-  async function putPart(index: number, bytes: Buffer, upload: string = UPLOAD) {
+  async function putPart(index: number, bytes: Buffer, upload: string = UPLOAD, upToSeq?: number) {
+    const coveredSeq = upToSeq ?? server!.ctx.relay.latestSeq(server!.workspaceId);
     return server!.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data/part?workspaceId=${server!.workspaceId}&upload=${upload}&index=${index}`,
+      url: `/api/relay/v2/snapshot/data/part?workspaceId=${server!.workspaceId}&upload=${upload}&index=${index}&upToSeq=${coveredSeq}`,
       headers: { "content-type": "application/octet-stream", ...server!.authHeaders },
       payload: bytes,
     });
   }
 
-  async function commit(parts: number, upload: string = UPLOAD, extra = "&physical=100&logical=2") {
+  async function commit(parts: number, upload: string = UPLOAD, extra = "&physical=100&logical=2", upToSeq?: number) {
+    const coveredSeq = upToSeq ?? server!.ctx.relay.latestSeq(server!.workspaceId);
     return server!.app.inject({
       method: "POST",
-      url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server!.workspaceId}&upload=${upload}&parts=${parts}${extra}`,
+      url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server!.workspaceId}&upload=${upload}&parts=${parts}&upToSeq=${coveredSeq}${extra}`,
       headers: server!.authHeaders,
     });
   }
@@ -296,6 +347,74 @@ describe("multipart snapshot uploads (part + commit)", () => {
     });
     expect(data.statusCode).toBe(200);
     expect(Buffer.from(data.rawPayload).equals(image)).toBe(true);
+  });
+
+  it("commits the first part's covered watermark and rejects a changed commit watermark", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("covered") })]);
+    const coveredSeq = server.ctx.relay.latestSeq(server.workspaceId);
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("concurrent") })]);
+    expect((await putPart(0, SNAPSHOT_BYTES, UPLOAD, coveredSeq)).statusCode).toBe(201);
+
+    const changed = await commit(1, UPLOAD, "&physical=100&logical=2", coveredSeq + 1);
+    expect(changed.statusCode).toBe(422);
+    const done = await commit(1, UPLOAD, "&physical=100&logical=2", coveredSeq);
+    expect(done.statusCode).toBe(201);
+    expect(done.json().upToSeq).toBe(coveredSeq);
+    expect(server.ctx.relay.latestSnapshot(server.workspaceId)?.up_to_seq).toBe(coveredSeq);
+  });
+
+  it("rejects cross-workspace and cross-principal part injection and commit", async () => {
+    server = await makeTestServer();
+    await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("covered") })]);
+    const otherWorkspace = crypto.randomUUID();
+    const upToSeq = server.ctx.relay.latestSeq(server.workspaceId);
+    expect((await putPart(0, SNAPSHOT_BYTES, UPLOAD, upToSeq)).statusCode).toBe(201);
+
+    const foreignPart = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data/part?workspaceId=${otherWorkspace}&upload=${UPLOAD}&index=1&upToSeq=0`,
+      headers: { "content-type": "application/octet-stream", ...server.authHeaders },
+      payload: Buffer.from("injected"),
+    });
+    expect(foreignPart.statusCode).toBe(403);
+    const foreignCommit = await server.app.inject({
+      method: "POST",
+      url: `/api/relay/v2/snapshot/data/commit?workspaceId=${otherWorkspace}&upload=${UPLOAD}&parts=1&physical=100&logical=2&upToSeq=0`,
+      headers: server.authHeaders,
+    });
+    expect(foreignCommit.statusCode).toBe(403);
+
+    const owner = server.ctx.auth.createUser({ email: "snapshot-owner@example.com", passwordHash: "unused" });
+    const other = server.ctx.auth.createUser({ email: "snapshot-other@example.com", passwordHash: "unused" });
+    server.ctx.auth.addMember(server.workspaceId, owner.id, "owner");
+    server.ctx.auth.addMember(server.workspaceId, other.id, "editor");
+    const ownerHeaders = { authorization: `Bearer ${server.ctx.auth.createSession(owner.id).token}` };
+    const otherHeaders = { authorization: `Bearer ${server.ctx.auth.createSession(other.id).token}` };
+    const userUpload = "0192a000-0000-7000-8000-0000000000cc";
+    const firstUserPart = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data/part?workspaceId=${server.workspaceId}&upload=${userUpload}&index=0&upToSeq=${upToSeq}`,
+      headers: { "content-type": "application/octet-stream", ...ownerHeaders },
+      payload: SNAPSHOT_BYTES,
+    });
+    expect(firstUserPart.statusCode).toBe(201);
+    const otherPrincipalPart = await server.app.inject({
+      method: "PUT",
+      url: `/api/relay/v2/snapshot/data/part?workspaceId=${server.workspaceId}&upload=${userUpload}&index=1&upToSeq=${upToSeq}`,
+      headers: { "content-type": "application/octet-stream", ...otherHeaders },
+      payload: Buffer.from("injected"),
+    });
+    expect(otherPrincipalPart.statusCode).toBe(403);
+    const otherPrincipalCommit = await server.app.inject({
+      method: "POST",
+      url: `/api/relay/v2/snapshot/data/commit?workspaceId=${server.workspaceId}&upload=${userUpload}&parts=1&physical=100&logical=2&upToSeq=${upToSeq}`,
+      headers: otherHeaders,
+    });
+    expect(otherPrincipalCommit.statusCode).toBe(403);
+
+    expect((await commit(1, UPLOAD, "&physical=100&logical=2", upToSeq)).statusCode).toBe(201);
+    expect(server.ctx.relay.listSnapshotPartIndexes(userUpload)).toEqual([0]);
   });
 
   it("a duplicate part index is rejected 422 and does not overwrite the staged chunk", async () => {
@@ -425,7 +544,7 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&upToSeq=1`,
       headers: {
         "content-type": "application/octet-stream",
         "content-encoding": "gzip",
@@ -446,7 +565,7 @@ describe("snapshot data — gzip Content-Encoding (transfer only, no wire change
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&upToSeq=1`,
       headers: {
         "content-type": "application/octet-stream",
         "content-encoding": "gzip",
@@ -901,7 +1020,7 @@ describe("sealed snapshots vs the plaintext hydrate", () => {
     expect(seeded.statusCode).toBe(200);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=1&logical=0`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=1&logical=0&upToSeq=1`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: Buffer.from("sealed-garbage-not-a-database"),
     });
@@ -923,7 +1042,7 @@ describe("sealed snapshots vs the plaintext hydrate", () => {
       workspaceId: TEST_WORKSPACE,
       authHeaders: { "x-api-key": TEST_API_KEY },
     };
-    const tail = await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("post-seal") })]);
+    const tail = await ingest(server, [testEnvelope({ opType: "object.create", payload: { $e: { iv: "x", ct: "y" } } })]);
     expect(tail.statusCode).toBe(200);
     expect((tail.json() as { savedIds: string[] }).savedIds).toHaveLength(1);
   });

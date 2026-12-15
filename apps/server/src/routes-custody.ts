@@ -13,11 +13,11 @@ const createInvitationSchema = z
   .object({
     email: z.string().trim().email(),
     role: z.enum(["reader", "editor", "member"]),
-    wrap: z.unknown().optional(),
+    wraps: z.array(z.unknown()).min(1).max(1000).optional(),
   })
   .strict();
 
-const handoffSchema = z.object({ wrap: z.unknown() }).strict();
+const handoffSchema = z.object({ wraps: z.array(z.unknown()).min(1).max(1000) }).strict();
 
 const rotationSchema = z
   .object({
@@ -41,7 +41,7 @@ function invitationView(invitation: StoredWorkspaceInvitation) {
     updatedAt: invitation.updatedAt,
     recipientPublicJwk: invitation.recipientPublicJwk,
     recipientFingerprint: invitation.recipientFingerprint,
-    wrap: invitation.wrap,
+    wraps: invitation.wraps,
   };
 }
 
@@ -64,6 +64,35 @@ function requireMember(ctx: ServerContext, workspaceId: string, principal: Extra
 function recipientMatches(invitation: StoredWorkspaceInvitation, principal: Extract<Principal, { kind: "user" }>, ctx: ServerContext): boolean {
   if (invitation.recipientUserId !== null) return invitation.recipientUserId === principal.userId;
   return ctx.auth.findUserById(principal.userId)?.email.toLowerCase() === invitation.email.toLowerCase();
+}
+
+function validateInvitationWrapSet(
+  input: unknown[],
+  ctx: ServerContext,
+  workspaceId: string,
+  inviterUserId: string,
+  recipientId: string,
+): RecipientWorkspaceKeyWrap[] {
+  const currentEpoch = ctx.auth.currentKeyEpoch(workspaceId);
+  const expectedEpochs = new Set(
+    ctx.auth.recipientWraps(workspaceId, inviterUserId).map((wrap) => wrap.keyEpoch),
+  );
+  expectedEpochs.add(currentEpoch);
+  const seenEpochs = new Set<number>();
+  const wraps = input.map((candidate) => {
+    const raw = candidate as { keyEpoch?: unknown } | null;
+    const keyEpoch = typeof raw?.keyEpoch === "number" ? raw.keyEpoch : -1;
+    const wrap = validateRecipientWrap(candidate, { workspaceId, recipientId, keyEpoch });
+    if (seenEpochs.has(wrap.keyEpoch)) {
+      throw new AppError(422, "validation_failed", "invitation wraps must not repeat a key epoch");
+    }
+    seenEpochs.add(wrap.keyEpoch);
+    return wrap;
+  });
+  if (seenEpochs.size !== expectedEpochs.size || [...expectedEpochs].some((epoch) => !seenEpochs.has(epoch))) {
+    throw new AppError(422, "validation_failed", "invitation wraps must cover every retained key epoch exactly once");
+  }
+  return wraps.sort((a, b) => a.keyEpoch - b.keyEpoch);
 }
 
 export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext): void {
@@ -144,16 +173,12 @@ export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext):
       throw new AppError(409, "conflict", "an active invitation already exists for this email");
     }
     const keys = recipient === null ? null : ctx.auth.getAccountKeys(recipient.id);
-    let wrap: RecipientWorkspaceKeyWrap | null = null;
-    if (parsed.data.wrap !== undefined) {
+    let wraps: RecipientWorkspaceKeyWrap[] = [];
+    if (parsed.data.wraps !== undefined) {
       if (recipient === null || keys === null) {
-        throw new AppError(422, "validation_failed", "recipient wrap requires an existing recipient account public key");
+        throw new AppError(422, "validation_failed", "recipient wraps require an existing recipient account public key");
       }
-      wrap = validateRecipientWrap(parsed.data.wrap, {
-        workspaceId: id,
-        recipientId: recipient.id,
-        keyEpoch: ctx.auth.currentKeyEpoch(id),
-      });
+      wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, principal.userId, recipient.id);
     }
     const invitation = ctx.auth.createInvitation({
       workspaceId: id,
@@ -162,7 +187,7 @@ export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext):
       recipientPublicJwk: keys?.publicJwk ?? null,
       recipientFingerprint: keys?.fingerprint ?? null,
       role: parsed.data.role as WorkspaceMemberRole,
-      wrap,
+      wraps,
       createdBy: principal.userId,
     });
     reply.code(201);
@@ -202,16 +227,12 @@ export function registerCustodyRoutes(app: FastifyInstance, ctx: ServerContext):
       if (recipient === null) throw new AppError(409, "conflict", "recipient account does not exist yet");
       const keys = ctx.auth.getAccountKeys(recipient.id);
       if (keys === null) throw new AppError(409, "conflict", "recipient account public key is not available yet");
-      const wrap = validateRecipientWrap(parsed.data.wrap, {
-        workspaceId: id,
-        recipientId: recipient.id,
-        keyEpoch: ctx.auth.currentKeyEpoch(id),
-      });
-      const updated = ctx.auth.updateInvitationWrap(invitationId, {
+      const wraps = validateInvitationWrapSet(parsed.data.wraps, ctx, id, principal.userId, recipient.id);
+      const updated = ctx.auth.updateInvitationWraps(invitationId, {
         recipientUserId: recipient.id,
         recipientPublicJwk: keys.publicJwk,
         recipientFingerprint: keys.fingerprint,
-        wrap,
+        wraps,
       });
       return { invitation: invitationView(updated) };
     });

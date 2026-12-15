@@ -66,13 +66,10 @@ describe("projection readiness + rebuild", () => {
   it("POST projection/rebuild drops the projection; the next touch rehydrates it (owner-only)", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const created = await server.app.inject({
-      method: "POST",
-      url: "/api/workspaces",
-      headers: sessionHeaders(token),
-      payload: { name: "source", wrappedKey: "c291cmNl" },
-    });
-    const sourceId = created.json().id as string;
+    const me = await server.app.inject({ method: "GET", url: "/api/auth/me", headers: sessionHeaders(token) });
+    const userId = me.json().id as string;
+    const sourceId = server.ctx.auth.createWorkspace({ name: "source", createdBy: userId });
+    server.ctx.auth.addMember(sourceId, userId, "owner");
     await seedSystem(server, sourceId);
     const nodeId = "11111111-2222-4333-8444-5555555555aa";
     const ingested = await ingest(server, [

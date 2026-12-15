@@ -971,6 +971,7 @@ export class SyncEngine {
         // exceed the single-body threshold the upload rides the part+commit
         // multipart flow.
         const sealStart = this.now();
+        const upToSeq = this.cursorSeq;
         let bytes = this.store.snapshot();
         if (bytes.byteLength >= this.snapshotCompactThreshold) {
           this.store.compact();
@@ -1004,6 +1005,7 @@ export class SyncEngine {
               sealed.subarray(start, Math.min(start + this.snapshotPartSize, sealed.byteLength)),
               uploadId,
               index,
+              upToSeq,
             );
             this.reportSnapshotUpload({
               phase: "uploading",
@@ -1011,9 +1013,9 @@ export class SyncEngine {
               totalBytes: sealed.byteLength,
             });
           }
-          await commitParts(uploadId, partCount, this.receivedHlc, true);
+          await commitParts(uploadId, partCount, this.receivedHlc, upToSeq, true);
         } else {
-          await upload(sealed, this.receivedHlc, true);
+          await upload(sealed, this.receivedHlc, upToSeq, true);
         }
       }
       this.uploadedSnapshotHlc = this.receivedHlc;

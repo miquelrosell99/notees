@@ -207,7 +207,7 @@ describe("POST /api/workspaces/:id/clone", () => {
   it("non-members get 404 (the workspace's existence is not revealed)", async () => {
     server = await makeTestServer({ signupEnabled: true });
     const ownerToken = await setupAdmin(server);
-    const sourceId = await createWorkspace(server, ownerToken, "source");
+    const sourceId = await createUnkeyedWorkspace(server, ownerToken, "source");
     await seedPages(server, sourceId, 1);
 
     const signup = await server.app.inject({
@@ -237,12 +237,13 @@ describe("POST /api/workspaces/:id/clone", () => {
   it("a sealed/E2EE source refuses 409 e2ee_required — no stripped plaintext image, no half workspace, sealed snapshot untouched", async () => {
     server = await makeTestServer();
     const token = await setupAdmin(server);
-    const sourceId = await createWorkspace(server, token, "sealed-source");
+    const sourceId = await createUnkeyedWorkspace(server, token, "sealed-source");
     const nodeIds = await seedPages(server, sourceId, 3);
+    server.ctx.auth.putWorkspaceKey(sourceId, "c2VhbGVkLXNvdXJjZQ");
     const sealedBytes = Buffer.from("sealed-client-checkpoint-opaque-bytes");
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${sourceId}&physical=500&logical=0`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${sourceId}&physical=500&logical=0&upToSeq=3`,
       headers: { ...sessionHeaders(token), "content-type": "application/octet-stream" },
       payload: sealedBytes,
     });
@@ -329,7 +330,7 @@ describe("PUT /snapshot/data?mode=import — retired (E2EE-only)", () => {
   ): Promise<Awaited<ReturnType<TestServer["app"]["inject"]>>> {
     return target.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${workspaceId}&physical=${Date.now()}&logical=0&mode=import`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${workspaceId}&physical=${Date.now()}&logical=0&upToSeq=0&mode=import`,
       headers: { ...headers, "content-type": "application/octet-stream" },
       payload: bytes,
     });

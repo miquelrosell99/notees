@@ -785,14 +785,14 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   }],
   ["post", "/api/workspaces/:id/invitations", {
     summary: "Invite a reader, editor, or restricted member by email",
-    description: "Stores a recipient wrap when supplied and the recipient public key is known, producing status pending. Otherwise status is awaiting-key and acceptance is impossible until handoff.",
+    description: "Stores recipient wraps for every retained epoch when supplied and the recipient public key is known, producing status pending. Otherwise status is awaiting-key and acceptance is impossible until handoff. Duplicate epochs and incomplete or wrongly scoped sets are rejected.",
     tags: ["Workspaces"],
     requestBody: {
       type: "object", additionalProperties: false, required: ["email", "role"],
       properties: {
         email: { type: "string", format: "email" },
         role: { type: "string", enum: ["reader", "editor", "member"] },
-        wrap: recipientWrapBody,
+        wraps: { type: "array", items: recipientWrapBody, minItems: 1, maxItems: 1000 },
       },
     },
     success: { status: 201, description: "the created invitation and its awaiting-key or pending status" },
@@ -804,11 +804,11 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["not_found", "forbidden"],
   }],
   ["patch", "/api/workspaces/:id/invitations/:invitationId", {
-    summary: "Install or replace an invitation's current-epoch recipient handoff",
-    description: "Resolves the recipient account and public key at handoff time and moves the invitation to pending.",
+    summary: "Install or replace an invitation's complete retained-epoch recipient handoff",
+    description: "Resolves the recipient account and public key at handoff time and moves the invitation to pending. wraps must cover every retained epoch exactly once, including the current epoch. Acceptance validates and installs the whole set atomically.",
     tags: ["Workspaces"],
     params: { invitationId: "the invitation uuid" },
-    requestBody: { type: "object", additionalProperties: false, required: ["wrap"], properties: { wrap: recipientWrapBody } },
+    requestBody: { type: "object", additionalProperties: false, required: ["wraps"], properties: { wraps: { type: "array", items: recipientWrapBody, minItems: 1, maxItems: 1000 } } },
     errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
   ["delete", "/api/workspaces/:id/invitations/:invitationId", {
@@ -1151,12 +1151,12 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/assets", {
     summary: "Multipart upload (magic-byte sniffed, audio extension fallback; CAS by sha256)",
     description:
-      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Sniffing runs first unless encrypted=1 declares a sealed upload with mimeType and iv. Optional multipart field objectId emits asset.attach. Multipart keyEpoch records the encryption epoch and must match the workspace current epoch; absence means legacy epoch 0. X-Workspace-Id selects and authorizes the workspace.",
+      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Sniffing runs first unless encrypted=1 declares a sealed upload with mimeType and iv. Keyed or sealed workspaces require encrypted=1 exactly; missing, 0, or other declarations refuse 409 e2ee_required. Optional objectId emits plaintext asset.attach only for an unkeyed legacy workspace; keyed clients author that envelope themselves. Multipart keyEpoch must match the workspace current epoch. X-Workspace-Id selects and authorizes the workspace.",
     tags: ["Assets"],
     requestBody: { type: "string", format: "binary", description: "multipart/form-data with one file part" },
     success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs, keyEpoch }" },
     requiredScope: "assets.write",
-    errors: ["validation_failed", "not_found", "forbidden", "conflict"],
+    errors: ["validation_failed", "not_found", "forbidden", "conflict", "e2ee_required"],
   }],
   ["get", "/api/assets/:id", {
     summary: "Download asset bytes (Range requests → 206)",
@@ -1211,10 +1211,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/relay/v2/batch", {
     summary: "Ingest a batch of envelopes (idempotent by envelope id)",
     description:
-      "Scoped API keys are rejected on the whole relay surface with 403 scope_denied — scoped keys are object-API credentials.",
+      "Scoped API keys are rejected on the whole relay surface with 403 scope_denied. Keyed or sealed workspaces reject plaintext envelope ingest with 409 e2ee_required; unkeyed legacy workspaces retain plaintext ingest.",
     tags: ["Relay"],
     requestBody: { type: "object", additionalProperties: true, required: ["envelopes"], properties: { envelopes: { type: "array", items: { type: "object", additionalProperties: true } } } },
-    errors: ["validation_failed", "scope_denied"],
+    errors: ["validation_failed", "scope_denied", "e2ee_required"],
   }],
   ["post", "/api/relay/v2/catch-up", {
     summary: "Envelopes after a seq cursor (paginated log read)",
@@ -1254,12 +1254,13 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["put", "/api/relay/v2/snapshot/data", {
     summary: "Publish a sealed snapshot checkpoint (raw body)",
     description:
-      "Publishes a client-produced checkpoint. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. The retired mode=import (a plaintext derived-image install) refuses with 404 and delegates to the client-side sealed import flows — the server never installs a plaintext image. A gzipped upload (Content-Encoding: gzip) is transparently decompressed before the store — the 512 MiB route cap bounds the COMPRESSED body; invalid gzip is rejected 400 and nothing is stored.",
+      "Publishes a client-produced checkpoint at the producer-covered upToSeq watermark, which is required and must not exceed the current workspace log tip when the write lock commits. Concurrent later ops remain outside the checkpoint and must be caught up. E2EE is the only mode: every checkpoint is a SEALED image by construction — the server stores the opaque blob without inspection (a corrupt sealed image fails loudly at client restore) and the snapshot row always carries sealed:true. The retired mode=import refuses with 404. A gzipped upload is transparently decompressed before the store; invalid gzip is rejected 400 and nothing is stored.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; nonnegative integer no greater than the current log tip", type: "integer", required: true },
       keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id, sequence watermark, and keyEpoch" },
@@ -1268,12 +1269,13 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["put", "/api/relay/v2/snapshot/data/part", {
     summary: "Stage one chunk of a multipart snapshot upload",
     description:
-      "Part of the multipart flow for checkpoint images past the single-body threshold: the client PUTs each chunk (index-addressed, ≤64 MiB, gzip transfer encoding like the single PUT — decompressed before staging) and commits with POST /snapshot/data/commit. Each index stages exactly once; a duplicate index is rejected 422. Stale part dirs from a torn upload are wiped at boot.",
+      "Part of the multipart flow for checkpoint images past the single-body threshold. The first part binds the upload id to its workspace, initiating principal, and producer-covered upToSeq; every later part and commit must repeat that binding. Each index stages exactly once; a duplicate index is rejected 422. Stale part dirs and bindings from a torn upload are wiped at boot.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
       upload: { description: "client-generated multipart upload id (uuid)", type: "string", required: true },
       index: { description: "zero-based part index", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; must match the first part on every later part", type: "integer", required: true },
     },
     success: { status: 201, description: "the staged upload id and index" },
     errors: ["validation_failed"],
@@ -1281,7 +1283,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/relay/v2/snapshot/data/commit", {
     summary: "Concatenate a multipart snapshot upload and store the checkpoint",
     description:
-      "Concatenates the upload's parts 0..parts-1 in order and stores the checkpoint — SEALED by construction like the single PUT (the server never inspects the bytes) — then deletes the staged parts. Unknown upload 404; a parts count that does not match the staged indexes 422.",
+      "Concatenates the upload's parts 0..parts-1 in order and stores the checkpoint at the upload's bound upToSeq, then deletes the staged parts. The workspace, principal, and upToSeq must match the first part; the watermark is revalidated against the current log tip under the write lock. Unknown upload 404; a parts count that does not match the staged indexes 422.",
     tags: ["Relay"],
     query: {
       workspaceId: { description: "workspace uuid", type: "string", required: true },
@@ -1289,6 +1291,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       parts: { description: "number of parts (must match the staged indexes exactly)", type: "integer", required: true },
       physical: { description: "HLC physical component", type: "integer", required: true },
       logical: { description: "HLC logical component", type: "integer", required: true },
+      upToSeq: { description: "producer-covered sequence watermark; nonnegative integer no greater than the current log tip", type: "integer", required: true },
       keyEpoch: { description: "snapshot key epoch; must match both the sealed header and current workspace epoch (legacy absence/header means 0)", type: "integer" },
     },
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
@@ -1396,8 +1399,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
 
   // --- isolated shared spaces -------------------------------------------------
   ["post", "/api/shared-spaces", {
-    summary: "Link a source subtree to an independently keyed shared workspace (owner only)",
-    description: "Creates a metadata-only shared-space record and never copies content or keys through the relay. The client performs keyed bootstrap and mirroring. Active roots and target workspaces are unique.",
+    summary: "Link a source subtree to an independently keyed shared workspace (both workspace owners required)",
+    description: "Creates a metadata-only shared-space record and never copies content or keys through the relay. Account callers must own both source and target workspaces. The client performs keyed bootstrap and mirroring. Active roots and target workspaces are unique.",
     tags: ["Shares"],
     requestBody: {
       type: "object", additionalProperties: false, required: ["sourceWorkspaceId", "rootNodeId", "sharedWorkspaceId"],
@@ -1407,15 +1410,18 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "forbidden"],
   }],
   ["get", "/api/shared-spaces", {
-    summary: "List active shared spaces for a source workspace (owner only)",
-    description: "Returns metadata only: source/root/target ids, owner, and lifecycle timestamps. No titles, keys, plaintext, or mirror mappings.",
+    summary: "List shared spaces for a source or target workspace (owner only)",
+    description: "Exactly one of sourceWorkspaceId or sharedWorkspaceId selects the owner-scoped discovery direction. Returns metadata only: source/root/target ids, owner, and lifecycle timestamps. No titles, keys, plaintext, or mirror mappings.",
     tags: ["Shares"],
-    query: { sourceWorkspaceId: { type: "string", description: "source workspace UUID" } },
+    query: {
+      sourceWorkspaceId: { type: "string", description: "source workspace UUID; mutually exclusive with sharedWorkspaceId" },
+      sharedWorkspaceId: { type: "string", description: "target workspace UUID; mutually exclusive with sourceWorkspaceId" },
+    },
     success: { description: "{ spaces: metadata-only records }" },
     errors: ["validation_failed", "forbidden"],
   }],
   ["delete", "/api/shared-spaces/:id", {
-    summary: "Revoke a shared-space link and its mirror leadership (owner only)",
+    summary: "Revoke a shared-space link and its mirror leadership (source or target workspace owner)",
     tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
   }],
   ["get", "/api/shared-spaces/:id/state", {

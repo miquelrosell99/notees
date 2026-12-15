@@ -166,7 +166,7 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       throw new AppError(422, "validation_failed", "upload exceeded the multipart size limit");
     }
     // E2EE uploads: the client DECLARES encryption via multipart
-    // fields (encrypted / mimeType / iv) — sniffing is impossible over
+    // fields (encrypted=1 / mimeType / iv) — sniffing is impossible over
     // ciphertext, so the declared type is trusted ONLY on this arm; a
     // plaintext client cannot smuggle a declared type past sniffing.
     const fields = file.fields as Record<string, unknown>;
@@ -176,7 +176,21 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         ? String((field as { value: unknown }).value)
         : null;
     };
-    const declaredEncrypted = textField("encrypted") !== null;
+    const declaredEncrypted = textField("encrypted") === "1";
+    const workspaceId = workspaceFor(ctx, request);
+    const resolved = resolvePrincipal(ctx, request);
+    if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+    authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
+    if (
+      (ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId)) &&
+      !declaredEncrypted
+    ) {
+      throw new AppError(
+        409,
+        "e2ee_required",
+        "workspace is end-to-end encrypted — asset uploads must declare encrypted=1 with sealed bytes",
+      );
+    }
     let mimeType: string;
     let iv: string | null;
     if (declaredEncrypted) {
@@ -207,20 +221,36 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (bytes.length > cap) {
       throw new AppError(422, "validation_failed", `file exceeds the ${sniffed.category} size cap (${cap} bytes)`);
     }
-    const workspaceId = workspaceFor(ctx, request);
     const rawEpoch = textField("keyEpoch");
     const keyEpoch = rawEpoch === null ? 0 : Number(rawEpoch);
     if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0 || (rawEpoch !== null && String(keyEpoch) !== rawEpoch)) {
       throw new AppError(422, "validation_failed", "keyEpoch must be a nonnegative safe integer");
+    }
+    const objectId = textField("objectId");
+    if (objectId !== null && !z.string().uuid().safeParse(objectId).success) {
+      throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
     }
     const hash = createHash("sha256").update(bytes).digest("hex");
     const path = assetPath(ctx, workspaceId, hash);
     const assetId = uuidv7();
     const uploadedAt = new Date().toISOString();
     await ctx.workspaceWrites.runExclusive(workspaceId, () => {
-      const resolved = resolvePrincipal(ctx, request);
-      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
       authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
+      const encryptionRequired = ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId);
+      if (encryptionRequired && !declaredEncrypted) {
+        throw new AppError(
+          409,
+          "e2ee_required",
+          "workspace is end-to-end encrypted — asset uploads must declare encrypted=1 with sealed bytes",
+        );
+      }
+      if (encryptionRequired && objectId !== null) {
+        throw new AppError(
+          409,
+          "e2ee_required",
+          "workspace is end-to-end encrypted — author asset.attach through a keyed client instead of the plaintext upload route",
+        );
+      }
       assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
       if (!existsSync(path)) {
         mkdirSync(dirname(path), { recursive: true });
@@ -240,14 +270,8 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     });
 
     // Optional attach to an object: multipart text field "objectId".
-    const objectId = textField("objectId");
     let attachedTo: string | null = null;
     if (objectId !== null) {
-      if (!z.string().uuid().safeParse(objectId).success) {
-        throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
-      }
-      const resolved = resolvePrincipal(ctx, request);
-      if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
       const { outcome } = await ctx.submit({
         workspaceId,
         principal: resolved.principal,

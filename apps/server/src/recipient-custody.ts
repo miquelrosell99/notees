@@ -125,3 +125,7 @@ export function validateRecipientWrap(
 export function parseStoredWrap(json: string): RecipientWorkspaceKeyWrap {
   return JSON.parse(json) as RecipientWorkspaceKeyWrap;
 }
+
+export function parseStoredWraps(json: string): RecipientWorkspaceKeyWrap[] {
+  return JSON.parse(json) as RecipientWorkspaceKeyWrap[];
+}

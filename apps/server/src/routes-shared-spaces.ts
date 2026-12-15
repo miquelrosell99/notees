@@ -24,7 +24,15 @@ const createBodySchema = z
     message: "a shared space requires an independent target workspace",
   });
 
-const listQuerySchema = z.object({ sourceWorkspaceId: z.string().uuid() }).strict();
+const listQuerySchema = z
+  .object({
+    sourceWorkspaceId: z.string().uuid().optional(),
+    sharedWorkspaceId: z.string().uuid().optional(),
+  })
+  .strict()
+  .refine((query) => (query.sourceWorkspaceId === undefined) !== (query.sharedWorkspaceId === undefined), {
+    message: "exactly one of sourceWorkspaceId or sharedWorkspaceId is required",
+  });
 const spaceParamsSchema = z.object({ id: z.string().uuid() }).strict();
 const leaderBodySchema = z.object({ leaderId: z.string().min(1).max(128) }).strict();
 const historyQuerySchema = z
@@ -79,22 +87,31 @@ function historyView(entry: SharedSpaceHistoryEntry): SharedSpaceHistoryEntry {
   };
 }
 
-function requireSourceManager(
+function requireWorkspaceManager(
   ctx: ServerContext,
   request: FastifyRequest,
-  sourceWorkspaceId: string,
+  workspaceId: string,
+  side: "source" | "target",
 ): ResolvedRequest {
   const resolved = resolvePrincipal(ctx, request);
   if (resolved === null) {
     throw new AppError(401, "unauthenticated", "invalid or missing credentials");
   }
   if (resolved.principal.kind === "apikey" || resolved.principal.isAdmin) return resolved;
-  const role = ctx.auth.membership(sourceWorkspaceId, resolved.principal.userId);
-  if (role === null) throw new AppError(404, "not_found", "no such source workspace");
+  const role = ctx.auth.membership(workspaceId, resolved.principal.userId);
+  if (role === null) throw new AppError(404, "not_found", `no such ${side} workspace`);
   if (role !== "owner") {
-    throw new AppError(403, "forbidden", "managing shared spaces requires the source workspace owner role");
+    throw new AppError(403, "forbidden", `managing shared spaces requires the ${side} workspace owner role`);
   }
   return resolved;
+}
+
+function requireSourceManager(ctx: ServerContext, request: FastifyRequest, sourceWorkspaceId: string): ResolvedRequest {
+  return requireWorkspaceManager(ctx, request, sourceWorkspaceId, "source");
+}
+
+function requireTargetManager(ctx: ServerContext, request: FastifyRequest, sharedWorkspaceId: string): ResolvedRequest {
+  return requireWorkspaceManager(ctx, request, sharedWorkspaceId, "target");
 }
 
 function actorUserId(resolved: ResolvedRequest): string | null {
@@ -124,7 +141,18 @@ function requireSpaceManager(
     if (row === null) throw new SharedSpaceStorageError("not_found", "no such shared space");
     return row;
   });
-  const resolved = requireSourceManager(ctx, request, sharedSpace.sourceWorkspaceId);
+  const resolved = resolvePrincipal(ctx, request);
+  if (resolved === null) {
+    throw new AppError(401, "unauthenticated", "invalid or missing credentials");
+  }
+  if (resolved.principal.kind === "user" && !resolved.principal.isAdmin) {
+    const sourceRole = ctx.auth.membership(sharedSpace.sourceWorkspaceId, resolved.principal.userId);
+    const targetRole = ctx.auth.membership(sharedSpace.sharedWorkspaceId, resolved.principal.userId);
+    if (sourceRole === null && targetRole === null) throw new AppError(404, "not_found", "no such shared space");
+    if (sourceRole !== "owner" && targetRole !== "owner") {
+      throw new AppError(403, "forbidden", "managing shared spaces requires a source or target workspace owner role");
+    }
+  }
   return { resolved, sharedSpace };
 }
 
@@ -147,6 +175,7 @@ export function registerSharedSpaceRoutes(
   app.post("/shared-spaces", async (request, reply) => {
     const body = parse(createBodySchema, request.body ?? {}, "invalid shared-space request");
     const resolved = requireSourceManager(ctx, request, body.sourceWorkspaceId);
+    requireTargetManager(ctx, request, body.sharedWorkspaceId);
     const sharedSpace = storageCall(() =>
       storage.create({
         sourceWorkspaceId: body.sourceWorkspaceId,
@@ -162,10 +191,12 @@ export function registerSharedSpaceRoutes(
 
   app.get("/shared-spaces", async (request) => {
     const query = parse(listQuerySchema, request.query ?? {}, "invalid shared-space list query");
-    requireSourceManager(ctx, request, query.sourceWorkspaceId);
-    return {
-      sharedSpaces: storage.list(query.sourceWorkspaceId).map(sharedSpaceView),
-    };
+    if (query.sourceWorkspaceId !== undefined) {
+      requireSourceManager(ctx, request, query.sourceWorkspaceId);
+      return { sharedSpaces: storage.list(query.sourceWorkspaceId).map(sharedSpaceView) };
+    }
+    requireTargetManager(ctx, request, query.sharedWorkspaceId!);
+    return { sharedSpaces: storage.listTarget(query.sharedWorkspaceId!).map(sharedSpaceView) };
   });
 
   app.delete("/shared-spaces/:id", async (request) => {

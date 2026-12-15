@@ -224,7 +224,7 @@ describe("E2EE sync boundary", () => {
     // envelopes skip the server's apply, so its projection is near-empty) —
     // and the row is NOT sealed.
     const emptyImage = new Store().snapshot();
-    relay.putSnapshot(emptyImage, { physical: T0 + 50, logical: 0 }); // sealed defaults to false
+    relay.putSnapshot(emptyImage, { physical: T0 + 50, logical: 0 }, relay.latestSeq); // sealed defaults to false
 
     // A fresh keyed device pulls. Restoring the empty image + jumping the
     // cursor to upToSeq would blank the workspace (the incident); decrypting

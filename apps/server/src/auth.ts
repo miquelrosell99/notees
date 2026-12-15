@@ -27,7 +27,7 @@ import { uuidv7 } from "uuidv7";
 import type { AccountAgreementPublicJwk, RecipientWorkspaceKeyWrap } from "@notees/protocol";
 
 import type { ShareDualWriteSink } from "./share-envelope.js";
-import { parseStoredWrap, type AccountKeys } from "./recipient-custody.js";
+import { parseStoredWrap, parseStoredWraps, validateRecipientWrap, type AccountKeys } from "./recipient-custody.js";
 import { AppError } from "./errors.js";
 
 const scrypt = promisify(scryptCb) as unknown as (
@@ -139,12 +139,12 @@ export interface WorkspaceInvitation {
   createdBy: string;
   createdAt: number;
   updatedAt: number;
+  wraps: RecipientWorkspaceKeyWrap[];
 }
 
 export interface StoredWorkspaceInvitation extends WorkspaceInvitation {
   recipientPublicJwk: AccountAgreementPublicJwk | null;
   recipientFingerprint: string | null;
-  wrap: RecipientWorkspaceKeyWrap | null;
 }
 
 /**
@@ -352,6 +352,7 @@ CREATE TABLE IF NOT EXISTS workspace_invitation (
     role TEXT NOT NULL,
     status TEXT NOT NULL,
     wrap_json TEXT,
+    wraps_json TEXT,
     created_by TEXT NOT NULL REFERENCES "user"(id),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
@@ -564,6 +565,7 @@ interface InvitationRaw {
   role: WorkspaceMemberRole;
   status: InvitationStatus;
   wrap_json: string | null;
+  wraps_json: string | null;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -582,7 +584,9 @@ function toInvitation(row: InvitationRaw): StoredWorkspaceInvitation {
     updatedAt: row.updated_at,
     recipientPublicJwk: row.recipient_public_jwk === null ? null : JSON.parse(row.recipient_public_jwk) as AccountAgreementPublicJwk,
     recipientFingerprint: row.recipient_fingerprint,
-    wrap: row.wrap_json === null ? null : parseStoredWrap(row.wrap_json),
+    wraps: row.wraps_json !== null
+      ? parseStoredWraps(row.wraps_json)
+      : row.wrap_json === null ? [] : [parseStoredWrap(row.wrap_json)],
   };
 }
 
@@ -653,6 +657,19 @@ export class AuthStorage {
     }
     if (!workspaceColumns.has("current_key_epoch")) {
       this.db.exec("ALTER TABLE workspace ADD COLUMN current_key_epoch INTEGER NOT NULL DEFAULT 0");
+    }
+    const invitationColumns = new Set(
+      (this.db.pragma("table_info(workspace_invitation)") as { name: string }[]).map((c) => c.name),
+    );
+    if (!invitationColumns.has("wraps_json")) {
+      this.db.exec("ALTER TABLE workspace_invitation ADD COLUMN wraps_json TEXT");
+    }
+    const legacyInvitationWraps = this.db
+      .prepare("SELECT id, wrap_json FROM workspace_invitation WHERE wrap_json IS NOT NULL AND wraps_json IS NULL")
+      .all() as Array<{ id: string; wrap_json: string }>;
+    const storeInvitationWraps = this.db.prepare("UPDATE workspace_invitation SET wraps_json = ? WHERE id = ?");
+    for (const row of legacyInvitationWraps) {
+      storeInvitationWraps.run(JSON.stringify([parseStoredWrap(row.wrap_json)]), row.id);
     }
     const prefColumns = new Set(
       (this.db.pragma("table_info(user_prefs)") as { name: string }[]).map((c) => c.name),
@@ -1596,6 +1613,13 @@ export class AuthStorage {
     return rows.map((row) => parseStoredWrap(row.wrap_json));
   }
 
+  workspaceKeyEpochs(workspaceId: string): number[] {
+    const rows = this.db
+      .prepare("SELECT DISTINCT key_epoch FROM workspace_recipient_key WHERE workspace_id = ? ORDER BY key_epoch ASC")
+      .all(workspaceId) as Array<{ key_epoch: number }>;
+    return rows.map((row) => row.key_epoch);
+  }
+
   legacyWrapForCreator(workspaceId: string, userId: string): string | undefined {
     const row = this.db
       .prepare(
@@ -1662,7 +1686,7 @@ export class AuthStorage {
     recipientPublicJwk: AccountAgreementPublicJwk | null;
     recipientFingerprint: string | null;
     role: WorkspaceMemberRole;
-    wrap: RecipientWorkspaceKeyWrap | null;
+    wraps: RecipientWorkspaceKeyWrap[];
     createdBy: string;
   }): StoredWorkspaceInvitation {
     const id = uuidv7();
@@ -1671,7 +1695,7 @@ export class AuthStorage {
       .prepare(
         `INSERT INTO workspace_invitation
            (id, workspace_id, email, recipient_user_id, recipient_public_jwk, recipient_fingerprint,
-            role, status, wrap_json, created_by, created_at, updated_at)
+            role, status, wraps_json, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
@@ -1682,8 +1706,8 @@ export class AuthStorage {
         input.recipientPublicJwk === null ? null : JSON.stringify(input.recipientPublicJwk),
         input.recipientFingerprint,
         input.role,
-        input.wrap === null ? "awaiting-key" : "pending",
-        input.wrap === null ? null : JSON.stringify(input.wrap),
+        input.wraps.length === 0 ? "awaiting-key" : "pending",
+        input.wraps.length === 0 ? null : JSON.stringify(input.wraps),
         input.createdBy,
         now,
         now,
@@ -1714,23 +1738,23 @@ export class AuthStorage {
     return rows.map(toInvitation);
   }
 
-  updateInvitationWrap(invitationId: string, input: {
+  updateInvitationWraps(invitationId: string, input: {
     recipientUserId: string;
     recipientPublicJwk: AccountAgreementPublicJwk;
     recipientFingerprint: string;
-    wrap: RecipientWorkspaceKeyWrap;
+    wraps: RecipientWorkspaceKeyWrap[];
   }): StoredWorkspaceInvitation {
     const result = this.db
       .prepare(
         `UPDATE workspace_invitation SET recipient_user_id = ?, recipient_public_jwk = ?,
-           recipient_fingerprint = ?, wrap_json = ?, status = 'pending', updated_at = ?
+           recipient_fingerprint = ?, wraps_json = ?, status = 'pending', updated_at = ?
          WHERE id = ? AND status IN ('awaiting-key', 'pending')`,
       )
       .run(
         input.recipientUserId,
         JSON.stringify(input.recipientPublicJwk),
         input.recipientFingerprint,
-        JSON.stringify(input.wrap),
+        JSON.stringify(input.wraps),
         Date.now(),
         invitationId,
       );
@@ -1753,17 +1777,39 @@ export class AuthStorage {
     const run = this.db.transaction(() => {
       const invitation = this.invitation(invitationId);
       if (invitation === null) throw new AppError(404, "not_found", "no such invitation");
-      if (invitation.status !== "pending" || invitation.wrap === null || invitation.recipientUserId !== userId) {
-        throw new AppError(409, "conflict", "invitation has no usable recipient wrap");
+      if (invitation.status !== "pending" || invitation.wraps.length === 0 || invitation.recipientUserId !== userId) {
+        throw new AppError(409, "conflict", "invitation has no usable recipient wraps");
       }
       if (this.membership(invitation.workspaceId, userId) !== null) {
         throw new AppError(409, "conflict", "account is already a workspace member");
       }
-      if (invitation.wrap.keyEpoch !== this.currentKeyEpoch(invitation.workspaceId)) {
-        throw new AppError(409, "conflict", "invitation wrap is for a stale key epoch; ask the owner for a new handoff");
+      const currentEpoch = this.currentKeyEpoch(invitation.workspaceId);
+      const expectedEpochs = new Set(this.workspaceKeyEpochs(invitation.workspaceId));
+      expectedEpochs.add(currentEpoch);
+      const seenEpochs = new Set<number>();
+      const validatedWraps: RecipientWorkspaceKeyWrap[] = [];
+      for (const wrap of invitation.wraps) {
+        const raw = wrap as { keyEpoch?: unknown } | null;
+        const keyEpoch = typeof raw?.keyEpoch === "number" ? raw.keyEpoch : -1;
+        const validated = validateRecipientWrap(wrap, {
+          workspaceId: invitation.workspaceId,
+          recipientId: userId,
+          keyEpoch,
+        });
+        if (seenEpochs.has(validated.keyEpoch)) {
+          throw new AppError(422, "validation_failed", "invitation wraps must not repeat a key epoch");
+        }
+        seenEpochs.add(validated.keyEpoch);
+        validatedWraps.push(validated);
+      }
+      if (!seenEpochs.has(currentEpoch)) {
+        throw new AppError(409, "conflict", "invitation wraps omit the current key epoch; ask the owner for a new handoff");
+      }
+      if (seenEpochs.size !== expectedEpochs.size || [...expectedEpochs].some((epoch) => !seenEpochs.has(epoch))) {
+        throw new AppError(422, "validation_failed", "invitation wraps must cover every retained key epoch exactly once");
       }
       this.addMember(invitation.workspaceId, userId, invitation.role);
-      this.installRecipientWrap(invitation.wrap);
+      for (const wrap of validatedWraps) this.installRecipientWrap(wrap);
       this.db
         .prepare("UPDATE workspace_invitation SET status = 'accepted', updated_at = ? WHERE id = ?")
         .run(Date.now(), invitationId);

@@ -225,9 +225,10 @@ describe("client-chosen id — POST /api/workspaces (offline adoption)", () => {
 
 describe("keying gate — POST /api/workspaces/:id/clone", () => {
   async function keyedSourceWithPage(token: string): Promise<string> {
-    const created = await createWorkspace(token, { name: "source", wrappedKey: "c291cmNl" });
-    expect(created.statusCode).toBe(201);
-    const { id } = created.json() as { id: string };
+    const me = await server!.app.inject({ method: "GET", url: "/api/auth/me", headers: sessionHeaders(token) });
+    const userId = me.json().id as string;
+    const id = server!.ctx.auth.createWorkspace({ name: "source", createdBy: userId });
+    server!.ctx.auth.addMember(id, userId, "owner");
     // The clone's snapshot image must pass the seed-parity gate — the source
     // baseline carries the full seed manifest.
     await seedSystem(server!, id);
@@ -235,6 +236,7 @@ describe("keying gate — POST /api/workspaces/:id/clone", () => {
       testEnvelope({ workspaceId: id, opType: "object.create", payload: pagePayload("cloned page") }),
     ]);
     expect(seeded.statusCode).toBe(200);
+    server!.ctx.auth.putWorkspaceKey(id, "c291cmNl");
     return id;
   }
 
