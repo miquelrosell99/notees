@@ -243,8 +243,6 @@ describe("confidential shares", () => {
           method: "POST",
           url: "/api/confidential-shares",
           headers: { "content-type": "application/json", ...server.authHeaders },
-<<<<<<< HEAD
-=======
           payload: publishBody(crypto.randomUUID()),
         })
       ).statusCode,
@@ -280,7 +278,6 @@ describe("confidential shares", () => {
           method: "POST",
           url: "/api/confidential-shares",
           headers: { "content-type": "application/json", ...server.authHeaders },
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
           payload: { ...base, artifact: "x".repeat(5 * 1024 * 1024 + 1) },
         })
       ).statusCode,

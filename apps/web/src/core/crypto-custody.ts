@@ -591,14 +591,11 @@ export async function ensureWorkspaceKey(
 }
 
 /**
- * The READ-ONLY open path (keying is deliberate): fetch the wrapped key and
- * unwrap it — NEVER generate or store one. Resolves null when the server
- * holds no wrapped key (404): the workspace is plaintext and stays plaintext
- * until the user keys it (creation carries the bundle; the banner action
- * calls `ensureWorkspaceKey`). A stored key that does not open under this
- * master is a real error state (thrown, never silently degraded). Caches the
- * unwrapped key like `ensureWorkspaceKey`, so later opens and the asset path
- * reuse it without another GET.
+ * The READ-ONLY legacy-custody open path: fetch the wrapped key and unwrap it,
+ * never generating or storing one. Resolves null when the server has no legacy
+ * wrapped key so the caller can continue recipient-wrap resolution or fail
+ * closed. A stored key that does not open under this master is a real error
+ * state. The unwrapped key is cached for later opens and the asset path.
  */
 export async function readWorkspaceKey(
   serverUrl: string,
@@ -675,6 +672,22 @@ export async function getCachedWorkspaceKey(workspaceId: string): Promise<Uint8A
   return deviceKey === null ? null : exportWorkspaceKey(deviceKey);
 }
 
+/** Resolve the exact epoch declared by a sealed asset, never substituting the newest key. */
+export async function getCachedWorkspaceKeyAtEpoch(
+  workspaceId: string,
+  keyEpoch: number,
+): Promise<Uint8Array | null> {
+  if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0) return null;
+  const restored = await getDeviceWorkspaceKeyring(workspaceId);
+  const key = restored.keys.get(keyEpoch);
+  if (key !== undefined) return exportWorkspaceKey(key);
+  if (keyEpoch === 0 && restored.keys.size === 0) {
+    const legacy = workspaceKeyCache.get(workspaceId);
+    if (legacy !== undefined) return exportWorkspaceKey(legacy);
+  }
+  return null;
+}
+
 /**
  * The device-custody key of an offline-born workspace, restoring it from
  * custody or GENERATING + persisting one when custody is empty (Task 9).
@@ -699,7 +712,7 @@ export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Ui
     await persistDeviceWorkspaceKey(workspaceId, key);
   } catch (error) {
     console.warn(
-      "[notees-web] offline workspace key not persisted — reloads will open this workspace keyless:",
+      "[notees-web] offline workspace key not persisted — reloads will require an unlocked custody record:",
       error,
     );
   }
@@ -716,8 +729,8 @@ export async function ensureOfflineWorkspaceKey(workspaceId: string): Promise<Ui
  * (exactly like the persisted master handle and the session token), so this
  * trades "device compromise exposes the keys" for "outage edits are sealed" —
  * the same trade every offline-first E2EE client makes. The CALLER warns on
- * failure (this throws): an un-persisted key degrades to today's keyless
- * outage fallback, never the open.
+ * failure (this throws): an un-persisted key makes the next offline open fail
+ * closed until custody can be resolved again.
  */
 export async function persistWorkspaceKeyForDevice(
   workspaceId: string,

@@ -169,7 +169,7 @@ export interface ShellHelpers {
 const HELP_TEXT = `notees shell helpers (object API, top-level await works; scripts run in a
 vm without require/fs — feed ids inline, and prefer a script file over a
 giant heredoc):
-  api                                        raw ApiClient: the surviving server routes (auth, assets, property-schema CRUD, coordination reads)
+  api                                        raw ApiClient: the surviving server routes (auth, assets, operation feed, coordination reads)
   get(id)                                    fetch an object (contentAst + authored properties) — the local derived store
   list(opts?)                                list objects -> array (opts: isClass, isEmbedded, class, q, property, limit, cursor)
   search(q, opts?)                           full-text search -> results array (opts: isClass, isEmbedded, limit)
@@ -474,7 +474,7 @@ async function probe(client: ApiClient): Promise<void> {
     );
   }
   try {
-    await client.getJson<unknown>("/api/property-schemas");
+    await client.getJson<unknown>("/api/operations?limit=1");
   } catch (error) {
     throw new CliError(
       error instanceof CliError ? error.exitCode : EXIT.auth,

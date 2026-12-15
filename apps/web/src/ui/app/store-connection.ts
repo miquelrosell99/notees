@@ -166,11 +166,9 @@ export const ADOPTION_NEEDS_PASSWORD_COPY =
  * Offline workspaces are keyed at CREATION: the "Work offline" bootstrap
  * generates a device-local key and persists it in IndexedDB custody
  * (`master-key-storage.ts`, store `workspaceKeys`) before connecting, so the
- * open here RESTORES that key — locked is impossible (the key is
- * device-local, there is nothing to unwrap). Empty custody opens keyless,
- * indeterminate (never locked, never plaintext). A non-secure context cannot
- * mint that key at all — the bootstrap refuses, so no plaintext offline
- * workspace exists either.
+ * open here RESTORES that key. Empty custody fails closed with a locked open;
+ * an indeterminate offline workspace never becomes plaintext. A non-secure
+ * context cannot mint that key at all — the bootstrap refuses too.
  *
  * DEVICE CUSTODY (the outage-hole close): the same `workspaceKeys` store also
  * holds the key of ANY workspace opened online — `openStoreConnection`
@@ -270,13 +268,10 @@ export async function resolveWorkspaceKey(
   options: ConnectOptions,
 ): Promise<WorkspaceKeyResolution> {
   if (options.isOffline) {
-    // Device-local custody (Task 9): the offline workspace's key was
-    // generated at creation and lives in IndexedDB beside the master record.
-    // Locked is impossible — nothing to unwrap. Empty custody (persist
-    // failed at creation, or a pre-Task-9 workspace) opens keyless,
-    // indeterminate.
+    // Device-local custody restores the offline workspace's sealed keyring.
+    // Empty custody fails closed: no network answer exists to prove a keyless open safe.
     const restored = await resolvedDeviceKeyring(workspaceId);
-    return restored ?? { key: undefined, locked: false, plaintext: false };
+    return restored ?? { key: undefined, locked: true, plaintext: false };
   }
   const master = currentMasterKey();
   if (master !== null) {
@@ -330,8 +325,7 @@ export async function resolveWorkspaceKey(
       // plaintext writes, and custody lets it stay keyed without the server).
       const custody = await resolvedDeviceKeyring(workspaceId);
       if (custody !== null) return custody;
-      const locked = !(error instanceof AuthRequestError);
-      return { key: undefined, locked, plaintext: false };
+      return { key: undefined, locked: true, plaintext: false };
     }
   }
   if (options.credentialType === "session") {
@@ -355,7 +349,7 @@ export async function resolveWorkspaceKey(
       if (error instanceof AuthRequestError) throw error;
       const custody = await resolvedDeviceKeyring(workspaceId);
       if (custody !== null) return custody;
-      return { key: undefined, locked: false, plaintext: false };
+      return { key: undefined, locked: true, plaintext: false };
     }
   }
   // API-key session: no password path and the key route is user custody (the
@@ -391,7 +385,7 @@ export async function resolveWorkspaceKey(
   }
   return {
     key: undefined,
-    locked: encrypted,
+    locked: listing === null || encrypted,
     plaintext: entry !== undefined && !encrypted,
   };
 }
@@ -473,8 +467,8 @@ export async function openStoreConnection(
   // (an outage, a reload whose master record is missing) restores the key
   // and opens SEALED — outage edits stay sealed in the outbox instead of
   // going out plaintext on recovery. Warn-and-continue on failure: an
-  // un-persisted key degrades to the keyless outage fallback, never the
-  // open. (The offline arm's key came FROM custody — no rewrite needed.)
+  // un-persisted key makes a later outage open fail closed. (The offline
+  // arm's key came FROM custody — no rewrite needed.)
   if (!options.isOffline && workspaceKey !== undefined) {
     try {
       if (resolution.keyring !== undefined) {

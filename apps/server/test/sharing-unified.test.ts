@@ -1,25 +1,5 @@
-<<<<<<< HEAD
-/**
- * Unified sharing API tests — the consolidation's slice 2:
- *
- *  - GET /api/sharing/shares aggregates all three kinds with lifecycle-only
- *    rows: NO token, NO artifact bytes anywhere in the response;
- *  - DELETE /api/sharing/shares/:id revokes immediately and mirrors into the
- *    retained legacy table (a rollback to legacy reads cannot resurrect);
- *  - GET /api/sharing/inbox aggregates pending grants + confidential shares
- *    with item shapes byte-identical to the legacy inbox routes;
- *  - the public route resolves tokens BY DIGEST against the envelope,
- *    revocation takes effect on the next request, expiry records its audit
- *    event exactly once, and artifact serves record access_ok;
- *  - the legacy routes keep their byte-compatible transition behavior
- *    (the management list still carries tokens there — the envelope surface
- *    is the digest-only one).
- */
-
-=======
 import Database from "better-sqlite3";
 import { join } from "node:path";
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
 import { afterEach, describe, expect, it } from "vitest";
 
 import { hashPassword } from "../src/auth.js";
@@ -212,32 +192,10 @@ describe("the envelope-backed public route", () => {
     const unknown = await server.app.inject({ method: "GET", url: "/s/never-existed-000000000000000000" });
     expect(first.statusCode).toBe(404);
     expect(second.body).toBe(unknown.body);
-<<<<<<< HEAD
-
-    const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: envelopeRow.id });
-    expect(events.filter((e) => e.event === "expire")).toHaveLength(1);
-    expect(events.filter((e) => e.event === "access_denied")).toHaveLength(2);
-  });
-});
-
-describe("legacy routes keep their transition behavior (thin aliases)", () => {
-  it("the old management list still carries tokens; the envelope list never does", async () => {
-    server = await makeTestServer();
-    const nodeId = await createNode("Aliases");
-    const link = await mintLink(nodeId);
-
-    const legacy = await server.app.inject({ method: "GET", url: "/api/shares", headers: server.authHeaders });
-    expect(legacy.json().shares[0].token).toBe(link.token);
-    expect(legacy.json().shares[0].urlPath).toBe(`/s/${link.token}`);
-
-    const unified = await server.app.inject({ method: "GET", url: "/api/sharing/shares", headers: server.authHeaders });
-    expect(unified.body).not.toContain(link.token);
-=======
     const events = server.ctx.shareEnvelope.listAudit(server.ctx.defaultWorkspace, { shareId: link.id });
     expect(events.filter((event) => event.event === "expire")).toHaveLength(1);
     expect(events.filter((event) => event.event === "access_denied")).toHaveLength(2);
     expect(server.ctx.shareEnvelope.get(link.id)!.accessCount).toBe(0);
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
   });
 });
 

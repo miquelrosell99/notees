@@ -287,8 +287,7 @@ export class WorkspaceClientServer {
   }
 
   /**
-   * Record an uploaded asset on a node (asset.attach op, the same envelope
-   * the server submits when the multipart carries an objectId). Enqueued
+   * Record an uploaded asset on a node (asset.attach op). Enqueued
    * client-side so the derived node_asset row — and with it the attachment
    * chip's name/download read — is local immediately (local-first), then
    * pushed with the rest of the outbox.

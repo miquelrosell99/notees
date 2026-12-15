@@ -144,16 +144,6 @@ class NoteesWindow(Adw.ApplicationWindow):
         )
         self._locked_banner.connect("button-clicked", self._on_locked_sign_in)
         self._workspace_locked = False
-        # The server-reindex banner (the reindex-observability slice): a slim
-        # strip while the server's derived projection rebuilds — mid-rebuild
-        # reads answer incomplete results. Advisory: never blocks anything,
-        # hidden in the steady state.
-        self._reindex_banner = Adw.Banner(
-            title="The server is rebuilding its search index — results may be incomplete until it finishes",
-            revealed=False,
-        )
-        self._readiness_timer: int | None = None
-        self._readiness_unknown = True
         # Sync reachability for the hubs' offline banner: set on a failed
         # sync round, cleared on the next success. Reads never gate on it
         # (the local mirror answers offline — the offline-first contract).
@@ -805,9 +795,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         old_engine = self._engine
         if old_engine is not None:
             old_engine.stop_realtime()
-        self._cancel_readiness_watch()
         actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
-        self._start_readiness_watch(client, workspace_id)
 
         # The crypto is a constructor requirement (E2EE is the only mode):
         # resolve the workspace key on the worker FIRST, then construct the
@@ -840,56 +828,6 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
-
-    def _start_readiness_watch(self, client: NoteesClient, workspace_id: str) -> None:
-        """Poll the server's projection readiness while it reports not-ready
-        (the reindex-observability slice): mid-rebuild reads answer incomplete
-        results, so the banner says so. One probe per tick on the worker
-        thread; the done callback owns the NEXT timer — reschedule only while
-        the answer is False, go quiet on ready/unknown (or a workspace
-        switch)."""
-        self._cancel_readiness_watch()
-
-        def tick() -> bool:
-            if self._workspace_id != workspace_id or self._readiness_timer is None:
-                self._readiness_timer = None
-                return False
-            self._readiness_timer = None  # a probe is in flight; done() owns the next timer
-
-            def work() -> bool | None:
-                try:
-                    return client.stats(workspace_id).projection_ready
-                except Exception:
-                    return None
-
-            def done(ready: bool | None) -> None:
-                if self._workspace_id != workspace_id:
-                    return
-                self._readiness_banner_set(ready is False)
-                if ready is False:
-                    self._readiness_timer = GLib.timeout_add_seconds(30, tick)
-                else:
-                    self._readiness_timer = None
-
-            def failed(_error: object) -> None:
-                if self._workspace_id == workspace_id:
-                    self._readiness_timer = GLib.timeout_add_seconds(30, tick)
-
-            run_in_worker(work, on_done=done, on_error=failed)
-            return False
-
-        # First probe runs immediately — the rebuild window matters most at
-        # open / right after a server update.
-        self._readiness_timer = GLib.timeout_add_seconds(0, tick)
-
-    def _readiness_banner_set(self, revealed: bool) -> None:
-        self._reindex_banner.set_revealed(revealed)
-
-    def _cancel_readiness_watch(self) -> None:
-        if self._readiness_timer is not None:
-            GLib.source_remove(self._readiness_timer)
-            self._readiness_timer = None
-        self._reindex_banner.set_revealed(False)
 
     def _on_sharing_clicked(self, *_args: object) -> None:
         client = self._require_client()

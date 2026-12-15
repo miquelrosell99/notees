@@ -6,10 +6,9 @@
  * down: it implements the few relay/coordination endpoints the sync engine
  * and the surviving reads touch, over an in-memory envelope log.
  *
- * - GET  /api/workspaces/:id/key            → the wrapped workspace key
- *                                             (E2EE-only: the relay is keyed;
- *                                             the CLI resolves custody via
- *                                             the machine-key route below)
+ * - GET  /api/workspaces/:id/keys           → epoch-0 legacy recipient custody
+ * - GET  /api/workspaces/:id/key            → the legacy wrapped workspace key
+ * - GET  /api/auth/keys                     → 404 (legacy singleton fallback)
  * - GET  /api/api-keys/self/custody         → {salt, wrappedMaster} wrapped
  *                                             under the PRESENTED token's
  *                                             machine key (deterministic)
@@ -122,6 +121,19 @@ export class FakeRelay {
       return this.json(responder.body(url), responder.status);
     }
 
+    if (method === "GET" && /^\/api\/workspaces\/[^/]+\/keys$/.test(url.pathname)) {
+      const custody = await buildFakeCustody();
+      const workspaceId = url.pathname.split("/")[3]!;
+      return this.json({
+        workspaceId,
+        currentEpoch: 0,
+        wraps: [],
+        legacyWrappedKey: { keyEpoch: 0, wrappedKey: custody.wrappedWorkspaceKey },
+      });
+    }
+    if (method === "GET" && url.pathname === "/api/auth/keys") {
+      return this.json(errorBody("not_found", "no account identity"), 404);
+    }
     if (method === "GET" && /^\/api\/workspaces\/[^/]+\/key$/.test(url.pathname)) {
       const custody = await buildFakeCustody();
       return this.json({ wrappedKey: custody.wrappedWorkspaceKey });

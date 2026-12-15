@@ -67,6 +67,13 @@ export const envelopeSchema = z
 
 export type Envelope = z.infer<typeof envelopeSchema>;
 
+/** Relay wire boundary: every envelope carries a sealed `$e` payload. */
+export const wireEnvelopeSchema = envelopeSchema.extend({
+  payload: encryptedPayloadSchema,
+});
+
+export type WireEnvelope = z.infer<typeof wireEnvelopeSchema>;
+
 export interface NewEnvelopeInput {
   workspaceId: string;
   actorId: string;

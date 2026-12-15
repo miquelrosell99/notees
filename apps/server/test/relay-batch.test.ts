@@ -174,27 +174,6 @@ describe("ingest validation (WIRE error shapes)", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().savedCount).toBe(1);
   });
-
-  it("rejects plaintext ingest in keyed and sealed workspaces without storing the envelope", async () => {
-    server = await makeTestServer();
-    const keyedWorkspace = crypto.randomUUID();
-    server.ctx.auth.createWorkspace({ id: keyedWorkspace });
-    server.ctx.auth.putWorkspaceKey(keyedWorkspace, "opaque-wrap");
-    const keyedPlaintext = testEnvelope({ workspaceId: keyedWorkspace, opType: "object.create", payload: pagePayload("leak") });
-    const keyedRefusal = await ingest(server, [keyedPlaintext]);
-    expect(keyedRefusal.statusCode).toBe(409);
-    expect(keyedRefusal.json().error.code).toBe("e2ee_required");
-    expect(server.ctx.relay.hasEnvelope(keyedPlaintext.id)).toBe(false);
-
-    const sealedWorkspace = crypto.randomUUID();
-    const sealed = testEnvelope({ workspaceId: sealedWorkspace, opType: "object.create", payload: { $e: { iv: "x", ct: "y" } } });
-    expect((await ingest(server, [sealed])).statusCode).toBe(200);
-    const sealedPlaintext = testEnvelope({ workspaceId: sealedWorkspace, opType: "object.create", payload: pagePayload("leak") });
-    const sealedRefusal = await ingest(server, [sealedPlaintext]);
-    expect(sealedRefusal.statusCode).toBe(409);
-    expect(sealedRefusal.json().error.code).toBe("e2ee_required");
-    expect(server.ctx.relay.hasEnvelope(sealedPlaintext.id)).toBe(false);
-  });
 });
 
 describe("actor attribution registry (GET /api/actors)", () => {

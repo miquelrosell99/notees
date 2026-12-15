@@ -113,7 +113,7 @@ function operationFor(spec: InternalOperationSpec): JsonSchema {
       // reverse-domain or UUID) pass their own description via params.
       description:
         spec.params?.id ?? "UUIDv7 node/class/property-schema/workspace id (identity is always the uuid).",
-      schema: spec.params?.id !== undefined ? { type: "string" } : { description: "shared space UUID", format: "uuid" },
+      schema: spec.params?.id !== undefined ? { type: "string" } : { type: "string", format: "uuid" },
     });
   }
   for (const [name, param] of Object.entries(spec.params ?? {})) {
@@ -159,7 +159,7 @@ function operationFor(spec: InternalOperationSpec): JsonSchema {
 }
 
 /** uuid-shaped object id used across request bodies. */
-const objectIdField: JsonSchema = { description: "shared space UUID", format: "uuid" };
+const objectIdField: JsonSchema = { type: "string", format: "uuid" };
 
 const accountPublicJwkBody: JsonSchema = {
   type: "object",
@@ -531,35 +531,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       "favorites/recents are UI preferences, so they live in the sync server's per-user prefs store, NOT the operation log (\"device state is never an op\" stands). The row also carries the caller's own ADS (Astrophysics Data System) API credential for bibcode metadata lookups — `adsApiToken` is null when unset, returned to the OWNING user only, and sent on to api.adsabs.harvard.edu alone (the resolver's egress contract). Scoped to the authenticated principal (account session or per-user API key owner).",
     tags: ["Account"],
   }],
-  ["post", "/api/admin/append", {
-    summary: "OPERATOR: apply pre-built migration envelopes through the server (Path A appends, idempotent)",
-    description:
-      "The apply-through-server migration path: `scripts/migrate-*.mts --apply --server <url>` builds and protocol-validates its envelopes, then posts them here instead of writing relay.db directly. Runs through the one write path (relay ingest, then derived apply), so the server's own stores converge before the response — no restart, no derived-cache wipe. Whole batch is validated before anything is ingested; duplicate ids are ignored (idempotent re-runs answer an empty savedIds). OPERATOR API KEY ONLY — user sessions and per-user keys get 403.",
-    tags: ["Admin"],
-    requiredScope: "admin",
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["workspaceId", "envelopes"],
-      properties: {
-        workspaceId: { description: "shared space UUID", format: "uuid" },
-        envelopes: { type: "array", items: { type: "object" }, description: "the migration's envelopes (1..10000), each validated through the envelope + payload schemas" },
-      },
-    },
-    errors: ["validation_failed", "forbidden", "unauthenticated"],
-  }],
-  ["get", "/api/admin/convergence", {
-    summary: "OPERATOR: per-workspace convergence state + whether specific envelope ids are applied",
-    description:
-      "The honest post-migration check THROUGH the server's own read path: how far the open derived handle has applied the log ({hydrated, lastSeq, latestSeq, pending, appliedCount}) and, per comma-separated`envelopeIds`, whether each is applied. Never probe derived/*.db with raw sqlite — snapshot-restore temp files, WAL raciness, and mistyped UUIDs all masquerade as \"not converged\". OPERATOR API KEY ONLY.",
-    tags: ["Admin"],
-    requiredScope: "admin",
-    query: {
-      workspaceId: { description: "the workspace", type: "string", required: true },
-      envelopeIds: { description: "comma-separated envelope ids to check (a migration's batch)", type: "string" },
-    },
-    errors: ["validation_failed", "forbidden", "unauthenticated"],
-  }],
   ["post", "/api/admin/prune", {
     summary: "OPERATOR or workspace OWNER: prune log envelopes a stored snapshot covers, keeping a retention tail",
     description:
@@ -679,7 +650,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       type: "object",
       additionalProperties: false,
       properties: {
-        id: { description: "shared space UUID", format: "uuid" },
+        id: { type: "string", format: "uuid" },
         name: { type: "string" },
         wrappedKey: { type: "string", description: "legacy creator epoch-0 wrap" },
         recipientWrap: recipientWrapBody,
@@ -700,34 +671,9 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     errors: ["validation_failed", "not_found", "conflict"],
   }],
   ["delete", "/api/workspaces/:id", {
-    summary: "Delete a workspace AND its data (relay log, snapshots, derived db; owner-only)",
+    summary: "Delete a workspace AND its data (relay log, snapshots, sealed assets, and custody; owner-only)",
     tags: ["Workspaces"],
     errors: ["not_found", "conflict"],
-  }],
-  ["post", "/api/workspaces/:id/projection/rebuild", {
-    summary: "Rebuild the server's derived projection for this workspace (owner-only; session required)",
-    description:
-      "Drops the workspace's derived projection so the next touch rehydrates it from the log (full replay + the drift audit). The projection is disposable by construction — the log is the authority — so this is the owner-initiated remedy for a wedged or poisoned server index; heavy on big logs (a full replay), which is why it is a deliberate action, never automatic. While a rebuild is in progress GET /stats reports projectionReady=false and content queries may answer incompletely.",
-    tags: ["Workspaces"],
-    success: { status: 200, description: "{ rebuilt: true, workspaceId }" },
-    errors: ["not_found", "forbidden"],
-  }],
-  ["post", "/api/workspaces/:id/clone", {
-    summary: "Clone an unkeyed workspace from its derived snapshot image (owner-only; session required)",
-    description:
-      "Creates a FRESH envelope-empty workspace and installs a consistent snapshot image of the source's derived store (every workspace_id row rewritten). The clone's relay log starts EMPTY — the history is not in the log; the installed snapshot row is load-bearing (a derived wipe rehydrates from the snapshot, not the log). Sealed/E2EE source workspaces (a workspace_key row, a sealed snapshot, or sealed log envelopes) refuse 409 e2ee_required BEFORE creating anything — the server's derived store skips sealed envelopes, so cloning sealed content requires a keyed client. The source must carry node rows (422 otherwise); a failure after the workspace row is created rolls the half workspace back best-effort.",
-    tags: ["Workspaces"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        name: { type: "string" },
-        wrappedKey: { type: "string", description: "legacy creator epoch-0 wrap" },
-        recipientWrap: recipientWrapBody,
-      },
-    },
-    success: { status: 201, description: "the new workspace id, name, and node count" },
-    errors: ["validation_failed", "not_found", "forbidden", "conflict", "e2ee_required"],
   }],
   ["get", "/api/workspaces/:id/key", {
     summary: "The workspace's wrapped E2EE key (member-scoped; opaque to the server)",
@@ -866,7 +812,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
             additionalProperties: false,
             required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
             properties: {
-              nodeId: { description: "shared space UUID", format: "uuid" },
+              nodeId: { type: "string", format: "uuid" },
               deviceId: { type: "string" },
               acquiredAt: { type: "integer" },
               expiresAt: { type: "integer" },
@@ -915,7 +861,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
               additionalProperties: false,
               required: ["nodeId", "deviceId", "acquiredAt", "expiresAt"],
               properties: {
-                nodeId: { description: "shared space UUID", format: "uuid" },
+                nodeId: { type: "string", format: "uuid" },
                 deviceId: { type: "string" },
                 acquiredAt: { type: "integer" },
                 expiresAt: { type: "integer" },
@@ -996,52 +942,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
 
 
 
-  ["get", "/api/features", {
-    summary: "Workspace feature-toggle rows (the workspace_feature projection)",
-    description:
-      "The read half of the workspace.feature.set surface — one row per toggled feature ({feature, enabled, settings}; settings is NULL when the winning payload carried none). F2 semantics: an ABSENT row means ENABLED (the empty table is the pre-toggle state), so untoggled features do not appear — callers default them to on (the CLI's `feature list`).",
-    tags: ["Objects"],
-    requiredScope: "objects.read",
-  }],
-
-  // --- search & query -------------------------------------------------------------------
-
-  ["get", "/api/kosync/healthcheck", {
-    summary: "KOReader Progress Sync (kosync) health check",
-    description: "Device-facing kosync endpoint — answers { state: \"OK\" } unauthenticated (KOReader pings it when validating a custom sync server). Part of the KOReader connector: the device points Progress sync → Custom sync server at `<server>/api/kosync`.",
-    tags: ["KOReader Sync"],
-  }],
-  ["get", "/api/kosync/health", {
-    summary: "KOReader sync health check (alternate spelling)",
-    description: "The community-variant health route ({ status: \"ok\" }); some kosync clients ping /health instead of /healthcheck.",
-    tags: ["KOReader Sync"],
-  }],
-  ["post", "/api/kosync/users/create", {
-    summary: "Register kosync credentials (Notees-side gesture)",
-    description: "Creates the device credential { username, password } the KOReader device later LOGS IN with (x-auth-user / x-auth-key headers; the key rides as KOReader sends it — md5(password) — stored verbatim). REQUIRES Notees auth: registration happens inside Notees (settings UI or an authenticated call); the device's Register button answers 403 with this pointer. 409 when the username is taken. The credential binds to the caller's workspace (x-workspace-id header or the default).",
-    tags: ["KOReader Sync"],
-    requiredScope: "admin",
-  }],
-  ["get", "/api/kosync/users/auth", {
-    summary: "Validate kosync credentials",
-    description: "Device-facing: validates x-auth-user / x-auth-key against the registered credential → 200 / 401.",
-    tags: ["KOReader Sync"],
-  }],
-  ["put", "/api/kosync/syncs/progress", {
-    summary: "Upsert reading progress (KOReader device)",
-    description: "Device-facing kosync PUT: { document (partial-md5 hex), progress (xpath/percent), percentage 0..1, device, device_id, metadata? { filename, title, authors } }. Server-stamped LWW timestamp (clients send none). Best-effort mirror onto the workspace's reading-tracker properties when the metadata title matches a source node: percentage ≥ 0.99 → Estado Consumido + Primera/Última lectura (primera fill-once) on the day chain; otherwise Leyendo + Última lectura — never blocks the sync response. Unmatched documents store progress regardless (the table is the durability boundary).",
-    tags: ["KOReader Sync"],
-  }],
-  ["get", "/api/kosync/syncs/progress/:document", {
-    summary: "Fetch reading progress (KOReader device)",
-    description: "Device-facing: the stored record for the document → 200 / 404.",
-    tags: ["KOReader Sync"],
-  }],
-  ["get", "/api/kosync/syncs/documents", {
-    summary: "List synced documents (dashboards)",
-    description: "Every document for the credential, newest first (unused by the KOReader client — dashboard surface).",
-    tags: ["KOReader Sync"],
-  }],
   ["get", "/api/resolve", {
     summary: "Resolve a node id from its exact display name, OR source metadata from an identifier (DOI / ISBN / arXiv / PMID / ADS bibcode)",
     description:
@@ -1056,7 +956,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       pmid: { description: "a PubMed id — NCBI esummary lookup (metadata mode)", type: "string" },
       ads: { description: "an ADS bibcode — authenticated ADS lookup (metadata mode; needs the user's adsApiToken pref)", type: "string" },
     },
-    errors: ["validation_failed", "not_found", "resolver_disabled", "resolver_unavailable"],
+    errors: ["validation_failed", "not_found", "resolver_unavailable"],
   }],
   ["post", "/api/resolve/pdf", {
     summary: "Resolve source metadata from a PDF — DOI extraction over the raw bytes, then the resolver",
@@ -1068,82 +968,13 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       url: { description: "a public http(s) URL of the PDF for the server to fetch (SSRF-guarded; wins over an uploaded file)", type: "string" },
     },
     requiredScope: "search",
-    errors: ["validation_failed", "no_identifier_found", "not_found", "resolver_disabled", "resolver_unavailable"],
+    errors: ["validation_failed", "no_identifier_found", "not_found", "resolver_unavailable"],
   }],
 
-  ["get", "/api/classes", {
-    summary: "Class catalog (title-is-content names, parent classes, member counts)",
-    tags: ["Classes"],
-    requiredScope: "objects.read",
-  }],
-  ["get", "/api/classes/:id", {
-    summary: "Class detail (bindings, members)",
-    tags: ["Classes"],
-    requiredScope: "objects.read",
-    errors: ["not_found"],
-  }],
-  ["get", "/api/property-schemas", {
-    summary: "Active property schemas",
-    tags: ["Properties"],
-    requiredScope: "objects.read",
-  }],
-  ["post", "/api/property-schemas", {
-    summary: "Create a property schema (propertySchema.create)",
-    tags: ["Properties"],
-    requestBody: { type: "object", additionalProperties: true, description: "the propertySchema.create payload (protocol-pinned)" },
-    success: { status: 201, description: "the created schema" },
-    requiredScope: "objects.write",
-    idempotency: true,
-    errors: ["validation_failed", "not_found"],
-  }],
-  ["get", "/api/property-schemas/:id", {
-    summary: "One active property schema",
-    tags: ["Properties"],
-    requiredScope: "objects.read",
-    errors: ["not_found"],
-  }],
-  ["patch", "/api/property-schemas/:id", {
-    summary: "Update a property schema (propertySchema.update: name, options, datePrecision, dateQualified)",
-    tags: ["Properties"],
-    requestBody: { type: "object", additionalProperties: true, description: "the propertySchema.update patch fields (protocol-pinned)" },
-    requiredScope: "objects.write",
-    idempotency: true,
-    errors: ["validation_failed", "not_found"],
-  }],
-  ["delete", "/api/property-schemas/:id", {
-    summary: "Delete a property schema (propertySchema.delete; soft-delete — authored values survive)",
-    tags: ["Properties"],
-    requiredScope: "objects.write",
-    idempotency: true,
-    errors: ["not_found"],
-  }],
-  ["post", "/api/classes/:id/properties", {
-    summary: "Bind a property schema to a class (class.property.set: the active soft-unbind + pinned tier-flag + showInNodeRows node-row-preview patch — the binding's per-class mechanics; `required`/`defaultValue`/`sequence` retired)",
-    tags: ["Classes", "Properties"],
-    requestBody: { type: "object", additionalProperties: true, description: "the class.property.set patch fields + propertySchemaId (protocol-pinned)" },
-    requiredScope: "objects.write",
-    idempotency: true,
-    errors: ["validation_failed", "not_found"],
-  }],
-  ["delete", "/api/classes/:id/properties/:propertySchemaId", {
-    summary: "Remove a class binding (class.property.unset; authored values survive)",
-    tags: ["Classes", "Properties"],
-    params: { propertySchemaId: "property schema uuid" },
-    requiredScope: "objects.write",
-    idempotency: true,
-    errors: ["not_found"],
-  }],
-  ["get", "/api/properties/:id/values", {
-    summary: "Values asserted for a property schema (across nodes)",
-    tags: ["Properties"],
-    requiredScope: "objects.read",
-  }],
-
-  // --- assets ---------------------------------------------------------------------------
   ["get", "/api/assets", {
     summary: "Workspace asset index (newest first, ?limit=1..1000, default 100)",
     description:
-      "Every asset row for the workspace (dedupe note: identical bytes still create one asset row per upload) with the object ids each asset is attached to (from the derived node_asset projection). Response: { assets: [{ assetId, hash, mimeType, size, originalName, uploadedAt, refs, objects }], limit, total }.",
+      "Every sealed CAS metadata row for the workspace. Response: { assets: [{ assetId, hash, mimeType, size, originalName, uploadedAt, refs, keyEpoch }], limit, total }. Attachment relationships are client-authored operation-log state.",
     tags: ["Assets"],
     requiredScope: "assets.read",
     errors: ["validation_failed"],
@@ -1151,7 +982,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/assets", {
     summary: "Multipart upload (magic-byte sniffed, audio extension fallback; CAS by sha256)",
     description:
-      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Sniffing runs first unless encrypted=1 declares a sealed upload with mimeType and iv. Keyed or sealed workspaces require encrypted=1 exactly; missing, 0, or other declarations refuse 409 e2ee_required. Optional objectId emits plaintext asset.attach only for an unkeyed legacy workspace; keyed clients author that envelope themselves. Multipart keyEpoch must match the workspace current epoch. X-Workspace-Id selects and authorizes the workspace.",
+      "Idempotency-Key is deliberately NOT honored here: identical bytes dedupe to one CAS hash. Every upload requires encrypted=1 with sealed bytes, declared mimeType, and iv; undeclared plaintext refuses 422, or 409 e2ee_required when the workspace already carries key custody or sealed history. The retired objectId field refuses 422; keyed clients author asset.attach through the operation log. Multipart keyEpoch must match the workspace current epoch. X-Workspace-Id selects and authorizes the workspace.",
     tags: ["Assets"],
     requestBody: { type: "string", format: "binary", description: "multipart/form-data with one file part" },
     success: { status: 201, description: "{ assetId, hash, mimeType, size, originalName, refs, keyEpoch }" },
@@ -1172,42 +1003,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   }],
 
   // --- capture ---------------------------------------------------------------------------
-  ["post", "/api/capture/web-page", {
-    summary: "Capture a web page as a web_page source or into the read-it-later inbox",
-    description:
-      "Stamps object.create (class web_page) + property.set (url, accessDate, resolver fields) envelopes through the one write path; readlater mode additionally stamps collection.member.add into the workspace's auto-created 'Read later' collection. Session Bearer or a capture.write-scoped API key. Idempotent: re-capturing the same URL returns the existing node. 409 e2ee_required for encrypted workspaces (capture through an open client); 403 feature_disabled when the workspace's readItLater toggle is off.",
-    tags: ["Capture"],
-    requestBody: {
-      content: {
-        "application/json": {
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            required: ["url", "title", "mode"],
-            properties: {
-              url: { type: "string", format: "uri", pattern: "^https?://", maxLength: 2048 },
-              title: { type: "string", minLength: 1, maxLength: 500 },
-              mode: { type: "string", enum: ["source", "readlater"] },
-              identifiers: {
-                type: "object",
-                additionalProperties: false,
-                properties: { doi: { type: "string" }, isbn: { type: "string" } },
-              },
-              note: { type: "string", maxLength: 10000 },
-            },
-          },
-        },
-      },
-    },
-    success: {
-      status: 201,
-      description: `{ "objectId": "<node id>", "collectionId?": "<read-later collection id, readlater mode only>" }`,
-    },
-    requiredScope: "capture.write",
-    errors: ["validation_failed", "feature_disabled", "e2ee_required"],
-  }],
-
-  // --- relay (WIRE.md) -----------------------------------------------------------
   ["post", "/api/relay/v2/batch", {
     summary: "Ingest a batch of envelopes (idempotent by envelope id)",
     description:
@@ -1297,33 +1092,10 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     success: { status: 201, description: "the new snapshot id (same body shape as the single PUT)" },
     errors: ["validation_failed", "not_found", "forbidden", "conflict"],
   }],
-  ["post", "/api/relay/v2/compact", {
-    summary: "Snapshot an unkeyed workspace's derived state up to an HLC and optionally prune covered envelopes",
-    description:
-      "Requires a non-empty dataBase64 derived-store image (seed-parity gated). Sealed/E2EE workspaces refuse 409 e2ee_required: the server's derived projection skips sealed envelopes, so upload a fresh sealed checkpoint from a keyed client (PUT /api/relay/v2/snapshot/data) and prune via POST /api/admin/prune.",
-    tags: ["Relay"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["workspaceId", "upToHlc"],
-      properties: {
-        workspaceId: objectIdField,
-        upToHlc: {
-          type: "object",
-          additionalProperties: false,
-          required: ["physical", "logical"],
-          properties: { physical: { type: "integer" }, logical: { type: "integer" } },
-        },
-        prune: { type: "boolean", default: false },
-        dataBase64: { type: "string", default: "" },
-      },
-    },
-    errors: ["validation_failed", "conflict", "e2ee_required"],
-  }],
   ["get", "/api/relay/v2/stats", {
-    summary: "Workspace relay stats (envelope/snapshot counts, log-pruning metadata, max HLC, restore epoch, projection readiness)",
+    summary: "Workspace relay stats (envelope/snapshot counts, log-pruning metadata, max HLC, restore epoch)",
     description:
-      "Carries oldestSeq (oldest surviving envelope seq, null when empty), prunedEnvelopeCount (> 0 when the log was pruned), compactedOperationCount, projectionReady/projectionPending/projectionDiverged plus live rebuild progress (projectionPhase: replaying | indexing | verifying | null, projectionAppliedSeq, projectionTargetSeq, projectionStartedAt). While projectionReady=false, content reads through the derived projection may be incomplete.",
+      "Pure relay metadata: envelopeCount, snapshotCount, compactedOperationCount, oldestSeq (oldest surviving envelope seq, null when empty), prunedEnvelopeCount (> 0 when the log was pruned), maxHlc, restoreEpoch, latestSnapshotHlc. The server holds no derived workspace projection (E2EE is the only mode), so no projection* readiness fields are reported.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],
@@ -1343,7 +1115,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     tags: ["Relay"],
     requestBody: {
       type: "object",
-      properties: { workspaceId: { description: "shared space UUID", format: "uuid" } },
+      properties: { workspaceId: { type: "string", format: "uuid" } },
       required: ["workspaceId"],
       additionalProperties: false,
     },
@@ -1452,11 +1224,11 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     tags: ["Shares"], params: { id: { description: "shared space UUID", format: "uuid" } }, success: { description: "{ ok: true }" }, errors: ["not_found", "forbidden"],
   }],
 
-  // --- shares (READ-ONLY public page shares; the write-collab variant stays parked) ----
+  // --- sealed static publications and trusted-circle grants -------------------
   ["post", "/api/shares", {
     summary: "Atomically publish a sealed public read-only artifact (owner/admin only)",
     description:
-      "One request carries the client-sealed artifact (legacy base64url iv ‖ tag ‖ ct or a version 2 envelope authenticating workspaceId, nodeId, sourceRevision, and sealedAt; 5 MiB cap) and its lifecycle policy; there is no plaintext mint or separate artifact PUT. The server does not read the derived node store. Returns the 24-byte base64url token and urlPath exactly once; only its SHA-256 digest is stored. expiresAt and maxAccesses are optional positive controls. Unknown, revoked, expired, and exhausted capabilities answer the same 404.",
+      "One request carries the client-sealed artifact (legacy base64url iv ‖ tag ‖ ct or a version 2 envelope authenticating workspaceId, nodeId, sourceRevision, and sealedAt; 5 MiB cap) and its lifecycle policy; there is no plaintext mint or separate artifact PUT. The server reads no workspace content. Returns the 24-byte base64url token and urlPath exactly once; only its SHA-256 digest is stored. expiresAt and maxAccesses are optional positive controls. Unknown, revoked, expired, and exhausted capabilities answer the same 404.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
@@ -1493,8 +1265,8 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       additionalProperties: false,
       required: ["nodeId"],
       properties: {
-        nodeId: { description: "shared space UUID", format: "uuid" },
-        granteeUserId: { description: "shared space UUID", format: "uuid" },
+        nodeId: { type: "string", format: "uuid" },
+        granteeUserId: { type: "string", format: "uuid" },
         granteeEmail: { type: "string", format: "email" },
         role: { type: "string", enum: ["read", "edit"] },
       },
@@ -1524,86 +1296,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
       "Every live grant whose grantee is the caller — by user id or by email (a pending email grant matches from the moment an account with that email exists) — restricted to workspaces the caller is a member of, with the granter's identity. The operator key is not a grantee and answers an empty list. The client resolves node titles from its local store and shows restricted members only their grant roots and closures (a UX boundary under the trusted-circle model, not confidentiality).",
     tags: ["Shares"],
   }],
-  ["post", "/api/calendars", {
-    summary: "Add a ONE-WAY iCal calendar subscription and run its first refresh (owner/admin only)",
-    description:
-      "Points the workspace at an http(s) ICS feed (a Google secret iCal URL, a Nextcloud calendar, any .ics); the server polls it (default every 60 min, conditional GET) and ingests VEVENTs as event-classed nodes through the one write path. One node per VEVENT UID (deterministic id — re-ingest is idempotent LWW); times convert into the subscription's IANA timezone; DTEND is exclusive per RFC; an RRULE inside the repo's RR5 subset maps onto the Repeat property, anything outside imports rule-less and the status line says so. A UID vanishing from the feed never deletes the node; local renames of subscribed events are overwritten on refresh (the feed is the authority for its own events). The URL is fetched server-side BY DESIGN (the owner subscribing to their own LAN calendar is the primary case) — no egress allowlist beyond the http(s) scheme check. E2EE workspaces are refused (409 e2ee_required).",
-    tags: ["Calendars"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["workspaceId", "url"],
-      properties: {
-        workspaceId: { description: "shared space UUID", format: "uuid" },
-        url: { type: "string", description: "the http(s) ICS feed URL" },
-        name: { type: "string", description: "display name (default: the URL's hostname)" },
-        timezone: { type: "string", description: "IANA zone the feed's times render in (default: the server's zone)" },
-        refreshMinutes: { type: "integer", description: "poll interval, 15..1440 (default 60)" },
-      },
-    },
-    errors: ["validation_failed", "forbidden", "e2ee_required", "invalid_timezone"],
-  }],
-  ["get", "/api/calendars", {
-    summary: "List the workspace's calendar subscriptions with their last refresh status (owner/admin only)",
-    description:
-      "Each subscription carries its last refresh status line plus the vanished-UID surface: `missingCount` and `missing` — the refs at ≥ 2 consecutive successfully-fetched AND fully-parsed feeds omitting them (network/HTTP/parse/truncation failures and 304s never advance the counter; a reappearing UID heals). Missing events are listed with uid, nodeId, title, and consecutive-miss count — never trashed or edited (keep-forever is the policy).",
-    tags: ["Calendars"],
-  }],
-  ["post", "/api/calendars/:id/refresh", {
-    summary: "Refresh one subscription now (conditional GET + ingest; owner/admin only)",
-    tags: ["Calendars"],
-    params: { id: { description: "the subscription uuid" } },
-    errors: ["not_found", "forbidden", "e2ee_required"],
-  }],
-  ["delete", "/api/calendars/:id", {
-    summary: "Remove a subscription (owner/admin only) — ingested events STAY (ordinary graph content)",
-    tags: ["Calendars"],
-    params: { id: { description: "the subscription uuid" } },
-    errors: ["not_found", "forbidden"],
-  }],
-  ["post", "/api/calendar-feeds", {
-    summary: "Mint a READ-ONLY public ICS feed over the workspace's event collection (owner/admin only)",
-    description:
-      "The outbound half of calendar interop: mints an unguessable public-read capability answering GET /cal/<token>.ics with a live ICS render of the event family (event + extenders) carrying an authored eventDate — titles, date/time/range, recurrence, and supported exception data ONLY (never notes, backlinks, other properties, or descendants). The raw token (24 random bytes, base64url) is revealed ONCE in this response; the table stores only its SHA-256 digest, and the row's created/rotated/revoked/expiry stamps are the lifecycle audit trail (no token, no content). The feed serializes timed values in the configured workspace timezone with a generated VTIMEZONE, all-day ranges with an exclusive DTEND, exdates as EXDATE, and the effective series end as UNTIL; a rule with no lossless ICS mapping skips its event with an explicit X-NOTEES-DIAGNOSTIC line — never a changed rule. UIDs are stable (urn:uuid:<nodeId>); SEQUENCE is 0 and LAST-MODIFIED carries the change signal. E2EE workspaces are refused (409 e2ee_required — no plaintext endpoint exists for a keyed store).",
-    tags: ["Calendars"],
-    requestBody: {
-      type: "object",
-      additionalProperties: false,
-      required: ["workspaceId"],
-      properties: {
-        workspaceId: { description: "shared space UUID", format: "uuid" },
-        name: { type: "string", description: "display name (default \"Notees calendar\") — becomes X-WR-CALNAME" },
-        timezone: { type: "string", description: "IANA zone timed values serialize in (default: the server's zone)" },
-        fromDate: { type: "string", description: "inclusive ISO day lower bound on the exported collection" },
-        toDate: { type: "string", description: "inclusive ISO day upper bound on the exported collection" },
-        expiresAt: { type: "integer", description: "epoch millis after which the feed URL stops resolving" },
-      },
-    },
-    success: { status: 201, description: "{ feed, token, urlPath } — the token appears only here and at rotate" },
-    errors: ["validation_failed", "forbidden", "e2ee_required", "invalid_timezone"],
-  }],
-  ["get", "/api/calendar-feeds", {
-    summary: "List the workspace's calendar feeds with their lifecycle stamps (owner/admin only)",
-    description:
-      "The audit trail: every feed's name, timezone, date range, created/rotated/revoked/expiry stamps — revoked rows included as history. Tokens and digests are never listed.",
-    tags: ["Calendars"],
-  }],
-  ["post", "/api/calendar-feeds/:id/rotate", {
-    summary: "Rotate a feed's token (owner/admin only) — the old URL dies immediately",
-    description:
-      "Mints a fresh token (revealed once in the response) and replaces the stored digest atomically; the previous URL 404s from the next request. Revoked feeds 404.",
-    tags: ["Calendars"],
-    params: { id: { description: "the feed uuid" } },
-    errors: ["not_found", "forbidden", "e2ee_required"],
-  }],
-  ["delete", "/api/calendar-feeds/:id", {
-    summary: "Revoke a feed (owner/admin only) — effective on the next request",
-    description:
-      "Sets revoked_at; the public route 404s from the next request. The row stays as the lifecycle audit record. Unknown or already-revoked ids 404.",
-    tags: ["Calendars"],
-    params: { id: { description: "the feed uuid" } },
-    errors: ["not_found", "forbidden"],
-  }],
   ["put", "/api/workspaces/:id/members/:userId", {
     summary: "Set a member's role — owner, editor, reader, or restricted member (owner-only)",
     description:
@@ -1624,14 +1316,14 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["post", "/api/confidential-shares", {
     summary: "Publish a CONFIDENTIAL read share — a password-sealed subtree render for a non-member (owner/admin only)",
     description:
-      "One atomic request stores ONLY the client-sealed ciphertext + KDF salt/params + recipient email and lifecycle policy. The server never reads the derived node store, plaintext, or password. The addressee needs an account matching recipientEmail and the out-of-band password. expiresAt and maxAccesses use the same liveness and transactional claim rules as public links; displayName is the owner-written label for a recipient who cannot resolve the node.",
+      "One atomic request stores ONLY the client-sealed ciphertext + KDF salt/params + recipient email and lifecycle policy. The server never reads workspace content, plaintext, or password. The addressee needs an account matching recipientEmail and the out-of-band password. expiresAt and maxAccesses use the same liveness and transactional claim rules as public links; displayName is the owner-written label for a recipient who cannot resolve the node.",
     tags: ["Shares"],
     requestBody: {
       type: "object",
       additionalProperties: false,
       required: ["nodeId", "recipientEmail", "displayName", "artifact", "salt", "kdf"],
       properties: {
-        nodeId: { description: "shared space UUID", format: "uuid" },
+        nodeId: { type: "string", format: "uuid" },
         recipientEmail: { type: "string", format: "email" },
         displayName: { type: "string", maxLength: 200 },
         artifact: { type: "string" },
@@ -1748,18 +1440,6 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     public: true,
     errors: ["not_found"],
   }],
-  ["get", "/cal/:file", {
-    summary: "The public ICS calendar feed: a live read-only render (UNAUTHENTICATED BY DESIGN)",
-    description:
-      "GET-only, no credentials — the event collection's ICS render for the feed capability minted by POST /api/calendar-feeds (`<token>.ics`). Unknown, revoked, expired tokens and workspaces keyed since the mint are indistinguishable 404s (no enumeration oracle, no plaintext endpoint for an E2EE workspace). Rate-limited per presented token (60/min, unknown tokens charge the same window); no-store, nosniff, and no-referrer ride along. There is no directory listing.",
-    tags: ["Calendars"],
-    params: { file: { description: "the feed token with its .ics suffix, from POST /api/calendar-feeds", format: "opaque" } },
-    success: { description: "text/calendar — the live ICS document" },
-    public: true,
-    errors: ["not_found", "rate_limited"],
-  }],
-
-  // --- workflows (issue #13 — server-side "when X on nodes matching Y, do Z") ----
   ["get", "/api/workflows", {
     summary: "List workflow rules of the default workspace (any authenticated principal)",
     description:
@@ -1933,8 +1613,8 @@ export function buildOpenApiDocument(serverVersion: string): JsonSchema {
         "collections.write",
       ],
       mapping: {
-        "objects.read": "GET /api/classes*, /api/property-schemas*, /api/properties/:id/values, GET /api/features, GET /api/operations",
-        "objects.write": "POST/PATCH/DELETE /api/property-schemas, class property bind/unbind",
+        "objects.read": "GET /api/operations (reserved vocabulary; workspace content reads are client-side under E2EE)",
+        "objects.write": "Reserved vocabulary (schema/binding writes are client-side sealed ops under E2EE)",
         "assets.read": "GET /api/assets/*",
         "assets.write": "POST /api/assets",
         "capture.write": "POST /api/capture/web-page",

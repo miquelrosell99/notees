@@ -1,16 +1,12 @@
 /**
  * Content-addressed asset storage (a port of app/features/assets):
- *  - POST   /api/assets         multipart upload; magic-byte sniffing
- *                                  (jpeg/png/webp/pdf/epub/audio) with an
- *                                  audio extension fallback (aac/m4a/ogg/flac)
- *                                  when sniffing is inconclusive; size caps
- *                                  (50MB media / 100MB documents, the original
- *                                  caps); sha256; bytes at
- *                                  <dataDir>/workspaces/<ws>/assets/<hash[:4]>/<hash>;
- *                                  emits asset.attach when an objectId is given.
- *  - GET    /api/assets         workspace asset index, newest first (?limit=,
- *                                  default 100, max 1000), with the object ids
- *                                  each asset is attached to.
+ *  - POST   /api/assets         sealed multipart upload with declared mime/IV;
+ *                                  size caps (50MB media / 100MB documents);
+ *                                  sha256; bytes at
+ *                                  <dataDir>/workspaces/<ws>/assets/<hash[:4]>/<hash>.
+ *                                  Clients author asset.attach through the log.
+ *  - GET    /api/assets         workspace sealed-asset metadata, newest first
+ *                                  (?limit=, default 100, max 1000).
  *  - GET    /api/assets/:id     auth; Range requests supported (206).
  *  - GET    /api/assets/:id/info
  *
@@ -111,7 +107,7 @@ function categoryForDeclared(mimeType: string): "media" | "document" {
   return mimeType === "application/pdf" || mimeType === "application/epub+zip" ? "document" : "media";
 }
 
-function workspaceFor(ctx: ServerContext, request: FastifyRequest): string {
+export function workspaceFor(ctx: ServerContext, request: FastifyRequest): string {
   const header = request.headers["x-workspace-id"];
   if (typeof header === "string" && z.string().uuid().safeParse(header).success) {
     return header;
@@ -181,41 +177,26 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     const resolved = resolvePrincipal(ctx, request);
     if (resolved === null) throw new AppError(401, "unauthenticated", "invalid or missing credentials");
     authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
-    if (
-      (ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId)) &&
-      !declaredEncrypted
-    ) {
+    if (!declaredEncrypted) {
+      const keyed = ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId);
       throw new AppError(
-        409,
-        "e2ee_required",
-        "workspace is end-to-end encrypted — asset uploads must declare encrypted=1 with sealed bytes",
+        keyed ? 409 : 422,
+        keyed ? "e2ee_required" : "validation_failed",
+        keyed
+          ? "workspace is end-to-end encrypted — asset uploads must declare encrypted=1 with sealed bytes"
+          : "plaintext asset uploads are retired; declare encrypted=1 with sealed bytes",
       );
     }
-    let mimeType: string;
-    let iv: string | null;
-    if (declaredEncrypted) {
-      const declaredMime = textField("mimeType");
-      if (declaredMime === null || declaredMime === "" || declaredMime.length > 200) {
-        throw new AppError(422, "validation_failed", "encrypted uploads must declare a mimeType");
-      }
-      const declaredIv = textField("iv");
-      if (declaredIv === null || !isB64uNonce(declaredIv)) {
-        throw new AppError(422, "validation_failed", "encrypted uploads must carry a b64u 12-byte iv");
-      }
-      mimeType = declaredMime;
-      iv = declaredIv;
-    } else {
-      const sniffed = resolveAssetType(bytes, file.filename);
-      if (sniffed === null) {
-        throw new AppError(
-          422,
-          "validation_failed",
-          "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
-        );
-      }
-      mimeType = sniffed.mimeType;
-      iv = null;
+    const declaredMime = textField("mimeType");
+    if (declaredMime === null || declaredMime === "" || declaredMime.length > 200) {
+      throw new AppError(422, "validation_failed", "encrypted uploads must declare a mimeType");
     }
+    const declaredIv = textField("iv");
+    if (declaredIv === null || !isB64uNonce(declaredIv)) {
+      throw new AppError(422, "validation_failed", "encrypted uploads must carry a b64u 12-byte iv");
+    }
+    const mimeType = declaredMime;
+    const iv: string | null = declaredIv;
     const sniffed = { mimeType, category: categoryForDeclared(mimeType) };
     const cap = sniffed.category === "document" ? ctx.config.maxDocumentBytes : ctx.config.maxMediaBytes;
     if (bytes.length > cap) {
@@ -226,9 +207,8 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!Number.isSafeInteger(keyEpoch) || keyEpoch < 0 || (rawEpoch !== null && String(keyEpoch) !== rawEpoch)) {
       throw new AppError(422, "validation_failed", "keyEpoch must be a nonnegative safe integer");
     }
-    const objectId = textField("objectId");
-    if (objectId !== null && !z.string().uuid().safeParse(objectId).success) {
-      throw new AppError(422, "validation_failed", "objectId multipart field must be a uuid");
+    if (textField("objectId") !== null) {
+      throw new AppError(422, "validation_failed", "objectId is retired; author asset.attach through a keyed client");
     }
     const hash = createHash("sha256").update(bytes).digest("hex");
     const path = assetPath(ctx, workspaceId, hash);
@@ -236,21 +216,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
     const uploadedAt = new Date().toISOString();
     await ctx.workspaceWrites.runExclusive(workspaceId, () => {
       authorizeWorkspace(ctx, resolved.principal, workspaceId, "write");
-      const encryptionRequired = ctx.auth.workspaceKeyStatus(workspaceId) !== "missing" || ctx.relay.isSealedWorkspace(workspaceId);
-      if (encryptionRequired && !declaredEncrypted) {
-        throw new AppError(
-          409,
-          "e2ee_required",
-          "workspace is end-to-end encrypted — asset uploads must declare encrypted=1 with sealed bytes",
-        );
-      }
-      if (encryptionRequired && objectId !== null) {
-        throw new AppError(
-          409,
-          "e2ee_required",
-          "workspace is end-to-end encrypted — author asset.attach through a keyed client instead of the plaintext upload route",
-        );
-      }
       assertCurrentWriteEpoch(ctx, workspaceId, keyEpoch);
       if (!existsSync(path)) {
         mkdirSync(dirname(path), { recursive: true });
@@ -269,39 +234,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       });
     });
 
-    // Optional attach to an object: multipart text field "objectId".
-    let attachedTo: string | null = null;
-    if (objectId !== null) {
-      const { outcome } = await ctx.submit({
-        workspaceId,
-        principal: resolved.principal,
-        keyEpoch,
-        opType: "asset.attach",
-        payload: {
-          objectId,
-          assetId,
-          hash,
-          mimeType: sniffed.mimeType,
-          size: bytes.length,
-          originalName: file.filename ?? assetId,
-        },
-        affectedNodeIds: [objectId, assetId],
-        client: "api",
-      });
-      if (outcome.savedIds.length === 0) {
-        // Fail loud, never half-attach: the CAS bytes are already stored, but
-        // an unsaved attach envelope leaves the node without its node_asset
-        // row and the UI without bytes (observed: 801 of 1,351
-        // bulk uploads returned 201 with the attach silently unsaved). The
-        // objects route's empty-save
-        // analog answers 409; here the 500 says the write SHOULD have
-        // landed (its own taxonomy code — `internal` is the handler
-        // fallback only).
-        throw new AppError(500, "attach_failed", `asset.attach for ${assetId} was not saved to the log`);
-      }
-      attachedTo = objectId;
-    }
-
     reply.code(201);
     return {
       assetId,
@@ -312,7 +244,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       refs: ctx.relay.assetRefs(hash),
       keyEpoch,
       ...(iv !== null ? { iv } : {}),
-      ...(attachedTo !== null ? { objectId: attachedTo } : {}),
     };
   });
 
@@ -328,11 +259,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
       limit = parsed;
     }
     const rows = ctx.relay.listAssets(workspaceId, limit);
-    // Attached object ids come from the derived node_asset projection (cheap:
-    // primary key on (node_id, asset_id)); an uploaded-but-unattached asset
-    // simply has none.
-    const store = await ctx.workspaces.storeFor(workspaceId);
-    const attached = store.database.prepare("SELECT node_id FROM node_asset WHERE asset_id = ?");
     return {
       assets: rows.map((row) => ({
         assetId: row.assetId,
@@ -343,7 +269,6 @@ export function registerAssetRoutes(app: FastifyInstance, ctx: ServerContext): v
         uploadedAt: row.uploadedAt,
         keyEpoch: row.keyEpoch,
         refs: ctx.relay.assetRefs(row.hash),
-        objects: (attached.all(row.assetId) as { node_id: string }[]).map((r) => r.node_id),
       })),
       limit,
       total: ctx.relay.assetCount(workspaceId),

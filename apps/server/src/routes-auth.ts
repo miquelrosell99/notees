@@ -43,8 +43,6 @@ import { AppError } from "./errors.js";
 import { actorIdForUser, type Principal } from "./identity.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { parseApiScopes } from "./scopes.js";
-import { SnapshotGuardError } from "./relay-storage.js";
-import { WorkspaceImageError } from "./workspace-store.js";
 import { validateRecipientWrap } from "./recipient-custody.js";
 
 const emailSchema = z.string().trim().email();
@@ -357,21 +355,6 @@ export const OPERATOR_IDENTITY = {
   avatarUrl: null,
   isAdmin: true,
 } as const;
-
-/** Maps a WorkspaceManager image refusal onto the error envelope; rethrows anything else. */
-export function rethrowImageError(error: unknown): never {
-  if (error instanceof WorkspaceImageError) {
-    throw new AppError(
-      error.status,
-      error.status === 409 ? "conflict" : "validation_failed",
-      error.message,
-    );
-  }
-  if (error instanceof SnapshotGuardError) {
-    throw new AppError(409, "conflict", error.message);
-  }
-  throw error;
-}
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/server-info", async () => ({
@@ -812,11 +795,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     return { id, name: parsed.data.name };
   });
 
-  // PUT /workspaces/:id/members/:userId — set a member's role ("owner" full
-  // peer | "member" RESTRICTED: write-guarded to her edit-grant closures).
-  // The trusted-circle v1 seam behind per-node grants: the owner demotes a
-  // family/team account, then grants it nodes. Owner/admin only, same
-  // membership shape as rename/delete.
+  // PUT /workspaces/:id/members/:userId — set owner/editor/reader/restricted
+  // member. Editors write without management rights, readers stay read-only,
+  // and restricted members stay inside their edit-grant closures.
   app.put("/workspaces/:id/members/:userId", async (request) => {
     const { principal } = requireAccount(ctx, request);
     const { id, userId } = request.params as { id: string; userId: string };
@@ -852,8 +833,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     });
   });
 
-  // DELETE removes the workspace AND its data (relay log, snapshots, derived
-  // db). Owner-only; the confirmation lives in the client.
+  // DELETE removes the workspace's relay log, snapshots, sealed assets, sharing
+  // records, and key custody. Owner-only; the confirmation lives in the client.
   app.delete("/workspaces/:id", async (request) => {
     const { principal } = requireAccount(ctx, request);
     const { id } = request.params as { id: string };
@@ -866,122 +847,10 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ServerContext): vo
     }
     ctx.sharedSpaces.cleanupWorkspace(id);
     ctx.shareEnvelope.purgeWorkspace(id, principal.userId);
-    await ctx.workspaces.drop(id);
     ctx.relay.deleteWorkspaceData(id);
     ctx.auth.deleteWorkspace(id);
     ctx.bus.closeWorkspace(id);
     return { ok: true };
-  });
-
-  // POST /workspaces/:id/clone — snapshot-image clone into a FRESH workspace:
-  // a consistent image of the source's derived store becomes the target's
-  // initial state (workspace_id rewritten; the source must carry node rows).
-  // The clone's relay log starts EMPTY — the snapshot row installed below is
-  // load-bearing: a derived wipe rehydrates from the snapshot, not a log
-  // that has nothing but the import-time checkpoint. Owner-only, same
-  // membership shape as DELETE; a failure after createWorkspace rolls the
-  // half workspace back best-effort.
-  app.post("/workspaces/:id/projection/rebuild", async (request) => {
-    const { principal } = requireAccount(ctx, request);
-    const { id } = request.params as { id: string };
-    const role = ctx.auth.membership(id, principal.userId);
-    if (role === null) {
-      throw new AppError(404, "not_found", "no such workspace");
-    }
-    if (role !== "owner") {
-      throw new AppError(403, "forbidden", "only the workspace owner can rebuild the projection");
-    }
-    // The derived projection is disposable (the log is the authority): drop
-    // it so the next touch rehydrates from the log — the owner-initiated
-    // remedy for a wedged/poisoned server index. Heavy on big logs (a full
-    // replay), so it is a deliberate action, never automatic.
-    await ctx.workspaces.rebuildProjection(id);
-    return { rebuilt: true, workspaceId: id };
-  });
-
-  app.post("/workspaces/:id/clone", async (request, reply) => {
-    const { principal } = requireAccount(ctx, request);
-    const { id: sourceId } = request.params as { id: string };
-    const role = ctx.auth.membership(sourceId, principal.userId);
-    if (role === null) {
-      throw new AppError(404, "not_found", "no such workspace");
-    }
-    if (role !== "owner") {
-      throw new AppError(403, "forbidden", "only the workspace owner can clone it");
-    }
-    const parsed = createWorkspaceSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid clone request");
-    }
-    // The keying gate precedes the mint (and the snapshot read): the clone
-    // may reuse NOTHING of the source's key — a fresh bundle or the 422.
-    // Unconditional — keying is the only mode, there is no exemption.
-    if (parsed.data.wrappedKey === undefined && parsed.data.recipientWrap === undefined) {
-      throw new AppError(
-        422,
-        "keying_required",
-        "workspace keying is required — create the workspace with wrappedKey or an epoch-0 recipientWrap",
-      );
-    }
-    if (ctx.auth.workspaceKeyStatus(sourceId) !== "missing" || ctx.relay.isSealedWorkspace(sourceId)) {
-      // snapshotImage reads the server's derived DB, which skips `$e`
-      // envelopes — cloning it would install a stripped plaintext store and
-      // save it as a sealed=false snapshot. Nor can the server copy the
-      // source's sealed blob: the target's wrappedKey is opaque and may wrap
-      // a different workspace key. Only a keyed client can clone honestly.
-      throw new AppError(
-        409,
-        "e2ee_required",
-        "workspace is end-to-end encrypted — the server cannot clone sealed content from its stripped derived projection. " +
-          "Clone through a keyed client (which decrypts with the source key and writes sealed envelopes / a sealed checkpoint under the new workspace key).",
-      );
-    }
-    let bytes: Buffer;
-    try {
-      bytes = await ctx.workspaces.snapshotImage(sourceId);
-    } catch (error) {
-      rethrowImageError(error);
-    }
-    const name = parsed.data.name ?? null;
-    const id = uuidv7();
-    const recipientWrap = parsed.data.recipientWrap === undefined ? null : validateRecipientWrap(parsed.data.recipientWrap, {
-      workspaceId: id,
-      recipientId: principal.userId,
-      keyEpoch: 0,
-    });
-    ctx.auth.createWorkspace({ id, name, createdBy: principal.userId });
-    ctx.auth.addMember(id, principal.userId, "owner");
-    let nodeCount: number;
-    try {
-      ({ nodeCount } = ctx.workspaces.installImage(id, bytes));
-      ctx.relay.saveSnapshot(
-        id,
-        uuidv7(),
-        ctx.relay.maxHlc(sourceId),
-        ctx.relay.latestSeq(id),
-        bytes,
-      );
-    } catch (error) {
-      // Best-effort rollback — a failed clone must not leave a half workspace.
-      try {
-        await ctx.workspaces.drop(id);
-      } catch {
-        // Cleanup is best-effort.
-      }
-      try {
-        ctx.relay.deleteWorkspaceData(id);
-        ctx.auth.deleteWorkspace(id);
-      } catch {
-        // Cleanup is best-effort.
-      }
-      rethrowImageError(error);
-    }
-    // The install succeeded — now the custody row (never before: a failed
-    // clone's rollback does not touch workspace_key).
-    if (parsed.data.wrappedKey !== undefined) ctx.auth.putWorkspaceKey(id, parsed.data.wrappedKey);
-    if (recipientWrap !== null) ctx.auth.installRecipientWrap(recipientWrap);
-    reply.code(201);
-    return { id, name, nodeCount };
   });
 
   // GET/PUT /workspaces/:id/key — the E2EE custody surface. The server stores

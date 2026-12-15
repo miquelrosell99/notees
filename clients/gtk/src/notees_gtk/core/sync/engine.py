@@ -530,13 +530,9 @@ class SyncEngine:
 
         - ``sealed=True ``: decrypt, then restore; a sealed blob the key
           cannot open throws (real corruption).
-        - ``sealed=False `` — a keyless-era upload or the server's own
-          self-heal image (built from a derived store that SKIPS sealed
-          envelopes, so the image is content-empty while claiming
-          ``up_to_seq `` = latest): SKIP with a counted warning, cursor stays
-          put, and seq catch-up replays the log from the durable cursor.
-          Restoring it and jumping the cursor would blank the workspace (the
-          empty-store trap).
+        - ``sealed=False `` — plaintext metadata is refused loud before the
+          blob is downloaded, never restored and never silently skipped into
+          a potentially pruned from-scratch replay.
 
         Returns ``True `` only when a snapshot blob was restored. Snapshots with
         ``up_to_seq=None `` (pre-cursor era) are skipped: this store tracks no
@@ -557,19 +553,9 @@ class SyncEngine:
             return False
         if self._declined_snapshot_seq == up_to_seq:
             return False  # this snapshot was already declined — no re-download
-        blob = self._client.snapshot_data(self._workspace_id)
         if not meta.sealed:
-            # PLAINTEXT snapshot (the empty-store trap): skip with a counted
-            # warning; the cursor stays put so the seq catch-up below replays
-            # the log (never the image).
-            self.skipped_snapshots += 1
-            self._declined_snapshot_seq = up_to_seq
-            _log.warning(
-                "server snapshot is plaintext for an encrypted workspace (%d bytes, up to seq %d) — replaying the log instead; the image derives from a store that skips sealed envelopes",
-                len(blob),
-                up_to_seq,
-            )
-            return False
+            raise ValueError("server snapshot is plaintext (sealed=false) — refusing to restore or skip it")
+        blob = self._client.snapshot_data(self._workspace_id)
         blob = self._crypto.decrypt_bytes(blob)
         if not self._store.restore_snapshot(blob, workspace_id=self._workspace_id):
             return False

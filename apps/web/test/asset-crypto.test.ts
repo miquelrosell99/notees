@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { b64uDecode, importWorkspaceKey } from "@notees/protocol";
-import { keyCryptoProvider } from "@notees/sync";
+import { keyCryptoProvider, keyringCryptoProvider } from "@notees/sync";
 
 import { clearCryptoCustody } from "../src/core/crypto-custody.js";
 import {
@@ -58,6 +58,31 @@ describe("sealAssetBytes", () => {
     const sealed = await sealAssetBytes(await testCrypto(), BYTES, "image/jpeg");
     const opened = await openAssetIfSealed(WS, sealed.fields.iv, sealed.bytes);
     expect([...opened]).toEqual([...BYTES]);
+  });
+
+  it("declares the current upload epoch and opens historical assets with their own epoch key", async () => {
+    const oldKey = await importWorkspaceKey(TEST_WORKSPACE_KEY_BYTES);
+    const currentKey = await importWorkspaceKey(new Uint8Array(32).fill(0x42));
+    const legacy = await sealAssetBytes(keyCryptoProvider(oldKey), BYTES, "image/jpeg");
+    const current = await sealAssetBytes(
+      keyringCryptoProvider({ currentEpoch: 1, keys: new Map([[1, currentKey]]) }),
+      BYTES,
+      "image/jpeg",
+    );
+    expect(current.fields.keyEpoch).toBe("1");
+
+    const records = new Map<string, { id: string; key: CryptoKey; keyEpoch: number }>([
+      [WS, { id: WS, key: oldKey, keyEpoch: 0 }],
+      [`${WS}:epoch:1`, { id: `${WS}:epoch:1`, key: currentKey, keyEpoch: 1 }],
+    ]);
+    setWorkspaceKeyStoreForTests({
+      store: async () => {},
+      load: async (id) => records.get(id) ?? null,
+      loadAll: async () => [...records.values()],
+      delete: async () => {},
+    });
+    expect([...await openAssetIfSealed(WS, legacy.fields.iv, legacy.bytes, 0)]).toEqual([...BYTES]);
+    expect([...await openAssetIfSealed(WS, current.fields.iv, current.bytes, 1)]).toEqual([...BYTES]);
   });
 });
 

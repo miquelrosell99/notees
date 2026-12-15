@@ -5,7 +5,7 @@
  * upload and opened on download; tampering fails loud.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   Clock,
@@ -195,6 +195,25 @@ describe("E2EE sync boundary", () => {
     expect(titleOf(c.store, PARENT)).toBe("Parent");
   });
 
+  it("rejects a mixed sealed/plaintext batch without committing its valid prefix", async () => {
+    const relay = new MemoryRelay();
+    const crypto = keyCryptoProvider(await importWorkspaceKey(KEY_BYTES));
+    const [valid, plaintext] = baseEnvelopes(DEVICE_A);
+    const sealed = await crypto.encryptEnvelope(valid!);
+    expect(() => relay.ingest([sealed, plaintext!])).toThrow(/refusing plaintext envelope/);
+    expect(relay.envelopes()).toHaveLength(0);
+    expect(relay.latestSeq).toBe(0);
+  });
+
+  it("applies the plaintext wire gate to duplicate ids before idempotent filtering", async () => {
+    const relay = new MemoryRelay();
+    const crypto = keyCryptoProvider(await importWorkspaceKey(KEY_BYTES));
+    const [plain] = baseEnvelopes(DEVICE_A);
+    relay.ingest([await crypto.encryptEnvelope(plain!)]);
+    expect(() => relay.ingest([plain!])).toThrow(/refusing plaintext envelope/);
+    expect(relay.envelopes()).toHaveLength(1);
+  });
+
   it("tampered remote payload fails the pull loud, applying nothing", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;
@@ -212,36 +231,32 @@ describe("E2EE sync boundary", () => {
     expect(b.store.getNode(PARENT)).toBeUndefined();
   });
 
-  it("a keyed client SKIPS a plaintext server-built snapshot and replays the log (the live empty-store trap)", async () => {
+  it("a plaintext (sealed=false) snapshot is refused loud on the E2EE relay and by the client", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;
     const keyed = await makeCryptoDevice(relay, DEVICE_A, () => nowMs);
     for (const envelope of baseEnvelopes(DEVICE_A)) keyed.engine.enqueue(envelope);
-    await keyed.engine.push();
+    await keyed.engine.syncOnce();
 
-    // The server-side self-heal shape, reproduced live: a content-empty but
-    // VALID plaintext derived-store image claiming the log tip (sealed
-    // envelopes skip the server's apply, so its projection is near-empty) —
-    // and the row is NOT sealed.
+    // The fake relay refuses plaintext checkpoints outright.
     const emptyImage = new Store().snapshot();
-    relay.putSnapshot(emptyImage, { physical: T0 + 50, logical: 0 }, relay.latestSeq); // sealed defaults to false
+    expect(() => relay.putSnapshot(emptyImage, { physical: T0 + 50, logical: 0 }, relay.latestSeq, false)).toThrow(
+      /refusing plaintext snapshot/,
+    );
 
-    // A fresh keyed device pulls. Restoring the empty image + jumping the
-    // cursor to upToSeq would blank the workspace (the incident); decrypting
-    // it would throw. The engine must SKIP the restore and let catch-up
-    // replay the sealed envelopes from 0.
+    // A legacy plaintext row served by an old relay fails the client pull
+    // loud rather than being silently skipped or restored.
     const fresh = await makeCryptoDevice(relay, DEVICE_B, () => nowMs);
-    const warnings: string[] = [];
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation((message?: unknown) => {
-      warnings.push(String(message));
+    const transport = new MemoryTransport(relay);
+    const realMeta = transport.getSnapshotMeta.bind(transport);
+    transport.getSnapshotMeta = async () => ({ ...(await realMeta()), sealed: false });
+    const legacyEngine = new SyncEngine(new Store(), transport, new Clock(DEVICE_B), {
+      workspaceId: WS,
+      now: () => nowMs,
+      crypto: keyCryptoProvider(await importWorkspaceKey(KEY_BYTES)),
     });
-    await expect(fresh.engine.pull()).resolves.toBeUndefined();
-    warnSpy.mockRestore();
-
-    expect(warnings.some((w) => w.includes("plaintext for an encrypted workspace"))).toBe(true);
-    expect(titleOf(fresh.store, PARENT)).toBe("Parent"); // catch-up replay, not the image
-    expect(titleOf(fresh.store, NODE)).toBe("Node");
-    expect(relay.getSnapshotMeta().sealed).toBe(false);
+    await expect(legacyEngine.pull()).rejects.toThrow(/plaintext \(sealed=false\) snapshot/);
+    expect(titleOf(fresh.store, PARENT)).toBe("");
   });
 
   it("snapshot with the wrong key fails the pull with a clear error", async () => {

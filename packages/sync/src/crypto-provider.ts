@@ -5,9 +5,11 @@
  */
 
 import {
+  decryptAssetBytes,
   decryptBytes,
   decryptEnvelope,
   decryptSnapshotBytes,
+  encryptAssetBytes,
   encryptBytes,
   encryptEnvelope,
   encryptSnapshotBytes,
@@ -28,6 +30,8 @@ export function keyCryptoProvider(workspaceKey: CryptoKey): EnvelopeCrypto {
     decryptEnvelope: (envelope) => decryptEnvelope(workspaceKey, envelope),
     encryptSnapshot: (bytes) => encryptBytes(workspaceKey, bytes),
     decryptSnapshot: (bytes) => decryptBytes(workspaceKey, bytes),
+    encryptAsset: (bytes) => encryptAssetBytes(workspaceKey, bytes),
+    decryptAsset: (iv, blob) => decryptAssetBytes(workspaceKey, iv, blob),
   };
 }
 
@@ -65,5 +69,11 @@ export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto
       const keyEpoch = snapshotKeyEpoch(bytes);
       return decryptSnapshotBytes(keyForEpoch(keyring, keyEpoch), bytes);
     },
+    encryptAsset: async (bytes) => ({
+      ...(await encryptAssetBytes(keyForEpoch(keyring, keyring.currentEpoch), bytes)),
+      keyEpoch: keyring.currentEpoch,
+    }),
+    decryptAsset: async (iv, blob, keyEpoch = keyring.currentEpoch) =>
+      decryptAssetBytes(keyForEpoch(keyring, keyEpoch), iv, blob),
   };
 }

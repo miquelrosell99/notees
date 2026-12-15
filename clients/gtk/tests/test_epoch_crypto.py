@@ -120,10 +120,11 @@ def test_missing_and_wrong_epoch_keys_fail_loud(fixture: dict[str, Any], keys: d
         WorkspaceKeyringCrypto(keys={0: keys[0]}, current_epoch=0).decrypt_bytes(current_snapshot)
 
 
-def test_plaintext_envelopes_do_not_require_an_epoch_key(fixture: dict[str, Any]) -> None:
+def test_plaintext_envelopes_are_refused(fixture: dict[str, Any], keys: dict[int, bytes]) -> None:
     plain = RelayEnvelope.model_validate(fixture["envelopes"][0]).model_copy(update={"payload": {"objectId": "x"}})
-    provider = WorkspaceKeyringCrypto(keys={}, current_epoch=0)
-    assert provider.decrypt_envelope(plain) is plain
+    provider = WorkspaceKeyringCrypto(keys={0: keys[0]}, current_epoch=0)
+    with pytest.raises(ValueError, match="refusing plaintext envelope"):
+        provider.decrypt_envelope(plain)
 
 
 @pytest.mark.parametrize("key_epoch", [-1, 1.5, MAX_KEY_EPOCH + 1, "1", None, True])

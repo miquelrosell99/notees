@@ -14,10 +14,9 @@
  *
  * Bootstrap (the relay-snapshot path): the replica fetches the relay's
  * snapshot directly — the writer is never asked to serialize its store —
- * honoring the SAME restore contract as the engine (WIRE.md): a keyed
- * workspace restores ONLY a sealed image (a plaintext server image is
- * content-empty while claiming the log tip — restoring it would blank the
- * workspace), a keyless client skips sealed blobs (the magic-header check),
+ * honoring the SAME restore contract as the engine (WIRE.md): only a sealed
+ * image (`sealed = 1`) opens under the workspace key, plaintext metadata is
+ * refused loud, a keyless client skips sealed blobs (the magic-header check),
  * and the fetch pins the meta's snapshotId so the image and its watermark
  * are the same snapshot. The snapshot is upstream trust, exactly as the
  * writer's own restore treats it. After the restore the replica catches up
@@ -229,13 +228,8 @@ export class ReaderCore {
     const meta = await transport.getSnapshotMeta();
     let afterSeq = 0;
     if (meta.hasSnapshot) {
-      if (this.crypto !== null && meta.sealed !== true) {
-        // The empty-store trap (WIRE.md): a plaintext server image is
-        // content-empty for a keyed workspace while claiming the log tip —
-        // skip it and replay the log from seq 0.
-        console.warn(
-          "reader-core: skipping the plaintext snapshot for a keyed workspace; replaying the log",
-        );
+      if (meta.sealed !== true) {
+        throw new Error("reader-core: relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
       } else {
         const data = await transport.getSnapshotData(meta.snapshotId);
         if (this.crypto === null && !hasSqliteMagic(data)) {

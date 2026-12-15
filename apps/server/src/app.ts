@@ -24,20 +24,11 @@ import { StoreError, NotFoundError } from "@notees/store";
 import type { ServerConfig } from "./config.js";
 import { ServerContext } from "./context.js";
 import { AppError, errorBody, type ErrorCode } from "./errors.js";
-import { registerAssetRoutes } from "./assets.js";
+import { registerAssetRoutes, workspaceFor as assetWorkspaceFor } from "./assets.js";
 import { registerAdminRoutes } from "./routes-admin.js";
 import { registerIdempotencyHooks } from "./idempotency.js";
 import { registerAuthRoutes, resolvePrincipal } from "./routes-auth.js";
-import { registerCaptureRoutes } from "./routes-capture.js";
 import { registerEditLeaseRoutes } from "./routes-edit-leases.js";
-import { registerKosyncRoutes } from "./routes-kosync.js";
-import { registerCalendarRoutes } from "./routes-calendars.js";
-import {
-  registerCalendarFeedRoutes,
-  registerPublicCalendarFeedRoute,
-} from "./routes-calendar-feeds.js";
-import { CalendarPoller } from "./calendar-subscriptions.js";
-import { registerFeatureRoutes } from "./routes-features.js";
 import { registerMetaRoutes } from "./routes-meta.js";
 import { registerObjectRoutes } from "./routes-objects.js";
 import { registerPluginRoutes, requireAdmin } from "./routes-plugins.js";
@@ -196,18 +187,17 @@ export async function buildServer(
   await app.register(
     async (api) => {
       registerAuthRoutes(api, ctx);
-      registerCustodyRoutes(api, ctx);
       registerPrefsRoutes(api, ctx);
       registerSectionViewRoutes(api, ctx);
       registerEditLeaseRoutes(api, ctx);
-      registerKosyncRoutes(api, ctx);
     },
     { prefix: "/api" },
   );
 
   // The object/assets machine API: any authenticated principal (operator API
-  // key, account session, or per-user API key) — object/asset authorization
-  // uses X-Workspace-Id when present and otherwise the default workspace.
+  // key, account session, or per-user API key). X-Workspace-Id selects the
+  // membership boundary; GET/HEAD require read and mutations require write.
+  // External metadata resolution has no workspace-content authorization.
   // Scoped API keys pass auth here
   // and are then checked against the route's scope from the OpenAPI table;
   // the relay surface rejects them outright.
@@ -217,15 +207,11 @@ export async function buildServer(
     if (resolved === null) {
       throw new AppError(401, "unauthenticated", "invalid or missing credentials");
     }
-    const requestedWorkspace = request.headers["x-workspace-id"];
-    if (requestedWorkspace !== undefined && (typeof requestedWorkspace !== "string" || !/^[0-9a-f-]{36}$/i.test(requestedWorkspace))) {
-      throw new AppError(422, "validation_failed", "X-Workspace-Id must be a workspace uuid");
-    }
-    const workspaceId = typeof requestedWorkspace === "string" ? requestedWorkspace : ctx.defaultWorkspace;
-    const assetRead = (request.method === "GET" || request.method === "HEAD") && request.url.startsWith("/api/assets");
-    const access = assetRead ? "read" : "write";
-    authorizeWorkspace(ctx, resolved.principal, workspaceId, access);
     enforceRouteScope(request, resolved.scopes, routeScopes);
+    const access = request.method === "GET" || request.method === "HEAD" ? "read" : "write";
+    if (!request.url.startsWith("/api/resolve")) {
+      authorizeWorkspace(ctx, resolved.principal, assetWorkspaceFor(ctx, request), access);
+    }
   };
 
   await app.register(
@@ -235,8 +221,6 @@ export async function buildServer(
       // mutation still requires the caller's credentials and scope.
       registerIdempotencyHooks(api, ctx);
       registerObjectRoutes(api, ctx);
-      registerCaptureRoutes(api, ctx);
-      registerFeatureRoutes(api, ctx);
       registerAssetRoutes(api, ctx);
     },
     { prefix: "/api" },
@@ -262,33 +246,23 @@ export async function buildServer(
   // (unguessable tokens — see routes-shares.ts for the threat note).
   await app.register(
     async (api) => {
+      registerIdempotencyHooks(api, ctx);
       registerShareRoutes(api, ctx);
       registerGrantRoutes(api, ctx);
       registerConfidentialShareRoutes(api, ctx);
       registerSharingRoutes(api, ctx);
       registerSharedSpaceRoutes(api, ctx, ctx.sharedSpaces);
-      registerCalendarRoutes(api, ctx);
-      registerCalendarFeedRoutes(api, ctx);
+      registerCustodyRoutes(api, ctx);
     },
     { prefix: "/api" },
   );
 
-  // The one-way iCal subscription poller: a per-minute sweep refreshing the
-  // subscriptions whose interval elapsed. Stopped with the app.
-  const calendarPoller = new CalendarPoller(ctx);
-  calendarPoller.start();
-  app.addHook("onClose", async () => {
-    calendarPoller.stop();
-  });
   // Word add-in statics (NOTEES_WORD_ADDIN_DIR): root-level GET /word/*,
   // unauthenticated BY DESIGN (the manifest must be fetchable by Word's
   // sideloading flows; see word-addin.ts). Registered unconditionally so the
   // OpenAPI coverage stays stable — an unset directory answers 404.
   registerWordAddinRoutes(app, config);
   registerPublicShareRoute(app, ctx);
-  // READ-ONLY public ICS calendar feeds: a root-level GET, unauthenticated
-  // BY DESIGN (unguessable digest-stored tokens — routes-calendar-feeds.ts).
-  registerPublicCalendarFeedRoute(app, ctx);
 
   // Operator-key maintenance surface: migration appends through the one
   // write path (instant derived convergence) and per-workspace convergence

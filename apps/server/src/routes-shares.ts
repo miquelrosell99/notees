@@ -10,10 +10,7 @@ import { z } from "zod";
 import type { ServerContext } from "./context.js";
 import { AppError } from "./errors.js";
 import { resolvePrincipal, type ResolvedRequest } from "./routes-auth.js";
-<<<<<<< HEAD
-=======
 import type { ShareEnvelopeRow } from "./share-envelope.js";
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
 import { renderShareViewer } from "./share-viewer.js";
 
 export const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
@@ -123,18 +120,9 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid share request");
     }
-<<<<<<< HEAD
-    const workspaceId = ctx.defaultWorkspace;
-    // Node existence / class checks are client-side (the server holds no
-    // derived store); the client-declared nodeId is trusted routing metadata.
-    const createdBy = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
-    const share = ctx.shares.create({
-      workspaceId,
-=======
     const actorId = actorForShare(ctx, resolved);
     const { row, token } = ctx.shareEnvelope.mintLink({
       workspaceId: ctx.defaultWorkspace,
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
       nodeId: parsed.data.nodeId,
       createdBy: actorId,
       expiresAt: parsed.data.expiresAt ?? null,
@@ -158,67 +146,6 @@ export function registerShareRoutes(app: FastifyInstance, ctx: ServerContext): v
   });
 }
 
-<<<<<<< HEAD
-/**
- * The public share view. Unauthenticated GET-only by design (see module
- * header); the answer carries privacy-sane cache + content headers.
- *
- * Token lookup is BY DIGEST against the consolidated envelope. Only
- * client-sealed artifacts resolve — plaintext server-rendered shares are
- * retired (E2EE is the only mode). Liveness is re-evaluated per request —
- * revocation is immediate. Artifact serves record access audit (the owner's
- * only window into capability use); revoked/expired hits record
- * access_denied, and the first observed expiry records `expire` once.
- */
-export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContext): void {
-  app.get("/s/:token", async (request, reply) => {
-    const { token } = request.params as { token: string };
-    const row = ctx.shareEnvelope.findByToken(token);
-    if (row === null) {
-      throw new AppError(404, "not_found", "share link not found");
-    }
-    return serveEnvelopeShare(ctx, row, reply);
-  });
-}
-
-/** The sealed-artifact public view. */
-async function serveEnvelopeShare(
-  ctx: ServerContext,
-  row: ShareEnvelopeRow,
-  reply: import("fastify").FastifyReply,
-): Promise<unknown> {
-  const now = Date.now();
-  if (!envelopeIsLive(row, now)) {
-    if (row.revokedAt === null && !ctx.shareEnvelope.hasEvent(row.id, "expire")) {
-      ctx.shareEnvelope.recordAudit({
-        shareId: row.id,
-        kind: "link",
-        workspaceId: row.workspaceId,
-        event: "expire",
-        outcome: "ok",
-        at: now,
-      });
-    }
-    ctx.shareEnvelope.recordAudit({
-      shareId: row.id,
-      kind: "link",
-      workspaceId: row.workspaceId,
-      event: "access_denied",
-      outcome: "denied",
-      at: now,
-    });
-    throw new AppError(404, "not_found", "share link not found");
-  }
-  if (row.artifact !== null) {
-    ctx.shareEnvelope.recordAudit({
-      shareId: row.id,
-      kind: "link",
-      workspaceId: row.workspaceId,
-      event: "access_ok",
-      outcome: "ok",
-      at: now,
-    });
-=======
 export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContext): void {
   app.get("/s/:token", async (request, reply) => {
     const { token } = request.params as { token: string };
@@ -226,7 +153,6 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
     if (artifact === null) {
       throw new AppError(404, "not_found", "share link not found");
     }
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
     return reply
       .header("content-type", "text/html; charset=utf-8")
       .header("cache-control", "no-store")
@@ -236,13 +162,6 @@ export function registerPublicShareRoute(app: FastifyInstance, ctx: ServerContex
         "content-security-policy",
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       )
-<<<<<<< HEAD
-      .send(renderShareViewer(row.artifact));
-  }
-  // Artifact-less legacy plaintext links are RETIRED (E2EE is the only mode).
-  throw new AppError(404, "not_found", "share link not found");
-=======
       .send(renderShareViewer(artifact));
   });
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
 }

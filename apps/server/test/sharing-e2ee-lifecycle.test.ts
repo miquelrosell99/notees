@@ -94,8 +94,6 @@ describe("atomic sealed publication", () => {
     expect(confidential.statusCode).toBe(201);
     expect(confidential.json().share).toMatchObject({ maxAccesses: 3, accessCount: 0 });
 
-    const store = await server.ctx.workspaces.storeFor(server.ctx.defaultWorkspace);
-    expect((store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n).toBe(0);
     expect(server.ctx.shareEnvelope.list(server.ctx.defaultWorkspace)).toHaveLength(2);
   });
 

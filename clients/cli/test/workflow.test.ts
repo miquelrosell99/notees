@@ -68,10 +68,10 @@ function stamp(opType: string, payload: Record<string, unknown>, affected: strin
 }
 
 /** Stamp every step of a workflow plan onto the fake relay's log. */
-function seedPlan(target: "enabled" | "disabled"): void {
+async function seedPlan(target: "enabled" | "disabled"): Promise<void> {
   for (const step of planWorkflowToggle("research", target)) {
     const id = step.payload.objectId ?? step.payload.classId;
-    relay.append(
+    await relay.append(
       stamp(step.opType, step.payload as Record<string, unknown>, typeof id === "string" ? [id] : []),
     );
   }
@@ -157,13 +157,13 @@ describe("workflow list (anchor-only probe)", () => {
 
   it("present + active reads installed; present + archived reads disabled", async () => {
     // Seed the anchor as an active node.
-    relay.append(stamp("object.create", { objectId: ANCHOR_ID, isEmbedded: false, classIds: [] }, [ANCHOR_ID]));
+    await relay.append(stamp("object.create", { objectId: ANCHOR_ID, isEmbedded: false, classIds: [] }, [ANCHOR_ID]));
     const io = new Capture();
     expect(await runCli(io, "--json", "workflow", "list")).toBe(EXIT.ok);
     expect(JSON.parse(io.stdoutText).workflows[0].state).toBe("installed");
 
     // Seed the anchor as archived (a later update wins the LWW read).
-    relay.append(stamp("object.update", { objectId: ANCHOR_ID, active: false }, [ANCHOR_ID]));
+    await relay.append(stamp("object.update", { objectId: ANCHOR_ID, active: false }, [ANCHOR_ID]));
     const io2 = new Capture();
     expect(await runCli(io2, "--json", "workflow", "list")).toBe(EXIT.ok);
     expect(JSON.parse(io2.stdoutText).workflows[0].state).toBe("disabled");
@@ -221,8 +221,8 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
 
   it("un-archives an archived anchor with object.update {active:true} instead of a create", async () => {
     // The anchor exists but is archived; everything else is absent.
-    relay.append(stamp("object.create", { objectId: ANCHOR_ID, isEmbedded: false, classIds: [] }, [ANCHOR_ID]));
-    relay.append(stamp("object.update", { objectId: ANCHOR_ID, active: false }, [ANCHOR_ID]));
+    await relay.append(stamp("object.create", { objectId: ANCHOR_ID, isEmbedded: false, classIds: [] }, [ANCHOR_ID]));
+    await relay.append(stamp("object.update", { objectId: ANCHOR_ID, active: false }, [ANCHOR_ID]));
     const io = new Capture();
 
     expect(await runCli(io, "workflow", "enable", "research")).toBe(EXIT.ok);
@@ -234,13 +234,8 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
   });
 
   it("a converged re-enable writes ONLY the 7 binding upserts (no REST binding read exists)", async () => {
-    // Seed the fully-converged state: the whole enable plan applied, plus the
-    // schema listing the convergence check reads (a surviving coordination route).
-    seedPlan("enabled");
-    const plan = planWorkflowToggle("research", "enabled");
-    relay.propertySchemas = plan
-      .filter((step) => step.opType === "propertySchema.create")
-      .map((step) => ({ id: String(step.payload.propertySchemaId) }));
+    // Seed the fully-converged state in the local projection's source log.
+    await seedPlan("enabled");
     const io = new Capture();
 
     const code = await runCli(io, "--json", "workflow", "enable", "research");
@@ -264,7 +259,7 @@ describe("workflow enable (planWorkflowToggle → one relay batch)", () => {
 describe("workflow disable (archive shape)", () => {
   it("posts ONE batch of 6 object.update {active:false} — anchor first, then classes, then templates", async () => {
     // Seed every materialized entity as an active node (the enable plan).
-    seedPlan("enabled");
+    await seedPlan("enabled");
     const io = new Capture();
 
     const code = await runCli(io, "--json", "workflow", "disable", "research");
@@ -301,8 +296,8 @@ describe("workflow disable (archive shape)", () => {
 
   it("a fully-disabled workflow writes nothing (no batch at all)", async () => {
     // Seed the enable plan, then archive everything (the disable plan).
-    seedPlan("enabled");
-    seedPlan("disabled");
+    await seedPlan("enabled");
+    await seedPlan("disabled");
     const io = new Capture();
 
     const code = await runCli(io, "--json", "workflow", "disable", "research");
@@ -323,8 +318,8 @@ describe("feature list (local-first — the synced workspace_feature rows)", () 
     const io = new Capture();
     // Feature state rides the log: the toggled rows seed as
     // workspace.feature.set envelopes the local store replays.
-    relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: false, settings: { citekeyPattern: "{{author}}{{year}}" } }));
-    relay.append(stamp("workspace.feature.set", { feature: "journal", enabled: false }));
+    await relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: false, settings: { citekeyPattern: "{{author}}{{year}}" } }));
+    await relay.append(stamp("workspace.feature.set", { feature: "journal", enabled: false }));
 
     const code = await runCli(io, "--json", "feature", "list");
     expect(code).toBe(EXIT.ok);
@@ -353,7 +348,7 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
     const io = new Capture();
     const settings = { citekeyPattern: "{{author}}{{year}}", importBehavior: "merge" };
     // The seeded row rides the log (local-first feature state).
-    relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: true, settings }));
+    await relay.append(stamp("workspace.feature.set", { feature: "sources", enabled: true, settings }));
 
     const code = await runCli(io, "--json", "feature", "disable", "sources");
     expect(code).toBe(EXIT.ok);
@@ -372,7 +367,6 @@ describe("feature enable|disable (read-modify-merged settings)", () => {
 
   it("a toggle against an untoggled row writes {feature, enabled} with NO settings key", async () => {
     const io = new Capture();
-    relay.features = [];
 
     expect(await runCli(io, "feature", "enable", "tasks")).toBe(EXIT.ok);
     const envelope = await openTestEnvelope(cliBatchBodies()[0]!.envelopes[0] as never);

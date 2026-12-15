@@ -31,12 +31,11 @@ append-only operation log is the only authority for semantic state**. Every muta
 per-workspace **derived store** (SQLite) is computed from the log by *appliers*; it can be
 wiped and rebuilt by replay, and replay is idempotent and deterministic. All user surfaces —
 HTTP API, CLI, web client — read the derived store and write *only* through the envelope
-pipeline. One implementation of the store/sync/query stack runs in three runtimes (server
-Node, browser WASM worker, CLI) so semantics cannot drift between them. One deliberate
-exception: **imported/cloned workspaces** (snapshot import, WIRE.md `PUT /snapshot/data
-?mode=import`, `POST /api/workspaces/:id/clone`) are checkpoint-based — their log starts
-empty and the installed snapshot joins the log as a rebuild source for the imported
-content.
+pipeline. One implementation of the store/sync/query stack runs in the browser
+WASM worker and CLI, with native client ports over the same fixtures, so semantics
+cannot drift between them. Imports and duplication run on keyed clients, which
+author sealed envelopes into the target log; the zero-knowledge relay has no
+server-side plaintext image install or clone path.
 
 ## 2. The operation log — the sole authority
 
@@ -120,28 +119,19 @@ applier changes, no fixture gate). Guards (`MergeGuardError`: class/collection/t
 source, target in the subtree, source === target) fail loud before anything reaches the
 log. The web client applies the plan as one undo-journal batch.
 
-Server-side hydration (`apps/server/src/workspace-store.ts`): on first access of a
-workspace, replay the log from seq 0 in seq order, one at a time. Snapshots are NEVER
-restored server-side (a sealed blob cannot open without the workspace key, and a
-plaintext snapshot is client-destined state), and the server never mints a snapshot
-from its own derived store: for an E2EE workspace that store skips `$e` envelopes and
-is a stripped prefix, not the workspace. An envelope that is schema-valid but not yet
-applicable (e.g. a create whose parent has not arrived) is *skipped* and retried on next
-boot — it never poisons the whole replay. A per-workspace promise queue serializes the
-ingest+apply pair across concurrent requests. Snapshots stay an optimization, never
-authority: the log is untouched and remains the durability boundary.
+The relay (`apps/server/src/relay-storage.ts`) stores sealed envelopes and opaque
+client-produced checkpoints only. It has no derived workspace store and never opens,
+restores, probes, or compacts workspace content. Per-workspace write serialization
+protects epoch checks, ingest, and checkpoint publication. Snapshots stay an
+optimization, never authority: the sealed log and client-authored checkpoint coverage
+watermarks remain the recovery contract.
 
-**Sealed-snapshot guards (`apps/server/src/relay-storage.ts`).** `RelayStorage` treats a
-workspace as sealed when it has a `workspace_key` row, a `sealed = 1` checkpoint, or any
-surviving `$e` envelope. `saveSnapshot` refuses (typed `SnapshotGuardError`) any
-`sealed = false` write on a sealed workspace or over a sealed checkpoint, any empty
-image, and any unparseable/zero-node/zero-user-property plaintext image replacing an
-existing checkpoint — BEFORE writing a file or pruning older snapshot rows+blobs.
-`POST /compact` and `POST /workspaces/:id/clone` refuse sealed workspaces up front with
-`409 e2ee_required` naming the keyed-client route (`PUT /snapshot/data` + `POST
-/api/admin/prune` for compaction; a keyed client for cloning, since the target's opaque
-`wrappedKey` may wrap a different workspace key). Only unkeyed legacy sources still use
-the plaintext image compact/clone paths.
+**Sealed-snapshot guards.** `saveSnapshot` rejects empty images and any checkpoint whose
+`upToSeq` is older than the current checkpoint before writing or pruning older rows and
+blobs. Single and multipart routes require the producer's watermark, reject watermarks
+above the current log tip, bind multipart uploads to workspace/principal/watermark, and
+validate the declared snapshot epoch against both its sealed header and the workspace's
+current epoch. Snapshot bytes remain opaque throughout.
 
 **The bulk replay window** (`Store.beginBulk()`/`endBulk()`, `store.ts`): a full
 wipe-rebuild replay (server hydration, the sync engine's epoch-change resync) wraps its
@@ -352,10 +342,10 @@ plaintext.
 
 **Freshness contract.** The index is maintained synchronously: every content,
 property, class, and delete applier rewrites its owner's FTS row inside the same
-transaction that applies the op (`packages/store/src/appliers.ts`), and the server's
-write path awaits that apply before acknowledging (the per-workspace
-apply→persist pair in `apps/server/src/workspace-store.ts`). There is no pending
-queue, debounce, or batch anywhere on the path — an acknowledged write is
+transaction that applies the op (`packages/store/src/appliers.ts`). The keyed
+client applies locally before enqueueing and pushing; the relay persists only
+the sealed envelope. There is no pending index queue, debounce, or batch on
+the local path — an acknowledged local write is
 immediately visible to `search`/`searchPage`, and a tombstone immediately drops
 its row (`removeSearchIndexEntry`) plus the routes' `is_active` filter. Read
 surfaces that ride this index (the web client's local `search`/`searchPage`
@@ -563,35 +553,26 @@ client hook surface; no WS *client* ships.
   (single/part/commit require producer-covered `upToSeq`; stale checkpoints cannot
   displace newer ones, multipart binds workspace/principal/watermark, and
   `?mode=import` is retired with 404). Keyed workspaces reject plaintext
-  envelopes with 409 `e2ee_required`. `POST /compact` is unkeyed-only
-  (sealed workspaces 409 `e2ee_required`),
-  `GET /stats`, WS `/ws/:workspaceId`. Auth: `X-API-Key` header (or `Authorization:
-  Bearer`), socket via single-use `?ticket=` or header; constant-time compare
-  (`src/identity.ts`).
+  envelopes with 409 `e2ee_required`. `POST /compact` is retired with 404,
+  and `GET /stats` returns pure relay metadata. WS `/ws/:workspaceId` uses
+  `X-API-Key` or `Authorization: Bearer`, with browser admission through a
+  single-use `?ticket=` (`src/identity.ts`).
 - **Coordination/assets API** — prefix `/api` with an API-key preHandler
-  (`src/routes-objects.ts`, `src/assets.ts`): **plan 07 retired the content
-  API** (node CRUD, `/search`, `/query`, backlinks, effective-properties,
-  merge, `export.zip`, node location — and the E2EE-only removal made the
-  remaining content reads UNCONDITIONAL refusals: the resolve/classes/
-  property-values reads answer 404 for every workspace; clients read their
-  local derived stores, content changes ride the relay log). What stays: property-schema CRUD + class binding
-  (`GET/POST/PATCH/DELETE /property-schemas`, `POST/DELETE
-  /classes/:id/properties[...]`), the class catalog (`GET /classes[/:id]`),
-  `GET /properties/:id/values`, and the metadata resolver (`GET /resolve`,
-  `POST /resolve/pdf`); asset upload/download/info with magic-byte sniffing
-  (jpeg/png/webp/pdf/epub/audio), size caps (50MB media / 100MB documents), and Range
-  requests. Keyed workspaces require `encrypted=1` asset uploads and reject
-  plaintext `objectId` attachment with 409 `e2ee_required`; keyed clients author
-  `asset.attach` themselves. Auth/account routes (`src/routes-auth.ts`, same `/api` prefix): setup
+  (`src/assets.ts`): the server has no content routes or derived workspace
+  database. Clients read and mutate their local derived stores through the
+  sealed relay log. The metadata resolver (`GET /resolve`, `POST /resolve/pdf`)
+  is the remaining external-content lookup. Asset upload/download/info uses
+  client-sealed bytes with declared `encrypted=1`, mime type, IV, and current
+  `keyEpoch`, size caps (50MB media / 100MB documents), and Range requests.
+  Undeclared plaintext uploads refuse 422 (or 409 `e2ee_required` for an
+  already-keyed workspace), the retired `objectId` field refuses 422, and
+  keyed clients author `asset.attach` themselves. Downloads expose the IV and
+  epoch so historical assets open with their own key. Auth/account routes
+  (`src/routes-auth.ts`, same `/api` prefix): setup
   (first account only), env-gated signup (`NOTEES_SIGNUP_ENABLED`, default off —
   404 when disabled, advertised via `GET /server-info`'s `signupEnabled`),
   login/logout/me, workspaces CRUD (the export zip is CLIENT-side since
-  plan 07 — built from the connected workspace's local store) +
-  **`POST /workspaces/:id/clone`** (owner-only snapshot-based clone of an UNKEYED
-  legacy source: consistent online backup of the live derived store, `workspace_id`
-  rewrite, installed as the clone's derived file + snapshot — checkpoint-based, the
-  clone's log starts empty and the snapshot is load-bearing; sealed/E2EE sources
-  refuse 409 `e2ee_required` before minting anything), API-key management
+  plan 07 — built from the connected workspace's local store), API-key management
   (`GET/POST/DELETE /api-keys`, optional per-key scope sets),
   `GET /server-info`. Per-user prefs ride ONE opaque blob, always wrapped
   under the account master key (the unwrapped keyless read retired with the
@@ -941,7 +922,7 @@ master keys; the per-profile defaults (the config half) live in
 | `packages/sync` | SyncEngine, outbox, conflicts, watermark persistence, transports, shared-space bootstrap + durable mirror runner | `src/index.ts`; `src/sync-engine.ts`, `src/outbox.ts`, `src/conflicts.ts`, `src/meta.ts`, `src/transport.ts` (`HttpTransport`, `MemoryTransport`, `MemoryRelay`), `src/shared-space-bootstrap.ts`, `src/shared-space-runner.ts` |
 | `packages/query` | QueryAST model + SQLite compiler over the derived store (live queries) | `src/index.ts` (`ast.ts` zod model, `compiler.ts` `compile(ast)`, `execute.ts` `runQuery`/`countQuery`/`matches`); 7 condition types; deferred set in README |
 | `packages/export` | Export projections over the object graph: `ExportDocument` IR + serializers (markdown/html/docx/latex package-side — options bag with per-format gating, escaping, full-closure outline, whiteboard sidecars, id8 filename policy, `linkTarget`/`assetPath` hooks, LaTeX CSL bibliography; pdf renders client-side in the web app), format registry (`SerializedExport` union), bundles + manifest v2, BibTeX/CSL; plus the two view-shaped serializers beside the IR registry: `csv.ts` (RFC-4180 view export — the web table toolbar downloads the visible columns × current results) and `json-archive.ts` (the Tier-1 `notees-json-archive` v1 envelope; `notees export json` + the web modal's JSON card) | `src/index.ts`; `document.ts` (IR + context hooks), `markdown.ts`, `html.ts`, `docx.ts`, `latex.ts`, `options.ts`, `formats.ts`, `bundle.ts`, `bibtex.ts`, `csl.ts` |
-| `apps/server` | Zero-knowledge Fastify relay + sealed assets + sharing/recipient/shared-space coordination | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`/`submit`), `src/relay-storage.ts`, `src/workspace-store.ts`, `src/routes-relay.ts`, `src/routes-objects.ts`, `src/assets.ts`, `src/routes-custody.ts`, `src/routes-shared-spaces.ts`, `src/shared-spaces.ts`, `src/share-envelope.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
+| `apps/server` | Zero-knowledge Fastify relay + sealed assets + sharing/recipient/shared-space coordination | `src/server.ts` (entry), `src/app.ts` (assembly), `src/config.ts`, `src/context.ts` (`ingestBatch`/`submit`), `src/relay-storage.ts`, `src/routes-relay.ts`, `src/routes-objects.ts`, `src/assets.ts`, `src/routes-custody.ts`, `src/routes-shared-spaces.ts`, `src/shared-spaces.ts`, `src/share-envelope.ts`, `src/identity.ts`, `src/validate.ts`, `src/rate-limit.ts`, `src/bus.ts` |
 | `apps/web` | Browser client: workspace data path + outliner UI + export delivery (modal, workspace zip, PDF renderer) + presentation mode + the session undo journal | `src/core/workspace-client/` (folder module), `src/core/undo-journal.ts` (the op-inverse journal + inversion matrix), `src/main.tsx`, `src/ui/{App,PageView,BlockRow,InlineTokens}.tsx`, `src/ui/presentation/` (deck builder + `DeckView` + session resume), `src/ui/export-pdf/` (client-side PDF — `@react-pdf/renderer`, code-split, vendored OFL Gentium), `src/shims/` (node built-ins stubbed for the browser bundle) |
 | `packages/protocol/fixtures` | Canonical op fixtures — the blocking gate | seven JSON files, validated by `packages/protocol/test` and replayed by the store suite |
 

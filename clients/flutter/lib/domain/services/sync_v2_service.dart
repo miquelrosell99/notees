@@ -627,76 +627,52 @@ class SyncV2Service {
         } else {
           // The restore contract (WIRE.md `sealed`): the client decrypts and
           // restores ONLY a `sealed: true` blob (a decrypt failure is real
-          // corruption — `decryptSnapshotOrThrow` parity). A PLAINTEXT image
-          // (a pre-E2EE legacy upload or the server's own content-empty
-          // self-heal snapshot, whose derived store skips sealed envelopes):
-          // restoring it and jumping the cursor to upToSeq would blank the
-          // workspace (the empty-store trap) — skip with a counted warning
-          // and replay the log.
-          String? restorePath;
+          // corruption). Plaintext metadata is refused loud, never restored
+          // and never skipped into a potentially pruned from-scratch replay.
           if (snapshot.sealed != true) {
-            debugPrint(
-              'SyncV2Service: server snapshot is plaintext for an encrypted '
-              'workspace ($length bytes) — replaying the log instead; the '
-              'checkpoint images the server\'s derived store, which skips '
-              'sealed envelopes.',
+            throw const SyncV2Exception(
+              'relay served a plaintext (sealed=false) snapshot on an E2EE '
+              'workspace — refusing to restore or skip',
             );
-          } else {
-            if (_crypto == null) {
-              throw StateError(
-                'sealed snapshot without a workspace key (E2EE is the only mode)',
-              );
-            }
-            try {
-              await _crypto!.decryptSnapshot(sealedPath, plainPath);
-            } on SecretBoxAuthenticationError catch (e) {
-              throw SyncV2Exception(
-                'snapshot decryption failed: wrong workspace key or '
-                'corrupted snapshot ($e)',
-              );
-            } on FormatException catch (e) {
-              throw SyncV2Exception(
-                'snapshot decryption failed: malformed sealed snapshot ($e)',
-              );
-            }
-            // The sealed bytes are no longer needed — drop them BEFORE the
-            // restore so the peak stays ~2× the snapshot (ciphertext buffer
-            // + plaintext buffer), not 3×.
-            try {
-              await File(sealedPath).delete();
-            } catch (_) {
-              // Best-effort; the finally cleanup retries.
-            }
-            restorePath = plainPath;
+          }
+          if (_crypto == null) {
+            throw StateError(
+              'sealed snapshot without a workspace key (E2EE is the only mode)',
+            );
+          }
+          try {
+            await _crypto!.decryptSnapshot(sealedPath, plainPath);
+          } on SecretBoxAuthenticationError catch (e) {
+            throw SyncV2Exception(
+              'snapshot decryption failed: wrong workspace key or '
+              'corrupted snapshot ($e)',
+            );
+          } on FormatException catch (e) {
+            throw SyncV2Exception(
+              'snapshot decryption failed: malformed sealed snapshot ($e)',
+            );
+          }
+          // The sealed bytes are no longer needed — drop them BEFORE the
+          // restore so the peak stays ~2× the snapshot (ciphertext buffer
+          // + plaintext buffer), not 3×.
+          try {
+            await File(sealedPath).delete();
+          } catch (_) {
+            // Best-effort; the finally cleanup retries.
           }
 
-          if (restorePath != null) {
-            await _cache.restoreFromSnapshotFile(restorePath, workspaceId);
-            _notifyStoreChanged();
-            lastReceived = snapshot.hlc;
-            // Snapshots recorded before the seq cursor existed report null;
-            // catch up from 0 and rely on operation-id dedupe.
-            cursorSeq = snapshot.upToSeq ?? 0;
-            await _watermarks.setReceived(
-              workspaceId,
-              lastReceived,
-              restoreEpoch: snapshot.restoreEpoch,
-              cursorSeq: cursorSeq,
-            );
-          } else {
-            // Skip arms: mark the snapshot seen (no re-download next pull);
-            // the seq cursor stays put so the catch-up below replays the
-            // log from the durable cursor.
-            if (snapshot.hlc.compareTo(lastReceived) > 0) {
-              lastReceived = snapshot.hlc;
-            }
-            await _watermarks.setReceived(
-              workspaceId,
-              lastReceived,
-              restoreEpoch: snapshot.restoreEpoch,
-              cursorSeq: cursorSeq,
-            );
-          }
+          await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
+          _notifyStoreChanged();
+          lastReceived = snapshot.hlc;
+          // Snapshots recorded before the seq cursor existed report null;
+          // catch up from 0 and rely on operation-id dedupe.
+          cursorSeq = snapshot.upToSeq ?? 0;
+          await _watermarks.setReceived(
+            workspaceId,
+            lastReceived,
+            restoreEpoch: snapshot.restoreEpoch,
+            cursorSeq: cursorSeq,
+          );
         }
       } finally {
         for (final path in [sealedPath, plainPath]) {
@@ -821,17 +797,29 @@ class SyncV2Service {
     return (applied: applied, maxHlc: maxHlc);
   }
 
-  /// The E2EE boundary (the single decrypt chokepoint), shared by live
-  /// apply and the local rebuild replay: `$e` envelopes are decrypted before
-  /// the appliers see them (a decrypt failure is real corruption and throws).
-  /// A null key is only the serverless local mode; a sealed envelope there
-  /// fails loud (StateError) — never a silent skip.
+  /// The E2EE boundary, shared by live wire apply ([fromWire] = true) and
+  /// the local archive rebuild ([fromWire] = false). Wire plaintext is
+  /// refused loud; the device's own plaintext archive rows remain replayable.
   Future<List<OperationEnvelope>> _decryptForApply(
-    List<OperationEnvelope> envelopes,
-  ) async {
+    List<OperationEnvelope> envelopes, {
+    bool fromWire = true,
+  }) async {
     if (_crypto != null) {
+      if (fromWire) {
+        for (final envelope in envelopes) {
+          if (!envelope.payload.containsKey(r'$e')) {
+            throw FormatException(
+              'refusing plaintext envelope ${envelope.id} (${envelope.opType}) on the E2EE wire',
+            );
+          }
+        }
+      }
       return Future.wait(
-        envelopes.map((e) => _crypto!.decryptEnvelope(e)),
+        envelopes.map(
+          (envelope) => envelope.payload.containsKey(r'$e')
+              ? _crypto!.decryptEnvelope(envelope)
+              : Future.value(envelope),
+        ),
       );
     }
     if (envelopes.any((e) => e.payload.containsKey(r'$e'))) {
@@ -897,7 +885,7 @@ class SyncV2Service {
             .sublist(start, end)
             .map(_envelopeFromRow)
             .toList(growable: false);
-        for (final envelope in await _decryptForApply(batch)) {
+        for (final envelope in await _decryptForApply(batch, fromWire: false)) {
           try {
             await appliers.apply(envelope);
             replayed++;

@@ -87,7 +87,6 @@ class KeyringCryptoProvider implements EnvelopeCrypto {
 
   @override
   Future<OperationEnvelope> decryptEnvelope(OperationEnvelope envelope) async {
-    if (!envelope.payload.containsKey(r'$e')) return envelope;
     return crypto.decryptEnvelope(
       _keyForEpoch(keyring, crypto.envelopeKeyEpoch(envelope)),
       envelope,

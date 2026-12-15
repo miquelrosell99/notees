@@ -30,7 +30,8 @@ import {
   type SharedSpaceMirrorPersistedState,
 } from "@notees/sync";
 import type { CompileOptions } from "@notees/query";
-import type { ContentAst, Envelope, OpPayload } from "@notees/protocol";import { Store, type GraphOptions } from "@notees/store";
+import type { ContentAst, Envelope, OpPayload } from "@notees/protocol";
+import { Store, type GraphOptions } from "@notees/store";
 import { sqljsBackend } from "@notees/store/sqljs";
 import type { WorkspaceFeature } from "@notees/protocol";
 import {
@@ -139,7 +140,7 @@ export class WorkspaceClient {
     workspaceId: string;
     sqlJs?: SqlJsStatic;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+    /** Legacy single-epoch workspace key; prefer workspaceKeys when available. */
     workspaceKey?: Uint8Array;
     workspaceKeys?: WorkspaceEpochKeyList;
     refreshWorkspaceKeys?: () => Promise<WorkspaceEpochKeyList>;
@@ -180,7 +181,7 @@ export class WorkspaceClient {
     workspaceId: string;
     sqlJs?: SqlJsStatic;
     sqlJsConfig?: Parameters<typeof initSqlJs>[0];
-    /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+    /** Legacy single-epoch workspace key; prefer workspaceKeys when available. */
     workspaceKey?: Uint8Array;
     workspaceKeys?: WorkspaceEpochKeyList;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
@@ -331,6 +332,10 @@ export class WorkspaceClient {
 
   applyRemoteBatch(envelopes: Envelope[], seqs?: Record<string, number> | null): void {
     this.syncDomain.applyRemoteBatch(envelopes, seqs);
+  }
+
+  submitEnvelope(envelope: Envelope): void {
+    this.ctx.enqueueLocal(envelope);
   }
 
   // --- node + listing + class-binding reads -------------------------------------

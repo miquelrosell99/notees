@@ -34,6 +34,7 @@ describe("bumpRestoreEpoch", () => {
     relay.saveSnapshot(WS_A, SNAP_A2, { physical: 2, logical: 0 }, 20, Buffer.from("b"));
     relay.saveSnapshot(WS_B, SNAP_B, { physical: 3, logical: 0 }, 30, Buffer.from("c"));
     expect(relay.latestSnapshot(WS_A)?.id).toBe(SNAP_A2);
+    expect(relay.latestSnapshot(WS_A)?.sealed).toBe(1);
 
     expect(relay.bumpRestoreEpoch(WS_A)).toBe(1);
 

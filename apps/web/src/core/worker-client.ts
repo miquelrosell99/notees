@@ -23,14 +23,17 @@
 
 import { startTransition } from "react";
 
-import type { ContentAst, Envelope, OpPayload, WorkspaceFeature } from "@notees/protocol";
+import { importWorkspaceKey, type ContentAst, type Envelope, type OpPayload, type WorkspaceFeature } from "@notees/protocol";
 import type { CardSrsState, SrsAlgorithm, WorkflowOpStep } from "@notees/domain";
 import type { GraphOptions, GraphTopology, MergePlanSummary, PathRow } from "@notees/store";
 import type { CompileOptions } from "@notees/query";
-import type {
-  BlockSample,
-  SharedSpaceMirrorCursor,
-  SharedSpaceMirrorPersistedState,
+import {
+  keyCryptoProvider,
+  keyringCryptoProvider,
+  type BlockSample,
+  type EnvelopeCrypto,
+  type SharedSpaceMirrorCursor,
+  type SharedSpaceMirrorPersistedState,
 } from "@notees/sync";
 import type {
   ArchivedEntry,
@@ -264,7 +267,7 @@ export interface WorkerClientOptions {
   sqliteWasmUrl?: string;
   /** Offline-first mode: no server, edits stay on the device. */
   offline?: boolean;
-  /** Raw 32-byte workspace key (E2EE); absent → plaintext passthrough. */
+  /** Legacy single-epoch workspace key; prefer workspaceKeys when available. */
   workspaceKey?: Uint8Array;
   workspaceKeys?: WorkspaceEpochKeyList;
   /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
@@ -1557,12 +1560,31 @@ export class WorkerClient {
   // --- assets (REST upload/download on the main thread; the link op runs in
   // the worker, which owns the store) ----------------------------------------
 
+  private async envelopeCrypto(): Promise<EnvelopeCrypto> {
+    if (this.workspaceKeys !== undefined) {
+      const keys = new Map<number, CryptoKey>();
+      for (const entry of this.workspaceKeys.keys) {
+        keys.set(entry.keyEpoch, await importWorkspaceKey(entry.key));
+      }
+      return keyringCryptoProvider({ currentEpoch: this.workspaceKeys.currentEpoch, keys });
+    }
+    if (this.workspaceKey !== undefined) return keyCryptoProvider(await importWorkspaceKey(this.workspaceKey));
+    throw new Error("asset encryption requires the workspace key");
+  }
+
   /** Upload file bytes to the server's CAS asset store (POST /api/assets). */
   async uploadAsset(file: Blob, filename: string): Promise<AssetUploadResult> {
     // The REST channel never enters the worker — this runs on the main
     // thread, same as the in-process client (seal + POST ride the shared
     // transport recipe).
-    return sealAndUploadAsset(this.serverUrl, this.apiKey, this.workspaceId, file, filename);
+    return sealAndUploadAsset(
+      this.serverUrl,
+      this.apiKey,
+      this.workspaceId,
+      file,
+      filename,
+      await this.envelopeCrypto(),
+    );
   }
 
   /** Record an uploaded asset on a node (asset.attach op, enqueued in the worker). */

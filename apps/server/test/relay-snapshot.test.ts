@@ -1,18 +1,11 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
 
-import { Store } from "@notees/store";
-import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
-
-import { buildSystemSeedEnvelopes } from "@notees/domain";
-
-import { pullOpenedStore, closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, seedSystem, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
+import { pullOpenedStore, closeTestServer, ingest, makeConfig, makeTestServer, pagePayload, testEnvelope, TEST_API_KEY, TEST_WORKSPACE, type TestServer } from "./helpers";
 import { buildServer } from "../src/index.js";
-import { SnapshotGuardError } from "../src/relay-storage.js";
 
 let server: TestServer | null = null;
 afterEach(async () => {
@@ -23,23 +16,6 @@ afterEach(async () => {
 });
 
 const SNAPSHOT_BYTES = Buffer.from("notees-snapshot-bytes");
-
-/** A derived-store image carrying the full seed manifest (the parity gate's
- *  requirement for every prune/upload baseline) plus one page. */
-function seededImageBytes(): Buffer {
-  const store = Store.open(betterSqlite3Backend(":memory:"));
-  try {
-    for (const envelope of buildSystemSeedEnvelopes((opType, payload) =>
-      testEnvelope({ workspaceId: TEST_WORKSPACE, opType, payload }),
-    )) {
-      store.apply(envelope);
-    }
-    store.apply(testEnvelope({ opType: "object.create", payload: pagePayload("image-page") }));
-    return Buffer.from(store.snapshot());
-  } finally {
-    store.close();
-  }
-}
 
 async function putSnapshot(physical: number, logical: number, bytes: Buffer = SNAPSHOT_BYTES, upToSeq?: number) {
   const coveredSeq = upToSeq ?? server!.ctx.relay.latestSeq(server!.workspaceId);
@@ -91,6 +67,7 @@ describe("snapshots", () => {
     expect(put.statusCode).toBe(201);
     const putBody = put.json();
     expect(putBody.upToSeq).toBe(1);
+    expect(putBody.keyEpoch).toBe(0);
 
     const meta = await server.app.inject({
       method: "GET",
@@ -101,6 +78,7 @@ describe("snapshots", () => {
       hasSnapshot: true,
       upToSeq: 1,
       restoreEpoch: 0,
+      keyEpoch: 0,
       // The checkpoint is sealed by construction (E2EE is the only mode).
       sealed: true,
       hlc: { physical: 100, logical: 2 },
@@ -158,7 +136,7 @@ describe("snapshots", () => {
     await ingest(server, [testEnvelope({ opType: "object.create", payload: pagePayload("s") })]);
     const put = await server.app.inject({
       method: "PUT",
-      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&upToSeq=1`,
+      url: `/api/relay/v2/snapshot/data?workspaceId=${server.workspaceId}&physical=100&logical=2&upToSeq=1&keyEpoch=0`,
       headers: { "content-type": "application/octet-stream", ...server.authHeaders },
       payload: SNAPSHOT_BYTES,
     });
@@ -277,7 +255,7 @@ describe("snapshots", () => {
 describe("multipart snapshot uploads (part + commit)", () => {
   const UPLOAD = "0192a000-0000-7000-8000-0000000000aa";
 
-  /** Seed a log above the sanity-gate threshold (1000-envelope WIRE batch cap). */
+  /** Seed a producer watermark above the 1000-envelope WIRE batch cap. */
   async function seedBigLog(): Promise<void> {
     for (let batch = 0; batch < 11; batch += 1) {
       const envelopes = Array.from({ length: 100 }, (_, i) =>
@@ -306,7 +284,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     });
   }
 
-  it("part+commit round-trips a checkpoint exactly like the single PUT (gate, sealed flag, bytes)", async () => {
+  it("part+commit round-trips a checkpoint exactly like the single PUT (watermark, sealed flag, bytes)", async () => {
     server = await makeTestServer();
     await seedBigLog();
     const store = await pullOpenedStore(server);
@@ -328,6 +306,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     expect(done.json()).toMatchObject({
       workspaceId: server.workspaceId,
       upToSeq: 1100,
+      keyEpoch: 0,
       upToHlc: { physical: 100, logical: 2 },
     });
     expect(done.json().snapshotId).toBeDefined();
@@ -427,8 +406,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
     expect(dup.statusCode).toBe(422);
     expect(dup.json().error.code).toBe("validation_failed");
 
-    // The original part survived: committing 1 part yields the original prefix…
-    // no — a truncated image must fail the gate; stage the rest and commit whole.
+    // The original part survived: stage the remainder and commit the whole image.
     const rest = image.subarray(1024);
     // rest may itself exceed a comfortable part size for a test; commit only
     // needs concatenation, so stage the remainder as part 1 regardless of size.
@@ -479,7 +457,7 @@ describe("multipart snapshot uploads (part + commit)", () => {
   });
 });
 
-/** Seed a log above the old gate threshold (1000-envelope WIRE batch cap). */
+/** Seed a producer watermark above the 1000-envelope WIRE batch cap. */
 async function seedBigLog(): Promise<void> {
   for (let batch = 0; batch < 11; batch += 1) {
     const envelopes = Array.from({ length: 100 }, (_, i) =>

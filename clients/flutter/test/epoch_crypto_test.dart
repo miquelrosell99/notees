@@ -188,7 +188,7 @@ void main() {
   });
 
   test(
-    'missing epoch keys fail loudly and plaintext needs no current key',
+    'missing epoch keys fail loudly and plaintext is refused',
     () async {
       final withoutLegacy = KeyringCryptoProvider(
         WorkspaceKeyring(keys: {1: keys[1]!}, currentEpoch: 1),
@@ -204,11 +204,11 @@ void main() {
         ),
       );
 
-      final empty = KeyringCryptoProvider(
-        const WorkspaceKeyring(keys: {}, currentEpoch: 0),
+      final provider = KeyringCryptoProvider(
+        WorkspaceKeyring(keys: {0: keys[0]!}, currentEpoch: 0),
       );
       final plain = plainEnvelope();
-      expect(await empty.decryptEnvelope(plain), same(plain));
+      await expectLater(provider.decryptEnvelope(plain), throwsA(isA<FormatException>()));
     },
   );
 }

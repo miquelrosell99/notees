@@ -178,8 +178,8 @@ export async function fetchAndOpenAsset(
   workspaceId: string,
   assetId: string,
 ): Promise<Blob> {
-  const { blob, iv } = await fetchAssetBlob(serverUrl, apiKey, assetId, workspaceId);
-  const opened = await openAssetIfSealed(workspaceId, iv, await blobBytes(blob));
+  const { blob, iv, keyEpoch } = await fetchAssetBlob(serverUrl, apiKey, assetId, workspaceId);
+  const opened = await openAssetIfSealed(workspaceId, iv, await blobBytes(blob), keyEpoch);
   return new Blob([opened as BlobPart], { type: blob.type });
 }
 
@@ -201,6 +201,7 @@ export async function fetchAssetDataUrl(
       workspaceId,
       fetched.iv,
       await blobBytes(fetched.blob),
+      fetched.keyEpoch,
     );
     return await readBlobAsDataUrl(new Blob([opened as BlobPart], { type: fetched.blob.type }));
   } catch {

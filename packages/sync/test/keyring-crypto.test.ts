@@ -13,6 +13,7 @@ import {
 import { Store } from "@notees/store";
 
 import {
+  keyCryptoProvider,
   keyringCryptoProvider,
   MemoryRelay,
   MemoryTransport,
@@ -81,6 +82,21 @@ describe("epoch-aware sync crypto", () => {
     const currentSnapshot = await crypto.encryptSnapshot(bytes);
     expect(snapshotKeyEpoch(currentSnapshot)).toBe(1);
     expect(await crypto.decryptSnapshot(currentSnapshot)).toEqual(bytes);
+  });
+
+  it("seals and opens asset bytes through the same provider contract", async () => {
+    const keyring = await makeKeyring();
+    const crypto = keyringCryptoProvider(keyring);
+    const plaintext = new Uint8Array([5, 4, 3, 2, 1]);
+    const sealed = await crypto.encryptAsset(plaintext);
+    expect(sealed.iv).toHaveLength(12);
+    expect(sealed.keyEpoch).toBe(1);
+    expect(await crypto.decryptAsset(sealed.iv, sealed.blob, sealed.keyEpoch)).toEqual(plaintext);
+
+    const legacyCrypto = keyCryptoProvider(keyring.keys.get(0)!);
+    const legacy = await legacyCrypto.encryptAsset(plaintext);
+    expect(await legacyCrypto.decryptAsset(legacy.iv, legacy.blob)).toEqual(plaintext);
+    expect(await crypto.decryptAsset(legacy.iv, legacy.blob, 0)).toEqual(plaintext);
   });
 
   it("replays a mixed-epoch relay log and seals subsequent outbox pushes with the newest key", async () => {

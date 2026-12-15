@@ -243,9 +243,6 @@ class RelayStats(BaseModel):
     max_hlc: Hlc
     restore_epoch: int
     latest_snapshot_hlc: Hlc | None
-    projection_ready: bool | None = None
-    projection_pending: int | None = None
-    projection_diverged: bool | None = None
     oldest_seq: int | None = None
     pruned_envelope_count: int | None = None
 
@@ -858,41 +855,24 @@ class NoteesClient:
         object_id: str | None = None,
         workspace_id: str | None = None,
     ) -> AssetUploadResult:
-        """Upload bytes to CAS (``POST /api/assets ``, multipart).
+        """Upload sealed bytes to CAS (``POST /api/assets ``, multipart; E2EE-only).
 
-        Plaintext path (``iv is None ``): today's shape — one file part (+
-        optional ``objectId `` text field); the server magic-byte-sniffs the
-        type. Encrypted path: ``data `` is the sealed ``tag ‖ ct ``
-        blob (see :func:`notees_gtk.core.protocol.crypto.seal_asset_if_keyed`)
-        and the upload DECLARES itself — ``encrypted ``, the declared
-        ``mimeType ``, and the b64u ``iv `` multipart fields — so the server
-        skips sniffing and stores the declared type + the iv as asset
-        metadata. A plaintext client cannot smuggle a declared type past
-        sniffing: without ``encrypted `` the fields are ignored.
-
-        Args:
-            data: The bytes to store (plaintext or the sealed blob).
-            filename: The file part's name (``originalName `` server-side).
-            mime_type: Declared type — REQUIRED when ``iv `` is given.
-            iv: b64u 12-byte nonce of a sealed upload, else ``None ``.
-            object_id: Optional node to ``asset.attach `` the upload to.
-            workspace_id: Optional ``X-Workspace-Id `` (else the server default).
+        The upload declares ``encrypted=1``, ``mimeType``, and the external IV;
+        ``key_epoch`` selects the workspace key that sealed the bytes. Attaching
+        to a node is a separate sealed ``asset.attach`` op through the engine.
 
         Raises:
-            ValueError: ``iv `` given without a declared ``mime_type ``.
+            ValueError: ``mime_type`` or ``iv`` is empty, or the retired
+                ``object_id`` field is supplied.
             ApiError: The server rejected the upload.
         """
-        fields: dict[str, str] = {}
-        if iv is not None:
-            if not mime_type:
-                raise ValueError("an encrypted asset upload must declare its mime_type")
-            fields["encrypted"] = "1"
-            fields["mimeType"] = mime_type
-            fields["iv"] = iv
+        if not mime_type or not iv:
+            raise ValueError("a sealed asset upload must declare its mime_type and iv")
+        if object_id is not None:
+            raise ValueError("object_id is retired; author asset.attach through the sync engine")
+        fields = {"encrypted": "1", "mimeType": mime_type, "iv": iv}
         if key_epoch is not None:
             fields["keyEpoch"] = str(key_epoch)
-        if object_id is not None:
-            fields["objectId"] = object_id
         headers = {"X-Workspace-Id": workspace_id} if workspace_id is not None else None
         response = self._send(
             "POST",

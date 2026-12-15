@@ -1,39 +1,36 @@
 /**
  * Server context: the single object every route/plugin shares — config,
- * relay log, workspace stores, the envelope factory, the WS bus, and the
- * rate limiters. All writes flow through `ingestBatch` (relay /batch, WS
- * batch frames, and the object/assets API share this one path).
+ * relay log, auth/coordination stores, the WS bus, and the rate limiters.
+ *
+ * The server is a ZERO-KNOWLEDGE relay: it holds NO derived workspace
+ * projection (E2EE is the only mode; plaintext projections live exclusively
+ * on keyed clients). Every accepted envelope is already sealed (`$e`); the
+ * one write path validates + authorizes, persists to the relay log, and
+ * broadcasts the `ops` frame.
  */
 
 import { randomBytes } from "node:crypto";
 
-import { Clock } from "@notees/protocol";
-import type { Envelope } from "@notees/protocol";
+import { isEncryptedPayload, type Envelope } from "@notees/protocol";
 
 import type { ServerConfig } from "./config.js";
 import { actorIdForKey, defaultWorkspaceId, type Principal } from "./identity.js";
 import { AuthStorage, AccountLockout, hashPassword } from "./auth.js";
-import { EnvelopeFactory } from "./envelope-factory.js";
 import { AppError } from "./errors.js";
 import { IdempotencyStore } from "./idempotency.js";
 import { FixedWindowLimiter } from "./rate-limit.js";
 import { RelayStorage } from "./relay-storage.js";
-import { KosyncStorage } from "./routes-kosync.js";
 import { PluginRegistry } from "./routes-plugins.js";
 import { ResolveCache } from "./resolve-source.js";
 
 import { ShareEnvelopeStorage } from "./share-envelope.js";
 import { SharedSpaceStorage } from "./shared-spaces.js";
-import { CalendarSubscriptionStorage } from "./calendar-subscriptions.js";
-import { CalendarFeedStorage } from "./calendar-feeds.js";
+import { WorkspaceWriteCoordinator } from "./workspace-writes.js";
 import { EditLeaseStorage } from "./edit-leases.js";
 import { ExternalRefStorage } from "./external-refs.js";
 import { SubscriptionBus } from "./bus.js";
 import { TicketStore } from "./tickets.js";
 import { WorkflowStorage } from "./workflows.js";
-import { WorkspaceManager } from "./workspace-store.js";
-import { WorkspaceWriteCoordinator } from "./workspace-writes.js";
-import { isEncryptedPayload } from "@notees/protocol";
 
 export interface IngestOutcome {
   savedIds: string[];
@@ -42,49 +39,34 @@ export interface IngestOutcome {
 
 export class ServerContext {
   readonly actorId: string;
-  readonly clock: Clock;
   readonly relay: RelayStorage;
   readonly auth: AuthStorage;
   /** The inert plugin-manifest registry (runtime parked). */
   readonly plugins: PluginRegistry;
-  /** KOReader progress-sync (kosync) credentials + progress rows. */
-  readonly kosync: KosyncStorage;
-  /** Digest-only share envelopes, transactional artifact claims, and audit. */
-  readonly shareEnvelope: ShareEnvelopeStorage;
   readonly sharedSpaces: SharedSpaceStorage;
-  /** One-way iCal calendar subscriptions (server coordination — the shares ruling). */
-  readonly calendars: CalendarSubscriptionStorage;
-  /** Read-only public ICS calendar feeds (server coordination — digest-only
-   *  tokens; calendar-feeds.ts owns the capability contract). */
-  readonly calendarFeeds: CalendarFeedStorage;
+  readonly workspaceWrites: WorkspaceWriteCoordinator;
+  /**
+   * The unified share envelope + audit: one table for all three share kinds
+   * (digest-only tokens, CHECK-constrained shapes) plus the
+   * privacy-contracted audit trail.
+   */
+  readonly shareEnvelope: ShareEnvelopeStorage;
   /** The shared external-identifier ↔ node mapping every connection-style
    *  integration consumes (calendar subscriptions first; the designed
    *  plugin-runtime service — external-refs.ts). */
   readonly externalRefs: ExternalRefStorage;
   /**
-   * Advisory same-block edit leases (server coordination, never op-log
-   * state): ephemeral per-device "editing now" hints that only drive the
-   * web client's peer-editing notice — writes are never refused over them
-   * (edit-leases.ts).
+   * Advisory same-block edit leases: ephemeral per-device "editing now" hints
+   * that only drive the web client's peer-editing notice — writes are never
+   * refused over them (edit-leases.ts).
    */
   readonly editLeases: EditLeaseStorage;
-  /**
-   * The metadata-resolver cache (GET /api/resolve egress): normalized
-   * identifier → unified record, 24 h TTL. Server state, not log state
-   * (the prefs/shares/plugins ruling) — the cache never changes the answer
-   * a fresh fetch would give, it only avoids repeating the egress.
-   */
+  /** The metadata-resolver cache (GET /api/resolve egress): normalized
+   *  identifier → unified record, 24 h TTL (coordination state, never log state). */
   readonly resolverCache: ResolveCache;
-  /**
-   * Workflow rules + run audit (issue #13, server coordination state like
-   * prefs/shares/plugins). The engine evaluates every ingest; its action
-   * envelopes are ordinary ops by a server actor (client "rules-engine").
-   */
+  /** Workflow rules + run audit (coordination state on relay.db). */
   readonly workflows: WorkflowStorage;
   readonly lockout: AccountLockout;
-  readonly workspaces: WorkspaceManager;
-  readonly workspaceWrites: WorkspaceWriteCoordinator;
-  readonly factory: EnvelopeFactory;
   readonly bus: SubscriptionBus;
   readonly limiters: {
     relayBatch: FixedWindowLimiter;
@@ -113,27 +95,14 @@ export class ServerContext {
       `${config.dataDir}/snapshots`,
     );
     this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
-    this.sharedSpaces = new SharedSpaceStorage(`${config.dataDir}/relay.db`);
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);
     this.plugins = new PluginRegistry(`${config.dataDir}/relay.db`);
-    this.kosync = new KosyncStorage(`${config.dataDir}/relay.db`);
-    this.calendars = new CalendarSubscriptionStorage(`${config.dataDir}/relay.db`);
-    this.calendarFeeds = new CalendarFeedStorage(`${config.dataDir}/relay.db`);
+    this.sharedSpaces = new SharedSpaceStorage(`${config.dataDir}/relay.db`);
+    this.workspaceWrites = new WorkspaceWriteCoordinator();
     this.externalRefs = new ExternalRefStorage(`${config.dataDir}/relay.db`);
     this.editLeases = new EditLeaseStorage(`${config.dataDir}/relay.db`);
     this.resolverCache = new ResolveCache(`${config.dataDir}/relay.db`);
     this.lockout = new AccountLockout();
-    // Seed the device clock from the log so server-stamped HLCs never regress
-    // across restarts.
-    this.clock = new Clock("notees-server", this.relay.globalMaxHlc());
-    this.workspaces = new WorkspaceManager(this.relay, `${config.dataDir}/derived`);
-    this.workspaceWrites = new WorkspaceWriteCoordinator();
-    this.factory = new EnvelopeFactory(this.clock, this.actorId);
-    // rule STORAGE stays (coordination data — CRUD + run audit),
-    // but post-ingest probe evaluation retires: the server serves no content
-    // reads, and criteria probes were derived-store reads. Client-side
-    // evaluation is recorded debt (no web rule shapes exist to port — the
-    // fallback ruling).
     this.workflows = new WorkflowStorage(`${config.dataDir}/relay.db`);
     this.bus = new SubscriptionBus();
     this.limiters = {
@@ -145,28 +114,12 @@ export class ServerContext {
     this.idempotency = new IdempotencyStore();
     this.tickets = new TicketStore(config.wsTicketTtlMs);
     this.defaultWorkspace = defaultWorkspaceId();
-    // Member grants still have a retained authorization table; its envelope
-    // backfill is idempotent and carries no capability tokens or artifacts.
-    this.shareEnvelope.backfillGrants(this.auth.listAllGrants());
     void hashPassword(randomBytesForDummy()).then((hash) => {
       this.dummyPasswordHash = hash;
     });
   }
 
-  /**
-   * The one write path: apply to the derived store FIRST (a payload-semantic
-   * rejection throws before anything persists — a poison envelope never
-   * enters the stored log), then persist to the relay log, then broadcast to
-   * WS subscribers. (workflow probes retired — rules
-   * are storage-only until the client-side evaluator lands.)
-   * `envelopes` may span workspaces (grouped here); per-workspace rate
-   * accounting is charged per envelope on client-authorized ingests only.
-   */
-  async ingestBatch(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
-    return this.ingestInternal(envelopes, principal, expectedEpoch);
-  }
-
-  private assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: Envelope[]): void {
+  assertEncryptedEnvelopesRequired(workspaceId: string, envelopes: Envelope[]): void {
     if (this.auth.workspaceKeyStatus(workspaceId) === "missing" && !this.relay.isSealedWorkspace(workspaceId)) return;
     if (envelopes.some((envelope) => !isEncryptedPayload(envelope.payload))) {
       throw new AppError(
@@ -199,7 +152,8 @@ export class ServerContext {
     if (role === "reader") throw new AppError(403, "forbidden", "readers cannot write workspace content");
   }
 
-  private async ingestInternal(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
+  /** Persist and fan out sealed envelopes under per-workspace write serialization. */
+  async ingestBatch(envelopes: Envelope[], principal?: Principal, expectedEpoch?: number): Promise<IngestOutcome> {
     const groups = new Map<string, Envelope[]>();
     for (const env of envelopes) {
       const group = groups.get(env.workspaceId);
@@ -232,8 +186,8 @@ export class ServerContext {
         const stillFresh = fresh.filter((envelope) => !this.relay.hasEnvelope(envelope.id));
         this.assertEncryptedEnvelopesRequired(workspaceId, stillFresh);
         this.assertCurrentEnvelopeEpochs(workspaceId, stillFresh);
-        if (stillFresh.length === 0) return { savedIds: [], seqs: {}, summaries: [] };
-        return this.workspaces.apply(workspaceId, stillFresh);
+        if (stillFresh.length === 0) return { savedIds: [], seqs: {} };
+        return this.relay.ingest(stillFresh);
       });
       if (outcome.savedIds.length > 0) {
         const committedById = new Set(outcome.savedIds);
@@ -241,9 +195,7 @@ export class ServerContext {
         const deletedNodeIds = committed
           .filter((env) => env.opType === "object.delete" || env.opType === "trash.empty")
           .flatMap((env) => env.affectedNodeIds);
-        if (deletedNodeIds.length > 0) {
-          this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
-        }
+        if (deletedNodeIds.length > 0) this.shareEnvelope.revokeDeletedNodes(workspaceId, deletedNodeIds);
         this.bus.broadcast(
           workspaceId,
           JSON.stringify({
@@ -260,28 +212,10 @@ export class ServerContext {
     return { savedIds, seqs };
   }
 
-  /** Stamp a server-side envelope and push it through the one write path. */
-  async submit(input: {
-    workspaceId: string;
-    opType: string;
-    payload: Record<string, unknown>;
-    affectedNodeIds?: string[];
-    client?: string;
-    principal?: Principal;
-    keyEpoch?: number;
-  }): Promise<{ envelope: Envelope; outcome: IngestOutcome }> {
-    const envelope = this.factory.make(input);
-    const outcome = await this.ingestBatch([envelope], input.principal, input.keyEpoch);
-    return { envelope, outcome };
-  }
-
   async close(): Promise<void> {
-    await this.workspaces.close();
     this.plugins.close();
-    this.shareEnvelope.close();
     this.sharedSpaces.close();
-    this.calendars.close();
-    this.calendarFeeds.close();
+    this.shareEnvelope.close();
     this.externalRefs.close();
     this.editLeases.close();
     this.resolverCache.close();

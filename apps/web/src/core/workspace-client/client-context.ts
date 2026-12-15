@@ -12,11 +12,14 @@
  * infrastructure the former WorkspaceClientBase owned.
  */
 
-import { Clock, newEnvelope, type Envelope } from "@notees/protocol";
+import { Clock, importWorkspaceKey, newEnvelope, type Envelope } from "@notees/protocol";
 import {
   isListingAffectingEnvelope,
+  keyCryptoProvider,
+  keyringCryptoProvider,
   SyncEngine,
   type BatchChangeInfo,
+  type EnvelopeCrypto,
   type SyncConflict,
   type Transport,
   type WorkspaceKeyring,
@@ -71,9 +74,8 @@ export class ClientContext {
   readonly deviceId: string;
   readonly clientClaim: string | undefined;
   /**
-   * Raw 32-byte workspace key for the E2EE boundary, or null when keyless.
-   * Imported to a CryptoKey at bootstrap (the only SyncEngine construction
-   * site); never persisted.
+   * Raw 32-byte workspace key for legacy single-epoch custody. Imported to a
+   * CryptoKey at bootstrap (the only SyncEngine construction site); never persisted.
    */
   readonly workspaceKey: Uint8Array | null;
   readonly workspaceKeys: WorkspaceEpochKeyList | null;
@@ -261,6 +263,12 @@ export class ClientContext {
       throw new Error("WorkspaceClient: call bootstrapWorkspace(workspaceId) first");
     }
     return this.engine;
+  }
+
+  async envelopeCrypto(): Promise<EnvelopeCrypto> {
+    if (this.keyring !== null) return keyringCryptoProvider(this.keyring);
+    if (this.workspaceKey !== null) return keyCryptoProvider(await importWorkspaceKey(this.workspaceKey));
+    throw new Error("asset encryption requires the workspace key");
   }
 
   buildEnvelope(opType: string, payload: Record<string, unknown>, affected: string[]): Envelope {

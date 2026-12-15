@@ -733,27 +733,6 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
     return rows.map(toRow);
   }
 
-<<<<<<< HEAD
-  // --- lifecycle -------------------------------------------------------------
-
-  /**
-   * Attach (or replace) a link's sealed artifact — the REFRESH path: the
-   * snapshot's export time (`sealedAt`) updates with it. Audit: `refresh`.
-   */
-  attachArtifact(id: string, ciphertext: string, actorId?: string | null): boolean {
-    const existing = this.get(id);
-    if (existing === null || existing.kind !== "link") return false;
-    this.db
-      .prepare("UPDATE share_envelope SET artifact = ?, sealed_at = ? WHERE id = ?")
-      .run(ciphertext, Date.now(), id);
-    this.recordAudit({
-      shareId: id,
-      kind: "link",
-      workspaceId: existing.workspaceId,
-      event: "refresh",
-      actorId: actorId ?? null,
-      outcome: "ok",
-=======
   resealLink(input: {
     id: string;
     artifact: string;
@@ -788,7 +767,6 @@ export class ShareEnvelopeStorage implements ShareDualWriteSink {
       this.recordAudit({ shareId: old.id, kind: "link", workspaceId: old.workspaceId, event: "revoke", actorId: input.actorId, outcome: "ok", at: now });
       this.recordAudit({ shareId: row.id, kind: "link", workspaceId: row.workspaceId, event: "mint", actorId: input.actorId, outcome: "ok", at: now });
       return { row, token };
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
     });
     return run.immediate();
   }

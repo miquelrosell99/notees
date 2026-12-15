@@ -7,7 +7,7 @@
  * (injected via `webSocketImpl`).
  */
 
-import type { Envelope, Hlc } from "@notees/protocol";
+import { encryptedPayloadSchema, type Envelope, type Hlc } from "@notees/protocol";
 
 import { TransportError } from "./errors.js";
 import type {
@@ -561,8 +561,13 @@ export class MemoryRelay {
   private snapshotCounter = 0;
   private readonly subscribers = new Set<RealtimeHandlers>();
 
-  /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. */
+  /** POST /batch: validate the whole batch before any mutation; duplicate ids are ignored only after passing the same wire gate. */
   ingest(envelopes: Envelope[]): SendBatchResult {
+    for (const envelope of envelopes) {
+      if (!encryptedPayloadSchema.safeParse(envelope.payload).success) {
+        throw new Error(`MemoryRelay: refusing plaintext envelope ${envelope.id} (${envelope.opType}) — E2EE wire requires $e`);
+      }
+    }
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     for (const envelope of envelopes) {
@@ -638,13 +643,14 @@ export class MemoryRelay {
     }
   }
 
-  /** PUT /snapshot/data: record the exact server-sequence cursor covered by the producer's image. */
-  putSnapshot(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed = false): void {
+  /** PUT /snapshot/data: record a sealed snapshot and the exact server-sequence cursor covered by its producer. */
+  putSnapshot(bytes: Uint8Array, hlc: Hlc, upToSeq: number, sealed = true): void {
+    if (!sealed) throw new Error("MemoryRelay: refusing plaintext snapshot — E2EE checkpoints are always sealed");
     this.assertSnapshotWatermark(upToSeq);
     this.snapshotBytes = Buffer.from(bytes);
     this.snapshotHlc = hlc;
     this.snapshotUpToSeq = upToSeq;
-    this.snapshotSealed = sealed;
+    this.snapshotSealed = true;
   }
 
   // --- multipart snapshot uploads (part + commit) -----------------------------------

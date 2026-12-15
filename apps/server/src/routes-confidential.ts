@@ -58,18 +58,9 @@ export function registerConfidentialShareRoutes(app: FastifyInstance, ctx: Serve
     if (!parsed.success) {
       throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid confidential share request");
     }
-<<<<<<< HEAD
-    const workspaceId = ctx.defaultWorkspace;
-    // Node existence / class checks are client-side (the server holds no
-    // derived store); the sealed artifact + client-declared nodeId are trusted.
-    const createdBy = resolved.principal.kind === "user" ? resolved.principal.userId : ctx.actorId;
-    const share = ctx.auth.createConfidentialShare({
-      workspaceId,
-=======
     const actorId = actorForShare(ctx, resolved);
     const share = ctx.shareEnvelope.mintSealed({
       workspaceId: ctx.defaultWorkspace,
->>>>>>> c56db6448 (feat(sharing): enforce sealed-only publication and lifecycle)
       nodeId: parsed.data.nodeId,
       subjectEmail: parsed.data.recipientEmail,
       displayName: parsed.data.displayName,

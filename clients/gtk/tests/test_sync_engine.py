@@ -940,53 +940,31 @@ class TestE2eeBoundary:
 
 class TestSealedSnapshotContract:
     """The `sealed` meta declaration is the restore contract (WIRE.md):
-    clients decrypt and restore ONLY sealed images; a plaintext server image
-    is skipped with a counted warning and the log is replayed instead."""
+    clients decrypt and restore sealed images and refuse plaintext metadata."""
 
-    def test_keyed_client_skips_plaintext_server_image_and_replays_the_log(
-        self, store: LocalStore, caplog: pytest.LogCaptureFixture
+    def test_keyed_client_refuses_plaintext_server_image_before_download(
+        self, store: LocalStore
     ) -> None:
-        """The empty-store trap: a plaintext self-heal image claiming
-        up_to_seq=latest must never be restored into a keyed workspace —
-        catch-up from the durable cursor covers the content instead."""
+        """Plaintext snapshot metadata fails loud without downloading or moving the cursor."""
         key = generate_workspace_key()
         relay = FakeRelayClient(WS)
-        # The server's self-heal image: a plaintext derived store, meta NOT sealed.
         relay.snapshot_blob = make_server_snapshot(
             [{"id": uid("img-node"), "workspace_id": WS, "is_class": 0, "is_embedded": 0, "updated_at": None}]
         )
         relay.snapshot_sealed = False
         relay.snapshot_up_to_seq = 42
-        # The real content lives in the log past the durable cursor (seq 5).
-        for i in range(5):
-            relay.receive_remote(create_env(uid(f"filler-{i}"), hlc=(1, i)))
-        relay.receive_remote(create_env(uid("log-node"), content="from the log", hlc=(2, 0)))
         store.set_cursor(WS, 5)
         engine = make_engine(relay, store, crypto=WorkspaceKeyCrypto(key))
 
-        with caplog.at_level(logging.WARNING):
-            assert engine.maybe_restore_snapshot() is False
-        assert engine.skipped_snapshots == 1
-        assert store.node(WS, uid("img-node")) is None  # the image never installed
-        assert store.cursor(WS) == 5  # cursor stays put — the log replays
-        assert any("plaintext for an encrypted workspace" in r.message for r in caplog.records)
+        with pytest.raises(ValueError, match="sealed=false"):
+            engine.maybe_restore_snapshot()
+        assert relay.snapshot_data_calls == 0
+        assert store.node(WS, uid("img-node")) is None
+        assert store.cursor(WS) == 5
 
-        # The same call again declines BEFORE re-downloading.
-        caplog.clear()
-        with caplog.at_level(logging.WARNING):
-            assert engine.maybe_restore_snapshot() is False
-        assert relay.snapshot_data_calls == 1
-        assert not any("plaintext for an encrypted workspace" in r.message for r in caplog.records)
-
-        # Catch-up replays the log from the durable cursor — no blanking:
-        # the covered prefix (seqs 1–5) is already under the cursor, and the
-        # content past it applies op by op instead of the image jumping it.
-        result = engine.pull()
-        assert result.applied == 1
-        row = store.node(WS, uid("log-node"))
-        assert row is not None and row.content_plain == "from the log"
-        assert store.cursor(WS) == 6  # advanced by the replay, not by the image
-        assert store.node(WS, uid("img-node")) is None  # still: the image never installed
+        with pytest.raises(ValueError, match="sealed=false"):
+            engine.maybe_restore_snapshot()
+        assert relay.snapshot_data_calls == 0
 
     def test_keyed_client_restores_only_meta_declared_sealed_blobs(self, store: LocalStore) -> None:
         key = generate_workspace_key()

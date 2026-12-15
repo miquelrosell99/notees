@@ -248,6 +248,11 @@ describe("recipient account identity and workspace custody", () => {
     expect(plaintextRefusal.statusCode).toBe(409);
     expect(plaintextRefusal.json().error.code).toBe("e2ee_required");
     expect(server.ctx.relay.hasEnvelope(plaintext.id)).toBe(false);
+    const outsider = await createAccount("outsider@example.com");
+    const nonmemberRefusal = await ingest(outsider, [plaintext]);
+    expect(nonmemberRefusal.statusCode).toBe(403);
+    expect(nonmemberRefusal.json().error.code).toBe("forbidden");
+    expect(server.ctx.relay.hasEnvelope(plaintext.id)).toBe(false);
     const readerManage = await server.app.inject({
       method: "POST",
       url: `/api/workspaces/${workspace.id}/invitations`,
@@ -263,7 +268,11 @@ describe("recipient account identity and workspace custody", () => {
 
     const asset = await uploadAsset(reader, workspace.id, 0);
     expect(asset.statusCode).toBe(403);
-    expect((await uploadAsset(editor, workspace.id, 0)).statusCode).toBe(201);
+    expect(ctxMembership(workspace.id, editor.userId)).toBe("editor");
+    const editorAssetList = await server.app.inject({ method: "GET", url: "/api/assets", headers: { ...headers(editor), "x-workspace-id": workspace.id } });
+    expect(editorAssetList.statusCode, editorAssetList.body).toBe(200);
+    const editorAsset = await uploadAsset(editor, workspace.id, 0);
+    expect(editorAsset.statusCode, editorAsset.body).toBe(201);
     const plaintextAsset = await uploadAsset(editor, workspace.id, 0, "0");
     expect(plaintextAsset.statusCode).toBe(409);
     expect(plaintextAsset.json().error.code).toBe("e2ee_required");

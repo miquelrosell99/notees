@@ -162,7 +162,7 @@ $ notees property delete Style --yes
 
 The same surface is scriptable: `notees shell` gains `unsetProperty`, `propertySchemas`, `propertySchema`, `createPropertySchema`, `updatePropertySchema`, `deletePropertySchema`, `setClassProperty`, and `unsetClassProperty` (`.help` in the REPL lists them).
 
-**6. Attach an asset.** The CLI seals the file client-side under the workspace key (declaring `encrypted=1`, its mime type, and the IV) before uploading to CAS; the id prints, and `--object` authors a sealed `asset.attach` op linking it to a node:
+**6. Attach an asset.** The CLI seals the file client-side under the current workspace epoch (declaring `encrypted=1`, its mime type, IV, and `keyEpoch`) before uploading to CAS; the id prints, and `--object` authors a sealed `asset.attach` op linking it to a node. Downloads select the asset's declared epoch, so files remain readable after rotation:
 
 ```console
 $ notees asset add ./kuhn.pdf --object 01a0dd78-cd48-73d5-87d6-8f650e8d7487
