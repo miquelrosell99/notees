@@ -80,6 +80,8 @@ import {
   keyCryptoProvider,
   keyringCryptoProvider,
   type EnvelopeCrypto,
+  type SharedSpaceMirrorCatchUp,
+  type SharedSpaceMirrorCursor,
   type WorkspaceKeyring,
 } from "@notees/sync";
 
@@ -131,6 +133,8 @@ export interface LocalWorkspaceOptions {
   bestEffortSync?: boolean;
   /** Warning sink for the best-effort path (and future advisory notes). */
   onWarning?: (message: string) => void;
+  /** Fresh isolated targets receive only their shared-space bootstrap. */
+  seedEmpty?: boolean;
 }
 
 interface ApiObject {
@@ -659,6 +663,8 @@ export class LocalWorkspace {
   keySource: KeySource | null = null;
   private cursorSeq = 0;
   private restoreEpoch = 0;
+  private readonly mirrorChangeListeners = new Set<() => void>();
+  private readonly mirrorEnvelopeListeners = new Set<(envelope: Envelope) => void>();
 
   constructor(
     readonly options: LocalWorkspaceOptions,
@@ -683,7 +689,7 @@ export class LocalWorkspace {
     // Client-side seeding of an EMPTY workspace (every workspace is keyed
     // and client-seeded — the server retired its seed shim in the E2EE-only
     // removal): fixed system-class UUIDs converge across devices.
-    if (this.storeIsEmpty()) {
+    if (this.options.seedEmpty !== false && this.storeIsEmpty()) {
       const stamp = (
         opType: string,
         payload: Record<string, unknown>,
@@ -731,7 +737,12 @@ export class LocalWorkspace {
           onSyncPhase: (phase, message) => this.options.onSyncPhase?.(phase, message),
           // Durable local op log: locally-authored envelopes survive the
           // process exit; acknowledged ones clear.
-          onEnqueued: (envelope) => this.store.recordLocalEnvelope(envelope),
+          onEnqueued: (envelope) => {
+            this.store.recordLocalEnvelope(envelope);
+            for (const listener of this.mirrorEnvelopeListeners) listener(envelope);
+            this.notifyMirrorChange();
+          },
+          onBatchApplied: () => this.notifyMirrorChange(),
           onAcknowledged: (ids) => {
             this.store.markLocalEnvelopesPushed(ids);
             this.store.prunePushedLocalEnvelopes();
@@ -748,6 +759,49 @@ export class LocalWorkspace {
   /** Stable per-credential actor attribution (envelope actorId — a uuid). */
   private actorId(): string {
     return deriveUuid(`notees:actor:cli:${this.options.apiKey}:${this.options.workspaceId}`);
+  }
+
+  private notifyMirrorChange(): void {
+    for (const listener of this.mirrorChangeListeners) listener();
+  }
+
+  subscribeMirrorChanges(listener: () => void): () => void {
+    this.mirrorChangeListeners.add(listener);
+    return () => this.mirrorChangeListeners.delete(listener);
+  }
+
+  subscribeMirrorEnvelopes(listener: (envelope: Envelope) => void): () => void {
+    this.mirrorEnvelopeListeners.add(listener);
+    return () => this.mirrorEnvelopeListeners.delete(listener);
+  }
+
+  async mirrorCatchUp(afterCursor: SharedSpaceMirrorCursor): Promise<SharedSpaceMirrorCatchUp> {
+    const after = afterCursor === null ? 0 : Number(afterCursor);
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error(`invalid shared-space cursor ${String(afterCursor)}`);
+    const page = await this.transport.catchUp(after, 1000);
+    const encrypted = page.envelopes as Envelope[];
+    const envelopes = this.crypto === undefined
+      ? encrypted
+      : await Promise.all(encrypted.map((envelope) => this.crypto!.decryptEnvelope(envelope)));
+    if (envelopes.length > 0) {
+      this.store.applyMany(envelopes, { quarantinePoisonOps: true, deferNotFoundOps: true });
+      this.notifyMirrorChange();
+    }
+    return { envelopes, nextCursor: page.nextAfterSeq ?? afterCursor };
+  }
+
+  async mirrorSubmit(envelope: Envelope): Promise<void> {
+    await this.submitEnvelope(envelope, { push: false });
+  }
+
+  async mirrorFlush(): Promise<void> {
+    await this.engine.push();
+    await this.engine.sync({ skipSnapshotUpload: true });
+    await this.engine.whenRealtimeIdle();
+  }
+
+  startMirrorRealtime(): () => void {
+    return this.engine.startRealtime();
   }
 
   async sealAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch: number }> {
@@ -793,7 +847,7 @@ export class LocalWorkspace {
     }
   }
 
-  async serverStats(): Promise<{ envelopeCount: number; restoreEpoch: number }> {
+  async serverStats(): Promise<{ envelopeCount: number; latestSeq: number; restoreEpoch: number }> {
     const response = await (this.options.fetchImpl ?? fetch)(
       `${this.options.server.replace(/\/+$/, "")}/api/relay/v2/stats?workspaceId=${encodeURIComponent(this.options.workspaceId)}`,
       { headers: { "x-api-key": this.options.apiKey } },
@@ -801,8 +855,8 @@ export class LocalWorkspace {
     if (!response.ok) {
       throw new CliError(EXIT.domain, `relay stats answered HTTP ${response.status}`);
     }
-    const body = (await response.json()) as { envelopeCount: number; restoreEpoch: number };
-    return body;
+    const body = (await response.json()) as { envelopeCount: number; latestSeq?: number; restoreEpoch: number };
+    return { ...body, latestSeq: body.latestSeq ?? body.envelopeCount };
   }
 
   localCursor(): { cursorSeq: number; restoreEpoch: number } {
@@ -817,6 +871,8 @@ export class LocalWorkspace {
   }
 
   close(): void {
+    this.mirrorChangeListeners.clear();
+    this.mirrorEnvelopeListeners.clear();
     this.store.close();
   }
 

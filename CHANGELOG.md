@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-15
 
+- **feat(cli): ship crash-safe isolated shared-space mirroring.** `workspace share create/run` bootstraps a separately keyed target, copies sealed assets, and mirrors edits under a single leader with durable cursor/scope/mode state. Scope validation precedes uploads, interrupted bootstrap resumes without duplicates, copied attachments use destination CAS metadata, first-time move-ins reject without poisoning later moves, and missing IV/epoch metadata fails closed. Recipient onboarding now uses complete epoch wrap sets.
+  - Verification: full CLI 364 tests + typecheck/build and built CLI smoke; real two-account source/target isolation, bidirectional edits/assets, offline recovery, leader conflict, and reader-mode acceptance green; nine focused crash/scope regression tests.
+  - Files: `clients/cli/src/{shared-space-runtime.ts,shared-space-projection.ts,shared-space-id-codec.ts,assets-lib.ts,local-workspace.ts,workspace-sharing.ts,cli.ts,client.ts}`, `clients/cli/test/{shared-space.test.ts,shared-space-regression.test.ts,workspace-sharing.test.ts}` plus affected CLI suites, `clients/cli/README.md`, `CHANGELOG.md`.
+
 - **fix(gtk): hand off complete epoch history and bind snapshot watermarks.** GTK invitations now wrap and verify every readable epoch before acceptance, and single/multipart snapshot uploads carry the local producer cursor even after the relay advances. Live coverage proves snapshotless epoch-0/1 replay for a member invited after rotation, while legacy custody and removed-member refusal stay intact.
   - Verification: focused API/custody/sync 142 tests + live two-account 5 tests; full GTK 1964 tests, 2 skipped, 2 xfailed; ruff + mypy clean.
   - Files: `clients/gtk/src/notees_gtk/{core/{api/client.py,recipient_custody.py,sync/engine.py},ui/sharing_dialog.py}`, affected GTK tests, `clients/gtk/{README.md,CHANGELOG.md}`, `CHANGELOG.md`.

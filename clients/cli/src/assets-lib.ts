@@ -92,6 +92,31 @@ function assetMimeType(bytes: Uint8Array, filePath: string): string | null {
   return EXTENSION_MIME[extname(filePath).toLowerCase()] ?? null;
 }
 
+export interface UploadedAsset {
+  assetId: string;
+  hash: string;
+  mimeType: string;
+  size: number;
+  originalName: string;
+}
+
+export async function uploadAssetBytes(
+  client: ApiClient,
+  local: LocalWorkspace,
+  bytes: Uint8Array,
+  mimeType: string,
+  originalName: string,
+): Promise<UploadedAsset> {
+  const sealed = await local.sealAsset(bytes);
+  const form = new FormData();
+  form.append("file", new Blob([Buffer.from(sealed.blob)]), originalName);
+  form.append("encrypted", "1");
+  form.append("mimeType", mimeType);
+  form.append("iv", b64uEncode(sealed.iv));
+  form.append("keyEpoch", String(sealed.keyEpoch));
+  return client.postMultipart<UploadedAsset>("/api/assets", form);
+}
+
 /** Encrypt and upload one file under the workspace's current key epoch. */
 export async function uploadAssetFile(
   client: ApiClient,
@@ -112,14 +137,16 @@ export async function uploadAssetFile(
       "unsupported file type (sniffed: not jpeg/png/webp/pdf/epub/audio; extension fallback: none of aac/m4a/ogg/flac)",
     );
   }
-  const sealed = await local.sealAsset(bytes);
-  const form = new FormData();
-  form.append("file", new Blob([Buffer.from(sealed.blob)]), basename(filePath));
-  form.append("encrypted", "1");
-  form.append("mimeType", mimeType);
-  form.append("iv", b64uEncode(sealed.iv));
-  form.append("keyEpoch", String(sealed.keyEpoch));
-  if (objectId !== undefined) form.append("objectId", objectId);
-  const body = await client.postMultipart<{ assetId: string }>("/api/assets", form);
-  return body.assetId;
+  const uploaded = await uploadAssetBytes(client, local, bytes, mimeType, basename(filePath));
+  if (objectId !== undefined) {
+    await local.submit("asset.attach", {
+      objectId,
+      assetId: uploaded.assetId,
+      hash: uploaded.hash,
+      mimeType: uploaded.mimeType,
+      size: uploaded.size,
+      originalName: uploaded.originalName,
+    }, [objectId, uploaded.assetId]);
+  }
+  return uploaded.assetId;
 }

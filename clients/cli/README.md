@@ -74,6 +74,16 @@ notees workspace rotate <workspace>
 
 Acceptance verifies the recipient wrap locally before creating membership. Handoff verifies the recipient public-key fingerprint before wrapping the current key. Rotation advances the epoch and wraps the new key for every current member.
 
+Isolated live shares use a separate target workspace and key. Creation gathers the authored root-first subtree, support definitions, properties, and referenced assets; assets are decrypted under the source key and re-encrypted under the target key with fresh ids. Recipients receive wraps only for the target workspace, never the source. `--mode read` mirrors source→target only; the default `read-write` converges ordinary edits in both directions.
+
+```bash
+notees workspace share create <source> <root> --name "Shared subtree" --mode read-write
+notees workspace share run <shared-space-id>          # long-running leaseholder; Ctrl-C releases
+notees workspace share run <shared-space-id> --once   # recover, flush, release, and exit
+```
+
+The runner persists cursors, mappings, converted queues, and rejected inputs atomically under the state home. It acquires and renews the server leader lease while active and releases it on clean shutdown. `--json` results include rejected envelopes and runner state; errors also go to stderr. Invite and hand off the target workspace to recipients after creation.
+
 `notees doctor` exercises the same resolution chain: it resolves server, workspace, and credential flag > env > stored (a stored credential counts, and the `authentication:` probe sends it), reports every check as ok/FAIL — failing checks report FAILs, not a bare usage error — and exits non-zero when any check fails. Three more checks ride along: the **projection ready** advisory (while the server's search index rebuilds — `results may be incomplete`, with the pending count and the rebuild remedy; the same probe makes `notees search` print a stderr warning instead of silently answering incomplete results), the **native store module** probe (a better-sqlite3 built for a different Node ABI fails here, with the rebuild remedy, instead of crashing the first content command with a raw loader stack) and the **keyed-workspace** custody advisory on encrypted workspaces (operator key only? it names `auth login` + `auth unlock` as the way in; key already cached? it says so).
 
 ## Command reference
@@ -95,7 +105,7 @@ Acceptance verifies the recipient wrap locally before creating membership. Hando
 | `workflow` | workflow vocabulary — opt-in materialized class families (install state derives from one anchor-page probe, never a ledger) | `list`, `enable <id>`, `disable <id>` |
 | `feature` | workspace feature toggles (the core class families + the journal surfaces) | `list`, `enable <feature>`, `disable <feature>` |
 | `auth` | sign in / store / probe the credential and account encryption key | `login`, `store --key-stdin`, `status`, `key show` |
-| `workspace` | shared-workspace invitations, members, and key epochs | `invitations`, `accept`, `members`, `invite --role`, `handoff`, `rotate` |
+| `workspace` | invitations, members, key epochs, and isolated live shares | `invitations`, `accept`, `invite --role`, `handoff`, `rotate`, `share create`, `share run [--once]` |
 | `config` | per-profile default server / workspace | `set`, `get`, `list` |
 | `ops` | the operation catalog (or one op's shape) | `[opType]` |
 | `backlinks` | list backlinks to an object | — |

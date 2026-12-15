@@ -48,7 +48,6 @@ import {
   keyWorkspaceForHarness,
   mintMachineCustodyKey,
   openHarnessWorkspaceKey,
-  sealForHarness,
 } from "./helpers/serve-harness.js";
 
 import { CLI_VERSION, run, type CliIo } from "../src/cli.js";
@@ -4863,25 +4862,8 @@ describe("object restore + trash listing", () => {
 describe("object property set/delete", () => {
   it("sets a typed value by schema name, shows it, unsets it", async () => {
     const h = harness;
-    const schemaId = "00000000-0000-0000-0001-0000000000f1";
-    const created = await h.app.inject({
-      method: "POST",
-      url: "/api/relay/v2/batch",
-      headers: { "content-type": "application/json", "x-api-key": API_KEY },
-      payload: {
-        envelopes: await sealForHarness(h.app, [
-          newEnvelope({
-            workspaceId: defaultWorkspaceId(),
-            actorId: "99999999-8888-4777-8666-555555555555",
-            deviceId: "cli-test",
-            hlc: { physical: Date.now(), logical: 0 },
-            opType: "propertySchema.create",
-            payload: { propertySchemaId: schemaId, name: "cliProbeRating", type: "number", multi: false },
-          }),
-        ]),
-      },
-    });
-    expect(created.statusCode).toBe(200);
+    expect(await h.runCli("--json", "property", "create", "cliProbeRating", "--type", "number")).toBe(EXIT.ok);
+    const schemaId = JSON.parse(h.io.stdoutText).propertySchema.id as string;
 
     const page = await h.createPage("property-probe", []);
     expect(await h.runCli("--json", "object", "property", "set", page, "cliProbeRating", "42")).toBe(EXIT.ok);
@@ -5763,37 +5745,32 @@ describe("asset bulk add / attach / list", () => {
   it("asset add collects per-item failures (exit 1); --stop-on-error skips the rest", async () => {
     const h = harness;
     const good1 = writeFile(h.dataDir, "bulk-mix/ok-1.png", PNG_A);
-    const bad = writeFile(h.dataDir, "bulk-mix/unreadable.png", PNG_A);
-    chmodSync(bad, 0o000);
+    const bad = writeFile(h.dataDir, "bulk-mix/bad.bin", OPAQUE_BIN);
     const good2 = writeFile(h.dataDir, "bulk-mix/ok-2.png", PNG_B);
 
-    try {
-      expect(await h.runCli("--json", "asset", "add", good1, bad, good2)).toBe(EXIT.domain);
-      const report = JSON.parse(h.io.stdoutText) as {
-        added: number;
-        failures: Array<{ file: string; error: string }>;
-      };
-      expect(report.added).toBe(2);
-      expect(report.failures).toHaveLength(1);
-      expect(report.failures[0]!.file).toBe(bad);
-      expect(report.failures[0]!.error).toContain("cannot read");
+    expect(await h.runCli("--json", "asset", "add", good1, bad, good2)).toBe(EXIT.domain);
+    const report = JSON.parse(h.io.stdoutText) as {
+      added: number;
+      failures: Array<{ file: string; error: string }>;
+    };
+    expect(report.added).toBe(2);
+    expect(report.failures).toHaveLength(1);
+    expect(report.failures[0]!.file).toBe(bad);
+    expect(report.failures[0]!.error).toContain("unsupported file type");
 
-      // --stop-on-error --jobs 1: the bad item aborts the remaining ones.
-      expect(
-        await h.runCli("--json", "asset", "add", bad, good1, good2, "--stop-on-error", "--jobs", "1"),
-      ).toBe(EXIT.domain);
-      const stopped = JSON.parse(h.io.stdoutText) as {
-        added: number;
-        failures: Array<{ file: string; error: string }>;
-      };
-      expect(stopped.added).toBe(0);
-      expect(stopped.failures).toHaveLength(3);
-      expect(stopped.failures[0]!.error).toContain("cannot read");
-      expect(stopped.failures[1]!.error).toBe("skipped (--stop-on-error)");
-      expect(stopped.failures[2]!.error).toBe("skipped (--stop-on-error)");
-    } finally {
-      chmodSync(bad, 0o600);
-    }
+    // --stop-on-error --jobs 1: the bad item aborts the remaining ones.
+    expect(
+      await h.runCli("--json", "asset", "add", bad, good1, good2, "--stop-on-error", "--jobs", "1"),
+    ).toBe(EXIT.domain);
+    const stopped = JSON.parse(h.io.stdoutText) as {
+      added: number;
+      failures: Array<{ file: string; error: string }>;
+    };
+    expect(stopped.added).toBe(0);
+    expect(stopped.failures).toHaveLength(3);
+    expect(stopped.failures[0]!.error).toContain("unsupported file type");
+    expect(stopped.failures[1]!.error).toBe("skipped (--stop-on-error)");
+    expect(stopped.failures[2]!.error).toBe("skipped (--stop-on-error)");
   });
 
   it("asset add validates --jobs and requires at least one path", async () => {
