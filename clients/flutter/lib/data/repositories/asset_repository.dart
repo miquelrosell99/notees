@@ -10,10 +10,12 @@ import 'package:path/path.dart' as p;
 import '../../core/crypto/crypto_custody.dart';
 import '../../core/crypto/recipient_custody.dart' as recipient;
 import '../../domain/models/relay/asset_crypto.dart';
+import '../../domain/models/relay/operation_payloads.dart';
 import '../../domain/models/relay/payload_crypto.dart'
     show b64uDecode, b64uEncode;
 import '../../domain/services/local_asset_store.dart'
     show LocalAssetService;
+import '../../domain/services/sync_v2_service.dart';
 
 /// One asset row as the shipped server routes report it (camelCase,
 /// `GET /api/assets/:id/info` shape; the upload response adds nothing else
@@ -72,14 +74,15 @@ class Asset {
 /// (`encrypted` / `mimeType` / `iv`), sealed downloads open through the
 /// custody cache's active workspace key.
 class AssetRepository {
-  AssetRepository({required this.dio});
+  AssetRepository({required this.dio, this.syncService});
 
   final Dio dio;
+  final SyncV2Service? syncService;
 
-  /// Uploads [file] to CAS. When [existingNodeUuid] or [parentUuid] is
-  /// given, the upload is attached to that object server-side (the
-  /// `objectId` multipart field); both spell "attach to this node" — the
-  /// block itself is created by the node-creation path, not the upload.
+  /// Uploads [file] to sealed CAS. When [existingNodeUuid] or [parentUuid]
+  /// is given, the attachment rides the keyed sync outbox as `asset.attach`;
+  /// both spell "attach to this node" — the block itself is created by the
+  /// node-creation path, not the upload.
   ///
   /// When the custody cache holds the active workspace's key, the bytes are
   /// sealed first (fresh IV, blob = tag‖ct) and the upload declares itself
@@ -117,9 +120,7 @@ class AssetRepository {
     final objectId = existingNodeUuid ?? parentUuid;
     final mime = mimeType ?? LocalAssetService.mimeTypeForPath(path);
     final name = originalName ?? p.basename(path);
-    final fields = <String, dynamic>{
-      if (objectId != null) 'objectId': objectId,
-    };
+    final fields = <String, dynamic>{};
     late final MultipartFile part;
     if (sealKey == null) {
       // E2EE is the only mode: uploads always seal. A null key is the
@@ -145,7 +146,26 @@ class AssetRepository {
       '/assets',
       data: formData,
     );
-    return Asset.fromJson(response.data!);
+    final asset = Asset.fromJson(response.data!);
+    if (objectId != null) {
+      final sync = syncService;
+      if (sync == null) {
+        throw StateError('asset.attach requires the keyed sync service');
+      }
+      await sync.emitLocal(
+        opType: 'asset.attach',
+        payload: OperationPayloads.assetAttach(
+          objectId: objectId,
+          assetId: asset.assetId,
+          hash: asset.hash!,
+          mimeType: asset.mimeType,
+          size: asset.sizeBytes,
+          originalName: asset.filename,
+        ),
+        affectedNodeIds: [objectId, asset.assetId],
+      );
+    }
+    return asset;
   }
 
   /// Downloads the bytes of asset [assetId]. The IV resolves from [iv] (when

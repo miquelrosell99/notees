@@ -6,6 +6,11 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-15
+
+- **fix(assets): author attachments through the keyed outbox after sealed CAS upload.** Multipart uploads no longer send `objectId`, so encrypted-workspace uploads clear the relay's refusal before CAS storage. Ordinary, pending-queue, and local-recovery flows now emit `asset.attach` through `SyncV2Service.emitLocal`, preserving offline outbox behavior, idempotent retries, and full asset metadata. **Verification**: 57 affected tests passed, including forward and recovery multipart/outbox pins; full `flutter test` 1543 passed; `flutter analyze` clean.
+  - Files: `lib/data/repositories/asset_repository.dart`, `lib/domain/services/{quick_capture.dart,pending_asset_service.dart,local_asset_store.dart}`, `test/{asset_attach_flow_test.dart,asset_repository_e2ee_test.dart,pending_asset_test.dart}`, `docs/recipient-custody.md`, `CHANGELOG.md`.
+
 ## 2026-12-14
 
 - **feat(crypto,sync): align recipient handoff and snapshot uploads with the final relay wire.** Invitations now carry `wraps` for every readable epoch, with create/handoff built from the owner's complete resolved keyring and current coverage enforced before installation. Acceptance still requires the verified inviter and opens every wrap before posting. Snapshot single PUT, file PUT, every multipart part, and commit now bind `upToSeq` to the producer's cursor captured at snapshot creation. The live flow adds a member after rotation and proves epoch-0/1 replay before any snapshot exists. **Verification**: 50 focused tests passed; expanded live server flow green against the current TypeScript source; full `flutter test` 1542 passed; `flutter analyze` clean.

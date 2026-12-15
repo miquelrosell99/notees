@@ -197,7 +197,10 @@ class PendingAssetService {
           );
           continue;
         }
-        await AssetRepository(dio: dio).uploadPath(
+        await AssetRepository(
+          dio: dio,
+          syncService: syncService,
+        ).uploadPath(
           row.localPath,
           existingNodeUuid: row.nodeUuid,
           parentUuid: row.nodeUuid == null ? row.parentUuid : null,

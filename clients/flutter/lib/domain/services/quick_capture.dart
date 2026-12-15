@@ -109,7 +109,10 @@ class QuickCaptureService {
       return const AssetUploadResult(AssetUploadOutcome.queued);
     }
     try {
-      final asset = await AssetRepository(dio: dio).uploadFile(
+      final asset = await AssetRepository(
+        dio: dio,
+        syncService: sync,
+      ).uploadFile(
         file,
         parentUuid: parentUuid,
         existingNodeUuid: existingNodeUuid,

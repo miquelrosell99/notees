@@ -205,22 +205,6 @@ void main() {
       expect(blob.length, 16 + plain.length);
       expect(await decryptAssetBytes(workspaceKey, iv, blob), plain);
     });
-
-    test('attach: existingNodeUuid/parentUuid ride as the objectId field',
-        () async {
-      final captured = <RequestOptions>[];
-      final file = writeTempPng(Uint8List.fromList([1, 2, 3]));
-      await installWorkspaceKey(); // uploads seal — E2EE is the only mode
-
-      await AssetRepository(dio: assetDio(captured)).uploadFile(
-        file,
-        existingNodeUuid: '30000000-0000-4000-8000-0000000000c1',
-      );
-
-      final form = captured.single.data! as FormData;
-      final fields = Map.fromEntries(form.fields);
-      expect(fields['objectId'], '30000000-0000-4000-8000-0000000000c1');
-    });
   });
 
   group('downloadBytes (GET /assets/:id)', () {
