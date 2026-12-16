@@ -200,6 +200,37 @@ whenever `relay.db` hygiene matters.
 
 ## 7. Upgrades
 
+- **Pre-v4 → Envelope v4 relay cutover (`relay.db` boot refusal):** builds before
+  the v4 sealed-metadata cutover stored clear `envelope.op_type` / `actor_id` /
+  `physical` columns and `snapshot.hlc_physical`. Current `notees-sync` refuses
+  to boot on that file (`relay.db uses the retired pre-v4 envelope schema (op_type)`),
+  throwing **before any write**, so the file on disk is untouched. **Do NOT delete
+  `relay.db` on a host with real accounts** — it also holds user accounts,
+  password KDF records, API keys, recovery codes, and the wrapped workspace keys
+  (`workspace_key` / `workspace_member_key`). Instead, from the repo checkout on
+  the host (with `pnpm install` already run):
+  1. Stop the sync container: `docker compose stop notees-sync` (leave `notees-web` or stop both).
+  2. Dry-run the offline upgrade against the stack's data dir (`${NOTEES_DATA_DIR:-./config/notees/sync}`):
+     `pnpm --filter @notees/server exec tsx ../../scripts/migrate-relay-to-v4.mts --data-dir <data-dir>`
+  3. Apply it: append `--apply`. The script takes an exclusive lock (refusing if a
+     server still holds the DB), writes a consistent backup under
+     `<data-dir>/pre-v4-backup-<timestamp>/`, preserves every coordination table
+     (accounts, wrapped epoch-0 keys — backfilled into `workspace_member_key` on boot —
+     prefs, views, shares/grants, workflows, `restore_epoch`, asset index), keeps every
+     valid `sealed = 1` checkpoint (stripping the retired `notees-key-epoch:v1:<epoch>\n`
+     prefix on rotated blobs so v4 opens them under `snapshot.key_epoch`), drops
+     plaintext/missing-blob checkpoint rows, and recreates only the retired relay-log
+     tables (`envelope`, `snapshot`, `compaction_segment`, `workspace_log`). Pre-v4
+     envelope rows are not carried over: their AAD (`${id}.${workspaceId}`) and clear
+     metadata layout are not openable by v4 clients.
+  4. Start and verify: `docker compose up -d notees-sync` then
+     `node scripts/screenshots/verify-min.mjs` (expect `VERIFY-PASS`).
+  5. On any workspace the dry run flagged as having **no sealed checkpoint**, open the
+     web client on a device that already holds that workspace synced (its local graph
+     and device-local custody key are untouched), confirm the graph, and let it upload
+     a fresh restore point (Sync panel) before pruning or adding new devices. If a
+     workspace had been rotated past epoch 0 under the retired P-256 build, re-wrap it
+     from a device holding its key in custody (Settings → Members / rotate).
 - **Store schema migrations** are `PRAGMA user_version`-gated
   (`packages/store/src/schema.ts`, `migrate()`; `SCHEMA_VERSION = 17`). Opening a database
   newer than the code supports is a hard error ("newer store required") — downgrade by

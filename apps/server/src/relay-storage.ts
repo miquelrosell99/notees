@@ -33,7 +33,7 @@ export class SnapshotGuardError extends Error {
   }
 }
 
-const DDL = `
+export const RELAY_DDL = `
 CREATE TABLE IF NOT EXISTS envelope (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -194,12 +194,14 @@ export class RelayStorage {
       if (columns.some((column) => column.name === retiredColumn)) {
         this.db.close();
         throw new Error(
-          `relay.db uses the retired v3 ${table} schema (${retiredColumn}) — protocol v4 has no in-place migration: ` +
-            "reset the development relay (delete relay.db) or restore a sealed v4 checkpoint",
+          `relay.db uses the retired pre-v4 ${table} schema (${retiredColumn}) — protocol v4 has no automatic in-place migration. ` +
+            "Stop the stack, back up relay.db + snapshots/, and run scripts/migrate-relay-to-v4.mts " +
+            "(--data-dir <data-dir> --apply, which preserves accounts, wrapped keys, and sealed snapshots) — " +
+            "or restore a sealed v4 checkpoint. Do NOT delete relay.db on a host with live accounts or keys.",
         );
       }
     }
-    this.db.exec(DDL);
+    this.db.exec(RELAY_DDL);
     const assetColumns = new Set(
       (this.db.pragma('table_info("asset")') as { name: string }[]).map((c) => c.name),
     );

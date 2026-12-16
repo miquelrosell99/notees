@@ -7,6 +7,10 @@ recent related work. Anything before 2026-10-06 lives in git history: the
 retired implementation plan and design stack are recoverable from commits
 predating this file.
 
+## 2026-12-16
+
+- **feat(server,scripts): safe offline pre-v4 → v4 `relay.db` upgrade path (`scripts/migrate-relay-to-v4.mts`).** Upgrading a host whose `relay.db` still carried pre-v4 clear metadata columns (`envelope.op_type`, `snapshot.hlc_physical`, `compaction_segment.up_to_hlc_physical`) crash-looped `notees-sync` at boot, and the guard's error text suggested deleting `relay.db` — which would also erase accounts and wrapped workspace keys. `RelayStorage`'s boot guard now points to a dry-run-first offline migration (`apps/server/src/relay-v4-upgrade.ts`): it takes an exclusive lock on a stopped stack, writes a consistent timestamped backup, preserves all coordination tables (accounts, API keys, recovery codes, workspace directory/members, epoch-0 wrapped keys, prefs, shares/grants, workflows, `restore_epoch`, asset index), keeps every valid `sealed = 1` checkpoint (stripping the retired `notees-key-epoch:v1:<epoch>\n` prefix on rotated blobs and dropping plaintext/missing-blob rows), and recreates only the retired relay-log tables. Documented in `docs/developers/deployment.md` §7 and `docs/developers/migrations.md`; covered by `apps/server/test/relay-v4-upgrade.test.ts`.
+
 ## 2026-12-15
 
 - **docs(protocol,store,gtk,flutter): align normative E2EE spec and retired-carrier errors with shipped Envelope v4 + X25519.** Replaced the superseded P-256 recipient-key section in `packages/protocol/SCHEMA.md` with the shipped v4 sealed-metadata, X25519 keyring/rotation, subtree-capability, and pruned-log guard contract (`test-vectors/e2ee.json`); removed the dead plan-folder pointer and stale server-derived-store write path from the `notees-development` architecture reference; updated `UnsupportedCarrierError` messages in TS, GTK, and Flutter to name `contentDeltaB64` as retired rather than awaiting a Yjs port.

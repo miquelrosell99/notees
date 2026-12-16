@@ -84,6 +84,7 @@ server:
 | `scripts/repair-quarantined-node-refs.mts` | Keyed Path A repair for quarantined envelopes with dangling node references: reads the synced local quarantine table (plaintext after engine decrypt) and authors the repair ops through the keyed session |
 | `scripts/sweep-reference-ghosts-keyed.mts` | Keyed Path B ghost-envelope sweep on an **offline replica** (`--data-dir` required, no env default): opens the replica's sealed log via the CLI's custody (`resolveKeyedCrypto`), deletes reference-ghost rows (`scripts/lib/log-refs.ts`), bumps `restore_epoch`, and verifies zero ghosts on re-scan. Live swap is a stopped-container file copy |
 | `scripts/reset-test-workspace.mjs` | Disposable test-workspace lifecycle for probes/smokes: default ensures the fixed test workspace exists (minting a fresh wrapped key when absent); `--force` deletes + re-mints it; `--dry-run` prints the plan |
+| `scripts/migrate-relay-to-v4.mts` | Offline pre-v4 → v4 `relay.db` schema upgrade on a **stopped** stack (`--data-dir` required, no env default): preserves all coordination tables + wrapped keys + valid sealed checkpoints (stripping retired rotated-snapshot epoch headers), backs up first, and recreates only the retired clear-metadata relay-log tables (`deployment.md` §7) |
 
 Run TS scripts from the repo root with `pnpm --filter @notees/server exec tsx ../../scripts/<name>.mts …`
 (or the CLI's tsx). Content judgments never run on the server.
