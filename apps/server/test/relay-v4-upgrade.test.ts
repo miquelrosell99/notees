@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 
 import {
@@ -134,16 +134,48 @@ async function seedPreV4Stack() {
 }
 
 describe("offline pre-v4 → v4 relay.db upgrade", () => {
-  it("boot guard refuses pre-v4 relay.db without telling operators to delete live keys", async () => {
+  it("boot guard with autoMigrate: false refuses pre-v4 relay.db without touching it", async () => {
     const { dataDir, snapshotDir } = await seedPreV4Stack();
+    const beforeBytes = readFileSync(join(dataDir, "relay.db"));
     let message = "";
     try {
-      new RelayStorage(join(dataDir, "relay.db"), snapshotDir);
+      new RelayStorage(join(dataDir, "relay.db"), snapshotDir, undefined, { autoMigrate: false });
     } catch (error) {
       message = (error as Error).message;
     }
     expect(message).toMatch(/migrate-relay-to-v4\.mts/);
     expect(message).not.toContain("reset the development relay");
+    expect(readFileSync(join(dataDir, "relay.db")).equals(beforeBytes)).toBe(true);
+  });
+
+  it("default RelayStorage boot auto-migrates in place with a backup and keeps sealed snapshots decryptable", async () => {
+    const { dataDir, snapshotDir, image, epoch1RawKey } = await seedPreV4Stack();
+    const messages: string[] = [];
+    const logSpy = vi.spyOn(console, "error").mockImplementation((msg: unknown) => {
+      messages.push(String(msg));
+    });
+    let storage: RelayStorage;
+    try {
+      storage = new RelayStorage(join(dataDir, "relay.db"), snapshotDir);
+    } finally {
+      logSpy.mockRestore();
+    }
+    try {
+      expect(messages.join("\n")).toContain("pre-v4 relay.db detected");
+      expect(messages.join("\n")).toContain("relay.db v4 migration complete");
+      expect(storage.envelopeCount(WS_A)).toBe(0);
+      expect(storage.latestSnapshot(WS_A)).toMatchObject({ id: "snap-e1", key_epoch: 1, sealed: 1 });
+    } finally {
+      storage!.close();
+    }
+    const backupDirs = readdirSync(dataDir).filter((name) => name.startsWith("pre-v4-backup-"));
+    expect(backupDirs).toHaveLength(1);
+    const backupDir = join(dataDir, backupDirs[0]!);
+    expect(existsSync(join(backupDir, "relay.db"))).toBe(true);
+    expect(readFileSync(join(backupDir, "snapshots", "snap-e1.db")).subarray(0, 17).toString("utf8")).toBe("notees-key-epoch:");
+    const reopenedKey = await importWorkspaceKey(epoch1RawKey);
+    const decrypted = await decryptBytes(reopenedKey, readFileSync(join(snapshotDir, "snap-e1.db")));
+    expect(Buffer.from(decrypted).equals(image)).toBe(true);
   });
 
   it("dry-run inspects without writing, then --apply preserves accounts/keys and keeps decryptable sealed snapshots", async () => {

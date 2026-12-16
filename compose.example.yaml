@@ -49,12 +49,15 @@ services:
       # Open registration — off by default (the route 404s and the login
       # screen hides "Create one" unless the server advertises it).
       - NOTEES_SIGNUP_ENABLED=${NOTEES_SIGNUP_ENABLED:-false}
+      # Automatic pre-v4 → v4 relay.db migration at boot (backs up under
+      # /data/pre-v4-backup-<ts>/ first; set false to fail loud instead).
+      - NOTEES_RELAY_AUTO_MIGRATE=${NOTEES_RELAY_AUTO_MIGRATE:-true}
     healthcheck:
       test: wget -qO- http://127.0.0.1:8377/healthz || exit 1
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 60s
     restart: unless-stopped
 
   notees-web:

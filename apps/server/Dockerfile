@@ -49,6 +49,6 @@ RUN mkdir -p /data && chown -R node:node /data /app
 USER node
 VOLUME /data
 EXPOSE 8377
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD wget -qO- http://127.0.0.1:8377/healthz || exit 1
 CMD ["node", "dist/server.js"]

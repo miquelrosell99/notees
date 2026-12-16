@@ -1,5 +1,11 @@
 # Rollback
 
+> **Pre-v4 → v4 cutover boundary:** once `notees-sync` has auto-migrated a
+> pre-v4 `relay.db` to Envelope v4 (backup at `<data-dir>/pre-v4-backup-<ts>/`),
+> a pre-v4 image cannot open the migrated file. Rolling back across that
+> boundary requires stopping the stack, restoring the backup `relay.db` (plus
+> any backed-up `snapshots/<id>.db`), and pinning the prior `NOTEES_SYNC_IMAGE`.
+
 Canonical: `docs/developers/deployment.md`.
 Discipline per the `deployment-runbook` skill (rollback triggers, traffic
 switch, postmortem) — this file is the Notees-specific mechanics.

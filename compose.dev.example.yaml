@@ -32,12 +32,13 @@ services:
       - NOTEES_LOG=false
       - NOTEES_CORS_ORIGIN=${NOTEES_CORS_ORIGIN:-*}
       - NOTEES_SIGNUP_ENABLED=${NOTEES_SIGNUP_ENABLED:-false}
+      - NOTEES_RELAY_AUTO_MIGRATE=${NOTEES_RELAY_AUTO_MIGRATE:-true}
     healthcheck:
       test: wget -qO- http://127.0.0.1:8377/healthz || exit 1
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 60s
     restart: unless-stopped
 
   notees-web:

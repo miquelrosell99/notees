@@ -53,6 +53,13 @@ export interface ServerConfig {
    */
   signupEnabled: boolean;
   /**
+   * Automatic pre-v4 → v4 relay.db migration at boot (NOTEES_RELAY_AUTO_MIGRATE,
+   * default true): backs up relay.db + any rewritten snapshot blobs under
+   * <dataDir>/pre-v4-backup-<ts>/ before recreating the retired log tables.
+   * Set false/0 to fail loud on a pre-v4 relay.db instead.
+   */
+  relayAutoMigrate?: boolean;
+  /**
    * Browser origins allowed to call the API cross-origin: the desktop
    * shell's fixed webview origins (DESKTOP_CORS_ORIGINS, always present)
    * plus any NOTEES_CORS_ORIGIN entries (web client on another origin/port).
@@ -174,6 +181,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig &
     maxDocumentBytes: intFromEnv(env, "NOTEES_MAX_DOCUMENT_BYTES", 100 * 1024 * 1024),
     loginPerMinute: intFromEnv(env, "NOTEES_LOGIN_PER_MINUTE", 10),
     signupEnabled: boolFromEnv(env, "NOTEES_SIGNUP_ENABLED", false),
+    relayAutoMigrate: boolFromEnv(env, "NOTEES_RELAY_AUTO_MIGRATE", true),
     corsOrigins: [
       ...envCorsOrigins,
       ...DESKTOP_CORS_ORIGINS.filter((origin) => !envCorsOrigins.includes(origin)),

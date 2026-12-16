@@ -93,6 +93,8 @@ export class ServerContext {
     this.relay = new RelayStorage(
       `${config.dataDir}/relay.db`,
       `${config.dataDir}/snapshots`,
+      undefined,
+      { autoMigrate: config.relayAutoMigrate ?? true },
     );
     this.shareEnvelope = new ShareEnvelopeStorage(`${config.dataDir}/relay.db`);
     this.auth = new AuthStorage(`${config.dataDir}/relay.db`, this.shareEnvelope);

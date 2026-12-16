@@ -20,12 +20,12 @@
  * before mutating anything.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import Database from "better-sqlite3";
 
-import { RELAY_DDL, RelayStorage } from "./relay-storage.js";
+import { RELAY_DDL } from "./relay-schema.js";
 
 const RETIRED_COLUMNS = [
   ["envelope", "op_type"],
@@ -224,92 +224,121 @@ export function inspectRelayV4Upgrade(dataDir: string): RelayV4UpgradePlan {
   }
 }
 
-export async function applyRelayV4Upgrade(dataDir: string): Promise<RelayV4UpgradeResult> {
-  const plan = inspectRelayV4Upgrade(dataDir);
-  if (!plan.needsUpgrade) {
-    return { backupPath: null, plan, strippedHeaders: 0 };
-  }
-
-  const db = new Database(plan.dbPath, { fileMustExist: true });
+function migrateRelayV4Sync(db: Db, dataDir: string, plan: RelayV4UpgradePlan): { backupPath: string; strippedHeaders: number } {
   db.pragma("busy_timeout = 2000");
-  try {
-    db.pragma("journal_mode = WAL");
-    db.pragma("wal_checkpoint(TRUNCATE)");
+  db.pragma("journal_mode = WAL");
+  db.pragma("wal_checkpoint(TRUNCATE)");
 
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const backupDir = join(dataDir, `pre-v4-backup-${stamp}`);
-    mkdirSync(backupDir, { recursive: true });
-    const backupPath = join(backupDir, "relay.db");
-    await db.backup(backupPath);
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupDir = join(dataDir, `pre-v4-backup-${stamp}`);
+  mkdirSync(backupDir, { recursive: true });
+  const backupPath = join(backupDir, "relay.db");
+  db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
 
-    const keptIds = new Set(plan.workspaces.flatMap((w) => w.keptSnapshots.map((s) => s.id)));
-    const hasKeyEpoch = tableColumns(db, "snapshot").has("key_epoch");
+  const keptIds = new Set(plan.workspaces.flatMap((w) => w.keptSnapshots.map((s) => s.id)));
+  const hasKeyEpoch = tableColumns(db, "snapshot").has("key_epoch");
 
-    const migrate = db.transaction(() => {
-      db.exec(
-        `CREATE TEMP TABLE snapshot_kept (
-           id TEXT PRIMARY KEY,
-           workspace_id TEXT NOT NULL,
-           key_epoch INTEGER NOT NULL,
-           up_to_seq INTEGER NOT NULL,
-           size INTEGER NOT NULL,
-           created_at TEXT NOT NULL
-         )`,
-      );
-      if (keptIds.size > 0) {
-        const rows = db
-          .prepare(
-            `SELECT id, workspace_id, ${hasKeyEpoch ? "COALESCE(key_epoch, 0)" : "0"} AS key_epoch,
-                    up_to_seq, size, created_at
-             FROM snapshot WHERE sealed = 1`,
-          )
-          .all() as Array<{ id: string; workspace_id: string; key_epoch: number; up_to_seq: number; size: number; created_at: string }>;
-        const insertKept = db.prepare("INSERT INTO temp.snapshot_kept VALUES (?, ?, ?, ?, ?, ?)");
-        for (const row of rows) {
-          if (keptIds.has(row.id)) {
-            insertKept.run(row.id, row.workspace_id, row.key_epoch, row.up_to_seq, row.size, row.created_at);
-          }
+  const migrate = db.transaction(() => {
+    db.exec(
+      `CREATE TEMP TABLE snapshot_kept (
+         id TEXT PRIMARY KEY,
+         workspace_id TEXT NOT NULL,
+         key_epoch INTEGER NOT NULL,
+         up_to_seq INTEGER NOT NULL,
+         size INTEGER NOT NULL,
+         created_at TEXT NOT NULL
+       )`,
+    );
+    if (keptIds.size > 0) {
+      const rows = db
+        .prepare(
+          `SELECT id, workspace_id, ${hasKeyEpoch ? "COALESCE(key_epoch, 0)" : "0"} AS key_epoch,
+                  up_to_seq, size, created_at
+           FROM snapshot WHERE sealed = 1`,
+        )
+        .all() as Array<{ id: string; workspace_id: string; key_epoch: number; up_to_seq: number; size: number; created_at: string }>;
+      const insertKept = db.prepare("INSERT INTO temp.snapshot_kept VALUES (?, ?, ?, ?, ?, ?)");
+      for (const row of rows) {
+        if (keptIds.has(row.id)) {
+          insertKept.run(row.id, row.workspace_id, row.key_epoch, row.up_to_seq, row.size, row.created_at);
         }
-      }
-      for (const table of ["envelope", "snapshot", "compaction_segment", "workspace_log"]) {
-        db.exec(`DROP TABLE IF EXISTS "${table}"`);
-      }
-      db.exec(RELAY_DDL);
-      db.exec(
-        `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, created_at)
-         SELECT id, workspace_id, key_epoch, up_to_seq, size, 1, created_at FROM temp.snapshot_kept`,
-      );
-      db.exec("DROP TABLE temp.snapshot_kept");
-    });
-    migrate();
-
-    let strippedHeaders = 0;
-    const updateSize = db.prepare("UPDATE snapshot SET size = ? WHERE id = ?");
-    for (const workspace of plan.workspaces) {
-      for (const snap of workspace.keptSnapshots) {
-        if (!snap.stripEpochHeader) continue;
-        const bytes = readFileSync(snap.blobPath);
-        const header = parseLegacyEpochHeader(bytes);
-        if (header === null) continue;
-        const stripped = bytes.subarray(header.headerBytes);
-        if (stripped.length === 0) {
-          throw new Error(`snapshot blob ${snap.id} is empty after stripping its epoch header`);
-        }
-        writeFileSync(`${snap.blobPath}.tmp`, stripped);
-        renameSync(`${snap.blobPath}.tmp`, snap.blobPath);
-        updateSize.run(stripped.length, snap.id);
-        strippedHeaders += 1;
       }
     }
+    for (const table of ["envelope", "snapshot", "compaction_segment", "workspace_log"]) {
+      db.exec(`DROP TABLE IF EXISTS "${table}"`);
+    }
+    db.exec(RELAY_DDL);
+    db.exec(
+      `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, created_at)
+       SELECT id, workspace_id, key_epoch, up_to_seq, size, 1, created_at FROM temp.snapshot_kept`,
+    );
+    db.exec("DROP TABLE temp.snapshot_kept");
+  });
+  migrate();
 
-    db.exec("VACUUM");
+  let strippedHeaders = 0;
+  const updateSize = db.prepare("UPDATE snapshot SET size = ? WHERE id = ?");
+  for (const workspace of plan.workspaces) {
+    for (const snap of workspace.keptSnapshots) {
+      if (!snap.stripEpochHeader) continue;
+      const bytes = readFileSync(snap.blobPath);
+      const header = parseLegacyEpochHeader(bytes);
+      if (header === null) continue;
+      const stripped = bytes.subarray(header.headerBytes);
+      if (stripped.length === 0) {
+        throw new Error(`snapshot blob ${snap.id} is empty after stripping its epoch header`);
+      }
+      const blobBackup = join(backupDir, "snapshots", `${snap.id}.db`);
+      mkdirSync(dirname(blobBackup), { recursive: true });
+      copyFileSync(snap.blobPath, blobBackup);
+      writeFileSync(`${snap.blobPath}.tmp`, stripped);
+      renameSync(`${snap.blobPath}.tmp`, snap.blobPath);
+      updateSize.run(stripped.length, snap.id);
+      strippedHeaders += 1;
+    }
+  }
+
+  db.exec("VACUUM");
+  return { backupPath, strippedHeaders };
+}
+
+export function preV4RelayError(plan: RelayV4UpgradePlan): Error {
+  return new Error(
+    `relay.db uses the retired pre-v4 schema (${plan.retiredColumns.map((h) => `${h.table}.${h.column}`).join(", ")}) ` +
+      "and NOTEES_RELAY_AUTO_MIGRATE is disabled. Stop the stack, back up relay.db + snapshots/, and run " +
+      "scripts/migrate-relay-to-v4.mts (--data-dir <data-dir> --apply, which preserves accounts, wrapped keys, " +
+      "and sealed snapshots) — or restore a sealed v4 checkpoint. Do NOT delete relay.db on a host with live accounts or keys.",
+  );
+}
+
+/**
+ * Boot-time entry point called by `RelayStorage` before it opens `relay.db`.
+ * Fast no-op on fresh or already-v4 databases; otherwise backs up and
+ * migrates in place synchronously before the server accepts traffic.
+ */
+export function ensureRelayV4SchemaSync(
+  dbPath: string,
+  snapshotDir: string,
+  options: { autoMigrate?: boolean; log?: (message: string) => void } = {},
+): void {
+  if (!existsSync(dbPath)) return;
+  const dataDir = dirname(dbPath);
+  const plan = inspectRelayV4Upgrade(dataDir);
+  if (!plan.needsUpgrade) return;
+  if (options.autoMigrate === false) throw preV4RelayError(plan);
+
+  const log = options.log ?? (() => undefined);
+  const keptCount = plan.workspaces.reduce((sum, w) => sum + w.keptSnapshots.length, 0);
+  log(
+    `pre-v4 relay.db detected (${plan.retiredColumns.map((h) => `${h.table}.${h.column}`).join(", ")}) — ` +
+      `backing up and migrating to Envelope v4 (${plan.workspaces.length} workspace(s), ${keptCount} sealed checkpoint(s) kept)…`,
+  );
+  const db = new Database(dbPath, { fileMustExist: true });
+  try {
+    const { backupPath, strippedHeaders } = migrateRelayV4Sync(db, dataDir, plan);
     db.close();
-
-    // Prove the real v4 boot path opens the migrated database cleanly.
-    const storage = new RelayStorage(plan.dbPath, join(dataDir, "snapshots"));
-    storage.close();
-
-    return { backupPath, plan, strippedHeaders };
+    log(`relay.db v4 migration complete (backup: ${backupPath}; stripped ${strippedHeaders} rotated snapshot header(s))`);
+    for (const warning of plan.warnings) log(`WARNING: ${warning}`);
   } catch (error) {
     try {
       db.close();
@@ -318,6 +347,23 @@ export async function applyRelayV4Upgrade(dataDir: string): Promise<RelayV4Upgra
     }
     throw error;
   }
+}
+
+export async function applyRelayV4Upgrade(dataDir: string): Promise<RelayV4UpgradeResult> {
+  const plan = inspectRelayV4Upgrade(dataDir);
+  if (!plan.needsUpgrade) {
+    return { backupPath: null, plan, strippedHeaders: 0 };
+  }
+  const dbPath = join(dataDir, "relay.db");
+  const db = new Database(dbPath, { fileMustExist: true });
+  let migrated: { backupPath: string; strippedHeaders: number };
+  try {
+    migrated = migrateRelayV4Sync(db, dataDir, plan);
+  } finally {
+    db.close();
+  }
+
+  return { backupPath: migrated.backupPath, plan, strippedHeaders: migrated.strippedHeaders };
 }
 
 export function formatRelayV4UpgradePlan(plan: RelayV4UpgradePlan): string {

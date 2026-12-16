@@ -40,11 +40,26 @@ lockstep first.
   6. `docker compose up -d`; verify with a fresh full keyed replay (zero
      StoreError) + `scripts/verify-e2ee-wire.mts` + `verify-min.mjs`.
 
+## Pre-v4 → v4 relay schema cutover (automatic at boot)
+
+`RelayStorage` auto-detects a pre-v4 `relay.db` (`envelope.op_type`,
+`snapshot.hlc_physical`, `compaction_segment.up_to_hlc_physical`) before
+opening the log, backs up `relay.db` (`VACUUM INTO`) + rewritten blobs to
+`<data-dir>/pre-v4-backup-<ts>/`, preserves all coordination tables + wrapped
+epoch-0 keys + valid `sealed = 1` checkpoints (stripping retired rotated-blob
+epoch headers), and recreates only the retired relay-log tables. Normal
+`docker compose pull && docker compose up -d` / `deploy-prod.sh` needs no
+manual step. `NOTEES_RELAY_AUTO_MIGRATE=false` opts out (fail loud);
+`scripts/migrate-relay-to-v4.mts --data-dir <dir> [--apply]` is the stopped-stack
+manual/dry-run path. **Never delete `relay.db` on a host with live accounts**,
+and never roll back to a pre-v4 binary without restoring its pre-v4 backup.
+
 ## Surviving scripts
 
 `scripts/verify-e2ee-wire.mts`, `scripts/migrate-inbox-title-keyed.mts`,
 `scripts/repair-quarantined-node-refs.mts`,
-`scripts/sweep-reference-ghosts-keyed.mts` — catalogued in
+`scripts/sweep-reference-ghosts-keyed.mts`,
+`scripts/migrate-relay-to-v4.mts` — catalogued in
 `docs/developers/migrations.md` (the plaintext `migrate-*` scripts and
 `migrate-pending.mts` are retired).
 
