@@ -173,11 +173,11 @@ function readPlan(db: Db, dataDir: string, dbPath: string): RelayV4UpgradePlan {
 
   const workspaces: WorkspaceUpgradePlan[] = [...workspaceIds].sort().map((workspaceId) => {
     const keptSnapshots = snapshotsByWorkspace.get(workspaceId) ?? [];
-    if (keptSnapshots.length === 0) {
+    if (keptSnapshots.length === 0 && (envelopeCounts.get(workspaceId) ?? 0) > 0) {
       warnings.push(
-        `workspace ${workspaceId} has no sealed v4-compatible checkpoint: ` +
-          "existing clients keep their local graph, but a new device sees an empty workspace until an " +
-          "already-synced client uploads a fresh checkpoint",
+        `workspace ${workspaceId} has no sealed checkpoint: its ${envelopeCounts.get(workspaceId)} pre-v4 ` +
+          "envelope(s) are archived in legacy_envelope_v3 and the next member client to sync will decrypt " +
+          "and publish a v4 checkpoint automatically",
       );
     }
     return {
@@ -264,10 +264,46 @@ function migrateRelayV4Sync(db: Db, dataDir: string, plan: RelayV4UpgradePlan): 
         }
       }
     }
-    for (const table of ["envelope", "snapshot", "compaction_segment", "workspace_log"]) {
+
+    // Preserve the server-wide seq high-water mark AND archive the pre-v4
+    // envelopes (sealed under the legacy AAD) so any keyed member client can
+    // decrypt + re-checkpoint them automatically — never reset seq to 1 under
+    // checkpoints and client cursors sitting at N.
+    const seqRow = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'envelope'").get() as
+      | { seq: number }
+      | undefined;
+    const maxRow = db.prepare("SELECT MAX(seq) AS seq FROM envelope").get() as { seq: number | null };
+    const globalMaxSeq = Math.max(seqRow?.seq ?? 0, maxRow?.seq ?? 0);
+    const priorLogs = new Map(
+      (db.prepare("SELECT workspace_id, pruned_count FROM workspace_log").all() as Array<{ workspace_id: string; pruned_count: number }>).map(
+        (r) => [r.workspace_id, r.pruned_count] as const,
+      ),
+    );
+    const perWorkspace = db
+      .prepare("SELECT workspace_id, COUNT(*) AS n FROM envelope GROUP BY workspace_id")
+      .all() as Array<{ workspace_id: string; n: number }>;
+
+    if (maxRow?.seq !== null && maxRow !== undefined) {
+      db.exec("DROP INDEX IF EXISTS idx_envelope_workspace_seq");
+      db.exec("DROP INDEX IF EXISTS idx_envelope_workspace_key");
+      db.exec("DROP TABLE IF EXISTS legacy_envelope_v3");
+      db.exec("ALTER TABLE envelope RENAME TO legacy_envelope_v3");
+    } else {
+      db.exec("DROP TABLE IF EXISTS envelope");
+    }
+    for (const table of ["snapshot", "compaction_segment", "workspace_log"]) {
       db.exec(`DROP TABLE IF EXISTS "${table}"`);
     }
     db.exec(RELAY_DDL);
+    db.prepare("INSERT OR REPLACE INTO sqlite_sequence (name, seq) VALUES ('envelope', ?)").run(globalMaxSeq);
+    const upsertLog = db.prepare(
+      `INSERT INTO workspace_log (workspace_id, first_seq, pruned_count) VALUES (?, ?, ?)
+       ON CONFLICT(workspace_id) DO UPDATE SET first_seq = excluded.first_seq, pruned_count = excluded.pruned_count`,
+    );
+    for (const row of perWorkspace) {
+      upsertLog.run(row.workspace_id, globalMaxSeq + 1, (priorLogs.get(row.workspace_id) ?? 0) + row.n);
+    }
+
     db.exec(
       `INSERT INTO snapshot (id, workspace_id, key_epoch, up_to_seq, size, sealed, created_at)
        SELECT id, workspace_id, key_epoch, up_to_seq, size, 1, created_at FROM temp.snapshot_kept`,

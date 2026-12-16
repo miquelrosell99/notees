@@ -86,6 +86,58 @@ export interface RelayStats {
   restoreEpoch: number;
   latestSnapshotSeq: number | null;
   latestSnapshotKeyEpoch: number | null;
+  /** Pre-v4 envelopes archived by the relay migration awaiting client re-checkpoint. */
+  legacyEnvelopeCount: number;
+}
+
+/** One archived pre-v4 envelope row (clear v3 metadata + sealed `$e` payload). */
+export interface LegacyEnvelopeRow {
+  seq: number;
+  id: string;
+  workspace_id: string;
+  actor_id: string;
+  device_id: string;
+  client: string | null;
+  physical: number;
+  logical: number;
+  affected_node_ids: string;
+  op_type: string;
+  payload: string;
+  protocol_version: number;
+  timestamp: string;
+  key_epoch: number | null;
+}
+
+export interface LegacyCatchUpEntry {
+  seq: number;
+  id: string;
+  workspaceId: string;
+  keyEpoch: number;
+  actorId: string;
+  deviceId: string;
+  client?: string;
+  hlc: { physical: number; logical: number };
+  timestamp: string;
+  opType: string;
+  affectedNodeIds: string[];
+  payload: unknown;
+}
+
+export function storedToLegacyEntry(row: LegacyEnvelopeRow): LegacyCatchUpEntry {
+  return {
+    seq: row.seq,
+    id: row.id,
+    workspaceId: row.workspace_id,
+    keyEpoch: row.key_epoch ?? 0,
+    actorId: row.actor_id,
+    deviceId: row.device_id,
+    ...(row.client !== null ? { client: row.client } : {}),
+    hlc: { physical: row.physical, logical: row.logical },
+    timestamp: row.timestamp,
+    opType: row.op_type,
+    affectedNodeIds: JSON.parse(row.affected_node_ids) as string[],
+    payload: JSON.parse(row.payload) as unknown,
+  };
 }
 
 export function storedToEnvelope(row: StoredEnvelope): WireEnvelope {
@@ -269,9 +321,54 @@ export class RelayStorage {
 
   latestSeq(workspaceId: string): number {
     const row = this.db
-      .prepare("SELECT MAX(seq) AS seq FROM envelope WHERE workspace_id = ?")
+      .prepare(
+        `SELECT MAX(seq) AS seq FROM (
+           SELECT seq FROM envelope WHERE workspace_id = ?
+           UNION ALL
+           SELECT seq FROM legacy_envelope_v3 WHERE workspace_id = ?
+         )`,
+      )
+      .get(workspaceId, workspaceId) as { seq: number | null };
+    return row.seq ?? 0;
+  }
+
+  /** Pre-v4 envelopes archived by the v4 migration (awaiting client re-checkpoint). */
+  legacyEnvelopeCount(workspaceId: string): number {
+    return (
+      this.db.prepare("SELECT COUNT(*) AS n FROM legacy_envelope_v3 WHERE workspace_id = ?").get(workspaceId) as {
+        n: number;
+      }
+    ).n;
+  }
+
+  legacyMaxSeq(workspaceId: string): number {
+    const row = this.db
+      .prepare("SELECT MAX(seq) AS seq FROM legacy_envelope_v3 WHERE workspace_id = ?")
       .get(workspaceId) as { seq: number | null };
     return row.seq ?? 0;
+  }
+
+  /** Member-only page of archived pre-v4 envelopes in ascending seq order. */
+  catchUpLegacy(
+    workspaceId: string,
+    afterSeq: number,
+    limit: number,
+  ): { envelopes: LegacyCatchUpEntry[]; nextAfterSeq: number | null; hasMore: boolean; totalRemaining: number } {
+    const totalRemaining = (
+      this.db
+        .prepare("SELECT COUNT(*) AS n FROM legacy_envelope_v3 WHERE workspace_id = ? AND seq > ?")
+        .get(workspaceId, afterSeq) as { n: number }
+    ).n;
+    const rows = this.db
+      .prepare("SELECT * FROM legacy_envelope_v3 WHERE workspace_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?")
+      .all(workspaceId, afterSeq, limit) as unknown as LegacyEnvelopeRow[];
+    const last = rows[rows.length - 1];
+    return {
+      envelopes: rows.map(storedToLegacyEntry),
+      nextAfterSeq: last ? last.seq : null,
+      hasMore: rows.length < totalRemaining,
+      totalRemaining,
+    };
   }
 
   envelopeCount(workspaceId: string): number {
@@ -377,6 +474,12 @@ export class RelayStorage {
          VALUES (?, ?, ?, ?, ?, 1, ?)`,
       )
       .run(snapshotId, workspaceId, keyEpoch, upToSeq, bytes.length, new Date().toISOString());
+    // A sealed checkpoint covering the archived pre-v4 range supersedes those
+    // rows: any member client re-checkpointed the workspace, so every future
+    // device bootstraps from this checkpoint instead.
+    if (upToSeq >= this.legacyMaxSeq(workspaceId)) {
+      this.db.prepare("DELETE FROM legacy_envelope_v3 WHERE workspace_id = ? AND seq <= ?").run(workspaceId, upToSeq);
+    }
     // Snapshot retention:
     // a snapshot is a FULL derived checkpoint and only the newest per
     // workspace is ever served (latestSnapshot hydration); older ones are
@@ -545,6 +648,7 @@ export class RelayStorage {
       restoreEpoch: this.restoreEpoch(workspaceId),
       latestSnapshotSeq: snap?.up_to_seq ?? null,
       latestSnapshotKeyEpoch: snap?.key_epoch ?? null,
+      legacyEnvelopeCount: this.legacyEnvelopeCount(workspaceId),
     };
   }
 

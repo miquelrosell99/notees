@@ -13,7 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  importWorkspaceKey, Clock, newEnvelope, type Envelope, type WireEnvelope } from "@notees/protocol";
+  encryptPayload,
+  importWorkspaceKey,
+  Clock,
+  newEnvelope,
+  type Envelope,
+  type LegacyEnvelopeInput,
+  type WireEnvelope,
+} from "@notees/protocol";
 import { Store, validateEnvelope } from "@notees/store";
 
 import {
@@ -1932,5 +1939,93 @@ describe("detectConflicts — content_conflict (the offline same-block LWW windo
         [makeEnvelope(DEVICE_A, T0 + 9310, "object.update", { objectId: NODE_C, contentAst: [{ type: "text", text: "text" }] })],
       ).filter((c) => c.conflictType === "content_conflict"),
     ).toHaveLength(0);
+  });
+});
+
+describe("pre-v4 legacy archive migration (zero-touch on any device)", () => {
+  async function legacyFrom(envelopes: readonly Envelope[]): Promise<LegacyEnvelopeInput[]> {
+    return Promise.all(
+      envelopes.map(async (env) => ({
+        id: env.id,
+        workspaceId: env.workspaceId,
+        keyEpoch: 0,
+        actorId: env.actorId,
+        deviceId: env.deviceId,
+        ...(env.client !== undefined ? { client: env.client } : {}),
+        hlc: env.hlc,
+        timestamp: env.timestamp,
+        opType: env.opType,
+        affectedNodeIds: env.affectedNodeIds,
+        payload: await encryptPayload(TEST_KEY, `${env.id}.${env.workspaceId}`, env.payload as Record<string, unknown>),
+      })),
+    );
+  }
+
+  it("preserves seq continuity, re-checkpoints from an existing device, and bootstraps a new device with no checkpoint", async () => {
+    const relay = new MemoryRelay();
+    const historical = baseEnvelopes(DEVICE_A);
+    relay.archiveLegacy(await legacyFrom(historical));
+
+    // Existing device A already holds all 5 ops locally (cursor = 5, verified = 5).
+    const storeA = new Store();
+    const engineA = new SyncEngine(storeA, new MemoryTransport(relay), new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await engineA.pull();
+    expect(titleOf(storeA, NODE)).toBe("Node");
+    // No snapshot existed: A immediately publishes a v4 checkpoint, clearing the archive.
+    expect(relay.getSnapshotMeta()).toMatchObject({ hasSnapshot: true, upToSeq: 5, legacyEnvelopeCount: 0 });
+
+    // Brand-new device B (cursor = 0) bootstraps from the sealed v4 checkpoint without legacy-catch-up.
+    const storeB = new Store();
+    const engineB = new SyncEngine(storeB, new MemoryTransport(relay), new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await engineB.pull();
+    expect(dumpDb(storeB)).toEqual(dumpDb(storeA));
+
+    // Post-migration writes continue at seq 6 and reach both devices via normal v4 catch-up.
+    engineA.enqueue(makeEnvelope(DEVICE_A, T0 + 60, "object.update", {
+      objectId: NODE,
+      contentAst: [{ type: "text", text: "After upgrade" }],
+    }));
+    await engineA.syncOnce();
+    await engineB.syncOnce();
+    expect(engineA.getCursorSeq()).toBe(6);
+    expect(engineB.getCursorSeq()).toBe(6);
+    expect(titleOf(storeB, NODE)).toBe("After upgrade");
+  });
+
+  it("a brand-new device rebuilds directly from legacy_envelope_v3 when no checkpoint and no prior device exists", async () => {
+    const relay = new MemoryRelay();
+    relay.archiveLegacy(await legacyFrom(baseEnvelopes(DEVICE_A)));
+    const legacySpy = vi.spyOn(MemoryTransport.prototype, "catchUpLegacy");
+
+    const storeNew = new Store();
+    const engineNew = new SyncEngine(storeNew, new MemoryTransport(relay), new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await engineNew.pull();
+
+    expect(legacySpy).toHaveBeenCalled();
+    expect(titleOf(storeNew, PARENT)).toBe("Parent");
+    expect(titleOf(storeNew, NODE)).toBe("Node");
+    expect(engineNew.getCursorSeq()).toBe(5);
+    // The new device published the v4 checkpoint, retiring the archive for every future device.
+    expect(relay.getSnapshotMeta()).toMatchObject({ hasSnapshot: true, upToSeq: 5, legacyEnvelopeCount: 0 });
+
+    legacySpy.mockClear();
+    const storeLater = new Store();
+    const engineLater = new SyncEngine(storeLater, new MemoryTransport(relay), new Clock("device-c"), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await engineLater.pull();
+    expect(legacySpy).not.toHaveBeenCalled();
+    expect(dumpDb(storeLater)).toEqual(dumpDb(storeNew));
+    legacySpy.mockRestore();
   });
 });

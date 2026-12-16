@@ -165,6 +165,29 @@ describe("offline pre-v4 → v4 relay.db upgrade", () => {
       expect(messages.join("\n")).toContain("relay.db v4 migration complete");
       expect(storage.envelopeCount(WS_A)).toBe(0);
       expect(storage.latestSnapshot(WS_A)).toMatchObject({ id: "snap-e1", key_epoch: 1, sealed: 1 });
+      // Seq continuity + archived pre-v4 envelopes: new v4 writes continue at seq 6, never 1.
+      expect(storage.latestSeq(WS_A)).toBe(5);
+      expect(storage.legacyEnvelopeCount(WS_A)).toBe(5);
+      expect(storage.prunedEnvelopeCount(WS_A)).toBe(5);
+      const legacyPage = storage.catchUpLegacy(WS_A, 0, 10);
+      expect(legacyPage.envelopes).toHaveLength(5);
+      expect(legacyPage.envelopes[0]).toMatchObject({ seq: 1, opType: "object.update", actorId: USER_ID });
+      const ingest = storage.ingest([
+        {
+          id: "0192a000-0000-7000-8000-0000000000f9",
+          protocolVersion: 4,
+          workspaceId: WS_A,
+          keyEpoch: 0,
+          payload: { $e: { iv: "AAECAwQFBgcICQoL", ct: "AAAAAAAAAAAAAAAAAAAAAA" } },
+        },
+      ]);
+      expect(ingest.seqs["0192a000-0000-7000-8000-0000000000f9"]).toBe(6);
+      const reopenedKey = await importWorkspaceKey(epoch1RawKey);
+      const decrypted = await decryptBytes(reopenedKey, readFileSync(join(snapshotDir, "snap-e1.db")));
+      expect(Buffer.from(decrypted).equals(image)).toBe(true);
+      // A v4 checkpoint covering seq 5 clears the archive (and prunes snap-e1.db).
+      storage.saveSnapshot(WS_A, "snap-v4", 0, 5, Buffer.from("sealed-v4-image"));
+      expect(storage.legacyEnvelopeCount(WS_A)).toBe(0);
     } finally {
       storage!.close();
     }
@@ -173,9 +196,6 @@ describe("offline pre-v4 → v4 relay.db upgrade", () => {
     const backupDir = join(dataDir, backupDirs[0]!);
     expect(existsSync(join(backupDir, "relay.db"))).toBe(true);
     expect(readFileSync(join(backupDir, "snapshots", "snap-e1.db")).subarray(0, 17).toString("utf8")).toBe("notees-key-epoch:");
-    const reopenedKey = await importWorkspaceKey(epoch1RawKey);
-    const decrypted = await decryptBytes(reopenedKey, readFileSync(join(snapshotDir, "snap-e1.db")));
-    expect(Buffer.from(decrypted).equals(image)).toBe(true);
   });
 
   it("dry-run inspects without writing, then --apply preserves accounts/keys and keeps decryptable sealed snapshots", async () => {

@@ -1,4 +1,5 @@
 import './operation_envelope.dart';
+import './payload_crypto.dart';
 
 /// Request body for `POST /api/relay/v2/batch` (WIRE.md v4).
 class RelayBatchRequest {
@@ -100,6 +101,8 @@ class LatestSnapshotResponse {
     this.sealed = false,
     this.oldestSeq,
     this.prunedEnvelopeCount,
+    this.legacyEnvelopeCount = 0,
+    this.legacyMaxSeq = 0,
   });
 
   final String? snapshotId;
@@ -130,6 +133,15 @@ class LatestSnapshotResponse {
   /// than wipe a valid restored snapshot (TS `isServerLogComplete`).
   final int? prunedEnvelopeCount;
 
+  /// Archived pre-v4 envelopes awaiting member-client import + v4
+  /// re-checkpoint (`legacyEnvelopeCount` in `SnapshotMeta`). `0` (or omitted
+  /// by an older relay) means no archive is pending.
+  final int legacyEnvelopeCount;
+
+  /// Highest server seq in the pre-v4 archive. Clients whose `cursorSeq`
+  /// already covers it skip the archive import.
+  final int legacyMaxSeq;
+
   /// Whether a from-seq-0 wipe rebuild can still rebuild the full graph.
   bool get isServerLogComplete =>
       prunedEnvelopeCount == 0 ||
@@ -145,5 +157,75 @@ class LatestSnapshotResponse {
         sealed: json['sealed'] as bool? ?? false,
         oldestSeq: (json['oldestSeq'] as num?)?.toInt(),
         prunedEnvelopeCount: (json['prunedEnvelopeCount'] as num?)?.toInt(),
+        legacyEnvelopeCount: (json['legacyEnvelopeCount'] as num?)?.toInt() ?? 0,
+        legacyMaxSeq: (json['legacyMaxSeq'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// One archived pre-v4 envelope with its server-assigned [seq]
+/// (`LegacyCatchUpEntry` in `packages/sync/src/types.ts`).
+class LegacyCatchUpEntry extends LegacyEnvelopeInput {
+  const LegacyCatchUpEntry({
+    required this.seq,
+    required super.id,
+    required super.workspaceId,
+    required super.actorId,
+    required super.deviceId,
+    required super.hlc,
+    required super.timestamp,
+    required super.opType,
+    required super.affectedNodeIds,
+    required super.payload,
+    super.keyEpoch,
+    super.client,
+  });
+
+  final int seq;
+
+  factory LegacyCatchUpEntry.fromJson(Map<String, dynamic> json) {
+    final base = LegacyEnvelopeInput.fromJson(json);
+    final seq = json['seq'];
+    if (seq is! int || seq < 1) {
+      throw FormatException('Legacy catch-up entry has an invalid seq', json['id']);
+    }
+    return LegacyCatchUpEntry(
+      seq: seq,
+      id: base.id,
+      workspaceId: base.workspaceId,
+      keyEpoch: base.keyEpoch,
+      actorId: base.actorId,
+      deviceId: base.deviceId,
+      client: base.client,
+      hlc: base.hlc,
+      timestamp: base.timestamp,
+      opType: base.opType,
+      affectedNodeIds: base.affectedNodeIds,
+      payload: base.payload,
+    );
+  }
+}
+
+/// Response body for `POST /api/relay/v2/legacy-catch-up` (WIRE.md).
+class LegacyCatchUpResponse {
+  const LegacyCatchUpResponse({
+    required this.envelopes,
+    required this.nextAfterSeq,
+    required this.hasMore,
+    this.totalRemaining = 0,
+  });
+
+  final List<LegacyCatchUpEntry> envelopes;
+  final int? nextAfterSeq;
+  final bool hasMore;
+  final int totalRemaining;
+
+  factory LegacyCatchUpResponse.fromJson(Map<String, dynamic> json) =>
+      LegacyCatchUpResponse(
+        envelopes: (json['envelopes'] as List<dynamic>? ?? const [])
+            .map((e) => LegacyCatchUpEntry.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        nextAfterSeq: (json['nextAfterSeq'] as num?)?.toInt(),
+        hasMore: json['hasMore'] as bool? ?? false,
+        totalRemaining: (json['totalRemaining'] as num?)?.toInt() ?? 0,
       );
 }

@@ -776,6 +776,35 @@ export class SyncEngine {
       this.persistState();
     }
 
+    // Pre-v4 relay migration archive: any member client (existing or brand
+    // new) holding the workspace key decrypts the archived pre-v4 envelopes
+    // locally (legacy `${id}.${workspaceId}` AAD) and applies them from its
+    // cursor up to legacyMaxSeq, then publishes a fresh v4 checkpoint below
+    // which clears the server archive for every future device. Existing
+    // devices whose cursor already covers legacyMaxSeq skip this entirely.
+    const legacyMaxSeq = meta.legacyMaxSeq ?? 0;
+    if ((meta.legacyEnvelopeCount ?? 0) > 0 && legacyMaxSeq > this.cursorSeq) {
+      if (this.transport.catchUpLegacy === undefined || this.crypto.decryptLegacyEnvelope === undefined) {
+        throw new Error(
+          "relay holds archived pre-v4 envelopes for this workspace, but this client lacks legacy-envelope import support",
+        );
+      }
+      this.reportPhase("catching-up", "Importing pre-upgrade encrypted history…");
+      let legacyAfter = this.cursorSeq;
+      for (;;) {
+        const page = await this.transport.catchUpLegacy(legacyAfter, this.catchUpLimit);
+        if (page.envelopes.length === 0) break;
+        const opened = await Promise.all(page.envelopes.map((entry) => this.crypto.decryptLegacyEnvelope!(entry)));
+        this.applyRemotePlain(opened, null, undefined, replaying);
+        const pageStart = this.cursorSeq;
+        this.cursorSeq = page.envelopes[page.envelopes.length - 1]!.seq;
+        if (this.verifiedSeq >= pageStart) this.verifiedSeq = this.cursorSeq;
+        this.persistState();
+        if (!page.hasMore || page.nextAfterSeq === null) break;
+        legacyAfter = page.nextAfterSeq;
+      }
+    }
+
     // Page by seq cursor; each page applied in one store transaction before
     // the next fetch, and the cursor advances per page so a crash mid-backlog
     // resumes from the last applied page.

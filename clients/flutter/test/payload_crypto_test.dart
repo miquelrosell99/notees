@@ -467,6 +467,45 @@ void main() {
       }
     });
 
+    test('legacyEnvelopeV3 opens under the legacy AAD and rejects wrong id/workspace', () async {
+      for (final vec in (vectors['legacyEnvelopeV3'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+        final vecKey = importWorkspaceKey(vec['keyB64u'] as String);
+        final legacyMap = Map<String, dynamic>.from(vec['legacy'] as Map<String, dynamic>);
+        final legacy = LegacyEnvelopeInput.fromJson({
+          ...legacyMap,
+          'payload': {r'$e': vec['slot']},
+        });
+        final opened = await decryptLegacyEnvelope(vecKey, legacy);
+        expect(opened.protocolVersion, 4);
+        expect(opened.id, legacy.id);
+        expect(opened.opType, legacy.opType);
+        expect(jsonEncode(opened.payload), vec['plaintextJson']);
+
+        await expectLater(
+          decryptLegacyEnvelope(
+            vecKey,
+            LegacyEnvelopeInput.fromJson({
+              ...legacyMap,
+              'id': '0192a000-0000-7000-8000-0000000000e2',
+              'payload': {r'$e': vec['slot']},
+            }),
+          ),
+          throwsA(isA<SecretBoxAuthenticationError>()),
+        );
+        await expectLater(
+          decryptLegacyEnvelope(
+            vecKey,
+            LegacyEnvelopeInput.fromJson({
+              ...legacyMap,
+              'workspaceId': '0192a000-0000-7000-8000-000000000099',
+              'payload': {r'$e': vec['slot']},
+            }),
+          ),
+          throwsA(isA<SecretBoxAuthenticationError>()),
+        );
+      }
+    });
+
     test('subtreeKeys hashes match the reference', () async {
       for (final raw in (vectors['subtreeKeys'] as List<dynamic>).cast<Map<String, dynamic>>()) {
         expect(await subtreeKeyIdOf(b64uDecode(raw['subtreeKeyB64u'] as String)), raw['keyId']);

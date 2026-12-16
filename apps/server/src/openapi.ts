@@ -886,10 +886,27 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
     },
     errors: ["validation_failed"],
   }],
+  ["post", "/api/relay/v2/legacy-catch-up", {
+    summary: "Archived pre-v4 envelopes after a seq cursor (member-only v4 migration import)",
+    description:
+      "Serves the sealed pre-v4 envelopes archived by the relay v4 migration (clear v3 metadata + $e payload under the legacy <id>.<workspaceId> AAD) so any keyed member client can decrypt locally and publish a v4 checkpoint, which clears the archive.",
+    tags: ["Relay"],
+    requestBody: {
+      type: "object",
+      additionalProperties: false,
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: objectIdField,
+        afterSeq: { type: "integer", minimum: 0, default: 0 },
+        limit: { type: "integer", default: 1000 },
+      },
+    },
+    errors: ["validation_failed"],
+  }],
   ["get", "/api/relay/v2/snapshot", {
     summary: "Latest snapshot pointer and log-completeness metadata for a workspace",
     description:
-      "Returns {snapshotId, hlc, hasSnapshot, restoreEpoch, upToSeq, sealed, oldestSeq, prunedEnvelopeCount}. oldestSeq is the oldest surviving envelope seq (null when the log is empty) and prunedEnvelopeCount counts envelopes pruned from this workspace's log — prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state.",
+      "Returns {snapshotId, hasSnapshot, restoreEpoch, upToSeq, keyEpoch, sealed, oldestSeq, prunedEnvelopeCount, legacyEnvelopeCount, legacyMaxSeq}. oldestSeq is the oldest surviving v4 envelope seq (null when empty), prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state, and legacyEnvelopeCount > 0 signals archived pre-v4 envelopes awaiting member-client re-checkpoint.",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],

@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import {
   b64uDecode,
   decryptEnvelope,
+  decryptLegacyEnvelope,
   decryptPayload,
   envelopeAad,
   exportWorkspaceKey,
@@ -32,6 +33,7 @@ import {
   unwrapWorkspaceKey,
   wireEnvelopeSchema,
   writeCapabilityHashOf,
+  type LegacyEnvelopeInput,
 } from "../src/index.js";
 
 interface SealVector {
@@ -86,6 +88,14 @@ const vectors = JSON.parse(
   masterKeyFp: FpVector[];
   envelopeV4: EnvelopeV4Vector[];
   subtreeKeys: SubtreeKeyVector[];
+  legacyEnvelopeV3: Array<{
+    name: string;
+    keyB64u: string;
+    legacy: Omit<LegacyEnvelopeInput, "payload">;
+    aad: string;
+    plaintextJson: string;
+    slot: { iv: string; ct: string };
+  }>;
 };
 
 describe("E2EE known-answer vectors", () => {
@@ -171,6 +181,32 @@ describe("E2EE known-answer vectors", () => {
     (_name, vector) => {
       expect(subtreeKeyIdOf(b64uDecode(vector.subtreeKeyB64u))).toBe(vector.keyId);
       expect(writeCapabilityHashOf(b64uDecode(vector.tokenB64u))).toBe(vector.tokenHash);
+    },
+  );
+
+  it.each(vectors.legacyEnvelopeV3.map((v) => [v.name, v] as const))(
+    "legacy pre-v4 envelope: %s opens under the legacy ${id}.${workspaceId} AAD",
+    async (_name, vector) => {
+      const key = await importWorkspaceKey(b64uDecode(vector.keyB64u));
+      const opened = await decryptLegacyEnvelope(key, { ...vector.legacy, payload: { $e: vector.slot } });
+      expect(opened.protocolVersion).toBe(4);
+      expect(opened.id).toBe(vector.legacy.id);
+      expect(opened.opType).toBe(vector.legacy.opType);
+      expect(JSON.stringify(opened.payload)).toBe(vector.plaintextJson);
+      await expect(
+        decryptLegacyEnvelope(key, {
+          ...vector.legacy,
+          id: "0192a000-0000-7000-8000-0000000000e2",
+          payload: { $e: vector.slot },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        decryptLegacyEnvelope(key, {
+          ...vector.legacy,
+          workspaceId: "0192a000-0000-7000-8000-000000000099",
+          payload: { $e: vector.slot },
+        }),
+      ).rejects.toThrow();
     },
   );
 });

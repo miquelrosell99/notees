@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-16
+
+- **feat(crypto,api,sync): automatic pre-v4 legacy archive import + v4 re-checkpoint (lockstep with TS and Flutter).** `core/protocol/crypto.py` adds `decrypt_legacy_envelope` (+ `KeyringCrypto` / `WorkspaceKeyCrypto.decrypt_legacy_envelope`) opening archived rows under the legacy `<id>.<workspaceId>` AAD. `SnapshotMeta` accepts `legacy_envelope_count` / `legacy_max_seq` (default 0); `NoteesClient.catch_up_legacy` calls `POST /api/relay/v2/legacy-catch-up`. `SyncEngine.pull` imports archived pages from the stored cursor up to `legacy_max_seq` before v4 catch-up and lets the existing snapshot-upload gate publish the v4 checkpoint that clears the server archive — no old-device-first step. `legacyEnvelopeV3` vector pinned; `TestLegacyArchiveImport` covers new-device import → v4 checkpoint → second-device snapshot restore.
+  - Verification: full `uv run pytest` 1931 passed / 2 skipped / 2 xfailed; `uv run ruff check` clean; `uv run mypy src` clean.
+  - Files: `src/notees_gtk/core/protocol/crypto.py`, `src/notees_gtk/core/api/{client.py,__init__.py}`, `src/notees_gtk/core/sync/engine.py`, `tests/{test_crypto.py,test_sync_engine.py}`, `CHANGELOG.md`.
+
 ## 2026-12-15
 
 - **feat(protocol,data,ui): `object.text.merge` + `object.update.textSplice` RGA sequence CRDT lockstep (store schema v32 → v33).** `core/protocol/text_crdt.py` ports the TS RGA 1:1 (Unicode code points with marks + atomic rich tokens, O(N log N) descending-id sibling-bucket ordering, in-place tombstones, author-observed `textSplice` + `baseAst`/`baseAnchors` splices under `SPLICE_LAMPORT_BASE` so LWW `object.update` and concurrent merges commute without text duplication). `ObjectTextMergePayload` + `TextSpliceModel` register in `payloads.py` + `op_types.py`; `store.py` `_migrate_v33` adds incremental `node_text_crdt` + `node_text_crdt_state` tables, seeds/splices on create/update/promotion (tolerating legacy raw-text snapshot rows), refuses class rows fail-loud, leaves `node.hlc`/`actor_id` untouched on merge, and purges both tables on hard delete. `ui/editor.py` attaches `textSplice` on save. `object-text-merge.json` vendored byte-identical and replayed across every delivery permutation.

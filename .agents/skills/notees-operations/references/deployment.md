@@ -102,5 +102,7 @@ into any artifact — `.env` only.
 
 ## After a data migration that rewrote the log
 
-`docker compose restart notees-sync` — required so the running derived store
-reapplies (ingest alone does not reapply; migrations.md step 7).
+The server holds no derived workspace store to rehydrate — keyed clients
+converge from the sealed checkpoint + log tail (`migrations.md`). After the
+pre-v4 → v4 cutover, any member client (old or new) automatically imports
+`legacy_envelope_v3` and publishes the v4 checkpoint (`database-migrations.md`).

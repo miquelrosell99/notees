@@ -7,7 +7,7 @@
  * envelopes and sealed checkpoints.
  */
 
-import type { Envelope, PresenceClientFrame, RemotePresence, WireEnvelope } from "@notees/protocol";
+import type { Envelope, LegacyEnvelopeInput, PresenceClientFrame, RemotePresence, WireEnvelope } from "@notees/protocol";
 
 import type { BatchChangeInfo } from "./change-info.js";
 import type { SyncConflict } from "./conflicts.js";
@@ -48,6 +48,17 @@ export interface SnapshotMeta {
    * cannot rebuild pre-prune state and MUST NOT wipe a valid restored snapshot.
    */
   prunedEnvelopeCount?: number;
+  /** Pre-v4 envelopes archived by the relay migration awaiting client re-checkpoint. */
+  legacyEnvelopeCount?: number;
+  /** Highest server seq among archived pre-v4 envelopes (0 when none). */
+  legacyMaxSeq?: number;
+}
+
+export interface LegacyCatchUpResponse {
+  envelopes: Array<{ seq: number } & LegacyEnvelopeInput>;
+  nextAfterSeq: number | null;
+  hasMore: boolean;
+  totalRemaining: number;
 }
 
 export interface RealtimeHello {
@@ -82,6 +93,8 @@ export interface Transport {
   ): Promise<SendBatchResult>;
   /** POST /catch-up; pages ascending by server-assigned seq. */
   catchUp(afterSeq: number, limit?: number): Promise<CatchUpResponse>;
+  /** POST /legacy-catch-up — member-only archived pre-v4 envelopes (v4 migration). */
+  catchUpLegacy?(afterSeq: number, limit?: number): Promise<LegacyCatchUpResponse>;
   /** GET /snapshot (metadata probe; fetch the blob only when newer). */
   getSnapshotMeta(): Promise<SnapshotMeta>;
   /**
@@ -223,6 +236,8 @@ export interface EnvelopeCrypto {
   readonly activeEpoch?: number;
   encryptEnvelope(envelope: Envelope): Promise<WireEnvelope>;
   decryptEnvelope(envelope: WireEnvelope): Promise<Envelope>;
+  /** Open an archived pre-v4 envelope (legacy `${id}.${workspaceId}` AAD) during migration. */
+  decryptLegacyEnvelope?(legacy: LegacyEnvelopeInput): Promise<Envelope>;
   encryptSnapshot(bytes: Uint8Array): Promise<Uint8Array>;
   decryptSnapshot(bytes: Uint8Array, keyEpoch?: number): Promise<Uint8Array>;
   encryptAsset(bytes: Uint8Array): Promise<{ iv: Uint8Array; blob: Uint8Array; keyEpoch?: number }>;

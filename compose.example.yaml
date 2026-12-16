@@ -10,17 +10,18 @@
 # Data: the sync server's data dir binds ${NOTEES_DATA_DIR:-./config/notees/sync}
 # (envelope log = THE authority, api_key.txt, derived caches, workspaces).
 # Fresh hosts default to the repo-local config dir; hosts keeping their data
-# elsewhere set NOTEES_DATA_DIR in .env. App images track :latest deliberately
-# (you ARE the upstream; NOTEES_*_IMAGE overrides
-# cut over to a specific tag).
+# elsewhere set NOTEES_DATA_DIR in .env. App images track :latest (the stable
+# channel) by default; NOTEES_*_IMAGE in .env overrides the channel or pins an
+# exact build.
 #
 # Image channels (ghcr.io/miquelrosell99/…):
-#   :latest  — the latest STABLE semver release (release-docker.yml, tag push;
-#              prereleases never move :latest)
-#   :nightly — the scheduled build of main's head (nightly-docker.yml, 03:47
-#              UTC; also nightly-YYYYMMDD dated tags and the short commit
-#              SHA of main's head — every nightly is immutable, so a host can
-#              pin an exact build via NOTEES_*_IMAGE and roll back)
+#   :latest  — the latest STABLE semver release (release-docker.yml, `v*` tag
+#              push; prereleases never move :latest). Until a stable tag ships
+#              Envelope v4, :latest stays on the pre-v4 build.
+#   :nightly — main's head, published per main push by publish-docker.yml
+#              (carries Envelope v4 + the automatic relay.db migration).
+#   :nightly-YYYYMMDD — the scheduled fully-gated snapshot (nightly-docker.yml,
+#              03:47 UTC), an immutable, roll-back-able pin.
 # The edge image is a one-command local build:
 # docker build -t notees-edge:local -f deploy/Dockerfile.caddy deploy/
 

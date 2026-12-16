@@ -93,5 +93,33 @@
       "ivB64u": "AAECAwQFBgcICQoL",
       "sealed": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQAAQIDBAUGBwgJCgsx6OWXe4OFKydySWcFqyrifaJEurqrgjMTA0OzWhqOthToqyBIBiq_s1RgGaRZY3g"
     }
+  ],
+  "legacyEnvelopeV3": [
+    {
+      "name": "pre-v4 sealed object.update (legacy ${id}.${workspaceId} AAD)",
+      "keyB64u": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "legacy": {
+        "id": "0192a000-0000-7000-8000-0000000000e1",
+        "workspaceId": "0192a000-0000-7000-8000-000000000001",
+        "keyEpoch": 0,
+        "actorId": "0192a000-0000-7000-8000-0000000000a1",
+        "deviceId": "laptop",
+        "hlc": {
+          "physical": 1700000000000,
+          "logical": 0
+        },
+        "timestamp": "2023-11-14T22:13:20.000Z",
+        "opType": "object.update",
+        "affectedNodeIds": [
+          "0192a000-0000-7000-8000-0000000000b1"
+        ]
+      },
+      "aad": "0192a000-0000-7000-8000-0000000000e1.0192a000-0000-7000-8000-000000000001",
+      "plaintextJson": "{\"objectId\":\"0192a000-0000-7000-8000-0000000000b1\",\"contentAst\":[{\"type\":\"text\",\"text\":\"Legacy\"}]}",
+      "slot": {
+        "iv": "AAECAwQFBgcICQoL",
+        "ct": "VppH56cmM_JhWXo2XNZx4jwguXmvgKFvxCW1sZPZSVSxt7cEwFZvTAhXyLItWTCfOSCezILxIqhElE_duLcYWt97TK85uc2uWvleWGuX19SrR-QOqqFDQyZ23guX-yzEGv6sGgJBaUqxmPmtG4mb8JaF"
+      }
+    }
   ]
 }

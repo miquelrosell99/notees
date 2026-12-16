@@ -10,6 +10,7 @@
 import {
   remotePresenceSchema,
   wireEnvelopeSchema,
+  type LegacyEnvelopeInput,
   type PresenceClientFrame,
   type WireEnvelope,
 } from "@notees/protocol";
@@ -17,6 +18,7 @@ import {
 import { TransportError } from "./errors.js";
 import type {
   CatchUpResponse,
+  LegacyCatchUpResponse,
   RealtimeHandlers,
   SendBatchResult,
   SnapshotMeta,
@@ -159,6 +161,15 @@ export class HttpTransport implements Transport {
       body: JSON.stringify({ workspaceId: this.workspaceId, afterSeq, limit }),
     });
     return (await response.json()) as CatchUpResponse;
+  }
+
+  async catchUpLegacy(afterSeq: number, limit = 1000): Promise<LegacyCatchUpResponse> {
+    const response = await this.request("/legacy-catch-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: this.workspaceId, afterSeq, limit }),
+    });
+    return (await response.json()) as LegacyCatchUpResponse;
   }
 
   async getSnapshotMeta(): Promise<SnapshotMeta> {
@@ -595,7 +606,38 @@ export class MemoryRelay {
   private snapshotUpToSeq: number | null = null;
   private snapshotSealed = false;
   private snapshotCounter = 0;
+  private legacyLog: Array<{ seq: number } & LegacyEnvelopeInput> = [];
   private readonly subscribers = new Set<RealtimeHandlers>();
+
+  /** Test support: simulate the pre-v4 → v4 migration archiving pre-v4 envelopes. */
+  archiveLegacy(envelopes: readonly LegacyEnvelopeInput[]): void {
+    for (const envelope of envelopes) {
+      const seq = this.nextSeq++;
+      this.legacyLog.push({ ...envelope, seq });
+      this.seqById.set(envelope.id, seq);
+      this.prunedCount += 1;
+    }
+  }
+
+  /** Test support: clear v4 envelopes + snapshot as the pre-v4 → v4 migration does, preserving `nextSeq`. */
+  clearV4LogForMigrationTest(): void {
+    this.prunedCount += this.log.length;
+    this.log = [];
+    this.snapshotBytes = null;
+    this.snapshotUpToSeq = null;
+    this.snapshotSealed = false;
+  }
+
+  catchUpLegacy(afterSeq: number, limit = 1000): LegacyCatchUpResponse {
+    const remaining = this.legacyLog.filter((row) => row.seq > afterSeq);
+    const page = remaining.slice(0, limit);
+    return {
+      envelopes: page,
+      nextAfterSeq: page.length > 0 ? page[page.length - 1]!.seq : null,
+      hasMore: remaining.length > page.length,
+      totalRemaining: remaining.length,
+    };
+  }
 
   /** POST /batch: duplicate ids silently ignored; new envelopes get the next seq. Plaintext/v3 envelopes are refused. */
   ingest(envelopes: WireEnvelope[]): SendBatchResult {
@@ -653,6 +695,8 @@ export class MemoryRelay {
       sealed: this.snapshotSealed,
       oldestSeq: this.log[0]?.seq ?? null,
       prunedEnvelopeCount: this.prunedCount,
+      legacyEnvelopeCount: this.legacyLog.length,
+      legacyMaxSeq: this.legacyLog[this.legacyLog.length - 1]?.seq ?? 0,
     };
   }
 
@@ -672,6 +716,8 @@ export class MemoryRelay {
     this.snapshotUpToSeq = upToSeq;
     this.snapshotKeyEpoch = keyEpoch;
     this.snapshotSealed = true;
+    const legacyMax = this.legacyLog[this.legacyLog.length - 1]?.seq ?? 0;
+    if (upToSeq >= legacyMax) this.legacyLog = this.legacyLog.filter((row) => row.seq > upToSeq);
   }
 
   // --- multipart snapshot uploads (part + commit) -----------------------------------
@@ -778,6 +824,10 @@ export class MemoryTransport implements Transport {
 
   async catchUp(afterSeq: number, limit = 1000): Promise<CatchUpResponse> {
     return this.relay.catchUp(afterSeq, limit);
+  }
+
+  async catchUpLegacy(afterSeq: number, limit = 1000): Promise<LegacyCatchUpResponse> {
+    return this.relay.catchUpLegacy(afterSeq, limit);
   }
 
   async getSnapshotMeta(): Promise<SnapshotMeta> {

@@ -57,6 +57,11 @@ class KeyringCrypto {
     return crypto.decryptEnvelope(key, wire);
   }
 
+  Future<OperationEnvelope> decryptLegacyEnvelope(
+    crypto.LegacyEnvelopeInput legacy,
+  ) =>
+      crypto.decryptLegacyEnvelope(_epochKey(legacy.keyEpoch), legacy);
+
   Future<Uint8List> encryptBytes(Uint8List bytes) =>
       crypto.encryptBytes(_epochKey(keyring.activeEpoch), bytes);
 

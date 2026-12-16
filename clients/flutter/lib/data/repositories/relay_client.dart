@@ -22,6 +22,7 @@ class RelayClient {
 
   static const _batchPath = '/relay/v2/batch';
   static const _catchUpPath = '/relay/v2/catch-up';
+  static const _legacyCatchUpPath = '/relay/v2/legacy-catch-up';
   static const _snapshotPath = '/relay/v2/snapshot';
   static const _snapshotDataPath = '/relay/v2/snapshot/data';
   static const _snapshotPartPath = '/relay/v2/snapshot/data/part';
@@ -74,6 +75,30 @@ class RelayClient {
       throw const RelayException('Empty relay catch-up response');
     }
     return CatchUpResponse.fromJson(data);
+  }
+
+  /// Pulls archived pre-v4 envelopes with a server seq greater than
+  /// [afterSeq] (`POST /relay/v2/legacy-catch-up`, member-only). Any keyed
+  /// member client decrypts them locally under the legacy AAD and publishes
+  /// a v4 checkpoint, which clears the archive for all future devices.
+  Future<LegacyCatchUpResponse> catchUpLegacy({
+    required String workspaceId,
+    int afterSeq = 0,
+    int limit = 1000,
+  }) async {
+    final response = await dio.post<Map<String, dynamic>>(
+      _legacyCatchUpPath,
+      data: CatchUpRequest(
+        workspaceId: workspaceId,
+        afterSeq: afterSeq,
+        limit: limit,
+      ).toJson(),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const RelayException('Empty relay legacy catch-up response');
+    }
+    return LegacyCatchUpResponse.fromJson(data);
   }
 
   /// Fetches the workspace's E2EE wrapped key (user-custody surface,

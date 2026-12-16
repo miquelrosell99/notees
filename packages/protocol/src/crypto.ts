@@ -509,6 +509,53 @@ export async function decryptEnvelope(workspaceKey: CryptoKey, wire: WireEnvelop
   };
 }
 
+/**
+ * One archived pre-v4 envelope row served by `POST /api/relay/v2/legacy-catch-up`
+ * (clear v3 metadata + `$e` payload sealed under the legacy `${id}.${workspaceId}` AAD).
+ */
+export interface LegacyEnvelopeInput {
+  id: string;
+  workspaceId: string;
+  keyEpoch?: number;
+  actorId: string;
+  deviceId: string;
+  client?: string;
+  hlc: { physical: number; logical: number };
+  timestamp: string;
+  opType: string;
+  affectedNodeIds: string[];
+  payload: unknown;
+}
+
+/**
+ * Open an archived pre-v4 envelope during the relay v4 migration. Sealed rows
+ * authenticate against the legacy `${id}.${workspaceId}` AAD; pre-E2EE
+ * plaintext rows (only possible on workspaces keyed after the fact) pass
+ * through so the member client re-seals them into the v4 E2EE checkpoint.
+ */
+export async function decryptLegacyEnvelope(
+  workspaceKey: CryptoKey,
+  legacy: LegacyEnvelopeInput,
+): Promise<Envelope> {
+  const payload = isEncryptedPayload(legacy.payload)
+    ? await decryptPayload(workspaceKey, `${legacy.id}.${legacy.workspaceId}`, legacy.payload)
+    : (legacy.payload as Record<string, unknown>);
+  return {
+    id: legacy.id,
+    protocolVersion: PROTOCOL_VERSION,
+    workspaceId: legacy.workspaceId,
+    keyEpoch: legacy.keyEpoch ?? 0,
+    actorId: legacy.actorId,
+    deviceId: legacy.deviceId,
+    ...(legacy.client !== undefined ? { client: legacy.client } : {}),
+    hlc: legacy.hlc,
+    affectedNodeIds: legacy.affectedNodeIds,
+    opType: legacy.opType,
+    timestamp: legacy.timestamp,
+    payload,
+  };
+}
+
 // --- byte encryption (snapshot blobs) --------------------------------------------------
 
 export async function encryptBytes(workspaceKey: CryptoKey, bytes: Uint8Array): Promise<Uint8Array> {

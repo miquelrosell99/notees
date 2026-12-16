@@ -29,6 +29,7 @@ from notees_gtk.core.protocol.crypto import (
     decrypt_asset_bytes,
     decrypt_bytes,
     decrypt_envelope,
+    decrypt_legacy_envelope,
     decrypt_payload,
     encrypt_asset_bytes,
     encrypt_bytes,
@@ -396,6 +397,20 @@ class TestEnvelopeV4KnownAnswerVectors:
         for vec in vectors["subtreeKeys"]:
             assert subtree_key_id_of(b64u_decode(vec["subtreeKeyB64u"])) == vec["keyId"]
             assert write_capability_hash_of(b64u_decode(vec["tokenB64u"])) == vec["tokenHash"]
+
+    def test_legacy_envelope_v3_vectors_open_and_reject_wrong_aad(self, vectors: dict[str, Any]) -> None:
+        for vec in vectors["legacyEnvelopeV3"]:
+            key = b64u_decode(vec["keyB64u"])
+            legacy = {**vec["legacy"], "payload": {"$e": vec["slot"]}}
+            opened = decrypt_legacy_envelope(key, legacy)
+            assert opened.protocol_version == 4
+            assert opened.id == vec["legacy"]["id"]
+            assert opened.op_type == vec["legacy"]["opType"]
+            assert json.dumps(opened.payload, separators=(",", ":")) == vec["plaintextJson"]
+            with pytest.raises(ValueError, match="decryption failed"):
+                decrypt_legacy_envelope(key, {**legacy, "id": "0192a000-0000-7000-8000-0000000000e2"})
+            with pytest.raises(ValueError, match="decryption failed"):
+                decrypt_legacy_envelope(key, {**legacy, "workspaceId": "0192a000-0000-7000-8000-000000000099"})
 
     def test_sealed_key_wrap_vectors_open_and_reproduce_byte_identically(self, vectors: dict[str, Any]) -> None:
         for vec in vectors["sealedKeyWrap"]:

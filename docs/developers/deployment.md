@@ -214,12 +214,25 @@ whenever `relay.db` hygiene matters.
   shares/grants, workflows, `restore_epoch`, asset index) and every valid
   `sealed = 1` checkpoint (stripping the retired `notees-key-epoch:v1:<epoch>\n`
   prefix on rotated blobs so v4 opens them under `snapshot.key_epoch`; plaintext
-  or missing-blob checkpoint rows are dropped). Pre-v4 envelope rows are not
-  carried over: their AAD (`${id}.${workspaceId}`) and clear metadata layout are
-  not openable by v4 clients, while existing clients keep their local graph and
-  new devices bootstrap from the preserved checkpoint. Watch
-  `docker compose logs -f notees-sync` for `[notees-sync] relay.db v4 migration
-  complete`, then run `node scripts/screenshots/verify-min.mjs`.
+  or missing-blob checkpoint rows are dropped). The migration also preserves
+  the server-wide `seq` high-water mark (`sqlite_sequence.envelope`) so new
+  writes continue above every existing client cursor and checkpoint, and
+  **archives** pre-v4 envelope rows into `legacy_envelope_v3` rather than
+  discarding them. Watch `docker compose logs -f notees-sync` for
+  `[notees-sync] relay.db v4 migration complete`, then run
+  `node scripts/screenshots/verify-min.mjs`.
+  - **Automatic zero-knowledge re-checkpoint (no old-device-first step):**
+    whenever `legacy_envelope_v3` holds rows for a workspace (`GET /snapshot`
+    reports `legacyEnvelopeCount > 0` and `legacyMaxSeq > cursorSeq`), **any**
+    member client — an already-synced device or a brand-new install, in any
+    order — pulls `POST /api/relay/v2/legacy-catch-up`, decrypts the archived
+    rows locally under its workspace epoch key (legacy `${id}.${workspaceId}`
+    AAD), applies them through the normal dedupe + applier path, and publishes
+    a fresh v4 sealed checkpoint (`PUT /snapshot/data`) covering `legacyMaxSeq`.
+    That checkpoint clears the archive for every future device, which then
+    bootstraps straight from the v4 checkpoint. Plaintext or keys never reach
+    the server; an existing device whose cursor already covers `legacyMaxSeq`
+    skips the import entirely.
   - **Never delete `relay.db`** on a host with real accounts — it holds the
     account records and wrapped workspace keys.
   - **Opt out / run offline:** set `NOTEES_RELAY_AUTO_MIGRATE=false` to make boot
@@ -231,12 +244,12 @@ whenever `relay.db` hygiene matters.
     Rolling back past the v4 cutover means restoring
     `<data-dir>/pre-v4-backup-<timestamp>/relay.db` (and any backed-up
     `snapshots/<id>.db`) with the stack stopped, alongside the pinned prior image.
-  - **Post-upgrade check:** if boot logs warn that a workspace had **no sealed
-    checkpoint**, open the web client on a device that already holds it synced
-    (local graph + custody key intact) and let it upload a fresh restore point
-    before adding new devices. If a workspace had been rotated past epoch 0 under
+  - **Post-upgrade check:** if a workspace had been rotated past epoch 0 under
     the retired P-256 build (`workspace_recipient_key` warning), re-wrap it from
-    a device holding its key in custody (Settings → Members / rotate).
+    a device holding its key in custody (Settings → Members / rotate). If boot
+    warns that a workspace had no sealed checkpoint, no action is needed: the
+    first member client to sync re-checkpoints it automatically from
+    `legacy_envelope_v3`.
 - **Store schema migrations** are `PRAGMA user_version`-gated
   (`packages/store/src/schema.ts`, `migrate()`; `SCHEMA_VERSION = 17`). Opening a database
   newer than the code supports is a hard error ("newer store required") — downgrade by
@@ -435,10 +448,9 @@ The compose file carries `build:` contexts pinning the images to the local
 codebase (`NOTEES_SYNC_IMAGE`/`NOTEES_WEB_IMAGE` env overrides cut over to a
 released ghcr tag — the host docker login is read-only, so
 `docker pull ghcr.io/…:vX.Y.Z` + the override is the alternative to local
-builds). After a data migration that rewrites the log,
-`docker compose restart notees-sync` rehydrates the server's derived store
-from snapshot+tail (`RelayStorage.ingest` alone does not apply to the
-running store — see `migrations.md`). Smoke:
+builds). The server has no derived workspace store to rehydrate after a
+migration — keyed clients converge from the sealed checkpoint + log tail (see
+`migrations.md`). Smoke:
 `node scripts/screenshots/verify-min.mjs` from the repo root (the script
 ships at `scripts/screenshots/`), run against the live stack,
 with `NOTEES_ADMIN_EMAIL`/`NOTEES_ADMIN_PASSWORD` (`NOTEES_ADMIN_PASSWORD`, or

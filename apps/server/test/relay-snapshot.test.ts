@@ -68,6 +68,8 @@ describe("snapshots", () => {
       sealed: false,
       oldestSeq: null,
       prunedEnvelopeCount: 0,
+      legacyEnvelopeCount: 0,
+      legacyMaxSeq: 0,
     });
   });
 
@@ -578,6 +580,7 @@ describe("GET /stats", () => {
       restoreEpoch: 0,
       latestSnapshotSeq: null,
       latestSnapshotKeyEpoch: null,
+      legacyEnvelopeCount: 0,
     });
   });
 

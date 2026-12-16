@@ -46,6 +46,7 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from notees_gtk.core.protocol.clock import Hlc
 from notees_gtk.core.protocol.models import PROTOCOL_VERSION, InnerEnvelopeV4, RelayEnvelope, WireEnvelope
 
 __all__ = [
@@ -579,6 +580,36 @@ def decrypt_envelope(workspace_key: bytes, wire: WireEnvelope) -> RelayEnvelope:
     return RelayEnvelope.from_wire(parsed, InnerEnvelopeV4.model_validate(opened))
 
 
+def decrypt_legacy_envelope(workspace_key: bytes, legacy: dict[str, Any]) -> RelayEnvelope:
+    """Open an archived pre-v4 envelope (``POST /legacy-catch-up``) under the legacy ``<id>.<workspaceId>`` AAD.
+
+    Pre-E2EE plaintext payloads pass through so the member client re-seals them
+    into the v4 E2EE checkpoint (lockstep with ``decryptLegacyEnvelope`` in TS).
+    """
+    raw_payload = legacy["payload"]
+    if isinstance(raw_payload, dict) and "$e" in raw_payload:
+        aad = f"{legacy['id']}.{legacy['workspaceId']}"
+        payload = decrypt_payload(workspace_key, aad, raw_payload["$e"])
+    else:
+        payload = dict(raw_payload)
+    return RelayEnvelope.model_validate(
+        {
+            "id": str(legacy["id"]),
+            "protocolVersion": PROTOCOL_VERSION,
+            "workspaceId": str(legacy["workspaceId"]),
+            "keyEpoch": int(legacy.get("keyEpoch") or 0),
+            "actorId": str(legacy["actorId"]),
+            "deviceId": str(legacy["deviceId"]),
+            **({"client": legacy["client"]} if legacy.get("client") is not None else {}),
+            "hlc": Hlc.model_validate(legacy["hlc"]),
+            "affectedNodeIds": list(legacy.get("affectedNodeIds") or []),
+            "opType": str(legacy["opType"]),
+            "timestamp": legacy["timestamp"],
+            "payload": payload,
+        }
+    )
+
+
 # --- byte encryption (snapshot blobs) --------------------------------------------------
 
 
@@ -746,6 +777,9 @@ class KeyringCrypto:
         )
         return decrypt_envelope(key, parsed)
 
+    def decrypt_legacy_envelope(self, legacy: dict[str, Any]) -> RelayEnvelope:
+        return decrypt_legacy_envelope(self._epoch_key(int(legacy.get("keyEpoch") or 0)), legacy)
+
     def encrypt_bytes(self, data: bytes) -> bytes:
         return encrypt_bytes(self._epoch_key(self.keyring.active_epoch), data)
 
@@ -809,6 +843,9 @@ class WorkspaceKeyCrypto:
 
     def decrypt_envelope(self, wire: WireEnvelope) -> RelayEnvelope:
         return self._provider().decrypt_envelope(wire)
+
+    def decrypt_legacy_envelope(self, legacy: dict[str, Any]) -> RelayEnvelope:
+        return self._provider().decrypt_legacy_envelope(legacy)
 
     def encrypt_bytes(self, data: bytes) -> bytes:
         return encrypt_bytes(self.workspace_key, data)

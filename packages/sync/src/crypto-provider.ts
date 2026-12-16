@@ -8,6 +8,7 @@ import {
   decryptAssetBytes,
   decryptBytes,
   decryptEnvelope,
+  decryptLegacyEnvelope,
   encryptAssetBytes,
   encryptBytes,
   encryptEnvelope,
@@ -115,6 +116,7 @@ export function keyringCryptoProvider(keyring: WorkspaceKeyring): EnvelopeCrypto
         : requireEpochKey(keyring, wire.keyEpoch ?? 0);
       return decryptEnvelope(key, wire);
     },
+    decryptLegacyEnvelope: (legacy) => decryptLegacyEnvelope(requireEpochKey(keyring, legacy.keyEpoch ?? 0), legacy),
     encryptSnapshot: (bytes) => encryptBytes(requireEpochKey(keyring, keyring.activeEpoch), bytes),
     decryptSnapshot: (bytes, keyEpoch) => decryptSnapshotWithKeyring(keyring, bytes, keyEpoch),
     encryptAsset: async (bytes) => ({

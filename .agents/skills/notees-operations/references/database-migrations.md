@@ -47,12 +47,19 @@ lockstep first.
 opening the log, backs up `relay.db` (`VACUUM INTO`) + rewritten blobs to
 `<data-dir>/pre-v4-backup-<ts>/`, preserves all coordination tables + wrapped
 epoch-0 keys + valid `sealed = 1` checkpoints (stripping retired rotated-blob
-epoch headers), and recreates only the retired relay-log tables. Normal
-`docker compose pull && docker compose up -d` / `deploy-prod.sh` needs no
-manual step. `NOTEES_RELAY_AUTO_MIGRATE=false` opts out (fail loud);
-`scripts/migrate-relay-to-v4.mts --data-dir <dir> [--apply]` is the stopped-stack
-manual/dry-run path. **Never delete `relay.db` on a host with live accounts**,
-and never roll back to a pre-v4 binary without restoring its pre-v4 backup.
+epoch headers), preserves the `seq` high-water mark, and moves pre-v4
+envelopes into `legacy_envelope_v3`. Normal `docker compose pull && docker
+compose up -d` / `deploy-prod.sh` needs no manual step. **No old-device-first
+ordering:** any member client (existing or brand-new) seeing `legacyMaxSeq >
+cursorSeq` pulls `POST /legacy-catch-up`, decrypts locally under the legacy
+`<id>.<workspaceId>` AAD, applies the rows, and uploads a v4 sealed checkpoint
+that clears the archive for all future devices. `NOTEES_RELAY_AUTO_MIGRATE=false`
+opts out (fail loud); `scripts/migrate-relay-to-v4.mts --data-dir <dir> [--apply]`
+is the stopped-stack manual/dry-run path. **Never delete `relay.db` on a host
+with live accounts**, and never roll back to a pre-v4 binary without restoring
+its pre-v4 backup. Note that `:latest` on ghcr only moves on stable `v*` tags —
+hosts tracking `:latest` stay on the prior stable release until a new `v*` tag
+publishes, whereas `:nightly` carries every merged main push.
 
 ## Surviving scripts
 

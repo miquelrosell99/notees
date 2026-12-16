@@ -72,4 +72,27 @@ CREATE TABLE IF NOT EXISTS asset_ref (
     hash TEXT PRIMARY KEY,
     refs_count INTEGER NOT NULL DEFAULT 0
 );
+
+-- Sealed pre-v4 envelopes archived by the v4 relay migration (clear v3
+-- metadata + $e payload sealed under the legacy "<id>.<workspaceId>" AAD).
+-- Served only to workspace members via POST /legacy-catch-up so any keyed
+-- client can decrypt locally and publish a v4 checkpoint; rows are deleted
+-- once a sealed checkpoint covers them.
+CREATE TABLE IF NOT EXISTS legacy_envelope_v3 (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    client TEXT,
+    physical INTEGER NOT NULL,
+    logical INTEGER NOT NULL,
+    affected_node_ids TEXT NOT NULL DEFAULT '[]',
+    op_type TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    protocol_version INTEGER NOT NULL,
+    timestamp TEXT NOT NULL,
+    key_epoch INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_legacy_envelope_v3_workspace_seq ON legacy_envelope_v3 (workspace_id, seq);
 `;

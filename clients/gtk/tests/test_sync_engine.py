@@ -14,6 +14,7 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -23,6 +24,7 @@ from conftest import WsRelayStub, make_server_snapshot, wait_until
 from notees_gtk.core.api import (
     AuthenticationError,
     ForbiddenError,
+    LegacyCatchUpResponse,
     NetworkError,
     NoteesClient,
     QuarantinedError,
@@ -37,6 +39,7 @@ from notees_gtk.core.protocol.crypto import (
     WorkspaceKeyCrypto,
     decrypt_bytes,
     encrypt_bytes,
+    encrypt_payload,
     generate_workspace_key,
 )
 from notees_gtk.core.protocol.ids import new_uuid7
@@ -143,6 +146,8 @@ class FakeRelayClient(NoteesClient):
         self.workspace_id = workspace_id
         self.crypto: EnvelopeCrypto = TEST_CRYPTO
         self._ops: dict[str, tuple[int, WireEnvelope]] = {}
+        self.legacy_ops: list[dict[str, Any]] = []
+        self.legacy_catch_up_calls = 0
         self._next_seq = 0
         self.restore_epoch = 0
         self.snapshot_blob: bytes | None = None
@@ -203,6 +208,20 @@ class FakeRelayClient(NoteesClient):
             up_to_seq=self.snapshot_up_to_seq if has_snapshot else None,
             key_epoch=self.snapshot_key_epoch,
             sealed=self.snapshot_sealed,
+            legacy_envelope_count=len(self.legacy_ops),
+            legacy_max_seq=self.legacy_ops[-1]["seq"] if self.legacy_ops else 0,
+        )
+
+    def catch_up_legacy(self, workspace_id: str, after_seq: int = 0, limit: int = 1000) -> LegacyCatchUpResponse:
+        assert workspace_id == self.workspace_id
+        self.legacy_catch_up_calls += 1
+        ordered = [row for row in self.legacy_ops if row["seq"] > after_seq]
+        page = ordered[:limit]
+        return LegacyCatchUpResponse(
+            envelopes=page,
+            next_after_seq=page[-1]["seq"] if page else None,
+            has_more=len(ordered) > len(page),
+            total_remaining=len(ordered),
         )
 
     def snapshot_data(self, workspace_id: str) -> bytes:
@@ -221,6 +240,8 @@ class FakeRelayClient(NoteesClient):
         self.snapshot_up_to_seq = up_to_seq
         self.snapshot_key_epoch = key_epoch
         self.snapshot_sealed = True
+        if up_to_seq >= (self.legacy_ops[-1]["seq"] if self.legacy_ops else 0):
+            self.legacy_ops = [row for row in self.legacy_ops if row["seq"] > up_to_seq]
         return SnapshotUploadResult(
             snapshot_id="uploaded-snap",
             workspace_id=workspace_id,
@@ -1110,3 +1131,55 @@ class TestSnapshotUpload:
         relay.snapshot_probe = lambda workspace_id: (_ for _ in ()).throw(NetworkError("boom"))  # type: ignore[method-assign]
         assert engine.pull().applied == 1  # the probe failure is swallowed
         assert relay.uploaded_snapshots == []
+
+
+class TestLegacyArchiveImport:
+    def test_new_device_imports_archived_pre_v4_envelopes_and_publishes_v4_checkpoint(
+        self, store: LocalStore, tmp_path: Path
+    ) -> None:
+        relay = FakeRelayClient(WS)
+        env = create_env(uid("legacy-block"), content="from pre-v4")
+        legacy_slot = encrypt_payload(
+            TEST_WORKSPACE_KEY,
+            f"{env.id}.{env.workspace_id}",
+            env.payload,
+        )
+        relay.legacy_ops.append(
+            {
+                "seq": 1,
+                "id": env.id,
+                "workspaceId": env.workspace_id,
+                "keyEpoch": 0,
+                "actorId": env.actor_id,
+                "deviceId": env.device_id,
+                "hlc": {"physical": env.hlc.physical, "logical": env.hlc.logical},
+                "timestamp": env.timestamp.isoformat(),
+                "opType": env.op_type,
+                "affectedNodeIds": [uid("legacy-block")],
+                "payload": legacy_slot,
+            }
+        )
+        engine = make_engine(relay, store)
+        result = engine.pull()
+        assert result.applied == 1
+        assert relay.legacy_catch_up_calls == 1
+        assert store.cursor(WS) == 1
+        row = store.node(WS, uid("legacy-block"))
+        assert row is not None
+        assert json.loads(row.content) == [{"type": "text", "text": "from pre-v4"}]
+        # The pull published a v4 sealed checkpoint, clearing the archive for future devices.
+        assert len(relay.uploaded_snapshots) == 1
+        assert relay.uploaded_snapshots[0][1] == 1
+        assert relay.legacy_ops == []
+
+        # A second device now bootstraps from the checkpoint without touching legacy-catch-up.
+        store2 = LocalStore(tmp_path / "second.db")
+        try:
+            engine2 = make_engine(relay, store2)
+            engine2.maybe_restore_snapshot()
+            assert relay.legacy_catch_up_calls == 1
+            row2 = store2.node(WS, uid("legacy-block"))
+            assert row2 is not None
+            assert store2.cursor(WS) == 1
+        finally:
+            store2.close()

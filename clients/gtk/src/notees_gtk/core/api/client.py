@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from notees_gtk.core.api.errors import NetworkError, QuarantinedError, classify_response
@@ -111,6 +111,38 @@ class SnapshotMeta(BaseModel):
     sealed: bool = False
     oldest_seq: int | None = None
     pruned_envelope_count: int | None = None
+    legacy_envelope_count: int = 0
+    legacy_max_seq: int = 0
+
+
+class LegacyCatchUpEntry(BaseModel):
+    """One archived pre-v4 envelope from ``POST /legacy-catch-up`` (clear v3 metadata + sealed ``$e`` payload)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    seq: int
+    id: str
+    workspace_id: str
+    key_epoch: int = 0
+    actor_id: str
+    device_id: str
+    client: str | None = None
+    hlc: dict[str, int]
+    timestamp: str
+    op_type: str
+    affected_node_ids: list[str] = Field(default_factory=list)
+    payload: dict[str, Any]
+
+
+class LegacyCatchUpResponse(BaseModel):
+    """One page of archived pre-v4 envelopes."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    envelopes: list[LegacyCatchUpEntry]
+    next_after_seq: int | None
+    has_more: bool
+    total_remaining: int
 
 
 class SnapshotUploadResult(BaseModel):
@@ -590,6 +622,14 @@ class NoteesClient:
         )
         data = self._post_json(f"{RELAY_V2_BASE}/catch-up", body)
         return CatchUpPaginatedResponse.model_validate(data)
+
+    def catch_up_legacy(self, workspace_id: str, after_seq: int = 0, limit: int = 1000) -> LegacyCatchUpResponse:
+        """Fetch one page of archived pre-v4 envelopes (v4 migration import, WIRE.md)."""
+        body = CatchUpRequest(workspace_id=workspace_id, after_seq=after_seq, limit=limit).model_dump(
+            mode="json", by_alias=True
+        )
+        data = self._post_json(f"{RELAY_V2_BASE}/legacy-catch-up", body)
+        return LegacyCatchUpResponse.model_validate(data)
 
     def snapshot_probe(self, workspace_id: str) -> SnapshotMeta:
         """Probe the newest snapshot's metadata without downloading it (WIRE.md)."""

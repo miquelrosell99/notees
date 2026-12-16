@@ -7,6 +7,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:pointycastle/key_derivators/api.dart' show ScryptParameters;
 import 'package:pointycastle/key_derivators/scrypt.dart' show Scrypt;
 
+import './hlc.dart';
 import './operation_envelope.dart';
 
 /// The scrypt parameters every client and the server agree on
@@ -673,5 +674,93 @@ Future<OperationEnvelope> decryptEnvelope(
     wire.payload[r'$e'] as Map<String, dynamic>,
   );
   return OperationEnvelope.fromWire(wire, inner);
+}
+
+/// One archived pre-v4 envelope row (`LegacyEnvelopeInput` in crypto.ts),
+/// served to members by `POST /api/relay/v2/legacy-catch-up` during the relay
+/// v4 migration.
+class LegacyEnvelopeInput {
+  const LegacyEnvelopeInput({
+    required this.id,
+    required this.workspaceId,
+    required this.actorId,
+    required this.deviceId,
+    required this.hlc,
+    required this.timestamp,
+    required this.opType,
+    required this.affectedNodeIds,
+    required this.payload,
+    this.keyEpoch = 0,
+    this.client,
+  });
+
+  final String id;
+  final String workspaceId;
+  final int keyEpoch;
+  final String actorId;
+  final String deviceId;
+  final String? client;
+  final Hlc hlc;
+  final String timestamp;
+  final String opType;
+  final List<String> affectedNodeIds;
+  final Map<String, dynamic> payload;
+
+  factory LegacyEnvelopeInput.fromJson(Map<String, dynamic> json) {
+    final hlcJson = json['hlc'];
+    if (hlcJson is! Map<String, dynamic>) {
+      throw FormatException('Legacy envelope has a missing hlc', json['id']);
+    }
+    final payload = json['payload'];
+    if (payload is! Map<String, dynamic>) {
+      throw FormatException('Legacy envelope has a missing payload', json['id']);
+    }
+    return LegacyEnvelopeInput(
+      id: json['id'] as String,
+      workspaceId: json['workspaceId'] as String,
+      keyEpoch: (json['keyEpoch'] as num?)?.toInt() ?? 0,
+      actorId: json['actorId'] as String,
+      deviceId: json['deviceId'] as String,
+      client: json['client'] as String?,
+      hlc: Hlc.fromJson(hlcJson),
+      timestamp: json['timestamp'] as String,
+      opType: json['opType'] as String,
+      affectedNodeIds: (json['affectedNodeIds'] as List<dynamic>? ?? const [])
+          .cast<String>(),
+      payload: payload,
+    );
+  }
+}
+
+/// Opens an archived pre-v4 envelope under the legacy `<id>.<workspaceId>`
+/// AAD (`decryptLegacyEnvelope` in crypto.ts) so any member client can apply
+/// it locally and publish a v4 checkpoint. Pre-E2EE plaintext payloads pass
+/// through so the checkpoint re-seals them under the v4 E2EE seal.
+Future<OperationEnvelope> decryptLegacyEnvelope(
+  SecretKey workspaceKey,
+  LegacyEnvelopeInput legacy,
+) async {
+  final rawPayload = legacy.payload;
+  final payload = rawPayload.containsKey(r'$e')
+      ? await decryptPayload(
+          workspaceKey,
+          '${legacy.id}.${legacy.workspaceId}',
+          rawPayload[r'$e'] as Map<String, dynamic>,
+        )
+      : rawPayload;
+  return OperationEnvelope.fromJson({
+    'id': legacy.id,
+    'protocolVersion': kRelayProtocolVersion,
+    'workspaceId': legacy.workspaceId,
+    'keyEpoch': legacy.keyEpoch,
+    'actorId': legacy.actorId,
+    'deviceId': legacy.deviceId,
+    if (legacy.client != null) 'client': legacy.client,
+    'hlc': legacy.hlc.toJson(),
+    'affectedNodeIds': legacy.affectedNodeIds,
+    'opType': legacy.opType,
+    'timestamp': legacy.timestamp,
+    'payload': payload,
+  });
 }
 

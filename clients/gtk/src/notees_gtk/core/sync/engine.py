@@ -44,7 +44,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from notees_gtk.core.api import (
     ApiError,
@@ -109,6 +109,7 @@ class EnvelopeCrypto(Protocol):
 
     def encrypt_envelope(self, envelope: RelayEnvelope) -> WireEnvelope: ...
     def decrypt_envelope(self, wire: WireEnvelope) -> RelayEnvelope: ...
+    def decrypt_legacy_envelope(self, legacy: dict[str, Any]) -> RelayEnvelope: ...
     def encrypt_bytes(self, data: bytes) -> bytes: ...
     def decrypt_bytes(self, data: bytes, key_epoch: int | None = None) -> bytes: ...
 
@@ -376,6 +377,25 @@ class SyncEngine:
             self._pull_in_flight = True
             try:
                 after = self._store.cursor(self._workspace_id)
+                try:
+                    meta = self._client.snapshot_probe(self._workspace_id)
+                except ApiError:
+                    meta = None  # best-effort probe: normal catch-up still runs; legacy import retries next pull
+                legacy_max = (meta.legacy_max_seq or 0) if meta is not None else 0
+                if meta is not None and (meta.legacy_envelope_count or 0) > 0 and legacy_max > after:
+                    _log.info("Importing archived pre-v4 envelopes up to seq %d", legacy_max)
+                    while True:
+                        legacy_page = self._client.catch_up_legacy(
+                            self._workspace_id, after_seq=after, limit=self._page_size
+                        )
+                        for entry in legacy_page.envelopes:
+                            raw = entry.model_dump(mode="json", by_alias=True, exclude={"seq"})
+                            applied += self._apply_guarded(self._crypto.decrypt_legacy_envelope(raw))
+                        if legacy_page.next_after_seq is not None and legacy_page.next_after_seq > after:
+                            after = legacy_page.next_after_seq
+                            self._store.set_cursor(self._workspace_id, after)
+                        if not legacy_page.has_more or legacy_page.next_after_seq is None:
+                            break
                 while True:
                     page = self._client.catch_up(self._workspace_id, after_seq=after, limit=self._page_size)
                     stored_epoch = self._store.stored_restore_epoch(self._workspace_id)

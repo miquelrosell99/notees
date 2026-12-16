@@ -714,12 +714,50 @@ class SyncV2Service {
       }
     }
 
-    // Apply and persist the cursor page by page: a mid-page throw then only
-    // re-fetches the remaining pages, and already-recorded envelope ids are
-    // deduped on apply.
     final appliers = RelayAppliers(_cache);
     var maxHlc = lastReceived;
     var appliedOps = 0;
+
+    // Pre-v4 relay migration archive (sync-engine.ts parity): any member
+    // client (existing or brand new) holding the workspace key decrypts the
+    // archived pre-v4 envelopes locally (legacy `<id>.<workspaceId>` AAD) and
+    // applies them from its cursor up to legacyMaxSeq, then publishes a fresh
+    // v4 checkpoint in `_maybeAutoUploadSnapshot` which clears the server
+    // archive for every future device. Devices whose cursor already covers
+    // legacyMaxSeq skip this entirely.
+    if (snapshot.legacyEnvelopeCount > 0 && snapshot.legacyMaxSeq > cursorSeq) {
+      while (true) {
+        final legacyPage = await _relay.catchUpLegacy(
+          workspaceId: workspaceId,
+          afterSeq: cursorSeq,
+        );
+        if (legacyPage.envelopes.isNotEmpty) {
+          final opened = await _decryptLegacyForApply(legacyPage.envelopes);
+          final stats = await _applyOpenedEnvelopes(appliers, opened);
+          appliedOps += stats.applied;
+          if (stats.maxHlc.compareTo(maxHlc) > 0) maxHlc = stats.maxHlc;
+        }
+        onPullProgress?.call(
+          SyncPullProgress(
+            applied: appliedOps,
+            total: appliedOps + legacyPage.totalRemaining,
+          ),
+        );
+        final next = legacyPage.nextAfterSeq;
+        if (next != null && next > cursorSeq) cursorSeq = next;
+        await _watermarks.setReceived(
+          workspaceId,
+          maxHlc,
+          restoreEpoch: localEpoch,
+          cursorSeq: cursorSeq,
+        );
+        if (!legacyPage.hasMore || next == null) break;
+      }
+    }
+
+    // Apply and persist the cursor page by page: a mid-page throw then only
+    // re-fetches the remaining pages, and already-recorded envelope ids are
+    // deduped on apply.
     while (true) {
       final response = await _relay.catchUp(
         workspaceId: workspaceId,
@@ -794,9 +832,16 @@ class SyncV2Service {
     RelayAppliers appliers,
     List<WireEnvelope> envelopes,
   ) async {
+    final batch = await _decryptWireForApply(envelopes);
+    return _applyOpenedEnvelopes(appliers, batch);
+  }
+
+  Future<_ApplyStats> _applyOpenedEnvelopes(
+    RelayAppliers appliers,
+    List<OperationEnvelope> batch,
+  ) async {
     var applied = 0;
     var maxHlc = const Hlc(physical: 0, logical: 0);
-    final batch = await _decryptWireForApply(envelopes);
     final knownIds = await _appliedOperationIds(
       batch.map((e) => e.id).toList(),
     );
@@ -853,6 +898,27 @@ class SyncV2Service {
       return Future.wait(envelopes.map((e) => keyring.decryptEnvelope(e)));
     }
     return Future.wait(envelopes.map((e) => decryptEnvelope(key, e)));
+  }
+
+  /// Opens archived pre-v4 rows from `POST /legacy-catch-up` under the legacy
+  /// `<id>.<workspaceId>` AAD before they enter the shared apply path.
+  Future<List<OperationEnvelope>> _decryptLegacyForApply(
+    List<LegacyCatchUpEntry> entries,
+  ) async {
+    final key = _workspaceKey;
+    if (key == null) {
+      throw StateError(
+        'archived pre-v4 envelopes in a keyless local session — open the '
+        'workspace with its key to import pre-upgrade history',
+      );
+    }
+    final keyring = _keyringCrypto;
+    if (keyring != null) {
+      return Future.wait(
+        entries.map((e) => keyring.decryptLegacyEnvelope(e)),
+      );
+    }
+    return Future.wait(entries.map((e) => decryptLegacyEnvelope(key, e)));
   }
 
   /// Local-archive replay ([rebuildLocalDerivedState]): rows recorded by this

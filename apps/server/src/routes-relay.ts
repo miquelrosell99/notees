@@ -229,6 +229,21 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     };
   });
 
+  // Member-only archive of pre-v4 envelopes preserved by the v4 relay
+  // migration. Any keyed member client decrypts these locally (legacy
+  // `${id}.${workspaceId}` AAD) and publishes a v4 sealed checkpoint, which
+  // clears the archive for every future device.
+  app.post("/legacy-catch-up", async (request) => {
+    const parsed = catchUpBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError(422, "validation_failed", parsed.error.issues[0]?.message ?? "invalid legacy catch-up request");
+    }
+    const { workspaceId, afterSeq } = parsed.data;
+    const limit = Math.min(Math.max(parsed.data.limit, 1), 10_000);
+    requireCredential(ctx, request, workspaceId, "read");
+    return ctx.relay.catchUpLegacy(workspaceId, afterSeq, limit);
+  });
+
   app.get("/snapshot", async (request) => {
     const parsed = workspaceQuerySchema.safeParse(request.query);
     if (!parsed.success) {
@@ -243,6 +258,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     // destructive ignoreSnapshot rebuild.
     const oldestSeq = ctx.relay.oldestSeq(workspaceId);
     const prunedEnvelopeCount = ctx.relay.prunedEnvelopeCount(workspaceId);
+    const legacyEnvelopeCount = ctx.relay.legacyEnvelopeCount(workspaceId);
+    const legacyMaxSeq = ctx.relay.legacyMaxSeq(workspaceId);
     if (snapshot === null) {
       return {
         snapshotId: "",
@@ -253,6 +270,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         sealed: false,
         oldestSeq,
         prunedEnvelopeCount,
+        legacyEnvelopeCount,
+        legacyMaxSeq,
       };
     }
     return {
@@ -264,6 +283,8 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       sealed: snapshot.sealed === 1,
       oldestSeq,
       prunedEnvelopeCount,
+      legacyEnvelopeCount,
+      legacyMaxSeq,
     };
   });
 
