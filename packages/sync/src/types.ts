@@ -186,6 +186,11 @@ export interface SyncEngineCallbacks {
    */
   onBeforeRemoteApply?: (envelopes: Envelope[]) => void;
   onError?: (error: Error) => void;
+  /**
+   * Non-failing informational diagnostics (e.g. a pruned-log verified rebuild
+   * skip after compaction). Falls back to `onError` when unprovided.
+   */
+  onDiagnostic?: (error: Error) => void;
   onStatusChange?: (status: SyncStatus, error: Error | null) => void;
   /** Ephemeral peer caret/selection update from the realtime channel. */
   onPresence?: (presence: RemotePresence) => void;

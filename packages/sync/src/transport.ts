@@ -114,13 +114,26 @@ export class HttpTransport implements Transport {
     this.wsReconnectDelaysMs = options.wsReconnectDelaysMs ?? DEFAULT_WS_RECONNECT_DELAYS_MS;
   }
 
+  /** Fetch that types ONLY transport-level failures (DNS/refused/TLS/abort)
+   * as `network_error`; an engine/apply bug above never masquerades as one. */
+  private async fetchOrThrow(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await this.fetchImpl(url, init);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new TransportError("network_error", `cannot reach server at ${this.apiRoot} (${reason})`, 0, {
+        cause: error,
+      });
+    }
+  }
+
   private async request(path: string, init: RequestInit = {}): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const headers = new Headers(init.headers);
     headers.set("X-API-Key", this.apiKey);
     try {
-      const response = await this.fetchImpl(`${this.base}${path}`, {
+      const response = await this.fetchOrThrow(`${this.base}${path}`, {
         ...init,
         signal: controller.signal,
         headers,
@@ -225,7 +238,7 @@ export class HttpTransport implements Transport {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const response = await this.fetchImpl(`${this.apiRoot}/api/admin/prune`, {
+      const response = await this.fetchOrThrow(`${this.apiRoot}/api/admin/prune`, {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json", "X-API-Key": this.apiKey },

@@ -8,8 +8,24 @@ export class TransportError extends Error {
     readonly code: string,
     message: string,
     readonly status: number,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "TransportError";
+  }
+}
+
+/**
+ * The server log was pruned after compaction, so a from-seq-0 verified
+ * rebuild cannot reconstruct pre-prune state. Informational: the restored
+ * snapshot + tail are intact and no action is required.
+ */
+export class PrunedRebuildSkippedError extends Error {
+  readonly code = "server_log_pruned";
+  readonly benign = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "PrunedRebuildSkippedError";
   }
 }

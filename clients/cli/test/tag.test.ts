@@ -236,7 +236,7 @@ describe("tag assign/unassign", () => {
 });
 
 describe("object get tag parity", () => {
-  it("human output leads with resolved Classes:/Tags: lines, then the JSON dump", async () => {
+  it("piped output without --json is pure JSON; the Classes:/Tags: header never pollutes stdout", async () => {
     const io = new Capture();
     await seedPage(OBJECT_ID, "the object");
     await seedPage(TAG_ID, "dispositivos médicos");
@@ -248,18 +248,37 @@ describe("object get tag parity", () => {
 
     const code = await runCli(io, "object", "get", OBJECT_ID);
     expect(code).toBe(EXIT.ok);
-    expect(io.stdoutText.startsWith("Classes: book\nTags: dispositivos médicos, Regulation (EU) 2017-745 (MDR)\n\n")).toBe(true);
-    // The full JSON dump follows the summary lines.
-    expect(io.stdoutText).toContain(`"id": "${OBJECT_ID}"`);
+    const parsed = JSON.parse(io.stdoutText) as { object: { id: string } };
+    expect(parsed.object.id).toBe(OBJECT_ID);
+    expect(io.stderrText).not.toContain("Classes:");
   });
 
-  it("renders — when the membership is empty", async () => {
+  it("human TTY output writes the resolved Classes:/Tags: lines to stderr, keeping stdout valid JSON", async () => {
     const io = new Capture();
+    io.isTty = true;
+    await seedPage(OBJECT_ID, "the object");
+    await seedPage(TAG_ID, "dispositivos médicos");
+    await seedPage(TAG2_ID, "Regulation (EU) 2017-745 (MDR)", { color: "#aabbcc" });
+    await relay.append(
+      stamp("class.create", { classId: "44444444-4444-7444-8444-444444444444", contentAst: [{ type: "text", text: "book" }] }, ["44444444-4444-7444-8444-444444444444"]),
+      stamp("object.create", { objectId: OBJECT_ID, classIds: ["44444444-4444-7444-8444-444444444444"], tagIds: [TAG_ID, TAG2_ID] }, [OBJECT_ID]),
+    );
+
+    const code = await runCli(io, "object", "get", OBJECT_ID);
+    expect(code).toBe(EXIT.ok);
+    expect(io.stderrText.startsWith("Classes: book\nTags: dispositivos médicos, Regulation (EU) 2017-745 (MDR)\n\n")).toBe(true);
+    expect((JSON.parse(io.stdoutText) as { id: string }).id).toBe(OBJECT_ID);
+  });
+
+  it("renders — on stderr when the TTY membership is empty", async () => {
+    const io = new Capture();
+    io.isTty = true;
     await seedPage(OBJECT_ID, "plain");
 
     const code = await runCli(io, "object", "get", OBJECT_ID);
     expect(code).toBe(EXIT.ok);
-    expect(io.stdoutText.startsWith("Classes: —\nTags: —\n\n")).toBe(true);
+    expect(io.stderrText.startsWith("Classes: —\nTags: —\n\n")).toBe(true);
+    expect((JSON.parse(io.stdoutText) as { id: string }).id).toBe(OBJECT_ID);
   });
 
   it("--json carries the resolved tags/tagIds from the local projection", async () => {

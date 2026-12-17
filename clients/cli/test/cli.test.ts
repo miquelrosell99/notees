@@ -1679,8 +1679,8 @@ describe("notees update", () => {
   // endpoints (no credential, no workspace) — stub by URL exactly like the
   // resolver suites. The install being updated is a temp file via the
   // NOTEES_UPDATE_TARGET seam (never the vitest runner under argv[1]).
-  const latestTag = "cli-v4.7.0";
-  const latestVersion = "4.7.0";
+  const latestTag = "cli-v4.8.0";
+  const latestVersion = "4.8.0";
 
   const releaseJson = (body: unknown): Response =>
     new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -1834,7 +1834,7 @@ describe("notees update", () => {
 
   it("a smoke mismatch refuses the swap: the staged bundle must answer the tag's version", async () => {
     const h = harness;
-    // The list offers 4.7.0 but the asset bytes answer 0.0.0 — the smoke
+    // The list offers 4.8.0 but the asset bytes answer 0.0.0 — the smoke
     // pin must catch the inconsistency before anything is replaced.
     const realFetch = globalThis.fetch.bind(globalThis);
     vi.stubGlobal(

@@ -20,6 +20,10 @@
 # needed). Set NOTEES_SKIP_SQLITE=1 to skip (only safe when something else
 # already provides the module).
 #
+# Flags:
+#   --add-to-path       ensure the install dir is on PATH (default on Windows)
+#   --no-add-to-path    skip the Windows user-PATH update
+#
 # Env overrides:
 #   NOTEES_INSTALL_DIR    where `notees` lands (default: ~/.local/bin)
 #   NOTEES_VERSION        release to install when no argument is given
@@ -29,7 +33,20 @@ set -euo pipefail
 
 REPO="miquelrosell99/notees"
 
-VERSION="${1:-${NOTEES_VERSION:-latest}}"
+log() { printf 'notees-install: %s\n' "$*" >&2; }
+die() { log "$*"; exit 1; }
+
+ADD_TO_PATH="auto"
+VERSION_ARG=""
+for arg in "$@"; do
+  case "$arg" in
+    --add-to-path) ADD_TO_PATH="yes" ;;
+    --no-add-to-path) ADD_TO_PATH="no" ;;
+    *) [ -z "$VERSION_ARG" ] && VERSION_ARG="$arg" || die "unexpected argument: $arg" ;;
+  esac
+done
+
+VERSION="${VERSION_ARG:-${NOTEES_VERSION:-latest}}"
 case "$VERSION" in
   latest) ;;
   cli-v*) ;;
@@ -39,9 +56,6 @@ esac
 
 INSTALL_DIR="${NOTEES_INSTALL_DIR:-$HOME/.local/bin}"
 RELEASE_BASE="${NOTEES_RELEASE_BASE:-https://github.com/$REPO/releases/download}"
-
-log() { printf 'notees-install: %s\n' "$*" >&2; }
-die() { log "$*"; exit 1; }
 
 command -v curl >/dev/null 2>&1 || die "curl is required on PATH"
 command -v node >/dev/null 2>&1 || die "node (>= 22) is required on PATH"
@@ -127,5 +141,55 @@ case "$installed_version" in
   *) die "installed binary failed to run — check node >= 22" ;;
 esac
 
+# Add the install dir to the user PATH: automatic on Windows (Git Bash/MSYS/
+# Cygwin) where ~/.local/bin is not on PATH by default, or on demand with
+# --add-to-path. Idempotent (case-insensitive, trailing-slash tolerant).
+HOST_OS="${NOTEES_INSTALL_OS:-$(uname -s)}"
+case "$HOST_OS" in
+  MINGW*|MSYS*|CYGWIN*) IS_WINDOWS=1 ;;
+  *) IS_WINDOWS=0 ;;
+esac
+
+if [ "$ADD_TO_PATH" != "no" ] && { [ "$IS_WINDOWS" = "1" ] || [ "$ADD_TO_PATH" = "yes" ]; }; then
+  if [ "$IS_WINDOWS" = "1" ]; then
+    if command -v cygpath >/dev/null 2>&1; then
+      WIN_INSTALL_DIR="$(cygpath -w "$INSTALL_DIR")"
+    else
+      WIN_INSTALL_DIR="$INSTALL_DIR"
+    fi
+    PS_BIN="${NOTEES_POWERSHELL:-}"
+    if [ -z "$PS_BIN" ]; then
+      if command -v powershell.exe >/dev/null 2>&1; then PS_BIN="powershell.exe"
+      elif command -v pwsh.exe >/dev/null 2>&1; then PS_BIN="pwsh.exe"
+      fi
+    fi
+    if [ -n "$PS_BIN" ]; then
+      PATH_RESULT="$("$PS_BIN" -NoProfile -NonInteractive -Command '
+        param([string]$Dir)
+        $current = [Environment]::GetEnvironmentVariable("Path", "User")
+        $entries = @($current -split ";" | ForEach-Object { $_.Trim().TrimEnd("\\", "/") } | Where-Object { $_ -ne "" })
+        $target = $Dir.Trim().TrimEnd("\\", "/")
+        if ($entries | Where-Object { $_.Equals($target, [StringComparison]::OrdinalIgnoreCase) }) {
+          Write-Output "already-present"
+        } else {
+          $updated = if ($entries.Count -eq 0) { $target } else { ($entries -join ";") + ";" + $target }
+          [Environment]::SetEnvironmentVariable("Path", $updated, "User")
+          Write-Output "added"
+        }
+      ' -Dir "$WIN_INSTALL_DIR" 2>/dev/null || true)"
+      case "$PATH_RESULT" in
+        added) log "added $WIN_INSTALL_DIR to the user PATH (open a new terminal for it to take effect)" ;;
+        already-present) log "$WIN_INSTALL_DIR is already on the user PATH" ;;
+        *) log "could not update the user PATH automatically — add $WIN_INSTALL_DIR to your user PATH manually" ;;
+      esac
+    else
+      log "PowerShell not found on PATH — add $WIN_INSTALL_DIR to your user PATH manually"
+    fi
+  elif ! case ":$PATH:" in *":$INSTALL_DIR:"*) true ;; *) false ;; esac; then
+    log "add $INSTALL_DIR to your PATH (e.g. export PATH=\"$INSTALL_DIR:\$PATH\" in your shell profile)"
+  fi
+else
+  log "make sure $INSTALL_DIR is on PATH"
+fi
+
 log "installed notees $VERSION into $INSTALL_DIR (notees -> notees.mjs, + notees.cmd for cmd/PowerShell)"
-log "make sure $INSTALL_DIR is on PATH"

@@ -28,7 +28,7 @@ import { validateEnvelope, type ChangeSummary, type Store } from "@notees/store"
 
 import { detectConflicts, type SyncConflict } from "./conflicts.js";
 import { summarizeAppliedChanges, summarizeEnvelopes, mergeChangeInfo, type BatchChangeInfo } from "./change-info.js";
-import { TransportError } from "./errors.js";
+import { PrunedRebuildSkippedError, TransportError } from "./errors.js";
 import { SyncMeta } from "./meta.js";
 import { Outbox, type OutboxEntry } from "./outbox.js";
 import type {
@@ -603,6 +603,21 @@ export class SyncEngine {
     this.callbacks.onEnqueued?.(envelope);
     if (!summary.ignored) this.maybeNotifyKeyRotate(envelope);
     return summary;
+  }
+
+  /**
+   * Atomic bulk enqueue: every envelope validates and applies in ONE store
+   * transaction before any enters the outbox — a single invalid op rolls the
+   * whole batch back with zero partial writes.
+   */
+  enqueueMany(envelopes: Envelope[]): void {
+    if (envelopes.length === 0) return;
+    this.store.applyMany(envelopes);
+    for (const envelope of envelopes) {
+      this.outbox.add(envelope);
+      this.callbacks.onEnqueued?.(envelope);
+      this.maybeNotifyKeyRotate(envelope);
+    }
   }
 
   /**
@@ -1181,7 +1196,7 @@ export class SyncEngine {
       meta.prunedEnvelopeCount !== undefined
         ? `${meta.prunedEnvelopeCount} pruned envelope(s), oldest surviving seq ${meta.oldestSeq ?? "none"}`
         : `oldest surviving seq ${meta.oldestSeq ?? "none"}`;
-    return new Error(
+    return new PrunedRebuildSkippedError(
       `verified rebuild skipped: the server log is pruned (${detail}), so replaying from seq 0 ` +
         "cannot rebuild pre-prune state. The local store and restored snapshot were left intact " +
         "(snapshot + tail replay); a full-log rebuild requires an unpruned log.",
@@ -1192,6 +1207,10 @@ export class SyncEngine {
     if (this.prunedRebuildReported) return;
     this.prunedRebuildReported = true;
     const error = this.prunedRebuildError(meta);
+    if (this.callbacks.onDiagnostic !== undefined) {
+      this.callbacks.onDiagnostic(error);
+      return;
+    }
     console.warn(`[sync] ${error.message}`);
     this.callbacks.onError?.(error);
   }

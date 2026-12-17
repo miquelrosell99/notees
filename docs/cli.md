@@ -14,7 +14,17 @@ export NOTEES_API_KEY=$(cat data/api_key.txt)   # operator key, user API key, or
 
 The credential is sent verbatim — the server resolves operator keys, user API keys, and account session tokens (there is no client-side shape check; an invalid credential is the server's 401 → exit 3). When you authenticate as a user, `--workspace <name|id>` (env `NOTEES_WORKSPACE`) addresses the object API at that workspace instead of the server default: a uuid passes through with any credential; a name resolves through the account's workspace listing (cached per profile) and therefore needs an account credential.
 
-Every command accepts `--json` (stable machine-readable output — the human output shown below is allowed to change; without it, listings render as compact fixed-width tables). Exit codes: `0` ok · `1` domain error · `2` usage · `3` auth · `4` conflict · `5` network.
+Every command accepts `--json` (stable machine-readable output — the human output shown below is allowed to change; without it, listings render as compact fixed-width tables). **Machine-output contract:**
+
+- **Pure JSON when piped:** commands whose human output is a JSON dump (`object get`, `object get --ids`, `object update`, `object property set`/`delete`, `property get`, `class property set`) emit **pure JSON on stdout automatically whenever stdout is not a TTY** — `json.loads(subprocess.check_output(["notees", "object", "get", id]))` always parses, with no `--json` flag needed. `object get`'s `Classes:`/`Tags:` summary goes to **stderr** on an interactive TTY and is omitted when piped, so stdout is never prefixed with prose. Scalar commands (`object create`, `date ensure`, `--count`) still print bare ids/counts when piped, and raw exporters (`export json --stdout`, `export markdown --stdout`, `export bibtex`) keep emitting their raw document unless `--json` is passed.
+- **Stable envelope convention (additive-only):** single-resource reads wrap the resource under its name (`{"object": {…}}`, `{"propertySchema": {…}}`); collections use a plural resource key plus pagination metadata (`{"children": […], "total": N}`, `{"objects": […], "missing": […]}`); failures in `--json` or non-TTY mode write a JSON error envelope on stdout before exiting non-zero:
+  ```json
+  { "error": { "type": "domain", "message": "object … does not exist", "exitCode": 1 } }
+  ```
+  `type` is one of `usage` (2), `auth` (3), `conflict` (4), `network` (5 — DNS/refused/TLS/timeout), `domain` (1 — business/validation/not-found), `local` (1 — local filesystem/SQLite/Node-ABI failure), or `internal` (1 — an unexpected bug in the CLI/sync engine, never misreported as a network outage).
+- **`--verbose`:** prints sync phase progress and benign sync diagnostics on stderr (e.g. the once-per-store notice that a verified rebuild was skipped because the server log was pruned — expected after compaction, no action needed).
+
+Exit codes: `0` ok · `1` domain error · `2` usage · `3` auth · `4` conflict · `5` network.
 
 **Standing sign-in.** `notees auth login --email you@example --password-stdin` verifies the password, mints a dedicated CLI API key (listed under your account's API keys, revocable from the app), and stores it per profile — later commands on this server skip `--key` entirely. `notees auth status` reports whether the stored credential still authenticates; `notees auth logout` revokes it server-side and clears it. A key may revoke itself; managing *other* keys still requires an account session.
 
@@ -207,7 +217,7 @@ server http://localhost:8477: 54 envelopes (restoreEpoch 0)
 local cursor: seq 0 — 54 behind
 ```
 
-Useful supporting commands: `notees object list --isEmbedded --q <text> --limit 20 --cursor <id>` (add `--all` to follow the cursor to exhaustion; `--parent <id>` and `--trashed` filter direct children and the trash), `notees object get <id>` (`--ids <uuid…>` fetches many, in order), `notees object children <id>`, `notees object restore <id>…`, `notees object property set|delete <id> <schema> <value> [--idx N]`, `notees object update <id> --name … --isEmbedded|--no-isEmbedded --icon … --color …` (`--color` takes a preset token — `red orange yellow green teal sky blue purple pink gray` — or a custom `#RRGGBB` hex; `--color none` clears; this is also promotion/demotion — flipping the embedding flag in place, identity and links intact; see [features/pages.md](features/pages.md#promotion-and-demotion)), and `notees ops [opType]` — the operation catalog (one-line description, example payload, affected-node shape per op) that backs the shell's `submitOp`.
+Useful supporting commands: `notees object list --isEmbedded --q <text> --limit 20 --cursor <id>` (add `--all` to follow the cursor to exhaustion; `--parent <id>` and `--trashed` filter direct children and the trash), `notees object get <id>` (`--ids <uuid…>` fetches many, in order), `notees object create --id <uuid>` (create with an exact UUID — deterministic date-chain or idempotent import ids; exit 4 if it already exists), `notees object children <id>`, `notees object restore <id>…`, `notees object property set|delete <id> <schema> <value> [--idx N]`, `notees object update <id> --name … --isEmbedded|--no-isEmbedded --icon … --color …` (`--color` takes a preset token — `red orange yellow green teal sky blue purple pink gray` — or a custom `#RRGGBB` hex; `--color none` clears; this is also promotion/demotion — flipping the embedding flag in place, identity and links intact; see [features/pages.md](features/pages.md#promotion-and-demotion)), and `notees ops [opType]` — the operation catalog (one-line description, example payload, affected-node shape per op) that backs the shell's `submitOp`.
 
 ## Reading tracker + KOReader
 
@@ -239,6 +249,13 @@ $ notees object create --batch --json < dex.json
 ```
 
 Batch semantics: entries are grouped by parent and groups run concurrently (`--jobs <n>`, default 8) — entries under one parent always apply sequentially, because child position follows apply order and bulk blocks under a single parent keep their array order. Failures are collected and reported with exit 1 (add `--stop-on-error` to abort the rest); `--batch` and `--stdin` are mutually exclusive.
+
+**Atomic tree import (`notees import tree`)** — for nested captures (an outline, a meeting's themes + tasks, a date chain), `notees import tree --file tree.json [--parent <id>]` validates the whole document first and creates every node **and its `properties` in ONE SQLite op transaction** (plus one push) — if any node or property is invalid, nothing is written. Each node accepts `name` **or** `contentAst` (never both), optional `id` (UUID), `isEmbedded`, `classIds`, `properties` (schema id or name → value; select labels resolve to option ids), and `children`. Progress streams as JSONL on stderr (one `{"event":"created","index":…,"id":…,"path":…}` line per node); stdout carries the summary `{ "created", "existing", "rootIds", "ids", "nodes" }`. `--dry-run` validates without writing; `--skip-existing` reuses explicit ids that already exist so deterministic imports are safe to re-run:
+
+```console
+$ notees import tree --file capture.json --parent 01a0dd78-… --json
+{ "dryRun": false, "parentId": "01a0dd78-…", "created": 3, "existing": 0, "rootIds": [ "01a2…" ], "ids": [ "01a2…", … ], "nodes": [ … ] }
+```
 
 **A re-runnable import script** — `object upsert` finds-or-creates by exact title (case-insensitive) inside `--class`/`--parent` scopes, so a script can run daily without duplicating nodes:
 

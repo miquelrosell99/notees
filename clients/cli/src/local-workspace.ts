@@ -75,6 +75,7 @@ import {
 import { betterSqlite3Backend } from "@notees/store/better-sqlite3";
 import {
   HttpTransport,
+  PrunedRebuildSkippedError,
   SyncEngine,
   SyncMeta,
   TransportError,
@@ -120,6 +121,10 @@ export interface LocalWorkspaceOptions {
   bestEffortSync?: boolean;
   /** Warning sink for the best-effort path (and future advisory notes). */
   onWarning?: (message: string) => void;
+  /** Benign diagnostic sink (e.g. the once-per-store pruned-log rebuild note). */
+  onDiagnostic?: (message: string) => void;
+  /** Emit benign sync diagnostics even when the store already recorded them. */
+  verbose?: boolean;
   /** Fresh isolated shared-space targets receive only their mirror bootstrap. */
   seedEmpty?: boolean;
 }
@@ -673,26 +678,32 @@ async function workspaceCryptoFromMaster(
 }
 
 /**
- * Sync/bootstrap failures map onto the CLI exit-code contract: an HTTP
- * TransportError answers with its status (401/403 → auth, else domain), a
- * fetch-level failure (DNS/refused/abort/TLS — never a wire answer) is the
- * network code.
+ * Sync/bootstrap failures map onto the CLI exit-code contract: only a typed
+ * `network_error` TransportError (a rejected fetch — DNS/refused/abort/TLS)
+ * is exit 5; an HTTP answer maps by status (401/403 → auth, else domain),
+ * and anything thrown locally (an engine/apply TypeError included) is a
+ * domain failure, never misreported as "cannot reach server".
  */
 function mapSyncError(error: unknown, server: string): CliError {
   if (error instanceof TransportError) {
+    if (error.code === "network_error" || error.status === 0) {
+      return new CliError(EXIT.network, `cannot reach server at ${server} (${error.message})`, { code: error.code });
+    }
     const exitCode = error.status === 401 || error.status === 403 ? EXIT.auth : EXIT.domain;
     return new CliError(exitCode, `sync failed: ${error.message}`, { status: error.status, code: error.code });
   }
   if (error instanceof CliError) return error;
-  // A fetch-level failure (DNS/refused/abort/TLS — never a wire answer) is a
-  // TypeError from fetch; anything else that escaped the pull is an apply
-  // failure against the log (domain — the server answered, the envelope did
-  // not apply).
-  if (error instanceof TypeError) {
-    const reason = error.cause instanceof Error ? error.cause.message : error.message;
-    return new CliError(EXIT.network, `cannot reach server at ${server} (${reason})`);
+  return new CliError(EXIT.domain, `sync failed locally: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+/** Fetch wrapper for coordination routes: a rejected fetch is exit 5 with its cause. */
+async function fetchOrNetworkError(fetchImpl: typeof fetch, url: string, init: RequestInit, base: string): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new CliError(EXIT.network, `cannot reach server at ${base} (${reason})`);
   }
-  return new CliError(EXIT.domain, `sync failed: ${error instanceof Error ? error.message : String(error)}`);
 }
 
 interface CustodyProbe {
@@ -719,9 +730,19 @@ async function probeCustody(
   fetchImpl: typeof fetch,
 ): Promise<CustodyProbe> {
   const headers = { "x-api-key": apiKey };
-  const keyResponse = await fetchImpl(`${base}/api/workspaces/${encodeURIComponent(workspaceId)}/key`, {
-    headers,
-  }).catch(() => null);
+  let networkFailure: CliError | null = null;
+  const keyResponse = await fetchOrNetworkError(
+    fetchImpl,
+    `${base}/api/workspaces/${encodeURIComponent(workspaceId)}/key`,
+    { headers },
+    base,
+  ).catch((error: unknown) => {
+    if (error instanceof CliError && error.exitCode === EXIT.network) {
+      networkFailure = error;
+      return null;
+    }
+    throw error;
+  });
   if (keyResponse !== null && keyResponse.ok) {
     const body = (await keyResponse.json()) as { wrappedKey: string };
     return { keyed: true, wrappedKey: body.wrappedKey };
@@ -747,7 +768,7 @@ async function probeCustody(
   if (keyResponse === null) {
     // The probe itself could not reach the server — network truth loud,
     // not a silent keyless guess (there is no keyless mode).
-    throw new CliError(EXIT.network, `cannot reach server at ${base}`);
+    throw networkFailure ?? new CliError(EXIT.network, `cannot reach server at ${base} (connection failed)`);
   }
   // Any other non-OK (404 "no workspace key stored" or unexpected): the
   // workspace is keyed by definition (E2EE is the only mode); without a
@@ -884,8 +905,13 @@ export class LocalWorkspace {
             this.store.prunePushedLocalEnvelopes();
           },
           onError: (error) => {
+            if (error instanceof PrunedRebuildSkippedError || (error as { benign?: boolean }).benign === true) {
+              this.reportDiagnostic(error);
+              return;
+            }
             this.pushWarning = error.message;
           },
+          onDiagnostic: (error) => this.reportDiagnostic(error),
           onKeyEpochRotate: () => {
             if (this.refreshCrypto === undefined) return;
             void this.refreshCrypto()
@@ -901,6 +927,22 @@ export class LocalWorkspace {
       });
     }
     return this.engine_;
+  }
+
+  /** Emit a benign sync diagnostic once per store (every run with --verbose). */
+  private reportDiagnostic(error: Error): void {
+    const code = (error as { code?: string }).code ?? error.name;
+    const key = `notees:cli:diagnostic:${code}`;
+    const seen = this.store.database.prepare("SELECT value FROM app_meta WHERE key = ?").get(key) as
+      | { value: string }
+      | undefined;
+    if (seen !== undefined && this.options.verbose !== true) return;
+    this.store.database.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)").run(key, "1");
+    const summary =
+      code === "server_log_pruned"
+        ? `${error.message} — expected after compaction; no action needed (your local store and restored snapshot are intact).`
+        : error.message;
+    this.options.onDiagnostic?.(summary);
   }
 
   /** Stable per-credential actor attribution (envelope actorId — a uuid). */
@@ -1061,6 +1103,10 @@ export class LocalWorkspace {
   }
 
   // --- read projections (the retired server content API, ported local) ------
+
+  hasObject(id: string): boolean {
+    return this.store.getNode(id) !== undefined;
+  }
 
   getObject(id: string): { object: Record<string, unknown> } {
     const row = this.requireNode(id);
@@ -1483,11 +1529,11 @@ export class LocalWorkspace {
 
   // --- write projections ----------------------------------------------------
 
-  /** object.create / class.create from the retired REST create body. */
-  async createObject(
-    body: Record<string, unknown>,
-    options: { push?: boolean | undefined } = {},
-  ): Promise<{ id: string; object: unknown }> {
+  private planObjectCreate(body: Record<string, unknown>): {
+    id: string;
+    opType: "object.create" | "class.create";
+    payload: Record<string, unknown>;
+  } {
     const { id, name, contentAst, isClass, isEmbedded, parentId, classIds } = body as {
       id?: string;
       name?: string;
@@ -1498,6 +1544,9 @@ export class LocalWorkspace {
       classIds?: string[];
     };
     const objectId = id ?? newObjectId();
+    if (typeof objectId !== "string" || !UUID_PATTERN.test(objectId)) {
+      throw new CliError(EXIT.usage, `invalid object id "${String(objectId)}" — expected a UUID`);
+    }
     if (body.id !== undefined && this.store.getNode(objectId) !== undefined) {
       throw new CliError(EXIT.conflict, `object ${objectId} already exists`);
     }
@@ -1507,21 +1556,20 @@ export class LocalWorkspace {
       if (parentId !== undefined || (classIds ?? []).length > 0 || isEmbedded !== undefined) {
         throw new CliError(EXIT.domain, "isClass cannot combine with parentId, classIds, or isEmbedded (classes are roots)");
       }
-      await this.submit(
-        "class.create",
-        {
+      return {
+        id: objectId,
+        opType: "class.create",
+        payload: {
           classId: objectId,
           ...(initialText !== undefined ? { contentAst: initialText } : {}),
           ...(contentAst !== undefined ? { contentAst } : {}),
         },
-        [objectId],
-        { push: options.push },
-      );
-      return { id: objectId, object: this.fullObject(this.requireNode(objectId)) };
+      };
     }
-    await this.submit(
-      "object.create",
-      {
+    return {
+      id: objectId,
+      opType: "object.create",
+      payload: {
         objectId,
         ...(isEmbedded !== undefined ? { isEmbedded } : {}),
         ...(initialText !== undefined ? { contentAst: initialText } : {}),
@@ -1529,10 +1577,113 @@ export class LocalWorkspace {
         classIds: classIds ?? [],
         ...(parentId !== undefined ? { parentId } : {}),
       },
-      [objectId],
-      { push: options.push },
-    );
-    return { id: objectId, object: this.fullObject(this.requireNode(objectId)) };
+    };
+  }
+
+  /** object.create / class.create from the retired REST create body. */
+  async createObject(
+    body: Record<string, unknown>,
+    options: { push?: boolean | undefined } = {},
+  ): Promise<{ id: string; object: unknown }> {
+    const plan = this.planObjectCreate(body);
+    await this.submit(plan.opType, plan.payload, [plan.id], options);
+    return { id: plan.id, object: this.fullObject(this.requireNode(plan.id)) };
+  }
+
+  private resolvePropertySchemaForWrite(ref: string): { id: string; name: string; type: string; multi: boolean; options: Array<{ id: string; label: string }> } {
+    const schemas = this.listPropertySchemas().propertySchemas as Array<{
+      id: string;
+      name: string;
+      type: string;
+      multi: boolean;
+      options: Array<{ id: string; label: string }> | null;
+    }>;
+    const matches = UUID_PATTERN.test(ref)
+      ? schemas.filter((schema) => schema.id === ref)
+      : schemas.filter((schema) => schema.name.toLowerCase() === ref.trim().toLowerCase());
+    if (matches.length === 0) {
+      throw new CliError(EXIT.usage, `no property schema named "${ref}" (pass a schema id, or one of the listed names)`);
+    }
+    if (matches.length > 1) {
+      throw new CliError(EXIT.usage, `property schema name "${ref}" is ambiguous — pass a schema id`);
+    }
+    const schema = matches[0]!;
+    return { ...schema, options: schema.options ?? [] };
+  }
+
+  private resolveSelectElements(
+    schema: { id: string; name: string; options: Array<{ id: string; label: string }> },
+    raw: unknown,
+  ): string[] {
+    const elements = Array.isArray(raw) ? raw : [raw];
+    return elements.map((element) => {
+      if (typeof element !== "string" || element.length === 0) {
+        throw new CliError(EXIT.usage, `${schema.name}: select values are option ids or option labels`);
+      }
+      if (schema.options.some((option) => option.id === element)) return element;
+      const byLabel = schema.options.filter((option) => option.label.toLowerCase() === element.toLowerCase());
+      if (byLabel.length === 1) return byLabel[0]!.id;
+      const available = schema.options.map((option) => `${option.label} (${option.id})`).join(", ") || "none";
+      throw new CliError(
+        EXIT.usage,
+        `${schema.name}: "${element}" matches no stored option — pass an option id or one of the labels (${available})`,
+      );
+    });
+  }
+
+  /**
+   * Atomic bulk create: every node (plus its optional `properties` map of
+   * schema id/name → value) plans and applies inside ONE SQLite transaction
+   * (projection rows + durable local op log commit together, or roll back
+   * completely on the first invalid node/property), then pushes once.
+   */
+  async createObjectsAtomic(
+    bodies: Record<string, unknown>[],
+    options: { push?: boolean | undefined } = {},
+  ): Promise<Array<{ id: string; object: unknown }>> {
+    const envelopes: Envelope[] = [];
+    const plans = bodies.map((body) => {
+      const plan = this.planObjectCreate(body);
+      envelopes.push(this.makeEnvelope(plan.opType, plan.payload, [plan.id]));
+      if (body.properties !== undefined) {
+        if (typeof body.properties !== "object" || body.properties === null || Array.isArray(body.properties)) {
+          throw new CliError(EXIT.usage, `properties for ${plan.id} must be an object of schema id/name → value`);
+        }
+        for (const [ref, rawValue] of Object.entries(body.properties)) {
+          const schema = this.resolvePropertySchemaForWrite(ref);
+          const multiValue = schema.multi && schema.type !== "multi_select";
+          const values = multiValue && Array.isArray(rawValue) ? rawValue : [rawValue];
+          if (schema.type === "multi_select") {
+            const ids = this.resolveSelectElements(schema, rawValue);
+            envelopes.push(
+              this.makeEnvelope("property.set", { objectId: plan.id, propertySchemaId: schema.id, idx: 0, value: ids }, [plan.id]),
+            );
+            continue;
+          }
+          if (schema.type === "select") {
+            if (Array.isArray(rawValue)) {
+              throw new CliError(EXIT.usage, `${schema.name}: single-select takes one option id or label`);
+            }
+            const [id] = this.resolveSelectElements(schema, rawValue);
+            envelopes.push(
+              this.makeEnvelope("property.set", { objectId: plan.id, propertySchemaId: schema.id, idx: 0, value: id }, [plan.id]),
+            );
+            continue;
+          }
+          for (const [idx, value] of values.entries()) {
+            envelopes.push(
+              this.makeEnvelope("property.set", { objectId: plan.id, propertySchemaId: schema.id, idx, value }, [plan.id]),
+            );
+          }
+        }
+      }
+      return plan;
+    });
+    this.store.database.transaction(() => {
+      this.engine.enqueueMany(envelopes);
+    })();
+    if (options.push !== false) await this.push();
+    return plans.map((plan) => ({ id: plan.id, object: this.fullObject(this.requireNode(plan.id)) }));
   }
 
   /** object.update from the retired REST patch body. */
@@ -1670,7 +1821,6 @@ export class LocalWorkspace {
   private requireClass(id: string): void {
     const row = this.store.database.prepare("SELECT 1 FROM class WHERE id = ? AND active = 1").get(id);
     if (row === undefined) {
-      console.error("REQUIRE-CLASS-FAIL", id, new Error("x").stack?.split("\n").slice(2, 10).join(" ~ "));
       throw new CliError(EXIT.domain, `class ${id} does not exist`);
     }
   }

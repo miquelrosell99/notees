@@ -2,7 +2,8 @@
 /**
  * `notees` — the Notees CLI.
  *
- * Every command supports --json (stable machine output), --server <url> and
+ * Every command supports --json (stable machine output; JSON-dump commands
+ * also emit pure JSON when stdout is piped), --verbose, --server <url> and
  * --key <credential> (env NOTEES_SERVER / NOTEES_API_KEY as fallbacks), the
  * global --workspace <name|id> (env NOTEES_WORKSPACE) and --profile. The
  * credential is whatever the server resolves: the operator key, a user API
@@ -120,6 +121,7 @@ import {
 } from "./markdown-export.js";
 import { buildJsonArchiveDocument } from "./json-export.js";
 import { runLogseqDbImport } from "./import-logseq-db.js";
+import { runTreeImport } from "./import-tree.js";
 import { resolveServeConfig } from "./serve/config.js";
 import { createCiteRenderer } from "./serve/cite.js";
 import { dispatchDocument } from "./serve/document.js";
@@ -159,6 +161,7 @@ const defaultIo: CliIo = {
 
 interface GlobalOptions {
   json?: boolean;
+  verbose?: boolean;
   server?: string;
   key?: string;
   workspace?: string;
@@ -207,8 +210,15 @@ async function submitEnvelope(
   if (options.push !== false) await warnIfPushPending(ctx, local);
 }
 
-function emit(ctx: CommandContext, human: string, machine: unknown): void {
-  if (ctx.opts.json) {
+/**
+ * `--json` is the explicit machine surface. Commands whose human output is a
+ * JSON dump (`object get`, `object update`, `object property set`, …) pass
+ * `jsonWhenPiped` so piping stdout also yields pure JSON with zero prose
+ * decoration; tables, previews, raw exports, and scalar ids keep their
+ * script-friendly plain output unless `--json` is passed.
+ */
+function emit(ctx: CommandContext, human: string, machine: unknown, options: { jsonWhenPiped?: boolean } = {}): void {
+  if (ctx.opts.json === true || (ctx.io.isTty !== true && options.jsonWhenPiped === true)) {
     ctx.io.stdout.write(`${JSON.stringify(machine, null, 2)}\n`);
   } else {
     ctx.io.stdout.write(human);
@@ -305,7 +315,10 @@ function resolveKey(
 
 async function objectGet(ctx: CommandContext, id: string): Promise<void> {
   const body = await (await ctx.local()).getObject(id);
-  emit(ctx, `${objectMembershipLines(body.object)}\n\n${JSON.stringify(body.object, null, 2)}\n`, body);
+  if (ctx.opts.json !== true && ctx.io.isTty === true) {
+    ctx.io.stderr.write(`${objectMembershipLines(body.object)}\n\n`);
+  }
+  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, body, { jsonWhenPiped: true });
 }
 
 /**
@@ -353,11 +366,12 @@ async function objectGetMany(ctx: CommandContext, ids: string[]): Promise<void> 
     }
   }
   const human = objects.map((object) => `${JSON.stringify(object, null, 2)}\n`).join("");
-  emit(ctx, human, { objects, missing });
+  emit(ctx, human, { objects, missing }, { jsonWhenPiped: true });
 }
 
 /** Shared create-body assembly for `object create` / `object upsert`. */
 function buildCreateBody(options: {
+  id?: string;
   isEmbedded?: boolean;
   isClass?: boolean;
   name?: string;
@@ -369,6 +383,7 @@ function buildCreateBody(options: {
   // rejected server-side alongside --parent/--class); --isEmbedded/--no-isEmbedded set
   // the render bit (server default: true when parentless, false when
   // parented).
+  if (options.id !== undefined) body.id = options.id;
   if (options.isClass === true) body.isClass = true;
   if (options.isEmbedded !== undefined) body.isEmbedded = options.isEmbedded;
   if (options.name !== undefined) body.name = options.name;
@@ -424,7 +439,10 @@ function nonNegativeIntOption(raw: string | undefined, flag: string): number | u
   return value;
 }
 
+const UUID_FLAG_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function objectCreate(ctx: CommandContext, options: {
+  id?: string;
   isEmbedded?: boolean;
   isClass?: boolean;
   name?: string;
@@ -450,6 +468,9 @@ async function objectCreate(ctx: CommandContext, options: {
   const contentAst = parseContentAstOption(options.content);
   if (contentAst !== undefined && options.name !== undefined) {
     failUsage("--name and --content are mutually exclusive (--name becomes one text token; --content carries the whole contentAst)");
+  }
+  if (options.id !== undefined && !UUID_FLAG_PATTERN.test(options.id)) {
+    failUsage(`--id expects a UUID (got "${options.id}")`);
   }
   const local = await ctx.local();
   const created = await local.createObject(
@@ -845,7 +866,7 @@ async function objectUpdate(ctx: CommandContext, id: string, options: {
   const local = await ctx.local();
   const updated = await local.updateObject(id, body);
   await warnIfPushPending(ctx, local);
-  emit(ctx, `${JSON.stringify(updated.object, null, 2)}\n`, updated);
+  emit(ctx, `${JSON.stringify(updated.object, null, 2)}\n`, updated, { jsonWhenPiped: true });
 }
 
 /**
@@ -2322,7 +2343,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.6.16";
+export const CLI_VERSION = "4.7.0";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -2783,7 +2804,7 @@ async function objectPropertySet(
   }
   await setProperty(ctx, id, schema.id, parsed, idx);
   const body = await (await ctx.local()).getObject(id);
-  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object, ...machineExtra });
+  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object, ...machineExtra }, { jsonWhenPiped: true });
 }
 
 /**
@@ -2920,7 +2941,7 @@ async function objectPropertyDelete(
   if (!Number.isInteger(idx) || idx < 0) failUsage("--idx must be a non-negative integer");
   await deleteProperty(ctx, id, schema.id, idx);
   const body = await (await ctx.local()).getObject(id);
-  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object });
+  emit(ctx, `${JSON.stringify(body.object, null, 2)}\n`, { objectId: id, schemaId: schema.id, schemaName: schema.name, idx, object: body.object }, { jsonWhenPiped: true });
 }
 
 // --- covers --------------------------------------------------------------------
@@ -3270,7 +3291,7 @@ async function propertyRename(ctx: CommandContext, schemaRef: string, name: stri
   );
   await local.push();
   const body = { propertySchema: (local.getPropertySchema(schema.id) as unknown as { propertySchema: ApiPropertySchema }).propertySchema };
-  emit(ctx, `${JSON.stringify(body.propertySchema, null, 2)}\n`, body);
+  emit(ctx, `${JSON.stringify(body.propertySchema, null, 2)}\n`, body, { jsonWhenPiped: true });
 }
 
 // --- property audit -------------------------------------------------------------
@@ -3477,7 +3498,7 @@ async function propertyBind(
   );
   await local.push();
   const res = { binding: local.classPropertyBinding(klass.id, schema.id) ?? { propertySchemaId: schema.id, active: true } };
-  emit(ctx, `${JSON.stringify(res.binding, null, 2)}\n`, { classId: klass.id, ...res });
+  emit(ctx, `${JSON.stringify(res.binding, null, 2)}\n`, { classId: klass.id, ...res }, { jsonWhenPiped: true });
 }
 
 async function propertyUnbind(ctx: CommandContext, classRef: string, schemaRef: string): Promise<void> {
@@ -5659,6 +5680,11 @@ function ctxOf(command: Command, options: { allowMissingKey?: boolean } = {}): C
             storeDir: join(dirname(statePath), "stores"),
             statePath,
             stateKey,
+            ...(opts.verbose === true ? { verbose: true } : {}),
+            onDiagnostic: (message) => {
+              const io = (root.getOptionValue("__io") as CliIo | undefined) ?? defaultIo;
+              if (opts.json !== true) io.stderr.write(`note: ${message}\n`);
+            },
           });
           return session;
         })();
@@ -6338,7 +6364,8 @@ function buildProgram(): Command {
     .name("notees")
     .description("Notees CLI")
     .version(CLI_VERSION)
-    .option("--json", "stable machine-readable output")
+    .option("--json", "stable machine-readable output (also automatic for structured commands when stdout is piped)")
+    .option("--verbose", "show sync phase progress and benign sync diagnostics on stderr", false)
     .option("--server <url>", "server base URL (env NOTEES_SERVER, else `notees config set server`; required if neither)")
     .option("--key <credential>", "operator key, user API key, or session token (env NOTEES_API_KEY)")
     .option("--workspace <name|id>", "workspace for the object API (env NOTEES_WORKSPACE, else `notees config set workspace`; default: the server's default workspace)", undefined)
@@ -6362,6 +6389,7 @@ function buildProgram(): Command {
   object
     .command("create")
     .description("create an object (prints the new id)")
+    .option("--id <uuid>", "create with this exact UUID (deterministic creation, e.g. a date chain; exit 4 if it already exists)")
     .option("--isClass", "declare a class node (a root: no --parent/--class/--isEmbedded)")
     .addOption(
       new Option("--isEmbedded", "create embedded in the parent's body (the Block role — the server default when parented)").default(
@@ -7194,7 +7222,35 @@ function buildProgram(): Command {
       },
     );
 
-  const importCmd = program.command("import").description("import operations (bibtex / csl-json / zotero-rdf sources)");
+  const importCmd = program
+    .command("import")
+    .description(
+      "import operations: an atomic JSON node tree (tree --file tree.json), or bibliographic/reading sources (bibtex / csl-json / zotero-rdf / koreader / logseq-db)",
+    );
+  importCmd
+    .command("tree")
+    .description(
+      "import a JSON node tree (a node object or array of nodes with nested children) in ONE atomic op transaction; emits JSONL per-node progress on stderr",
+    )
+    .requiredOption("--file <tree.json>", "the JSON tree file ('-' reads stdin)")
+    .option("--parent <id>", "create the tree's roots under this existing node (default: workspace root)")
+    .option("--dry-run", "validate the tree and report the plan without writing", false)
+    .option("--skip-existing", "reuse nodes whose explicit id already exists instead of failing (idempotent re-runs)", false)
+    .action(async (options: { file: string; parent?: string; dryRun?: boolean; skipExisting?: boolean }, command: Command) => {
+      const ctx = ctxOf(command);
+      const local = await ctx.local();
+      const report = await runTreeImport(local, ctx.io, {
+        file: options.file,
+        ...(options.parent !== undefined ? { parent: options.parent } : {}),
+        ...(options.dryRun === true ? { dryRun: true } : {}),
+        ...(options.skipExisting === true ? { skipExisting: true } : {}),
+      });
+      await warnIfPushPending(ctx, local);
+      const human = report.nodes
+        .map((entry) => `${entry.existing ? "=" : "+"} ${entry.path}  ${entry.id}${entry.existing ? " (existing)" : ""}`)
+        .join("\n") + `\n${report.dryRun ? "dry run: " : ""}${report.created} created, ${report.existing} existing\n`;
+      emit(ctx, human, report);
+    });
   const importOptions = (cmd: Command): Command =>
     cmd
       .option("--dry-run", "plan only: report per-entry actions and planned fills/schemas, write nothing", false)
@@ -7347,10 +7403,51 @@ function buildProgram(): Command {
   return program;
 }
 
+export type CliErrorType = "usage" | "auth" | "conflict" | "network" | "domain" | "local" | "internal";
+
+function classifyError(exitCode: number, error: unknown): { type: CliErrorType; code?: string } {
+  const wireCode = (error as { details?: { code?: unknown } } | null)?.details?.code;
+  const code = typeof wireCode === "string" ? wireCode : undefined;
+  if (exitCode === EXIT.usage) return { type: "usage", ...(code !== undefined ? { code } : {}) };
+  if (exitCode === EXIT.auth) return { type: "auth", ...(code !== undefined ? { code } : {}) };
+  if (exitCode === EXIT.conflict) return { type: "conflict", ...(code !== undefined ? { code } : {}) };
+  if (exitCode === EXIT.network) return { type: "network", ...(code !== undefined ? { code } : {}) };
+  if (error instanceof CliError) return { type: "domain", ...(code !== undefined ? { code } : {}) };
+  const sysCode = (error as { code?: unknown } | null)?.code;
+  if (
+    (error instanceof Error && error.message.includes("NODE_MODULE_VERSION")) ||
+    (typeof sysCode === "string" && (/^E[A-Z]+$/.test(sysCode) || sysCode.startsWith("SQLITE_")))
+  ) {
+    return { type: "local", ...(typeof sysCode === "string" ? { code: sysCode } : {}) };
+  }
+  return { type: "internal" };
+}
+
 /** Parse and run argv (user-style, without node/script prefix); resolves to the process exit code. */
 export async function run(argv: string[], io: CliIo = defaultIo): Promise<number> {
   const program = buildProgram();
-  program.setOptionValue("__io", io);
+  let wroteStdout = false;
+  const trackedIo: CliIo = {
+    ...io,
+    stdout: {
+      write: (chunk: string) => {
+        wroteStdout = true;
+        return io.stdout.write(chunk);
+      },
+    },
+  };
+  program.setOptionValue("__io", trackedIo);
+  const machineErrors = argv.includes("--json") || io.isTty !== true;
+  const reportError = (exitCode: number, message: string, error: unknown, details?: unknown): void => {
+    const { type, code } = classifyError(exitCode, error);
+    if (machineErrors && !wroteStdout) {
+      trackedIo.stdout.write(
+        `${JSON.stringify({ error: { type, ...(code !== undefined ? { code } : {}), message, exitCode, ...(details !== undefined ? { details } : {}) } }, null, 2)}\n`,
+      );
+    }
+    io.stderr.write(`notees: ${message}\n`);
+  };
+
   try {
     await program.parseAsync(argv, { from: "user" });
     return EXIT.ok;
@@ -7358,11 +7455,11 @@ export async function run(argv: string[], io: CliIo = defaultIo): Promise<number
     if (error instanceof CommanderError) {
       if (error.exitCode === 0) return EXIT.ok; // --help / --version
       const message = error.message.length > 0 ? error.message : "invalid usage";
-      io.stderr.write(`notees: ${message}\n`);
+      reportError(EXIT.usage, message, new CliError(EXIT.usage, message));
       return EXIT.usage;
     }
     if (error instanceof CliError) {
-      io.stderr.write(`notees: ${error.message}\n`);
+      reportError(error.exitCode, error.message, error, error.details);
       return error.exitCode;
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -7370,12 +7467,13 @@ export async function run(argv: string[], io: CliIo = defaultIo): Promise<number
       // The native store module was built for a different Node ABI (a global
       // install rebuilt under another node) — name the remedy instead of
       // dumping the raw loader stack.
-      io.stderr.write(
-        `notees: better-sqlite3 was built for a different Node.js ABI — rebuild it under node ${process.version} ` +
-          "(reinstall the CLI, or run npm rebuild better-sqlite3 in its install dir); `notees doctor` checks this\n",
-      );
+      const remedy =
+        `better-sqlite3 was built for a different Node.js ABI — rebuild it under node ${process.version} ` +
+        "(reinstall the CLI, or run npm rebuild better-sqlite3 in its install dir); `notees doctor` checks this";
+      reportError(EXIT.domain, remedy, error);
+      return EXIT.domain;
     }
-    io.stderr.write(`notees: unexpected error: ${message}\n`);
+    reportError(EXIT.domain, `internal error: ${message}`, error);
     return EXIT.domain;
   }
 }

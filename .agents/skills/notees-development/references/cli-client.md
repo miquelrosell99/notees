@@ -39,9 +39,19 @@ and the monorepo root's `docs/developers/development.md`.
    envelope v4, `notees-json-archive` v1, `v2.0.0-mN` tags) stay exact; no
    narrative v1/v2 qualifiers or M1–M5 milestone labels.
 7. **`--json` is the stable machine surface.** The JSON output shape is
-   additive-only; human-readable text may change freely. Exit codes follow
-   `src/exit-codes.ts` (0 ok, 1 domain, 2 usage, 3 auth, 4 conflict, 5 network)
-   — a changed exit code is a breaking change.
+   additive-only; human-readable text may change freely. JSON-dump commands
+   (`object get`, `object get --ids`, `object update`, `object property
+   set/delete`, `property get`, `class property set`) also emit pure JSON on
+   non-TTY stdout (`emit(..., { jsonWhenPiped: true })`); prose decoration
+   goes to stderr on a TTY, never stdout. Envelopes stay resource-keyed
+   (`{"object": …}`, `{"children": […], "total": N}`, `{"objects": […],
+   "missing": […]}`), and failures in `--json`/non-TTY mode emit
+   `{"error": {"type", "code"?, "message", "exitCode"}}` with `type` in
+   `usage | auth | conflict | network | domain | local | internal` (only a
+   typed `TransportError` `network_error` maps to exit 5 — never a bare
+   `TypeError`). Exit codes follow `src/exit-codes.ts` (0 ok, 1 domain, 2
+   usage, 3 auth, 4 conflict, 5 network) — a changed exit code is a breaking
+   change.
 
 ## Commands
 
