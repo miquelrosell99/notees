@@ -22,8 +22,9 @@ Reference (all in the Notees monorepo):
 - Postpone: ``apps/web/src/features/calendar/calendarRows.ts``
   (``taskPostponeTargetOf`` — Scheduled-only, point-only, non-recurring)
 - Projects: ``apps/web/src/features/classview/taskProjects.ts`` (explicit
-  Project values → root page → "No project"; open tasks only; a date-chain
-  root is scaffolding, not a project)
+  Project values resolving to project-classed nodes → the root page when it
+  is itself project-classed → "No project"; open tasks only; a plain page
+  root or a date-chain root names no project)
 """
 
 from __future__ import annotations
@@ -224,13 +225,11 @@ def task_members(
 
 _TIME_OF_DAY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
-#: The journal's date-chain classes — a root riding the chain is
-#: scaffolding, not a project context.
-_DATE_CHAIN_CLASSES: tuple[str, ...] = (
-    system_class_uuid("year"),
-    system_class_uuid("month"),
-    system_class_uuid("day"),
-)
+#: Only nodes carrying the project class ever appear as project contexts
+#: (SCHEMA.md "Task management" — the Projects group lists project-classed
+#: nodes only). A root riding the journal's date chain never carries it, so
+#: the date-chain exclusion rides along.
+_PROJECT_CLASS: str = system_class_uuid("project")
 
 
 def is_valid_time_of_day(value: str) -> bool:
@@ -480,8 +479,9 @@ def task_project_contexts(facts: Sequence[TaskFacts]) -> dict[str, list[str]]:
     """The Projects-group derivation: project id (or :data:`PROJECT_NONE_ID`)
     → the OPEN task ids riding it, in input order. Explicit Project values
     win (multi — one task may ride several projects); the structural
-    fallback is the task's root page; neither → the "No project" bucket.
-    Closed tasks are excluded from the derivation entirely."""
+    fallback is the task's root page when that root carries the project
+    class (``root_page_of`` already enforces it); neither → the "No project"
+    bucket. Closed tasks are excluded from the derivation entirely."""
     by_project: dict[str, list[str]] = {}
     for task in facts:
         if task.closed:
@@ -508,9 +508,10 @@ def _row_value(props: Sequence[EffectiveProperty], schema_id: str) -> Any:
 
 def root_page_of(node_id: str, rows_by_id: Mapping[str, NodeRow]) -> str | None:
     """The task's structural project fallback: the top-level ancestor (the
-    breadcrumb root), or None when the task IS its own root or the root
-    rides the journal's date chain (scaffolding, not a project). The walk is
-    cycle-guarded like the web's."""
+    breadcrumb root) WHEN it carries the project class, else None — a task
+    that IS its own root, a plain (non-project) page root, or a root riding
+    the journal's date chain all name no project (scaffolding or outline
+    placement, not membership). The walk is cycle-guarded like the web's."""
     seen: set[str] = set()
     current = rows_by_id.get(node_id)
     root: str | None = None
@@ -525,7 +526,7 @@ def root_page_of(node_id: str, rows_by_id: Mapping[str, NodeRow]) -> str | None:
     root_row = rows_by_id.get(root)
     if root_row is None:
         return None
-    if any(class_id in _DATE_CHAIN_CLASSES for class_id in root_row.class_ids):
+    if _PROJECT_CLASS not in root_row.class_ids:
         return None
     return root
 
@@ -544,8 +545,10 @@ def task_facts_of(
     (the closedness read — an unknown option id reads as no label, never as
     closed). ``live_node_ids`` filters the explicit Project refs to nodes
     that resolve (the web's ``getNode(ref) !== undefined`` guard); None
-    accepts every ref. ``rows_by_id`` feeds the root-page fallback walk;
-    None reads no structural fallback.
+    accepts every ref. When ``rows_by_id`` is at hand, refs must also carry
+    the project class — the read-time half of the web's explicit-ref filter.
+    ``rows_by_id`` feeds the root-page fallback walk; None reads no
+    structural fallback.
 
     Fail loud (the web idiom): a present-but-corrupt Repeat value or
     metadata throws — corrupt never reads as "plain".
@@ -580,6 +583,13 @@ def task_facts_of(
             continue
         if live_node_ids is not None and ref not in live_node_ids:
             continue
+        # The web's read-time guard: only project-classed targets count
+        # (write-time targetClassFilter guarantees it for new values; the
+        # read filters legacy/defensive rows when the node rows are at hand).
+        if rows_by_id is not None:
+            ref_row = rows_by_id.get(ref)
+            if ref_row is not None and _PROJECT_CLASS not in ref_row.class_ids:
+                continue
         if ref not in projects:
             projects.append(ref)
 

@@ -653,15 +653,29 @@ describe("Task sections (tasks hub)", () => {
     ).not.toContain("1");
   });
 
-  it("the Projects group lists the tasks' project contexts — explicit property, containing page, No project — and scopes the collection", async () => {
+  it("the Projects group lists the tasks' project contexts — explicit property, project-classed root page, No project — and scopes the collection", async () => {
     const client = await seedClient();
     await taskStatus(client);
-    // A task nested under a project page (the containing-page fallback)…
-    const alpha = await client.createObject({ isEmbedded: false, name: "Alpha project" });
+    // A task nested under a project-classed page (the containing-page
+    // fallback counts only when the root carries the project class)…
+    const alpha = await client.createObject({
+      isEmbedded: false,
+      name: "Alpha project",
+      classIds: [SYSTEM_CLASS_UUIDS.project],
+    });
     const nested = await client.createObject({
       isEmbedded: false,
       parentId: alpha,
       name: "Nested task",
+      classIds: [SYSTEM_CLASS_UUIDS.task],
+    });
+    // …a task nested under a PLAIN page — outline placement, not membership:
+    // it lands in "No project"…
+    const note = await client.createObject({ isEmbedded: false, name: "Plain note" });
+    await client.createObject({
+      isEmbedded: false,
+      parentId: note,
+      name: "Buried task",
       classIds: [SYSTEM_CLASS_UUIDS.task],
     });
     // …a task linked through the explicit Project property (the property's
@@ -677,7 +691,7 @@ describe("Task sections (tasks hub)", () => {
       classIds: [SYSTEM_CLASS_UUIDS.task],
     });
     await client.setProperty(linked, SYSTEM_PROPERTY_UUIDS.project, { nodeId: beta }, 0);
-    // …and a task with neither context.
+    // …and a task with no context at all.
     await client.createObject({
       isEmbedded: false,
       name: "Loose task",
@@ -697,11 +711,13 @@ describe("Task sections (tasks hub)", () => {
     expect(await screen.findByText("Nested task")).toBeDefined();
     expect(screen.queryByText("Linked task")).toBeNull();
     expect(screen.queryByText("Loose task")).toBeNull();
+    expect(screen.queryByText("Buried task")).toBeNull();
     fireEvent.click(panel.getByRole("button", { name: /^Beta project/ }));
     expect(await screen.findByText("Linked task")).toBeDefined();
     expect(screen.queryByText("Nested task")).toBeNull();
     fireEvent.click(panel.getByRole("button", { name: /^No project/ }));
     expect(await screen.findByText("Loose task")).toBeDefined();
+    expect(await screen.findByText("Buried task")).toBeDefined();
     expect(screen.queryByText("Nested task")).toBeNull();
 
     // The sweeps keep working untouched beside the projects.
@@ -715,7 +731,11 @@ describe("Task sections (tasks hub)", () => {
     const client = await seedClient();
     await taskStatus(client);
     for (const name of ["Alpaca venture", "Bamboo venture"]) {
-      const page = await client.createObject({ isEmbedded: false, name });
+      const page = await client.createObject({
+        isEmbedded: false,
+        name,
+        classIds: [SYSTEM_CLASS_UUIDS.project],
+      });
       await client.createObject({
         isEmbedded: false,
         parentId: page,

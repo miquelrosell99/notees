@@ -88,10 +88,12 @@ def _facts(task: dict[str, Any]) -> TaskFacts:
         repeat=parse_recurrence_rule(task["repeat"]) if task["repeat"] is not None else None,
         completed_occurrences=tuple((task["repeatMetadata"] or {}).get("completedOccurrences", ())),
         project_ids=tuple(task["projects"]),
-        # The vector's rootPage kinds resolve structurally: a "page" root is
-        # a live fallback, a "date-chain" root is scaffolding (None), a null
-        # rootPage is the task's own root (None).
-        root_page_id=f"root-of-{task['id']}" if task["rootPage"] == "page" else None,
+        # The vector's rootPage kinds resolve structurally: a "project-page"
+        # root is a live fallback, a plain "page" root names no project (the
+        # production read enforces the project class on the root), a
+        # "date-chain" root is scaffolding (None), and a null rootPage is
+        # the task's own root (None).
+        root_page_id=f"root-of-{task['id']}" if task["rootPage"] == "project-page" else None,
     )
 
 

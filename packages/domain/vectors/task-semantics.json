@@ -1,6 +1,6 @@
 {
   "$comment": "Shared task-semantics golden vectors (SCHEMA.md 'Task management'). Language-independent: every date is a local-civil ISO day (YYYY-MM-DD), every time a 24h wall-clock 'HH:MM' — no timezones, no epoch timestamps. Both reference suites consume this file verbatim: the web suite (apps/web/test/task-vectors.test.tsx) runs it against the TypeScript reference (the hub section ASTs, taskReminderMomentOf, taskPostponeTargetOf, the task-closed-sync write seam), and the GTK suite (clients/gtk/tests/test_task_vectors.py) runs it against the Python port. A semantic change lands here first; both suites must stay green on the same bytes.",
-  "version": 1,
+  "version": 2,
   "clock": {
     "today": "2026-03-11",
     "now": "2026-03-11T14:30"
@@ -340,7 +340,7 @@
       "repeat": null,
       "repeatMetadata": null,
       "projects": [],
-      "rootPage": "page",
+      "rootPage": "project-page",
       "expect": {
         "closed": false,
         "drivingDate": null,
@@ -349,6 +349,25 @@
         "reminder": null,
         "postpone": { "eligible": false },
         "project": { "kind": "rootPage" }
+      }
+    },
+    {
+      "id": "project-plain-page-root",
+      "status": null,
+      "scheduled": null,
+      "deadline": null,
+      "repeat": null,
+      "repeatMetadata": null,
+      "projects": [],
+      "rootPage": "page",
+      "expect": {
+        "closed": false,
+        "drivingDate": null,
+        "sections": ["all", "unscheduled"],
+        "review": false,
+        "reminder": null,
+        "postpone": { "eligible": false },
+        "project": { "kind": "none" }
       }
     },
     {

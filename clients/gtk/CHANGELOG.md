@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-17
+
+- **feat(core,tests): the Tasks hub Projects group lists project-classed nodes only (lockstep with the web reference, owner ruling).** `root_page_of` now requires the project class on the root row — a plain page root names no project (outline placement is not membership), which also subsumes the date-chain exclusion; `_DATE_CHAIN_CLASSES` retires. `task_facts_of` filters explicit Project refs to project-classed targets whenever the node rows are at hand (the read-time half of the web's filter; write-time `targetClassFilter` already guarantees it for new values). The shared golden vectors gain the `rootPage: "project-page"` kind + the `project-plain-page-root` case (`task-semantics.json` v2, consumed verbatim). No wire/protocol/seed change.
+  - Verification: full `uv run pytest` 1930 passed / 6 skipped / 2 xfailed; `uv run ruff check` clean; `uv run mypy src` clean (78 source files).
+  - Files: `src/notees_gtk/core/tasks.py`, `tests/test_task_vectors.py`, `tests/test_tasks.py`, `CHANGELOG.md`.
+
 ## 2026-12-16
 
 - **feat(crypto,api,sync): automatic pre-v4 legacy archive import + v4 re-checkpoint (lockstep with TS and Flutter).** `core/protocol/crypto.py` adds `decrypt_legacy_envelope` (+ `KeyringCrypto` / `WorkspaceKeyCrypto.decrypt_legacy_envelope`) opening archived rows under the legacy `<id>.<workspaceId>` AAD. `SnapshotMeta` accepts `legacy_envelope_count` / `legacy_max_seq` (default 0); `NoteesClient.catch_up_legacy` calls `POST /api/relay/v2/legacy-catch-up`. `SyncEngine.pull` imports archived pages from the stored cursor up to `legacy_max_seq` before v4 catch-up and lets the existing snapshot-upload gate publish the v4 checkpoint that clears the server archive — no old-device-first step. `legacyEnvelopeV3` vector pinned; `TestLegacyArchiveImport` covers new-device import → v4 checkpoint → second-device snapshot restore.

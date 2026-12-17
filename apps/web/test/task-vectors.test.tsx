@@ -68,7 +68,7 @@ interface TaskVector {
   repeat: string | null;
   repeatMetadata: Record<string, unknown> | null;
   projects: string[];
-  rootPage: "page" | "date-chain" | null;
+  rootPage: "page" | "project-page" | "date-chain" | null;
   expect: {
     closed: boolean;
     drivingDate: string | null;
@@ -266,10 +266,20 @@ describe("task-semantics vectors (the hub reference)", () => {
     const rootPageIds = new Map<string, string>();
     for (const vector of VECTORS.tasks) {
       let parentId: string | undefined;
-      if (vector.rootPage === "page") {
+      if (vector.rootPage === "page" || vector.rootPage === "project-page") {
         let pageId = rootPageIds.get(vector.id);
         if (pageId === undefined) {
-          pageId = await client.createObject({ isEmbedded: false, name: `Root of ${vector.id}` });
+          pageId = await client.createObject({
+            isEmbedded: false,
+            name: `Root of ${vector.id}`,
+            // Only a root carrying the project class is a project context;
+            // a plain page root names no project (SCHEMA.md "Task
+            // management" — the Projects group lists project-classed
+            // nodes only).
+            ...(vector.rootPage === "project-page"
+              ? { classIds: [SYSTEM_CLASS_UUIDS.project] }
+              : {}),
+          });
           rootPageIds.set(vector.id, pageId);
         }
         parentId = pageId;

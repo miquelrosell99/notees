@@ -275,13 +275,20 @@ def effective_prop(
 
 
 class TestRootPage:
-    def test_the_top_level_ancestor_is_the_fallback(self) -> None:
+    def test_a_project_classed_root_is_the_fallback(self) -> None:
         rows = {
             "task": node_row("task", parent_id="block"),
             "block": node_row("block", parent_id="page"),
-            "page": node_row("page"),
+            "page": node_row("page", class_ids=(system_class_uuid("project"),)),
         }
         assert root_page_of("task", rows) == "page"
+
+    def test_a_plain_page_root_names_no_project(self) -> None:
+        rows = {
+            "task": node_row("task", parent_id="page"),
+            "page": node_row("page"),
+        }
+        assert root_page_of("task", rows) is None
 
     def test_own_root_and_date_chain_roots_name_no_project(self) -> None:
         assert root_page_of("task", {"task": node_row("task")}) is None
@@ -372,7 +379,10 @@ class TestFactsAdapter:
             effective_prop(REPEAT, "RRULE:FREQ=WEEKLY", metadata={"completedOccurrences": ["2026-03-11"]}),
             effective_prop(PROJECT, {"nodeId": "proj-a"}),
         ]
-        rows = {"task": node_row("task", parent_id="page"), "page": node_row("page")}
+        rows = {
+            "task": node_row("task", parent_id="page"),
+            "page": node_row("page", class_ids=(system_class_uuid("project"),)),
+        }
         built = task_facts_of("task", props, status_options=STATUS_OPTIONS, rows_by_id=rows)
         assert built.closed is False
         assert built.status_label == "Doing"
@@ -402,6 +412,17 @@ class TestFactsAdapter:
         props = [effective_prop(PROJECT, {"nodeId": "ghost"})]
         built = task_facts_of("task", props, status_options=STATUS_OPTIONS, live_node_ids=frozenset({"proj-a"}))
         assert built.project_ids == ()
+
+    def test_non_project_refs_drop_when_rows_are_at_hand(self) -> None:
+        # The read-time half of the web's filter: an explicit Project ref
+        # resolving to a node WITHOUT the project class names no project.
+        props = [effective_prop(PROJECT, {"nodeId": "note-a"})]
+        plain_rows = {"note-a": node_row("note-a")}
+        built = task_facts_of("task", props, status_options=STATUS_OPTIONS, rows_by_id=plain_rows)
+        assert built.project_ids == ()
+        classed_rows = {"note-a": node_row("note-a", class_ids=(system_class_uuid("project"),))}
+        built = task_facts_of("task", props, status_options=STATUS_OPTIONS, rows_by_id=classed_rows)
+        assert built.project_ids == ("note-a",)
 
     def test_corrupt_repeat_throws(self) -> None:
         with pytest.raises(ValueError):
