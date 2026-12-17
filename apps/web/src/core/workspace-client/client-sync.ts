@@ -55,11 +55,60 @@ export class WorkspaceClientSync {
    * are pushed first (local-first, never lost).
    */
   async bootstrapWorkspace(workspaceId: string): Promise<void> {
+    await this.prepareEngine(workspaceId);
+    // The sync cycle may reject (offline transport, unreachable relay). The
+    // client-seed gate below must still run: a keyed OFFLINE workspace (Task
+    // 9 — keyed at creation, device-local custody) has no server shim to
+    // seed it, and its empty store would stay seedless forever. The gate is
+    // empty-store-only, so a mid-sync snapshot restore still suppresses
+    // reseeding; the error re-throws below exactly as before.
+    let syncError: unknown = null;
+    try {
+      await this.ctx.requireEngine().sync();
+    } catch (error) {
+      syncError = error;
+    }
+    this.seedWorkspaceIfEmpty(workspaceId);
+    if (syncError !== null) throw syncError;
+    // Bootstrap notifies unconditionally (the engine callbacks above also
+    // fired): sync failures reject before the onPull callback runs, and the
+    // initial UI seed must refresh either way.
+    this.ctx.notify();
+  }
+
+  /**
+   * The stale-while-revalidate boot: builds the engine and resolves once it
+   * exists, then runs the initial sync cycle in the background so the UI
+   * renders the local copy immediately. Catch-up, epoch wipe, snapshot
+   * restore, and the verified self-heal are all states the rendered app
+   * already handles (live apply + the rebuild hero), and writes arriving
+   * during the cycle ride the normal local-first path. The seed gate and
+   * the unconditional notify still run when the cycle settles; a failed
+   * cycle surfaces through the engine status/error callbacks, never here.
+   */
+  async startBackgroundSync(workspaceId: string): Promise<void> {
+    await this.prepareEngine(workspaceId);
+    void (async () => {
+      try {
+        await this.ctx.requireEngine().sync();
+        this.seedWorkspaceIfEmpty(workspaceId);
+        this.ctx.notify();
+      } catch {
+        // Best-effort once detached: a sync failure surfaces via the engine
+        // status/error callbacks (the next syncOnce retries), and a client
+        // closed mid-boot is done with the cycle.
+      }
+    })();
+  }
+
+  /**
+   * Build the sync engine for a workspace open: a fresh session journal,
+   * the sealed engine over the store/transport, and the durable unpushed
+   * backlog replayed into the outbox (those envelopes already had their
+   * session — re-journaling replays would mint phantom undo entries).
+   */
+  private async prepareEngine(workspaceId: string): Promise<EnvelopeCrypto> {
     this.ctx.workspaceId = workspaceId;
-    // A (re)bootstrap starts a fresh session journal: the durable unpushed
-    // backlog replays below through the raw engine path on purpose (those
-    // envelopes already had their session — re-journaling replays would mint
-    // phantom undo entries).
     this.ctx.undoJournal.clear();
     // E2EE-only: the engine seals the wire (encrypt at push, decrypt before
     // apply) and seals/opens snapshots under the workspace keyring's active epoch.
@@ -258,47 +307,35 @@ export class WorkspaceClientSync {
         this.ctx.engine.enqueue(env as Envelope);
       }
     }
-    // The sync cycle may reject (offline transport, unreachable relay). The
-    // client-seed gate below must still run: a keyed OFFLINE workspace (Task
-    // 9 — keyed at creation, device-local custody) has no server shim to
-    // seed it, and its empty store would stay seedless forever. The gate is
-    // empty-store-only, so a mid-sync snapshot restore still suppresses
-    // reseeding; the error re-throws below exactly as before.
-    let syncError: unknown = null;
-    try {
-      await this.ctx.engine.sync();
-    } catch (error) {
-      syncError = error;
+    return crypto;
+  }
+
+  /**
+   * Client-side seeding of an EMPTY KEYED workspace: the server shim
+   * deliberately skips keyed workspaces (they are client-seeded), so the
+   * first keyed device stamps the system seeds itself — local-first via
+   * enqueue, pushed sealed on the next cycle. Seed node ids are fixed
+   * UUIDs: two devices seeding concurrently converge (create-on-existing
+   * is a no-op; applied_envelope dedupes by envelope id). A keyless store
+   * is the server shim's job; a non-empty store is never reseeded.
+   */
+  private seedWorkspaceIfEmpty(workspaceId: string): void {
+    if (!this.storeIsEmpty()) return;
+    const stamp = (opType: string, payload: Record<string, unknown>, affected?: string[]): Envelope =>
+      newEnvelope({
+        workspaceId,
+        actorId: this.ctx.actorId,
+        deviceId: this.ctx.deviceId,
+        client: "seed",
+        hlc: this.ctx.clock.now(),
+        affectedNodeIds: affected ?? [],
+        opType,
+        payload,
+        timestamp: new Date().toISOString(),
+      });
+    for (const envelope of buildSystemSeedEnvelopes(stamp)) {
+      this.ctx.engine!.enqueue(envelope);
     }
-    // Client-side seeding of an EMPTY KEYED workspace: the server shim
-    // deliberately skips keyed workspaces (they are client-seeded), so the
-    // first keyed device stamps the system seeds itself — local-first via
-    // enqueue, pushed sealed on the next cycle. Seed node ids are fixed
-    // UUIDs: two devices seeding concurrently converge (create-on-existing
-    // is a no-op; applied_envelope dedupes by envelope id). A keyless store
-    // is the server shim's job; a non-empty store is never reseeded.
-    if (crypto !== undefined && this.storeIsEmpty()) {
-      const stamp = (opType: string, payload: Record<string, unknown>, affected?: string[]): Envelope =>
-        newEnvelope({
-          workspaceId,
-          actorId: this.ctx.actorId,
-          deviceId: this.ctx.deviceId,
-          client: "seed",
-          hlc: this.ctx.clock.now(),
-          affectedNodeIds: affected ?? [],
-          opType,
-          payload,
-          timestamp: new Date().toISOString(),
-        });
-      for (const envelope of buildSystemSeedEnvelopes(stamp)) {
-        this.ctx.engine.enqueue(envelope);
-      }
-    }
-    if (syncError !== null) throw syncError;
-    // Bootstrap notifies unconditionally (the engine callbacks above also
-    // fired): sync failures reject before the onPull callback runs, and the
-    // initial UI seed must refresh either way.
-    this.ctx.notify();
   }
 
   /** True when the derived store holds no node rows (the client-seed gate). */

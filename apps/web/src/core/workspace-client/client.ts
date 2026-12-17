@@ -231,6 +231,14 @@ export class WorkspaceClient {
     return this.syncDomain.bootstrapWorkspace(workspaceId);
   }
 
+  /**
+   * Stale-while-revalidate boot (the worker path): build the engine, then
+   * sync in the background — the caller renders the local copy immediately.
+   */
+  startBackgroundSync(workspaceId: string): Promise<void> {
+    return this.syncDomain.startBackgroundSync(workspaceId);
+  }
+
   sync(): Promise<void> {
     return this.syncDomain.sync();
   }

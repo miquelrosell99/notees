@@ -397,6 +397,14 @@ export class WorkerCore {
   /** Open (restoring saved bytes when present) and bootstrap the workspace. */
   static async create(options: WorkerCoreOptions): Promise<WorkerCore> {
     const persistent = options.persistent === true;
+    // Stale-while-revalidate boot: a device WITH a local copy renders it
+    // immediately and syncs in the background; a device with NO local copy
+    // keeps the open blocking through the cold restore — there is nothing
+    // to render yet. The self-persisting (OPFS VFS) backend is treated as
+    // "has local state": a genuinely first-ever device renders the empty
+    // chrome with the sync hero while the restore runs behind it, instead
+    // of the connecting screen — the same end state, one modal less.
+    let hadLocal = persistent;
     const store = Store.open(
       options.backend ??
         (options.SQL !== undefined
@@ -414,6 +422,7 @@ export class WorkerCore {
       // byte-level restore at boot.
       const saved = await options.opfs.loadFile(options.fileName);
       if (saved !== null && saved.byteLength > 0) {
+        hadLocal = true;
         await store.restoreAsync(saved);
       }
     }
@@ -456,12 +465,21 @@ export class WorkerCore {
       if (!persistent) core.schedulePersist();
       core.scheduleNotify(change);
     });
+    // The boot flavor: local copy present → the background sync resolves
+    // this create once the engine exists and the cycle runs detached; the
+    // rendered app converges through the normal live-sync surfaces. Cold →
+    // the full cycle (snapshot restore / log replay) blocks the open, and
+    // the connecting screen carries the progress phases.
+    const boot = hadLocal
+      ? client.startBackgroundSync(options.workspaceId)
+      : client.bootstrapWorkspace(options.workspaceId);
     try {
-      await client.bootstrapWorkspace(options.workspaceId);
+      await boot;
     } catch {
       // Local-first: an unreachable relay must not block boot from local
       // bytes; the failure surfaces via onSyncError / engine status and the
-      // next syncOnce() retries.
+      // next syncOnce() retries. (The background path never rejects here —
+      // it resolves once the engine exists.)
     }
     return core;
   }

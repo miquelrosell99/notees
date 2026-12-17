@@ -536,3 +536,83 @@ describe("multiRead", () => {
     ).rejects.toThrow(/not a read method/);
   });
 });
+
+
+describe("stale-while-revalidate boot", () => {
+  it("a device WITH a local copy renders before the sync cycle completes; a cold device waits", async () => {
+    // Prime a persisted image with one page.
+    const { opfs } = createMemoryOpfs();
+    const relay = new MemoryRelay();
+    const core1 = await createCore({
+      opfs,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(relay),
+    });
+    const pageId = await core1.createObject({ isEmbedded: false, name: "Local Copy" });
+    await core1.flush();
+    await core1.close();
+
+    // A transport that holds every catch-up until released.
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gated = new Proxy(new MemoryTransport(relay), {
+      get(target, prop, receiver) {
+        if (prop === "catchUp") {
+          return async (afterSeq: number, limit?: number) => {
+            await blocked;
+            return target.catchUp(afterSeq, limit);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    }) as MemoryTransport;
+
+    // Warm boot: the create RESOLVES with the local state while catch-up
+    // hangs — the UI renders the local copy and syncs behind it.
+    const warmPromise = createCore({ opfs, fileName: FILE, workspaceId: WS, transport: gated });
+    const warmRaced = await Promise.race([
+      warmPromise.then(() => "resolved"),
+      new Promise((resolve) => setTimeout(() => resolve("pending"), 300)),
+    ]);
+    expect(warmRaced).toBe("resolved");
+    const warm = await warmPromise;
+    expect(warm.listPages().map((p) => p.id)).toContain(pageId);
+
+    // Cold boot over an EMPTY opfs against the same gated transport: the
+    // create must NOT resolve until the cycle unblocks — nothing to render.
+    const coldPromise = createCore({
+      opfs: createMemoryOpfs().opfs,
+      fileName: FILE,
+      workspaceId: WS,
+      transport: gated,
+    });
+    const coldRaced = await Promise.race([
+      coldPromise.then(() => "resolved"),
+      new Promise((resolve) => setTimeout(() => resolve("pending"), 300)),
+    ]);
+    expect(coldRaced).toBe("pending");
+
+    // Unblock: the warm cycle converges silently; the cold boot completes
+    // and lands its seeds.
+    release();
+    const cold = await coldPromise;
+    expect(cold.listPages().length).toBeGreaterThan(0);
+
+    // Let the warm core's detached cycle settle before the teardown closes
+    // the store under it (an idle engine, not a racing one).
+    await vi.waitFor(
+      async () => {
+        const status = (await warm.invoke("status", [])) as { status: string };
+        expect(status.status).toBe("idle");
+      },
+      { timeout: 5_000, interval: 50 },
+    );
+
+    await cold.close();
+    await warm.close();
+  });
+});
