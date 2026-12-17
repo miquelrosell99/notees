@@ -235,11 +235,9 @@ if (lockedBanner) {
   ).catch(() => console.log("WARN: banner still up after 120s"));
   console.log("unlock submitted; replay in flight");
 
-  // The shell stays pre-ready until the reconnect's bootstrap completes —
-  // after an epoch wipe that is the FULL decrypting replay (minutes at live
-  // scale), now with live progress ("Catching up… N operations") on the
-  // connecting screen. Wait for the app shell (the sidebar NAVIGATION
-  // landmark), not merely the absence of the connecting text.
+  // The shell renders behind the replay (stale-while-revalidate boot), so
+  // the NAVIGATION landmark alone is not readiness — the readiness gate
+  // below the block waits out the replay itself.
   const settleT0 = Date.now();
   await page.waitForFunction(
     () => document.body.innerText.includes("NAVIGATION"),
@@ -247,6 +245,55 @@ if (lockedBanner) {
     { timeout: 900_000 },
   ).then(() => console.log(`shell settled after unlock in ${((Date.now() - settleT0) / 1000).toFixed(0)}s`))
    .catch(() => console.log("WARN: app shell not up after 15m"));
+}
+
+// READINESS GATE — the shell renders behind the replay (stale-while-revalidate
+// boot), and the in-process replay then saturates the page's main thread for
+// minutes at live scale (or seconds when idle — load-dependent). Driving the
+// palette in that window starves every interaction: the CDP queue backs up
+// and even a 15s waitFor never fires (the smoke wedged for hours on a fresh
+// profile against a million-envelope workspace — every probe eventually
+// passed once the replay freed the main thread, proving the app healthy and
+// the harness racy). Traps that shape the gate: (1) the connecting-screen
+// text clears BEFORE the heavy replay starts — the shell's empty local
+// render answers rAF happily in that early calm, so a short probe samples a
+// lucky window; (2) the sidebar's determinate sync bar (`.nt-sidebar-sync`)
+// marks a measurable catch-up pull in flight. Readiness = the connecting
+// text has cleared AND the main thread answers requestAnimationFrame
+// round-trips SIXTY times in a row (each miss resets the count — a
+// mid-storm lucky frame can't string sixty together; the calm path pays
+// ~2–3s) AND the sync bar has gone. Every credential path rides this gate
+// (unlock or custody-holding key).
+{
+  const readyT0 = Date.now();
+  while (Date.now() - readyT0 < 900_000) {
+    await page.waitForFunction(
+      () => !/Connecting|Catching up/i.test(document.body.innerText),
+      undefined,
+      { timeout: 900_000 },
+    ).catch(() => console.log("WARN: connecting screen still up after 15m"));
+    let calm = 0;
+    while (calm < 60 && Date.now() - readyT0 < 900_000) {
+      const tick = await Promise.race([
+        page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(1)))).then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 5_000)),
+      ]).catch(() => false);
+      calm = tick ? calm + 1 : 0;
+      if (!tick) process.stdout.write("…");
+    }
+    // The main thread is calm — but a measurable catch-up pull may still be
+    // in flight (the bar rides under the profile row). Wait it out, then
+    // re-prove calm: the bar's disappearance can coincide with a notify
+    // burst that re-saturates for a beat.
+    if (await page.evaluate(() => document.querySelector(".nt-sidebar-sync") === null).catch(() => true)) break;
+    process.stdout.write("▲");
+    await page.waitForFunction(
+      () => document.querySelector(".nt-sidebar-sync") === null,
+      undefined,
+      { timeout: 900_000 },
+    ).catch(() => {});
+  }
+  console.log(`app interactive after unlock in ${((Date.now() - readyT0) / 1000).toFixed(0)}s`);
 }
 
 // Self-seeding fixture (the Odoo setUp shape): the search oracle below needs
