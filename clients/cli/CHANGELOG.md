@@ -6,6 +6,10 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-17
+
+- **chore(release): cli-v4.6.15 — the E2EE train ships, and the sync-bootstrap `physical` crash dies.** Since 4.6.14: envelope v4 sealed-metadata sync, the multi-epoch X25519 keyring + epoch-rotation refresh, sealed CAS assets, the keyed session (keyless workspaces refuse with the migrate-e2ee remediation), crash-safe isolated shared spaces with recipient custody and workspace onboarding, and `object.text.merge` RGA lockstep over store v41. The fix: 4.6.14 read `meta.hlc.physical` from the relay's snapshot meta, which no longer carries an HLC watermark (checkpoints watermark by `upToSeq` + `keyEpoch`) — every command died at sync bootstrap with `TypeError: Cannot read properties of undefined (reading 'physical')`, reported as a network error. `CLI_VERSION` 4.6.14 → 4.6.15.
+
 ## 2026-12-15
 
 - **feat(cli): `object.text.merge` + `object.update.textSplice` RGA CRDT lockstep via workspace `@notees/store` v41 + `@notees/domain`.** The CLI consumes the updated `@notees/protocol` op registry (60 canonical fixtures, including byte-identical `object-text-merge.json`), `@notees/domain` RGA helpers, and `@notees/store` v41 (`node_text_crdt` + `node_text_crdt_state`) directly. `LocalWorkspace.updateObject` attaches `textSplice` on content writes; the shared-space mirror remaps RGA replica ids across workspaces. Full CLI suite: 22 files / 361 tests green.
