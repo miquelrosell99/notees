@@ -235,25 +235,39 @@ describe("acceptance: the empty-group state", () => {
   });
 });
 
-// --- long-label truncation + full-text tooltips -------------------------------------
+// --- long-label truncation: the row rides the compact register ----------------------
 
-describe("acceptance: truncation with full-text tooltips", () => {
-  it("the row's type label carries the full text as its tooltip", async () => {
+describe("acceptance: truncation on the compact row", () => {
+  it("the row's type is an editable dropdown naming the family", async () => {
     const client = await seedClient();
     const { container } = render(<BuilderHarness client={client} />);
     const builder = container.querySelector(".nt-fb") as HTMLElement;
     addCondition(builder, /^Structural role/);
-    const label = builder.querySelector(".nt-fb-block__typelabel") as HTMLElement;
-    // The tooltip IS the full label — a truncated visual never lies.
-    expect(label.getAttribute("title")).toBe("Structural role");
-    expect(label.textContent).toBe("Structural role");
+    // The owner ruling: the TYPE column is a real dropdown (the kind change
+    // rebuilds the row) — a button with the listbox popup, naming the family.
+    const type = within(builder).getByLabelText("Condition type");
+    expect(type.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(type.textContent).toContain("Structural role");
   });
 
-  it("the stylesheet pins the ellipsis contract (jsdom computes no layout)", () => {
-    const typelabel = cssRule(BUILDER_CSS, ".nt-fb-block__typelabel");
-    expect(typelabel).toContain("overflow: hidden");
-    expect(typelabel).toContain("text-overflow: ellipsis");
-    expect(typelabel).toContain("white-space: nowrap");
+  it("the stylesheet pins the compact-row contract (jsdom computes no layout)", () => {
+    // The row's dropdown triggers step the kit's min-h-touch floor down to
+    // the row height — the type and operator columns align with the boxed
+    // Input and the pills.
+    const trigger = cssRule(BUILDER_CSS, ".nt-fb-block .select-trigger");
+    expect(trigger).toContain("min-height: var(--height-md)");
+    // The row contract: ONE visual line — nowrap, with the single designed
+    // fallback at narrow containers (the value column drops to a full-width
+    // second line, never a chaotic per-column wrap).
+    const row = cssRule(BUILDER_CSS, ".nt-fb-block__row");
+    expect(row).toContain("flex-wrap: nowrap");
+    expect(BUILDER_CSS).toContain("@container (max-width: 28rem)");
+    // The pill cluster's one-line contract + the explicit expansion.
+    const cluster = cssRule(BUILDER_CSS, ".nt-fb-multipick");
+    expect(cluster).toContain("flex-wrap: nowrap");
+    expect(cluster).toContain("overflow: hidden");
+    const expanded = cssRule(BUILDER_CSS, ".nt-fb-multipick--expanded");
+    expect(expanded).toContain("flex-wrap: wrap");
     // The node-pick trigger's label truncates the same way.
     const nodepick = cssRule(BUILDER_CSS, ".nt-fb-nodepick__label");
     expect(nodepick).toContain("text-overflow: ellipsis");
@@ -371,11 +385,17 @@ describe("acceptance: the narrow-viewport contract", () => {
   });
 
   it("the stylesheets pin the no-horizontal-scroll contract", () => {
-    // The builder's rows WRAP (never overflow) and every column may shrink.
+    // The owner ruling: the row is ONE visual line — nowrap, the columns
+    // shrink (type/operator truncate with the kit trigger's ellipsis, the
+    // value column flexes and its pill cluster collapses behind a "+N"
+    // pill) and the single designed fallback at narrow containers drops the
+    // value column to a full-width second line. No horizontal scroll, ever.
     const row = cssRule(BUILDER_CSS, ".nt-fb-block__row");
-    expect(row).toContain("flex-wrap: wrap");
+    expect(row).toContain("flex-wrap: nowrap");
     expect(cssRule(BUILDER_CSS, ".nt-fb-block__type")).toContain("min-width: 0");
     expect(cssRule(BUILDER_CSS, ".nt-fb-block__operator")).toContain("min-width: 0");
+    expect(cssRule(BUILDER_CSS, ".nt-fb-multipick")).toContain("overflow: hidden");
+    expect(BUILDER_CSS).toContain("@container (max-width: 28rem)");
     expect(cssRule(BUILDER_CSS, ".nt-fb-group")).toContain("min-width: 0");
     // The page's own rows wrap; the content column caps by token, never by
     // a fixed width; the read-only AST wraps long lines instead of

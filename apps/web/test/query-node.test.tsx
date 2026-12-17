@@ -22,6 +22,7 @@ import type { Aggregation, Child, QueryAst, Scope } from "@notees/query";
 
 import { SYSTEM_CLASS_UUIDS } from "@notees/domain";
 import { InvalidQueryAstError, WorkspaceClient } from "../src/core/workspace-client/index.js";
+import { createSectionView } from "../src/features/collection/sectionViews.js";
 import { PageView } from "../src/ui/PageView.js";
 import { QUERY_RESULT_CAP } from "../src/ui/queryResults.js";
 import {
@@ -298,6 +299,278 @@ describe("query node (nodecollection surface below the content row)", () => {
     expect(items.length).toBe(0);
   });
 
+  it("the builder opens seeded with the active query's conditions — an untouched mirror offers no commit", async () => {
+    const client = await seedClient();
+    const { city } = await seedWorld(client);
+    const host = await client.createObject({ isEmbedded: false, name: "Host" });
+    await client.createObject({
+      parentId: host,
+      classIds: [QUERY_CLASS_ID],
+      contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    await screen.findByText("Paris");
+
+    // The builder EDITs the stored query: opening the panel mirrors the
+    // active conditions into the draft (the W1 regression — the panel used
+    // to open blank over a running filter).
+    const panel = openBuilder(container);
+    expect(within(panel).getByRole("button", { name: "Remove Class condition" })).not.toBeNull();
+    expect(within(panel).getByText("City")).not.toBeNull();
+    // …but an untouched mirror is NOT a commit: no no-op write spams the log.
+    expect(within(panel).queryByRole("button", { name: "Apply to Default" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Revert edits" })).toBeNull();
+  });
+
+  it("editing the seeded draft live-updates the results before Apply; the stored query is untouched", async () => {
+    const client = await seedClient();
+    const { city } = await seedWorld(client);
+    const host = await client.createObject({ isEmbedded: false, name: "Host" });
+    const block = await client.createObject({
+      parentId: host,
+      classIds: [QUERY_CLASS_ID],
+      contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    await screen.findByText("Paris");
+    const section = () => querySection(container);
+
+    const panel = openBuilder(container);
+    // Narrow the preview: class City AND content "aris" leaves Paris only —
+    // live, before any commit (the W2 regression — the draft used to give
+    // no feedback until Apply).
+    addCondition(panel, /^Content/);
+    fireEvent.change(within(panel).getByLabelText("Content"), {
+      target: { value: "aris" },
+    });
+    await waitFor(() => {
+      const rows = section().querySelectorAll(".outline-flat > li");
+      expect(rows.length).toBe(1);
+      expect(rows[0]!.textContent).toContain("Paris");
+      expect(rows[0]!.textContent).not.toContain("London");
+    });
+    // The labeled commit + the Revert escape ride while edits diverge.
+    expect(within(panel).getByRole("button", { name: "Apply to Default" })).not.toBeNull();
+    expect(within(panel).getByRole("button", { name: "Revert edits" })).not.toBeNull();
+    // The stored query is untouched — the token still carries the Class
+    // condition alone.
+    const token = () =>
+      client.getNode(block)!.contentAst[0] as unknown as { type: string; queryAst: QueryAst };
+    expect(token().queryAst).toEqual(
+      makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }]),
+    );
+
+    // Apply commits the whole edited query and closes the edit session.
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name: "Apply to Default" }));
+    });
+    expect(token().queryAst).toEqual(
+      makeAst(WORKSPACE(), [
+        { type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } },
+        { type: "content", op: "contains", value: "aris" },
+      ]),
+    );
+    // The panel closed and the results answer for the committed query.
+    expect(document.querySelector(".nt-node-collection-toolbar__panel")).toBeNull();
+    await waitFor(() => {
+      const rows = section().querySelectorAll(".outline-flat > li");
+      expect(rows.length).toBe(1);
+      expect(rows[0]!.textContent).toContain("Paris");
+    });
+  });
+
+  it("Revert discards unapplied edits and re-mirrors the stored query", async () => {
+    const client = await seedClient();
+    const { city } = await seedWorld(client);
+    const host = await client.createObject({ isEmbedded: false, name: "Host" });
+    const block = await client.createObject({
+      parentId: host,
+      classIds: [QUERY_CLASS_ID],
+      contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    await screen.findByText("Paris");
+    const section = () => querySection(container);
+
+    const panel = openBuilder(container);
+    // Remove the seeded row: the preview empties (the draft pruned to
+    // nothing = the unspecified state)…
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove Class condition" }));
+    expect(await within(section()).findByText("Set a query to see results.")).not.toBeNull();
+    // …and Revert restores the mirror: the preview runs the stored query
+    // again, the commit chrome goes away, the token is untouched.
+    fireEvent.click(within(panel).getByRole("button", { name: "Revert edits" }));
+    await waitFor(() => {
+      const rows = section().querySelectorAll(".outline-flat > li");
+      expect(rows.length).toBe(2);
+    });
+    expect(within(panel).queryByRole("button", { name: "Apply to Default" })).toBeNull();
+    const token = client.getNode(block)!.contentAst[0] as unknown as { queryAst: QueryAst };
+    expect(token.queryAst).toEqual(
+      makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }]),
+    );
+  });
+
+  it("clearing every condition still commits: Apply writes the unspecified query", async () => {
+    const client = await seedClient();
+    const { city } = await seedWorld(client);
+    const host = await client.createObject({ isEmbedded: false, name: "Host" });
+    const block = await client.createObject({
+      parentId: host,
+      classIds: [QUERY_CLASS_ID],
+      contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    await screen.findByText("Paris");
+
+    const panel = openBuilder(container);
+    // Remove the only condition: the commit must STILL ride (the N1
+    // regression — a composed-non-null gate used to forbid clearing a stored
+    // query through the builder).
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove Class condition" }));
+    const apply = await within(panel).findByRole("button", { name: "Apply to Default" });
+    await act(async () => {
+      fireEvent.click(apply);
+    });
+    const token = client.getNode(block)!.contentAst[0] as unknown as { queryAst: QueryAst };
+    expect(token.queryAst).toEqual(makeAst(WORKSPACE()));
+    expect(await within(querySection(container)).findByText("Set a query to see results.")).not.toBeNull();
+  });
+
+  it("closing the panel discards unapplied edits; reopening re-mirrors the stored query", async () => {
+    const client = await seedClient();
+    const { city } = await seedWorld(client);
+    const host = await client.createObject({ isEmbedded: false, name: "Host" });
+    await client.createObject({
+      parentId: host,
+      classIds: [QUERY_CLASS_ID],
+      contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+    });
+
+    const { container } = render(<PageView client={client} pageId={host} />);
+    await screen.findByText("Paris");
+    const section = () => querySection(container);
+
+    const panel = openBuilder(container);
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove Class condition" }));
+    expect(await within(section()).findByText("Set a query to see results.")).not.toBeNull();
+
+    // Closing ends the edit session: the results answer for the STORED
+    // query again — nothing was committed.
+    fireEvent.click(within(section()).getByRole("button", { name: "Structured filters" }));
+    expect(document.querySelector(".nt-node-collection-toolbar__panel")).toBeNull();
+    await waitFor(() => {
+      const rows = section().querySelectorAll(".outline-flat > li");
+      expect(rows.length).toBe(2);
+    });
+
+    // Reopening starts a fresh session seeded from the stored query.
+    const fresh = openBuilder(container);
+    expect(within(fresh).getByRole("button", { name: "Remove Class condition" })).not.toBeNull();
+    expect(within(fresh).queryByRole("button", { name: "Apply to Default" })).toBeNull();
+  });
+
+  it("switching tabs re-seeds the builder with the selected tab's stored query", async () => {
+    // Custom tabs ride the server's views API — stub it (the section-views
+    // suite's pattern) so the created tab persists. The stub is scoped to
+    // this test and restored in the finally (the independence law).
+    type StubView = {
+      id: string;
+      nodeId: string;
+      sectionKey: string;
+      name: string;
+      sequence: number;
+      queryAst: unknown;
+      createdAt: number;
+      updatedAt: number;
+    };
+    const serverViews: StubView[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const match = /\/api\/nodes\/([^/]+)\/sections\/([^/]+)\/views\/?$/.exec(url);
+      if (match === null) return new Response("not found", { status: 404 });
+      const method = init?.method ?? "GET";
+      if (method === "GET") {
+        return Response.json({ views: [...serverViews].sort((a, b) => a.sequence - b.sequence) });
+      }
+      if (method === "POST") {
+        const input = JSON.parse(String(init?.body)) as { name: string; queryAst: unknown };
+        const view: StubView = {
+          id: crypto.randomUUID(),
+          nodeId: match[1]!,
+          sectionKey: match[2]!,
+          name: input.name,
+          sequence: serverViews.length,
+          queryAst: input.queryAst,
+          createdAt: 1,
+          updatedAt: 1,
+        };
+        serverViews.push(view);
+        return Response.json({ view }, { status: 201 });
+      }
+      return new Response("not found", { status: 404 });
+    }));
+    try {
+      const client = await WorkspaceClient.create({
+        transport: new MemoryTransport(new MemoryRelay()),
+        actorId: ACTOR,
+        sqlJs: sqlModule,
+        serverUrl: "https://notees.example.com",
+        apiKey: "nt_testsession",
+      });
+      clients.push(client);
+      await client.bootstrapWorkspace(WS);
+      const { city } = await seedWorld(client);
+      const host = await client.createObject({ isEmbedded: false, name: "Host" });
+      await client.createObject({
+        parentId: host,
+        classIds: [QUERY_CLASS_ID],
+        contentAst: queryToken(makeAst(WORKSPACE(), [{ type: "member", family: "class", op: "in", target: { mode: "ids", ids: [city] } }])),
+      });
+      // A custom tab whose query matches the body block only.
+      const view = await createSectionView(client, host, "", {
+        name: "Capital only",
+        queryAst: makeAst(WORKSPACE(), [{ type: "content", op: "contains", value: "capital" }]),
+      });
+      expect(view).not.toBeNull();
+
+      const { container } = render(<PageView client={client} pageId={host} />);
+      await screen.findByText("Paris");
+      const section = () => querySection(container);
+
+      // Open the builder on the DEFAULT tab: the seeded row is the Class one.
+      let panel = openBuilder(container);
+      expect(within(panel).getByRole("button", { name: "Remove Class condition" })).not.toBeNull();
+
+      // Switch to the custom tab: the builder re-seeds with that tab's query.
+      fireEvent.click(within(section()).getByRole("tab", { name: "Capital only" }));
+      panel = document.querySelector(".nt-node-collection-toolbar__panel") as HTMLElement;
+      const contentInput = (await within(panel).findByLabelText("Content")) as HTMLInputElement;
+      expect(contentInput.value).toBe("capital");
+      // The preview answers for the custom tab's query.
+      await waitFor(() => {
+        const rows = section().querySelectorAll(".outline-flat > li");
+        expect(rows.length).toBe(1);
+        expect(rows[0]!.textContent).toContain("The capital city");
+      });
+      // The untouched mirror offers no commit; an edit arms the labeled
+      // Apply naming the SELECTED tab.
+      expect(within(panel).queryByRole("button", { name: "Apply to Capital only" })).toBeNull();
+      fireEvent.change(contentInput, { target: { value: "capitale" } });
+      expect(within(panel).getByRole("button", { name: "Apply to Capital only" })).not.toBeNull();
+
+      // Back to Default: the builder re-mirrors the default tab's query.
+      fireEvent.click(within(section()).getByRole("tab", { name: "Default" }));
+      panel = document.querySelector(".nt-node-collection-toolbar__panel") as HTMLElement;
+      expect(await within(panel).findByRole("button", { name: "Remove Class condition" })).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("the builder's Apply-to-Default rewrites the token's AST through the content update path", async () => {
     const client = await seedClient();
     const { city } = await seedWorld(client);
@@ -311,9 +584,11 @@ describe("query node (nodecollection surface below the content row)", () => {
     const { container } = render(<PageView client={client} pageId={host} />);
     await screen.findByText("Paris");
 
-    // Open the toggleable builder, drop a content-contains condition in,
-    // commit to the DEFAULT tab (the per-tab apply).
+    // Open the toggleable builder — it opens SEEDED with the stored Class
+    // condition. Drop that row, then compose the new query: the commit
+    // writes exactly what the panel shows.
     const panel = openBuilder(container);
+    fireEvent.click(within(panel).getByRole("button", { name: "Remove Class condition" }));
     addCondition(panel, /^Content/);
     fireEvent.change(within(panel).getByLabelText("Content"), {
       target: { value: "capital" },

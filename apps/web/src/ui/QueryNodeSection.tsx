@@ -15,10 +15,16 @@
  *    immediately from the bar's draft;
  *  - NodeCollectionToolbar (the trailing cluster, LAST so its structured panel
  *    wraps a full-width line beneath the tab row) — the full-grammar
- *    builder, toggleable per tab; its "Apply to <tab>" commit rewrites the
- *    SELECTED tab's query (the default tab → the token's queryAst through
- *    the normal content update path; a custom tab → the view row via
- *    updateSectionViewAst);
+ *    builder as an EDITOR OF THE SELECTED TAB'S QUERY (the Notion register):
+ *    opening the panel seeds the draft from the tab's stored AST, every edit
+ *    re-runs the results as a live preview, and the labeled "Apply to <tab>"
+ *    commit (with the "Revert" escape) writes the SELECTED tab's query — the
+ *    default tab → the token's queryAst through the normal content update
+ *    path; a custom tab → the view row via updateSectionViewAst. Closing the
+ *    panel discards unapplied edits; switching tabs re-seeds. A stored AST
+ *    the builder's subset cannot carry (a non-workspace scope, a sort, an
+ *    aggregation) opens the read-only register instead — the preservation
+ *    law, the reasons render beside the toolbar;
  *  - the shared QueryResults body (list/table + aggregate grid, the
  *    QUERY_RESULT_CAP window) plus the registry-backed view switcher and the
  *    ids-based Markdown export.
@@ -31,7 +37,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { parseQueryAst, type QueryAst } from "@notees/query";
+import { parseQueryAst, type Group, type QueryAst } from "@notees/query";
 
 import { NodeCollectionTabs, NodeCollectionTopBar, SECTION_DEFAULT_TAB, useAvailableViewModes, ViewSwitcher } from "../features/collection/index.js";
 import { NodeCollectionToolbar } from "../features/collection/NodeCollectionToolbar.js";
@@ -105,10 +111,26 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
     if (!pendingBuilderOpens.has(nodeId)) return;
     pendingBuilderOpens.delete(nodeId);
     setBuilderAutoOpen(true);
+    // Open the panel for real — the section owns the open state now (the
+    // toolbar is controlled), so the auto-open request must land in state,
+    // not just in the toolbar's remount key.
+    setPanelOpen(true);
   }, [nodeId]);
 
   const [tab, setTab] = useState<string>(SECTION_DEFAULT_TAB);
   const [draft, setDraft] = useState<FilterQuery>(EMPTY_FILTER_QUERY);
+  /**
+   * The builder panel's open state — OWNED HERE (the toolbar is controlled):
+   * opening starts an edit session on the selected tab's stored query,
+   * closing discards any unapplied edits.
+   */
+  const [panelOpen, setPanelOpen] = useState(false);
+  /**
+   * Has the draft been seeded from the selected tab's stored query? Dirty
+   * tracking is only meaningful once seeded — an unseeded EMPTY draft must
+   * not read as "cleared the stored query".
+   */
+  const [seeded, setSeeded] = useState(false);
   /** View modes are transient surface state —
       the pivot's dimensions and measure are transient too (PivotGrid). */
   const [viewMode, setViewMode] = useState<ViewMode>("outline");
@@ -146,13 +168,77 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
     effectiveAst ?? { version: 2, scope: { type: "entire_workspace" }, root: { type: "group", logic: "and", children: [] } },
   );
 
+  // The parsed stored query the builder mirrors (the preservation law:
+  // analyzeBuilderSupport already strict-parsed it — editable implies the
+  // root group is the draft's exact grammar).
+  const storedAst: QueryAst | null =
+    builderSupport.editable && effectiveAst !== undefined ? safeParseAst(effectiveAst) : null;
+  const appliedGroup: Group | null = storedAst !== null ? storedAst.root : null;
+
+  // The draft composed for comparison: dirty = the pruned draft diverges
+  // from the stored root. Half-typed rows prune out of both sides.
+  const composedDraft = filterQueryToGroup(draft);
+  const draftKey = JSON.stringify(composedDraft ?? null);
+  const appliedKey = JSON.stringify(appliedGroup ?? null);
+  const dirty = seeded && draftKey !== appliedKey;
+
+  // The seeding law: the panel open on an editable stored query mirrors it
+  // into the draft. First open, a tab switch, and a successful Apply all
+  // reset `seeded` and re-mirror; an external AST change re-mirrors while
+  // the draft is clean; the user's unapplied edits always win over a reseed.
+  useEffect(() => {
+    if (!panelOpen || !builderSupport.editable || seeded) return;
+    setDraft((prev) => ({ ...prev, group: appliedGroup ?? EMPTY_FILTER_QUERY.group }));
+    setSeeded(true);
+  }, [panelOpen, appliedKey, builderSupport.editable, seeded, appliedGroup]);
+
+  /**
+   * The panel-open seam from the toolbar: opening starts an edit session
+   * (the effect seeds the draft); closing ends it and discards unapplied
+   * edits — the stored query is untouched either way.
+   */
+  const handlePanelOpenChange = (open: boolean): void => {
+    setPanelOpen(open);
+    if (!open) {
+      setDraft(EMPTY_FILTER_QUERY);
+      setSeeded(false);
+    }
+  };
+
+  /** A tab switch starts a fresh edit session on the new tab's stored query. */
+  const handleSelect = (next: string): void => {
+    setTab(next);
+    setDraft(EMPTY_FILTER_QUERY);
+    setSeeded(false);
+  };
+
+  /** The Revert escape: restore the draft to the stored query, keep editing. */
+  const revertDraft = (): void => {
+    setDraft((prev) => ({ ...prev, group: appliedGroup ?? EMPTY_FILTER_QUERY.group }));
+  };
+
+  // The live preview: while the panel edits, the results answer for the
+  // composed draft (Notion's filter register — every edit re-runs); closed,
+  // they answer for the stored query. The previewing run rides the DRAFT
+  // ALONE — an emptied draft runs nothing: passing the stored AST through
+  // would make the disabled run record the stored key as handled and a later
+  // revert would never re-run. An emptied draft previews the unspecified
+  // state ("Set a query to see results.").
+  const previewing = panelOpen && builderSupport.editable;
+  const previewAst: QueryAst | null =
+    previewing && composedDraft !== null
+      ? { version: 2, scope: { type: "entire_workspace" }, root: composedDraft }
+      : null;
+  const runAst = previewing ? previewAst : effectiveAst;
+  const runEnabled = previewing ? previewAst !== null : !unspecified;
+
   // The SELF anchor: the page hosting the query block — the containing page
   // of the block node, never the block itself (nothing usefully points at
   // the block).
   const selfNodeId = containingPageIdOf(client, nodeId);
 
-  const run = useQueryRun(client, effectiveAst, {
-    enabled: !unspecified,
+  const run = useQueryRun(client, runAst, {
+    enabled: runEnabled,
     ...(selfNodeId !== undefined ? { selfNodeId } : {}),
   });
 
@@ -219,7 +305,7 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
             nodeId={nodeId}
             sectionKey=""
             selected={selectedView !== null ? tab : SECTION_DEFAULT_TAB}
-            onSelect={setTab}
+            onSelect={handleSelect}
             createAst={createAst}
             activeCount={resultCount}
           />
@@ -241,6 +327,8 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
               onChange={setDraft}
               matchCount={null}
               totalCount={null}
+              panelOpen={panelOpen}
+              onPanelOpenChange={handlePanelOpenChange}
               defaultPanelOpen={builderAutoOpen}
               {...(selfNodeId !== undefined ? { selfNodeId } : {})}
               {...(builderSupport.editable
@@ -248,6 +336,8 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
                     applyTarget: {
                       tabLabel: selectedView?.name ?? "Default",
                       onApply: applyToTab,
+                      dirty,
+                      onRevert: revertDraft,
                     },
                   }
                 : {})}
@@ -280,9 +370,9 @@ export function QueryNodeSection({ client, nodeId, onOpenNode }: QueryNodeSectio
       />
       <QueryResultsBody
         client={client}
-        ast={effectiveAst}
+        ast={runAst}
         run={run}
-        unspecified={unspecified}
+        unspecified={previewing ? previewAst === null : unspecified}
         viewMode={viewMode}
         onOpenNode={(id) => onOpenNode?.(id)}
       />

@@ -9,7 +9,7 @@
  * (Stage D monolith split).
  */
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { Condition, DatePeriod, PropertyOp, TargetRef } from "@notees/query";
 
@@ -36,13 +36,137 @@ const PROPERTY_OP_LABELS: ReadonlyArray<{ op: PropertyOp; label: string }> = [
 ];
 
 /**
+ * The pill cluster's one-line contract (the row contract's value half): the
+ * picked pills ride a single line — when they outgrow the value column's
+ * share, the overflow collapses behind a "+N" expansion pill (an explicit,
+ * reversible unwrap — the row never wraps on its own). Measurement rides a
+ * full render per ids set (the render-phase reset), then a layout effect
+ * counts the fitting pills; zero geometry (jsdom, display:none) reads as
+ * "fits" and keeps the full set. Re-measures on window resize (a sidebar
+ * drag mid-edit may stale until the next edit — the cluster clips, it never
+ * breaks the row).
+ */
+function usePillCollapse(idsKey: string): {
+  clusterRef: RefObject<HTMLSpanElement | null>;
+  visibleCount: number | null;
+  expanded: boolean;
+  setExpanded: (next: boolean) => void;
+} {
+  const clusterRef = useRef<HTMLSpanElement | null>(null);
+  const [resizeTick, setResizeTick] = useState(0);
+  const [collapse, setCollapse] = useState<{ key: string; visible: number | null }>({
+    key: "",
+    visible: null,
+  });
+  const [expanded, setExpanded] = useState(false);
+  const measureKey = `${idsKey}#${resizeTick}`;
+
+  useEffect(() => {
+    const onResize = (): void => setResizeTick((tick) => tick + 1);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Render-phase reset (the derived-state adjustment): a new ids set always
+  // renders its FULL set first, so the layout effect below measures real
+  // widths before the collapse renders.
+  if (collapse.key !== measureKey) {
+    setCollapse({ key: measureKey, visible: null });
+  }
+
+  useLayoutEffect(() => {
+    const el = clusterRef.current;
+    if (el === null) return;
+    const slots = Array.from(el.querySelectorAll<HTMLElement>("[data-pill-slot]"));
+    if (el.clientWidth === 0 || slots.length <= 1) {
+      setCollapse((cur) => (cur.key !== measureKey || cur.visible === null ? cur : { key: measureKey, visible: null }));
+      return;
+    }
+    const addPill = el.querySelector<HTMLElement>("[data-pill-add]");
+    // One gap unit (var(--spacing-1)) between cluster items.
+    const gap = 4;
+    const addWidth = addPill !== null ? addPill.offsetWidth + gap : 0;
+    const fit = (moreReserve: number): number => {
+      let used = addWidth + moreReserve;
+      let visible = 0;
+      for (const slot of slots) {
+        const width = slot.offsetWidth + (visible > 0 ? gap : 0);
+        if (used + width > el.clientWidth) break;
+        used += width;
+        visible += 1;
+      }
+      return visible;
+    };
+    const fitsAll = fit(0) >= slots.length;
+    // The overflow re-fit reserves ~34px for the "+N" pill ("+99" worst case).
+    const visible = fitsAll ? null : Math.max(1, fit(34));
+    setCollapse((cur) => (cur.key !== measureKey || cur.visible === visible ? cur : { key: measureKey, visible }));
+  }, [measureKey]);
+
+  return { clusterRef, visibleCount: expanded ? null : collapse.visible, expanded, setExpanded };
+}
+
+/**
+ * The one-line pill cluster: renders the picked pills (the overflow
+ * collapsed behind a "+N" expansion pill) plus the trailing AddPill. Shared
+ * by the class and node multi-picks — the pills ride as flex slots so the
+ * collapse measures whole-pill widths.
+ */
+function PillCluster({
+  ariaLabel,
+  idsKey,
+  pills,
+  addPill,
+}: {
+  ariaLabel: string;
+  /** The picked ids joined — the measurement key (a new set re-measures). */
+  idsKey: string;
+  pills: ReactNode[];
+  addPill: ReactNode;
+}) {
+  const { clusterRef, visibleCount, expanded, setExpanded } = usePillCollapse(idsKey);
+  const hidden = visibleCount !== null ? pills.length - visibleCount : 0;
+  return (
+    <span
+      ref={clusterRef}
+      className={`nt-fb-multipick${expanded ? " nt-fb-multipick--expanded" : ""}`}
+      aria-label={ariaLabel}
+    >
+      {pills.slice(0, visibleCount ?? pills.length).map((pill, index) => (
+        <span key={index} data-pill-slot className="nt-fb-multipick__slot">
+          {pill}
+        </span>
+      ))}
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="nt-fb-multipick__more"
+          aria-label={`${hidden} more — show all`}
+          title={`${hidden} more — show all`}
+          onClick={() => setExpanded(true)}
+        >
+          +{hidden}
+        </button>
+      )}
+      {addPill !== null && (
+        <span data-pill-add className="nt-fb-multipick__slot">
+          {addPill}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * The class pill cluster: the multi-value class
  * pick rides the fleet pill element — effective color/icon resolved the
  * NodePills way, × per pill, the "+ Add class" AddPill opening the anchored
  * NodeSelector in classes mode appending deduped. Broken/unknown ids render
  * an honest plain pill with the raw id. Replaces the old dropdown picks;
  * the single `class` / `classExact` rows bind it to a 0/1-element list with
- * the AddPill hidden while the slot is filled (the "is" register).
+ * the AddPill hidden while the slot is filled (the "is" register). The
+ * cluster rides the one-line contract — the overflow collapses behind a
+ * "+N" pill rather than wrapping the row.
  */
 function ClassPillsPick({
   ariaLabel,
@@ -63,46 +187,41 @@ function ClassPillsPick({
 }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
+  const pills = classIds.map((classId) => {
+    const cls = facts.classes.find((node) => node.id === classId);
+    const label = facts.classNames.get(classId) ?? classId;
+    // Broken ref — the raw id, never a silently empty pill.
+    return (
+      <NodePill
+        key={classId}
+        color={cls === undefined ? null : client.effectiveClassColor(classId)}
+        icon={cls === undefined ? null : client.effectiveClassIcon(classId) || null}
+        label={label}
+        onRemove={() => onChange(classIds.filter((id) => id !== classId))}
+        removeLabel={`Remove ${label}`}
+      />
+    );
+  });
   return (
-    <span className="nt-fb-multipick" aria-label={ariaLabel}>
-      {classIds.map((classId) => {
-        const cls = facts.classes.find((node) => node.id === classId);
-        const label = facts.classNames.get(classId) ?? classId;
-        if (cls === undefined) {
-          // Broken ref — the raw id, never a silently empty pill.
-          return (
-            <NodePill
-              key={classId}
-              color={null}
-              icon={null}
-              label={label}
-              onRemove={() => onChange(classIds.filter((id) => id !== classId))}
-              removeLabel={`Remove ${label}`}
+    <>
+      <PillCluster
+        ariaLabel={ariaLabel}
+        idsKey={classIds.join(",")}
+        pills={pills}
+        addPill={
+          !(single && classIds.length >= 1) ? (
+            <AddPill
+              ref={anchorRef}
+              label="Add class"
+              aria-expanded={open}
+              onClick={(element) => {
+                anchorRef.current = element;
+                setOpen((cur) => !cur);
+              }}
             />
-          );
+          ) : null
         }
-        return (
-          <NodePill
-            key={classId}
-            color={client.effectiveClassColor(classId)}
-            icon={client.effectiveClassIcon(classId) || null}
-            label={label}
-            onRemove={() => onChange(classIds.filter((id) => id !== classId))}
-            removeLabel={`Remove ${label}`}
-          />
-        );
-      })}
-      {!(single && classIds.length >= 1) && (
-        <AddPill
-          ref={anchorRef}
-          label="Add class"
-          aria-expanded={open}
-          onClick={(element) => {
-            anchorRef.current = element;
-            setOpen((cur) => !cur);
-          }}
-        />
-      )}
+      />
       {open && (
         <NodeSelector
           client={client}
@@ -115,7 +234,7 @@ function ClassPillsPick({
           }}
         />
       )}
-    </span>
+    </>
   );
 }
 
@@ -613,33 +732,40 @@ function NodePillsPick({
 }) {
   const anchorRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
+  const pills = nodeIds.map((nodeId) => {
+    const node = client.getNode(nodeId);
+    const label = node !== undefined ? titleOfNode(node) || "Untitled" : nodeId;
+    return (
+      <NodePill
+        key={nodeId}
+        color={node !== undefined ? client.effectiveNodeColor(node) : null}
+        icon={node?.icon ?? null}
+        label={label}
+        onRemove={() => onChange(nodeIds.filter((id) => id !== nodeId))}
+        removeLabel={`Remove ${label}`}
+      />
+    );
+  });
   return (
-    <span className="nt-fb-multipick" aria-label={ariaLabel}>
-      {nodeIds.map((nodeId) => {
-        const node = client.getNode(nodeId);
-        const label = node !== undefined ? titleOfNode(node) || "Untitled" : nodeId;
-        return (
-          <NodePill
-            key={nodeId}
-            color={node !== undefined ? client.effectiveNodeColor(node) : null}
-            icon={node?.icon ?? null}
-            label={label}
-            onRemove={() => onChange(nodeIds.filter((id) => id !== nodeId))}
-            removeLabel={`Remove ${label}`}
-          />
-        );
-      })}
-      {!(single && nodeIds.length >= 1) && (
-        <AddPill
-          ref={anchorRef}
-          label={addLabel}
-          aria-expanded={open}
-          onClick={(element) => {
-            anchorRef.current = element;
-            setOpen((cur) => !cur);
-          }}
-        />
-      )}
+    <>
+      <PillCluster
+        ariaLabel={ariaLabel}
+        idsKey={nodeIds.join(",")}
+        pills={pills}
+        addPill={
+          !(single && nodeIds.length >= 1) ? (
+            <AddPill
+              ref={anchorRef}
+              label={addLabel}
+              aria-expanded={open}
+              onClick={(element) => {
+                anchorRef.current = element;
+                setOpen((cur) => !cur);
+              }}
+            />
+          ) : null
+        }
+      />
       {open && (
         <NodeSelector
           client={client}
@@ -651,6 +777,6 @@ function NodePillsPick({
           }}
         />
       )}
-    </span>
+    </>
   );
 }

@@ -241,6 +241,86 @@ describe("the block query builder", () => {
     expect(activeTabBadge(section).textContent).toBe("0");
   });
 
+  it("the TYPE dropdown rebuilds the row — a kind change clears the operator and value", async () => {
+    const client = await seedClient();
+    const classId = await seedMembers(client);
+    render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
+    const section = classedNodesSection();
+    const panel = openPanel(section);
+
+    // A class condition with a picked class…
+    addCondition(panel, /^Class/);
+    addNodeViaPicker(panel, "Add class", "fb-project-probe");
+    expect(within(panel).getByRole("button", { name: "Add class" })).not.toBeNull();
+
+    // …changed to Content via the TYPE dropdown: the row rebuilds fresh —
+    // the picked class and the operator clear (the owner's ruling — a kind
+    // change is delete + re-add inline, never a morph of the old payload).
+    fireEvent.click(within(panel).getByLabelText("Condition type"));
+    const menu = document.querySelector(".dropdown-menu--portal") as HTMLElement;
+    fireEvent.click(within(menu).getByRole("option", { name: "Content" }));
+
+    // The row is now a blank Content condition; the class pick is gone.
+    expect(contentValues(panel)).toEqual([""]);
+    expect(within(panel).queryByRole("button", { name: "Add class" })).toBeNull();
+    // …and composing it filters live as ever.
+    fireEvent.change(within(panel).getByLabelText("Content"), { target: { value: "Alpha" } });
+    expect(tableRowCount()).toBe(1);
+  });
+
+  it("the pill cluster rides one line — the overflow collapses behind a +N expansion pill", async () => {
+    const client = await seedClient();
+    const classId = await seedMembers(client);
+    await seedClass(client, "fb-client-probe");
+    await seedClass(client, "fb-extra-probe");
+    // The geometry jsdom cannot compute, pinned for the collapse: a 100px
+    // cluster and 60px pills/add-pill fit exactly ONE pill — the other two
+    // must collapse behind the "+N" pill, never wrap the row. Prototype
+    // getters (everything else reads 0, jsdom's default), restored below —
+    // the independence law.
+    const clientWidthDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const offsetWidthDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("nt-fb-multipick") ? 100 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.hasAttribute("data-pill-slot") ? 60 : 0;
+      },
+    });
+    try {
+      render(<NodeView client={client} nodeId={classId} onOpenNode={() => {}} />);
+      const section = classedNodesSection();
+      const panel = openPanel(section);
+
+      addCondition(panel, /^Class/);
+      addNodeViaPicker(panel, "Add class", "fb-project-probe");
+      addNodeViaPicker(panel, "Add class", "fb-client-probe");
+      addNodeViaPicker(panel, "Add class", "fb-extra-probe");
+
+      // One pill rides; the other two collapse behind the "+N" pill. (The
+      // pill removes are scoped to the seeded "fb-" names — the row's own
+      // "Remove Class condition" chrome rides the same "Remove …" prefix.)
+      const pillRemoves = (): HTMLElement[] =>
+        within(panel).getAllByRole("button", { name: /^Remove fb-/ });
+      expect(pillRemoves()).toHaveLength(1);
+      const more = within(panel).getByRole("button", { name: "2 more — show all" });
+      // The expansion is explicit and reversible: every pill renders.
+      fireEvent.click(more);
+      expect(pillRemoves()).toHaveLength(3);
+      expect(within(panel).getByRole("button", { name: "Add class" })).not.toBeNull();
+    } finally {
+      if (clientWidthDesc !== undefined) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidthDesc);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (offsetWidthDesc !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDesc);
+      else delete (HTMLElement.prototype as { offsetWidth?: number }).offsetWidth;
+    }
+  });
+
   it("nested Match ANY groups OR their children", async () => {
     const client = await seedClient();
     const classId = await seedMembers(client);
@@ -452,7 +532,7 @@ describe("the block query builder", () => {
     addCondition(panel, /^Links /);
     // Switch the block to QUERY mode — the nested query builder appears
     // inside a card.
-    fireEvent.click(within(panel).getByRole("radio", { name: "Query — a nested query" }));
+    pickOption(panel, "Target mode", "Query");
     const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
     expect(nested).not.toBeNull();
     expect(nested.querySelector(".nt-fb-card")).not.toBeNull();
@@ -501,7 +581,7 @@ describe("the block query builder", () => {
     addCondition(panel, /^Class/);
     // Flip the CLASS block to DYNAMIC mode: the
     // nested subgroup renders inside a card.
-    fireEvent.click(within(panel).getByRole("radio", { name: "Query — a nested query" }));
+    pickOption(panel, "Target mode", "Query");
     const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
     expect(nested).not.toBeNull();
     expect(nested.querySelector(".nt-fb-card")).not.toBeNull();
@@ -537,7 +617,7 @@ describe("the block query builder", () => {
     addCondition(panel, /^Links /);
     // The SELF mode: the target IS the hosting page (the view's page —
     // the query's containing page, never the query block itself).
-    fireEvent.click(within(panel).getByRole("radio", { name: "Self — the page this query sits on" }));
+    pickOption(panel, "Target mode", "Self");
     // No nested card — the marker carries no value; the value column names it.
     expect(panel.querySelector(".nt-fb-block__nested")).toBeNull();
     expect(within(panel).getByText("this page")).not.toBeNull();
@@ -571,7 +651,7 @@ describe("the block query builder", () => {
     // The negative register choice rides the WIRE op (not-in), not a NOT wrap.
     pickOption(panel, "Operator", "does not contain");
     // Flipping the target mode rebuilds ONLY the target — the operator survives.
-    fireEvent.click(within(panel).getByRole("radio", { name: "Query — a nested query" }));
+    pickOption(panel, "Target mode", "Query");
     const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
     expect(nested).not.toBeNull();
     addCondition(nested, /^Class /);
@@ -603,7 +683,7 @@ describe("the block query builder", () => {
     const section = classedNodesSection();
     const panel = openPanel(section);
     addCondition(panel, /^Class/);
-    fireEvent.click(within(panel).getByRole("radio", { name: "Query — a nested query" }));
+    pickOption(panel, "Target mode", "Query");
     const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
     expect(nested).not.toBeNull();
 
@@ -611,7 +691,7 @@ describe("the block query builder", () => {
     // nested card renders (the empty inner subgroup prunes at compose time,
     // so no probe leaf fires).
     addCondition(nested, /^Links /);
-    fireEvent.click(within(nested).getByRole("radio", { name: "Query — a nested query" }));
+    pickOption(nested, "Target mode", "Query");
     expect(panel.querySelectorAll(".nt-fb-block__nested")).toHaveLength(2);
     expect(panel.querySelectorAll(".nt-fb-block__nested .nt-fb-card")).toHaveLength(2);
     expect(probe).not.toHaveBeenCalled();
@@ -779,7 +859,7 @@ describe("the block query builder", () => {
       addCondition(panel, /^Page\b/);
       // Flip the target mode to query — the nested builder appears inside
       // a card beneath the row; the subquery's matches BECOME the page set.
-      fireEvent.click(within(panel).getByRole("radio", { name: "Query — a nested query" }));
+      pickOption(panel, "Target mode", "Query");
       const nested = panel.querySelector(".nt-fb-block__nested") as HTMLElement;
       expect(nested).not.toBeNull();
       expect(nested.querySelector(".nt-fb-card")).not.toBeNull();

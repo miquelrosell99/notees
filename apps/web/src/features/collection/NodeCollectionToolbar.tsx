@@ -12,8 +12,11 @@
  *
  * The toolbar is CONTROLLED: the FilterQuery is component state at the host
  * (one instance per section view/tab or per hub, lost on reload — nothing
- * persisted),
- * the hook applies its composed group post-resolution/pre-windowing, and
+ * persisted). The panel's open state is likewise the host's when the host
+ * passes `panelOpen`/`onPanelOpenChange` (the query-node surface seeds its
+ * draft from the stored query and previews it live — it must know when the
+ * panel edits), and internal otherwise (the hubs).
+ * The hook applies its composed group post-resolution/pre-windowing, and
  * the eager count stays unfiltered — while the query is active the bar names
  * the match against it ("0 of N"), it never hides the section. The live
  * count moved OFF this panel's foot to the hosted tab bar's active-tab
@@ -83,14 +86,27 @@ export interface FilterViewSaver {
  * The "Apply to tab" wiring: the host names the SELECTED tab and supplies the commit
  * (default tab → the host's default AST store; a custom tab →
  * updateSectionViewAst). The button rides the structured panel's foot while
- * the composed draft is non-empty; a successful commit hands the query to
- * the tab — the transient structured draft clears (the text search stays).
+ * there is something to commit; a successful commit hands the query to the
+ * tab — the transient structured draft clears (the text search stays).
+ *
+ * The query-node surface SEEDS its draft from the stored query and sets
+ * `dirty` while the pruned draft diverges from it: the commit then rides ONLY
+ * while dirty (applying an untouched mirror would spam the log with a no-op
+ * write), renders as a labeled primary button with a `Revert` escape beside
+ * it, and stays available when the draft pruned to empty — clearing every
+ * condition commits the empty group (the unspecified query), which a
+ * composed-non-null gate would otherwise forbid. Hosts that never seed leave
+ * `dirty` undefined and keep the composed-non-null rule.
  */
 export interface FilterApplyTarget {
   /** The selected tab's label — the button names it. */
   tabLabel: string;
   /** Persists the draft AST as the selected tab's query. False = write failed. */
   onApply: (ast: QueryAst) => Promise<boolean>;
+  /** Set while the pruned draft diverges from the stored query (seeded hosts). */
+  dirty?: boolean | undefined;
+  /** Restores the draft to the stored query — rides beside Apply while dirty. */
+  onRevert?: () => void;
 }
 
 export interface NodeCollectionToolbarProps {
@@ -124,6 +140,15 @@ export interface NodeCollectionToolbarProps {
    */
   defaultPanelOpen?: boolean | undefined;
   /**
+   * The panel's open state OWNED BY THE HOST (with `onPanelOpenChange`) —
+   * the query-node surface seeds its draft from the stored query when the
+   * panel opens and previews it live while it stays open, so it must know.
+   * Absent = internal state (the hubs).
+   */
+  panelOpen?: boolean | undefined;
+  /** The host's panel-open setter — the pair makes the panel controlled. */
+  onPanelOpenChange?: ((open: boolean) => void) | undefined;
+  /**
    * "block" (default) renders the bar as its own body-top row; "inline"
    * renders it inside a toolbar row (a ViewToolbar or the hosted tab bar's
    * right cluster) via `display: contents` — the control row joins the
@@ -143,8 +168,20 @@ export interface NodeCollectionToolbarProps {
   selfNodeId?: string | undefined;
 }
 
-export function NodeCollectionToolbar({ client, value, onChange, config, matchCount, totalCount, viewSaver, applyTarget, defaultPanelOpen = false, layout = "block", selfNodeId }: NodeCollectionToolbarProps) {
-  const [panelOpen, setPanelOpen] = useState(defaultPanelOpen);
+export function NodeCollectionToolbar({ client, value, onChange, config, matchCount, totalCount, viewSaver, applyTarget, defaultPanelOpen = false, panelOpen: panelOpenProp, onPanelOpenChange, layout = "block", selfNodeId }: NodeCollectionToolbarProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultPanelOpen);
+  /**
+   * The panel-open seam: the host owns it when it passes the pair (the
+   * query-node surface — the open state drives its draft seeding + live
+   * preview), internal otherwise (the hubs).
+   */
+  const controlledPanel = panelOpenProp !== undefined && onPanelOpenChange !== undefined;
+  const panelOpen = panelOpenProp ?? uncontrolledOpen;
+  const setPanelOpen = (next: boolean | ((prev: boolean) => boolean)): void => {
+    const resolved = typeof next === "function" ? next(panelOpen) : next;
+    if (controlledPanel) onPanelOpenChange!(resolved);
+    else setUncontrolledOpen(resolved);
+  };
   /**
    * The full-width panel seat: inside a NodeCollectionTopBar (the hosted
    * sections) or a hub SurfaceTopBar (CollectionHub provides the same
@@ -169,14 +206,22 @@ export function NodeCollectionToolbar({ client, value, onChange, config, matchCo
     viewSaver?.nodeId ?? "",
     viewSaver?.sectionKey ?? "linked-references",
   );
-  /** The composed draft — the save/apply buttons ride only while it survives pruning. */
+  /** The composed draft — the save button rides only while it survives pruning. */
   const composedGroup =
     viewSaver !== undefined || applyTarget !== undefined ? filterQueryToGroup(value) : null;
   /** The foot-row cluster: only the caller's extras ride the builder's
    *  bottom row now (the "Apply to tab" / "Save as tab" buttons) — the count
    *  moved to the hosted tab bar's active-tab badge. */
   const canSaveAsTab = viewSaver !== undefined && composedGroup !== null;
-  const canApplyToTab = applyTarget !== undefined && composedGroup !== null;
+  /**
+   * The Apply gate: a seeded host commits ONLY while dirty (the untouched
+   * mirror is not a commit), and the dirty ride survives the draft pruning
+   * to empty — that commit CLEARS the stored query. An unseeded host keeps
+   * the composed-non-null rule.
+   */
+  const canApplyToTab =
+    applyTarget !== undefined &&
+    (applyTarget.dirty === true || (applyTarget.dirty === undefined && composedGroup !== null));
 
   const saveAsTab = async (): Promise<void> => {
     if (viewSaver === undefined || composedGroup === null) return;
@@ -193,11 +238,18 @@ export function NodeCollectionToolbar({ client, value, onChange, config, matchCo
   };
 
   const applyToTab = async (): Promise<void> => {
-    if (applyTarget === undefined || composedGroup === null) return;
+    if (applyTarget === undefined || !canApplyToTab) return;
+    // A draft that pruned to empty composes as the empty group — the
+    // commit CLEARS the stored query back to the unspecified state.
+    const group = filterQueryToGroup(value) ?? {
+      type: "group" as const,
+      logic: "and" as const,
+      children: [],
+    };
     const ok = await applyTarget.onApply({
       version: 2,
       scope: { type: "entire_workspace" },
-      root: composedGroup,
+      root: group,
     });
     if (!ok) return; // the write failed — the views chrome surfaces it
     // The tab owns the structured query now — the draft group clears; the
@@ -300,17 +352,45 @@ export function NodeCollectionToolbar({ client, value, onChange, config, matchCo
           footExtra={
             canApplyToTab || canSaveAsTab ? (
               <>
-                {canApplyToTab && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon="mdi mdi-check"
-                    aria-label={`Apply to ${applyTarget!.tabLabel}`}
-                    title={`Set this filter as the ${applyTarget!.tabLabel} tab's query`}
-                    onClick={() => void applyToTab()}
-                  />
-                )}
+                {canApplyToTab &&
+                  (applyTarget!.dirty === true ? (
+                    <>
+                      {applyTarget!.onRevert !== undefined && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          icon="mdi mdi-undo-variant"
+                          aria-label="Revert edits"
+                          title="Discard the unapplied edits — restore the stored query"
+                          onClick={() => applyTarget!.onRevert!()}
+                        >
+                          Revert
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        icon="mdi mdi-check"
+                        aria-label={`Apply to ${applyTarget!.tabLabel}`}
+                        title={`Set this filter as the ${applyTarget!.tabLabel} tab's query`}
+                        onClick={() => void applyToTab()}
+                      >
+                        {`Apply to ${applyTarget!.tabLabel}`}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      icon="mdi mdi-check"
+                      aria-label={`Apply to ${applyTarget!.tabLabel}`}
+                      title={`Set this filter as the ${applyTarget!.tabLabel} tab's query`}
+                      onClick={() => void applyToTab()}
+                    />
+                  ))}
                 {canSaveAsTab && (
                   <Button
                     type="button"

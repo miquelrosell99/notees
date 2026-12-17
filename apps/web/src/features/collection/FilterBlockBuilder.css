@@ -8,12 +8,6 @@
    Depth indent rides the --nt-fb-depth custom property (the v1
    --group-depth register). */
 
-.nt-fb {
-  display: flex;
-  flex-direction: column;
-  font: var(--font-body-small);
-}
-
 /* --- the head + foot rows ----------------------- */
 
 /* The head row: BOTH switches on ONE row — the root Match ALL/ANY logic
@@ -177,12 +171,30 @@
 /* The block row: a transparent list row with a hover fill, the columns
    riding one control family — the kit Dropdown triggers and the boxed
    Input, all --height-md. The columns take fixed comfortable bases so the
-   TYPE/OPERATOR columns align across rows; the VALUE column flexes. */
+   TYPE/OPERATOR columns align across rows; the VALUE column flexes.
+
+   THE ROW CONTRACT (the owner ruling): ONE visual line, always — the row
+   never wraps on its own. The VALUE column absorbs the free space and
+   shrinks first (its pill cluster collapses behind a "+N" pill rather than
+   wrapping); the TYPE/OPERATOR columns shrink only after the value hits its
+   floor, truncating with the kit trigger's ellipsis; the trailing chrome
+   (the target-mode dropdown, the reorder chevrons, the remove button)
+   never leaves the line. The ONE sanctioned fallback rides a container
+   query: in a narrow builder (≤28rem) the VALUE column drops to a
+   deliberate full-width second line — type, operator, and chrome stay on
+   line one. `.nt-fb` is the query container. */
+.nt-fb {
+  display: flex;
+  flex-direction: column;
+  font: var(--font-body-small);
+  container-type: inline-size;
+}
+
 .nt-fb-block__row {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--spacing-2);
-  flex-wrap: wrap;
   padding: var(--spacing-1) var(--spacing-2);
   margin-inline: calc(-1 * var(--spacing-2));
   border-radius: var(--radius-sm);
@@ -198,23 +210,13 @@
   min-width: 0;
 }
 
-/* The row's IDENTITY — readonly once added: same box
-   register as the SelectTrigger so the column aligns, but muted text, no
-   chevron, no interaction — the row kind changes by delete + re-add, never
-   by morphing. */
-.nt-fb-block__typelabel {
-  display: flex;
-  align-items: center;
+/* The row's dropdown triggers ride the compact register: the kit
+   SelectTrigger's default min-h-touch floor stands a head taller than the
+   row's --height-md controls (the boxed Input, the pills), so the TYPE and
+   OPERATOR columns step the floor down to the row height — scoped to the
+   builder rows; the touch floor stands everywhere else. */
+.nt-fb-block .select-trigger {
   min-height: var(--height-md);
-  padding: 0 var(--spacing-3);
-  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-extra-large);
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface-variant);
-  font: var(--font-body-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .nt-fb-block__operator {
@@ -222,11 +224,23 @@
   min-width: 0;
 }
 
+/* The target-mode dropdown rides the row's end at its natural (content)
+   width — the kit SelectTrigger's w-full would otherwise claim a whole
+   flex line of its own. */
+.nt-fb-block__mode {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.nt-fb-block__mode .select-trigger {
+  width: auto;
+}
+
 /* The VALUE column: the typed control(s) — a Dropdown, an Input, the node
    pick, or the prose "matching" word. Sibling controls split the width. */
 .nt-fb-block__value {
   flex: 1 1 18ch;
-  min-width: 10ch;
+  min-width: 8ch;
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
@@ -236,6 +250,29 @@
   flex: 1;
   min-width: 6ch;
 }
+
+/* The narrow fallback: the value column drops to a designed second line —
+   never a chaotic per-column wrap. The basis-100% value cannot share a
+   line, so it lands alone on line two, full width. */
+@container (max-width: 28rem) {
+  .nt-fb-block__row {
+    flex-wrap: wrap;
+  }
+
+  .nt-fb-block__type,
+  .nt-fb-block__operator {
+    flex: 0 0 auto;
+  }
+
+  .nt-fb-block__value {
+    flex: 1 0 100%;
+    min-width: 0;
+    /* The value places LAST: line one carries the type, operator, and
+       trailing chrome; the value lands alone on line two. */
+    order: 3;
+  }
+}
+
 
 .nt-fb-block__word {
   flex: 0 0 auto;
@@ -302,14 +339,48 @@
 
 /* The multi pick's pill cluster: picked nodes /
    classes ride as the fleet pill element (NodePill), the "+ Add" AddPill
-   opens the anchored NodeSelector. Flexes with the value column like the
-   other controls. */
+   opens the anchored NodeSelector. The ONE-LINE contract: the cluster never
+   wraps the row on its own — when the pills outgrow the value column's
+   share the overflow collapses behind a "+N" pill (an explicit, reversible
+   unwrap via `.nt-fb-multipick--expanded`). Flexes with the value column
+   like the other controls. */
 .nt-fb-multipick {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--spacing-1);
   min-width: 0;
+  overflow: hidden;
+}
+
+/* The explicit unwrap: every pill renders, the cluster wraps internally —
+   the row grows by design, never by accident. */
+.nt-fb-multipick--expanded {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.nt-fb-multipick__slot {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* The overflow collapse: the hidden pill count rides the pill register —
+   a small bordered pill, the count naming what it expands. */
+.nt-fb-multipick__more {
+  flex-shrink: 0;
+  min-height: var(--height-md);
+  padding: 0 var(--spacing-2);
+  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  border-radius: var(--shape-extra-large);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--font-body-small);
+  cursor: pointer;
+}
+
+.nt-fb-multipick__more:hover {
+  background: var(--md-sys-color-hover-overlay);
 }
 
 /* The add-condition trigger rides the app's quiet button register

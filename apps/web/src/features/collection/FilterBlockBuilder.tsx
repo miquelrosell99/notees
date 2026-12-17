@@ -22,13 +22,13 @@
  * the DYNAMIC mode's nested-query subgroup (the
  * one contained subgroup reads as a card, `nt-fb-card`).
  *
- * The registers are the v1 ones (the 1:1 block model;
- * the row IDENTITY is READONLY once added — the Notion/
- * Odoo field → operator → value register: no row morphing, a kind change is
- * delete + re-add) — each block is a row of COLUMNS: a TYPE slot (a static
- * label naming the family — except the PROPERTY family, where the schema
- * dropdown so the row reads [Property ▾] [Operator ▾]
- * [Value]), an OPERATOR dropdown whose options vary by family — the class
+ * The registers are the v1 ones (the 1:1 block model) — each block is a row
+ * of COLUMNS: a TYPE slot (a Dropdown over the condition kinds — the owner's
+ * ruling: the type is EDITABLE, a kind change rebuilds the row as that
+ * family's fresh half-typed condition and clears the operator/value, the
+ * delete + re-add semantics inline; the PROPERTY family keeps the schema
+ * dropdown as the row's identity), an OPERATOR dropdown whose options vary
+ * by family — the class
  * family carries the multi-value set: is / is not
  * (EXACT single-pill equality), contains / does not contain (closure ANY-of
  * over the picked list — the collapsed "one of"), is set / is not set
@@ -41,11 +41,10 @@
  * field pairing with SelectTrigger: the raw native
  * <select>s rendered the browser's chrome, unaligned with the token
  * interface); the node-target families
- * (Links, Parent, Class, Tags) carry the v2 target-mode switch in its
- * three-mode form: Manual (picked nodes), Query (a nested query-block list
- * defining the target set — "links to a person node with age > 50"), or
- * Self (the page hosting the query — the member condition's `self` target,
- * resolving CompileOptions.selfNodeId at run time); the nested group
+ * (Links, Parent, Class, Tags) carry the v2 target-mode picker as a COMPACT
+ * DROPDOWN riding the row's end (Manual / Query / Self — the fat bordered
+ * 3-icon switcher retired: the widest permanent chrome, and the row's
+ * wrapping culprit); the nested group
  * renders inside a card beneath the row (the v1 DynamicQuerySection
  * idiom; the nesting is infinite — a query-mode row inside a query
  * subgroup can go query again).
@@ -653,6 +652,7 @@ function BlockRow({
   depth,
   client,
   facts,
+  config,
   datalistId,
   selfNodeId,
 }: BlockRowProps) {
@@ -660,6 +660,14 @@ function BlockRow({
   const { negated, condition } = view;
   const family = familyOf(condition);
   const label = FAMILY_LABELS[family];
+  /**
+   * The TYPE column's options — the add-menu's condition register (the group
+   * constructors excluded — they never ride a row), config-gated like the
+   * add menu itself.
+   */
+  const typeOptions = filterKindOptionsForConfig(config)
+    .filter((option) => option.value !== "group-and" && option.value !== "group-or" && option.value !== "not")
+    .map((option) => ({ value: option.value, label: option.label }));
   const canMoveUp = onMoveUp !== undefined && index > 0;
   const canMoveDown = onMoveDown !== undefined && index < totalSiblings - 1;
   const showReorder = onMoveUp !== undefined || onMoveDown !== undefined;
@@ -702,18 +710,32 @@ function BlockRow({
           return node !== undefined ? titleOfNode(node) || undefined : undefined;
         })}
       >
-        {/* The TYPE column — the row's IDENTITY, readonly once added (the Notion/Odoo register — no row morphing; changing
-            a row's kind is delete + re-add through the add menu). The
-            PROPERTY family is the exception the owner carved out: the
+        {/* The TYPE column — a Dropdown over the condition kinds (the owner's
+            ruling: the type is EDITABLE, unlike the v1 readonly identity).
+            Picking a different kind rebuilds the row as that family's fresh
+            half-typed condition (createCondition) — the operator and value
+            columns clear, the delete + re-add semantics inline. The PROPERTY
+            family is the exception the owner carved out earlier: the
             property pick IS the row's identity, so the schema dropdown rides
             this slot — reading [Property ▾] [Operator ▾] [Value]. */}
         <div className="nt-fb-block__type">
           {family === "property" ? (
             <PropertySchemaPick condition={condition} facts={facts} onChange={onChange} />
           ) : (
-            <span className="nt-fb-block__typelabel" title={FAMILY_LABELS[family]}>
-              {FAMILY_LABELS[family]}
-            </span>
+            <Dropdown
+              size="sm"
+              ariaLabel="Condition type"
+              options={typeOptions}
+              value={family}
+              onChange={(value) => {
+                if (value === null || value === family) return;
+                // The kind change clears the rest of the row: a fresh
+                // half-typed condition for the picked family (the carried
+                // operator/value belong to the old family and never morph).
+                const fresh = createCondition(value as ConditionKind);
+                onChange(negated ? { type: "not", child: fresh } : fresh);
+              }}
+            />
           )}
         </div>
         {(() => {
@@ -746,22 +768,23 @@ function BlockRow({
           />
         </div>
         {memberFamily !== null && (
-          <SelectionButton
-            size="sm"
-            aria-label="Target mode"
+          <span className="nt-fb-block__mode">
+            <Dropdown
+              size="sm"
+              ariaLabel="Target mode"
             options={[
-              { value: "manual", icon: "mdi mdi-pin-outline", label: "Manual — picked nodes" },
-              { value: "query", icon: "mdi mdi-filter-variant", label: "Query — a nested query" },
+              { value: "manual", label: "Manual" },
+              { value: "query", label: "Query" },
               // The Self mode needs a hosting page to resolve against; a
               // row already IN Self mode keeps its option even at a
               // host-less surface (the mode button must show its value).
               ...(selfNodeId !== undefined || mode === "self"
-                ? [{ value: "self", icon: "mdi mdi-crosshairs", label: "Self — the page this query sits on" }]
+                ? [{ value: "self", label: "Self" }]
                 : []),
             ]}
             value={mode}
             onChange={(nextMode) => {
-              if (condition.type !== "member") return;
+              if (nextMode === null || condition.type !== "member") return;
               const empty = { type: "group", logic: "and", children: [] } as Group;
               // The mode switch rebuilds ONLY the target — the operator (in /
               // not-in) survives the mode change verbatim. A set row (no
@@ -783,7 +806,8 @@ function BlockRow({
                     : { type: "member", family: condition.family, op: inOp, target: { mode: "ids", ids: carriedIds } };
               onChange(negated ? { type: "not", child: next } : next);
             }}
-          />
+            />
+          </span>
         )}
         <span className="nt-fb-block__spacer" />
         {showReorder && (
