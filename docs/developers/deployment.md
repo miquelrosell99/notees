@@ -232,7 +232,17 @@ whenever `relay.db` hygiene matters.
     That checkpoint clears the archive for every future device, which then
     bootstraps straight from the v4 checkpoint. Plaintext or keys never reach
     the server; an existing device whose cursor already covers `legacyMaxSeq`
-    skips the import entirely.
+    skips the import entirely. A device that restores a kept sealed checkpoint
+    during the epoch-bump resync and applies the full surviving post-checkpoint
+    log with zero quarantines marks the head verified and uploads the fresh v4
+    checkpoint immediately.
+  - **Rewound-log boot guard:** the server refuses to start if any stored
+    checkpoint's `up_to_seq` sits above the highest envelope seq across
+    `envelope`, `legacy_envelope_v3`, and `sqlite_sequence.envelope` (a log
+    reset or backup restore that forgot to bump `restore_epoch` would
+    otherwise silently freeze every client past the new head). Clients also
+    fail loud when `GET /snapshot`'s `latestSeq` falls below their cursor
+    without a `restore_epoch` change.
   - **Never delete `relay.db`** on a host with real accounts — it holds the
     account records and wrapped workspace keys.
   - **Opt out / run offline:** set `NOTEES_RELAY_AUTO_MIGRATE=false` to make boot

@@ -52,6 +52,12 @@ export interface SnapshotMeta {
   legacyEnvelopeCount?: number;
   /** Highest server seq among archived pre-v4 envelopes (0 when none). */
   legacyMaxSeq?: number;
+  /**
+   * Newest server-assigned envelope seq for the workspace (0 when its log is
+   * empty). A head below the client's cursor with an unchanged restoreEpoch
+   * means the relay log was rewound without bumping the epoch.
+   */
+  latestSeq?: number;
 }
 
 export interface LegacyCatchUpResponse {

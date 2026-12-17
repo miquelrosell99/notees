@@ -198,6 +198,33 @@ describe("offline pre-v4 → v4 relay.db upgrade", () => {
     expect(readFileSync(join(backupDir, "snapshots", "snap-e1.db")).subarray(0, 17).toString("utf8")).toBe("notees-key-epoch:");
   });
 
+  it("refuses to boot when a log reset rewinds the global seq below a stored checkpoint without an epoch bump", async () => {
+    const { dataDir, snapshotDir } = await seedPreV4Stack();
+    const logSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let storage: RelayStorage;
+    try {
+      storage = new RelayStorage(join(dataDir, "relay.db"), snapshotDir);
+    } finally {
+      logSpy.mockRestore();
+    }
+    storage.close();
+
+    // Simulate the pre-fix v4 migration bug: drop the log and restart its
+    // AUTOINCREMENT at 1 while keeping snap-e1 (up_to_seq = 4) and the epoch.
+    const raw = new Database(join(dataDir, "relay.db"));
+    raw.exec("DROP TABLE envelope");
+    raw.exec("DROP TABLE legacy_envelope_v3");
+    raw.exec(`CREATE TABLE envelope (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, workspace_id TEXT NOT NULL,
+      key_epoch INTEGER NOT NULL DEFAULT 0, key_id TEXT, payload TEXT NOT NULL,
+      protocol_version INTEGER NOT NULL, received_at INTEGER NOT NULL, byte_size INTEGER NOT NULL
+    )`);
+    raw.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('envelope', 0)").run();
+    raw.close();
+
+    expect(() => new RelayStorage(join(dataDir, "relay.db"), snapshotDir)).toThrow(/rewound below a stored checkpoint/);
+  });
+
   it("dry-run inspects without writing, then --apply preserves accounts/keys and keeps decryptable sealed snapshots", async () => {
     const { dataDir, snapshotDir, image, epoch0Blob, epoch1Sealed, epoch1RawKey } = await seedPreV4Stack();
     const beforeBytes = readFileSync(join(dataDir, "relay.db"));

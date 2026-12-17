@@ -113,6 +113,7 @@ class SnapshotMeta(BaseModel):
     pruned_envelope_count: int | None = None
     legacy_envelope_count: int = 0
     legacy_max_seq: int = 0
+    latest_seq: int | None = None
 
 
 class LegacyCatchUpEntry(BaseModel):

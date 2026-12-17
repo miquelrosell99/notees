@@ -906,7 +906,7 @@ const ROUTES: Array<[HttpMethod, string, InternalOperationSpec]> = [
   ["get", "/api/relay/v2/snapshot", {
     summary: "Latest snapshot pointer and log-completeness metadata for a workspace",
     description:
-      "Returns {snapshotId, hasSnapshot, restoreEpoch, upToSeq, keyEpoch, sealed, oldestSeq, prunedEnvelopeCount, legacyEnvelopeCount, legacyMaxSeq}. oldestSeq is the oldest surviving v4 envelope seq (null when empty), prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state, and legacyEnvelopeCount > 0 signals archived pre-v4 envelopes awaiting member-client re-checkpoint.",
+      "Returns {snapshotId, hasSnapshot, restoreEpoch, upToSeq, keyEpoch, sealed, oldestSeq, prunedEnvelopeCount, legacyEnvelopeCount, legacyMaxSeq, latestSeq}. oldestSeq is the oldest surviving v4 envelope seq (null when empty), prunedEnvelopeCount > 0 tells clients a from-scratch replay (ignoreSnapshot) cannot rebuild pre-prune state, legacyEnvelopeCount > 0 signals archived pre-v4 envelopes awaiting member-client re-checkpoint, and latestSeq is the newest server-assigned seq (0 when empty).",
     tags: ["Relay"],
     query: { workspaceId: { description: "workspace uuid", type: "string", required: true } },
     errors: ["validation_failed"],

@@ -188,6 +188,34 @@ export class RelayStorage {
       }
     }
     this.db.exec(RELAY_DDL);
+    // A stored checkpoint watermark proves the server-wide envelope seq once
+    // reached that number. If the global sequence counter now sits below a
+    // checkpoint, the log was reset/rewound without a restore_epoch bump —
+    // every client past the new head would pull zero rows and stall silently.
+    const rewound = this.db
+      .prepare(
+        `WITH known AS (
+           SELECT MAX(
+             COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'envelope'), 0),
+             COALESCE((SELECT MAX(seq) FROM envelope), 0),
+             COALESCE((SELECT MAX(seq) FROM legacy_envelope_v3), 0)
+           ) AS maxSeq
+         )
+         SELECT s.workspace_id AS workspaceId, s.up_to_seq AS upToSeq, known.maxSeq AS maxSeq
+         FROM snapshot s, known
+         WHERE s.up_to_seq > known.maxSeq
+         ORDER BY s.up_to_seq DESC LIMIT 1`,
+      )
+      .get() as { workspaceId: string; upToSeq: number; maxSeq: number } | undefined;
+    if (rewound !== undefined) {
+      this.db.close();
+      throw new Error(
+        `relay envelope log was rewound below a stored checkpoint: workspace ${rewound.workspaceId} has a snapshot at seq ${rewound.upToSeq}, ` +
+          `but the relay's highest envelope seq is ${rewound.maxSeq}. ` +
+          "Restoring or resetting the log without bumping restore_epoch silently stalls every client past the new head. " +
+          "Restore the missing log or bump restore_epoch (dropping the stale checkpoint) before starting the server.",
+      );
+    }
     const assetColumns = new Set(
       (this.db.pragma('table_info("asset")') as { name: string }[]).map((c) => c.name),
     );

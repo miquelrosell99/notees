@@ -1107,6 +1107,8 @@ def test_snapshot_and_stats_accept_the_log_pruning_fields() -> None:
     legacy_meta = SnapshotMeta.model_validate(meta_base)
     assert legacy_meta.oldest_seq is None
     assert legacy_meta.pruned_envelope_count is None
+    assert legacy_meta.latest_seq is None
+    assert SnapshotMeta.model_validate({**meta_base, "latestSeq": 100}).latest_seq == 100
 
     unpruned_meta = SnapshotMeta.model_validate({**meta_base, "oldestSeq": 500, "prunedEnvelopeCount": 0})
     assert unpruned_meta.oldest_seq == 500

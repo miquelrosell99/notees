@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-17
+
+- **fix(sync): accept `latestSeq` on `LatestSnapshotResponse` and fail loud on a rewound relay head (lockstep with TS and GTK).** Mirrors `@notees/sync`'s `SnapshotMeta.latestSeq` (nullable — an older relay omitting it never triggers a false rewind); `SyncV2Service._pullGeneration` throws `SyncV2Exception` when a reported `latestSeq < cursorSeq` with an unchanged `restoreEpoch` rather than silently reporting synced against a rewound log.
+  - Verification: `flutter analyze` clean; `flutter test test/sync_v2_legacy_import_test.dart test/relay_models_test.dart` green (including the rewound-head regression).
+  - Files: `lib/domain/models/relay/relay_requests.dart`, `lib/domain/services/sync_v2_service.dart`, `test/sync_v2_legacy_import_test.dart`, `CHANGELOG.md`.
+
 ## 2026-12-16
 
 - **feat(crypto,api,sync): automatic pre-v4 legacy archive import + v4 re-checkpoint (lockstep with TS and GTK).** `lib/domain/models/relay/payload_crypto.dart` adds `LegacyEnvelopeInput` + `decryptLegacyEnvelope` (legacy `<id>.<workspaceId>` AAD) and `KeyringCrypto.decryptLegacyEnvelope`. `LatestSnapshotResponse` accepts optional `legacyEnvelopeCount` / `legacyMaxSeq` (default 0); `LegacyCatchUpEntry` / `LegacyCatchUpResponse` + `RelayClient.catchUpLegacy` call `POST /api/relay/v2/legacy-catch-up`. `SyncV2Service._pullGeneration` pages and decrypts the archive from `cursorSeq` up to `legacyMaxSeq` before v4 catch-up, sharing `_applyOpenedEnvelopes` (dedupe, appliers, HLC, key-rotation hook), persists the cursor per page, and publishes the v4 checkpoint via `_maybeAutoUploadSnapshot` — no old-device-first step. `legacyEnvelopeV3` vector pinned; `test/sync_v2_legacy_import_test.dart` covers multi-page import + checkpoint + second-device restore, cursor-covered skip, and keyring vector replay.

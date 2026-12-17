@@ -70,6 +70,8 @@ class FakeLegacyRelay {
   int get legacyMaxSeq =>
       legacy.isEmpty ? 0 : (legacy.last['seq'] as int);
 
+  int? latestSeq;
+
   Map<String, dynamic> snapshotMeta() => {
         'snapshotId': snapshotBlob != null ? 'snap-1' : '',
         'hasSnapshot': snapshotBlob != null,
@@ -79,6 +81,7 @@ class FakeLegacyRelay {
         'sealed': snapshotBlob != null,
         'legacyEnvelopeCount': legacy.length,
         'legacyMaxSeq': legacyMaxSeq,
+        'latestSeq': latestSeq ?? legacyMaxSeq,
       };
 }
 
@@ -326,6 +329,27 @@ void main() {
 
         expect(relay.legacyCalls, 0);
         expect(relay.putCount, 0);
+      } finally {
+        await db.close();
+        AppDatabase.reset();
+      }
+    });
+
+    test('a rewound relay head below the cursor without an epoch bump fails loud',
+        () async {
+      final relay = FakeLegacyRelay()..latestSeq = 1;
+      final db = await openDb();
+      try {
+        final raw = await db.database;
+        await raw.insert('sync_watermark', {
+          'workspace_id': workspaceId,
+          'hlc_physical': 5,
+          'hlc_logical': 0,
+          'restore_epoch': 0,
+          'cursor_seq': 5,
+        });
+        final service = await buildService(db, relay);
+        await expectLater(service.pull(), throwsA(isA<SyncV2Exception>()));
       } finally {
         await db.close();
         AppDatabase.reset();

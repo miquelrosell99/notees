@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-17
 
+- **fix(api,sync): accept `latestSeq` on `SnapshotMeta` and fail loud on a rewound relay head (lockstep with TS and Flutter).** The relay's `GET /snapshot` now returns `latestSeq`; GTK's strict `extra="forbid"` `SnapshotMeta` accepts it (optional `int | None`, so an older relay omitting it is never misread as seq 0), and `SyncEngine.pull` raises a loud sync error when a reported `latest_seq < cursor` with an unchanged `restore_epoch` instead of silently pulling zero rows against a rewound log.
+  - Verification: `uv run pytest tests/test_api_client.py tests/test_sync_engine.py` green (including the rewound-head regression); `uv run ruff check` and `uv run mypy src` clean.
+  - Files: `src/notees_gtk/core/{api/client.py,sync/engine.py}`, `tests/{test_api_client.py,test_sync_engine.py}`, `docs/lockstep-debt.md`, `CHANGELOG.md`.
+
 - **feat(core,tests): the Tasks hub Projects group lists project-classed nodes only (lockstep with the web reference, owner ruling).** `root_page_of` now requires the project class on the root row — a plain page root names no project (outline placement is not membership), which also subsumes the date-chain exclusion; `_DATE_CHAIN_CLASSES` retires. `task_facts_of` filters explicit Project refs to project-classed targets whenever the node rows are at hand (the read-time half of the web's filter; write-time `targetClassFilter` already guarantees it for new values). The shared golden vectors gain the `rootPage: "project-page"` kind + the `project-plain-page-root` case (`task-semantics.json` v2, consumed verbatim). No wire/protocol/seed change.
   - Verification: full `uv run pytest` 1930 passed / 6 skipped / 2 xfailed; `uv run ruff check` clean; `uv run mypy src` clean (78 source files).
   - Files: `src/notees_gtk/core/tasks.py`, `tests/test_task_vectors.py`, `tests/test_tasks.py`, `CHANGELOG.md`.

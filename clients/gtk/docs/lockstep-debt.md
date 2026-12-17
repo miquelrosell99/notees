@@ -93,3 +93,13 @@ with a non-destructive diagnostic and keep snapshot + tail replay, and clear
 any persisted `rebuildPending` flag on a pruned log. Flutter needs the same
 gate (`LatestSnapshotResponse.isServerLogComplete`).
 
+A companion guard landed across TS, GTK, and Flutter: `GET /snapshot` carries
+optional `latestSeq`, and when `latestSeq < cursorSeq` with an unchanged
+`restoreEpoch` the client fails loud rather than silently pulling zero rows
+against a rewound log (`RelayStorage` also refuses to boot when a checkpoint
+watermark exceeds the global envelope seq). GTK and Flutter accept `latestSeq`
+in their snapshot-meta models and enforce the rewind refusal; neither has the
+TS `verifiedSeq` gate yet, so the epoch-resync verified-upload refinement in
+TS (`verifiedSeq = cursorSeq` after a clean wiped replay) rides their port of
+the upload gate above.
+

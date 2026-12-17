@@ -70,6 +70,7 @@ describe("snapshots", () => {
       prunedEnvelopeCount: 0,
       legacyEnvelopeCount: 0,
       legacyMaxSeq: 0,
+      latestSeq: 0,
     });
   });
 

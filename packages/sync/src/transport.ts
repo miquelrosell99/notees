@@ -697,6 +697,7 @@ export class MemoryRelay {
       prunedEnvelopeCount: this.prunedCount,
       legacyEnvelopeCount: this.legacyLog.length,
       legacyMaxSeq: this.legacyLog[this.legacyLog.length - 1]?.seq ?? 0,
+      latestSeq: this.nextSeq - 1,
     };
   }
 

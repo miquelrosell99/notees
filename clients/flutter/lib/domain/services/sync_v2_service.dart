@@ -627,6 +627,16 @@ class SyncV2Service {
     var lastReceived =
         await _watermarks.getReceived(workspaceId) ??
         const Hlc(physical: 0, logical: 0);
+    final relayLatestSeq = snapshot.latestSeq;
+    if (relayLatestSeq != null && relayLatestSeq < cursorSeq) {
+      throw SyncV2Exception(
+        'relay log head (seq $relayLatestSeq) is behind this device\'s '
+        'cursor (seq $cursorSeq) with restoreEpoch $localEpoch unchanged — '
+        'the relay log was rewound without bumping restoreEpoch. Refusing to '
+        'report a false sync; bump restoreEpoch on the relay so clients wipe '
+        'and resync.',
+      );
+    }
     // Snapshot freshness by server seq (WIRE.md v4): restore only when the
     // checkpoint's upToSeq beats the local seq cursor.
     final snapshotIsNewer =

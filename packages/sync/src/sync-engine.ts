@@ -737,6 +737,13 @@ export class SyncEngine {
       await this.resyncFromEpochChange(meta.restoreEpoch);
       return;
     }
+    if (meta.latestSeq !== undefined && meta.latestSeq < this.cursorSeq) {
+      throw new Error(
+        `relay log head (seq ${meta.latestSeq}) is behind this device's cursor (seq ${this.cursorSeq}) ` +
+          `with restoreEpoch ${this.restoreEpoch} unchanged — the relay log was rewound without bumping restore_epoch. ` +
+          "Refusing to report a false sync; bump restore_epoch on the relay so clients wipe and resync.",
+      );
+    }
     if (meta.hasSnapshot && meta.sealed !== true) {
       throw new Error("relay served a plaintext (sealed=false) snapshot on an E2EE workspace — refusing to restore or skip");
     }
@@ -886,6 +893,18 @@ export class SyncEngine {
     const recovered = this.store.retryQuarantinedEnvelopes();
     if (recovered > 0) {
       console.error(`[sync] quarantine drain: ${recovered} quarantined op(s) applied — cross-batch gaps healed`);
+    }
+
+    // An epoch-resync replay wiped the store before pulling: when it restored
+    // a sealed checkpoint and then applied every surviving post-checkpoint
+    // envelope (legacy archive + v4 tail) with zero quarantines, the image is
+    // the exact product of that checkpoint plus the full surviving log. Mark
+    // the head verified so this device publishes a fresh checkpoint and
+    // retires the migration's legacy archive instead of leaving every future
+    // device pinned to the pre-migration checkpoint.
+    if (replaying && this.verifiedSeq < this.cursorSeq && this.store.quarantinedEnvelopes().length === 0) {
+      this.verifiedSeq = this.cursorSeq;
+      this.persistState();
     }
 
     this.callbacks.onPull?.(totalEnvelopes, recovered > 0 ? undefined : (changeInfo ?? { affectedNodeIds: [], structural: false }));

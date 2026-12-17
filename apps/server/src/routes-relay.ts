@@ -260,6 +260,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
     const prunedEnvelopeCount = ctx.relay.prunedEnvelopeCount(workspaceId);
     const legacyEnvelopeCount = ctx.relay.legacyEnvelopeCount(workspaceId);
     const legacyMaxSeq = ctx.relay.legacyMaxSeq(workspaceId);
+    const latestSeq = ctx.relay.latestSeq(workspaceId);
     if (snapshot === null) {
       return {
         snapshotId: "",
@@ -272,6 +273,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
         prunedEnvelopeCount,
         legacyEnvelopeCount,
         legacyMaxSeq,
+        latestSeq,
       };
     }
     return {
@@ -285,6 +287,7 @@ export function registerRelayRoutes(app: FastifyInstance, ctx: ServerContext): v
       prunedEnvelopeCount,
       legacyEnvelopeCount,
       legacyMaxSeq,
+      latestSeq,
     };
   });
 

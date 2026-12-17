@@ -103,6 +103,7 @@ class LatestSnapshotResponse {
     this.prunedEnvelopeCount,
     this.legacyEnvelopeCount = 0,
     this.legacyMaxSeq = 0,
+    this.latestSeq,
   });
 
   final String? snapshotId;
@@ -142,6 +143,11 @@ class LatestSnapshotResponse {
   /// already covers it skip the archive import.
   final int legacyMaxSeq;
 
+  /// Newest server-assigned envelope seq (null when omitted by an older
+  /// relay). Below the local cursor with an unchanged `restoreEpoch` signals
+  /// a rewound relay log.
+  final int? latestSeq;
+
   /// Whether a from-seq-0 wipe rebuild can still rebuild the full graph.
   bool get isServerLogComplete =>
       prunedEnvelopeCount == 0 ||
@@ -159,6 +165,7 @@ class LatestSnapshotResponse {
         prunedEnvelopeCount: (json['prunedEnvelopeCount'] as num?)?.toInt(),
         legacyEnvelopeCount: (json['legacyEnvelopeCount'] as num?)?.toInt() ?? 0,
         legacyMaxSeq: (json['legacyMaxSeq'] as num?)?.toInt() ?? 0,
+        latestSeq: (json['latestSeq'] as num?)?.toInt(),
       );
 }
 

@@ -381,6 +381,12 @@ class SyncEngine:
                     meta = self._client.snapshot_probe(self._workspace_id)
                 except ApiError:
                     meta = None  # best-effort probe: normal catch-up still runs; legacy import retries next pull
+                if meta is not None and meta.latest_seq is not None and meta.latest_seq < after:
+                    raise RuntimeError(
+                        f"relay log head (seq {meta.latest_seq}) is behind this device's cursor (seq {after}) "
+                        "with restore_epoch unchanged — the relay log was rewound without bumping restore_epoch; "
+                        "refusing to report a false sync"
+                    )
                 legacy_max = (meta.legacy_max_seq or 0) if meta is not None else 0
                 if meta is not None and (meta.legacy_envelope_count or 0) > 0 and legacy_max > after:
                     _log.info("Importing archived pre-v4 envelopes up to seq %d", legacy_max)

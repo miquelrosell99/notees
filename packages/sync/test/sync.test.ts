@@ -2062,4 +2062,50 @@ describe("pre-v4 legacy archive migration (zero-touch on any device)", () => {
     expect(dumpDb(storeLater)).toEqual(dumpDb(storeNew));
     legacySpy.mockRestore();
   });
+
+  it("an epoch resync that restores a kept checkpoint and replays the surviving tail cleanly publishes a fresh checkpoint", async () => {
+    const relay = new MemoryRelay();
+    const historical = baseEnvelopes(DEVICE_A);
+    relay.archiveLegacy(await legacyFrom(historical));
+
+    // A pre-migration sealed checkpoint covers seq 1; the epoch bump voided
+    // the old upload watermark but kept that checkpoint on the relay.
+    const seedStore = new Store();
+    seedStore.apply(historical[0]!);
+    relay.bumpRestoreEpoch();
+    relay.putSnapshot(await testCrypto().encryptSnapshot(seedStore.snapshot()), 1);
+    seedStore.close();
+
+    const store = new Store();
+    const engine = new SyncEngine(store, new MemoryTransport(relay), new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await engine.pull();
+
+    expect(engine.getRestoreEpoch()).toBe(1);
+    expect(engine.getCursorSeq()).toBe(5);
+    expect(titleOf(store, NODE)).toBe("Node");
+    expect(store.quarantinedEnvelopes()).toHaveLength(0);
+    expect(relay.getSnapshotMeta()).toMatchObject({ hasSnapshot: true, upToSeq: 5, legacyEnvelopeCount: 0 });
+  });
+
+  it("fails loud when the relay head rewinds below the client cursor without an epoch bump", async () => {
+    const relay = new MemoryRelay();
+    const a = makeDevice(relay, DEVICE_A, () => 100_000);
+    for (const envelope of baseEnvelopes(DEVICE_A)) a.engine.enqueue(envelope);
+    await a.engine.syncOnce();
+    expect(a.engine.getCursorSeq()).toBe(5);
+
+    const transport = new MemoryTransport(relay);
+    const realMeta = transport.getSnapshotMeta.bind(transport);
+    transport.getSnapshotMeta = async () => ({ ...(await realMeta()), latestSeq: 2 });
+    const b = new SyncEngine(new Store(), transport, new Clock(DEVICE_B), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+    });
+    await b.pull();
+
+    await expect(b.pull()).rejects.toThrow(/rewound without bumping restore_epoch/);
+  });
 });

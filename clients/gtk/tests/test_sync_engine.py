@@ -1134,6 +1134,21 @@ class TestSnapshotUpload:
 
 
 class TestLegacyArchiveImport:
+    def test_rewound_relay_head_below_cursor_without_epoch_bump_fails_loud(self, store: LocalStore) -> None:
+        relay = FakeRelayClient(WS)
+        relay.receive_remote(create_env(uid("n1"), hlc=(2, 0)))
+        engine = make_engine(relay, store)
+        assert engine.pull().applied == 1
+        relay.snapshot_probe = lambda workspace_id: SnapshotMeta(  # type: ignore[method-assign]
+            snapshot_id="",
+            has_snapshot=False,
+            restore_epoch=0,
+            up_to_seq=None,
+            latest_seq=0,
+        )
+        with pytest.raises(RuntimeError, match="rewound without bumping restore_epoch"):
+            engine.pull()
+
     def test_new_device_imports_archived_pre_v4_envelopes_and_publishes_v4_checkpoint(
         self, store: LocalStore, tmp_path: Path
     ) -> None:
