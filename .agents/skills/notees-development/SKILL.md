@@ -48,6 +48,14 @@ summary here.
    css-token-values/drift gates, the theme parity matrix); everything else
    earns its place per the law. Deleted behavior takes its tests in the
    same commit; flaky is fixed or deleted in the slice.
+2b. **Tests are independent.** A test never reads another test's leftovers:
+   the jsdom setup (`apps/web/test/setup.ts`) wipes the rendered tree,
+   `localStorage` (device settings, view prefs, fold/stretch sets),
+   `sessionStorage`, and the URL after every test — and a test that mutates
+   anything outside those buckets (module singletons, clock mocks, timers)
+   restores it itself. Nothing may depend on execution order; a test that
+   needs state seeds it in its own body. Canonical:
+   `docs/developers/development.md` §6.
 3. **The changelog is the record; shipped plans are deleted.** Before
    implementing, skim `CHANGELOG.md` at the repo root for recent related work
    and check `.plans/` for an in-flight proposal folder. After shipping, add a

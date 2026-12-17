@@ -409,6 +409,17 @@ bug also can't reproduce in these suites unless the test stubs the sync reads co
 empty default while the `*Fresh` reads delegate to the real client — the export
 slices' cold-cache regression pattern).
 
+Test independence: a test never reads another test's leftovers. The jsdom
+suite's setup (`apps/web/test/setup.ts`) enforces the shared-state half after
+every test — rendered-tree cleanup, `localStorage` (device settings, view
+prefs, fold/stretch sets), `sessionStorage`, and the URL (routing specs
+pushState/replaceState; the next test must not inherit the path or query).
+A test that mutates anything OUTSIDE those buckets — module singletons, clock
+mocks, timers — restores it itself, and nothing anywhere may depend on
+execution order: a test that needs state seeds it in its own body. (jsdom
+gives each test FILE its own environment; within a file the order-shuffle
+check is this reset plus self-restoring tests.)
+
 ### Visual verification (browser probes)
 
 For "does the surface actually render like this" checks, drive the app through

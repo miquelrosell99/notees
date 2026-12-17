@@ -46,6 +46,12 @@ export function FocusedBlockView({
    * and padding exactly like `.nt-page--panelled`.
    */
   panelled = false,
+  /**
+   * The panelled composition's properties side panel shows this node's
+   * properties: the focused root row's inline "Properties" section hides
+   * (the side panel owns them).
+   */
+  hidePropertySection = false,
   onOpenNode,
   onOpenInSidebar,
 }: {
@@ -58,6 +64,13 @@ export function FocusedBlockView({
   readOnly?: boolean;
   /** Panelled main-surface composition (see above). */
   panelled?: boolean;
+  /**
+   * The panelled composition's properties side panel is showing THIS node's
+   * properties: the focused root row's own inline "Properties" section hides
+   * (one surface owns the node's properties — the nested children keep
+   * theirs; the panel covers the focused node only).
+   */
+  hidePropertySection?: boolean;
   onOpenNode?: ((nodeId: string) => void) | undefined;
   /** The peek gesture (Shift+click a bullet): the collection self-hosts its
    *  outliner, so the peek callback arrives only through this prop. */
@@ -82,6 +95,7 @@ export function FocusedBlockView({
         tree
         editable={!readOnly}
         ghost={!readOnly}
+        hideRootPropertySection={hidePropertySection}
         onNodeClick={(id) => onOpenNode?.(id)}
         onNodeShiftClick={(id) => onOpenInSidebar?.(id)}
       />

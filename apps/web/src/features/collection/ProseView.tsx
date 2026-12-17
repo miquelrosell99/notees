@@ -60,6 +60,7 @@ export function ProseView(props: NodeCollectionProps) {
               resolveName={resolveName}
               readOnly={readOnly}
               variant="title"
+              hidePropertySection={props.hideRootPropertySection === true}
             />
           </div>
         )}

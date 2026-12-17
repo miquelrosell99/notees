@@ -14,18 +14,6 @@
   position: relative;
 }
 
-/* Reset native <button> defaults when a cell is made interactive. */
-button.property-cell {
-  appearance: none;
-  border: none;
-  background: none;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  width: auto;
-}
-
 .property-cell:focus-visible {
   outline: var(--border-width-thick) solid var(--md-sys-color-primary);
   outline-offset: calc(var(--spacing-micro) * -1);
@@ -40,34 +28,77 @@ button.property-cell {
   background: var(--md-sys-color-hover-overlay);
 }
 
-.property-cell--empty {
-  color: var(--md-sys-color-on-surface-variant);
-  font-style: italic;
-}
-
-.property-cell--empty-wrapper {
-  position: relative;
-  padding: 0;
-}
-
-.property-cell--empty-wrapper > button.property-cell {
-  width: 100%;
-  min-height: var(--height-md);
-  padding: var(--spacing-2) var(--spacing-3);
-  text-align: left;
-}
-
 .property-placeholder {
   color: var(--md-sys-color-on-surface-variant);
   font-style: italic;
 }
 
-.property-cell--selection {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-1);
+/**
+ * The dropdown trigger — the same full-width field register the node/date
+ * selection cells wear: the whole cell opens the options picker, the
+ * selected options ride the trigger as pills (an empty value renders the
+ * muted placeholder), and a chevron marks the dropdown. The single-value
+ * clear rides the trigger chrome (the multi pills keep their per-option
+ * remove buttons).
+ */
+.property-cell--select {
   padding: var(--spacing-1) var(--spacing-2);
-  position: relative;
+  min-height: var(--height-sm);
+}
+
+.property-cell__trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  border-radius: var(--shape-medium);
+}
+
+.property-cell__trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.property-cell__trigger-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  overflow: hidden;
+}
+
+/* Multi-value pills wrap onto multiple lines instead of clipping. */
+.property-cell__trigger-content--wrap {
+  flex-wrap: wrap;
+}
+
+.property-cell__chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.property-cell__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0 var(--spacing-1);
+  border: none;
+  background: none;
+  color: var(--md-sys-color-on-surface-variant);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: var(--shape-medium);
+}
+
+.property-cell__clear:hover,
+.property-cell__clear:focus-visible {
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-hover-overlay);
 }
 
 .property-cell--boolean {
@@ -170,26 +201,26 @@ button.property-cell {
   font: var(--font-body-small);
 }
 
-.property-cell__add-button {
-  min-width: var(--spacing-6);
-  height: var(--height-xs);
-  padding: 0;
-  display: flex;
+/**
+ * The multi-select option checkbox: checked rows carry the filled primary
+ * box + checkmark (aria-selected on the option row is the state of record —
+ * this is the visual mirror).
+ */
+.property-cell__picker-check {
+  flex: none;
+  width: var(--spacing-4);
+  height: var(--spacing-4);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  background: none;
+  border: var(--border-width-default) solid var(--md-sys-color-outline);
   border-radius: var(--shape-small);
-  color: var(--md-sys-color-on-surface-variant);
-  cursor: pointer;
-  transition:
-    background var(--motion-duration-short) var(--motion-easing-standard),
-    color var(--motion-duration-short) var(--motion-easing-standard);
+  color: var(--md-sys-color-on-primary);
 }
 
-.property-cell__add-button:hover {
-  background: var(--md-sys-color-hover-overlay);
-  color: var(--md-sys-color-on-surface);
+.property-cell__picker-check--checked {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
 }
 
 /* Colored dot for selection options */

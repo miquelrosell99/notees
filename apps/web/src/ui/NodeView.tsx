@@ -260,6 +260,7 @@ export function NodeView({
       viewMode={blocksMode}
       readOnly={preview}
       panelled={focusedPanelled}
+      hidePropertySection={focusedPanelled && !sidePanelCollapsed && !focusMode}
       onOpenNode={onOpenNode}
       onOpenInSidebar={onOpenInSidebar}
     />

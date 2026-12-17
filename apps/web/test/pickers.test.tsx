@@ -343,6 +343,95 @@ describe("metadata pickers (ported popups)", () => {
     ]);
   });
 
+  it("a valued single-select renders the dropdown cell — clicking the value re-opens the picker to change it", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({
+      name: "status",
+      type: "select",
+      options: [
+        { id: "opt-1", label: "Backlog" },
+        { id: "opt-2", label: "Doing" },
+      ],
+    });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Task" });
+    await client.assignProperty(pageId, schemaId);
+    await client.setProperty(pageId, schemaId, "opt-1", 0);
+    render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+
+    const row = screen.getByText("status").closest(".nt-props-sidebar__prop, .nt-property-select") as HTMLElement;
+    // The value rides a full-width dropdown trigger (chevron + dialog popup) —
+    // the change affordance the old chip-only row lacked: no remove-first
+    // dance to switch the option.
+    const trigger = within(row).getByRole("button", { name: "Choose status" });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(within(row).getByText("Backlog")).not.toBeNull();
+
+    // Clicking the VALUE opens the picker; picking another option replaces.
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("option", { name: /Doing/ }));
+    await flushWrites();
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ propertySchemaId: schemaId, value: "opt-2", source: "authored" }),
+    ]);
+    const rowAfter = screen.getByText("status").closest(".nt-props-sidebar__prop, .nt-property-select") as HTMLElement;
+    expect(within(rowAfter).getByText("Doing")).not.toBeNull();
+  });
+
+  it("the multi-select picker lists every option behind a checkbox — clicking toggles membership and stays open", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({
+      name: "genres",
+      type: "multi_select",
+      options: [
+        { id: "g1", label: "Fiction" },
+        { id: "g2", label: "Mystery" },
+      ],
+    });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Novel" });
+    await client.assignProperty(pageId, schemaId);
+    await client.setProperty(pageId, schemaId, ["g1"], 0);
+    render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+
+    const row = screen.getByText("genres").closest(".nt-props-sidebar__prop, .nt-property-select") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Choose genres" }));
+    const listbox = screen.getByRole("listbox", { name: "Available options" });
+    // The checkbox-selection list: BOTH options ride the list (the member
+    // included), the member marked selected.
+    expect(listbox.getAttribute("aria-multiselectable")).toBe("true");
+    const fiction = within(listbox).getByRole("option", { name: /Fiction/ });
+    const mystery = within(listbox).getByRole("option", { name: /Mystery/ });
+    expect(fiction.getAttribute("aria-selected")).toBe("true");
+    expect(mystery.getAttribute("aria-selected")).toBe("false");
+
+    // Checking the unchecked option adds it; the picker stays open.
+    fireEvent.click(mystery);
+    await flushWrites();
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ propertySchemaId: schemaId, value: ["g1", "g2"], source: "authored" }),
+    ]);
+    expect(screen.getByRole("listbox", { name: "Available options" })).not.toBeNull();
+
+    // Unchecking the checked option removes just it — still open (re-query
+    // the rows: the write re-rendered the list).
+    const listboxAfter = screen.getByRole("listbox", { name: "Available options" });
+    expect(
+      within(listboxAfter).getByRole("option", { name: /Fiction/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      within(listboxAfter).getByRole("option", { name: /Mystery/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+    fireEvent.click(within(listboxAfter).getByRole("option", { name: /Fiction/ }));
+    await flushWrites();
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ propertySchemaId: schemaId, value: ["g2"], source: "authored" }),
+    ]);
+    expect(screen.getByRole("listbox", { name: "Available options" })).not.toBeNull();
+  });
+
   it("creates an option from the value picker on an optionless select schema", async () => {
     const client = await seedClient();
     const schemaId = await client.createPropertySchema({ name: "priority", type: "select", options: [] });

@@ -283,6 +283,12 @@ export interface NodeCollectionProps {
    */
   hidePropertySection?: boolean | undefined;
   /**
+   * The focused grammar's ROOT row (the parent display) hides its collapsed
+   * "Properties N" section — the surrounding panelled view's properties side
+   * panel owns the focused node's properties. Nested rows keep theirs.
+   */
+  hideRootPropertySection?: boolean | undefined;
+  /**
    * List/tree rows hide the tags row — listing surfaces scoped to identity
    * chrome only (the shell hubs' page listings) render classes but not
    * tags.

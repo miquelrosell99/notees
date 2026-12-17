@@ -536,6 +536,7 @@ export function OutlineView(props: NodeCollectionProps) {
             readOnly={!editable}
             showTagsWhenEmpty
             hideBacklinks={props.hideBacklinkCount}
+            hidePropertySection={props.hideRootPropertySection === true}
             condensed={props.condensed}
             trailingGhost={props.parentTrailing}
             rootEnterNests={props.rootEnterNests}

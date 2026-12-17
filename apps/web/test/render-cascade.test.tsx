@@ -259,6 +259,38 @@ describe("the focused block view's panelled chrome (the main surface)", () => {
     expect(second.container.querySelector(".nt-page-side-panel")).toBeNull();
   });
 
+  it("the focused root row's inline Properties section hides while the properties side panel shows them, and returns when the panel hides", async () => {
+    const client = await seedClient();
+    const parentId = await client.createObject({ isEmbedded: false, name: "Parent" });
+    const blockId = await client.createObject({
+      parentId,
+      contentAst: [{ type: "text", text: "focused body" }],
+    });
+    // One property so the root row's inline section has a row to show.
+    const schemaId = await client.createPropertySchema({
+      name: "status",
+      type: "select",
+      options: [{ id: "opt-1", label: "Pending" }],
+    });
+    await client.assignProperty(blockId, schemaId);
+
+    const { container } = render(
+      <NodeView client={client} nodeId={blockId} onOpenNode={() => {}} cornerMenu />,
+    );
+
+    // Panel open: the side panel owns the focused node's properties — the
+    // root row's own inline "Properties" section steps aside.
+    expect(container.querySelector(".nt-page-side-panel")).not.toBeNull();
+    expect(container.querySelector(".nt-props-sidebar")).not.toBeNull();
+    expect(container.querySelector(".nt-properties-panel")).toBeNull();
+
+    // Hiding the panel brings the root row's inline section back (its count
+    // probe sees the assigned property).
+    fireEvent.click(screen.getByRole("button", { name: "Hide properties panel" }));
+    expect(container.querySelector(".nt-page-side-panel")).toBeNull();
+    expect(container.querySelector(".nt-properties-panel")).not.toBeNull();
+  });
+
   it("the compact (sections-layout) register renders no bar and no panels — the chrome rides the absolute corner", async () => {
     const client = await seedClient();
     const parentId = await client.createObject({ isEmbedded: false, name: "Parent" });

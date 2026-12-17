@@ -1561,6 +1561,7 @@ function areBlockRowPropsEqual(prev: BlockRowProps, next: BlockRowProps): boolea
     prev.variant === next.variant &&
     prev.hideBacklinks === next.hideBacklinks &&
     prev.hideProperties === next.hideProperties &&
+    prev.hidePropertySection === next.hidePropertySection &&
     prev.hideTags === next.hideTags &&
     prev.showTagsWhenEmpty === next.showTagsWhenEmpty &&
     prev.autoEdit === next.autoEdit &&

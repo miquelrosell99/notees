@@ -35,9 +35,20 @@ if (typeof Element !== "undefined" && typeof Element.prototype.scrollIntoView !=
   Element.prototype.scrollIntoView = () => {};
 }
 
+// Test independence (the testing law): no test may read another test's
+// leftovers. The cleanup after every test wipes the shared surfaces a test
+// can mutate — the rendered tree, the device-storage buckets (settings,
+// view prefs, fold/stretch sets), the session bucket, and the URL (routing
+// specs pushState/replaceState; a later test must not inherit the path or
+// query). A test that mutates any OTHER shared state (module singletons,
+// timers) restores it itself.
 afterEach(() => {
   cleanup();
   if (typeof localStorage !== "undefined") localStorage.clear();
+  if (typeof sessionStorage !== "undefined") sessionStorage.clear();
+  // Node-environment suites (read-differential, prefs-wire, …) have no
+  // window — the URL reset is jsdom-only.
+  if (typeof window !== "undefined") window.history.replaceState({}, "", "/");
 });
 
 // --- the E2EE-only test seam -------------------------------------------------
