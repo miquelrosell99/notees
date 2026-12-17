@@ -141,4 +141,24 @@ describe("the Realize entries (virtual → realized)", () => {
     const popup = await openPicker(container);
     expect(popupEntries(popup).some((entry) => entry.name === "Apr URL Probe")).toBe(false);
   });
+
+  it("assigns the highlighted property with arrows and Enter", async () => {
+    const client = await seedClient();
+    const pageId = await client.createObject({ isEmbedded: false, name: "Home" });
+    await client.createPropertySchema({ name: "Keyboard A", type: "text" });
+    const keyboardB = await client.createPropertySchema({ name: "Keyboard B", type: "number" });
+
+    const { container } = render(<PropertiesTable client={client} nodeId={pageId} />);
+    const popup = await openPicker(container);
+    const search = popup.querySelector<HTMLInputElement>('input[aria-label="Search or create property"]')!;
+    fireEvent.change(search, { target: { value: "Keyboard" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await flushWrites();
+
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ propertySchemaId: keyboardB, source: "assigned", value: null }),
+    ]);
+    expect(container.querySelector(".nt-add-property-popup")).toBeNull();
+  });
 });

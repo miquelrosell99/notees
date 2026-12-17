@@ -231,11 +231,11 @@ export function PropertiesTable({
                   ? { title: "This node isn’t eligible for this property (its scope excludes it)" }
                   : {})}
               >
-                <span className="section-label nt-property-name" data-property-schema-id={row.propertySchemaId}>
+                <button type="button" className="section-label nt-property-name" data-property-schema-id={row.propertySchemaId}>
                   <Icon path={effectivePropertyIcon(row.schema)} size={0.8} className="nt-property-name__icon" />
                   {label}
                   {row.boundBy !== null && <span className="nt-property-hint" title="From a class">C</span>}
-                </span>
+                </button>
                 <ScalarPropertyValue client={client} nodeId={nodeId} row={row} onOpenPage={onOpenPage} onOpenInSidebar={onOpenInSidebar} readOnly={readOnly} />
                 {/* The guided scope remedy (Tier 3): the dimmed row carries
                     the "Let <class> extend <scope class>?" offer (the row's

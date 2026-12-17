@@ -325,10 +325,9 @@ describe("metadata pickers (ported popups)", () => {
       expect.objectContaining({ propertySchemaId: schemaId, value: ["g1"], source: "authored" }),
     ]);
 
-    // The pill shows the label; the multi "+" affordance picks a second option.
+    // The multi picker stays open for consecutive picks; the pill shows the label.
     const rowAfter = screen.getByText("genres").closest(".nt-props-sidebar__prop, .nt-property-select") as HTMLElement;
     expect(within(rowAfter).getByText("Fiction")).not.toBeNull();
-    fireEvent.click(within(rowAfter).getByRole("button", { name: "Add option" }));
     fireEvent.click(screen.getByText("Mystery"));
     await flushWrites();
     expect(client.getEffectiveProperties(pageId)).toEqual([
@@ -342,6 +341,30 @@ describe("metadata pickers (ported popups)", () => {
     expect(client.getEffectiveProperties(pageId)).toEqual([
       expect.objectContaining({ propertySchemaId: schemaId, value: ["g2"], source: "authored" }),
     ]);
+  });
+
+  it("creates an option from the value picker on an optionless select schema", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({ name: "priority", type: "select", options: [] });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Ticket" });
+    await client.assignProperty(pageId, schemaId);
+    render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+
+    fireEvent.click(screen.getByText("Empty"));
+    const search = screen.getByRole("combobox", { name: "Search priority options" });
+    fireEvent.change(search, { target: { value: "Urgent" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await flushWrites();
+    await flushWrites();
+
+    const schema = client.listPropertySchemas().find((entry) => entry.id === schemaId);
+    expect(schema?.options).toHaveLength(1);
+    expect(schema?.options?.[0]?.label).toBe("Urgent");
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ value: schema?.options?.[0]?.id, source: "authored" }),
+    ]);
+    expect(screen.getByText("Urgent")).not.toBeNull();
   });
 
   it("email scalars keep the text editor and gain the mailto affordance; a legacy bare-string text value renders inline linkified, with no click-to-open chip", async () => {

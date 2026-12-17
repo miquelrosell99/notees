@@ -168,11 +168,10 @@ export function FavoritesRecents({
     // label, nothing inside the label is clickable or styled — the row is
     // one button. Date pages keep the setting-aware name via the same
     // derivation; empty content falls back to the untitled label. The node
-    // is re-read fresh per row (the scope-classed getNode): the summaries
-    // pool feeding `byId` is a structure-classed cached read, so a pooled
-    // row's own title can lag a rename — the title never renders from the
-    // pool. When the fresh read misses entirely (the row outlived the
-    // node), the summary's pre-flattened title is the honest fallback.
+    // is re-read fresh per row (the scope-classed getNode), keeping this
+    // label independent of the listing pool's transfer shape. When the fresh
+    // read misses entirely (the row outlived the node), the summary's
+    // pre-flattened title is the honest fallback.
     const fresh = client.getNode(node.id);
     const text =
       fresh !== undefined

@@ -1,74 +1,55 @@
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { AddPill } from "../../components/ui/kit/AddPill.js";
+import { SearchField } from "../../components/ui/kit/SearchField.js";
 import { useClientVersion } from "../../components/ui/kit/useClientVersion.js";
+import { usePopupDismissal } from "../../components/ui/kit/usePopupDismissal.js";
+import { Icon } from "../../ui/Icon.js";
 import { PropertyCreateModal } from "./PropertyCreateModal.js";
 import { ScopeRemedyButton } from "./ScopeRemedyButton.js";
 import { eligibleSchemasForNode, realizeCandidatesOf } from "./schemaEligibility.js";
 import { foldedIncludes, foldedQueryOf, foldedTextOf } from "../search-filters/foldSearch.js";
+import { effectivePropertyIcon } from "./propertyIcon.js";
 import type { AnyClient } from "./shared.js";
 
-/** "+ Add property": assign an existing schema to the node — the row
- *  renders empty (assignment WITHOUT a value, the
- *  v1 node_property lineage) and the row's own editor authors the first
- *  value whenever the user fills it. The candidate list is scope-gated
- *  (R1/R2 — a schema whose scopeClassIds excludes the node is not offered;
- *  the write path would fail loud anyway). Bound-but-unrealized properties
- *  (virtual through a node's classes — the virtual/realized assessment,
- * ) ride the same gesture with a "Realize … · from
- *  <class>" tag: pinning (property.assign) makes the property survive class
- *  removal on its own. Realized schemas (valued or pinned) drop out of the
- *  picker entirely — their rows already render. The "Create …" row opens
- *  the S1 pre-creation modal (creation is a modal,
- *  not an instant minimal create) with the typed query carried in; after
- *  the create the schema is assigned as below. */
-export function AddPropertyRow({
-  client,
-  nodeId,
-}: {
-  client: AnyClient;
-  nodeId: string;
-}) {
+export function AddPropertyRow({ client, nodeId }: { client: AnyClient; nodeId: string }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  /** The schema whose write failed with a scope rejection — the error line
-   *  carries the guided remedy beneath it (dead-end removal, Tier 3). */
   const [failedSchemaId, setFailedSchemaId] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
-  // The subscription (the established metadata pattern): the remedy's
-  // class.setExtends lands through the ordinary op path and the picker
-  // must re-derive its eligible/ineligible split while it stays open.
+  const popupRef = useRef<HTMLDivElement | null>(null);
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const listboxId = useId();
+  const optionIdPrefix = useId();
   useClientVersion(client);
+  usePopupDismissal({
+    popupRef,
+    anchorRefs: [buttonRef],
+    isOpen: pickerOpen,
+    onClose: () => setPickerOpen(false),
+  });
 
   const node = client.getNode(nodeId);
   const schemas = client.listPropertySchemas();
-  // S4: the candidate set is eligibility-gated (extends-aware closure)…
-  const eligible =
-    node === undefined ? schemas : eligibleSchemasForNode(client, schemas, node);
-  // …minus the REALIZED (the virtual/realized assessment): a valued or
-  // pinned schema's row already renders — re-adding would be a no-op.
+  const eligible = node === undefined ? schemas : eligibleSchemasForNode(client, schemas, node);
   const { realize, realizedIds } =
     node === undefined
       ? { realize: new Map<string, string>(), realizedIds: new Set<string>() }
       : realizeCandidatesOf(client, node);
   const candidates = eligible.filter((schema) => !realizedIds.has(schema.id));
-  // Realize entries lead (the node's own class context), then the rest;
-  // pure alphabetical by folded name inside each group (the panels'
-  // alphabetical ruling rides the picker too).
   const ordered = [...candidates].sort((a, b) => {
     const groupDelta = (realize.has(a.id) ? 0 : 1) - (realize.has(b.id) ? 0 : 1);
     if (groupDelta !== 0) return groupDelta;
     return foldedTextOf(a.name).localeCompare(foldedTextOf(b.name));
   });
-  // Diacritics fold on both sides (the store search mirror): "ano" finds
-  // the schema "año".
   const nameQuery = foldedQueryOf(newName);
-  // The guided scope remedy (Tier 3): an INELIGIBLE schema whose name
-  // matches the search stays visible — disabled, with the "Let <class>
-  // extend <scope class>?" offer beneath it. The user is looking for it;
-  // hiding it entirely was the dead end.
+  const matches = ordered.filter((schema) => nameQuery === "" || foldedIncludes(nameQuery, schema.name));
+  const showCreate = newName.trim() !== "" && !schemas.some((schema) => foldedTextOf(schema.name) === nameQuery);
+  const actionCount = matches.length + (showCreate ? 1 : 0);
   const eligibleIds = new Set(eligible.map((schema) => schema.id));
   const ineligibleMatches =
     nameQuery === ""
@@ -80,25 +61,44 @@ export function AddPropertyRow({
             foldedIncludes(nameQuery, schema.name),
         );
 
+  useEffect(() => {
+    setActiveIndex(actionCount > 0 ? 0 : -1);
+  }, [nameQuery, pickerOpen, actionCount]);
+
+  useEffect(() => {
+    const schema = matches[activeIndex];
+    if (schema !== undefined) optionRefs.current.get(schema.id)?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, matches]);
+
   async function assign(schemaId: string): Promise<void> {
+    if (assigning) return;
+    setAssigning(true);
     try {
       await client.assignProperty(nodeId, schemaId);
       setPickerOpen(false);
+      setNewName("");
       setError(null);
       setFailedSchemaId(null);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
       setError(message);
       setFailedSchemaId(/not eligible for schema/.test(message) ? schemaId : null);
+    } finally {
+      setAssigning(false);
     }
   }
 
-  /** The create row hands off to the S1 modal: the popup closes, the modal
-   *  takes over (the typed query carries in as the name). */
   function openCreateModal(): void {
     setPickerOpen(false);
     setCreateOpen(true);
   }
+
+  const activeSchema = matches[activeIndex];
+  const activeOptionId = activeSchema !== undefined
+    ? `${optionIdPrefix}-${activeSchema.id}`
+    : showCreate && activeIndex === matches.length
+      ? `${optionIdPrefix}-create`
+      : undefined;
 
   return (
     <div className="nt-add-property">
@@ -110,55 +110,88 @@ export function AddPropertyRow({
           buttonRef.current = element;
           setPickerOpen((open) => !open);
           setCreateOpen(false);
+          setError(null);
         }}
       />
       {pickerOpen && (
-        <div className="nt-add-property-popup" role="dialog" aria-label="Add property">
-          <input
+        <div
+          ref={popupRef}
+          className="nt-add-property-popup"
+          role="dialog"
+          aria-label="Add property"
+          aria-busy={assigning}
+        >
+          <SearchField
+            size="sm"
+            role="combobox"
+            aria-label="Search or create property"
+            aria-autocomplete="list"
+            aria-expanded
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
             autoFocus
             placeholder="Search or create property…"
             value={newName}
-            onChange={(event) => setNewName(event.target.value)}
+            onChange={(event) => {
+              setNewName(event.target.value);
+              setError(null);
+            }}
+            onClear={() => setNewName("")}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                if (actionCount === 0) return;
+                const delta = event.key === "ArrowDown" ? 1 : -1;
+                setActiveIndex((current) => (current + delta + actionCount) % actionCount);
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                const schema = matches[activeIndex];
+                if (schema !== undefined) void assign(schema.id);
+                else if (showCreate && activeIndex === matches.length) openCreateModal();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setPickerOpen(false);
+              }
+            }}
           />
-          <ul>
-            {ordered
-              .filter((schema) => nameQuery === "" || foldedIncludes(nameQuery, schema.name))
-              .map((schema) => {
-                const binder = realize.get(schema.id);
-                return (
-                  <li key={schema.id}>
-                    <button
-                      type="button"
-                      title={
-                        binder !== undefined
-                          ? `Realize ${schema.name} from ${binder} — pin it to this node`
-                          : undefined
-                      }
-                      onClick={() => void assign(schema.id)}
-                    >
-                      <span className="nt-add-property-name">{schema.name}</span>
-                      <span
-                        className={
-                          binder !== undefined
-                            ? "nt-add-property-type nt-add-property-type--realize"
-                            : "nt-add-property-type"
-                        }
-                      >
-                        {binder !== undefined ? `realize · from ${binder}` : schema.type}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            {/* The ineligible search matches stay visible — disabled, with
-                the remedy offer beneath (never a silent dead end). */}
+          <ul id={listboxId} role="listbox" aria-label="Available properties">
+            {matches.map((schema, index) => {
+              const binder = realize.get(schema.id);
+              return (
+                <li key={schema.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    id={`${optionIdPrefix}-${schema.id}`}
+                    ref={(element) => {
+                      if (element === null) optionRefs.current.delete(schema.id);
+                      else optionRefs.current.set(schema.id, element);
+                    }}
+                    tabIndex={index === activeIndex ? 0 : -1}
+                    className={index === activeIndex ? "nt-add-property-option--active" : undefined}
+                    title={binder !== undefined ? `Realize ${schema.name} from ${binder} — pin it to this node` : undefined}
+                    disabled={assigning}
+                    onFocus={() => setActiveIndex(index)}
+                    onClick={() => void assign(schema.id)}
+                  >
+                    <Icon path={effectivePropertyIcon(schema)} size={0.75} className="nt-add-property-icon" />
+                    <span className="nt-add-property-name">{schema.name}</span>
+                    <span className={binder !== undefined ? "nt-add-property-type nt-add-property-type--realize" : "nt-add-property-type"}>
+                      {binder !== undefined ? `realize · from ${binder}` : schema.type}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+            {matches.length === 0 && !showCreate && ineligibleMatches.length === 0 && (
+              <li className="nt-add-property-empty">No matching properties.</li>
+            )}
             {ineligibleMatches.map((schema) => (
               <li key={schema.id} className="nt-add-property-ineligible">
-                <button
-                  type="button"
-                  disabled
-                  title="This node's classes don't cover this property's scope"
-                >
+                <button type="button" disabled title="This node's classes don't cover this property's scope">
+                  <Icon path={effectivePropertyIcon(schema)} size={0.75} className="nt-add-property-icon" />
                   <span className="nt-add-property-name">{schema.name}</span>
                   <span className="nt-add-property-type">not eligible</span>
                 </button>
@@ -166,10 +199,16 @@ export function AddPropertyRow({
               </li>
             ))}
           </ul>
-          {newName.trim() !== "" && !schemas.some((s) => foldedTextOf(s.name) === nameQuery) && (
+          {showCreate && (
             <button
               type="button"
-              className="nt-add-property-create"
+              id={`${optionIdPrefix}-create`}
+              className={
+                activeIndex === matches.length
+                  ? "nt-add-property-create nt-add-property-option--active"
+                  : "nt-add-property-create"
+              }
+              onFocus={() => setActiveIndex(matches.length)}
               onClick={openCreateModal}
             >
               Create property "{newName.trim()}"
@@ -177,13 +216,10 @@ export function AddPropertyRow({
           )}
         </div>
       )}
-      {/* The write-error line + the guided remedy ride OUTSIDE the popup: a
-          rejection from the create-modal handoff (the picker closed) must
-          stay visible — the remedy is the way out of it. */}
-      {error !== null && <p className="nt-error">{error}</p>}
+      {error !== null && <p className="nt-error" role="alert">{error}</p>}
       {failedSchemaId !== null &&
         (() => {
-          const failedSchema = schemas.find((s) => s.id === failedSchemaId);
+          const failedSchema = schemas.find((schema) => schema.id === failedSchemaId);
           return failedSchema === undefined ? null : (
             <ScopeRemedyButton client={client} nodeId={nodeId} schema={failedSchema} />
           );

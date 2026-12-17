@@ -182,7 +182,7 @@ export function DatetimePropertyRow({
           >
             {!bare && (
               <>
-                <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+                <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
               </>
             )}
           </li>
@@ -198,7 +198,7 @@ export function DatetimePropertyRow({
         >
           {!bare && (
             <>
-              <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
             </>
           )}
           <span className="nt-property-chips node-metadata-pills">
@@ -219,13 +219,14 @@ export function DatetimePropertyRow({
       >
         {!bare && (
           <>
-            <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+            <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
           </>
         )}
         <PropertySelectCell
           client={client}
           valueRef={singleRef}
           ariaLabel={`Set ${label}`}
+          placeholder="Pick a date"
           isOpen={pickerFor !== null}
           onToggle={(anchor) => {
             anchorRef.current = anchor;
@@ -280,7 +281,7 @@ export function DatetimePropertyRow({
     >
       {!bare && (
         <>
-          <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+          <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
         </>
       )}
       <span className="nt-property-chips node-metadata-pills">
@@ -328,7 +329,7 @@ export function DatetimePropertyRow({
         )}
         {!readOnly && (
           <AddPill
-            label="Add"
+            label="Add date"
             aria-expanded={pickerFor === "new"}
             onClick={(element) => {
               anchorRef.current = element;

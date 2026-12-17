@@ -16,9 +16,9 @@
  * (WorkerWriteAck — the change payload folded out of the coalescing window
  * plus the fresh values of every served cache key the apply moved) onto the
  * write RPC's response, and the proxy applies it BEFORE resolving the
- * write's promise — read-your-writes for awaited writes, one-round-trip
- * convergence for fire-and-forget ones, and an urgent (non-transition)
- * notify because the render is the user's own gesture feedback.
+ * write's promise — read-your-writes for awaited writes and one-round-trip
+ * convergence for fire-and-forget ones. Writer-served keys notify urgently;
+ * replica-served keys drain through the active read route first.
  */
 
 import { startTransition } from "react";
@@ -103,12 +103,9 @@ import type {
  *    scope parameter (search) — any content edit may alter it.
  *  - "structure": read resolves definitions/membership (class chains, pure
  *    node-snapshot functions like effectiveNodeIcon) — only
- *    listing-affecting ops invalidate it. roots/listPages qualify too:
- *    under title-is-content their ORDER is COALESCE(name, id) with name
- *    always NULL, so a content edit cannot reorder them, and every title
- *    surface that renders their rows reads the title via a scope-classed
- *    per-node read (getNode/getDisplayName) — a pooled row's own title is
- *    never rendered.
+ *    listing-affecting ops invalidate it. Title-bearing page listings use
+ *    "change" instead: title-is-content makes any content edit a potential
+ *    visible rename even though membership and order stay put.
  *  - "scope": read is parameterized by a node/class id — invalidated when
  *    the id is in the (ancestor-expanded) affected set. args[0] is the id.
  *    The reference family qualifies: a content op's ChangeSummary carries
@@ -196,11 +193,12 @@ const READ_INVALIDATION: Record<string, "change" | "structure" | "scope"> = {
   resolveNodeByName: "change",
   getPropertyReferences: "change",
   getCoverReferences: "change",
-  // The page listings: see the "structure" class above for why content
-  // edits cannot reorder them and why title freshness survives.
-  listPages: "structure",
-  listPageSummaries: "structure",
-  roots: "structure",
+  // Page listings carry titles (full nodes or pre-flattened summaries), so
+  // title-is-content puts them in the content family even when membership and
+  // order are unchanged.
+  listPages: "change",
+  listPageSummaries: "change",
+  roots: "change",
   // External-id mappings (importer/sync plugins): externalRefsOf is keyed
   // by the node id — the applier's ChangeSummary carries the mapped node
   // ids on set (previous + new carrier on a move) and delete, so the
@@ -585,15 +583,26 @@ export class WorkerClient {
   /**
    * Apply a write-through ack (worker-core.ts): the refreshed entries are
    * exactly the served cache keys the write's apply moved (the worker's
-   * stamp-ledger walk), so the cache update is a plain set; the notify is
-   * URGENT — synchronous listener calls, no startTransition — because this
-   * render is the user's own gesture feedback, not background sync churn
-   * (the transition stays for the coalesced path).
+   * stamp-ledger walk), so the cache update is a plain set. Writer-served
+   * keys notify synchronously; any key that still needs the replica read
+   * route drains before subscribers run (the transition stays for coalesced
+   * remote changes).
    */
   private applyWriteAck(ack: WorkerWriteAck): void {
     this.lastChange = ack.change;
+    const refreshedKeys = new Set<string>();
     for (const [key, value] of ack.refreshed) {
+      refreshedKeys.add(key);
       if (this.cache.has(key)) this.cache.set(key, value);
+    }
+    // The writer's ledger knows only writer-served keys. Once multiRead routes
+    // to the replica, the ack still has to dirty the same keys here or folding
+    // the worker's pending notification into the ack would strand them.
+    this.dirtyKeysForChange(ack.change);
+    for (const key of refreshedKeys) this.refreshDirty.delete(key);
+    if (this.refreshDirty.size > 0 || this.refreshRunning || this.refreshScheduled) {
+      this.scheduleRefresh();
+      return;
     }
     for (const listener of this.listeners) listener(this.lastChange);
   }
@@ -610,23 +619,24 @@ export class WorkerClient {
     // drain): scoped subscribers (e.g. PageView's page-containment pre-filter)
     // decide per notification whether the change concerns them.
     this.lastChange = change;
+    this.dirtyKeysForChange(change);
+    this.scheduleRefresh();
+  }
+
+  private dirtyKeysForChange(change: ChangeNotification): void {
     const structural = change.structural === true;
     const affected = change.affectedNodeIds;
     const full = structural || affected === undefined;
     const affectedSet = full ? null : new Set(affected);
     // A scoped payload with an empty affected set means "nothing is stale"
-    // (status flips, no-op sync cycles): run the notify cycle for
-    // subscribers, but dirty no cache keys.
-    if (affectedSet !== null && affectedSet.size === 0) {
-      this.scheduleRefresh();
-      return;
-    }
+    // (status flips, no-op sync cycles): subscribers still run, but no cache
+    // key dirties.
+    if (affectedSet !== null && affectedSet.size === 0) return;
     for (const key of this.cache.keys()) {
       if (full || this.isKeyInvalidated(key, affectedSet!)) {
         this.refreshDirty.add(key);
       }
     }
-    this.scheduleRefresh();
   }
 
   private isKeyInvalidated(key: string, affectedSet: Set<string>): boolean {
@@ -907,11 +917,7 @@ export class WorkerClient {
     return this.cachedRead<ClientNode[]>("listPages", [], []);
   }
 
-  /**
-   * The lean page-listing read (PageSummary rows, title pre-flattened) —
-   * same invalidation class as listPages: a content edit cannot reorder
-   * the listing, and a pooled row's own title is never rendered.
-   */
+  /** The lean page-listing read (PageSummary rows, title pre-flattened). */
   listPageSummaries(): PageSummary[] {
     return this.cachedRead<PageSummary[]>("listPageSummaries", [], []);
   }

@@ -22,9 +22,8 @@ export interface NodeResultItemProps {
   /**
    * Fresh-row read surface: when present, a node row's label + tooltip
    * re-read the node via the scope-classed getNode and derive the title
-   * from THAT row — the pooled listings (listPages and friends) are
-   * structure-classed cached reads, so a pooled node's own contentAst can
-   * lag a rename. Pseudo-rows (`{ name }` only) render unchanged.
+   * from THAT row, independently of the listing pool's transfer shape.
+   * Pseudo-rows (`{ name }` only) render unchanged.
    * `getDisplayName`, when present, powers the chrome flatten: bare mentions
    * and class chips resolve their target's CURRENT name (the wire stores no
    * link text — without it a mention contributes nothing to the flattened
@@ -58,9 +57,8 @@ export interface NodeResultItemProps {
 /**
  * The row's line + tooltip titles: the capped display name and the uncapped
  * full title, both derived from the FRESH per-node read when a client is
- * present (the pooled listings are structure-classed cached reads, so a
- * pooled node's own contentAst can lag a rename) and from the pooled row
- * otherwise. Pseudo-rows (`{ name }` only) render their label unchanged.
+ * present (independently of the listing pool's transfer shape) and from the
+ * pooled row otherwise. Pseudo-rows (`{ name }` only) render their label unchanged.
  */
 /**
  * A title-less node's human fallback (never the raw id — the id leaking into

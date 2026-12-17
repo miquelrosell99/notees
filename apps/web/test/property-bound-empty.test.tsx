@@ -65,7 +65,7 @@ describe("bound-but-empty rows — the virtual property shows", () => {
     expect(ghost).not.toBeNull();
     const add = ghost!.querySelector<HTMLButtonElement>(".nt-ghost-row__add");
     expect(add).not.toBeNull();
-    expect(add!.textContent).toBe("+ Add block");
+    expect(add!.textContent).toBe("+ Add text");
     expect(container.querySelector('[data-property-schema-id] .nt-property-hint')).not.toBeNull();
     const row = client.getEffectiveProperties(pageId).find((r) => r.propertySchemaId === schemaId);
     expect(row).toMatchObject({ source: "bound", value: null, boundBy: classId });
@@ -122,7 +122,7 @@ describe("bound-but-empty rows — the virtual property shows", () => {
     const { container } = render(<PropertiesTable client={client} nodeId={pageId} />);
     await flushWrites();
     const add = container.querySelector<HTMLButtonElement>(".nt-ghost-row__add")!;
-    expect(add.textContent).toBe("+ Add block");
+    expect(add.textContent).toBe("+ Add text");
     // A real click focuses the button — inside the row — so the auto-unset
     // pass keeps the freshly minted empty carrier (the Add-pill precedent).
     act(() => {

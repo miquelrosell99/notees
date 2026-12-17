@@ -53,9 +53,12 @@ interface GhostRowProps {
    * blank page (the reach-for reveal stays the register elsewhere).
    */
   persistent?: boolean | undefined;
+  /** Visible action label and its accessible-name override for non-block hosts. */
+  label?: string | undefined;
+  ariaLabel?: string | undefined;
 }
 
-export function GhostRow({ parentId, onRealize, prose = false, persistent = false }: GhostRowProps) {
+export function GhostRow({ parentId, onRealize, prose = false, persistent = false, label = "+ Add block", ariaLabel = "Add block" }: GhostRowProps) {
   const classes = ["nt-ghost-row"];
   if (prose) classes.push("nt-ghost-row--prose");
   if (persistent) classes.push("nt-ghost-row--persistent");
@@ -74,13 +77,13 @@ export function GhostRow({ parentId, onRealize, prose = false, persistent = fals
       <button
         type="button"
         className="nt-ghost-row__add"
-        aria-label="Add block"
+        aria-label={ariaLabel}
         onClick={(event) => {
           event.stopPropagation();
           onRealize();
         }}
       >
-        + Add block
+        {label}
       </button>
     </div>
   );

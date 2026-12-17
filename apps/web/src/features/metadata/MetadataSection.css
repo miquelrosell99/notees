@@ -32,6 +32,25 @@
   white-space: nowrap;
 }
 
+button.nt-property-name {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.nt-property-name:hover {
+  color: var(--md-sys-color-primary);
+}
+
+button.nt-property-name:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+  border-radius: var(--shape-small);
+}
+
 .node-metadata-pills {
   display: flex;
   flex-wrap: wrap;
@@ -253,6 +272,11 @@ span.pill__text {
   border-color: var(--md-sys-color-primary);
 }
 
+.nt-property-boolean__state {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
+}
+
 .nt-property-default .nt-property-value {
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -260,6 +284,32 @@ span.pill__text {
 .nt-property-default .section-label,
 .nt-property-default .nt-property-name {
   color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-property-scalar {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.nt-property-scalar > .nt-property-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.nt-property-value__status {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-xs);
+}
+
+.nt-property-value__error {
+  flex-basis: 100%;
+  color: var(--md-sys-color-error);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
 .nt-property-value {
@@ -758,7 +808,7 @@ button.nt-property-value:focus-visible {
   top: calc(100% + var(--spacing-1));
   left: 0;
   z-index: var(--z-70);
-  width: var(--layout-size-6xl);
+  width: min(var(--layout-size-6xl), calc(100vw - 2 * var(--spacing-4)));
   display: flex;
   flex-direction: column;
   gap: var(--spacing-1);
@@ -769,18 +819,8 @@ button.nt-property-value:focus-visible {
   box-shadow: var(--shadow-elevation-2);
 }
 
-.nt-add-property-popup input {
-  padding: var(--spacing-1-5) var(--spacing-2-5);
-  border: var(--border-width-default) solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  font-size: var(--font-size-sm);
-}
-
-/* The global input focus ring applies — no suppression, per the
-    ruling that reversed the old quiet-focus exception. */
-.nt-add-property-popup input:focus {
-  border-color: var(--md-sys-color-outline);
+.nt-add-property-popup .search-field {
+  margin: var(--spacing-1);
 }
 
 .nt-add-property-popup ul {
@@ -805,8 +845,35 @@ button.nt-property-value:focus-visible {
   text-align: left;
 }
 
-.nt-add-property-popup li > button:hover {
+.nt-add-property-popup li > button:hover,
+.nt-add-property-popup li > button.nt-add-property-option--active,
+.nt-add-property-create.nt-add-property-option--active {
   background: var(--md-sys-color-hover-overlay);
+}
+
+.nt-add-property-popup li > button:focus-visible,
+.nt-add-property-create:focus-visible {
+  outline: var(--border-width-thick) solid var(--md-sys-color-primary);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.nt-add-property-icon {
+  flex: none;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nt-add-property-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-add-property-empty {
+  padding: var(--spacing-2);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--font-size-sm);
 }
 
 .nt-add-property-type {
@@ -1077,4 +1144,21 @@ button.nt-property-value:focus-visible {
 
 .nt-property-settings__option-icon:hover {
   background: var(--md-sys-color-hover-overlay);
+}
+
+@media (hover: none), (max-width: 768px) {
+  .nt-asset-item__actions {
+    opacity: var(--opacity-100);
+  }
+
+  .nt-property-select__nav,
+  .nt-property-select__chevron,
+  .nt-property-select__clear,
+  .pill--hover-reveal-right .pill__right-button {
+    max-width: var(--spacing-6);
+    padding-inline: var(--spacing-1);
+    margin-inline-start: var(--spacing-1);
+    overflow: visible;
+    opacity: var(--opacity-100);
+  }
 }

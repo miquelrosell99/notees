@@ -147,12 +147,11 @@ describe("listPageSummaries read-delta (WorkerCore over sql.js)", () => {
     const second = (await core.invoke("multiRead", [keys])) as unknown[];
     expect(second.every((v) => isReadUnchanged(v))).toBe(true);
 
-    // A pure content edit does NOT re-serve the listing (the listPages
-    // contract: content is not listing; title freshness rides the
-    // scope-classed per-node reads).
+    // A content edit re-serves because the summary's title is content too.
     await core.updateObject(pageId, { contentAst: [{ type: "text", text: "P2" }] });
     const third = (await core.invoke("multiRead", [keys])) as unknown[];
-    expect(isReadUnchanged(third[0])).toBe(true);
+    expect(isReadUnchanged(third[0])).toBe(false);
+    expect((third[0] as Array<{ id: string; title: string }>).some((s) => s.id === pageId && s.title === "P2")).toBe(true);
 
     // A listing-affecting gesture (a create) re-serves.
     await core.createObject({ isEmbedded: false, name: "Q" });

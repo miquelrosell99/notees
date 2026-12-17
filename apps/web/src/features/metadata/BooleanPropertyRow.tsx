@@ -55,7 +55,7 @@ export function BooleanPropertyRow({
         >
           {!bare && (
             <>
-              <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
             </>
           )}
           <Checkbox
@@ -67,12 +67,13 @@ export function BooleanPropertyRow({
               void client.setProperty(nodeId, propertySchemaId, checked, row.idx);
             }}
           />
+          <span className="nt-property-boolean__state">{row.value === true ? "Checked" : "Unchecked"}</span>
         </li>
       ))}
       {ordered.length === 0 && (
         <li className={`nt-property nt-property-boolean node-metadata-row${rowClassName}`}>
           {!bare && (
-            <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}</span>
+            <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}</button>
           )}
           <Checkbox
             size="sm"
@@ -83,6 +84,7 @@ export function BooleanPropertyRow({
               void client.setProperty(nodeId, propertySchemaId, checked, 0);
             }}
           />
+          <span className="nt-property-boolean__state">Unchecked</span>
         </li>
       )}
     </>

@@ -598,9 +598,9 @@ describe("datetime (SCHEMA.md)", () => {
     await flushWrites();
 
     expect(valueOf(client, pageId, schemaId)).toBeUndefined();
-    // The row reads empty again (the "Select" placeholder returns).
+    // The row reads empty again (the date placeholder returns).
     const row = screen.getByText("published").closest<HTMLElement>(".nt-props-sidebar__prop, li")!;
-    expect(within(row).getByText("Select")).not.toBeNull();
+    expect(within(row).getByText("Pick a date")).not.toBeNull();
   });
 
   it("the TableView datetime cell renders a timed point and re-picks through the canonical popup", async () => {

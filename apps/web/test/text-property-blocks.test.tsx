@@ -304,7 +304,7 @@ describe("auto-unset of contentless text values", () => {
     expect(ghost).not.toBeNull();
     const realize = ghost!.querySelector<HTMLButtonElement>(".nt-ghost-row__add");
     expect(realize).not.toBeNull();
-    expect(realize!.textContent).toBe("+ Add block");
+    expect(realize!.textContent).toBe("+ Add another value");
     // The retired AddPill rode as a direct child of the textcell; the ghost
     // replaced it (the row-end add-CLASS pill is block chrome, untouched).
     expect(container.querySelector(".nt-property-textcell > button.pill--add")).toBeNull();
@@ -593,13 +593,13 @@ describe("the '+ Add property' assignment (unbound text)", () => {
     const assigned = assignedRows(client, pageId, schemaId);
     expect(assigned).toHaveLength(1);
     expect(assigned[0]!.value).toBeNull();
-    // The empty state is the platform ghost row (the muted "+ Add block"
+    // The empty state is the platform ghost row (the muted "+ Add text"
     // affordance), awaiting the first click.
     const ghost = container.querySelector<HTMLElement>(".nt-property-textcell .nt-property-ghost");
     expect(ghost).not.toBeNull();
     const add = ghost!.querySelector<HTMLButtonElement>(".nt-ghost-row__add");
     expect(add).not.toBeNull();
-    expect(add!.textContent).toBe("+ Add block");
+    expect(add!.textContent).toBe("+ Add text");
   });
 
   it("clicking the ghost row authors the first carrier — the value lands", async () => {
@@ -744,14 +744,14 @@ describe("citekey row: the empty-default placeholder + the regenerate affordance
 
     const { container } = render(<PropertiesTable client={client} nodeId={sourceId} />);
     // An empty default is an empty field: the SAME platform ghost row a
-    // bound-but-empty row rides (the muted "+ Add block" affordance, no
+    // bound-but-empty row rides (the muted "+ Add text" affordance, no
     // dark field chrome).
     const citekeyRow = rowOf(container, SYSTEM_PROPERTY_UUIDS.citekey);
     const ghost = citekeyRow.querySelector<HTMLElement>(".nt-property-ghost");
     expect(ghost).not.toBeNull();
     const add = ghost!.querySelector<HTMLButtonElement>(".nt-ghost-row__add");
     expect(add).not.toBeNull();
-    expect(add!.textContent).toBe("+ Add block");
+    expect(add!.textContent).toBe("+ Add text");
     // The first click still mints the carrier through the same path as the
     // bound-but-empty cell: the value lands as the carrier {nodeId} ref.
     act(() => {

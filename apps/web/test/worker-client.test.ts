@@ -274,8 +274,8 @@ describe("incremental cache invalidation", () => {
 
       expect(calls.get("getNode")).toBe(1); // only n1 — n2 untouched
       expect(calls.has("search")).toBe(true); // content-global
-      expect(calls.has("roots")).toBe(false); // structure: content edits cannot reorder it
-      expect(calls.has("listPages")).toBe(false); // structure: same ordering invariant
+      expect(calls.has("roots")).toBe(true); // titles are content
+      expect(calls.has("listPages")).toBe(true); // titles are content
       expect(calls.has("listClasses")).toBe(false); // structural-global: untouched
       // Exactly ONE multiRead round-trip for the whole refresh.
       expect(calls.get("multiRead")).toBe(1);
@@ -485,7 +485,13 @@ describe("WorkerClient read-replica routing", () => {
             : Promise.resolve(handler(message.method, message.args));
         void run
           .then(
-            (result) => ({ id: message.id, result }),
+            (outcome) => {
+              if (outcome !== null && typeof outcome === "object" && "__response" in outcome) {
+                const shaped = (outcome as { __response: { result: unknown; ack?: unknown } }).__response;
+                return { id: message.id, ...shaped };
+              }
+              return { id: message.id, result: outcome };
+            },
             (error: unknown) => ({
               id: message.id,
               error: error instanceof Error ? error.message : String(error),
@@ -546,6 +552,53 @@ describe("WorkerClient read-replica routing", () => {
       await client.createObject({ isEmbedded: false, name: "X" });
       expect(writer.calls).toContain("createObject");
       expect(reader.calls).not.toContain("createObject");
+    } finally {
+      client.close();
+    }
+  });
+
+  it("refreshes replica-served keys when a write ack has no writer-refreshed entries", async () => {
+    const oldTree = [{ node: { id: "b1", contentAst: [{ type: "text", text: "old" }] }, children: [] }];
+    const newTree = [{ node: { id: "b1", contentAst: [{ type: "text", text: "new" }] }, children: [] }];
+    let servedTree = oldTree;
+    const writer = fakeWorkerWithPush((method) => {
+      if (method === "updateObject") {
+        servedTree = newTree;
+        return {
+          __response: {
+            result: undefined,
+            ack: {
+              change: { revision: 8, affectedNodeIds: ["b1", "page-1"], structural: false },
+              refreshed: [],
+            },
+          },
+        };
+      }
+      return null;
+    });
+    const reader = fakeWorkerWithPush((method) => {
+      if (method === "getBlockTree") return servedTree;
+      return null;
+    });
+    const client = await WorkerClient.create({
+      workspaceKey: TEST_WORKSPACE_KEY_BYTES,
+      serverUrl: "http://localhost:8377",
+      apiKey: "test-key",
+      workspaceId: "<workspace-uuid>",
+      sqlWasmUrl: "/sql-wasm.wasm",
+      spawn: () => writer.worker,
+      spawnReader: () => reader.worker,
+    });
+    try {
+      await vi.waitFor(() => expect(reader.calls).toContain("init"));
+      reader.push({ type: "readerReady" });
+      expect(client.getBlockTree("page-1")).toEqual([]);
+      await vi.waitFor(() => expect(client.getBlockTree("page-1")).toEqual(oldTree));
+
+      await client.updateObject("b1", { contentAst: [{ type: "text", text: "new" }] });
+
+      await vi.waitFor(() => expect(client.getBlockTree("page-1")).toEqual(newTree));
+      expect(reader.calls.filter((method) => method === "multiRead").length).toBeGreaterThanOrEqual(2);
     } finally {
       client.close();
     }

@@ -190,7 +190,7 @@ export function ObjectPropertyRow({
         >
           {!bare && (
             <>
-              <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
             </>
           )}
           {singleRef !== null && linked === undefined ? (
@@ -227,14 +227,14 @@ export function ObjectPropertyRow({
       >
         {!bare && (
           <>
-            <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+            <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
           </>
         )}
         <PropertySelectCell
           client={client}
           valueRef={singleRef}
           ariaLabel={`Set ${label}`}
-          placeholder="Select"
+          placeholder={isAssetTarget ? "Link an asset" : "Link an object"}
           isOpen={pickerOpen}
           onToggle={(anchor) => {
             addButtonRef.current = anchor;
@@ -340,7 +340,7 @@ export function ObjectPropertyRow({
     >
       {!bare && (
         <>
-          <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+          <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
         </>
       )}
       <span className="nt-property-chips node-metadata-pills">
@@ -365,7 +365,7 @@ export function ObjectPropertyRow({
             ref={(element) => {
               addButtonRef.current = element;
             }}
-            label="Add"
+            label={isAssetTarget ? "Link asset" : "Link object"}
             aria-expanded={pickerOpen}
             onClick={(element) => {
               addButtonRef.current = element;

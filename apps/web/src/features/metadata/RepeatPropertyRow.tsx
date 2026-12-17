@@ -77,11 +77,11 @@ export function RepeatPropertyRow({
   return (
     <li className={`nt-property nt-property-repeat node-metadata-row${rowClassName}`}>
       {!bare && (
-        <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
+        <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
           <Icon path={icon} size={0.8} className="nt-property-name__icon" />
           {label}
           {classSourced && <span className="nt-property-hint" title="From a class">C</span>}
-        </span>
+        </button>
       )}
       <RepeatControl
         value={control.rule}

@@ -112,8 +112,37 @@ button.property-cell {
   transition: background var(--motion-duration-short) var(--motion-easing-standard);
 }
 
-.property-cell__picker-option:hover {
+.property-cell__picker-option:hover,
+.property-cell__picker-option--active {
   background: var(--md-sys-color-hover-overlay);
+}
+
+.property-cell__picker-option:focus-visible {
+  outline: var(--border-width-thick) solid var(--md-sys-color-primary);
+  outline-offset: calc(-1 * var(--border-width-thick));
+}
+
+.property-cell__picker-search {
+  padding: var(--spacing-2);
+  border-bottom: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+}
+
+.property-cell__picker-create {
+  border-top: var(--border-width-default) solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-primary);
+}
+
+.property-cell__picker-create:disabled {
+  opacity: var(--opacity-60);
+  cursor: wait;
+}
+
+.property-cell__picker-error {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  color: var(--md-sys-color-error);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
 }
 
 /** Option dot: the color tint, hollow when the option is uncolored. */

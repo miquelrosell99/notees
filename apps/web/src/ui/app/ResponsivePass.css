@@ -75,7 +75,7 @@
   }
 
   /* The content column and card breathe at phone/tablet widths. */
-  .nt-page {
+  .nt-page:not(.nt-page--panelled) {
     padding: var(--spacing-5) var(--spacing-4) var(--spacing-8);
   }
 

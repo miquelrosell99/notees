@@ -95,6 +95,7 @@ import { useEffect, useContext, useMemo, useRef, useState, type ReactNode } from
 import { Icon } from "../../ui/Icon.js";
 
 import { plainTextExcerpt, SYSTEM_PROPERTY_UUIDS } from "@notees/domain";
+import { uuidv7 } from "uuidv7";
 
 import type { EffectiveProperty } from "@/core/workspace-client/index.js";
 
@@ -555,22 +556,23 @@ export function TextPropertyRow({
     opts: { editor?: boolean } = {},
   ): Promise<string | null> => {
     setAddError(null);
+    const carrierId = uuidv7();
+    // Protect the carrier before either worker write can notify subscribers.
+    // The auto-unset pass must recognize the whole create → assign → editor
+    // hand-off, including the focus-free frame after the ghost unmounts.
+    freshCarriersRef.current.set(carrierId, false);
     try {
-      const carrierId = await client.createObject({
+      await client.createObject({
+        id: carrierId,
         parentId: nodeId,
         contentAst: [{ type: "text", text }],
       });
       await client.setProperty(nodeId, propertySchemaId, { nodeId: carrierId }, idx, manualEditMetadata);
-      // The realize hand-off (the ghost contract): the fresh-carrier effect
-      // opens the block editor on the minted value, like Enter/Add today.
-      // The freshCarriers entry (hand-off not yet initiated) covers the
-      // still-empty carrier until that hand-off's click dispatches — the
-      // auto-unset pass must not reap the value while the editor is mounting
-      // (the caret is nowhere in the row yet).
-      freshCarriersRef.current.set(carrierId, false);
       if (opts.editor !== false) setFreshCarrierId(carrierId);
       return carrierId;
     } catch (error) {
+      freshCarriersRef.current.delete(carrierId);
+      setFreshCarrierId((current) => (current === carrierId ? null : current));
       setAddError(error instanceof Error ? error.message : String(error));
       return null;
     }
@@ -594,7 +596,7 @@ export function TextPropertyRow({
 
   /**
    * The empty-state cell: the platform GHOST ROW (ui/GhostRow — the same
-   * muted"+ Add block" affordance the outliner trails) — the 
+   * muted"+ Add text" affordance for a property value) — the
    * ruling: empty text properties wear the ghost idiom, not a field. The
    * realize click mints an EMPTY carrier and opens the block editor on it
    * (the fresh-carrier effect); walking away without typing leaves the
@@ -603,7 +605,13 @@ export function TextPropertyRow({
    */
   const emptyCell = (key: string, idx: number, trailing?: ReactNode): ReactNode => (
     <div key={key} className="nt-property-ghost">
-      <GhostRow parentId={nodeId} onRealize={() => void mintCarrierFor("", idx)} />
+      <GhostRow
+        parentId={nodeId}
+        onRealize={() => void mintCarrierFor("", idx)}
+        label="+ Add text"
+        ariaLabel={`Add ${label}`}
+        persistent
+      />
       {trailing ?? null}
     </div>
   );
@@ -638,11 +646,11 @@ export function TextPropertyRow({
     >
       {!bare && (
         <>
-          <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
+          <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}>
             <Icon path={icon} size={0.8} className="nt-property-name__icon" />
             {label}
             {classSourced && <span className="nt-property-hint" title="From a class">C</span>}
-          </span>
+          </button>
           {citekeyPinButton}
           {allDefault && <span className="nt-property-hint">default</span>}
           {unbound && <span className="nt-property-hint">unbound</span>}
@@ -816,7 +824,13 @@ export function TextPropertyRow({
             // covers the realize; single-value rows trail none (their empty
             // state owns the cell's ghost).
             <div className="nt-property-ghost">
-              <GhostRow parentId={nodeId} onRealize={() => void addValue()} />
+              <GhostRow
+                parentId={nodeId}
+                onRealize={() => void addValue()}
+                label="+ Add another value"
+                ariaLabel={`Add another ${label} value`}
+                persistent
+              />
             </div>
           )}
         </CarrierEnterContext.Provider>

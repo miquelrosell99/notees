@@ -81,7 +81,7 @@ async function seedPriorityClasses(client: WorkspaceClient) {
   await client.setClassProperty(taskId, schemaId, {});
   await client.setClassProperty(projectId, schemaId, {});
   // The default is SCHEMA-level.
-  await client.updatePropertySchema(schemaId, { defaultValue: "medium" });
+  await client.updatePropertySchema(schemaId, { defaultValue: "medium@example.com" });
   return { schemaId, taskId, projectId };
 }
 
@@ -100,10 +100,10 @@ describe("Properties panel (effective values)", () => {
     expect(nameRow.textContent).toContain("priority");
     expect(nameRow.textContent).toContain("C");
     const input = sidebar.querySelector(`input[aria-label="Property priority"]`) as HTMLInputElement;
-    expect(input.value).toBe("medium");
+    expect(input.value).toBe("medium@example.com");
     // The read model agrees: derived, bound by Task, no authored row.
     expect(client.getEffectiveProperties(pageId)).toEqual([
-      expect.objectContaining({ propertySchemaId: schemaId, value: "medium", source: "default", boundBy: taskId }),
+      expect.objectContaining({ propertySchemaId: schemaId, value: "medium@example.com", source: "default", boundBy: taskId }),
     ]);
   });
 
@@ -145,12 +145,13 @@ describe("Properties panel (effective values)", () => {
 
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const input = sidebar.querySelector(`input[aria-label="Property priority"]`) as HTMLInputElement;
-    fireEvent.blur(input, { target: { value: "urgent" } });
+    fireEvent.change(input, { target: { value: "urgent@example.com" } });
+    fireEvent.blur(input);
     await flushWrites();
 
     const effective = client.getEffectiveProperties(pageId);
     expect(effective).toEqual([
-      expect.objectContaining({ propertySchemaId: schemaId, value: "urgent", source: "authored", boundBy: taskId }),
+      expect.objectContaining({ propertySchemaId: schemaId, value: "urgent@example.com", source: "authored", boundBy: taskId }),
     ]);
     // The name row loses the "default" hint once the authored value wins.
     const nameRow = sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!;
@@ -161,7 +162,7 @@ describe("Properties panel (effective values)", () => {
       await client.unsetProperty(pageId, schemaId);
     });
     expect(client.getEffectiveProperties(pageId)).toEqual([
-      expect.objectContaining({ value: "medium", source: "default", boundBy: taskId }),
+      expect.objectContaining({ value: "medium@example.com", source: "default", boundBy: taskId }),
     ]);
   });
 
@@ -178,7 +179,7 @@ describe("Properties panel (effective values)", () => {
 
     const sidebar = container.querySelector(".nt-props-sidebar")!;
     const input = sidebar.querySelector(`input[aria-label="Property priority"]`) as HTMLInputElement;
-    expect(input.value).toBe("medium");
+    expect(input.value).toBe("medium@example.com");
     // The name row carries the class badge (the value is class-sourced,
     //"C" replaces the old "default" hint).
     expect(sidebar.querySelector(`[data-property-schema-id="${schemaId}"]`)!.textContent).toContain("C");
@@ -189,7 +190,7 @@ describe("Properties panel (effective values)", () => {
     await client.assignClass(otherId, projectId);
     await client.assignClass(otherId, taskId);
     expect(client.getEffectiveProperties(otherId)).toEqual([
-      expect.objectContaining({ value: "medium", source: "default", boundBy: projectId }),
+      expect.objectContaining({ value: "medium@example.com", source: "default", boundBy: projectId }),
     ]);
   });
 
@@ -226,7 +227,7 @@ describe("Properties panel (effective values)", () => {
     // global 'medium' still derives via Project (still bound), and the
     // authored effort value survives marked unbound (boundBy null).
     expect(client.getEffectiveProperties(pageId)).toEqual([
-      expect.objectContaining({ propertySchemaId: schemaId, value: "medium", source: "default", boundBy: projectId }),
+      expect.objectContaining({ propertySchemaId: schemaId, value: "medium@example.com", source: "default", boundBy: projectId }),
       expect.objectContaining({ propertySchemaId: effortSchemaId, value: "authored", source: "authored", boundBy: null }),
     ]);
     // Manual (unbound) properties carry NO badge under
@@ -235,6 +236,84 @@ describe("Properties panel (effective values)", () => {
     expect(screen.queryByText("unbound")).toBeNull();
     expect(container.querySelector(`[data-property-schema-id="${effortSchemaId}"] .nt-property-hint`)).toBeNull();
     expect(container.querySelector(`[data-property-schema-id="${schemaId}"] .nt-property-hint`)!.textContent).toBe("C");
+  });
+});
+
+describe("scalar property editors", () => {
+  it("rejects a number beyond the schema maximum inline and preserves the stored value", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({ name: "Score", type: "number" });
+    await client.updatePropertySchema(schemaId, {
+      numberDecimals: 2,
+      validationRules: { max: 10 },
+    });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Numbers" });
+    await client.assignProperty(pageId, schemaId);
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Property Score"]')!;
+    expect(input.type).toBe("number");
+
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.blur(input);
+    await flushWrites();
+
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector(".nt-property-value__error")?.textContent).toBe("Must be 10 or less.");
+    expect(client.getEffectiveProperties(pageId).filter((row) => row.source === "authored")).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "7.25" } });
+    fireEvent.blur(input);
+    await flushWrites();
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ value: 7.25, source: "authored" }),
+    ]);
+    expect(container.querySelector(".nt-property-value__error")).toBeNull();
+  });
+
+  it("formats a committed number without changing its stored precision", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({ name: "Ratio", type: "number" });
+    await client.updatePropertySchema(schemaId, { numberDecimals: 2 });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Numbers" });
+    await client.setProperty(pageId, schemaId, 2, 0);
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Property Ratio"]')!;
+
+    fireEvent.change(input, { target: { value: "7.125" } });
+    fireEvent.blur(input);
+    await flushWrites();
+
+    expect(client.getEffectiveProperties(pageId)[0]?.value).toBe(7.125);
+    expect(input.value).toBe("7.13");
+  });
+
+  it("rejects an invalid email inline and links a valid committed address", async () => {
+    const client = await seedClient();
+    const schemaId = await client.createPropertySchema({ name: "Contact", type: "email" });
+    const pageId = await client.createObject({ isEmbedded: false, name: "Person" });
+    await client.assignProperty(pageId, schemaId);
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    expandProperties();
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Property Contact"]')!;
+    expect(input.type).toBe("email");
+
+    fireEvent.change(input, { target: { value: "not-an-email" } });
+    fireEvent.blur(input);
+    await flushWrites();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).not.toBeNull();
+    expect(client.getEffectiveProperties(pageId).filter((row) => row.source === "authored")).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "person@example.com" } });
+    fireEvent.blur(input);
+    await flushWrites();
+    expect(client.getEffectiveProperties(pageId)).toEqual([
+      expect.objectContaining({ value: "person@example.com", source: "authored" }),
+    ]);
+    expect(container.querySelector(".nt-property-value__error")).toBeNull();
+    expect(container.querySelector(".nt-property-link")?.getAttribute("href")).toBe("mailto:person@example.com");
   });
 });
 
@@ -552,7 +631,7 @@ describe("dead carrier in the value cell", () => {
     render(<PageView client={client} pageId={pageId} />);
     expandProperties();
     // The empty value cell wears the platform ghost row (the same muted
-    // "+ Add block" affordance the outliner trails) — scoped to the text
+    // "+ Add text" affordance the outliner trails) — scoped to the text
     // property row (the page body trails its own ghost). The realize WRITE
     // rides the same mint path the text-property-blocks suite covers — the
     // PageView host's block editor opens in an overlay, so focus leaves the
@@ -561,7 +640,7 @@ describe("dead carrier in the value cell", () => {
       ".nt-property-text .nt-ghost-row__add",
     );
     expect(ghost).not.toBeNull();
-    expect(ghost!.textContent).toContain("Add block");
+    expect(ghost!.textContent).toContain("Add text");
   });
 });
 

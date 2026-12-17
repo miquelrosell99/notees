@@ -92,7 +92,7 @@ describe("ReadRevisions stamp rules", () => {
     expect(r.stampFor("getNode", [B])).not.toBe(before.b);
     expect(r.stampFor("getNode", [P])).not.toBe(before.b); // ancestor
     expect(r.stampFor("getNode", [C])).toBe(before.c); // untouched sibling
-    expect(r.stampFor("listPages", [])).toBe(before.pages); // content is not structural
+    expect(r.stampFor("listPages", [])).not.toBe(before.pages); // titles are content
     // getChildren(P) conservatively re-serves: its stamp rides the row
     // epoch of P's subtree, and B lives under P.
     expect(r.stampFor("getChildren", [P])).not.toBe(before.childrenP);
@@ -274,16 +274,16 @@ describe("multiRead delta (WorkerCore over sql.js)", () => {
     const second = (await core.invoke("multiRead", [keys])) as unknown[];
     expect(second.every((v) => isReadUnchanged(v))).toBe(true);
 
-    // Content edit of B: B + its ancestors re-serve; the sibling and the
-    // listings stay delta'd. getChildren(P) conservatively re-serves (its
-    // stamp rides the row epoch of P's subtree) — sound, just broad.
+    // Content edit of B: B + its ancestors re-serve; the sibling stays
+    // delta'd. getChildren(P) conservatively re-serves (its stamp rides the
+    // row epoch of P's subtree), and the title-bearing listing re-serves too.
     await core.updateObject(bId, { contentAst: [{ type: "text", text: "B2" }] });
     const third = (await core.invoke("multiRead", [keys])) as unknown[];
     expect(isReadUnchanged(third[0])).toBe(false); // A (ancestor)
     expect(isReadUnchanged(third[1])).toBe(false); // B
     expect(isReadUnchanged(third[2])).toBe(true); // C untouched
     expect(isReadUnchanged(third[3])).toBe(false); // children(P): conservative row-epoch ride
-    expect(isReadUnchanged(third[4])).toBe(true); // listPages: content is not listing
+    expect(isReadUnchanged(third[4])).toBe(false); // listPages: titles are content
     expect((third[1] as { contentAst: unknown[] }).contentAst[0]).toMatchObject({ text: "B2" });
 
     // A structural gesture (move C under B): membership reads re-serve on

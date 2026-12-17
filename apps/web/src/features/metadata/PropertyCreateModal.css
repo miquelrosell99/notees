@@ -64,6 +64,12 @@
   color: var(--md-sys-color-on-primary-container);
 }
 
+.nt-property-create__type-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
 .nt-property-create__type-label {
   font: var(--font-label-large);
 }

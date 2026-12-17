@@ -122,8 +122,8 @@ describe("read-cache dirty-key guard (slices 2 + 3)", () => {
       const batch = batches().flat();
       expect(batch).toContain("getNode"); // the X-scoped key
       expect(batch).toContain("search"); // content-global
-      expect(batch).not.toContain("roots"); // structure (slice 2)
-      expect(batch).not.toContain("listPages"); // structure (slice 2)
+      expect(batch).toContain("roots"); // titles are content
+      expect(batch).toContain("listPages"); // titles are content
       expect(batch).not.toContain("getBlockTree"); // P-scoped, untouched
       expect(batch).not.toContain("getBacklinks"); // Q-scoped, untouched
       expect(batch).not.toContain("getLinkedReferences");
@@ -174,8 +174,8 @@ describe("read-cache dirty-key guard (slices 2 + 3)", () => {
       expect(batch).toContain("getNode"); // X's own scoped key
       expect(batch).toContain("search"); // content-global
       expect(batch).not.toContain("getBlockTree"); // P-scoped, untouched
-      expect(batch).not.toContain("roots"); // structure
-      expect(batch).not.toContain("listPages"); // structure
+      expect(batch).toContain("roots"); // titles are content
+      expect(batch).toContain("listPages"); // titles are content
     } finally {
       client.close();
     }

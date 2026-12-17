@@ -566,7 +566,7 @@ describe("regression: VerbPopover gains outside-click dismissal", () => {
 });
 
 describe("regression: SelectionPropertyControl picker gains Escape", () => {
-  it("Escape closes; outside pointer closes; picking an option closes", () => {
+  it("Escape closes; outside pointer closes; picking an option closes", async () => {
     const onAdd = vi.fn();
     withOutside(
       <SelectionPropertyControl
@@ -575,31 +575,31 @@ describe("regression: SelectionPropertyControl picker gains Escape", () => {
           { id: "b", label: "Banana" },
         ]}
         values={[]}
-        multi
+        multi={false}
         onAdd={onAdd}
         onRemove={vi.fn()}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
-    expect(screen.getByRole("button", { name: /Apple/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose option" }));
+    expect(screen.getByRole("option", { name: /Apple/ })).toBeInTheDocument();
 
     // Inside press does not dismiss.
-    fireEvent.pointerDown(screen.getByRole("button", { name: /Apple/ }));
-    expect(screen.getByRole("button", { name: /Apple/ })).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("option", { name: /Apple/ }));
+    expect(screen.getByRole("option", { name: /Apple/ })).toBeInTheDocument();
 
     // The pick commits and closes (existing contract).
-    fireEvent.click(screen.getByRole("button", { name: /Apple/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Apple/ }));
     expect(onAdd).toHaveBeenCalledWith("a");
-    expect(screen.queryByRole("button", { name: /Banana/ })).toBeNull();
+    await vi.waitFor(() => expect(screen.queryByRole("option", { name: /Banana/ })).toBeNull());
 
     // Reopen: Escape + outside pointer both close.
-    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose option" }));
     fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(screen.queryByRole("button", { name: /Banana/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Banana/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Empty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose option" }));
     fireEvent.pointerDown(outsideButton());
-    expect(screen.queryByRole("button", { name: /Banana/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Banana/ })).toBeNull();
   });
 });

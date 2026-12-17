@@ -574,9 +574,8 @@ export function CommandPalette({
         if (!isDatePageNode(page)) continue;
         datePool.push({
           id: page.id,
-          // The title re-reads fresh per row (scope-classed getNode): the
-          // listPages pool is structure-classed, so a pooled row's own
-          // contentAst can lag a rename.
+          // The title re-reads fresh per row (scope-classed getNode), keeping
+          // this label anchored to the current node rather than the list pool.
           label: titleOf(client, page.id) || "Untitled",
           icon: page.icon ?? "mdi-calendar",
           // Every supported display format stays a keyword: the label shows
@@ -598,8 +597,8 @@ export function CommandPalette({
         "Pages",
         pages.map((page) => ({
           id: page.id,
-          // Fresh per-row title read (scope-classed getNode) — the pool's
-          // own contentAst can lag a rename (listPages is structure-classed).
+          // Fresh per-row title read (scope-classed getNode), independent
+          // of the page-listing pool's transfer shape.
           label: titleOf(client, page.id) || "Untitled page",
           icon: client.effectiveNodeIcon(page) ?? "mdi-file-document-outline",
           keywords: dateSearchKeywordsOf(page),

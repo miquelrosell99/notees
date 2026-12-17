@@ -29,6 +29,8 @@
  *  - listing / classes / edges / features: coarse counters bumped by the
  *    op-type family (listing-affecting envelopes; class.* and propertySchema.*;
  *    object.* carriers — the content/edge family; feature/prefs ops).
+ *    Title-bearing page listings include the content counter because a
+ *    content edit can rename a row without changing listing membership.
  *  - d (definitions): class-definition reads whose value cannot be moved by
  *    node/edge state — the per-node effective icon/color resolvers. Their
  *    args carry the node fields they consult, so only class.* / propertySchema.*
@@ -252,6 +254,7 @@ export class ReadRevisions {
       case "roots":
       case "listPages":
       case "listPageSummaries":
+        return `l:${this.listing}:${this.edges}`;
       case "listTrashed":
       case "listArchived":
       case "listArchivedClasses":

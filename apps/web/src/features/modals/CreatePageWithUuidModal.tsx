@@ -221,8 +221,7 @@ export function CreatePageWithUuidModal({
               <option value="">Select a parent page…</option>
               {pages.map((page) => (
                 <option key={page.id} value={page.id}>
-                  {/* Fresh per-row title read (scope-classed getNode): the
-                      listPages pool is structure-classed and can lag a rename. */}
+                  {/* Fresh per-row title read (scope-classed getNode). */}
                   {titleOf(client, page.id) || "Untitled page"}
                 </option>
               ))}

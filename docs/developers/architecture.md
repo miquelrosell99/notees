@@ -459,7 +459,15 @@ writer (the authority). Until the replica reports ready (and for the rest of the
 session after a replica failure — loud, never silent) reads fall back to the writer.
 Both read paths serve through one shared dispatch (`read-dispatch.ts`) so the two
 stores cannot drift on read semantics, and the replica runs the same multiRead
-delta-stamp protocol against its own store. Why a replica and not a second connection
+delta-stamp protocol against its own store. Local write acknowledgements cover both
+read paths: the writer proactively refreshes its own served keys, while the main
+thread invalidates the same impacted keys and drains any still-stale replica-served
+keys through the active route before notifying subscribers. Ack-refreshed keys are
+excluded from that drain, so the single-worker path keeps its synchronous
+read-your-writes behavior without a duplicate fetch. Title-bearing page listings
+(`listPages`, `listPageSummaries`, `roots`) also re-stamp with the content family,
+because title-is-content makes a rename a visible listing change even when
+membership and order stay fixed. Why a replica and not a second connection
 to the same OPFS file: the OPFS VFSes have no WAL (the opfs-wl spike — a reader blocks
 for the writer's whole transaction), so a shared-file reader would serialize behind
 every write transaction; the replica needs no COOP/COEP, no SharedArrayBuffer, and no

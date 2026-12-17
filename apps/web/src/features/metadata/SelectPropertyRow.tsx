@@ -73,7 +73,7 @@ export function SelectPropertyRow({
           >
             {!bare && (
               <>
-                <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+                <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
               </>
             )}
             <span className="nt-property-chips node-metadata-pills">
@@ -117,11 +117,19 @@ export function SelectPropertyRow({
     }
   };
 
+  const createOption = async (name: string): Promise<SelectionOption | null> => {
+    const option = { id: crypto.randomUUID(), label: name.trim() };
+    const current = client.listPropertySchemas().find((schema) => schema.id === propertySchemaId)?.options ?? options;
+    await client.updatePropertySchema(propertySchemaId, { options: [...current, option] });
+    return option;
+  };
+
+  const editableRows: Array<EffectiveProperty | null> = ordered.length > 0 ? ordered : [null];
   return (
     <>
-      {ordered.map((row) => (
+      {editableRows.map((row) => (
         <li
-          key={`${propertySchemaId}:${row.idx}`}
+          key={`${propertySchemaId}:${row?.idx ?? 0}`}
           className={
             allDefault
               ? `nt-property nt-property-default nt-property-select node-metadata-row${rowClassName}`
@@ -130,38 +138,28 @@ export function SelectPropertyRow({
         >
           {!bare && (
             <>
-              <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</span>
+              <button type="button" className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}{classSourced && <span className="nt-property-hint" title="From a class">C</span>}</button>
             </>
           )}
           <SelectionPropertyControl
             options={options}
-            values={valuesOf(row)}
+            values={row === null ? [] : valuesOf(row)}
             multi={multi}
+            label={label}
+            onCreateOption={createOption}
             onAdd={(optionId) => {
-              const values = valuesOf(row);
-              void write(
-                row.idx,
+              const values = row === null ? [] : valuesOf(row);
+              return write(
+                row?.idx ?? nextIdxOf([]),
                 multi ? [...values.filter((id) => id !== optionId), optionId] : optionId,
               );
             }}
-            onRemove={(optionId) => void remove(row, optionId)}
+            onRemove={(optionId) => {
+              if (row !== null) void remove(row, optionId);
+            }}
           />
         </li>
       ))}
-      {ordered.length === 0 && (
-        <li className={`nt-property nt-property-select node-metadata-row${rowClassName}`}>
-          {!bare && (
-            <span className="section-label nt-property-name" data-property-schema-id={propertySchemaId}><Icon path={icon} size={0.8} className="nt-property-name__icon" />{label}</span>
-          )}
-          <SelectionPropertyControl
-            options={options}
-            values={[]}
-            multi={multi}
-            onAdd={(optionId) => void write(nextIdxOf([]), multi ? [optionId] : optionId)}
-            onRemove={() => undefined}
-          />
-        </li>
-      )}
     </>
   );
 }

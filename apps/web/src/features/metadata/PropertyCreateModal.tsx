@@ -6,7 +6,7 @@
  *
  *  - name (autofocus, live duplicate check against listPropertySchemas);
  *  - icon (IconPickerPopup — the same one ClassCreateModal uses);
- *  - type grid (v2's 11 types, radiogroup, keyboard-navigable);
+ *  - type grid (the supported wire types, radiogroup, keyboard-navigable);
  *  - single/multi toggle (multi-capable types);
  *  - options editor (select/multi_select: add/remove/reorder, per-option
  *    icon+color — PropertyOptionsEditor);
@@ -30,6 +30,8 @@ import type { ClientPropertyOption } from "@/core/workspace-client/index.js";
 
 import { Modal } from "../../components/ui/kit/Modal.js";
 import { Button } from "../../components/ui/kit/Button.js";
+import { Icon } from "../../ui/Icon.js";
+import { effectivePropertyIcon } from "./propertyIcon.js";
 import { ToggleSwitch } from "../../components/ui/kit/ToggleSwitch.js";
 import { SelectionButton } from "../../components/ui/kit/SelectionButton.js";
 import { IconPickerPopup } from "../icon-picker/IconPickerPopup.js";
@@ -48,18 +50,17 @@ export interface PropertyTypeOption {
   supportsMulti: boolean;
 }
 
-/** v2's wire types (the conversion targets register, plus the image zombie). */
+/** Supported creation presets; Asset covers files and image thumbnails. */
 export const PROPERTY_TYPE_OPTIONS: PropertyTypeOption[] = [
-  { type: "text", label: "Text", description: "Node-backed text (mentions, links)", supportsMulti: true },
-  { type: "number", label: "Number", description: "A number, with optional formatting", supportsMulti: false },
-  { type: "boolean", label: "Checkbox", description: "True/false value", supportsMulti: false },
-  { type: "datetime", label: "Date", description: "Link to a day, month, or year node", supportsMulti: false },
-  { type: "email", label: "Email", description: "Email address", supportsMulti: false },
-  { type: "select", label: "Select", description: "Choose one option", supportsMulti: true },
-  { type: "multi_select", label: "Multi-select", description: "Choose several options", supportsMulti: true },
-  { type: "object", label: "Object", description: "Link to another node", supportsMulti: true },
-  { type: "image", label: "Image", description: "Image asset (value shape pending)", supportsMulti: false },
-  { type: "asset", label: "Asset", description: "Link to an uploaded file", supportsMulti: true },
+  { type: "text", label: "Text", description: "Rich text, mentions, and links", supportsMulti: true },
+  { type: "number", label: "Number", description: "Numbers with validation and formatting", supportsMulti: false },
+  { type: "boolean", label: "Checkbox", description: "A clear checked or unchecked state", supportsMulti: false },
+  { type: "datetime", label: "Date", description: "A day, month, year, time, or range", supportsMulti: false },
+  { type: "email", label: "Email", description: "A validated address with a mail link", supportsMulti: false },
+  { type: "select", label: "Select", description: "One option from a customizable list", supportsMulti: true },
+  { type: "multi_select", label: "Multi-select", description: "Several options from one list", supportsMulti: true },
+  { type: "object", label: "Object", description: "Links to pages and typed objects", supportsMulti: true },
+  { type: "asset", label: "Asset", description: "Files and images with previews", supportsMulti: true },
 ];
 
 /** Node-typed schemas constrain their targets to picked classes. */
@@ -238,7 +239,7 @@ export function PropertyCreateModal({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!canCreate} onClick={() => void handleCreate()}>
+          <Button variant="primary" disabled={!canCreate} loading={busy} onClick={() => void handleCreate()}>
             {busy ? "Creating…" : "Create Property"}
           </Button>
         </div>
@@ -319,7 +320,10 @@ export function PropertyCreateModal({
                     typeOptionRefs.current[next]?.focus();
                   }}
                 >
-                  <span className="nt-property-create__type-label">{option.label}</span>
+                  <span className="nt-property-create__type-heading">
+                    <Icon path={effectivePropertyIcon({ type: option.type })} size={0.8} />
+                    <span className="nt-property-create__type-label">{option.label}</span>
+                  </span>
                   <span className="nt-property-create__type-description">{option.description}</span>
                 </button>
               );

@@ -49,23 +49,12 @@ export function propertyGroupsOf(
   // Node-typed / datetime / boolean / text schemas render as one
   // grouped row per schema; the `asset` type joins the family with its
   // dedicated row (the upload/link chrome + the multi asset list).
-  // Select AND multi_select schemas join them only when they declare
-  // options (without options the minimal text editor is the honest editor —
-  // there is nothing to pick; the shape routes multi_select to the selection
-  // control). Text groups render as a blocks list (the carrier blocks
-  // themselves). Grouped rows appear at their first occurrence so the panel
-  // order is unchanged.
-  const optionsOf = (propertySchemaId: string) =>
-    client.listPropertySchemas().find((s) => s.id === propertySchemaId)?.options;
-  const isGroupedType = (type: string | undefined, propertySchemaId: string): boolean => {
-    if (type === "object" || type === "asset" || type === "datetime" || type === "boolean" || type === "text") {
-      return true;
-    }
-    if (type === "select" || type === "multi_select") {
-      const options = optionsOf(propertySchemaId);
-      return options !== null && options !== undefined && options.length > 0;
-    }
-    return false;
+  // Select schemas always join them: an optionless schema opens the same
+  // picker and offers inline option creation, never a raw string fallback.
+  // Text groups render as a blocks list (the carrier blocks themselves).
+  // Grouped rows appear at their first occurrence so panel order is unchanged.
+  const isGroupedType = (type: string | undefined, _propertySchemaId: string): boolean => {
+    return type === "object" || type === "asset" || type === "datetime" || type === "boolean" || type === "text" || type === "select" || type === "multi_select";
   };
 
   const renderedGroups = new Set<string>();

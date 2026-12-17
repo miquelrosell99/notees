@@ -209,3 +209,15 @@ at a workspace with data in it, and the throwaway pair has none).
   mint without a focus check — breaks the trailing-ghost focus contract) are
   pinned by the four ghost-hand-off specs in
   `apps/web/test/text-property-blocks.test.tsx`.
+
+
+### Compact panels and 200% text
+
+Capture both the viewport and the property panel element itself. The app uses
+internally scrolling cards, so a full-page screenshot can miss the panel's actual
+state. At 390 px and 200% root text, inspect `.nt-props-sidebar` and its ancestor
+width/flex/padding chain: a desktop `flex` shorthand can override a compact rule,
+and rem-based horizontal insets can consume the usable measure even when no
+horizontal document overflow exists. The expected compact behavior is a
+full-width stacked panel with readable labels and type-specific controls, not a
+narrow rail with one-character wrapping.
