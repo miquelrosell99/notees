@@ -141,7 +141,13 @@ export class SqlJsDB implements SqliteDB {
     return this.raw.export();
   }
 
+  private closed = false;
+
   close(): void {
+    // Idempotent — the Store may close the connection before a restore and
+    // again during the adopt swap; a second close must be a no-op.
+    if (this.closed) return;
+    this.closed = true;
     this.raw.close();
   }
 }

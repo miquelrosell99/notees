@@ -1434,6 +1434,11 @@ export class Store {
    * which backend produced the snapshot.
    */
   restore(bytes: Uint8Array): void {
+    // Close the current connection BEFORE the backend swaps the storage:
+    // file-backed backends (the CLI's durable store) replace the database
+    // file in place, and an OS that refuses to unlink an open file (Windows
+    // EBUSY) otherwise fails the restore with the old connection still held.
+    this.db.close?.();
     this.adopt(this.backend.restore(bytes));
   }
 
@@ -1444,6 +1449,8 @@ export class Store {
    * take the identical adopt tail.
    */
   async restoreAsync(bytes: Uint8Array): Promise<void> {
+    // Same close-first contract as restore() — see there.
+    this.db.close?.();
     const next =
       this.backend.restoreAsync !== undefined
         ? await this.backend.restoreAsync(bytes)

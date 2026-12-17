@@ -115,7 +115,15 @@ export class BetterSqlite3DB implements SqliteDB {
     return this.raw.serialize();
   }
 
+  private closed = false;
+
   close(): void {
+    // Idempotent: Store.restore/restoreAsync close the current connection
+    // before the backend swaps the storage, and adopt() closes the outgoing
+    // connection again as part of the swap — a second close must be a no-op,
+    // not a throw (better-sqlite3 raises on close of a closed database).
+    if (this.closed) return;
+    this.closed = true;
     this.raw.close();
     if (this.tempDir !== null) {
       rmSync(this.tempDir, { recursive: true, force: true });

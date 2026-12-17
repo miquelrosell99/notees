@@ -53,8 +53,14 @@ export interface SnapshotStreamSource {
 export interface StoreBackend {
   /** Fresh, empty database. Connection pragmas applied; schema NOT migrated. */
   open(): SqliteDB;
-  /** Database initialized from snapshot bytes; NOT migrated (bytes carry user_version). */
+  /**
+   * Database initialized from snapshot bytes; NOT migrated (bytes carry user_version).
+   * The Store closes its current connection before invoking restore/reset:
+   * file-backed backends replace the database file in place, which an OS may
+   * refuse while the file is still open (Windows EBUSY).
+   */
   restore(bytes: Uint8Array): SqliteDB;
+
   /**
    * Staged restore for backends whose storage write is asynchronous (the
    * sqlite-wasm OPFS VFS: the bytes land in the OPFS file, then the

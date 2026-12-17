@@ -8,6 +8,8 @@ history.
 
 ## 2026-12-17
 
+- **fix(cli): the Windows `EBUSY` at snapshot restore dies — the store closes its live connection before the durable backend replaces the file.** Every command died at bootstrap sync (`EBUSY: resource busy or locked, unlink '…stores/<workspace>.db'`) the first time a restore-epoch change forced a snapshot restore into the durable store, because the file was unlinked while the Store still held the open connection (Windows refuses; POSIX silently allowed). Fixed in `@notees/store` (`Store.restore`/`restoreAsync` close the current connection before delegating to the backend; adapter `close()` is now idempotent for the adopt swap) — the CLI consumes it as a workspace project, no pin to bump. `CLI_VERSION` 4.6.15 → 4.6.16.
+
 - **chore(release): cli-v4.6.15 — the E2EE train ships, and the sync-bootstrap `physical` crash dies.** Since 4.6.14: envelope v4 sealed-metadata sync, the multi-epoch X25519 keyring + epoch-rotation refresh, sealed CAS assets, the keyed session (keyless workspaces refuse with the migrate-e2ee remediation), crash-safe isolated shared spaces with recipient custody and workspace onboarding, and `object.text.merge` RGA lockstep over store v41. The fix: 4.6.14 read `meta.hlc.physical` from the relay's snapshot meta, which no longer carries an HLC watermark (checkpoints watermark by `upToSeq` + `keyEpoch`) — every command died at sync bootstrap with `TypeError: Cannot read properties of undefined (reading 'physical')`, reported as a network error. `CLI_VERSION` 4.6.14 → 4.6.15.
 
 ## 2026-12-15
