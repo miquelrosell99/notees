@@ -79,6 +79,7 @@ import {
   type UpdatePropertySchemaInput,
 } from "../core/workspace-client/index.js";
 import type { OpfsStore } from "./opfs.js";
+import { createSyncActivityLog } from "../core/sync-activity-log.js";
 import { dispatchRead, isReadMethod, ReadServer } from "./read-dispatch.js";
 
 // The read-method set lives in read-dispatch.ts (shared with the read
@@ -432,6 +433,10 @@ export class WorkerCore {
       ...(options.onSyncError !== undefined ? { onSyncError: options.onSyncError } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
+      // The durable per-workspace sync activity journal (Settings → Sync →
+      // Activity log) — a sidecar file next to the store image, written by
+      // the writer session only (the replica never journals).
+      activityLog: createSyncActivityLog(options.opfs, `${options.workspaceId}-sync-activity.json`),
       sync: { waitForIdle: () => coreRef?.waitForReadIdle() ?? Promise.resolve() },
     });
     const core = new WorkerCore(
@@ -1334,6 +1339,10 @@ export class WorkerCore {
         return this.client.syncQueue();
       case "clearCompletedSyncQueue":
         return this.client.clearCompletedSyncQueue();
+      case "syncActivity":
+        return this.client.syncActivity();
+      case "clearSyncActivity":
+        return this.client.clearSyncActivity();
       case "blockStats":
         return this.blockStats();
       case "getPrefs":

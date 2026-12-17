@@ -687,7 +687,8 @@ export class SyncEngine {
         onProgress?.({ sent, total });
       } catch (err) {
         const error = asError(err);
-        this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs);
+        const quarantined = this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs);
+        if (quarantined.length > 0) this.callbacks.onQuarantined?.(quarantined, error.message);
         this.reportOutboxCounts();
         this.setStatus("error", error);
         this.callbacks.onError?.(error);

@@ -24,6 +24,7 @@ import {
   RECENT_CHANGES_CAP,
   type ConflictHistoryEntry,
   type RecentChangeEntry,
+  type SyncActivityEntry,
   type SyncQueueItem,
   type SyncStatusSnapshot,
 } from "./types.js";
@@ -169,6 +170,40 @@ export class WorkspaceClientSync {
               detail: summary.detail,
               ...(summary.change !== undefined ? { change: summary.change } : {}),
               nodeId: summary.nodeId,
+            });
+            this.ctx.activityLog?.append({
+              id,
+              direction: "out",
+              opType: summary.opType,
+              verb: summary.verb,
+              nodeId: summary.nodeId,
+              at: Date.now(),
+              result: "pushed",
+              lastError: null,
+            });
+          }
+        },
+        // Durable history (Settings → Sync → Activity log): the retry
+        // schedule exhausted — the op stays safe in the local outbox, and
+        // the journal keeps the terminal error across reloads.
+        onQuarantined: (ids, error) => {
+          const entries = this.ctx.engine?.getOutboxEntries() ?? [];
+          const byId = new Map(entries.map((entry) => [entry.envelope.id, entry]));
+          for (const id of ids) {
+            const entry = byId.get(id);
+            // Seeds are platform structure, not user-visible changes — the
+            // done feed keeps them off; the journal matches.
+            if (entry?.envelope.client === "seed") continue;
+            this.changeCaptureSource ??= buildUndoCaptureSource(this.ctx);
+            this.ctx.activityLog?.append({
+              id,
+              direction: "out",
+              opType: entry?.envelope.opType ?? "unknown",
+              verb: entry !== undefined ? undoVerbFor(entry.envelope, this.changeCaptureSource) : "sync op",
+              nodeId: entry?.envelope.affectedNodeIds[0] ?? null,
+              at: Date.now(),
+              result: "quarantined",
+              lastError: error,
             });
           }
         },
@@ -474,6 +509,20 @@ export class WorkspaceClientSync {
     this.ctx.recentChangesLog.length = 0;
   }
 
+  /**
+   * The durable per-client activity history (Settings → Sync → Activity
+   * log) — terminal outcomes across sessions, newest first. Empty when the
+   * embedding passes no journal (side sessions, tests).
+   */
+  syncActivity(): Promise<SyncActivityEntry[]> {
+    return this.ctx.activityLog !== null ? this.ctx.activityLog.list() : Promise.resolve([]);
+  }
+
+  /** Drop the durable history (the settings surface's clear control). */
+  clearSyncActivity(): Promise<void> {
+    return this.ctx.activityLog !== null ? this.ctx.activityLog.clear() : Promise.resolve();
+  }
+
   private changeCaptureSource: UndoCaptureSource | null = null;
   /** Pre-apply property snapshots of incoming live remote envelopes, keyed by id. */
   private readonly priorValues = new Map<string, UndoPropertyValueSnapshot | null>();
@@ -569,6 +618,19 @@ export class WorkspaceClientSync {
       detail: this.queueDetailOf(envelope),
       ...(change !== null ? { change } : {}),
       nodeId: envelope.affectedNodeIds[0] ?? null,
+    });
+    // The durable history (Settings → Sync → Activity log) records the same
+    // event with its terminal outcome — it survives reloads where this
+    // session feed resets.
+    this.ctx.activityLog?.append({
+      id: envelope.id,
+      direction: direction === "local" ? "out" : "in",
+      opType: envelope.opType,
+      verb: undoVerbFor(envelope, this.changeCaptureSource),
+      nodeId: envelope.affectedNodeIds[0] ?? null,
+      at: Date.now(),
+      result: direction === "local" ? "pushed" : "applied",
+      lastError: null,
     });
   }
 

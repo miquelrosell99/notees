@@ -175,6 +175,12 @@ export class ClientContext {
   /** Latest-changes feed for the sync details modal (transient, bounded). */
   readonly recentChangesLog: RecentChangeEntry[] = [];
   /**
+   * The durable per-workspace activity journal (Settings → Sync → Activity
+   * log) — terminal outcomes only, survives reloads; null when the
+   * embedding passes none (side sessions, tests).
+   */
+  readonly activityLog: import("./types.js").SyncActivityLog | null;
+  /**
    * Enqueue-time summaries of outgoing envelopes, keyed by envelope id —
    * the ack handler turns them into done-feed rows (the outbox deletes
    * acknowledged entries, so the summary is what survives to name them).
@@ -221,6 +227,7 @@ export class ClientContext {
     this.userOnSyncPhase = options.onSyncPhase;
     this.userOnSyncProgress = options.onSyncProgress;
     this.syncOptions = options.sync;
+    this.activityLog = options.activityLog ?? null;
     this.clock = new Clock(this.deviceId);
     this.restServerUrl =
       options.serverUrl !== undefined && options.serverUrl !== "" ? options.serverUrl : null;

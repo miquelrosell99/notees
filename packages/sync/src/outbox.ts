@@ -87,9 +87,11 @@ export class Outbox {
   /**
    * Backoff: attemptCount (already incremented at in_flight) indexes
    * the retry schedule; once the schedule is exhausted the entry quarantines
-   * (nextRetryAt null) and stops auto-retrying.
+   * (nextRetryAt null) and stops auto-retrying. Returns the ids that
+   * quarantined on this mark (the host's diagnostics hook).
    */
-  markFailed(ids: string[], message: string, now: number, retryDelaysMs: readonly number[]): void {
+  markFailed(ids: string[], message: string, now: number, retryDelaysMs: readonly number[]): string[] {
+    const quarantined: string[] = [];
     for (const id of ids) {
       const entry = this.entries.get(id);
       if (!entry || entry.state === "acknowledged") continue;
@@ -101,8 +103,10 @@ export class Outbox {
       } else {
         entry.state = "quarantined";
         entry.nextRetryAt = null;
+        quarantined.push(id);
       }
     }
+    return quarantined;
   }
 
   /** Move quarantined entries back to pending with a fresh backoff budget. */

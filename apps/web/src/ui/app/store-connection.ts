@@ -25,6 +25,8 @@ import {
 import { AuthRequestError, createWorkspace, fetchWorkspaceKey, fetchWorkspaceKeyring, listWorkspaces, storeWorkspaceKey, type WorkspaceEntry } from "@/core/auth-api.js";
 import { getDeviceWorkspaceKey, getDeviceWorkspaceKeyring } from "@/core/master-key-storage.js";
 import { WorkerClient } from "@/core/worker-client.js";
+import { createSyncActivityLog } from "@/core/sync-activity-log.js";
+import { opfsStore } from "@/worker/opfs.js";
 import { configureEditLeases } from "@/core/edit-leases.js";
 import { markLocalWorkspaceCopy } from "@/core/workspace-registry.js";
 import { configureLinkVisits } from "@/core/link-visits.js";
@@ -578,6 +580,7 @@ export async function openStoreConnection(
           deviceId,
           workspaceKey,
           ...(resolution.keyring !== undefined ? { workspaceKeyring: resolution.keyring } : {}),
+          activityLog: createSyncActivityLog(opfsStore(), `${workspaceId}-sync-activity.json`),
         })
       : await WorkspaceClient.createHttp({
           serverUrl: url,
@@ -590,6 +593,7 @@ export async function openStoreConnection(
           onKeyEpochRotate: handleKeyEpochRotate,
           ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
           ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
+          activityLog: createSyncActivityLog(opfsStore(), `${workspaceId}-sync-activity.json`),
         });
     // The worker path bootstraps during init; the in-process path syncs
     // here. Local-first on both: an unreachable relay must not block boot

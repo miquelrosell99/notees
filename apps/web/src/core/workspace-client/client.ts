@@ -52,6 +52,8 @@ import type {
   DatetimeValueInput,
   DeleteObjectOptions,
   SetClassPropertyInput,
+  SyncActivityEntry,
+  SyncActivityLog,
   UpdateObjectInput,
   UpdatePropertySchemaInput,
 } from "./types.js";
@@ -141,6 +143,8 @@ export class WorkspaceClient {
     deviceId?: string;
     onSyncPhase?: (phase: string, message: string) => void;
     onSyncProgress?: (applied: number, total: number) => void;
+    /** The durable per-workspace sync activity journal (Settings → Sync → Activity log). */
+    activityLog?: SyncActivityLog;
   }): Promise<WorkspaceClient> {
     const transport = new HttpTransport({
       baseUrl: options.serverUrl,
@@ -159,6 +163,7 @@ export class WorkspaceClient {
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
       ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
+      ...(options.activityLog !== undefined ? { activityLog: options.activityLog } : {}),
     });
   }
 
@@ -179,6 +184,8 @@ export class WorkspaceClient {
     workspaceKeyring?: import("@notees/sync").SerializedWorkspaceKeyring;
     /** This device's persistent identity (the envelope deviceId stamp); defaults to "web". */
     deviceId?: string;
+    /** The durable per-workspace sync activity journal (Settings → Sync → Activity log). */
+    activityLog?: SyncActivityLog;
   }): Promise<WorkspaceClient> {
     return WorkspaceClient.create({
       transport: new OfflineTransport(),
@@ -187,6 +194,7 @@ export class WorkspaceClient {
       workspaceKey: options.workspaceKey,
       ...(options.workspaceKeyring !== undefined ? { workspaceKeyring: options.workspaceKeyring } : {}),
       ...(options.deviceId !== undefined ? { deviceId: options.deviceId } : {}),
+      ...(options.activityLog !== undefined ? { activityLog: options.activityLog } : {}),
     });
   }
 
@@ -365,6 +373,16 @@ export class WorkspaceClient {
 
   clearCompletedSyncQueue() {
     return this.syncDomain.clearCompletedSyncQueue();
+  }
+
+  /** The durable per-client sync activity history (Settings → Sync → Activity log). */
+  syncActivity(): Promise<SyncActivityEntry[]> {
+    return this.syncDomain.syncActivity();
+  }
+
+  /** Drop the durable activity history. */
+  clearSyncActivity(): Promise<void> {
+    return this.syncDomain.clearSyncActivity();
   }
 
   blockStats() {

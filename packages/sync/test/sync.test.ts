@@ -370,6 +370,40 @@ describe("retry and quarantine", () => {
     expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
     expect(titleOf(store, QUAR_NODE)).toBe("quarantine-me");
   });
+
+  it("fires onQuarantined with the exhausted ids and the error (the durable-journal hook)", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    const transport = new MemoryTransport(relay, {
+      hooks: {
+        beforeSendBatch: async () => {
+          throw new Error("network down");
+        },
+      },
+    });
+    const store = new Store();
+    const quarantinedLog: Array<{ ids: string[]; error: string }> = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      now: () => nowMs,
+      // An empty ladder: the very first failure quarantines.
+      retryDelaysMs: [],
+      callbacks: {
+        onQuarantined: (ids, error) => quarantinedLog.push({ ids, error }),
+      },
+    });
+    const env = makeEnvelope(DEVICE_A, T0 + 3000, "object.create", {
+      objectId: "0192a000-0000-7000-8000-0000000000e7",
+      contentAst: [{ type: "text", text: "quarantine-callback" }],
+    });
+    engine.enqueue(env);
+    await expect(engine.syncOnce()).rejects.toThrow("network down");
+    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 1 });
+    expect(quarantinedLog.length).toBe(1);
+    expect(quarantinedLog[0]!.ids).toEqual([env.id]);
+    expect(quarantinedLog[0]!.error).toBe("network down");
+  });
 });
 
 describe("restoreEpoch change", () => {

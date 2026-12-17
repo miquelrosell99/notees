@@ -202,6 +202,8 @@ export interface SyncEngineCallbacks {
   onEnqueued?: (envelope: Envelope) => void;
   /** A chunk of local envelopes was acknowledged by the server (durable-log hook). */
   onAcknowledged?: (ids: string[]) => void;
+  /** Outbox entries whose retry schedule exhausted and quarantined on a failed push (durable diagnostics hook). */
+  onQuarantined?: (ids: string[], error: string) => void;
   /**
    * Client snapshot-upload progress (the footer bar / sync-details modal):
    * emitted on phase transitions and byte counts while a client-produced

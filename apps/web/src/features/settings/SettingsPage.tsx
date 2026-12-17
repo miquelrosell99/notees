@@ -33,6 +33,7 @@ import { Modal } from "../../components/ui/kit/Modal.js";
 import { Icon } from "../../ui/Icon.js";
 import { ApiKeysSection } from "../../ui/SettingsPanel.js";
 import type { AnyClient } from "../../ui/app/clients.js";
+import { ActivityLogCard } from "./ActivityLogCard.js";
 import {
   EnvelopePaddingCard,
   WorkspaceKeyringCard,
@@ -590,6 +591,7 @@ function GeneralSection() {
 interface SyncSectionProps {
   serverUrl: string;
   token: string;
+  client?: AnyClient | undefined;
   onForgetServer: () => void;
   onConnectServer: (url: string) => void;
 }
@@ -622,7 +624,7 @@ function WorkflowStatusLine({ serverUrl, token }: { serverUrl: string; token: st
   );
 }
 
-function SyncSection({ serverUrl, token, onForgetServer, onConnectServer }: SyncSectionProps) {
+function SyncSection({ serverUrl, token, client, onForgetServer, onConnectServer }: SyncSectionProps) {
   // "disconnect" un-selects the current server (sign-out; the address stays
   // in the list); "remove-current" deletes the current entry, which implies
   // the sign-out — a removed address cannot stay selected.
@@ -681,6 +683,14 @@ function SyncSection({ serverUrl, token, onForgetServer, onConnectServer }: Sync
           </p>
         </Card>
       </div>
+      {client !== undefined && (
+        <div className="settings-section">
+          <h3 className="settings-section__title">Activity Log</h3>
+          <Card>
+            <ActivityLogCard client={client} />
+          </Card>
+        </div>
+      )}
       <div className="settings-section">
         <h3 className="settings-section__title">Sync Server</h3>
         <Card>
@@ -1504,6 +1514,7 @@ export function SettingsPage({
           <SyncSection
             serverUrl={serverUrl}
             token={token}
+            client={client}
             onForgetServer={onForgetServer}
             onConnectServer={onConnectServer}
           />

@@ -41,6 +41,7 @@ import type {
   ChangeNotification,
   ClientWriteOp,
   ConflictHistoryEntry,
+  SyncActivityEntry,
   SyncQueueItem,
   CreateAnnotationInput,
   CreateObjectInput,
@@ -1841,6 +1842,20 @@ export class WorkerClient {
   /** Clear the session done-feed (completed transfers) without touching live outbox rows. */
   async clearCompletedSyncQueue(): Promise<void> {
     await this.call("clearCompletedSyncQueue", []);
+  }
+
+  /**
+   * The durable per-client sync activity history (Settings → Sync → Activity
+   * log): terminal outcomes across sessions, newest first. Raw RPC like
+   * syncQueue — read on demand, never cached.
+   */
+  async syncActivity(): Promise<SyncActivityEntry[]> {
+    return (await this.call("syncActivity", [])) as SyncActivityEntry[];
+  }
+
+  /** Drop the durable activity history (the settings surface's clear control). */
+  async clearSyncActivity(): Promise<void> {
+    await this.call("clearSyncActivity", []);
   }
 
   /**

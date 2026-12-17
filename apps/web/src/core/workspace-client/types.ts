@@ -151,6 +151,42 @@ export interface SyncQueueItem {
 }
 
 /**
+ * One durable row of the per-client sync activity journal (Settings → Sync
+ * → Activity log). Where SyncQueueItem is the live session view, this is the
+ * history that survives reloads: terminal outcomes only — completed
+ * transfers and quarantined ops — newest-first, capped FIFO, per workspace.
+ */
+export interface SyncActivityEntry {
+  /** Envelope id. */
+  id: string;
+  direction: "out" | "in";
+  opType: string;
+  /** The undo journal's verb label at write time ("edit text", "move", …). */
+  verb: string;
+  /** Primary affected node, for the row's display name; null when the op names none. */
+  nodeId: string | null;
+  /** Wall clock when the outcome landed. */
+  at: number;
+  /** "pushed" (out, acked) / "applied" (in) / "quarantined" (out, retries exhausted). */
+  result: "pushed" | "applied" | "quarantined";
+  /** The terminal error for quarantined rows; null otherwise. */
+  lastError: string | null;
+}
+
+/**
+ * The durable journal handle a WorkspaceClient appends to (created by the
+ * embedding — the worker passes an OPFS sidecar file per workspace).
+ */
+export interface SyncActivityLog {
+  /** Fire-and-forget append; the implementation serializes + caps + persists. */
+  append(entry: SyncActivityEntry): void;
+  /** Full history, newest first. */
+  list(): Promise<SyncActivityEntry[]>;
+  /** Drop the whole history (the settings surface's clear control). */
+  clear(): Promise<void>;
+}
+
+/**
  * Change notification payload — what a `notify()` actually changed,
  * so the main-thread read cache refetches only impacted keys instead of the
  * whole cache. Semantics for subscribers:
@@ -1007,6 +1043,12 @@ export interface WorkspaceClientOptions {
   apiKey?: string;
   /** Pre-initialized sql.js module (tests); defaults to initSqlJs(). */
   sqlJs?: SqlJsStatic;
+  /**
+   * The durable per-workspace sync activity journal (Settings → Sync →
+   * Activity log). Absent in side sessions (import flows, shared-space
+   * bootstraps) — journaling is the main session's job.
+   */
+  activityLog?: import("./types.js").SyncActivityLog;
   /** Config for the internal initSqlJs() call (browser wasm locateFile). */
   sqlJsConfig?: Parameters<typeof initSqlJs>[0];
   /** Semantic conflicts between remote batches and local pending ops. */
