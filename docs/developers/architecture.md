@@ -88,7 +88,7 @@ server-side plaintext image install or clone path.
 
 `packages/store` is the single semantic-store implementation. Across the five storage
 categories, the derived schema
-(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 41`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query, v41 the per-node RGA sequence state `node_text_crdt`) holds:
+(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 42`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query, v41 the per-node RGA sequence state `node_text_crdt`) holds:
 
 | Category | Tables | Notes |
 |---|---|---|
@@ -503,7 +503,11 @@ beginning: `GET /snapshot` meta carries `oldestSeq` and `prunedEnvelopeCount`, a
 `store.reset()`. On a pruned log the automatic heal skips with a once-per-session
 `console.warn` + `onError` diagnostic, manual `rebuildFromServer()` rejects without
 touching the store, and a persisted `rebuildPending` flag clears so the pull restores
-the sealed checkpoint + tail instead of replaying only the post-prune tail.
+the sealed checkpoint + tail instead of replaying only the post-prune tail. All three
+clients implement the same contract: `@notees/sync`, GTK `SyncEngine` (store v35:
+`verified_seq` / `rebuild_pending` on `sync_watermark`, `is_server_log_complete`,
+`PrunedRebuildSkippedError`), and Flutter `SyncV2Service` (DB v49:
+`LatestSnapshotResponse.isServerLogComplete`, `PrunedRebuildSkippedException`).
 
 **restoreEpoch.** A per-workspace server counter; a change tells clients the server was
 restored/rebuilt: park un-synced ops, wipe local state, resync from seq 0, requeue parked,
