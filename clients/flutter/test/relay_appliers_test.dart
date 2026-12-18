@@ -1875,6 +1875,71 @@ void main() {
         ));
       }
 
+      test('date-chain nodes are BORN standalone — omitted or demote-claiming '
+          'isEmbedded payloads cannot nest the journal chain', () async {
+        final rawDb = await database.database;
+        final blockFlaggedDate = await appliers.apply(envelope(
+          id: envId(),
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: year,
+            isEmbedded: false,
+            classIds: [SystemClassUuids.year],
+          ),
+        ));
+        expect(blockFlaggedDate, isTrue);
+        await appliers.apply(envelope(
+          id: envId(),
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: month,
+            parentId: year,
+            classIds: [SystemClassUuids.month],
+          ),
+        ));
+        await appliers.apply(envelope(
+          id: envId(),
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: day,
+            isEmbedded: true,
+            parentId: month,
+            classIds: [SystemClassUuids.day],
+          ),
+        ));
+
+        expect((await cache.getByUuid(year))!.isEmbedded, isFalse);
+        final monthNode = (await cache.getByUuid(month))!;
+        expect((monthNode.parentUuid, monthNode.isEmbedded, monthNode.isPage),
+            (year, false, true));
+        final dayNode = (await cache.getByUuid(day))!;
+        expect((dayNode.parentUuid, dayNode.isEmbedded, dayNode.isPage),
+            (month, false, true));
+
+        final pageUuid2 = '00000000-0000-0000-0000-000000000903';
+        await createPage();
+        await appliers.apply(envelope(
+          id: envId(),
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: pageUuid2,
+            parentId: pageUuid,
+          ),
+        ));
+        await rawDb.rawUpdate(
+          'UPDATE node_cache SET is_embedded = 1, is_page = 0 WHERE uuid = ?',
+          [month],
+        );
+        await rawDb.rawUpdate(
+          'UPDATE node_cache SET is_embedded = 1, is_page = 0 WHERE uuid = ?',
+          [day],
+        );
+        await database.migrateDateChainRolesForTest(rawDb);
+        expect((await cache.getByUuid(month))!.isEmbedded, isFalse);
+        expect((await cache.getByUuid(day))!.isEmbedded, isFalse);
+        expect((await cache.getByUuid(pageUuid2))!.isEmbedded, isTrue);
+      });
+
       test('object.move rejects any non-chain parent and changes nothing',
           () async {
         await createPage();

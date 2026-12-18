@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-18
+
+- **fix(data): the date-chain journal role is platform-fixed at birth and at the projection boundary — store schema v34 normalizes legacy embedded chain rows (lockstep with TS store v42 and Flutter DB v48).** `_apply_object_create` computes `effective_embedded = 0 if parse_date_node_id(object_id) is not None else …` ahead of content-asserted class links, text-only flattening, the parent-chrome check, and the `nodes` insert — an omitted `isEmbedded` under a parent or an explicit `isEmbedded: true` claim now births every year/month/day node standalone instead of nesting the journal page as an inline block. `_migrate_v34` re-derives `is_embedded = 0` for every row in the reserved date namespace (`00000000-0000-0000-00{aa,bb,dd}-…`), healing pre-guard corrupted rows that no log op could rewrite without moving HLC/actor stamps; ordinary embedded blocks are untouched. Closes the GTK arm of the date-chain lockstep debt.
+  - Verification: new `TestDateChainLocks` pins (born standalone for omitted and explicit-demote payloads; v34 reopen repairs a corrupted month while ordinary blocks keep `is_embedded = 1`); `uv run pytest tests/test_store.py -k TestDateChainLocks` green; `uv run ruff check` + `uv run mypy src` clean.
+  - Files: `src/notees_gtk/data/store.py`, `tests/test_store.py`, `docs/lockstep-debt.md`, `CHANGELOG.md`.
+
 ## 2026-12-17
 
 - **fix(api,sync): accept `latestSeq` on `SnapshotMeta` and fail loud on a rewound relay head (lockstep with TS and Flutter).** The relay's `GET /snapshot` now returns `latestSeq`; GTK's strict `extra="forbid"` `SnapshotMeta` accepts it (optional `int | None`, so an older relay omitting it is never misread as seq 0), and `SyncEngine.pull` raises a loud sync error when a reported `latest_seq < cursor` with an unchanged `restore_epoch` instead of silently pulling zero rows against a rewound log.

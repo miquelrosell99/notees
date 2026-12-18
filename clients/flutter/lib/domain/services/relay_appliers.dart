@@ -393,10 +393,18 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     final isEmbeddedPre = payload.containsKey('isEmbedded')
         ? payload['isEmbedded'] == true
         : parentId != null;
+    // Date-chain journal role (SCHEMA.md "Datetime", packages/store/src/appliers.ts
+    // `effectiveEmbedded`): the isEmbedded bit is platform-fixed on a date
+    // node — it renders with document chrome — so the bit is BORN false
+    // regardless of the payload or the parented default. A flag-omitting
+    // writer cannot nest the journal page as an inline block (the corruption
+    // class the DB v48 migration scrubs from pre-guard rows).
+    final effectiveEmbedded =
+        parseDateNodeId(objectId) != null ? false : isEmbeddedPre;
     // Content-asserted membership: an inline block keeps the rich stream, so
     // its class_link tokens class the node; a document-chrome node's content
     // flattens below (text-only — nothing to assert).
-    final linkClassIds = !isEmbeddedPre
+    final linkClassIds = !effectiveEmbedded
         ? <String>[]
         : _contentClassLinkIds(payload['contentAst']);
     final lockedDateClass = dateChainClassId(objectId);
@@ -420,9 +428,7 @@ List<String> _contentClassLinkIds(dynamic tokens) {
     // unread), a parented one starts embedded (its content belongs to the
     // parent's body — block chrome; the promotion boundary is the 1→0
     // toggle).
-    final isEmbedded = payload.containsKey('isEmbedded')
-        ? payload['isEmbedded'] == true
-        : parentId != null;
+    final isEmbedded = effectiveEmbedded;
     final incoming = _incoming(envelope);
 
     // Placement guard: the parent must exist — either as a node row or as a

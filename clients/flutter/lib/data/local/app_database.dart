@@ -96,7 +96,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 47,
+          version: 48,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -111,7 +111,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 47,
+          version: 48,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -119,7 +119,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 47,
+      version: 48,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -174,6 +174,7 @@ class AppDatabase {
     await _migrateV46(db);
     await _createPendingAsset(db);
     await _createTextCrdt(db);
+    await _migrateV48(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -319,6 +320,29 @@ class AppDatabase {
     if (oldVersion < 47) {
       await _createTextCrdt(db);
     }
+    if (oldVersion < 48) {
+      await _migrateV48(db);
+    }
+  }
+
+  /// v48 — date-chain journal-role normalization (`@notees/store` v42 and GTK
+  /// store v34 parity): pre-guard writers persisted date-chain nodes with
+  /// `is_embedded = 1` (a flag omitted at birth defaulted to embedded under a
+  /// parent). The journal role is platform-fixed, so the derived projection
+  /// re-derives `is_embedded = 0` (and the materialized `is_page` chrome flag)
+  /// for every row in the reserved date namespace. Pure projection repair: no
+  /// HLC/actor stamps move.
+  Future<void> _migrateV48(Database db) => migrateDateChainRolesForTest(db);
+
+  @visibleForTesting
+  Future<void> migrateDateChainRolesForTest(Database db) async {
+    await db.execute('''
+      UPDATE node_cache SET is_embedded = 0, is_page = 1
+      WHERE is_embedded != 0
+        AND (uuid LIKE '00000000-0000-0000-00aa-%'
+          OR uuid LIKE '00000000-0000-0000-00bb-%'
+          OR uuid LIKE '00000000-0000-0000-00dd-%')
+    ''');
   }
 
   /// v47 — incremental RGA sequence-CRDT projection for `object.text.merge`
@@ -2033,6 +2057,7 @@ class AppDatabase {
     await _migrateV46(db);
     await _createPendingAsset(db);
     await _createTextCrdt(db);
+    await _migrateV48(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

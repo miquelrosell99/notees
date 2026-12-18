@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-18
+
+- **fix(data,sync): the date-chain journal role is platform-fixed at birth and at the projection boundary — DB schema v48 normalizes legacy embedded chain rows (lockstep with TS store v42 and GTK store v34).** `_applyCreate` computes `effectiveEmbedded = parseDateNodeId(objectId) != null ? false : …` ahead of content-asserted class links, text-only flattening, the parent-chrome check, `isPage`, and the `node_cache` write — an omitted `isEmbedded` under a parent or an explicit `isEmbedded: true` claim now births every year/month/day node standalone. `AppDatabase` v48 re-derives `is_embedded = 0, is_page = 1` for every row in the reserved date namespace (`00000000-0000-0000-00{aa,bb,dd}-…`), healing pre-guard corrupted rows without moving HLC/actor stamps; ordinary embedded blocks are untouched.
+  - Verification: new `relay_appliers_test.dart` pins (born standalone for omitted and explicit-demote payloads; v48 repair heals corrupted month/day rows and flips `is_page` while ordinary blocks keep `is_embedded = 1`); `app_database_desktop_test.dart` pins DB v48; `flutter analyze` clean; `relay_appliers_test.dart` + `app_database_desktop_test.dart` + `fixture_replay_test.dart` 121 green.
+  - Files: `lib/domain/services/relay_appliers.dart`, `lib/data/local/app_database.dart`, `test/{relay_appliers_test.dart,app_database_desktop_test.dart}`, `CHANGELOG.md`.
+
 ## 2026-12-17
 
 - **fix(sync): accept `latestSeq` on `LatestSnapshotResponse` and fail loud on a rewound relay head (lockstep with TS and GTK).** Mirrors `@notees/sync`'s `SnapshotMeta.latestSeq` (nullable — an older relay omitting it never triggers a false rewind); `SyncV2Service._pullGeneration` throws `SyncV2Exception` when a reported `latestSeq < cursorSeq` with an unchanged `restoreEpoch` rather than silently reporting synced against a rewound log.

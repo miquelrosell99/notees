@@ -1373,6 +1373,57 @@ class TestDateChainLocks:
         with pytest.raises(MoveGuardError, match="date-chain node"):
             store.apply_remote(class_env("class.create", chain["year"], hlc=(20, 0), name="Year"))
 
+    def test_date_chain_nodes_are_born_standalone(self, store: LocalStore) -> None:
+        """packages/store/src/appliers.ts ``effectiveEmbedded `` parity: an
+        omitted flag (the pre-guard writer shape) or an explicit demote claim
+        at birth both project ``is_embedded = 0``."""
+        chain = chain_node_ids("2027-01-05")
+        store.apply_remote(
+            create_env(chain["year"], parent_id=None, is_embedded=False, class_ids=(DATE_CLASS_IDS["year"],), hlc=(1, 0))
+        )
+        store.apply_remote(
+            create_env(chain["month"], parent_id=chain["year"], class_ids=(DATE_CLASS_IDS["month"],), hlc=(2, 0))
+        )
+        store.apply_remote(
+            create_env(
+                chain["day"],
+                parent_id=chain["month"],
+                is_embedded=True,
+                class_ids=(DATE_CLASS_IDS["day"],),
+                hlc=(3, 0),
+            )
+        )
+        year = store.node(WS_A, chain["year"])
+        month = store.node(WS_A, chain["month"])
+        day = store.node(WS_A, chain["day"])
+        assert year is not None and (year.parent_id, year.is_embedded) == (None, False)
+        assert month is not None and (month.parent_id, month.is_embedded) == (chain["year"], False)
+        assert day is not None and (day.parent_id, day.is_embedded) == (chain["month"], False)
+
+    def test_store_v34_normalizes_legacy_embedded_date_chain_rows(self, store: LocalStore, tmp_path: Path) -> None:
+        """packages/store/src/schema.ts v42 parity: a corrupted embedded month
+        heals on reopen while ordinary embedded blocks keep their bit."""
+        page_id, block_id = uid("v34-page"), uid("v34-block")
+        chain = chain_node_ids("2027-01-05")
+        store.apply_remote(create_env(page_id, parent_id=None, hlc=(1, 0)))
+        store.apply_remote(create_env(block_id, parent_id=page_id, hlc=(2, 0)))
+        self._seed_chain(store, "2027-01-05", 10)
+        with sqlite3.connect(tmp_path / "store.db") as raw:
+            raw.execute("UPDATE nodes SET is_embedded = 1 WHERE id = ?", (chain["month"],))
+            raw.execute("PRAGMA user_version = 33")
+        store.close()
+        reopened = LocalStore(tmp_path / "store.db")
+        try:
+            month = reopened.node(WS_A, chain["month"])
+            day = reopened.node(WS_A, chain["day"])
+            block = reopened.node(WS_A, block_id)
+            assert month is not None and month.is_embedded is False
+            assert day is not None and day.is_embedded is False
+            assert block is not None and block.is_embedded is True
+            assert raw_rows(reopened, "PRAGMA user_version") == [(SCHEMA_VERSION,)]
+        finally:
+            reopened.close()
+
 
 class TestObjectDelete:
     def test_soft_delete_trashes_subtree(self, store: LocalStore, tmp_path: Path) -> None:

@@ -309,7 +309,13 @@ _log = logging.getLogger(__name__)
 #: v32: ``subtree_capability `` — sealed ``workspace.capability.set `` bindings
 #: + write-scope enforcement for subtree-keyed envelopes.
 #: v33: ``node_text_crdt `` — RGA sequence-CRDT projection for ``object.text.merge ``.
-SCHEMA_VERSION = 33
+#: v34 (web schema v42 parity — date-chain journal-role normalization):
+#: re-derives ``is_embedded = 0 `` for every row in the reserved date
+#: namespace (``00000000-0000-0000-00{aa,bb,dd}-… ``) — pre-guard writers
+#: persisted date nodes with the embedded bit under a parent, and the
+#: embedding lock refuses any log op that could heal it. Pure projection
+#: repair: no HLC/actor stamps move.
+SCHEMA_VERSION = 34
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -1931,6 +1937,13 @@ class LocalStore:
         tag_ids = [str(tag_id) for tag_id in (payload.get("tagIds") or [])]
         is_embedded_pre = payload.get("isEmbedded")
         is_embedded_pre = (0 if parent_id is None else 1) if is_embedded_pre is None else int(bool(is_embedded_pre))
+        # Date-chain journal role (SCHEMA.md "Datetime", packages/store/src/appliers.ts
+        # ``effectiveEmbedded ``): the ``isEmbedded `` bit is platform-fixed on a
+        # date node — it renders with document chrome — so the bit is BORN 0
+        # regardless of the payload or the parented default. A flag-omitting
+        # writer cannot nest the journal page as an inline block (the exact
+        # corruption class the v34 migration scrubs from pre-guard rows).
+        effective_embedded = 0 if parse_date_node_id(object_id) is not None else is_embedded_pre
         # Date-chain class lock (SCHEMA.md "Datetime"): a date node's class
         # set is FIXED to its precision's system class. The re-issued
         # object.create is the OR-Set add carrier (class.assign rides it,
@@ -1941,7 +1954,7 @@ class LocalStore:
         # content flattens below (text-only — nothing to assert).
         link_class_ids = (
             []
-            if is_embedded_pre == 0
+            if effective_embedded == 0
             else _content_class_link_ids(payload.get("contentAst"))
         )
         locked_date_class = date_chain_class_id(object_id)
@@ -1960,8 +1973,7 @@ class LocalStore:
         # the parent's body — block chrome; the promotion boundary is the
         # 1→0 toggle). object.create always makes is_class = 0 nodes; class
         # declaration remains the class.create op.
-        is_embedded = payload.get("isEmbedded")
-        is_embedded = (0 if parent_id is None else 1) if is_embedded is None else int(bool(is_embedded))
+        is_embedded = effective_embedded
         after_id = payload.get("afterId")
         after_id = str(after_id) if after_id is not None else None
         before_id = payload.get("beforeId")
@@ -7789,6 +7801,17 @@ def _migrate_v33(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM node_text_crdt_state")
 
 
+def _migrate_v34(conn: sqlite3.Connection) -> None:
+    """v34 — date-chain journal-role normalization (web schema v42 parity)."""
+    conn.execute(
+        "UPDATE nodes SET is_embedded = 0 "
+        "WHERE is_embedded != 0 "
+        "AND (id LIKE '00000000-0000-0000-00aa-%' "
+        "OR id LIKE '00000000-0000-0000-00bb-%' "
+        "OR id LIKE '00000000-0000-0000-00dd-%')"
+    )
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -7823,4 +7846,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (31, _migrate_v31),
     (32, _migrate_v32),
     (33, _migrate_v33),
+    (34, _migrate_v34),
 )
