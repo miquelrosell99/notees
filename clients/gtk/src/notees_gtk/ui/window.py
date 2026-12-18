@@ -15,9 +15,11 @@ when worthwhile, syncs once, then re-syncs every 30 seconds.
 from __future__ import annotations
 
 import logging
+import mimetypes
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 import gi
@@ -28,6 +30,7 @@ from gi.repository import Adw, GLib, Gtk, Pango
 
 from notees_gtk.config import ClientConfig
 from notees_gtk.core.api import ApiError, AuthenticationError, CardsAlgorithm, NoteesClient, UserPrefs
+from notees_gtk.core.assets import AssetByteCache, upload_and_attach_asset
 from notees_gtk.core.cards import (
     CardBucketRow,
     build_review_queue,
@@ -63,6 +66,7 @@ from notees_gtk.data.errors import CycleError, MoveGuardError
 from notees_gtk.data.store import LocalStore, NodeRow
 from notees_gtk.ui import config_store
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
+from notees_gtk.ui.asset_view import AssetContext
 from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view
 from notees_gtk.ui.brand import content_colors
 from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, review_property_envelopes
@@ -114,6 +118,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._client: NoteesClient | None = None
         self._store: LocalStore | None = None
         self._engine: SyncEngine | None = None
+        self._asset_cache = AssetByteCache()
+        self._asset_context: AssetContext | None = None
+        self._current_node_id: str | None = None
         # The session's master key, derived from the login password against
         # the server's kdf record — memory-only, NEVER persisted (no keyring
         # on this client; same threat model as the web's memory-only key).
@@ -314,8 +321,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._edit_toggle.connect("toggled", self._on_edit_toggled)
         sharing_button = Gtk.Button(icon_name="system-users-symbolic", tooltip_text="Sharing and encryption")
         sharing_button.connect("clicked", self._on_sharing_clicked)
+        attach_button = Gtk.Button(icon_name="mail-attachment-symbolic", tooltip_text="Attach a file to this page")
+        attach_button.connect("clicked", self._on_attach_clicked)
         content_bar = Adw.HeaderBar(show_title=False)
         content_bar.pack_end(sharing_button)
+        content_bar.pack_end(attach_button)
         content_bar.pack_end(self._edit_toggle)
         content_view = Adw.ToolbarView()
         content_view.add_top_bar(content_bar)
@@ -828,6 +838,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
             engine.start_realtime()
             self._engine = engine
+            self._asset_context = AssetContext(client, lambda: engine.crypto, workspace_id, self._asset_cache)
             self._start_interval_sync()
 
             def work() -> tuple[bool, bool]:
@@ -838,6 +849,67 @@ class NoteesWindow(Adw.ApplicationWindow):
             run_in_worker(work, on_done=lambda result: self._on_workspace_opened(workspace_id, *result), on_error=self._on_sync_error)
 
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
+
+    def _on_attach_clicked(self, *_args: object) -> None:
+        """Pick a file, seal + upload + attach it on a worker, and refresh the page."""
+        client = self._require_client()
+        store = self._require_store()
+        engine = self._engine
+        context = self._asset_context
+        node_id = self._current_node_id
+        workspace_id = self._workspace_id
+        if client is None or store is None or engine is None or context is None or node_id is None or workspace_id is None:
+            self.show_toast("Open a page before attaching a file")
+            return
+        if self._edit_toggle.get_active():
+            self.show_toast("Save or leave plain-text editing before attaching a file")
+            return
+
+        dialog = Gtk.FileDialog(title="Attach file")
+        dialog.open(self, None, self._on_attach_file_chosen)
+
+    def _on_attach_file_chosen(self, dialog: Gtk.FileDialog, result: object) -> None:
+        try:
+            gfile = dialog.open_finish(result)
+            path = gfile.get_path() if gfile is not None else None
+        except GLib.Error:
+            return  # cancelled
+        if not path:
+            return
+        client = self._require_client()
+        store = self._require_store()
+        engine = self._engine
+        context = self._asset_context
+        node_id = self._current_node_id
+        workspace_id = self._workspace_id
+        if client is None or store is None or engine is None or context is None or node_id is None or workspace_id is None:
+            return
+        file_path = Path(path)
+        mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+
+        def work() -> str:
+            upload_and_attach_asset(
+                client,
+                store,
+                context.crypto,
+                workspace_id=workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                filename=file_path.name,
+                data=file_path.read_bytes(),
+                mime_type=mime,
+                clock=self._clock,
+            )
+            engine.sync()
+            return file_path.name
+
+        def done(name: str) -> None:
+            self.show_toast(f"Attached {name}")
+            if self._current_node_id is not None:
+                self._show_node(self._current_node_id)
+
+        run_in_worker(work, on_done=done, on_error=self._on_sync_error)
 
     def _on_sharing_clicked(self, *_args: object) -> None:
         client = self._require_client()
@@ -1099,6 +1171,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._sidebar.unselect_cards()
         self._sidebar.unselect_graph()
         self._sidebar.unselect_tasks()
+        self._current_node_id = node_id
         self._content_stack.set_visible_child_name("view")
         title = node_display_name(row)
         self._page_view.show_page(
@@ -1113,6 +1186,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_edit_query=self._on_query_edit,
             store=store,
             workspace_id=self._workspace_id,
+            asset_context=self._asset_context,
         )
         self._editor.open_node(node_id, ast_to_plaintext(row.content))
 

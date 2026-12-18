@@ -41,6 +41,7 @@ from typing import Any
 from notees_gtk.core.protocol.content import parse_content_ast, plaintext_excerpt
 
 __all__ = [
+    "AssetRefView",
     "ClassChipRun",
     "HardBreakRun",
     "InlineView",
@@ -67,7 +68,7 @@ type NameResolver = Callable[[str], str | None]
 _VALID_MARKS: frozenset[str] = frozenset({"bold", "italic", "strike", "highlight", "code"})
 
 #: Block-scale tokens rendered as labeled placeholders (no GTK views yet).
-_PLACEHOLDER_TOKENS: frozenset[str] = frozenset({"asset_ref", "embed_ref", "whiteboard"})
+_PLACEHOLDER_TOKENS: frozenset[str] = frozenset({"embed_ref", "whiteboard"})
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,15 @@ class QuoteView:
 
 
 @dataclass(frozen=True)
+class AssetRefView:
+    """An ``asset_ref`` token (SCHEMA.md): the chrome resolves local metadata
+    and renders an image preview or a filename+size download chip."""
+
+    asset_id: str
+    full_bleed: bool = False
+
+
+@dataclass(frozen=True)
 class PlaceholderView:
     """Block-scale token the GTK client renders as a labeled placeholder."""
 
@@ -166,7 +176,7 @@ class QuerySectionView:
 
 
 #: Anything :class:`PageView` can hold at top level.
-type PageItem = InlineView | QuoteView | PlaceholderView | QuerySectionView
+type PageItem = InlineView | QuoteView | PlaceholderView | QuerySectionView | AssetRefView
 
 
 @dataclass(frozen=True)
@@ -342,12 +352,16 @@ def ast_to_view(
             query AST fails loud at run time without the host.
     """
     tokens = parse_content_ast(ast_json)
-    items = tuple(
-        item
-        for index, token in enumerate(tokens)
-        for item in _page_items(token, resolve_name, self_node_id, index)
-    )
-    return PageView(items=items)
+    lone_asset = len(tokens) == 1 and isinstance(tokens[0], Mapping) and tokens[0].get("type") == "asset_ref"
+    items: list[PageItem] = []
+    for index, token in enumerate(tokens):
+        if isinstance(token, Mapping) and token.get("type") == "asset_ref":
+            asset_id = token.get("assetId")
+            if isinstance(asset_id, str) and asset_id:
+                items.append(AssetRefView(asset_id=asset_id, full_bleed=lone_asset))
+                continue
+        items.extend(_page_items(token, resolve_name, self_node_id, index))
+    return PageView(items=tuple(items))
 
 
 def ast_to_plaintext(

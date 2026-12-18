@@ -58,6 +58,7 @@ from notees_gtk.core.api import (
     SnapshotMeta,
 )
 from notees_gtk.core.protocol.clock import Clock, Hlc
+from notees_gtk.core.protocol.crypto import EpochSealedAsset
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
 from notees_gtk.data.errors import StoreError
@@ -141,6 +142,8 @@ class EnvelopeCrypto(Protocol):
     def decrypt_legacy_envelope(self, legacy: dict[str, Any]) -> RelayEnvelope: ...
     def encrypt_bytes(self, data: bytes) -> bytes: ...
     def decrypt_bytes(self, data: bytes, key_epoch: int | None = None) -> bytes: ...
+    def seal_asset(self, data: bytes) -> EpochSealedAsset: ...
+    def open_asset(self, iv: bytes, blob: bytes, key_epoch: int | None = None) -> bytes: ...
 
 
 #: Retry backoff schedule (seconds) for network/5xx/429 push failures.
@@ -289,6 +292,11 @@ class SyncEngine:
         self._pull_in_flight = False
 
     # -------------------------------------------------------------------- E2EE
+
+    @property
+    def crypto(self) -> EnvelopeCrypto:
+        """The current E2EE provider (follows key-rotation swaps via ``set_crypto``)."""
+        return self._crypto
 
     def set_crypto(self, crypto: EnvelopeCrypto) -> None:
         """Swap the E2EE provider between rounds (key rotation).

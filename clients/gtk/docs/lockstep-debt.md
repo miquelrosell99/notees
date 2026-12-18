@@ -48,6 +48,5 @@ per session; no upload failure ever fails the round. `LocalStore` gained
 relay bookkeeping never rides the wire), `compact` (VACUUM), and
 `quarantined_outbox_count`.
 
-Nothing recorded here today. Remaining lockstep arms: Flutter for the whole
-custody surface.
+Nothing recorded here today.
 

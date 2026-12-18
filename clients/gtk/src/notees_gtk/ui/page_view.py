@@ -26,7 +26,9 @@ from gi.repository import Adw, GLib, Gtk
 
 from notees_gtk.data.store import LocalStore
 from notees_gtk.ui.aliases import AliasEntry, build_aliased_node_row, build_aliases_section
+from notees_gtk.ui.asset_view import AssetContext, AssetRefWidget
 from notees_gtk.ui.ast_render import (
+    AssetRefView,
     ClassChipRun,
     HardBreakRun,
     MarkdownLinkRun,
@@ -129,6 +131,7 @@ class PageViewWidget(Gtk.Box):
         on_edit_query: EditRequest | None = None,
         store: LocalStore | None = None,
         workspace_id: str | None = None,
+        asset_context: AssetContext | None = None,
     ) -> None:
         """Render ``view`` with ``title`` as the page header.
 
@@ -193,6 +196,19 @@ class PageViewWidget(Gtk.Box):
                 self._content.append(
                     self._query_section_widget(item, store, workspace_id, on_open_node, on_edit_query)
                 )
+            elif isinstance(item, AssetRefView):
+                self._flush_line(line)
+                if store is not None and asset_context is not None:
+                    self._content.append(
+                        AssetRefWidget(
+                            item.asset_id,
+                            full_bleed=item.full_bleed,
+                            store=store,
+                            context=asset_context,
+                        )
+                    )
+                else:
+                    self._content.append(self._placeholder_widget(PlaceholderView(kind="asset_ref")))
             elif isinstance(item, PlaceholderView):
                 self._flush_line(line)
                 self._content.append(self._placeholder_widget(item))

@@ -243,7 +243,6 @@ def test_view_quote_splits_markdown_links_too() -> None:
 @pytest.mark.parametrize(
     "token",
     [
-        {"type": "asset_ref", "assetId": "a-1"},
         {"type": "embed_ref", "nodeId": "n-1"},
         {"type": "whiteboard", "layout": {}},
     ],
@@ -251,6 +250,20 @@ def test_view_quote_splits_markdown_links_too() -> None:
 def test_view_block_tokens_are_labeled_placeholders(token: object) -> None:
     view = ast_render.ast_to_view(doc_json([token]))
     assert view == PageView(items=(PlaceholderView(kind=str(token["type"])),))
+
+
+def test_view_asset_ref_maps_full_bleed_only_when_lone() -> None:
+    lone = ast_render.ast_to_view(doc_json([{"type": "asset_ref", "assetId": "a-1"}]))
+    assert lone == PageView(items=(ast_render.AssetRefView(asset_id="a-1", full_bleed=True),))
+    mixed = ast_render.ast_to_view(
+        doc_json([{"type": "text", "text": "see "}, {"type": "asset_ref", "assetId": "a-1"}])
+    )
+    assert mixed == PageView(
+        items=(
+            TextRun(text="see "),
+            ast_render.AssetRefView(asset_id="a-1", full_bleed=False),
+        )
+    )
 
 
 def test_view_query_token_is_a_live_section_run_request() -> None:

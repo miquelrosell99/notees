@@ -163,6 +163,7 @@ __all__ = [
     "EffectiveProperty",
     "EffectivePropertySchema",
     "LocalStore",
+    "NodeAssetRow",
     "NodeRow",
     "PropertySchemaSummary",
 ]
@@ -513,6 +514,17 @@ class NodeRow:
     is_active: bool
     content: str | None
     content_plain: str
+
+
+@dataclass(frozen=True)
+class NodeAssetRow:
+    """Local ``node_asset`` metadata projected from ``asset.attach``."""
+
+    asset_id: str
+    hash: str
+    mime_type: str
+    size: int
+    original_name: str
 
 
 def _now_iso() -> str:
@@ -6304,6 +6316,24 @@ class LocalStore:
                 row.idx,
                 row.element_id,
             ),
+        )
+
+    @_synchronized
+    def asset_info(self, asset_id: str) -> NodeAssetRow | None:
+        """Return the local ``node_asset`` metadata for ``asset_id`` (any attaching node)."""
+        row = self._conn.execute(
+            "SELECT asset_id, hash, mime_type, size, original_name FROM node_asset"
+            " WHERE asset_id = ? ORDER BY uploaded_at DESC LIMIT 1",
+            (asset_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return NodeAssetRow(
+            asset_id=str(row[0]),
+            hash=str(row[1]),
+            mime_type=str(row[2]),
+            size=int(row[3]),
+            original_name=str(row[4]),
         )
 
     # ---------------------------------------------------------------- snapshots
