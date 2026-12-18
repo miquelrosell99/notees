@@ -80,12 +80,15 @@ export class WorkspaceClientServer {
   // --- per-user UI prefs (favorites/recents — server-side UI state) -------------
 
   /**
-   * GET /api/me/prefs (session or API-key credential). On success the local
-   * cache is refreshed so device-local readers (sidebar lists, palette
-   * Recent) see the same source. Offline/unreachable (or a client without
-   * REST config): the cached copy answers, tagged `source: "local"`. An
-   * operator-key credential skips the probe (the server 401s it by design)
-   * and answers from the cache directly.
+   * GET /api/me/prefs (session or API-key credential). A bare read is PURE —
+   * it never writes the device-local lists/scalars cache (the only server→
+   * device reconciliation is the guarded merge in features/settings/
+   * nodePrefs.ts); the `defaultWorkspaceId` scalar alone is mirrored
+   * device-locally, being server-authored state. Offline/unreachable (or a
+   * client without REST config, or a blob the session's keys cannot open):
+   * the cached copy answers, tagged `source: "local"`. An operator-key
+   * credential skips the probe (the server 401s it by design) and answers
+   * from the cache directly.
    */
   async getPrefs(): Promise<UserPrefs & { source: UserPrefsSource }> {
     if (

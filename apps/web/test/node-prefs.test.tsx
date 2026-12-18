@@ -132,28 +132,88 @@ function stubPrefsFetch(
 // ---------------------------------------------------------------------------
 
 describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
-  it("getPrefs returns the server copy and refreshes the device cache", async () => {
+  it("getPrefs returns the server copy and does NOT touch the device lists (the bare-read clobber regression)", async () => {
+    // The sidebar wipe: a prefs read whose server answer diverges used to
+    // overwrite notees.favorites / notees.recents device-locally; the next
+    // legacy broadcast then adopted the clobber and pushed it up wholesale.
+    // A bare read must be pure — the device cache is reconciled ONLY by the
+    // nodePrefs boot merge.
     const client = await seedClient({ serverUrl: SERVER, apiKey: CREDENTIAL });
+    localStorage.setItem("notees.favorites", JSON.stringify([PAGE_BETA]));
+    localStorage.setItem("notees.recents", JSON.stringify([PAGE_BETA, PAGE_ALPHA]));
+    localStorage.setItem("notees.prefs.cardsAlgorithm", "sm2");
     stubPrefsFetch(() => ({
-      favorites: [PAGE_ALPHA],
-      recents: [PAGE_BETA, PAGE_ALPHA],
+      favorites: [],
+      recents: [],
       defaultWorkspaceId: "", adsApiToken: "ads-secret-token",
     }));
     const prefs = await client.getPrefs();
     expect(prefs).toEqual({
-      favorites: [PAGE_ALPHA],
-      recents: [PAGE_BETA, PAGE_ALPHA],
+      favorites: [],
+      recents: [],
       cardsAlgorithm: "fsrs",
       // Server-only by design: it round-trips through getPrefs but never
       // lands in the device-local cache.
       defaultWorkspaceId: "", adsApiToken: "ads-secret-token",
       source: "server",
     });
-    expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_ALPHA]);
+    // The device lists + scalar survive the divergent server answer untouched.
+    expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_BETA]);
     expect(JSON.parse(localStorage.getItem("notees.recents")!)).toEqual([PAGE_BETA, PAGE_ALPHA]);
-    expect(localStorage.getItem("notees.prefs.cardsAlgorithm")).toBe("fsrs");
+    expect(localStorage.getItem("notees.prefs.cardsAlgorithm")).toBe("sm2");
     // The ADS token is server-only — no device cache key exists for it.
     expect(localStorage.getItem("notees.prefs.adsApiToken")).toBeNull();
+  });
+
+  it("an unreadable prefs blob answers from the device cache, never as empty server lists", async () => {
+    // A sealed blob the session cannot open (no master key in memory, sealed
+    // under another account) must surface as "no server answer" — the honest
+    // offline fallback — not as {favorites: [], recents: []} with
+    // source "server".
+    const client = await seedClient({ serverUrl: SERVER, apiKey: CREDENTIAL });
+    localStorage.setItem("notees.favorites", JSON.stringify([PAGE_BETA]));
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      new Response(JSON.stringify({ blob: "sealed-garbage-b64u", updatedAt: 1 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })));
+    const prefs = await client.getPrefs();
+    expect(prefs.source).toBe("local");
+    expect(prefs.favorites).toEqual([PAGE_BETA]);
+    expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_BETA]);
+  });
+
+  it("a divergent prefs read (the ADS-token fetch shape) does not collapse the lists on the next open", async () => {
+    // Full wipe chain, store level: boot merges device lists up; later a bare
+    // getPrefs (SourcesDetail's adsApiToken read) sees a divergent server
+    // answer; the next recordRecent must still prepend to the FULL device
+    // list, not to a clobbered [].
+    const client = await seedClient({ serverUrl: SERVER, apiKey: CREDENTIAL });
+    localStorage.setItem("notees.favorites", JSON.stringify([PAGE_ALPHA]));
+    localStorage.setItem("notees.recents", JSON.stringify([PAGE_ALPHA]));
+    stubPrefsFetch(({ method, prefs }) =>
+      method === "PUT" ? { ...(prefs ?? {}) } : { favorites: [], recents: [], updatedAt: 1 });
+    function Probe() {
+      useNodePrefs(client);
+      return null;
+    }
+    render(<Probe />);
+    // Boot merge converged (the push wrote the device lists up).
+    await waitFor(() => {
+      const put = vi.mocked(fetch).mock.calls.find(
+        (call) => String(call[0]).endsWith("/api/me/prefs") && (call[1]?.method ?? "GET") === "PUT",
+      );
+      expect(put).toBeDefined();
+    });
+    // The divergent bare read (server lists last-write-won to empty).
+    await act(async () => {
+      await client.getPrefs();
+    });
+    expect(JSON.parse(localStorage.getItem("notees.recents")!)).toEqual([PAGE_ALPHA]);
+    await act(async () => {
+      recordRecent(PAGE_BETA);
+    });
+    expect(JSON.parse(localStorage.getItem("notees.recents")!)).toEqual([PAGE_BETA, PAGE_ALPHA]);
   });
 
   it("patchPrefs PUTs the merge patch and returns the server answer", async () => {
@@ -170,7 +230,8 @@ describe("WorkspaceClient getPrefs/patchPrefs (HTTP layer)", () => {
     expect(JSON.parse((JSON.parse(prefsCalls[0]!.body!) as { blob: string }).blob)).toEqual(
       expect.objectContaining({ favorites: [PAGE_ALPHA] }),
     );
-    // The device cache followed the server answer.
+    // The optimistic local write landed before the PUT (the server's echo
+    // is never written back into the device cache).
     expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_ALPHA]);
   });
 
@@ -388,6 +449,113 @@ describe("nodePrefs store", () => {
     await waitFor(() => expect(patches.length).toBeGreaterThan(0));
     expect((patches[0] as { favorites: string[] }).favorites).toEqual([PAGE_ALPHA]);
     expect(JSON.parse(localStorage.getItem("notees.favorites")!)).toEqual([PAGE_ALPHA]);
+  });
+
+  it("a write during the boot flight does not push unmerged state (the wipe-before-merge regression)", async () => {
+    // A device whose cache is empty/stale must never wholesale-replace the
+    // server blob before it has seen what the server holds: the write queues
+    // until the merge resolves, then pushes the MERGED lists.
+    let resolveGet!: (prefs: FakePrefs) => void;
+    const patches: unknown[] = [];
+    const client = fakeClient({
+      getPrefs: () => new Promise<FakePrefs>((resolve) => {
+        resolveGet = resolve;
+      }),
+      patchPrefs: async (patch) => {
+        patches.push(patch);
+        return { ...(patch as object), source: "server" } as FakePrefs;
+      },
+    });
+    ensureNodePrefsLoaded(client);
+    toggleNodeFavorite(client, PAGE_ALPHA);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The boot merge is still in flight: nothing may hit the server yet.
+    expect(patches).toHaveLength(0);
+    resolveGet({
+      favorites: [PAGE_BETA],
+      recents: [PAGE_BETA],
+      cardsAlgorithm: "fsrs",
+      defaultWorkspaceId: "",
+      adsApiToken: "",
+      source: "server",
+    });
+    await waitFor(() => expect(patches.length).toBeGreaterThan(0));
+    // The push carries the merge (server list + the device-only toggle),
+    // not the bare device state.
+    expect((patches[0] as { favorites: string[] }).favorites).toEqual([PAGE_BETA, PAGE_ALPHA]);
+  });
+
+  it("a legacy write during the boot flight survives the merge even with no hook mounted (the mid-flight recents loss)", async () => {
+    // recordRecent only writes localStorage + broadcasts; with no useNodePrefs
+    // mounted the store never hears it, so the merge must re-read the device
+    // cache at resolution time — not the pre-flight capture — or the write
+    // is overwritten by the server copy landing after it.
+    let resolveGet!: (prefs: FakePrefs) => void;
+    const client = fakeClient({
+      getPrefs: () => new Promise<FakePrefs>((resolve) => {
+        resolveGet = resolve;
+      }),
+    });
+    ensureNodePrefsLoaded(client);
+    recordRecent(PAGE_BETA);
+    resolveGet({
+      favorites: [],
+      recents: [],
+      cardsAlgorithm: "fsrs",
+      defaultWorkspaceId: "",
+      adsApiToken: "",
+      source: "server",
+    });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("notees.recents")!)).toEqual([PAGE_BETA]));
+  });
+
+  it("a recent opened while a push is in flight is not dropped (the response-clobber race)", async () => {
+    let resolveFirstPush!: (prefs: FakePrefs) => void;
+    const patches: unknown[] = [];
+    const client = fakeClient({
+      getPrefs: async () => ({
+        favorites: [],
+        recents: [],
+        cardsAlgorithm: "fsrs",
+        defaultWorkspaceId: "",
+        adsApiToken: "",
+        source: "server",
+      }),
+      patchPrefs: (patch) => {
+        patches.push(patch);
+        if (patches.length === 1) {
+          return new Promise<FakePrefs>((resolve) => {
+            resolveFirstPush = resolve;
+          });
+        }
+        return Promise.resolve({ ...(patch as object), source: "server" } as FakePrefs);
+      },
+    });
+    function Probe() {
+      useNodePrefs(client);
+      return null;
+    }
+    render(<Probe />);
+    // First open → push 1 fires and stays in flight.
+    await act(async () => {
+      recordRecent(PAGE_ALPHA);
+    });
+    await waitFor(() => expect(patches).toHaveLength(1));
+    // Second open lands while push 1 is in flight (its server echo, when it
+    // arrives, must not clobber the device list ahead of the retry).
+    await act(async () => {
+      recordRecent(PAGE_BETA);
+    });
+    resolveFirstPush({
+      favorites: [],
+      recents: [PAGE_ALPHA],
+      cardsAlgorithm: "fsrs",
+      defaultWorkspaceId: "",
+      adsApiToken: "",
+      source: "server",
+    });
+    await waitFor(() => expect(patches.length).toBeGreaterThanOrEqual(2));
+    expect((patches[1] as { recents: string[] }).recents).toEqual([PAGE_BETA, PAGE_ALPHA]);
   });
 
   it("offline push failure keeps the device-local write and warns", async () => {

@@ -23,6 +23,15 @@
  *  - offline: reads answer from the device copy, writes persist device-locally
  *    and sync on the next successful call (the client's patchPrefs already
  *    falls back this way; `source` says which side answered).
+ *  - the REST layer is PURE: a bare getPrefs never writes the device cache
+ *    (only the boot merge reconciles server → device, with the in-memory
+ *    copy as merge authority) — a divergent or unopenable server answer must
+ *    not rewrite device state behind the store's back;
+ *  - pushes are gated on the boot merge: until the first getPrefs resolves,
+ *    a write only updates the device copy + the in-memory store, then rides
+ *    the post-merge push — a device whose cache is empty or stale must never
+ *    wholesale-replace the server blob (last write wins) before it has seen
+ *    what the server holds.
  */
 
 import { useEffect, useState } from "react";
@@ -71,6 +80,14 @@ let applyingRemote = false;
 let pushRunning = false;
 let pushQueued = false;
 let activeClient: PrefsClient | null = null;
+/**
+ * True once the boot merge has resolved (server answer or honest failure).
+ * Until then schedulePush only queues: a push fired before the first merge
+ * would wholesale-replace the server blob with whatever the (possibly empty
+ * or stale) device cache happens to hold — the wipe vector behind the
+ * sidebar lists collapsing fleet-wide.
+ */
+let bootResolved = false;
 
 function deviceLists(): { favorites: string[]; recents: string[] } {
   return { favorites: readDevicePrefList("favorites"), recents: readDevicePrefList("recents") };
@@ -109,6 +126,12 @@ function applyLocal(patch: {
 /** Push the device lists to the server when they changed since the last push. */
 function schedulePush(): void {
   if (activeClient === null || typeof activeClient.patchPrefs !== "function") return;
+  if (!bootResolved) {
+    // The boot merge has not resolved yet: queue and let markBootResolved
+    // drain after the merge — pushing now would send unmerged device state.
+    pushQueued = true;
+    return;
+  }
   if (pushRunning) {
     pushQueued = true;
     return;
@@ -131,6 +154,19 @@ function schedulePush(): void {
     });
 }
 
+/**
+ * The boot merge settled (server answer applied, or the load failed and the
+ * device copy stands): open the push gate and drain anything queued while
+ * the merge was in flight.
+ */
+function markBootResolved(): void {
+  bootResolved = true;
+  if (pushQueued) {
+    pushQueued = false;
+    schedulePush();
+  }
+}
+
 /** Union preserving `first`'s order; `second`-only ids append (favorites merge). */
 function unionIds(first: readonly string[], second: readonly string[]): string[] {
   return [...first, ...second.filter((id) => !first.includes(id))];
@@ -147,11 +183,12 @@ export function ensureNodePrefsLoaded(client: PrefsClient): void {
   activeClient = client;
   if (loadedFor === client && cached.loaded) return;
   if (loadInflight !== null) return;
-  // Capture the device truth SYNCHRONOUSLY, before any fetch can resolve and
-  // write through: writes that happened before the load starts are in
-  // `cached` now; writes during the flight arrive via the legacy broadcast
-  // listener (also synchronous). The client's own getPrefs write-through can
-  // clobber localStorage mid-flight — the in-memory copy is merge authority.
+  // Capture the device truth SYNCHRONOUSLY, before any fetch can resolve:
+  // writes that happened before the load starts are in `cached` now; writes
+  // during the flight arrive via the legacy broadcast listener (also
+  // synchronous). The in-memory copy is the merge authority — the REST layer
+  // never writes the device cache, so nothing can clobber localStorage
+  // mid-flight.
   cached = { ...deviceLists(), cardsAlgorithm: cached.cardsAlgorithm, loaded: cached.loaded };
   // The scalar is captured like the lists: a setCardsAlgorithm during the
   // flight wins over the server copy that lands after it.
@@ -161,6 +198,7 @@ export function ensureNodePrefsLoaded(client: PrefsClient): void {
   if (typeof client.getPrefs !== "function") {
     loadedFor = client;
     cached = { ...cached, loaded: true };
+    markBootResolved();
     notify();
     return;
   }
@@ -168,13 +206,17 @@ export function ensureNodePrefsLoaded(client: PrefsClient): void {
     .getPrefs()
     .then((prefs) => {
       loadedFor = client;
-      // Device-only recents are newer than everything the server holds (they
-      // were opened after this device's last successful push) — they prepend;
-      // favorites order is user-authored, so the server list wins and
-      // device-only ids append.
-      const deviceOnlyRecents = cached.recents.filter((id) => !prefs.recents.includes(id));
+      // Re-read the device truth at MERGE time: legacy writers (recordRecent)
+      // update the device cache even when no hook is mounted to hear the
+      // broadcast, so a write landing during the flight exists in
+      // localStorage but not necessarily in `cached`. Device-only recents
+      // are newer than everything the server holds (they were opened after
+      // this device's last successful push) — they prepend; favorites order
+      // is user-authored, so the server list wins and device-only ids append.
+      const device = deviceLists();
+      const deviceOnlyRecents = device.recents.filter((id) => !prefs.recents.includes(id));
       const merged = {
-        favorites: unionIds(prefs.favorites, cached.favorites),
+        favorites: unionIds(prefs.favorites, device.favorites),
         recents: [...deviceOnlyRecents, ...prefs.recents].slice(0, MAX_SYNCED_RECENTS),
       };
       const mergedUpstream =
@@ -195,11 +237,13 @@ export function ensureNodePrefsLoaded(client: PrefsClient): void {
         applyingRemote = false;
       }
       if (mergedUpstream || algorithmChanged) schedulePush();
+      markBootResolved();
     })
     .catch((error: unknown) => {
       // Even the local fallback failed to resolve — stay device-local.
       console.warn("[prefs] initial load failed; device-local lists stand:", error);
       cached = { ...deviceLists(), cardsAlgorithm: cached.cardsAlgorithm, loaded: true };
+      markBootResolved();
       notify();
     })
     .finally(() => {
@@ -213,6 +257,9 @@ export function toggleNodeFavorite(client: PrefsClient | null, id: string): void
   applyLocal({ favorites: next });
   if (client !== null) {
     activeClient = client;
+    // The push is boot-gated; hand the client to the load so the gate opens
+    // (idempotent — a no-op when the load already ran for this client).
+    ensureNodePrefsLoaded(client);
     schedulePush();
   }
 }
@@ -226,6 +273,7 @@ export function reorderNodeFavorites(client: PrefsClient | null, orderedIds: str
   applyLocal({ favorites: orderedIds });
   if (client !== null) {
     activeClient = client;
+    ensureNodePrefsLoaded(client);
     schedulePush();
   }
 }
@@ -236,6 +284,7 @@ export function removeSyncedRecent(client: PrefsClient | null, id: string): void
   applyLocal({ recents: next });
   if (client !== null) {
     activeClient = client;
+    ensureNodePrefsLoaded(client);
     schedulePush();
   }
 }
@@ -252,17 +301,15 @@ export function getCardsAlgorithm(): Promise<CardsAlgorithm> {
 /**
  * Set the scheduler choice, server-synced. Optimistic: the device-local key
  * (`notees.prefs.cardsAlgorithm`) and the shared copy update first, then the
- * patch rides to the server when the boot-time client is online (offline:
- * the write persists device-locally and the next successful call syncs it).
+ * change rides the coalesced push when the boot-time client is online
+ * (offline: the write persists device-locally and the next successful call
+ * syncs it). The push is the same gated channel the lists ride — before the
+ * boot merge resolves it queues instead of PUTting unmerged state.
  * Broadcasts `notees:prefs` so any surface holding the value re-reads.
  */
 export function setCardsAlgorithm(algorithm: CardsAlgorithm): void {
   applyLocal({ cardsAlgorithm: algorithm });
-  if (activeClient !== null && typeof activeClient.patchPrefs === "function") {
-    activeClient.patchPrefs({ cardsAlgorithm: algorithm }).catch((error: unknown) => {
-      console.warn("[prefs] cardsAlgorithm sync failed; kept device-local:", error);
-    });
-  }
+  schedulePush();
 }
 
 /** Test seam: reset the module store (clears caches + the loaded-client key). */
@@ -276,6 +323,9 @@ export function resetNodePrefsForTests(): void {
   loadedFor = null;
   activeClient = null;
   loadInflight = null;
+  bootResolved = false;
+  pushQueued = false;
+  pushRunning = false;
 }
 
 /** The hook: every surface reads the same shared copy; re-renders on change. */

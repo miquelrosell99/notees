@@ -44,20 +44,26 @@ export function serializePrefs(prefs: UserPrefs): string {
   return JSON.stringify(wire);
 }
 
-/** Parse the unwrapped wire JSON back into a prefs object (defaults on drift). */
+/**
+ * Parse the unwrapped wire JSON back into a prefs object (per-field defaults
+ * on drift). THROWS when the input is not a prefs JSON document at all — a
+ * sealed blob that could not be opened (no master key in memory, or sealed
+ * under a different account) must surface as UNREADABLE, never as "the server
+ * holds empty lists": the silent-empty reading is what let a bare prefs read
+ * clobber the device-side favorites/recents with [].
+ */
 export function parsePrefsWire(serialized: string): UserPrefs {
-  try {
-    const wire = JSON.parse(serialized) as Partial<PrefsWire>;
-    return {
-      favorites: Array.isArray(wire.favorites) ? wire.favorites.filter((id) => typeof id === "string") : [],
-      recents: Array.isArray(wire.recents) ? wire.recents.filter((id) => typeof id === "string") : [],
-      cardsAlgorithm: wire.cardsAlgorithm === "sm2" ? "sm2" : "fsrs",
-      defaultWorkspaceId: normalizeDefaultWorkspaceId(wire.defaultWorkspaceId),
-      adsApiToken: typeof wire.adsApiToken === "string" ? wire.adsApiToken : "",
-    };
-  } catch {
-    return { favorites: [], recents: [], cardsAlgorithm: "fsrs", defaultWorkspaceId: "", adsApiToken: "" };
+  const wire = JSON.parse(serialized) as Partial<PrefsWire>;
+  if (wire === null || typeof wire !== "object" || Array.isArray(wire)) {
+    throw new Error("prefs blob is not a JSON object");
   }
+  return {
+    favorites: Array.isArray(wire.favorites) ? wire.favorites.filter((id) => typeof id === "string") : [],
+    recents: Array.isArray(wire.recents) ? wire.recents.filter((id) => typeof id === "string") : [],
+    cardsAlgorithm: wire.cardsAlgorithm === "sm2" ? "sm2" : "fsrs",
+    defaultWorkspaceId: normalizeDefaultWorkspaceId(wire.defaultWorkspaceId),
+    adsApiToken: typeof wire.adsApiToken === "string" ? wire.adsApiToken : "",
+  };
 }
 
 /** Store form of the wire JSON: sealed when a master key is in memory, verbatim otherwise. */

@@ -69,7 +69,7 @@ describe("prefs wire blob", () => {
     expect(parsePrefsWire(await openPrefsBlob(legacy))).toEqual(PREFS);
   });
 
-  it("a blob sealed under a DIFFERENT account does not open (wrong master → not valid plaintext)", async () => {
+  it("a blob sealed under a DIFFERENT account does not open (wrong master → unreadable, never empty-parsed)", async () => {
     await masterInMemory();
     const sealed = await sealPrefsBlob(serializePrefs(PREFS));
     clearCryptoCustody();
@@ -77,8 +77,12 @@ describe("prefs wire blob", () => {
     await deriveMasterKey("other-password-1", await createKdfRecord(other, "other-password-1"));
     const opened = await openPrefsBlob(sealed);
     // Decrypt fails → the blob comes back verbatim (opaque garbage to the
-    // wrong account, never silently misparsed).
+    // wrong account) — and parsing it THROWS: an unopenable blob is
+    // UNREADABLE, never "the server holds empty lists" (the silent-empty
+    // reading is what let a bare prefs read clobber the device-side
+    // favorites/recents with []).
     expect(opened).toBe(sealed);
-    expect(() => parsePrefsWire(sealed)).not.toThrow();
+    expect(() => parsePrefsWire(sealed)).toThrow();
+    expect(() => parsePrefsWire("not json at all")).toThrow();
   });
 });

@@ -294,10 +294,20 @@ describe("worker message protocol (handleMessage)", () => {
           // — both are the init credential.
           credential: lower["x-api-key"] ?? lower["authorization"] ?? null,
         });
-        return new Response(JSON.stringify({ favorites: [], recents: [], updatedAt: 1 }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            blob: JSON.stringify({
+              v: 1,
+              favorites: [],
+              recents: [],
+              cardsAlgorithm: "fsrs",
+              defaultWorkspaceId: "",
+              adsApiToken: "",
+            }),
+            updatedAt: 1,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
       }),
     );
     const { ctx } = createTestContext({ serverUrl: "https://notees.example.com", apiKey: "nt_workerkey" });
