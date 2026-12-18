@@ -110,7 +110,8 @@ class AssetRefWidget(Gtk.Box):
             return  # Keep the honest filename chip when no image loader accepts the bytes.
         picture = Gtk.Picture.new_for_paintable(texture)
         picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-        picture.set_max_size(720 if texture.get_height() > 720 else texture.get_height())
+        picture.set_can_shrink(True)
+        picture.set_size_request(-1, min(texture.get_height(), 720))
         picture.add_css_class("card")
         preview = Gtk.Button(tooltip_text=f"{self._info.original_name} — view full size")
         preview.add_css_class("flat")
