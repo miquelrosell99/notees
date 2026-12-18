@@ -34,39 +34,6 @@ Residual (not reference debt, GTK-accepted divergence): editing a locked
 workspace stays possible locally — the sync round is refused and the writes
 wait in the outbox until unlock.
 
-## Date-chain journal-role normalization (TS 2026-12-18 — NOT yet ported)
-
-The TS reference closed the last gap in the date-chain embedding lock
-(SCHEMA.md "Datetime", the embedding-lock bullet): the `isEmbedded` bit is
-platform-fixed on a date node **at birth as on update**, and the derived
-projection now enforces the invariant structurally instead of only refusing
-writes.
-
-- **Birth normalization (`object.create` applier):** a date-chain id is born
-  `is_embedded = 0` regardless of the payload or the parented default — a
-  flag-omitting writer can no longer nest the journal page as an inline
-  block. Pre-guard writers did exactly that (live case: a month node
-  `…00aa-202701000000` persisted with the embedded bit, which then blocked
-  every deeper level's standalone create via the parent-chrome check, and
-  which no log op could heal — the update lock refuses the bit and the
-  delete lock refuses the row).
-- **Projection repair (TS store schema v42 migration):**
-  `UPDATE node SET is_embedded = 0 WHERE is_embedded != 0 AND (id LIKE
-  '00000000-0000-0000-00aa-%' OR …00bb-% OR …00dd-%)` — pure derived-state
-  repair over the reserved date namespace; no HLC/actor stamps move.
-
-Port both: the create applier's effective-bit computation (date id →
-standalone before the link-class/content-flatten/chrome-check chain), and
-the equivalent row normalization under this client's next schema version
-(currently v33). TS pins: `store.test.ts` "date-chain nodes are BORN
-standalone" + "store v42 normalizes legacy embedded date-chain rows".
-Flutter needs the same pair. The canonical fixture bytes are unchanged
-(the new expectations ride hand-built TS tests until the ports land; the
-fixture corpus' global-replay projections shift for date nodes created
-with the flag absent — `property-date-qualifier.json` and
-`property-datetime.json` — which is the recorded divergence this debt
-tracks).
-
 ## Snapshot uploads (engine path shipped)
 
 The engine publishes the local derived image at the end of every pull (the
