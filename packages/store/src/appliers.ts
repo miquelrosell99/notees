@@ -527,10 +527,18 @@ function applyObjectCreate(db: StoreDatabase, env: Envelope): ChangeSummary {
   // branch; the flag is stored but unread). Demotion/promotion is the
   // 1→0 / 0→1 toggle.
   const isEmbedded = p.isEmbedded === undefined ? (parentId === null ? 0 : 1) : p.isEmbedded ? 1 : 0;
+  // Date-chain journal role (SCHEMA.md "Datetime"): the isEmbedded bit is
+  // platform-fixed on a date node — it renders with document chrome — so the
+  // bit is BORN 0 regardless of the payload or the parented default. A
+  // flag-omitting writer therefore cannot nest the journal page as an inline
+  // block (the exact corruption class the store v42 migration scrubs from
+  // pre-guard rows); the payload's demote/promote claim is not user-reachable
+  // state on the chain, at birth exactly as on update.
+  const effectiveEmbedded = parseDateNodeId(p.objectId) !== null ? 0 : isEmbedded;
   // Content-asserted membership (the no-divergence law): an embedded block keeps the rich stream, so its class_link
   // tokens class the node; a document-chrome node's content flattens to
   // text-only below (by construction — nothing to assert there).
-  const linkClassIds = isEmbedded === 0 ? [] : contentClassLinkIds(p.contentAst);
+  const linkClassIds = effectiveEmbedded === 0 ? [] : contentClassLinkIds(p.contentAst);
   // Date-chain class lock (SCHEMA.md "Datetime"): a date node's class set is
   // FIXED to its precision's system class. The re-issued object.create is
   // the OR-Set add carrier (class.assign rides it, also on an existing id),
@@ -552,7 +560,7 @@ function applyObjectCreate(db: StoreDatabase, env: Envelope): ChangeSummary {
   // or is_embedded = 0) carry text-only content; an embedded block keeps the
   // full rich token stream.
   const content = JSON.stringify(
-    isEmbedded === 0 ? stringifyContentAst(p.contentAst as never, undefined, mentionNameResolverIn(db)) : (p.contentAst ?? []),
+    effectiveEmbedded === 0 ? stringifyContentAst(p.contentAst as never, undefined, mentionNameResolverIn(db)) : (p.contentAst ?? []),
   );
 
   // Seed OR-Set membership from the payload's classIds (add-wins per pair,
@@ -627,7 +635,7 @@ const tagMemberUpsert = db.prepare(
     // a block parent establishes an illegal parented state and fails loud.
     // (A parented default is embedded = 1, so isEmbedded === 0 here is
     // always an explicit claim.)
-    if (isEmbedded === 0 && !isPageRow(db, parent as unknown as RenderRow)) {
+    if (effectiveEmbedded === 0 && !isPageRow(db, parent as unknown as RenderRow)) {
       throw new MoveGuardError(
         `${opType}: is_embedded = 0 (standalone) requires the parent to render with document chrome ` +
           `(parent ${parentId} is a class or an embedded block)`,
@@ -662,7 +670,7 @@ const tagMemberUpsert = db.prepare(
     ).run(
       p.objectId,
       env.workspaceId,
-      isEmbedded,
+      effectiveEmbedded,
       parentId,
       content,
       p.listStyle ?? null,

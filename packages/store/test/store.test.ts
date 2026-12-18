@@ -1221,6 +1221,79 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       expect(store.getNode(month)?.is_embedded).toBe(0);
     });
 
+    it("date-chain nodes are BORN standalone — an omitted or demote-claiming isEmbedded payload cannot nest the journal chain", async () => {
+      const yearId = "00000000-0000-0000-00bb-202700000000";
+      const monthId = "00000000-0000-0000-00aa-202701000000";
+      const dayId = "00000000-0000-0000-00dd-202701050000";
+      const store = makeStore();
+      store.applyMany([
+        env("object.create", {
+          objectId: yearId,
+          isEmbedded: false,
+          classIds: ["00000000-0000-0000-0001-000000000003"],
+          contentAst: [{ type: "text", text: "20270000" }],
+          parentId: null,
+        }, 1),
+        // The pre-guard writer shape: the flag omitted under a parent — the
+        // parented default would embed the journal page without the fix.
+        env("object.create", {
+          objectId: monthId,
+          classIds: ["00000000-0000-0000-0001-000000000004"],
+          contentAst: [{ type: "text", text: "20270100" }],
+          parentId: yearId,
+        }, 2),
+        // An explicit demote claim at birth rides the same normalization —
+        // the bit is not user-reachable on the chain, at birth as on update.
+        env("object.create", {
+          objectId: dayId,
+          isEmbedded: true,
+          classIds: ["00000000-0000-0000-0001-000000000005"],
+          contentAst: [{ type: "text", text: "20270105" }],
+          parentId: monthId,
+        }, 3),
+      ]);
+      expect(store.getNode(yearId)).toMatchObject({ parent_id: null, is_embedded: 0 });
+      expect(store.getNode(monthId)).toMatchObject({ parent_id: yearId, is_embedded: 0 });
+      expect(store.getNode(dayId)).toMatchObject({ parent_id: monthId, is_embedded: 0 });
+    });
+
+    it("store v42 normalizes legacy embedded date-chain rows and leaves ordinary blocks untouched", async () => {
+      const yearId = "00000000-0000-0000-00bb-202700000000";
+      const monthId = "00000000-0000-0000-00aa-202701000000";
+      const pageId = "0192a000-0000-7000-8000-000000000010";
+      const blockId = "0192a000-0000-7000-8000-000000000020";
+      const store = makeStore();
+      store.applyMany([
+        createPage(pageId, 1),
+        env("object.create", { objectId: blockId, parentId: pageId }, 2),
+        env("object.create", {
+          objectId: yearId,
+          classIds: ["00000000-0000-0000-0001-000000000003"],
+          contentAst: [{ type: "text", text: "20270000" }],
+          parentId: null,
+        }, 3),
+        env("object.create", {
+          objectId: monthId,
+          classIds: ["00000000-0000-0000-0001-000000000004"],
+          contentAst: [{ type: "text", text: "20270100" }],
+          parentId: yearId,
+        }, 4),
+      ]);
+      // Simulate the pre-guard corruption: a date-chain row persisted with
+      // the embedded bit, in a v41 database.
+      store.database
+        .prepare("UPDATE node SET is_embedded = 1 WHERE id = ?")
+        .run(monthId);
+      store.database.pragma(`user_version = ${SCHEMA_VERSION - 1}`);
+      migrate(store.database);
+      expect(store.getNode(monthId)?.is_embedded).toBe(0);
+      expect(store.getNode(yearId)?.is_embedded).toBe(0);
+      // Ordinary embedded blocks keep their bit — the repair is the reserved
+      // date namespace only.
+      expect(store.getNode(blockId)?.is_embedded).toBe(1);
+      expect(store.database.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
+    });
+
     it("object-delete-date-chain fixture throws the date-chain delete lock on apply", async () => {
       const [yearE, monthE, dayE, deleteDay, deleteYear] = await loadFixture(
         "object-delete-date-chain.json",

@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 41;
+export const SCHEMA_VERSION = 42;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -1626,6 +1626,21 @@ export function migrate(
       `);
     }
     db.exec("DELETE FROM node_text_crdt_state;");
+  }
+  // v41 -> v42 (the date-chain journal-role normalization): pre-guard
+  // writers persisted date-chain nodes with is_embedded = 1 (a flag omitted
+  // at birth defaulted to embedded under a parent). The journal role is
+  // platform-fixed — date nodes render with document chrome — so the derived
+  // projection re-derives the bit from the id's reserved namespace. Pure
+  // projection repair: no HLC/actor stamps move (the repair is not a write).
+  if (current < 42) {
+    db.exec(`
+      UPDATE node SET is_embedded = 0
+      WHERE is_embedded != 0
+        AND (id LIKE '00000000-0000-0000-00aa-%'
+          OR id LIKE '00000000-0000-0000-00bb-%'
+          OR id LIKE '00000000-0000-0000-00dd-%');
+    `);
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
 }

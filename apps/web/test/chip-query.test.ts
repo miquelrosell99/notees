@@ -485,7 +485,7 @@ describe("semantic grounding: the lowered AST executes to the consumers' predica
     { name: "classes — every class node", chips: [{ kind: "classes" }] },
     { name: "memberOf — closure-aware membership", chips: [{ kind: "memberOf", classId: CLS_A }] },
     { name: "memberOf a role class — closure through the role child's extends", chips: [{ kind: "memberOf", classId: ROLE }] },
-    { name: "daily + pages — the day page is embedded, so nothing", chips: [{ kind: "daily" }, { kind: "pages" }] },
+    { name: "daily + pages — the day page is standalone, so the day itself", chips: [{ kind: "daily" }, { kind: "pages" }] },
     { name: "blocks + memberOf", chips: [{ kind: "blocks" }, { kind: "memberOf", classId: ROLE }] },
     { name: "pages + memberOf", chips: [{ kind: "pages" }, { kind: "memberOf", classId: CLS_A }] },
     { name: "the empty chip set — everything active", chips: [] },
@@ -507,7 +507,9 @@ describe("semantic grounding: the lowered AST executes to the consumers' predica
     expect(sql).toContain(ROLE_STANDALONE);
     expect(sql).toContain(ROLE_CHILD_STANDALONE);
     expect(sql).toContain(EMBED_BLOCK);
-    expect(sql).toContain(CHAIN_DAY);
+    // Date-chain nodes are born standalone (the platform-fixed journal role) —
+    // the day page never rides the blocks lowering.
+    expect(sql).not.toContain(CHAIN_DAY);
     expect(sql).not.toContain(PAGE);
   });
 });
