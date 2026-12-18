@@ -21,7 +21,11 @@ Every command accepts `--json` (stable machine-readable output — the human out
   ```json
   { "error": { "type": "domain", "message": "object … does not exist", "exitCode": 1 } }
   ```
-  `type` is one of `usage` (2), `auth` (3), `conflict` (4), `network` (5 — DNS/refused/TLS/timeout), `domain` (1 — business/validation/not-found), `local` (1 — local filesystem/SQLite/Node-ABI failure), or `internal` (1 — an unexpected bug in the CLI/sync engine, never misreported as a network outage).
+  `type` is one of `usage` (2), `auth` (3), `conflict` (4), `network` (5 — DNS/refused/TLS/timeout), `domain` (1 — business/validation/not-found), `local` (1 — local filesystem/SQLite/Node-ABI failure), or `internal` (1 — an unexpected bug in the CLI/sync engine, never misreported as a network outage). A not-found from `object get` / `object children` is never a blind 404: the miss runs one confirmation sync and re-reads, and the error carries the evidence — `details.status: 404` plus `localNodes`/`cursorSeq`, and `stale: true` (with `syncError`) when the store could not prove absence (a failed confirmation sync, or a best-effort offline store served by `notees serve`):
+  ```json
+  { "error": { "type": "domain", "message": "object … does not exist (local store: 412 nodes, cursor seq 12841)", "exitCode": 1,
+               "details": { "status": 404, "localNodes": 412, "cursorSeq": 12841 } } }
+  ```
 - **`--verbose`:** prints sync phase progress and benign sync diagnostics on stderr (e.g. the once-per-store notice that a verified rebuild was skipped because the server log was pruned — expected after compaction, no action needed).
 
 Exit codes: `0` ok · `1` domain error · `2` usage · `3` auth · `4` conflict · `5` network.

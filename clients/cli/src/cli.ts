@@ -314,7 +314,7 @@ function resolveKey(
 // --- command handlers --------------------------------------------------------
 
 async function objectGet(ctx: CommandContext, id: string): Promise<void> {
-  const body = await (await ctx.local()).getObject(id);
+  const body = await (await ctx.local()).getObjectFresh(id);
   if (ctx.opts.json !== true && ctx.io.isTty === true) {
     ctx.io.stderr.write(`${objectMembershipLines(body.object)}\n\n`);
   }
@@ -603,7 +603,7 @@ async function objectChildren(ctx: CommandContext, id: string, options: {
   count?: boolean;
   fields?: string;
 }): Promise<void> {
-  const body = await (await ctx.local()).getChildren(id);
+  const body = await (await ctx.local()).getChildrenFresh(id);
   const all = body.children;
   if (options.count === true) {
     emit(ctx, `${all.length}\n`, { id, count: all.length });
@@ -2343,7 +2343,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.0";
+export const CLI_VERSION = "4.7.1";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -6375,7 +6375,7 @@ function buildProgram(): Command {
   const object = program.command("object").description("object operations");
   object
     .command("get [id]")
-    .description("fetch an object (--ids <uuid...> fetches many, in order — unknown ids land in `missing`, exit stays 0)")
+    .description("fetch an object (a local miss runs one confirmation sync before 404 — the error details carry the store cursor and any sync failure; --ids <uuid...> fetches many, in order — unknown ids land in `missing`, exit stays 0)")
     .addOption(new Option("--ids <uuid...>", "fetch several objects (mutually exclusive with the positional id; a 404 id is tolerated: returned under `missing`)"))
     .action(async (id: string | undefined, options: { ids?: string[] }, command: Command) => {
       if (options.ids !== undefined && options.ids.length > 0) {
@@ -6585,7 +6585,8 @@ function buildProgram(): Command {
     .description(
       "list an object's children in child-position order (main children and inline blocks; " +
         "the endpoint is unpaginated — --offset/--limit window client-side, --count prints just the number, --fields projects rows). " +
-        "Name-less rich-token children (e.g. a lone mention) display the target's current title — resolved live, never stored",
+        "Name-less rich-token children (e.g. a lone mention) display the target's current title — resolved live, never stored. " +
+        "A missing parent id runs one confirmation sync before 404 (the error details carry the store cursor and any sync failure)",
     )
     .option("--offset <n>", "skip the first n children", undefined)
     .option("--limit <n>", "return at most n children", undefined)

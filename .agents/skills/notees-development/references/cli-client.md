@@ -46,10 +46,13 @@ and the monorepo root's `docs/developers/development.md`.
    goes to stderr on a TTY, never stdout. Envelopes stay resource-keyed
    (`{"object": …}`, `{"children": […], "total": N}`, `{"objects": […],
    "missing": […]}`), and failures in `--json`/non-TTY mode emit
-   `{"error": {"type", "code"?, "message", "exitCode"}}` with `type` in
+   `{"error": {"type", "code"?, "message", "exitCode", "details"?}}` with `type` in
    `usage | auth | conflict | network | domain | local | internal` (only a
    typed `TransportError` `network_error` maps to exit 5 — never a bare
-   `TypeError`). Exit codes follow `src/exit-codes.ts` (0 ok, 1 domain, 2
+   `TypeError`). An `object get`/`object children` miss runs one confirmation
+   sync before its 404; the error `details` carry `status: 404`, `localNodes`,
+   `cursorSeq`, and `stale`/`syncError` when the store could not prove absence.
+   Exit codes follow `src/exit-codes.ts` (0 ok, 1 domain, 2
    usage, 3 auth, 4 conflict, 5 network) — a changed exit code is a breaking
    change.
 

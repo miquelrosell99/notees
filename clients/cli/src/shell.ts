@@ -231,7 +231,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
   };
   return {
     api: client,
-    get: async (id) => (await local.getObject(id)).object,
+    get: async (id) => (await local.getObjectFresh(id)).object,
     list: async (opts = {}) => {
       const body = await local.listObjects({
         ...(opts.isClass !== undefined ? { isClass: opts.isClass } : {}),
@@ -260,7 +260,7 @@ function buildHelpers(client: ApiClient, local: LocalWorkspace): ShellHelpers {
     },
     backlinks: async (id) => (await local.backlinks(id)).backlinks,
     props: async (id) => {
-      const body = await local.getObject(id);
+      const body = await local.getObjectFresh(id);
       return (body.object as { properties?: unknown[] }).properties ?? [];
     },
     effective: async (id) => (await local.effectiveProperties(id)).properties,

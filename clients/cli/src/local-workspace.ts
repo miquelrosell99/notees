@@ -317,9 +317,9 @@ export async function openLocalWorkspace(options: LocalWorkspaceOptions): Promis
     await session.bootstrap();
   } catch (error) {
     if (options.bestEffortSync === true && hadStore) {
-      options.onWarning?.(
-        `initial sync failed — serving the last synced store (${error instanceof Error ? error.message : String(error)})`,
-      );
+      const message = error instanceof Error ? error.message : String(error);
+      session.bootstrapSyncError = message;
+      options.onWarning?.(`initial sync failed — serving the last synced store (${message})`);
     } else {
       store.close();
       throw mapSyncError(error, base);
@@ -804,6 +804,14 @@ export class LocalWorkspace {
   /** Set when a best-effort push failed — callers surface it on stderr. */
   pushWarning: string | null = null;
   /**
+   * Set when the open took the best-effort offline branch and served the last
+   * synced store after a FAILED bootstrap sync: a read miss may be staleness,
+   * not absence, and the 404 says so (`stale: true` in the error details).
+   */
+  bootstrapSyncError: string | null = null;
+  /** The forced re-sync error after a read miss (absence is unprovable then). */
+  private missSyncError: string | null = null;
+  /**
    * How the envelope crypto was resolved ("cache" = the cached master key
    * answered, "password" = NOTEES_EMAIL/PASSWORD re-derived it); null only
    * when the best-effort offline path served the last synced store with
@@ -1120,6 +1128,76 @@ export class LocalWorkspace {
       .filter((row) => row.is_active === 1)
       .map((row) => this.fullObject(row));
     return { children };
+  }
+
+  /**
+   * `getObject` for the CLI read verbs: on a local miss, run ONE forced sync
+   * cycle (another client may have landed the envelope after this session's
+   * bootstrap) and re-read before concluding absence. A miss whose re-sync
+   * also failed says so — a store that could not sync cannot prove absence.
+   * The best-effort offline session (custody unresolved) has no engine to
+   * retry with; it reports the miss as possibly-stale via `bootstrapSyncError`.
+   */
+  async getObjectFresh(id: string): Promise<{ object: Record<string, unknown> }> {
+    const row = this.store.getNode(id) ?? (await this.retrySyncAfterMiss())(id);
+    if (row === undefined) throw this.objectNotFound(id);
+    return { object: this.fullObject(row) };
+  }
+
+  /** The `getChildren` twin of `getObjectFresh` (same miss → re-sync → re-read). */
+  async getChildrenFresh(id: string): Promise<{ children: Record<string, unknown>[] }> {
+    let row = this.store.getNode(id);
+    if (row === undefined) {
+      const retry = await this.retrySyncAfterMiss();
+      row = retry(id);
+      if (row === undefined) throw this.objectNotFound(id);
+    }
+    const children = this.store
+      .children(id)
+      .filter((child) => child.is_active === 1)
+      .map((child) => this.fullObject(child));
+    return { children };
+  }
+
+  /**
+   * The forced re-sync behind the *Fresh reads. No-op (returns the plain
+   * getter) when custody is unresolved — the engine cannot run without the
+   * workspace key. A failed re-sync is recorded on `missSyncError` and
+   * surfaces in the final 404 instead of being swallowed.
+   */
+  private async retrySyncAfterMiss(): Promise<(id: string) => NodeRow | undefined> {
+    this.missSyncError = null;
+    if (this.crypto !== undefined) {
+      try {
+        await this.engine.sync();
+      } catch (error) {
+        this.missSyncError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    return (id: string) => this.store.getNode(id);
+  }
+
+  /**
+   * The local-miss 404, with the evidence that distinguishes a genuine
+   * absence from an inconclusive one: the store's node count + sync cursor,
+   * plus `stale: true` (best-effort offline store) or `syncError` (the forced
+   * re-sync failed) when absence could not be verified. `details.status`
+   * stays 404 so the tolerant `object get --ids` surface keeps working.
+   */
+  private objectNotFound(id: string): CliError {
+    const nodes = (this.store.database.prepare("SELECT COUNT(*) AS n FROM node").get() as { n: number }).n;
+    const cursorSeq = this.cursorSeq;
+    const qualifiers: string[] = [`local store: ${nodes} nodes, cursor seq ${cursorSeq}`];
+    const details: Record<string, unknown> = { status: 404, localNodes: nodes, cursorSeq };
+    if (this.bootstrapSyncError !== null) {
+      qualifiers.push(`initial sync failed — the store may be stale (${this.bootstrapSyncError})`);
+      details.stale = true;
+      details.syncError = this.bootstrapSyncError;
+    } else if (this.missSyncError !== null) {
+      qualifiers.push(`the confirmation sync failed — absence is unproven (${this.missSyncError})`);
+      details.syncError = this.missSyncError;
+    }
+    return new CliError(EXIT.domain, `object ${id} does not exist (${qualifiers.join("; ")})`, details);
   }
 
   listObjects(query: ListObjectsQuery): { objects: ApiObject[]; nextCursor: string | null } {
@@ -1813,7 +1891,7 @@ export class LocalWorkspace {
   private requireNode(id: string): NodeRow {
     const row = this.store.getNode(id);
     if (row === undefined) {
-      throw new CliError(EXIT.domain, `object ${id} does not exist`, { status: 404 });
+      throw this.objectNotFound(id);
     }
     return row;
   }

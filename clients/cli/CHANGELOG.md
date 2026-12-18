@@ -6,6 +6,12 @@ goes; those stay static guidance. Before implementing a change, skim this
 file for recent related work. Anything before 2026-10-06 lives in git
 history.
 
+## 2026-12-18
+
+- **fix(cli): `object get` / `object children` miss truth — a confirmation sync before the 404, and a 404 that carries its evidence.** The CLI is local-first and the zero-knowledge relay has no content route to fall back to, so a read miss used to be a blind "object … does not exist" — indistinguishable across a genuine absence, an envelope that landed after the session's bootstrap sync, a failed sync, and a stale best-effort store (the intermittency class where `search`/`list` resolve an id while `get`/`children` 404 it minutes later). Now: **(1)** the single-id `object get` and `object children` run ONE forced sync cycle + re-read on a local miss before concluding absence (another client may have written in between); **(2)** every local-miss 404 (both verbs plus `object get --ids`' tolerant surface, whose `details.status: 404` contract is unchanged) carries `error.details = { status: 404, localNodes, cursorSeq }` — the store's node count and sync cursor at the time of the miss; **(3)** when absence could not be verified, the 404 says so instead of guessing: a failed confirmation sync adds `syncError` and the message "absence is unproven", and the best-effort offline store (`notees serve`) adds `stale: true` and "the store may be stale" (tracked as `LocalWorkspace.bootstrapSyncError`). Exit codes and the `--json` envelope shape are unchanged (additive `details` only). `CLI_VERSION` 4.7.0 → 4.7.1.
+  - Verification: new `test/miss-resync.test.ts` (5 green: confirmed-miss 404 evidence, `children` parity, mid-session arrival recovered by the confirmation sync, failed confirmation sync flagged "absence is unproven", best-effort stale store flagged `stale: true`); full CLI suite 25 files / 375 green; `pnpm --filter @notees/cli typecheck` clean.
+  - Files: `src/{local-workspace,cli,shell}.ts`, `test/miss-resync.test.ts`, `README.md`, `CHANGELOG.md`, `docs/cli.md`, `.agents/skills/notees-development/references/cli-client.md`.
+
 ## 2026-12-17
 
 - **feat(cli,sync): machine-first output, `object create --id`, atomic `notees import tree`, typed error envelopes, Windows installer PATH, and quiet pruned-log diagnostics (`cli-v4.7.0`).** Six scripting/capture ergonomics fixes:
