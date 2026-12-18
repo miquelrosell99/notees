@@ -55,6 +55,7 @@ from notees_gtk.core.api import (
     RateLimitedError,
     RealtimeClient,
     ServerError,
+    SnapshotMeta,
 )
 from notees_gtk.core.protocol.clock import Clock, Hlc
 from notees_gtk.core.protocol.ids import new_uuid7
@@ -68,11 +69,14 @@ __all__ = [
     "SNAPSHOT_CHUNK_THRESHOLD",
     "SNAPSHOT_COMPACT_THRESHOLD",
     "SNAPSHOT_PART_SIZE",
+    "SNAPSHOT_SELF_HEAL_BEHIND_OPS",
     "SNAPSHOT_UPLOAD_BODY_LIMIT",
     "EnvelopeCrypto",
+    "PrunedRebuildSkippedError",
     "PullResult",
     "PushResult",
     "SyncEngine",
+    "is_server_log_complete",
 ]
 
 _log = logging.getLogger(__name__)
@@ -94,6 +98,31 @@ SNAPSHOT_CHUNK_THRESHOLD = 48 * 1024 * 1024
 
 #: Part size for the chunked upload path (bytes; the WIRE.md part ceiling).
 SNAPSHOT_PART_SIZE = 64 * 1024 * 1024
+
+#: Behind-ops threshold for the verified-rebuild self-heal (packages/sync
+#: ``SNAPSHOT_SELF_HEAL_BEHIND_OPS`` parity): an upload-gated device whose
+#: restored checkpoint trails the log head by more than this replays the full
+#: log locally to refresh the checkpoint.
+SNAPSHOT_SELF_HEAL_BEHIND_OPS = 10_000
+
+
+def is_server_log_complete(meta: SnapshotMeta) -> bool:
+    """True when the relay log still holds every envelope from seq 1.
+
+    ``packages/sync`` ``isServerLogComplete`` parity: ``prunedEnvelopeCount``
+    is authoritative when present; a relay reporting only ``oldestSeq`` falls
+    back to ``oldestSeq <= 1``; a legacy relay reporting neither is treated
+    as unpruned.
+    """
+    if meta.pruned_envelope_count is not None:
+        return meta.pruned_envelope_count == 0
+    if meta.oldest_seq is not None:
+        return meta.oldest_seq <= 1
+    return True
+
+
+class PrunedRebuildSkippedError(RuntimeError):
+    """A destructive from-0 rebuild was refused because the relay log is pruned."""
 
 
 class EnvelopeCrypto(Protocol):
@@ -186,7 +215,9 @@ class SyncEngine:
         snapshot_compact_threshold: int = SNAPSHOT_COMPACT_THRESHOLD,
         snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
         snapshot_part_size: int = SNAPSHOT_PART_SIZE,
+        snapshot_self_heal_behind_ops: int = SNAPSHOT_SELF_HEAL_BEHIND_OPS,
         on_key_epoch_rotate: Callable[[int, str], None] | None = None,
+        on_diagnostic: Callable[[Exception], None] | None = None,
     ) -> None:
         """Initialize the engine binding client, store, and workspace.
 
@@ -221,7 +252,17 @@ class SyncEngine:
         self._snapshot_compact_threshold = snapshot_compact_threshold
         self._snapshot_chunk_threshold = snapshot_chunk_threshold
         self._snapshot_part_size = snapshot_part_size
+        self._snapshot_self_heal_behind_ops = snapshot_self_heal_behind_ops
         self._on_key_epoch_rotate = on_key_epoch_rotate
+        self._on_diagnostic = on_diagnostic
+        # Content-verification upload gate (packages/sync ``verifiedSeq``
+        # parity): the durable ``verified_seq`` watermark advances only as a
+        # contiguous local replay; a snapshot restore pins it at 0. The
+        # verified-rebuild self-heal is bounded to two runs per session.
+        self._snapshot_unverified_reported = False
+        self._rebuild_requested = False
+        self._rebuild_attempts = 0
+        self._pruned_rebuild_reported = False
         # Skip bookkeeping: the up_to_seq of the snapshot we declined (the
         # plaintext server image while keyed — warn counted once per
         # snapshot; reset when a provider is swapped so a later cycle
@@ -351,7 +392,7 @@ class SyncEngine:
 
     # ------------------------------------------------------------------- pull
 
-    def pull(self) -> PullResult:
+    def pull(self, *, ignore_snapshot: bool = False, replaying_history: bool = False) -> PullResult:
         """Page catch-up from the stored cursor and apply every envelope.
 
         The cursor is persisted after every page, so a mid-page crash only
@@ -371,6 +412,11 @@ class SyncEngine:
         apply it. Pulls are serialized with the realtime stream and any
         buffered live ops are drained afterwards (op-id dedupe makes the
         overlap harmless).
+
+        ``verified_seq `` advances with ``cursor_seq `` only as a contiguous
+        extension of an already-verified base (``@notees/sync `` ``verifiedSeq ``
+        parity): a snapshot restore leaves it at 0 until a full local replay
+        (an epoch wipe or a verified rebuild) re-verifies the head.
         """
         applied = 0
         with self._rt_lock:
@@ -381,12 +427,28 @@ class SyncEngine:
                     meta = self._client.snapshot_probe(self._workspace_id)
                 except ApiError:
                     meta = None  # best-effort probe: normal catch-up still runs; legacy import retries next pull
+                stored_epoch = self._store.stored_restore_epoch(self._workspace_id)
+                if meta is not None and meta.restore_epoch != stored_epoch:
+                    _log.warning(
+                        "Server restore_epoch changed %s → %s; wiping local state",
+                        stored_epoch,
+                        meta.restore_epoch,
+                    )
+                    self._store.wipe_derived(self._workspace_id, keep_outbox=True)
+                    self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
+                    after = 0
+                    replaying_history = True
                 if meta is not None and meta.latest_seq is not None and meta.latest_seq < after:
                     raise RuntimeError(
                         f"relay log head (seq {meta.latest_seq}) is behind this device's cursor (seq {after}) "
                         "with restore_epoch unchanged — the relay log was rewound without bumping restore_epoch; "
                         "refusing to report a false sync"
                     )
+                if self._store.rebuild_pending(self._workspace_id) and meta is not None and not is_server_log_complete(meta):
+                    self._store.set_rebuild_pending(self._workspace_id, False)
+                    self._rebuild_requested = False
+                    self._report_pruned_rebuild_skipped(meta)
+                replaying = replaying_history or self._store.rebuild_pending(self._workspace_id)
                 legacy_max = (meta.legacy_max_seq or 0) if meta is not None else 0
                 if meta is not None and (meta.legacy_envelope_count or 0) > 0 and legacy_max > after:
                     _log.info("Importing archived pre-v4 envelopes up to seq %d", legacy_max)
@@ -398,8 +460,11 @@ class SyncEngine:
                             raw = entry.model_dump(mode="json", by_alias=True, exclude={"seq"})
                             applied += self._apply_guarded(self._crypto.decrypt_legacy_envelope(raw))
                         if legacy_page.next_after_seq is not None and legacy_page.next_after_seq > after:
+                            page_start = after
                             after = legacy_page.next_after_seq
                             self._store.set_cursor(self._workspace_id, after)
+                            if self._store.verified_seq(self._workspace_id) >= page_start:
+                                self._store.set_verified_seq(self._workspace_id, after)
                         if not legacy_page.has_more or legacy_page.next_after_seq is None:
                             break
                 while True:
@@ -411,9 +476,10 @@ class SyncEngine:
                             stored_epoch,
                             page.restore_epoch,
                         )
-                        self._store.wipe(self._workspace_id)
+                        self._store.wipe_derived(self._workspace_id, keep_outbox=True)
                         self._store.set_restore_epoch(self._workspace_id, page.restore_epoch)
                         after = 0
+                        replaying = True
                         continue  # The page came from an obsolete epoch; re-fetch from seq 0.
                     opened_page = [self._open(env) for env in page.envelopes]
                     for env in opened_page:
@@ -434,14 +500,30 @@ class SyncEngine:
                                 after,
                             )
                             break
+                        page_start = after
                         after = page.next_after_seq
                         self._store.set_cursor(self._workspace_id, after)
+                        if self._store.verified_seq(self._workspace_id) >= page_start:
+                            self._store.set_verified_seq(self._workspace_id, after)
                     if not page.has_more or page.next_after_seq is None:
                         break
+                # An epoch-wipe / verified-rebuild replay that applied every
+                # surviving envelope with zero quarantines re-verified the head
+                # (the TS epoch-resync checkpoint-refresh refinement).
+                if (
+                    replaying
+                    and self._store.verified_seq(self._workspace_id) < after
+                    and self._store.quarantined_outbox_count() == 0
+                ):
+                    self._store.set_verified_seq(self._workspace_id, after)
+                if self._store.rebuild_pending(self._workspace_id) and self._store.verified_seq(self._workspace_id) >= after:
+                    self._store.set_rebuild_pending(self._workspace_id, False)
             finally:
                 self._pull_in_flight = False
             applied += self._drain_rt_buffer_locked()
-            self._maybe_upload_snapshot()
+            self._maybe_upload_snapshot(meta)
+        if self._rebuild_requested:
+            self.run_verified_rebuild()
         return PullResult(applied=applied, cursor=self._store.cursor(self._workspace_id))
 
     def _open(self, env: WireEnvelope | RelayEnvelope) -> RelayEnvelope:
@@ -547,6 +629,23 @@ class SyncEngine:
                 return
             for env in envelopes:
                 self._apply_guarded(env)
+            self._advance_verified_from_frame_locked(envelopes, seqs)
+
+    def _advance_verified_from_frame_locked(self, envelopes: list[WireEnvelope], seqs: dict[str, int]) -> None:
+        """Advance ``verified_seq `` on a contiguous WS frame (capped at the cursor).
+
+        A restored device sits at ``verified_seq = 0`` while live frames start
+        far above it, so a gap never verifies unapplied history; a contiguous
+        frame only verifies up to the already-caught-up cursor.
+        """
+        cursor = self._store.cursor(self._workspace_id)
+        verified = self._store.verified_seq(self._workspace_id)
+        frame_seqs = [seqs[env.id] for env in envelopes if env.id in seqs]
+        if not frame_seqs:
+            return
+        min_seq, max_seq = min(frame_seqs), min(max(frame_seqs), cursor)
+        if min_seq <= verified + 1 and verified < max_seq:
+            self._store.set_verified_seq(self._workspace_id, max_seq)
 
     def _drain_rt_buffer_locked(self) -> int:
         """Apply every buffered live frame (caller holds ``_rt_lock ``).
@@ -556,9 +655,10 @@ class SyncEngine:
         """
         applied = 0
         while self._rt_buffer:
-            envelopes, _seqs = self._rt_buffer.pop(0)
+            envelopes, seqs = self._rt_buffer.pop(0)
             for env in envelopes:
                 applied += self._apply_guarded(env)
+            self._advance_verified_from_frame_locked(envelopes, seqs)
         return applied
 
     # --------------------------------------------------------------- snapshot
@@ -595,8 +695,18 @@ class SyncEngine:
         stored_epoch = self._store.stored_restore_epoch(self._workspace_id)
         if meta.restore_epoch != stored_epoch:
             _log.warning("Server restore_epoch changed %s → %s; wiping local state", stored_epoch, meta.restore_epoch)
-            self._store.wipe(self._workspace_id)
+            self._store.wipe_derived(self._workspace_id, keep_outbox=True)
             self._store.set_restore_epoch(self._workspace_id, meta.restore_epoch)
+        if self._store.rebuild_pending(self._workspace_id):
+            if not is_server_log_complete(meta):
+                self._store.set_rebuild_pending(self._workspace_id, False)
+                self._rebuild_requested = False
+                self._report_pruned_rebuild_skipped(meta)
+            else:
+                # A crash mid-heal resumes the from-0 replay; restoring the
+                # checkpoint here would discard the partial replay and re-pin
+                # verified_seq at 0.
+                return False
         if not meta.has_snapshot:
             return False
         up_to_seq = meta.up_to_seq if meta.up_to_seq is not None else 0
@@ -621,13 +731,16 @@ class SyncEngine:
         if not self._store.restore_snapshot(blob, workspace_id=self._workspace_id):
             return False
         self._store.set_cursor(self._workspace_id, up_to_seq)
+        # The restored image is upstream trust: content stays unverified until
+        # the log is replayed locally (the upload gate in _maybe_upload_snapshot).
+        self._store.set_verified_seq(self._workspace_id, 0)
         _log.info("Restored snapshot up to seq %d", up_to_seq)
         return True
 
 
     # ---------------------------------------------------------- snapshot upload
 
-    def _maybe_upload_snapshot(self) -> None:
+    def _maybe_upload_snapshot(self, meta: SnapshotMeta | None = None) -> None:
         """Publish the local derived image when the server snapshot lags it
         (the TS ``maybeUploadSnapshot `` port — best-effort, runs at the end
         of every pull).
@@ -653,12 +766,20 @@ class SyncEngine:
                     "the upload resumes once the quarantine table is empty.",
                 )
             return
-        try:
-            meta = self._client.snapshot_probe(self._workspace_id)
-        except ApiError as exc:
-            _log.info("Snapshot upload skipped: probe failed (%s)", exc.detail)
-            return
+        if meta is None:
+            try:
+                meta = self._client.snapshot_probe(self._workspace_id)
+            except ApiError as exc:
+                _log.info("Snapshot upload skipped: probe failed (%s)", exc.detail)
+                return
         cursor = self._store.cursor(self._workspace_id)
+        # Content-verification invariant (@notees/sync verifiedSeq parity):
+        # only locally replayed content may become a bootstrap checkpoint; a
+        # device that restored from a snapshot (verified_seq < cursor) may
+        # re-poison every fresh restore if it re-uploads upstream-trust bytes.
+        if self._store.verified_seq(self._workspace_id) < cursor:
+            self._maybe_schedule_verified_rebuild(meta)
+            return
         newer_than_server = not meta.has_snapshot or cursor > (meta.up_to_seq or 0)
         newer_than_uploaded = self._uploaded_snapshot_seq is None or cursor > self._uploaded_snapshot_seq
         if not (newer_than_server and newer_than_uploaded):
@@ -699,6 +820,91 @@ class SyncEngine:
         self._uploaded_snapshot_seq = cursor
         self._snapshot_oversize_reported = False
         self._snapshot_quarantine_reported = False
+        self._snapshot_unverified_reported = False
+
+    def _maybe_schedule_verified_rebuild(self, meta: SnapshotMeta) -> None:
+        """The upload gate's self-heal scheduler (TS ``maybeScheduleVerifiedRebuild``)."""
+        behind = self._store.cursor(self._workspace_id) - (meta.up_to_seq or 0)
+        if behind > self._snapshot_self_heal_behind_ops and self._rebuild_attempts < 2:
+            if not is_server_log_complete(meta):
+                self._report_pruned_rebuild_skipped(meta)
+                return
+            if not self._rebuild_requested:
+                self._rebuild_requested = True
+                _log.warning(
+                    "Server snapshot is %d ops behind and this device restored from a snapshot (upload-gated) — "
+                    "scheduling a verified rebuild (local wipe + full log replay) to refresh the checkpoint",
+                    behind,
+                )
+            return
+        if not self._snapshot_unverified_reported:
+            self._snapshot_unverified_reported = True
+            _log.warning(
+                "Snapshot upload skipped: store content verified through seq %d but the cursor is at %d "
+                "(restored from a snapshot — upstream trust); upload resumes after a full local replay",
+                self._store.verified_seq(self._workspace_id),
+                self._store.cursor(self._workspace_id),
+            )
+
+    def _pruned_rebuild_error(self, meta: SnapshotMeta) -> PrunedRebuildSkippedError:
+        detail = (
+            f"{meta.pruned_envelope_count} pruned envelope(s), oldest surviving seq {meta.oldest_seq or 'none'}"
+            if meta.pruned_envelope_count is not None
+            else f"oldest surviving seq {meta.oldest_seq or 'none'}"
+        )
+        return PrunedRebuildSkippedError(
+            f"verified rebuild skipped: the server log is pruned ({detail}), so replaying from seq 0 "
+            "cannot rebuild pre-prune state. The local store and restored snapshot were left intact "
+            "(snapshot + tail replay); a full-log rebuild requires an unpruned log."
+        )
+
+    def _report_pruned_rebuild_skipped(self, meta: SnapshotMeta) -> None:
+        if self._pruned_rebuild_reported:
+            return
+        self._pruned_rebuild_reported = True
+        error = self._pruned_rebuild_error(meta)
+        if self._on_diagnostic is not None:
+            self._on_diagnostic(error)
+        else:
+            _log.warning("%s", error)
+
+    def rebuild_from_server(self) -> None:
+        """Manual verified rebuild: wipe the projection and replay the log from seq 0."""
+        self.run_verified_rebuild(manual=True)
+
+    def run_verified_rebuild(self, *, manual: bool = False) -> None:
+        """Wipe the projection, replay from seq 0 with the snapshot ignored, and re-push parked ops.
+
+        Mirrors ``@notees/sync`` ``runVerifiedRebuild``: fails closed BEFORE
+        the wipe when the relay log is pruned, keeps pending outbox envelopes
+        across the wipe, and holds ``rebuild_pending`` until ``verified_seq``
+        catches the cursor so a crash mid-heal never restores the stale
+        checkpoint over the partial replay.
+        """
+        self._rebuild_requested = False
+        meta = self._client.snapshot_probe(self._workspace_id)
+        if meta.restore_epoch == self._store.stored_restore_epoch(self._workspace_id) and not is_server_log_complete(meta):
+            if self._store.rebuild_pending(self._workspace_id):
+                self._store.set_rebuild_pending(self._workspace_id, False)
+            error = self._pruned_rebuild_error(meta)
+            if manual:
+                raise error
+            self._report_pruned_rebuild_skipped(meta)
+            return
+        self._rebuild_attempts += 1
+        with self._rt_lock:
+            self._store.wipe_derived(self._workspace_id, keep_outbox=True)
+            self._store.set_cursor(self._workspace_id, 0)
+            self._store.set_verified_seq(self._workspace_id, 0)
+            self._store.set_rebuild_pending(self._workspace_id, True)
+            try:
+                self.pull(ignore_snapshot=True, replaying_history=True)
+            finally:
+                if self._store.verified_seq(self._workspace_id) >= self._store.cursor(self._workspace_id):
+                    self._store.set_rebuild_pending(self._workspace_id, False)
+            if self._store.pending_outbox_count(self._workspace_id) > 0:
+                self.push()
+                self.pull()
 
     def _report_oversize_upload(self, size: int | None, *, error: ApiError | None = None) -> None:
         """The never-heals 413 latch: reported ONCE per session, loudly."""

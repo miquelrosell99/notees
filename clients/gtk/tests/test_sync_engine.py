@@ -56,6 +56,7 @@ from notees_gtk.core.sync import (
     SNAPSHOT_PART_SIZE,
     SNAPSHOT_UPLOAD_BODY_LIMIT,
     EnvelopeCrypto,
+    PrunedRebuildSkippedError,
     PushResult,
     SyncEngine,
 )
@@ -154,6 +155,8 @@ class FakeRelayClient(NoteesClient):
         self.snapshot_up_to_seq: int | None = None
         self.snapshot_key_epoch = 0
         self.snapshot_sealed = False
+        self.pruned_envelope_count: int | None = None
+        self.oldest_seq: int | None = None
         # Snapshot-upload recordings: (bytes, upToSeq, keyEpoch).
         self.uploaded_snapshots: list[tuple[bytes, int, int]] = []
         self.uploaded_parts: list[tuple[str, int, bytes]] = []
@@ -208,6 +211,8 @@ class FakeRelayClient(NoteesClient):
             up_to_seq=self.snapshot_up_to_seq if has_snapshot else None,
             key_epoch=self.snapshot_key_epoch,
             sealed=self.snapshot_sealed,
+            oldest_seq=self.oldest_seq,
+            pruned_envelope_count=self.pruned_envelope_count,
             legacy_envelope_count=len(self.legacy_ops),
             legacy_max_seq=self.legacy_ops[-1]["seq"] if self.legacy_ops else 0,
         )
@@ -300,6 +305,8 @@ def make_engine(
     snapshot_compact_threshold: int = SNAPSHOT_COMPACT_THRESHOLD,
     snapshot_chunk_threshold: int = SNAPSHOT_CHUNK_THRESHOLD,
     snapshot_part_size: int = SNAPSHOT_PART_SIZE,
+    snapshot_self_heal_behind_ops: int = 10_000,
+    on_diagnostic: Any = None,
 ) -> SyncEngine:
     return SyncEngine(
         relay,
@@ -314,6 +321,8 @@ def make_engine(
         snapshot_compact_threshold=snapshot_compact_threshold,
         snapshot_chunk_threshold=snapshot_chunk_threshold,
         snapshot_part_size=snapshot_part_size,
+        snapshot_self_heal_behind_ops=snapshot_self_heal_behind_ops,
+        on_diagnostic=on_diagnostic,
     )
 
 
@@ -1198,3 +1207,92 @@ class TestLegacyArchiveImport:
             assert store2.cursor(WS) == 1
         finally:
             store2.close()
+
+
+class TestVerifiedRebuild:
+    """The verifiedSeq upload gate + client verified-rebuild self-heal
+    (packages/sync sync-engine.ts parity)."""
+
+    def _seed_stale_checkpoint(self, relay: FakeRelayClient, tmp_path: Path) -> LocalStore:
+        for i in range(1, 43):
+            relay.receive_remote(create_env(uid(f"head-{i}"), content=f"head {i}", hlc=(i, 0)))
+        producer = LocalStore(tmp_path / "producer.db")
+        producer_engine = make_engine(relay, producer)
+        assert producer_engine.pull().applied == 42
+        producer.close()
+        # The relay's checkpoint sits at seq 42; three more envelopes land.
+        for i in range(43, 46):
+            relay.receive_remote(create_env(uid(f"tail-{i}"), content=f"tail {i}", hlc=(i, 0)))
+        restored = LocalStore(tmp_path / "restored.db")
+        return restored
+
+    def test_snapshot_restore_pins_verified_seq_at_zero_and_blocks_upload_below_threshold(
+        self, store: LocalStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        relay = FakeRelayClient(WS)
+        restored = self._seed_stale_checkpoint(relay, tmp_path)
+        try:
+            relay.uploaded_snapshots.clear()
+            engine = make_engine(relay, restored, snapshot_self_heal_behind_ops=10)
+            assert engine.maybe_restore_snapshot() is True
+            assert restored.cursor(WS) == 42
+            assert restored.verified_seq(WS) == 0
+            with caplog.at_level(logging.WARNING):
+                assert engine.pull().applied == 3
+            assert restored.cursor(WS) == 45
+            assert restored.verified_seq(WS) == 0
+            assert relay.uploaded_snapshots == []
+            assert sum("upstream trust" in r.message for r in caplog.records) == 1
+        finally:
+            restored.close()
+
+    def test_verified_rebuild_self_heals_stale_checkpoint_and_uploads_fresh_image(
+        self, store: LocalStore, tmp_path: Path
+    ) -> None:
+        relay = FakeRelayClient(WS)
+        restored = self._seed_stale_checkpoint(relay, tmp_path)
+        try:
+            relay.uploaded_snapshots.clear()
+            engine = make_engine(relay, restored, snapshot_self_heal_behind_ops=2)
+            assert engine.maybe_restore_snapshot() is True
+            assert engine.pull().applied == 3
+            assert restored.verified_seq(WS) == 45
+            assert restored.rebuild_pending(WS) is False
+            assert len(relay.uploaded_snapshots) == 1
+            assert relay.uploaded_snapshots[0][1] == 45
+            # A fresh device now restores the refreshed checkpoint with the tail included.
+            third = LocalStore(tmp_path / "third.db")
+            try:
+                assert third.restore_snapshot(
+                    decrypt_bytes(TEST_WORKSPACE_KEY, relay.uploaded_snapshots[0][0]), workspace_id=WS
+                )
+                assert third.node(WS, uid("tail-45")) is not None
+            finally:
+                third.close()
+        finally:
+            restored.close()
+
+    def test_pruned_log_never_wipes_restored_snapshot_and_manual_rebuild_raises(
+        self, store: LocalStore, tmp_path: Path
+    ) -> None:
+        relay = FakeRelayClient(WS)
+        restored = self._seed_stale_checkpoint(relay, tmp_path)
+        relay.pruned_envelope_count = 5
+        relay.oldest_seq = 6
+        diagnostics: list[Exception] = []
+        try:
+            relay.uploaded_snapshots.clear()
+            engine = make_engine(
+                relay, restored, snapshot_self_heal_behind_ops=2, on_diagnostic=diagnostics.append
+            )
+            assert engine.maybe_restore_snapshot() is True
+            assert engine.pull().applied == 3
+            assert restored.node(WS, uid("head-1")) is not None
+            assert restored.cursor(WS) == 45
+            assert relay.uploaded_snapshots == []
+            assert len(diagnostics) == 1 and isinstance(diagnostics[0], PrunedRebuildSkippedError)
+            with pytest.raises(PrunedRebuildSkippedError, match="server log is pruned"):
+                engine.rebuild_from_server()
+            assert restored.node(WS, uid("head-1")) is not None
+        finally:
+            restored.close()

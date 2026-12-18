@@ -42,6 +42,12 @@ class SyncV2Exception implements Exception {
   String toString() => 'SyncV2Exception: $message';
 }
 
+/// A destructive from-0 rebuild was refused because the relay log is pruned
+/// (`PrunedRebuildSkippedError` in `@notees/sync`).
+class PrunedRebuildSkippedException extends SyncV2Exception {
+  const PrunedRebuildSkippedException(super.message);
+}
+
 /// Client-side relay sync orchestrator.
 ///
 /// Keeps the same public surface as the old vector-clock sync service but
@@ -57,8 +63,10 @@ class SyncV2Service {
     int? snapshotPartSize,
     int? snapshotUploadLimit,
     int? snapshotCompactThreshold,
+    int? snapshotSelfHealBehindOps,
     bool Function()? autoUploadGate,
     this.onKeyEpochRotate,
+    this.onDiagnostic,
   }) : _database = database,
        _outbox = RelayOutboxRepository(database),
        _watermarks = SyncWatermarkRepository(database),
@@ -71,6 +79,7 @@ class SyncV2Service {
        _snapshotUploadLimit = snapshotUploadLimit ?? 256 * 1024 * 1024,
        _snapshotCompactThreshold =
            snapshotCompactThreshold ?? 32 * 1024 * 1024,
+       _snapshotSelfHealBehindOps = snapshotSelfHealBehindOps ?? 10000,
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
   final AppDatabase _database;
@@ -121,6 +130,12 @@ class SyncV2Service {
   /// auto-reconnects transport failures, so this is informational.
   String? lastRealtimeError;
 
+  final int _snapshotSelfHealBehindOps;
+  bool _snapshotUnverifiedReported = false;
+  bool _rebuildRequested = false;
+  int _rebuildAttempts = 0;
+  bool _prunedRebuildReported = false;
+
   /// Optional listener fired with [lastRealtimeError] on every WS error.
   void Function(String error)? onRealtimeError;
 
@@ -149,6 +164,10 @@ class SyncV2Service {
   /// the current keyring — the host refetches `/workspaces/:id/keys` and
   /// installs the fresh [keyringCrypto].
   void Function(int newEpoch, String reason)? onKeyEpochRotate;
+
+  /// Optional sink for non-destructive sync diagnostics (the pruned-log
+  /// verified-rebuild refusal; `@notees/sync` `callbacks.onDiagnostic`).
+  void Function(Exception error)? onDiagnostic;
 
   /// Installs (or clears, with null — the lock-refusal and teardown arms)
   /// the workspace's E2EE key at the sync boundary: decrypt-before-apply at
@@ -580,6 +599,9 @@ class SyncV2Service {
       if (workspaceId == null) return;
       final pulled = await _pullGeneration(workspaceId, requeuePending: true);
       await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
+      if (_rebuildRequested) {
+        await runVerifiedRebuild();
+      }
     } finally {
       _pullFlight = null;
       // Frames buffered while catch-up ran apply now; id-dedupe makes the
@@ -594,6 +616,7 @@ class SyncV2Service {
   Future<({LatestSnapshotResponse meta, Hlc received})> _pullGeneration(
     String workspaceId, {
     required bool requeuePending,
+    bool ignoreSnapshot = false,
     int depth = 0,
   }) async {
     final snapshot = await _relay.latestSnapshot(workspaceId);
@@ -623,7 +646,19 @@ class SyncV2Service {
       await _watermarks.resetWorkspace(workspaceId);
     }
 
+    if (await _watermarks.getRebuildPending(workspaceId) &&
+        !snapshot.isServerLogComplete) {
+      await _watermarks.setRebuildPending(workspaceId, false);
+      _rebuildRequested = false;
+      _reportPrunedRebuildSkipped(snapshot);
+    }
+    final replaying =
+        depth > 0 ||
+        resynced ||
+        await _watermarks.getRebuildPending(workspaceId);
+
     var cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+    var verifiedSeq = await _watermarks.getVerifiedSeq(workspaceId);
     var lastReceived =
         await _watermarks.getReceived(workspaceId) ??
         const Hlc(physical: 0, logical: 0);
@@ -640,7 +675,10 @@ class SyncV2Service {
     // Snapshot freshness by server seq (WIRE.md v4): restore only when the
     // checkpoint's upToSeq beats the local seq cursor.
     final snapshotIsNewer =
-        snapshot.hasSnapshot && (snapshot.upToSeq ?? 0) > cursorSeq;
+        !ignoreSnapshot &&
+        !await _watermarks.getRebuildPending(workspaceId) &&
+        snapshot.hasSnapshot &&
+        (snapshot.upToSeq ?? 0) > cursorSeq;
     // The blob is fetched only when the metadata probe says the snapshot is
     // worth restoring — `GET /relay/v2/snapshot` is metadata-only, so
     // the probe stays cheap on large workspaces. The download/decrypt/restore
@@ -705,6 +743,11 @@ class SyncV2Service {
           await _cache.restoreFromSnapshotFile(plainPath, workspaceId);
           _notifyStoreChanged();
           cursorSeq = snapshot.upToSeq ?? 0;
+          // The restored image is upstream trust: its bytes may lag the
+          // watermark they claim, so content stays unverified until a full
+          // local replay (the upload gate in _maybeAutoUploadSnapshot).
+          verifiedSeq = 0;
+          await _watermarks.setVerifiedSeq(workspaceId, 0);
           await _watermarks.setReceived(
             workspaceId,
             lastReceived,
@@ -754,7 +797,14 @@ class SyncV2Service {
           ),
         );
         final next = legacyPage.nextAfterSeq;
-        if (next != null && next > cursorSeq) cursorSeq = next;
+        if (next != null && next > cursorSeq) {
+          final pageStart = cursorSeq;
+          cursorSeq = next;
+          if (verifiedSeq >= pageStart) {
+            verifiedSeq = cursorSeq;
+            await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
+          }
+        }
         await _watermarks.setReceived(
           workspaceId,
           maxHlc,
@@ -798,7 +848,16 @@ class SyncV2Service {
         ),
       );
       final next = response.nextAfterSeq;
-      if (next != null) cursorSeq = next;
+      if (next != null && next > cursorSeq) {
+        final pageStart = cursorSeq;
+        cursorSeq = next;
+        // Catch-up pages verify content only as a contiguous extension of an
+        // already-verified base (`@notees/sync` verifiedSeq parity).
+        if (verifiedSeq >= pageStart) {
+          verifiedSeq = cursorSeq;
+          await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
+        }
+      }
       await _watermarks.setReceived(
         workspaceId,
         maxHlc,
@@ -811,6 +870,18 @@ class SyncV2Service {
       if (!response.hasMore || next == null) break;
     }
     _clock.update(maxHlc);
+
+    // A wiped replay (epoch resync or verified rebuild) that applied every
+    // surviving envelope with zero quarantines re-verified the head and may
+    // publish a fresh checkpoint.
+    if (replaying && verifiedSeq < cursorSeq && !hasQuarantinedEnvelopes) {
+      verifiedSeq = cursorSeq;
+      await _watermarks.setVerifiedSeq(workspaceId, verifiedSeq);
+    }
+    if (await _watermarks.getRebuildPending(workspaceId) &&
+        verifiedSeq >= cursorSeq) {
+      await _watermarks.setRebuildPending(workspaceId, false);
+    }
 
     if (await _cache.shouldReindexSearch()) {
       await _cache.reindexAll();
@@ -1220,6 +1291,23 @@ class SyncV2Service {
         if (stats.maxHlc.physical > 0) {
           _clock.update(stats.maxHlc);
         }
+        final workspaceId = await getWorkspaceId();
+        if (workspaceId != null && frame.seqs.isNotEmpty) {
+          final cursor = await _watermarks.getCursorSeq(workspaceId);
+          final verified = await _watermarks.getVerifiedSeq(workspaceId);
+          final frameSeqs = [
+            for (final env in envelopes)
+              if (frame.seqs[env.id] case final int seq) seq,
+          ];
+          if (frameSeqs.isNotEmpty) {
+            final minSeq = frameSeqs.reduce((a, b) => a < b ? a : b);
+            final rawMax = frameSeqs.reduce((a, b) => a > b ? a : b);
+            final maxSeq = rawMax < cursor ? rawMax : cursor;
+            if (minSeq <= verified + 1 && verified < maxSeq) {
+              await _watermarks.setVerifiedSeq(workspaceId, maxSeq);
+            }
+          }
+        }
       } on FormatException catch (e) {
         // Unparseable frame: drop the remaining buffer — unapplied frames
         // never advanced the cursor, so the next pull re-fetches them
@@ -1234,6 +1322,115 @@ class SyncV2Service {
   Future<void> _onWsAck(List<String> savedIds) async {
     // Server acks ids pushed over the socket (a no-op for HTTP-pushed ids).
     await _outbox.removeByEnvelopeIds(savedIds);
+  }
+
+  void _maybeScheduleVerifiedRebuild(
+    LatestSnapshotResponse meta,
+    int cursorSeq,
+    int verifiedSeq,
+  ) {
+    final behind = cursorSeq - (meta.upToSeq ?? 0);
+    if (behind > _snapshotSelfHealBehindOps && _rebuildAttempts < 2) {
+      if (!meta.isServerLogComplete) {
+        _reportPrunedRebuildSkipped(meta);
+        return;
+      }
+      if (!_rebuildRequested) {
+        _rebuildRequested = true;
+        debugPrint(
+          'SyncV2Service: server snapshot is $behind ops behind and this '
+          'device restored from a snapshot (upload-gated) — scheduling a '
+          'verified rebuild (local wipe + full log replay).',
+        );
+      }
+      return;
+    }
+    if (!_snapshotUnverifiedReported) {
+      _snapshotUnverifiedReported = true;
+      debugPrint(
+        'SyncV2Service: snapshot upload skipped: store content verified '
+        'through seq $verifiedSeq but the cursor is at $cursorSeq (restored '
+        'from a snapshot — upstream trust); upload resumes after a full '
+        'local replay.',
+      );
+    }
+  }
+
+  PrunedRebuildSkippedException _prunedRebuildError(LatestSnapshotResponse meta) {
+    final detail = meta.prunedEnvelopeCount != null
+        ? '${meta.prunedEnvelopeCount} pruned envelope(s), oldest surviving '
+              'seq ${meta.oldestSeq ?? 'none'}'
+        : 'oldest surviving seq ${meta.oldestSeq ?? 'none'}';
+    return PrunedRebuildSkippedException(
+      'verified rebuild skipped: the server log is pruned ($detail), so '
+      'replaying from seq 0 cannot rebuild pre-prune state. The local store '
+      'and restored snapshot were left intact (snapshot + tail replay); a '
+      'full-log rebuild requires an unpruned log.',
+    );
+  }
+
+  void _reportPrunedRebuildSkipped(LatestSnapshotResponse meta) {
+    if (_prunedRebuildReported) return;
+    _prunedRebuildReported = true;
+    final error = _prunedRebuildError(meta);
+    final sink = onDiagnostic;
+    if (sink != null) {
+      sink(error);
+    } else {
+      debugPrint('SyncV2Service: ${error.message}');
+    }
+  }
+
+  /// Manual verified rebuild (`rebuildFromServer` in `@notees/sync`).
+  Future<void> rebuildFromServer() => runVerifiedRebuild(manual: true);
+
+  /// Wipes the derived projection, replays the log from seq 0 with the
+  /// snapshot ignored, and re-pushes any pending outbox envelopes. Fails
+  /// closed BEFORE the wipe on a pruned relay log.
+  Future<void> runVerifiedRebuild({bool manual = false}) async {
+    _rebuildRequested = false;
+    final workspaceId = await getWorkspaceId();
+    if (workspaceId == null || serverless) return;
+    final meta = await _relay.latestSnapshot(workspaceId);
+    final localEpoch = await _watermarks.getRestoreEpoch(workspaceId);
+    if (meta.restoreEpoch == localEpoch && !meta.isServerLogComplete) {
+      if (await _watermarks.getRebuildPending(workspaceId)) {
+        await _watermarks.setRebuildPending(workspaceId, false);
+      }
+      final error = _prunedRebuildError(meta);
+      if (manual) throw error;
+      _reportPrunedRebuildSkipped(meta);
+      return;
+    }
+    _rebuildAttempts += 1;
+    await _cache.clear();
+    await _watermarks.resetWorkspace(workspaceId);
+    await _watermarks.setReceived(
+      workspaceId,
+      const Hlc(physical: 0, logical: 0),
+      restoreEpoch: localEpoch,
+      cursorSeq: 0,
+    );
+    await _watermarks.setVerifiedSeq(workspaceId, 0);
+    await _watermarks.setRebuildPending(workspaceId, true);
+    try {
+      final pulled = await _pullGeneration(
+        workspaceId,
+        requeuePending: true,
+        ignoreSnapshot: true,
+      );
+      await _maybeAutoUploadSnapshot(pulled.meta, pulled.received);
+    } finally {
+      final cursor = await _watermarks.getCursorSeq(workspaceId);
+      final verified = await _watermarks.getVerifiedSeq(workspaceId);
+      if (verified >= cursor) {
+        await _watermarks.setRebuildPending(workspaceId, false);
+      }
+    }
+    if (await pendingOutboxCount() > 0) {
+      await flush();
+    }
+    await _drainWsBuffer();
   }
 
   /// Builds a derived-state snapshot from the local cache and uploads it
@@ -1276,6 +1473,14 @@ class SyncV2Service {
       return;
     }
     final cursorSeq = await _watermarks.getCursorSeq(workspaceId);
+    // Content-verification invariant (`@notees/sync` verifiedSeq parity): a
+    // device whose store came from a snapshot restore (verifiedSeq < cursor)
+    // holds upstream-trust bytes and must not re-upload them over the relay.
+    final verifiedSeq = await _watermarks.getVerifiedSeq(workspaceId);
+    if (verifiedSeq < cursorSeq) {
+      _maybeScheduleVerifiedRebuild(meta, cursorSeq, verifiedSeq);
+      return;
+    }
     final newerThanServer = !meta.hasSnapshot || cursorSeq > (meta.upToSeq ?? 0);
     final uploaded = await _watermarks.getUploadedSnapshotSeq(workspaceId);
     final newerThanUploaded = uploaded == null || cursorSeq > uploaded;
@@ -1288,6 +1493,7 @@ class SyncV2Service {
       // sync-engine.ts parity: the warn-once flags reset on success.
       _snapshotOversizeReported = false;
       _snapshotQuarantineReported = false;
+      _snapshotUnverifiedReported = false;
     } on DioException catch (e) {
       if (e.response?.statusCode == 413) {
         if (!_snapshotOversizeReported) {

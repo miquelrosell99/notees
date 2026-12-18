@@ -132,6 +132,62 @@ class SyncWatermarkRepository {
     );
   }
 
+  /// The server seq through which the store's CONTENT is verified by local
+  /// apply (`verifiedSeq` in `@notees/sync`). A snapshot restore pins it at
+  /// 0 until a full local replay re-verifies the head.
+  Future<int> getVerifiedSeq(String workspaceId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_watermark',
+      columns: ['verified_seq'],
+      where: 'workspace_id = ?',
+      whereArgs: [workspaceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    return rows.first['verified_seq'] as int? ?? 0;
+  }
+
+  Future<void> setVerifiedSeq(String workspaceId, int seq) async {
+    final db = await _database.database;
+    await db.rawInsert(
+      'INSERT INTO sync_watermark ('
+      'workspace_id, hlc_physical, hlc_logical, restore_epoch, cursor_seq, '
+      'verified_seq) '
+      'VALUES (?, 0, 0, 0, 0, ?) '
+      'ON CONFLICT(workspace_id) DO UPDATE SET '
+      'verified_seq = excluded.verified_seq',
+      [workspaceId, seq],
+    );
+  }
+
+  /// Whether a crash-safe verified rebuild is mid-flight (`rebuildPending`).
+  Future<bool> getRebuildPending(String workspaceId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'sync_watermark',
+      columns: ['rebuild_pending'],
+      where: 'workspace_id = ?',
+      whereArgs: [workspaceId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    return (rows.first['rebuild_pending'] as int? ?? 0) != 0;
+  }
+
+  Future<void> setRebuildPending(String workspaceId, bool pending) async {
+    final db = await _database.database;
+    await db.rawInsert(
+      'INSERT INTO sync_watermark ('
+      'workspace_id, hlc_physical, hlc_logical, restore_epoch, cursor_seq, '
+      'rebuild_pending) '
+      'VALUES (?, 0, 0, 0, 0, ?) '
+      'ON CONFLICT(workspace_id) DO UPDATE SET '
+      'rebuild_pending = excluded.rebuild_pending',
+      [workspaceId, pending ? 1 : 0],
+    );
+  }
+
   Future<void> resetWorkspace(String workspaceId) async {
     final db = await _database.database;
     await db.delete(

@@ -96,7 +96,7 @@ class AppDatabase {
       return factory.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 48,
+          version: 49,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -111,7 +111,7 @@ class AppDatabase {
       return ffi.databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          version: 48,
+          version: 49,
           onCreate: _onCreate,
           onUpgrade: _onUpgrade,
         ),
@@ -119,7 +119,7 @@ class AppDatabase {
     }
     return openDatabase(
       path,
-      version: 48,
+      version: 49,
       password: encryptionPassword,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -175,6 +175,7 @@ class AppDatabase {
     await _createPendingAsset(db);
     await _createTextCrdt(db);
     await _migrateV48(db);
+    await _migrateV49(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -323,6 +324,40 @@ class AppDatabase {
     if (oldVersion < 48) {
       await _migrateV48(db);
     }
+    if (oldVersion < 49) {
+      await _migrateV49(db);
+    }
+  }
+
+  /// v49 — verified-replay watermark + crash-safe rebuild flag on
+  /// `sync_watermark` (`@notees/sync` `verifiedSeq` + `rebuildPending`
+  /// parity; GTK store v35). A snapshot restore pins `verified_seq` at 0 so
+  /// upstream-trust bytes never re-poison the relay checkpoint.
+  Future<void> _migrateV49(Database db) => migrateVerifiedRebuildForTest(db);
+
+  @visibleForTesting
+  Future<void> migrateVerifiedRebuildForTest(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sync_watermark (
+        workspace_id TEXT PRIMARY KEY,
+        hlc_physical INTEGER NOT NULL DEFAULT 0,
+        hlc_logical INTEGER NOT NULL DEFAULT 0,
+        restore_epoch INTEGER NOT NULL DEFAULT 0,
+        cursor_seq INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await _addColumnIfMissing(
+      db,
+      'sync_watermark',
+      'verified_seq',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'sync_watermark',
+      'rebuild_pending',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
   }
 
   /// v48 — date-chain journal-role normalization (`@notees/store` v42 and GTK
@@ -2058,6 +2093,7 @@ class AppDatabase {
     await _createPendingAsset(db);
     await _createTextCrdt(db);
     await _migrateV48(db);
+    await _migrateV49(db);
   }
 
   Future<int> enqueue(String method, String payload) async {

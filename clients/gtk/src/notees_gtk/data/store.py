@@ -315,7 +315,11 @@ _log = logging.getLogger(__name__)
 #: persisted date nodes with the embedded bit under a parent, and the
 #: embedding lock refuses any log op that could heal it. Pure projection
 #: repair: no HLC/actor stamps move.
-SCHEMA_VERSION = 34
+#: v35 (``@notees/sync `` ``verifiedSeq `` + ``rebuildPending `` parity):
+#: ``sync_watermark `` gains ``verified_seq `` (the server seq through which
+#: the store's CONTENT is verified by local apply — a snapshot restore pins
+#: it at 0) and ``rebuild_pending `` (a crash-safe verified-rebuild flag).
+SCHEMA_VERSION = 35
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -1570,8 +1574,68 @@ class LocalStore:
             )
 
     @_synchronized
+    def verified_seq(self, workspace_id: str) -> int:
+        """Return the server seq through which content is verified by local apply."""
+        row = self._conn.execute(
+            "SELECT verified_seq FROM sync_watermark WHERE workspace_id = ?", (workspace_id,)
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    @_synchronized
+    def set_verified_seq(self, workspace_id: str, seq: int) -> None:
+        """Persist the content-verification seq watermark (the upload gate's anchor)."""
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO sync_watermark (workspace_id, cursor_seq, restore_epoch, verified_seq)"
+                " VALUES (?, 0, 0, ?)"
+                " ON CONFLICT(workspace_id) DO UPDATE SET verified_seq = excluded.verified_seq",
+                (workspace_id, seq),
+            )
+
+    @_synchronized
+    def rebuild_pending(self, workspace_id: str) -> bool:
+        """Whether a verified rebuild is mid-flight (pulls skip the server snapshot)."""
+        row = self._conn.execute(
+            "SELECT rebuild_pending FROM sync_watermark WHERE workspace_id = ?", (workspace_id,)
+        ).fetchone()
+        return bool(row[0]) if row is not None else False
+
+    @_synchronized
+    def set_rebuild_pending(self, workspace_id: str, pending: bool) -> None:
+        """Persist the crash-safe verified-rebuild flag."""
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO sync_watermark (workspace_id, cursor_seq, restore_epoch, rebuild_pending)"
+                " VALUES (?, 0, 0, ?)"
+                " ON CONFLICT(workspace_id) DO UPDATE SET rebuild_pending = excluded.rebuild_pending",
+                (workspace_id, int(pending)),
+            )
+
+    @_synchronized
+    def pending_outbox_count(self, workspace_id: str) -> int:
+        """Return the number of unsent (pending) outbox rows for a workspace."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) FROM relay_outbox WHERE workspace_id = ? AND state = 'pending'", (workspace_id,)
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    @_synchronized
     def wipe(self, workspace_id: str) -> None:
         """Delete every piece of local state for a workspace (all tables)."""
+        self._wipe_tables(workspace_id, keep_outbox=False)
+
+    @_synchronized
+    def wipe_derived(self, workspace_id: str, *, keep_outbox: bool = False) -> None:
+        """Wipe the derived projection (packages/store ``store.reset()`` parity).
+
+        With ``keep_outbox=True`` (the verified-rebuild path, the TS
+        ``outbox.parkUnsent()`` + ``requeueParked()`` equivalent), unsent
+        ``pending`` outbox envelopes survive the wipe so the post-replay push
+        re-authors them; stale quarantined rows do not survive.
+        """
+        self._wipe_tables(workspace_id, keep_outbox=keep_outbox)
+
+    def _wipe_tables(self, workspace_id: str, *, keep_outbox: bool) -> None:
         node_ids = [
             row[0] for row in self._conn.execute("SELECT id FROM nodes WHERE workspace_id = ?", (workspace_id,))
         ]
@@ -1600,7 +1664,12 @@ class LocalStore:
                 self._conn.execute(f"DELETE FROM class_property WHERE class_id IN ({placeholders})", node_ids)
                 self._conn.execute(f"DELETE FROM node_stats WHERE node_id IN ({placeholders})", node_ids)
             self._conn.execute("DELETE FROM nodes WHERE workspace_id = ?", (workspace_id,))
-            self._conn.execute("DELETE FROM relay_outbox WHERE workspace_id = ?", (workspace_id,))
+            if keep_outbox:
+                self._conn.execute(
+                    "DELETE FROM relay_outbox WHERE workspace_id = ? AND state != 'pending'", (workspace_id,)
+                )
+            else:
+                self._conn.execute("DELETE FROM relay_outbox WHERE workspace_id = ?", (workspace_id,))
             self._conn.execute("DELETE FROM relay_operations WHERE workspace_id = ?", (workspace_id,))
             self._conn.execute("DELETE FROM sync_watermark WHERE workspace_id = ?", (workspace_id,))
             self._conn.execute("DELETE FROM workspace_feature WHERE workspace_id = ?", (workspace_id,))
@@ -6431,7 +6500,9 @@ def _migrate_v1(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS sync_watermark (
             workspace_id TEXT PRIMARY KEY,
             cursor_seq INTEGER NOT NULL DEFAULT 0,
-            restore_epoch INTEGER NOT NULL DEFAULT 0
+            restore_epoch INTEGER NOT NULL DEFAULT 0,
+            verified_seq INTEGER NOT NULL DEFAULT 0,
+            rebuild_pending INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS workspace_key_epoch (
             workspace_id TEXT PRIMARY KEY,
@@ -7812,6 +7883,18 @@ def _migrate_v34(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_v35(conn: sqlite3.Connection) -> None:
+    """v35 — verified-replay watermark + crash-safe rebuild flag on sync_watermark."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sync_watermark ("
+        "workspace_id TEXT PRIMARY KEY, cursor_seq INTEGER NOT NULL DEFAULT 0, "
+        "restore_epoch INTEGER NOT NULL DEFAULT 0, verified_seq INTEGER NOT NULL DEFAULT 0, "
+        "rebuild_pending INTEGER NOT NULL DEFAULT 0)"
+    )
+    LocalStore._add_column_if_missing(conn, "sync_watermark", "verified_seq", "INTEGER NOT NULL DEFAULT 0")
+    LocalStore._add_column_if_missing(conn, "sync_watermark", "rebuild_pending", "INTEGER NOT NULL DEFAULT 0")
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -7847,4 +7930,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (32, _migrate_v32),
     (33, _migrate_v33),
     (34, _migrate_v34),
+    (35, _migrate_v35),
 )
