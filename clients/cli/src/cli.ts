@@ -107,7 +107,7 @@ import { expandAssetInputs, uploadAssetFile, assertObjectExists } from "./assets
 import { parseCslJson } from "./csl-json.js";
 import { parseKoreaderSidecar } from "./koreader.js";
 import { CliError, EXIT } from "./exit-codes.js";
-import { ensureAccountPrivateSeed, openLocalWorkspace, type KeySource, type LocalWorkspace } from "./local-workspace.js";
+import { ensureAccountPrivateSeed, openLocalWorkspace, probeMachineCustody, type KeySource, type LocalWorkspace } from "./local-workspace.js";
 import {
   createSharedSpace,
   openSharedSpaceById,
@@ -314,7 +314,8 @@ function resolveKey(
 // --- command handlers --------------------------------------------------------
 
 async function objectGet(ctx: CommandContext, id: string): Promise<void> {
-  const body = await (await ctx.local()).getObjectFresh(id);
+  const local = await ctx.local();
+  const body = await local.getObjectFresh(id);
   if (ctx.opts.json !== true && ctx.io.isTty === true) {
     ctx.io.stderr.write(`${objectMembershipLines(body.object)}\n\n`);
   }
@@ -2343,7 +2344,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.1";
+export const CLI_VERSION = "4.7.2";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -2497,17 +2498,23 @@ async function doctor(command: Command): Promise<void> {
         }>("/api/workspaces");
         const entry = (listing.workspaces ?? []).find((candidate) => candidate.id === workspaceId);
         if (entry?.encrypted === true) {
-          const unlocked =
+          const cached =
             cachedMasterKey(statePath, stateKey) !== undefined ||
             cachedMasterKey(statePath, server ?? "") !== undefined;
+          // A machine-custody credential unlocks without a password or a
+          // cache (the master unwraps from the key itself) — not "locked".
+          const machineCustody = cached ? false : await probeMachineCustody(client.server, client.apiKey, fetch);
+          const unlocked = cached || machineCustody;
           push(
             "keyed workspace",
             true,
-            unlocked
+            cached
               ? "encrypted — the workspace key is cached on this machine (unlocked)"
-              : entry.role === "operator"
-                ? "encrypted — this credential is the operator key: content reads need `notees auth login`, then `notees auth unlock`"
-                : "encrypted — run `notees auth unlock` (uses NOTEES_EMAIL/NOTEES_PASSWORD once, caches the key)",
+              : machineCustody
+                ? "encrypted — this credential carries machine custody: no password needed (unlocked)"
+                : entry.role === "operator"
+                  ? "encrypted — this credential is the operator key: content reads need `notees auth login`, then `notees auth unlock`"
+                  : "encrypted — run `notees auth unlock` (uses NOTEES_EMAIL/NOTEES_PASSWORD once, caches the key)",
             EXIT.ok,
           );
         }
@@ -5382,9 +5389,20 @@ function todayIsoLocal(): string {
   return `${y}-${m}-${d}`;
 }
 
-/** Ensure a date-chain node exists (content-addressed id). GET-then-create —
- *  the deterministic id makes the race converge on the loser's 409, which we
- *  treat as "already there". */
+/**
+ * Ensure a date-chain node exists (content-addressed id) and HEAL a stray
+ * one — full parity with the web client's ensureDateChain: pre-guard writers
+ * left chain nodes parentless, mis-parented, mislabeled (ISO-dashed
+ * content), or trashed, and a broken level fails every deeper create
+ * (MoveGuardError / NotFoundError) — which a silent skip turned into
+ * "ensure prints ids for nodes that don't exist".
+ *
+ * Existence is GET-then-heal-then-create: each heal is one op, idempotent,
+ * issued only while the stored level actually differs. The create's catch
+ * tolerates ONLY the raced-create convergence (the deterministic id makes
+ * the loser's already-exists mean "there", verified against the store); any
+ * other failure rethrows — the command must not swallow a broken chain.
+ */
 async function ensureChainNode(
   ctx: CommandContext,
   id: string,
@@ -5393,7 +5411,25 @@ async function ensureChainNode(
   parentId: string | null,
 ): Promise<void> {
   const local = await ctx.local();
-  if (local.store.getNode(id) !== undefined) return;
+  const existing = local.store.getNode(id);
+  if (existing !== undefined) {
+    if (existing.is_active !== 1) {
+      await local.restoreObject(id);
+    }
+    if ((existing.parent_id ?? null) !== parentId) {
+      await local.submit(
+        "object.move",
+        { objectId: id, parentId },
+        [id, ...(parentId !== null ? [parentId] : [])],
+      );
+    }
+    const first = (JSON.parse(existing.content ?? "[]") as Array<{ type?: unknown; text?: unknown }>)[0];
+    const text = first !== undefined && first.type === "text" ? String(first.text ?? "") : "";
+    if (text !== label) {
+      await local.updateObject(id, { contentAst: [{ type: "text", text: label }] });
+    }
+    return;
+  }
   try {
     await local.createObject({
       id,
@@ -5402,8 +5438,10 @@ async function ensureChainNode(
       classIds: [classId],
       name: label,
     });
-  } catch {
-    // Conflict: another writer created it — the chain node exists either way.
+  } catch (error) {
+    if (local.store.getNode(id) === undefined) throw error;
+    // Raced create: the deterministic id converged on another writer's
+    // envelope — the chain node exists either way.
   }
 }
 
@@ -5498,6 +5536,20 @@ async function dateEnsure(ctx: CommandContext, isoDate: string): Promise<void> {
   await ensureChainNode(ctx, ids.month, dateNodeLabel(parts, "month"), SYSTEM_CLASS_UUIDS.month, ids.year);
   await ensureChainNode(ctx, ids.day, dateNodeLabel(parts, "day"), SYSTEM_CLASS_UUIDS.day, ids.month);
   emit(ctx, `${ids.day}\n`, { yearId: ids.year, monthId: ids.month, dayId: ids.day });
+}
+
+/**
+ * The bare `notees date <YYYYMMDD>` argument: the compact calendar date
+ * (ISO 8601 basic format) converted to the dashed form the ensure path
+ * parses. Fail loud on anything else — a malformed date must never silently
+ * address a nearby day.
+ */
+function parseCompactDateArg(compact: string): string {
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(compact);
+  if (match === null) {
+    failUsage(`notees date expects a compact date YYYYMMDD (got ${JSON.stringify(compact)}) — or "notees date ensure YYYY-MM-DD"`);
+  }
+  return `${match[1]}-${match[2]}-${match[3]}`;
 }
 
 /** `notees journal`: daily notes, newest first. */
@@ -6703,7 +6755,13 @@ function buildProgram(): Command {
       await today(ctxOf(command), options);
     });
 
-  const date = program.command("date").description("date-chain operations (the deterministic daily-note hierarchy)");
+  const date = program.command("date").description("date-chain operations (the deterministic daily-note hierarchy; bare `notees date [YYYYMMDD]` ensures the chain — today when the date is omitted)");
+  date
+    .argument("[YYYYMMDD]", "ensure the chain for this compact date (default: today)")
+    .action(async (compact: string | undefined, _options: object, command: Command) => {
+      const iso = compact === undefined ? todayIsoLocal() : parseCompactDateArg(compact);
+      await dateEnsure(ctxOf(command), iso);
+    });
   date
     .command("ensure <YYYY-MM-DD>")
     .description(

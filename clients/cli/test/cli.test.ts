@@ -3070,6 +3070,72 @@ describe("date ensure", () => {
     expect(await h.runCli("date", "ensure", "not-a-date")).toBe(EXIT.usage);
     expect(await h.runCli("date", "ensure", "2024-13-01")).toBe(EXIT.usage);
   });
+
+  it("bare `notees date YYYYMMDD` ensures the chain (today when omitted); malformed compact dates fail as usage", async () => {
+    const h = harness;
+    const ids = chainNodeIds("2024-02-29");
+    // Compact ISO basic form — the capture flows' shape.
+    expect(await h.runCli("--json", "date", "20240229")).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText)).toEqual({ yearId: ids.year, monthId: ids.month, dayId: ids.day });
+    expect(await h.runCli("--json", "object", "get", ids.day)).toBe(EXIT.ok);
+    // Bare = today: the local date chain exists and the day is gettable.
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayIds = chainNodeIds(todayIso);
+    expect(await h.runCli("date")).toBe(EXIT.ok);
+    expect(h.io.stdoutText.trim()).toBe(todayIds.day);
+    expect(await h.runCli("--json", "object", "get", todayIds.day)).toBe(EXIT.ok);
+    // Garbage compact dates never silently address a nearby day.
+    expect(await h.runCli("date", "2024-02-30")).toBe(EXIT.usage);
+    expect(h.io.stderrText).toContain("YYYYMMDD");
+    expect(await h.runCli("date", "yesterday")).toBe(EXIT.usage);
+  });
+
+  it("heals a stray chain node (pre-guard label) instead of skipping it — the chain is real afterwards", async () => {
+    const h = harness;
+    // A date no other spec touches (the healthy specs own 2024-02-29).
+    const ids = chainNodeIds("2025-03-15");
+    // An old-writer year node: the right id, parentless (the legal standalone
+    // birth shape), but carrying the ISO-dashed label instead of the compact
+    // form and no class set — the state the web client's ensureDateChain
+    // already heals. The CLI ensure must heal it too, not skip it. When the
+    // chain already exists (a sibling spec built it), demote the label back
+    // to the stray shape first.
+    const created = await h.runCli("--json", "object", "create", "--id", ids.year, "--name", "2025");
+    if (created !== EXIT.ok) {
+      expect(await h.runCli("--json", "object", "update", ids.year, "--content", JSON.stringify([{ type: "text", text: "2025" }]))).toBe(EXIT.ok);
+    }
+    expect(await h.runCli("--json", "date", "ensure", "2025-03-15")).toBe(EXIT.ok);
+    // The content healed to the compact contract (the lookup/sort form the
+    // journal relies on; a date node's DISPLAY name is id-derived — "2025" —
+    // so the heal shows in contentAst, not name)…
+    expect(await h.runCli("--json", "object", "get", ids.year)).toBe(EXIT.ok);
+    const year = JSON.parse(h.io.stdoutText).object as { name: string; contentAst: Array<{ type: string; text: string }> };
+    expect(year.name).toBe("2025");
+    expect(year.contentAst).toEqual([{ type: "text", text: "20250000" }]);
+    // …and the deeper levels exist under it: the day chain is real.
+    expect(await h.runCli("--json", "object", "get", ids.day)).toBe(EXIT.ok);
+    const day = JSON.parse(h.io.stdoutText).object as { parentId: string; classIds: string[] };
+    expect(day.parentId).toBe(ids.month);
+    expect(day.classIds).toContain(SYSTEM_CLASS_UUIDS.day);
+  });
+
+  it("fails loud when the chain cannot be created — it never prints ids for nodes that don't exist", async () => {
+    const h = harness;
+    const spy = vi
+      .spyOn(LocalWorkspace.prototype, "createObject")
+      .mockRejectedValueOnce(new Error("apply refused by fixture"));
+    try {
+      const code = await h.runCli("--json", "date", "ensure", "2024-03-01");
+      expect(code).toBe(EXIT.domain);
+      expect(h.io.stderrText).toContain("apply refused by fixture");
+      expect(h.io.stdoutText).not.toContain("00000000-0000-0000-00dd-202403010000");
+    } finally {
+      spy.mockRestore();
+    }
+    // The failed ensure created nothing.
+    expect(await h.runCli("--json", "object", "get", "00000000-0000-0000-00dd-202403010000")).toBe(EXIT.domain);
+  });
 });
 
 describe("property schema verbs", () => {
@@ -5368,6 +5434,20 @@ describe("covers (one-gesture cover)", () => {
     const drift = checks.find((c) => c.check === "cli/server version drift");
     expect(drift).toBeDefined();
     expect(drift!.ok).toBe(true); // test server builds from the same tree
+  });
+
+  it("doctor counts machine custody as unlocked — no false 'run auth unlock' for a custody-carrying key with an empty cache", async () => {
+    const h = harness;
+    // The harness key IS machine-custody (keyWorkspaceForHarness). Force the
+    // cache empty first so the spec holds no matter what a sibling spec
+    // cached in the shared state file.
+    expect(await h.runCli("--json", "auth", "lock")).toBe(EXIT.ok);
+    expect(await h.runCli("--json", "doctor")).toBe(EXIT.ok);
+    const checks = JSON.parse(h.io.stdoutText).checks as Array<{ check: string; detail: string }>;
+    const keyed = checks.find((c) => c.check === "keyed workspace");
+    expect(keyed).toBeDefined();
+    expect(keyed!.detail).toContain("machine custody");
+    expect(keyed!.detail).not.toContain("run `notees auth unlock`");
   });
 });
 

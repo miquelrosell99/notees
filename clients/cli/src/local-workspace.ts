@@ -478,9 +478,28 @@ async function unlockFromMachineKey(
 
 export type MasterCryptoKey = Parameters<typeof unwrapWorkspaceKey>[0];
 
+/**
+ * Doctor's custody probe: does THIS credential carry machine custody (the
+ * wrapped master answers to a key derived from the API key itself — no
+ * password, no cache)? Advisory-only boolean; never throws.
+ */
+export async function probeMachineCustody(base: string, apiKey: string, fetchImpl: typeof fetch): Promise<boolean> {
+  try {
+    const response = await fetchImpl(`${base}/api/api-keys/self/custody`, {
+      headers: { "x-api-key": apiKey },
+    });
+    if (!response.ok) return false;
+    const body = (await response.json()) as { salt: string; wrappedMaster: string };
+    const machineKey = await importMasterKey(deriveMachineKey(apiKey, b64uDecode(body.salt)));
+    await unwrapWorkspaceKey(machineKey, body.wrappedMaster);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Resolve the account master key via cache → machine-key custody → password unlock (caching on password success). */
-export async function resolveAccountMasterKey(options: {
-  base: string;
+export async function resolveAccountMasterKey(options: {  base: string;
   apiKey: string;
   fetchImpl?: typeof fetch;
   statePath?: string;

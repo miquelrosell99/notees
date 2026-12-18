@@ -91,6 +91,8 @@ The runner persists cursors, mappings, converted queues, and rejected inputs ato
 
 **Read-miss truth (`object get` / `object children`):** the CLI is local-first — reads serve from the per-workspace derived store after a bootstrap sync, and there is no server content route to fall back to (the relay is zero-knowledge). A miss therefore runs ONE confirmation sync and re-reads before concluding absence. The 404 that finally lands carries the evidence in `error.details`: `status: 404`, `localNodes`, `cursorSeq` — and `stale: true` + `syncError` when the store could not prove absence (the confirmation sync failed, or `notees serve`'s best-effort offline path is serving the last synced store). A stale 404 says "may be stale", never a bare "does not exist".
 
+**Date-chain ensure (`notees date` / `date ensure` / `today`):** the year → month → day nodes ride deterministic content-addressed ids (`@notees/domain` `chainNodeIds`), so ensure is idempotent and ensure-then-link converges across clients. An existing chain node is HEALED, not skipped — full parity with the web client's `ensureDateChain`: trashed → restored, mis-parented → moved to its deterministic chain parent, mislabeled (the pre-guard ISO-dashed content) → rewritten to the compact label, one op per stray, only while it actually differs. If a level cannot be created or healed, the command fails loud — it never prints `{yearId, monthId, dayId}` for a chain that doesn't exist.
+
 | Command | Purpose | Common flags |
 |---|---|---|
 | `object` | create / read / update / move / merge / list objects | `create --id <uuid>`, `create --batch`, `get --ids`, `merge --dry-run` |
@@ -99,7 +101,7 @@ The runner persists cursors, mappings, converted queues, and rejected inputs ato
 | `property` | property schemas and class bindings | `create --type`, `bind`, `audit [--apply --to]`, `delete --yes` |
 | `search` | plain-text (FTS) or query-language search | (grammar in `search --help`) |
 | `today` | open today's daily note | `--append` |
-| `date` | the deterministic date chain | `ensure <YYYY-MM-DD>` |
+| `date` | ensure the deterministic date chain (bare `date [YYYYMMDD]` = ensure, today when omitted) | `ensure <YYYY-MM-DD>` |
 | `journal` | list daily notes, newest first | `--limit` |
 | `class` | class membership, extends, bulk remap, the parentless render contract | `list --tree`, `remap --dry-run`, `render-as` |
 | `tag` | tag membership (a tag is any page) | `assign`, `unassign` |
