@@ -116,7 +116,7 @@ overlay/widget behavior still needs an Android device pass.
 | Selection/DnD | Multi-block selection + previews | Single-block DnD; selection exists | Partial |
 | Prose/condensed | Page triad + condensed layer | Collection list/card/table | Open |
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
-| Embeds | Live read-only transclusion | Placeholder token | Open |
+| Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
 | Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |

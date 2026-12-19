@@ -29,7 +29,8 @@ not mean a feature is complete.
 | Query result execution and aggregation | QueryNodeSection | Shipped |
 | Query tabs, views, live-preview editing, export | QueryNodeSection | Shipped — hosted tabs, view switcher, export, live draft preview, Revert, close-to-discard, invalid-query states |
 | Assets and voice recording | Asset pipeline | Shipped |
-| Templates, tables, embeds, comments/history | Page surfaces | Partial/in progress |
+| Embeds (live read-only transclusion + cards) | `EmbedView` / `EmbedCardView` | Shipped — lone-block full subtree, small/wide cards, cycle/unavailable guards, offline reads |
+| Templates, tables, comments/history | Page surfaces | Partial/in progress |
 | Full property and class editing | Metadata surfaces | Partial |
 | displayTemplate and derived-citekey reference titles | `displayTemplateTitle.ts` + sources authority | Shipped — list/card/table/search/picker/breadcrumb chrome, dual-key placeholders, effective properties, refs, deterministic collision handling, content-title/offline fallbacks |
 
