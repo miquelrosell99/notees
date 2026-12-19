@@ -55,11 +55,17 @@ The focused-block toolbar keeps the daily actions on one phone-width row;
 the selection and caret, images insert as positioned asset blocks through the
 offline upload queue, and audio opens the same recorder as the page's microphone
 button. Block creation, collapse, task, and property controls have 48dp touch
-targets and accessible labels. Enter splits a block at the caret; Shift+Enter
-inserts an in-block hard break, and Tab / Shift+Tab change indentation. The
+targets and accessible labels. Light and dark modes resolve through one theme
+at both app layers, with mode-correct icon foregrounds. Editor snapshots
+preserve class/tag relations, ordering, and node fields. Enter splits a block
+at the caret; Shift+Enter inserts an in-block hard break, and Tab / Shift+Tab
+change indentation. The
 block menu writes numbered, alphabetical, and Roman list styles, whose markers
-derive from the contiguous same-style sibling run. Class pills are draggable
-and persist their order through `class.reorder`.
+derive from the contiguous same-style sibling run. Page and block class pills
+share add, remove, reorder, edit, open, and shelve actions. Inline class links
+replace duplicate pills; removing their membership dissolves the links before
+unassigning. Compact block rows show the first class and a **+N** management
+sheet containing every assignment, and journal-class removal is locked.
 
 The **Shelve** is the native counterpart of the web's right-rail peek cards.
 Every opened node joins one ordered bottom panel, with recency on reopen,
@@ -70,8 +76,13 @@ without leaving the current editor. It is UI state only, never an operation.
 Query nodes run their default AST from the content token and support hosted
 custom tabs through the same node-scoped views API as the web. Tabs can be
 created, renamed, reordered, and deleted; results switch between outline and
-table, and export as Markdown. Offline reads use the last synchronized views;
-offline writes fail honestly instead of pretending to persist.
+table, and export as Markdown. The builder previews every structured or raw
+JSON edit locally, preserves scope, sorting, and aggregation, and offers
+**Revert**. Closing without **Apply** restores the stored result without a
+write; malformed JSON renders the invalid-query state. On phones the builder's
+logic and format controls sit below its full title. Offline reads use the
+last synchronized views; offline writes fail honestly instead of pretending to
+persist.
 
 Long-form writing emerges from nesting bullets, not from a document mode. That is a deliberate bet — the confident statement is: structure you got for free beats structure you typed as metadata.
 

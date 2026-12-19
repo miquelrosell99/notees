@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/models/node.dart';
+import 'package:notees/domain/query/builder_facts.dart';
 import 'package:notees/domain/query/query_ast.dart';
 import 'package:notees/domain/query/query_placeholders.dart';
 import 'package:notees/domain/query/query_runner.dart';
@@ -38,22 +39,24 @@ void main() {
   };
 
   String contentWithQuery(Map<String, dynamic> ast) => jsonEncode([
-        {'type': 'text', 'text': 'Tracked items'},
-        {'type': 'query', 'queryAst': ast},
-      ]);
+    {'type': 'text', 'text': 'Tracked items'},
+    {'type': 'query', 'queryAst': ast},
+  ]);
 
   Node resultNode(String uuid, String title) => Node(
-        id: 0,
-        uuid: uuid,
-        name: jsonEncode([{'type': 'text', 'text': title}]),
-        displayName: title,
-        isPage: true,
-        classesUuid: const [],
-        tagsUuid: const [],
-        isEmbedded: false,
-        createDate: '2026-11-01T09:00:00.000Z',
-        writeDate: '2026-11-01T09:00:00.000Z',
-      );
+    id: 0,
+    uuid: uuid,
+    name: jsonEncode([
+      {'type': 'text', 'text': title},
+    ]),
+    displayName: title,
+    isPage: true,
+    classesUuid: const [],
+    tagsUuid: const [],
+    isEmbedded: false,
+    createDate: '2026-11-01T09:00:00.000Z',
+    writeDate: '2026-11-01T09:00:00.000Z',
+  );
 
   Future<void> pumpSection(
     WidgetTester tester, {
@@ -62,17 +65,19 @@ void main() {
   }) async {
     final service = _FakeQueryService();
     final bus = StreamController<void>.broadcast();
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: QueryNodeSection(
-          source: source,
-          selfNodeId: host,
-          queryService: service,
-          onEditQuery: onEditQuery,
-          storeChanges: bus.stream,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QueryNodeSection(
+            source: source,
+            selfNodeId: host,
+            queryService: service,
+            onEditQuery: onEditQuery,
+            storeChanges: bus.stream,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
   }
 
@@ -121,17 +126,19 @@ void main() {
     final service = _FakeQueryService();
     final bus = StreamController<void>.broadcast();
     var opened = 0;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: QueryNodeSection(
-          source: contentWithQuery(plainAst),
-          selfNodeId: host,
-          queryService: service,
-          onEditQuery: () => opened += 1,
-          storeChanges: bus.stream,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QueryNodeSection(
+            source: contentWithQuery(plainAst),
+            selfNodeId: host,
+            queryService: service,
+            onEditQuery: () => opened += 1,
+            storeChanges: bus.stream,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
     await tester.runAsync(() async {
       service.pending.removeAt(0).complete([
@@ -150,6 +157,94 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('the real editor previews a draft and dismissing it restores '
+      'the stored result without a write', (tester) async {
+    final service = _FakeQueryService();
+    final bus = StreamController<void>.broadcast();
+    var commits = 0;
+    final block = BlockNode(
+      node: Node(
+        id: 1,
+        uuid: blockUuid,
+        name: contentWithQuery(plainAst),
+        displayName: '',
+      ),
+      controller: TextEditingController(text: 'Tracked items'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlockTreeEditor(
+            roots: [block],
+            classNames: const {},
+            dio: Dio(),
+            focusedNode: null,
+            onFocus: (_) {},
+            onDelete: (_) {},
+            onMove: (_, _, _) {},
+            onAddSibling: () {},
+            onAddChild: (_) {},
+            onIndent: (_) {},
+            onOutdent: (_) {},
+            onToggleCollapse: (_) {},
+            queryService: service,
+            hostNodeUuid: host,
+            storeChanges: bus.stream,
+            queryFactsLoader: () async =>
+                BuilderFacts(classes: const [], boundProperties: const []),
+            queryNodePicker: (_) async => null,
+            onCommitQuery: (_, _) async => commits += 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.runAsync(() async {
+      service.pending.removeAt(0).complete([
+        resultNode('20000000-0000-7000-8000-000000000001', 'Stored result'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Edit query'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ANY'));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester
+          .widget<QueryNodeSection>(find.byType(QueryNodeSection))
+          .previewActive,
+      isTrue,
+    );
+    expect(service.runs, hasLength(2));
+    expect(service.runs.last.ast.root.logic, 'or');
+    await tester.runAsync(() async {
+      service.pending.removeAt(0).complete([
+        resultNode('20000000-0000-7000-8000-000000000002', 'Draft result'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+    expect(find.text('Draft result'), findsOneWidget);
+    expect(commits, 0);
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(service.runs.last.ast.toJson(), plainAst);
+    await tester.runAsync(() async {
+      service.pending.removeAt(0).complete([
+        resultNode('20000000-0000-7000-8000-000000000001', 'Stored result'),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+    });
+    await tester.pump();
+    expect(find.text('Stored result'), findsOneWidget);
+    expect(find.text('Draft result'), findsNothing);
+    expect(commits, 0);
+  });
+
   testWidgets('BlockTreeEditor mounts the section for a query-classed '
       'block WITHOUT a token (the no-payload Set a query state)', (
     tester,
@@ -161,36 +256,38 @@ void main() {
       node: Node(
         id: 1,
         uuid: blockUuid,
-        name: jsonEncode([{'type': 'text', 'text': 'just text'}]),
+        name: jsonEncode([
+          {'type': 'text', 'text': 'just text'},
+        ]),
         displayName: '',
         classesUuid: const ['00000000-0000-0000-0001-000000000007'],
       ),
       controller: TextEditingController(text: 'just text'),
     );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BlockTreeEditor(
-          roots: [block],
-          classNames: const {
-            '00000000-0000-0000-0001-000000000007': 'query',
-          },
-          dio: Dio(),
-          focusedNode: null,
-          onFocus: (_) {},
-          onDelete: (_) {},
-          onMove: (_, _, _) {},
-          onAddSibling: () {},
-          onAddChild: (_) {},
-          onIndent: (_) {},
-          onOutdent: (_) {},
-          onToggleCollapse: (_) {},
-          queryService: service,
-          hostNodeUuid: host,
-          storeChanges: bus.stream,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlockTreeEditor(
+            roots: [block],
+            classNames: const {'00000000-0000-0000-0001-000000000007': 'query'},
+            dio: Dio(),
+            focusedNode: null,
+            onFocus: (_) {},
+            onDelete: (_) {},
+            onMove: (_, _, _) {},
+            onAddSibling: () {},
+            onAddChild: (_) {},
+            onIndent: (_) {},
+            onOutdent: (_) {},
+            onToggleCollapse: (_) {},
+            queryService: service,
+            hostNodeUuid: host,
+            storeChanges: bus.stream,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
 
     // The section mounts on the class-marked block; with no payload the

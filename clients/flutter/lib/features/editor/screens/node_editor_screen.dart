@@ -17,6 +17,7 @@ import '../../../core/routing/router.dart';
 import '../../../core/utils/ast_builder.dart';
 import '../../../core/utils/ast_stringifier.dart';
 import '../../../core/utils/class_icon_resolver.dart';
+import '../../../core/utils/class_links.dart';
 import '../../../core/utils/color_presets.dart';
 import '../../../core/utils/node_display_name.dart';
 import '../../../core/utils/node_icon.dart';
@@ -45,12 +46,12 @@ import '../widgets/aliased_node_row.dart';
 import '../widgets/aliases_sheet.dart';
 import '../widgets/alias_target_guard.dart';
 import '../widgets/block_tree_editor.dart';
+import '../widgets/class_pills.dart';
 import '../widgets/cover_image_widget.dart';
 import '../../record/recording_button.dart';
 import '../editor_text_actions.dart';
 import '../widgets/editor_inline_toolbar.dart';
 import '../../../shared/widgets/fleet_card.dart';
-import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
 import '../widgets/mention_picker.dart';
 import '../widgets/node_edit_modal.dart';
 import '../../../shared/widgets/node_picker.dart';
@@ -767,9 +768,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -778,15 +782,30 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       isTable: node.isTable,
       isAsset: node.isAsset,
       isComment: node.isComment,
+      isDeleted: node.isDeleted,
+      isArchived: node.isArchived,
       isPrivate: node.isPrivate,
       classes: node.classes,
+      classesUuid: node.classesUuid,
       tags: node.tags,
+      tagsUuid: node.tagsUuid,
       properties: node.properties,
       children: node.children,
       createDate: node.createDate,
       writeDate: node.writeDate,
+      updatedDate: node.updatedDate,
+      extendsUuid: node.extendsUuid,
+      title: node.title,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      classOrder: node.classOrder,
+      hlcPhysical: node.hlcPhysical,
+      hlcLogical: node.hlcLogical,
+      actorId: node.actorId,
+      coverAssetId: node.coverAssetId,
+      bannerAssetId: node.bannerAssetId,
+      aliasedNodeId: node.aliasedNodeId,
+      description: node.description,
       listStyle: node.listStyle,
     );
   }
@@ -799,9 +818,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -810,15 +832,30 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       isTable: node.isTable,
       isAsset: node.isAsset,
       isComment: node.isComment,
+      isDeleted: node.isDeleted,
+      isArchived: node.isArchived,
       isPrivate: node.isPrivate,
       classes: node.classes,
+      classesUuid: node.classesUuid,
       tags: node.tags,
+      tagsUuid: node.tagsUuid,
       properties: node.properties,
       children: node.children,
       createDate: node.createDate,
       writeDate: node.writeDate,
+      updatedDate: node.updatedDate,
+      extendsUuid: node.extendsUuid,
+      title: node.title,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      classOrder: node.classOrder,
+      hlcPhysical: node.hlcPhysical,
+      hlcLogical: node.hlcLogical,
+      actorId: node.actorId,
+      coverAssetId: node.coverAssetId,
+      bannerAssetId: node.bannerAssetId,
+      aliasedNodeId: node.aliasedNodeId,
+      description: node.description,
       listStyle: node.listStyle,
     );
   }
@@ -1146,9 +1183,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         workspaceId: workspaceId,
         activate: false,
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Added to shelve')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Added to shelve')));
     } catch (_) {}
   }
 
@@ -1564,9 +1601,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -1605,9 +1645,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: true,
       isDaily: node.isDaily,
@@ -1640,9 +1683,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -2442,65 +2488,19 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   Widget _buildClassPills(ColorScheme colors) {
-    if (_pageClassUuids.isEmpty) return const SizedBox.shrink();
-
-    final classByUuid = {for (final c in _classes) c.uuid: c};
-
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: _pageClassUuids.map((uuid) {
-          final cls = classByUuid[uuid];
-          final name = cls?.displayName ?? _classNames[uuid] ?? 'class';
-          final style = _classStyles[uuid];
-          final chipColor = style?.color ?? _linkColors[uuid] ?? colors.primary;
-          final icon = style?.icon;
-          final chip = ActionChip(
-            avatar:
-                icon != null && (icon.iconData != null || icon.emoji != null)
-                ? _ResolvedClassAvatar(icon: icon, size: 16, color: chipColor)
-                : Icon(MdiIcons.tagOutline, size: 16, color: chipColor),
-            label: Text(name),
-            labelStyle: TextStyle(color: chipColor),
-            backgroundColor: chipColor.withAlpha((0.10 * 255).round()),
-            side: BorderSide(
-              color: chipColor.withAlpha((0.30 * 255).round()),
-            ),
-            padding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _onClassTap(uuid),
-          );
-          return DragTarget<String>(
-            onWillAcceptWithDetails: (details) => details.data != uuid,
-            onAcceptWithDetails: (details) =>
-                _reorderClassIds(details.data, uuid),
-            builder: (context, candidateData, rejectedData) {
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                decoration: BoxDecoration(
-                  color: candidateData.isNotEmpty
-                      ? colors.primaryContainer.withAlpha((0.45 * 255).round())
-                      : null,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: LongPressDraggable<String>(
-                  data: uuid,
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: chip,
-                  ),
-                  childWhenDragging: Opacity(opacity: 0.35, child: chip),
-                  child: GestureDetector(
-                    onLongPress: () => _onClassLongPress(uuid),
-                    child: chip,
-                  ),
-                ),
-              );
-            },
-          );
-        }).toList(),
+      child: ClassPills(
+        classIds: _pageClassUuids,
+        names: _classNames,
+        styles: _classStyles,
+        source: _loadedPage?.name,
+        onOpen: _onClassTap,
+        onOpenInShelve: _openClassInShelve,
+        onEdit: _editClass,
+        onAdd: _addPageClass,
+        onRemove: _removeClass,
+        onReorder: _reorderClassIds,
       ),
     );
   }
@@ -2567,9 +2567,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       if (!mounted) return;
       // Update the row in place: drop the uuid from the block's local
       // projection (the flush already applied the op to the cache).
-      block.node = _copyNodeWithTags(
+      block.node = _copyNodeWithRelations(
         block.node,
-        block.node.tagsUuid.where((t) => t != tagUuid).toList(),
+        tagsUuid: block.node.tagsUuid.where((t) => t != tagUuid).toList(),
       );
       setState(() {});
     } catch (e) {
@@ -2612,10 +2612,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
             .where((b) => b.node.uuid == carrierUuid)
             .firstOrNull;
         if (block != null) {
-          block.node = _copyNodeWithTags(block.node, [
-            ...block.node.tagsUuid,
-            picked.uuid,
-          ]);
+          block.node = _copyNodeWithRelations(
+            block.node,
+            tagsUuid: [...block.node.tagsUuid, picked.uuid],
+          );
         }
         _tagNodes = {..._tagNodes, picked.uuid: picked};
         setState(() {});
@@ -2629,7 +2629,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  Node _copyNodeWithTags(Node node, List<String> tagsUuid) {
+  Node _copyNodeWithRelations(
+    Node node, {
+    List<String>? tagsUuid,
+    List<String>? classesUuid,
+  }) {
     return Node(
       id: node.id,
       uuid: node.uuid,
@@ -2637,9 +2641,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       displayName: node.displayName,
       icon: node.icon,
       color: node.color,
+      parentId: node.parentId,
       parentUuid: node.parentUuid,
+      pageId: node.pageId,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
+      position: node.position,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -2650,9 +2657,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       isComment: node.isComment,
       isPrivate: node.isPrivate,
       classes: node.classes,
-      classesUuid: node.classesUuid,
+      classesUuid: classesUuid ?? node.classesUuid,
       tags: node.tags,
-      tagsUuid: tagsUuid,
+      tagsUuid: tagsUuid ?? node.tagsUuid,
       properties: node.properties,
       children: node.children,
       createDate: node.createDate,
@@ -2679,16 +2686,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     HapticFeedback.selectionClick();
     setState(() => _pageClassUuids = next);
     try {
-      await service.reorderClasses(
-        objectId: widget.nodeUuid,
-        classIds: next,
-      );
+      await service.reorderClasses(objectId: widget.nodeUuid, classIds: next);
     } catch (e) {
       if (!mounted) return;
       setState(() => _pageClassUuids = previous);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not reorder classes: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not reorder classes: $e')));
     }
   }
 
@@ -2706,77 +2710,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       workspaceId: workspaceId,
       activate: false,
     );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Added to shelve')),
-    );
-  }
-
-  void _onClassLongPress(String classUuid) {
-    HapticFeedback.mediumImpact();
-    _showClassOptions(classUuid);
-  }
-
-  void _showClassOptions(String classUuid) {
-    final cls = _classes.where((c) => c.uuid == classUuid).firstOrNull;
-    if (cls == null) return;
-
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: false,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const BottomSheetDragHandle(),
-            ListTile(
-              leading: NodeIcon(
-                iconField: cls.icon,
-                size: 22,
-                fallbackIcon: MdiIcons.tagOutline,
-              ),
-              title: Text(cls.displayName),
-              subtitle: const Text('Class'),
-            ),
-            const Divider(),
-            ListTile(
-              leading: Icon(MdiIcons.openInApp),
-              title: const Text('Open'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _onClassTap(classUuid);
-              },
-            ),
-            ListTile(
-              leading: Icon(MdiIcons.dockBottom),
-              title: const Text('Open in shelve'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _openClassInShelve(classUuid);
-              },
-            ),
-            ListTile(
-              leading: Icon(MdiIcons.pencilOutline),
-              title: const Text('Edit'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _editClass(classUuid);
-              },
-            ),
-            ListTile(
-              leading: Icon(MdiIcons.linkOff),
-              title: const Text('Remove'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _removeClass(classUuid);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Added to shelve')));
   }
 
   Future<void> _editClass(String classUuid) async {
@@ -2831,26 +2767,141 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
-  Future<void> _removeClass(String classUuid) async {
-    final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
-    if (auth.syncService == null) return;
+  Future<void> _addPageClass() => _addClassToNode(_loadedPage);
 
+  Future<void> _addBlockClass(BlockNode block) => _addClassToNode(block.node);
+
+  Future<void> _addClassToNode(Node? node) async {
+    if (node == null) return;
+    final picked = await NodePicker.show(
+      context,
+      mode: NodePickerMode.classNode,
+    );
+    if (picked == null || !mounted || node.classesUuid.contains(picked.uuid)) {
+      return;
+    }
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null) return;
     try {
-      await auth.syncService!.enqueue(
+      await service.enqueue(
+        type: 'add_class',
+        nodeUuid: node.uuid,
+        classUuid: picked.uuid,
+      );
+      await service.flush();
+      if (!mounted) return;
+      if (node.uuid == widget.nodeUuid) {
+        await _reloadPage();
+      } else {
+        final block = _allBlocks()
+            .where((entry) => entry.node.uuid == node.uuid)
+            .firstOrNull;
+        if (block != null) {
+          block.node = _copyNodeWithRelations(
+            block.node,
+            classesUuid: [...block.node.classesUuid, picked.uuid],
+          );
+        }
+        setState(() {});
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not add class: $e')));
+      }
+    }
+  }
+
+  Future<void> _removeClass(String classUuid) =>
+      _removeClassFromNode(_loadedPage, classUuid);
+
+  Future<void> _removeBlockClass(BlockNode block, String classUuid) =>
+      _removeClassFromNode(block.node, classUuid);
+
+  Future<void> _removeClassFromNode(Node? node, String classUuid) async {
+    if (node == null) return;
+    if (isClassNonRemovable(classUuid)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Journal classes are identity-bearing — they can't be removed.",
+          ),
+        ),
+      );
+      return;
+    }
+    final auth = context.read<AuthProvider>();
+    final service = auth.syncService;
+    if (auth.dio == null || service == null) return;
+    try {
+      final tokens = contentTokensFromSource(node.name);
+      final next = dissolveClassLinks(
+        tokens,
+        classUuid,
+        _classNames[classUuid] ?? classUuid,
+      );
+      if (inlineLinkedClassIds(tokens).contains(classUuid)) {
+        await NodeRepository(
+          dio: auth.dio!,
+          syncService: service,
+        ).updateNode(node.uuid, name: jsonEncode(next));
+      }
+      await service.enqueue(
         type: 'remove_class',
-        nodeUuid: widget.nodeUuid,
+        nodeUuid: node.uuid,
         classUuid: classUuid,
       );
-      await auth.syncService!.flush();
+      await service.flush();
       if (!mounted) return;
-      await _reloadPage();
+      if (node.uuid == widget.nodeUuid) {
+        await _reloadPage();
+      } else {
+        final block = _allBlocks()
+            .where((entry) => entry.node.uuid == node.uuid)
+            .firstOrNull;
+        if (block != null) {
+          block.node = _copyNodeWithRelations(
+            _copyNodeWithName(block.node, jsonEncode(next)),
+            classesUuid: block.node.classesUuid
+                .where((id) => id != classUuid)
+                .toList(),
+          );
+        }
+        setState(() {});
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Could not remove class: $e')));
       }
+    }
+  }
+
+  Future<void> _reorderBlockClasses(
+    BlockNode block,
+    String draggedUuid,
+    String targetUuid,
+  ) async {
+    final previous = block.node.classesUuid;
+    final next = moveIdBefore(previous, draggedUuid, targetUuid);
+    if (next == previous) return;
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null) return;
+    setState(() {
+      block.node = _copyNodeWithRelations(block.node, classesUuid: next);
+    });
+    try {
+      await service.reorderClasses(objectId: block.node.uuid, classIds: next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        block.node = _copyNodeWithRelations(block.node, classesUuid: previous);
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not reorder classes: $e')));
     }
   }
 
@@ -2891,6 +2942,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onOpenTag: (tagUuid) => unawaited(_pushEditor(tagUuid)),
       onRemoveTag: _removeBlockTag,
       onAddTag: _addBlockTag,
+      classStyles: _classStyles,
+      onOpenClass: _onClassTap,
+      onOpenClassInShelve: _openClassInShelve,
+      onEditClass: _editClass,
+      onAddClass: _addBlockClass,
+      onRemoveClass: _removeBlockClass,
+      onReorderClass: _reorderBlockClasses,
       queryService: context.read<QueryService>(),
       hostNodeUuid: widget.nodeUuid,
       onOpenQueryResult: (uuid) => unawaited(_pushEditor(uuid)),
@@ -3178,29 +3236,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         ],
       ),
     );
-  }
-}
-
-class _ResolvedClassAvatar extends StatelessWidget {
-  const _ResolvedClassAvatar({
-    required this.icon,
-    required this.size,
-    required this.color,
-  });
-
-  final ParsedNodeIcon icon;
-  final double size;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    if (icon.emoji != null) {
-      return Text(
-        icon.emoji!,
-        style: TextStyle(fontSize: size * 0.9, height: 1.1),
-      );
-    }
-    return Icon(icon.iconData ?? MdiIcons.tagOutline, size: size, color: color);
   }
 }
 

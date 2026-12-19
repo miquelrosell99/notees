@@ -12,11 +12,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:notees/core/theme/generated/fleet_theme.g.dart';
+import 'package:notees/core/theme/theme_builder.dart';
 
 void main() {
-  final matrix = jsonDecode(
-    File('test/fixtures/parity_matrix.json').readAsStringSync(),
-  ) as Map<String, dynamic>;
+  final matrix =
+      jsonDecode(File('test/fixtures/parity_matrix.json').readAsStringSync())
+          as Map<String, dynamic>;
 
   int channelDelta(String a, String b) {
     final na = int.parse(a.substring(1), radix: 16);
@@ -25,12 +26,12 @@ void main() {
     return [d(16), d(8), d(0)].reduce((x, y) => x > y ? x : y);
   }
 
-  for (final accentEntry in (matrix['matrix'] as Map<String, dynamic>).entries) {
+  for (final accentEntry
+      in (matrix['matrix'] as Map<String, dynamic>).entries) {
     final accentId = accentEntry.key;
     final modes = accentEntry.value as Map<String, dynamic>;
     for (final modeEntry in modes.entries) {
-      final mode =
-          modeEntry.key == 'dark' ? Brightness.dark : Brightness.light;
+      final mode = modeEntry.key == 'dark' ? Brightness.dark : Brightness.light;
       final expected = Map<String, String>.from(modeEntry.value as Map);
 
       test('parity: $accentId / ${modeEntry.key}', () {
@@ -54,11 +55,25 @@ void main() {
 
   test('both modes are seed-tinted for every accent', () {
     for (final id in fleetAccentIds()) {
-      final dark = resolveFleetScheme(resolveFleetAccent(id, Brightness.dark), Brightness.dark);
-      final light = resolveFleetScheme(resolveFleetAccent(id, Brightness.light), Brightness.light);
+      final dark = resolveFleetScheme(
+        resolveFleetAccent(id, Brightness.dark),
+        Brightness.dark,
+      );
+      final light = resolveFleetScheme(
+        resolveFleetAccent(id, Brightness.light),
+        Brightness.light,
+      );
       // The tint must differ from the raw recipe bases — drops present.
       expect(dark.roles['background'], isNot('#141414'));
       expect(light.roles['background'], isNot('#f7f4ec'));
+    }
+  });
+
+  test('icon buttons inherit the foreground for both brightness modes', () {
+    for (final brightness in Brightness.values) {
+      final theme = buildNoteesTheme(brightness: brightness);
+      expect(theme.iconTheme.color, theme.colorScheme.onSurface);
+      expect(theme.primaryIconTheme.color, theme.colorScheme.onSurface);
     }
   });
 

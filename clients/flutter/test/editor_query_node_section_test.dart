@@ -96,6 +96,8 @@ void main() {
     ValueChanged<String>? onOpenNode,
     SectionViewsRepository? sectionViews,
     Future<void> Function(String viewId)? onEditCustomQuery,
+    bool previewActive = false,
+    Object? previewAst,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -109,6 +111,8 @@ void main() {
             queryNodeId: sectionViews == null ? null : 'query-block-1',
             sectionViews: sectionViews,
             storeChanges: bus.stream,
+            previewActive: previewActive,
+            previewAst: previewAst,
           ),
         ),
       ),
@@ -340,6 +344,60 @@ void main() {
     expect(find.text('true'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('—'), findsOneWidget); // the null cell read
+  });
+
+  testWidgets('a builder preview reruns locally, invalid JSON replaces stale '
+      'rows, and clearing it restores the stored query', (tester) async {
+    final service = _FakeQueryService();
+    final bus = StreamController<void>.broadcast();
+    await pumpSection(tester, service, bus, source: contentWithQuery(plainAst));
+    await finishRun(tester, service, [
+      resultNode('10000000-0000-7000-8000-000000000001', 'Stored result'),
+    ]);
+
+    final draft = <String, dynamic>{
+      ...plainAst,
+      'root': {
+        'type': 'group',
+        'logic': 'and',
+        'children': [
+          {'type': 'content', 'op': 'contains', 'value': 'draft'},
+        ],
+      },
+    };
+    await pumpSection(
+      tester,
+      service,
+      bus,
+      source: contentWithQuery(plainAst),
+      previewActive: true,
+      previewAst: draft,
+    );
+    expect(service.runs.last.ast.toJson(), draft);
+    await finishRun(tester, service, [
+      resultNode('10000000-0000-7000-8000-000000000002', 'Draft result'),
+    ]);
+    expect(find.text('Stored result'), findsNothing);
+    expect(find.text('Draft result'), findsOneWidget);
+
+    await pumpSection(
+      tester,
+      service,
+      bus,
+      source: contentWithQuery(plainAst),
+      previewActive: true,
+      previewAst: '{broken',
+    );
+    expect(find.text('invalid query'), findsOneWidget);
+    expect(find.text('Draft result'), findsNothing);
+
+    await pumpSection(tester, service, bus, source: contentWithQuery(plainAst));
+    expect(service.runs.last.ast.toJson(), plainAst);
+    await finishRun(tester, service, [
+      resultNode('10000000-0000-7000-8000-000000000001', 'Stored result'),
+    ]);
+    expect(find.text('Stored result'), findsOneWidget);
+    expect(find.text('invalid query'), findsNothing);
   });
 
   testWidgets('hosted tabs run their own AST and creating a view selects it', (

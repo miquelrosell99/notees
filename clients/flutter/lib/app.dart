@@ -177,8 +177,9 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
         // MaterialApp, which only injects Directionality and Theme below
         // itself — so provide both here, resolved to the same light/dark
         // theme the app renders with.
+        final resolvedTheme = isDark ? dark : light;
         return Theme(
-          data: isDark ? dark : light,
+          data: resolvedTheme,
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: AppLocker(
@@ -194,25 +195,24 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
                             child: FloatingCaptureBubble(
                               child: SyncStatusHost(
                                 child: RecordingSaveCoordinator(
-                                child: MaterialApp.router(
-                                  title: 'Notees',
-                                  debugShowCheckedModeBanner: false,
-                                  theme: light,
-                                  darkTheme: dark,
-                                  themeMode: _flutterThemeMode(
-                                    themeProvider.themeMode,
-                                  ),
-                                  routerConfig: _router,
-                                  builder: (context, child) => Column(
-                                    children: [
-                                      Expanded(
-                                        child: child ?? const SizedBox.shrink(),
-                                      ),
-                                      const OpenNodeShelve(),
-                                    ],
+                                  child: MaterialApp.router(
+                                    title: 'Notees',
+                                    debugShowCheckedModeBanner: false,
+                                    theme: resolvedTheme,
+                                    darkTheme: resolvedTheme,
+                                    themeMode: ThemeMode.light,
+                                    routerConfig: _router,
+                                    builder: (context, child) => Column(
+                                      children: [
+                                        Expanded(
+                                          child:
+                                              child ?? const SizedBox.shrink(),
+                                        ),
+                                        const OpenNodeShelve(),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
                               ),
                             ),
                           ),
@@ -227,14 +227,6 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
         );
       },
     );
-  }
-
-  ThemeMode _flutterThemeMode(AppThemeMode mode) {
-    return switch (mode) {
-      AppThemeMode.light => ThemeMode.light,
-      AppThemeMode.dark => ThemeMode.dark,
-      AppThemeMode.system => ThemeMode.system,
-    };
   }
 }
 

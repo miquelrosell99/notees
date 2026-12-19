@@ -21,13 +21,13 @@ not mean a feature is complete.
 |---|---|---|
 | Local-first diff saves and anchored structure | Block editor + operation log | Shipped |
 | Enter split/join, Tab indentation, caret chords | Outliner text core | In progress |
-| Inline marks, links, mentions, class pills | Block editor | Partial — class reorder + shelve shipped; overflow and inline dedup remain |
+| Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/shelve |
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
 | Multi-line paste and global undo/redo | Block editor + undo journal | In progress |
 | Drag/drop with previews and selection stacks | Outliner DnD | Partial — single-block reorder works |
 | Prose and condensed layers | View transforms | In progress |
 | Query result execution and aggregation | QueryNodeSection | Shipped |
-| Query tabs, views, live-preview editing, export | QueryNodeSection | Hosted tabs + view switcher + export shipped; live builder preview in progress |
+| Query tabs, views, live-preview editing, export | QueryNodeSection | Shipped — hosted tabs, view switcher, export, live draft preview, Revert, close-to-discard, invalid-query states |
 | Assets and voice recording | Asset pipeline | Shipped |
 | Templates, tables, embeds, comments/history | Page surfaces | Partial/in progress |
 | Full property and class editing | Metadata surfaces | Partial |

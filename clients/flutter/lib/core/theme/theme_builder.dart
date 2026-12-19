@@ -30,16 +30,20 @@ ThemeData buildNoteesTheme({
   final seed = seedOverride != null
       ? resolveFleetAccent('moss', brightness, dynamicSeed: seedOverride)
       : accent == AppAccent.dynamicColor
-          ? resolveFleetAccent('moss', brightness)
-          : resolveFleetAccent(accent.name, brightness);
+      ? resolveFleetAccent('moss', brightness)
+      : resolveFleetAccent(accent.name, brightness);
   final scheme = resolveFleetScheme(
     seed,
     brightness,
     oled: pureBlack && brightness == Brightness.dark,
   );
-  return buildFleetTheme(
+  final theme = buildFleetTheme(
     scheme,
     text: const FleetTextSpec(baseFamily: 'Roboto', contentFamily: 'Georgia'),
     fontFamily: 'Roboto',
+  );
+  return theme.copyWith(
+    iconTheme: IconThemeData(color: scheme.toColorScheme().onSurface),
+    primaryIconTheme: IconThemeData(color: scheme.toColorScheme().onSurface),
   );
 }

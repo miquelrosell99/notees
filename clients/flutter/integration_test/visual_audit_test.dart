@@ -50,6 +50,7 @@ import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
+import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
@@ -95,8 +96,10 @@ Future<void> main() async {
     }
   }
 
-  Future<void> pump(WidgetTester tester, [Duration d = const Duration(milliseconds: 300)]) =>
-      tester.pump(d);
+  Future<void> pump(
+    WidgetTester tester, [
+    Duration d = const Duration(milliseconds: 300),
+  ]) => tester.pump(d);
 
   Future<void> waitUntil(
     WidgetTester tester,
@@ -109,7 +112,9 @@ Future<void> main() async {
       await tester.pump(step);
       if (condition()) return;
     }
-    throw StateError('timed out waiting for ${waitingFor.isEmpty ? 'condition' : waitingFor}');
+    throw StateError(
+      'timed out waiting for ${waitingFor.isEmpty ? 'condition' : waitingFor}',
+    );
   }
 
   var stepFailed = false;
@@ -118,9 +123,9 @@ Future<void> main() async {
     try {
       await body();
       debugPrint('✅ $name');
-    } catch (e) {
+    } catch (e, stack) {
       stepFailed = true;
-      debugPrint('❌ $name failed: $e');
+      debugPrint('❌ $name failed: $e\n$stack');
     }
   }
 
@@ -150,618 +155,668 @@ Future<void> main() async {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  testWidgets(
-    'visual audit walk',
-    (tester) async {
-      final env = Platform.environment;
-      final serverUrl = env['NOTEES_AUDIT_SERVER'];
-      final serverUser = env['NOTEES_AUDIT_USER'];
-      final serverPassword = env['NOTEES_AUDIT_PASSWORD'];
-      final workspaceName = env['NOTEES_AUDIT_WORKSPACE'] ?? 'notas';
-      final bool serverMode =
-          serverUrl != null && serverUser != null && serverPassword != null;
+  testWidgets('visual audit walk', (tester) async {
+    final env = Platform.environment;
+    final serverUrl = env['NOTEES_AUDIT_SERVER'];
+    final serverUser = env['NOTEES_AUDIT_USER'];
+    final serverPassword = env['NOTEES_AUDIT_PASSWORD'];
+    final workspaceName = env['NOTEES_AUDIT_WORKSPACE'] ?? 'notas';
+    final bool serverMode =
+        serverUrl != null && serverUser != null && serverPassword != null;
 
-      // ---- one boot of the real app -------------------------------------
-      _connectivity.emit([ConnectivityResult.wifi]);
-      final tempDir = Directory.systemTemp.createTempSync('notees_visual_audit');
-      sqfliteFfiInit();
-      AppDatabase.debugDatabaseFactory = databaseFactoryFfi;
-      PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
+    // ---- one boot of the real app -------------------------------------
+    _connectivity.emit([ConnectivityResult.wifi]);
+    final tempDir = Directory.systemTemp.createTempSync('notees_visual_audit');
+    sqfliteFfiInit();
+    AppDatabase.debugDatabaseFactory = databaseFactoryFfi;
+    PathProviderPlatform.instance = _FakePathProviderPlatform(tempDir.path);
 
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      const notificationsChannel =
-          MethodChannel('dexterous.com/flutter/local_notifications');
-      messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
-        if (call.method == 'initialize') return true;
-        return null;
-      });
-      ConnectivityPlatform.instance = _connectivity;
-      const intentsChannel = MethodChannel('com.notees.notees/intents');
-      messenger.setMockMethodCallHandler(intentsChannel, (call) async {
-        switch (call.method) {
-          case 'getPendingQuickNoteTile':
-          case 'getPendingAudioNoteTile':
-            return false;
-          default:
-            return null;
-        }
-      });
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const notificationsChannel = MethodChannel(
+      'dexterous.com/flutter/local_notifications',
+    );
+    messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
+      if (call.method == 'initialize') return true;
+      return null;
+    });
+    ConnectivityPlatform.instance = _connectivity;
+    const intentsChannel = MethodChannel('com.notees.notees/intents');
+    messenger.setMockMethodCallHandler(intentsChannel, (call) async {
+      switch (call.method) {
+        case 'getPendingQuickNoteTile':
+        case 'getPendingAudioNoteTile':
+          return false;
+        default:
+          return null;
+      }
+    });
 
-      // Pretend to run on Android so the local SQLite store is "supported"
-      // and the app's plugin-gated bootstrap paths exercise their mocks.
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    // Pretend to run on Android so the local SQLite store is "supported"
+    // and the app's plugin-gated bootstrap paths exercise their mocks.
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-      SharedPreferences.setMockInitialValues({
-        'onboarding_completed': true,
-        // Optional audit override: render the whole walk under a specific
-        // fleet accent (NOTEES_AUDIT_ACCENT=margin) for tinted-surface
-        // captures. Absent = the Monochrome default.
-        if (env['NOTEES_AUDIT_ACCENT'] != null)
-          'accent': env['NOTEES_AUDIT_ACCENT']!,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      // The restore pipeline opens the downloaded snapshot through the
-      // platform SQLCipher channel by default — route it to ffi (no plugin
-      // on the test host) so a real restore can run.
-      NodeCacheRepository.snapshotDbOpener =
-          (path) => databaseFactoryFfi.openDatabase(path);
-      await tester.pumpWidget(NoteesApp(
+    SharedPreferences.setMockInitialValues({
+      'onboarding_completed': true,
+      // Optional audit override: render the whole walk under a specific
+      // fleet accent (NOTEES_AUDIT_ACCENT=margin) for tinted-surface
+      // captures. Absent = the Monochrome default.
+      if (env['NOTEES_AUDIT_ACCENT'] != null)
+        'accent': env['NOTEES_AUDIT_ACCENT']!,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    // The restore pipeline opens the downloaded snapshot through the
+    // platform SQLCipher channel by default — route it to ffi (no plugin
+    // on the test host) so a real restore can run.
+    NodeCacheRepository.snapshotDbOpener = (path) =>
+        databaseFactoryFfi.openDatabase(path);
+    await tester.pumpWidget(
+      NoteesApp(
         prefs: prefs,
         serverRepository: ServerRepository(prefs: prefs),
         secureStorage: const SecureStorage(),
-      ));
-      await pump(tester, const Duration(milliseconds: 400));
-      await pump(tester, const Duration(milliseconds: 400));
+      ),
+    );
+    await pump(tester, const Duration(milliseconds: 400));
+    await pump(tester, const Duration(milliseconds: 400));
 
-      // ---- sign in (server) or local session ----------------------------
-      await step('connect and sign in', () async {
-        if (serverMode) {
-          await waitUntil(tester, () => tester.any(find.text('Server URL')),
-              waitingFor: 'server setup');
+    // ---- sign in (server) or local session ----------------------------
+    await step('connect and sign in', () async {
+      if (serverMode) {
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Server URL')),
+          waitingFor: 'server setup',
+        );
 
-          await pause('00a-server-setup', size: '900x720');
-          await capture('00a-server-setup');
+        await pause('00a-server-setup', size: '900x720');
+        await capture('00a-server-setup');
 
-          await tester.enterText(find.byType(TextFormField).first, serverUrl);
-          await tester.tap(find.widgetWithText(FilledButton, 'Connect'));
-          await waitUntil(tester, () => tester.any(find.text('Sign in')),
-              maxSteps: 80, waitingFor: 'login screen');
+        await tester.enterText(find.byType(TextFormField).first, serverUrl);
+        await tester.tap(find.widgetWithText(FilledButton, 'Connect'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Sign in')),
+          maxSteps: 80,
+          waitingFor: 'login screen',
+        );
 
-          await pause('00b-login', size: '900x720');
-          await capture('00b-login');
+        await pause('00b-login', size: '900x720');
+        await capture('00b-login');
 
-          await tester.enterText(
-              find.byType(TextFormField).at(0), serverUser);
-          await tester.enterText(
-              find.byType(TextFormField).at(1), serverPassword);
-          await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-          // Sign-in → workspace list → (tap workspace) → shell.
-          final workspaceTile = find.byWidgetPredicate(
-            (w) =>
-                w is Text &&
-                (w.data?.toLowerCase() ?? '') == workspaceName.toLowerCase(),
-          );
-          await waitUntil(
-            tester,
-            () =>
-                workspaceTile.evaluate().isNotEmpty ||
-                tester.any(find.byType(NavigationBar)),
-            maxSteps: 120,
-            waitingFor: 'workspace list or shell',
-          );
-          if (tester.any(find.text('Two-factor authentication'))) {
-            fail('two-factor challenge surfaced — the audit cannot proceed');
-          }
-          if (!tester.any(find.byType(NavigationBar)) &&
-              workspaceTile.evaluate().isNotEmpty) {
-            await pause('00c-workspaces', size: '900x720');
-            await capture('00c-workspaces');
-            await tester.tap(workspaceTile.first);
-            // The open is slow over a real link (round trips + possible
-            // password KDF) and the manager covers itself with a busy
-            // barrier while it runs — give the unlock banner / the shell a
-            // generous budget.
-            await waitUntil(
-              tester,
-              () =>
-                  tester.any(find.text('Unlock')) ||
-                  tester.any(find.byType(NavigationBar)) ||
-                  tester.any(find.byType(NavigationRail)),
-              maxSteps: 240,
-              step: const Duration(milliseconds: 500),
-              waitingFor: 'unlock affordance or shell',
-            );
-            if (tester.any(find.text('Unlock'))) {
-              await tester.tap(find.text('Unlock').first);
-              await waitUntil(
-                tester,
-                () => tester.any(find.text('Unlock workspace')),
-                waitingFor: 'unlock dialog',
-              );
-              await pause('00c2-unlock-dialog', size: '900x720');
-              await capture('00c2-unlock-dialog');
-              await tester.enterText(
-                find.byType(TextFormField).first,
-                serverPassword,
-              );
-              await tester.tap(
-                find.descendant(
-                  of: find.byType(AlertDialog),
-                  matching: find.widgetWithText(FilledButton, 'Unlock'),
-                ),
-              );
-            }
-          }
-        } else {
-          await tester.tap(find.text('Continue offline'));
-        }
-      });
-
-      // ---- first sync: the natural background-sync progress bar ----------
-      // The shell renders immediately (sync never blocks) — so gate the walk
-      // on the SYNC completing, not the shell appearing: the barSeen capture
-      // grabs the natural progress bar (snapshot byte progress included).
-      // A large real workspace (163 MB restore + ~10k-envelope catch-up)
-      // takes several minutes — budget generously.
-      await step('first sync', () async {
-        var barSeen = false;
-        for (var i = 0; i < 1500; i++) {
-          await tester.pump(const Duration(milliseconds: 1000));
-          final st = tester
-              .element(find.byType(MaterialApp))
-              .read<SyncStatusProvider>();
-          if (!barSeen && st.showProgressBar) {
-            barSeen = true;
-            await pause('00d-first-sync', size: '430x932');
-            await capture('00d-first-sync');
-          }
-          if ((tester.any(find.byType(NavigationBar)) ||
-                  tester.any(find.byType(NavigationRail))) &&
-              !st.syncing) {
-            return;
-          }
-        }
-        throw StateError('first sync never completed');
-      });
-
-      final ctx = tester.element(find.byType(MaterialApp));
-      final auth = ctx.read<AuthProvider>();
-      if (!serverMode && !_seeded) {
-        await _seedAuditData(auth);
-        _seeded = true;
-        await pump(tester, const Duration(milliseconds: 400));
-      }
-
-      // ---- the walk -------------------------------------------------------
-      await step('home', () async {
-        // The shell can still be building after the (slow) workspace open —
-        // wait for it before navigating.
+        await tester.enterText(find.byType(TextFormField).at(0), serverUser);
+        await tester.enterText(
+          find.byType(TextFormField).at(1),
+          serverPassword,
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+        // Sign-in → workspace list → (tap workspace) → shell.
+        final workspaceTile = find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              (w.data?.toLowerCase() ?? '') == workspaceName.toLowerCase(),
+        );
         await waitUntil(
           tester,
           () =>
-              tester.any(find.byType(NavigationBar)) ||
-              tester.any(find.byType(NavigationRail)),
+              workspaceTile.evaluate().isNotEmpty ||
+              tester.any(find.byType(NavigationBar)),
           maxSteps: 120,
-          step: const Duration(milliseconds: 500),
-          waitingFor: 'the shell',
+          waitingFor: 'workspace list or shell',
         );
-        if (!serverMode) {
-          await waitUntil(tester, () => tester.any(find.text(_todayLabel())));
+        if (tester.any(find.text('Two-factor authentication'))) {
+          fail('two-factor challenge surfaced — the audit cannot proceed');
         }
-        await pump(tester);
-        await pause('01-home', size: '430x932');
-        await capture('01-home');
-      });
-
-      await step('editor (today or first page)', () async {
-        Future<void> openToday() async {
-          await tester.tap(find.text(_todayLabel()));
-          await tester.pump(const Duration(milliseconds: 800));
-        }
-
-        Future<void> captureAt(String name, String size) async {
-          await pause('$name-resize', size: size);
-          await tester.pump(const Duration(milliseconds: 600));
-          await pause(name, size: size);
-          await capture(name);
-        }
-
-        Finder blockText(String text) => find.byWidgetPredicate(
-              (w) => w is RichText && w.text.toPlainText().contains(text),
+        if (!tester.any(find.byType(NavigationBar)) &&
+            workspaceTile.evaluate().isNotEmpty) {
+          await pause('00c-workspaces', size: '900x720');
+          await capture('00c-workspaces');
+          await tester.tap(workspaceTile.first);
+          // The open is slow over a real link (round trips + possible
+          // password KDF) and the manager covers itself with a busy
+          // barrier while it runs — give the unlock banner / the shell a
+          // generous budget.
+          await waitUntil(
+            tester,
+            () =>
+                tester.any(find.text('Unlock')) ||
+                tester.any(find.byType(NavigationBar)) ||
+                tester.any(find.byType(NavigationRail)),
+            maxSteps: 240,
+            step: const Duration(milliseconds: 500),
+            waitingFor: 'unlock affordance or shell',
+          );
+          if (tester.any(find.text('Unlock'))) {
+            await tester.tap(find.text('Unlock').first);
+            await waitUntil(
+              tester,
+              () => tester.any(find.text('Unlock workspace')),
+              waitingFor: 'unlock dialog',
             );
+            await pause('00c2-unlock-dialog', size: '900x720');
+            await capture('00c2-unlock-dialog');
+            await tester.enterText(
+              find.byType(TextFormField).first,
+              serverPassword,
+            );
+            await tester.tap(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.widgetWithText(FilledButton, 'Unlock'),
+              ),
+            );
+          }
+        }
+      } else {
+        await tester.tap(find.text('Continue offline'));
+      }
+    });
 
-        if (tester.any(find.text(_todayLabel()))) {
-          await openToday();
-        } else {
-          GoRouter.of(shellContext(tester)).push(Routes.library);
-          await waitUntil(tester, () => tester.any(find.text('All pages')));
-          await tester.pump(const Duration(milliseconds: 400));
-          await tester.tap(find.byType(ListTile).first);
+    // ---- first sync: the natural background-sync progress bar ----------
+    // The shell renders immediately (sync never blocks) — so gate the walk
+    // on the SYNC completing, not the shell appearing: the barSeen capture
+    // grabs the natural progress bar (snapshot byte progress included).
+    // A large real workspace (163 MB restore + ~10k-envelope catch-up)
+    // takes several minutes — budget generously.
+    await step('first sync', () async {
+      var barSeen = false;
+      for (var i = 0; i < 1500; i++) {
+        await tester.pump(const Duration(milliseconds: 1000));
+        final st = tester
+            .element(find.byType(MaterialApp))
+            .read<SyncStatusProvider>();
+        if (!barSeen && st.showProgressBar) {
+          barSeen = true;
+          await pause('00d-first-sync', size: '430x932');
+          await capture('00d-first-sync');
         }
-        if (!serverMode) {
-          await waitUntil(
-            tester,
-            () => blockText('Morning walk').evaluate().isNotEmpty,
-            waitingFor: 'the populated editor body',
-          );
+        if ((tester.any(find.byType(NavigationBar)) ||
+                tester.any(find.byType(NavigationRail))) &&
+            !st.syncing) {
+          return;
         }
+      }
+      throw StateError('first sync never completed');
+    });
+
+    final ctx = tester.element(find.byType(MaterialApp));
+    final auth = ctx.read<AuthProvider>();
+    if (!serverMode && !_seeded) {
+      await _seedAuditData(auth);
+      _seeded = true;
+      await pump(tester, const Duration(milliseconds: 400));
+    }
+
+    // ---- the walk -------------------------------------------------------
+    await step('home', () async {
+      // The shell can still be building after the (slow) workspace open —
+      // wait for it before navigating.
+      await waitUntil(
+        tester,
+        () =>
+            tester.any(find.byType(NavigationBar)) ||
+            tester.any(find.byType(NavigationRail)),
+        maxSteps: 120,
+        step: const Duration(milliseconds: 500),
+        waitingFor: 'the shell',
+      );
+      if (!serverMode) {
+        await waitUntil(tester, () => tester.any(find.text(_todayLabel())));
+      }
+      await pump(tester);
+      await pause('01-home', size: '430x932');
+      await capture('01-home');
+    });
+
+    await step('editor (today or first page)', () async {
+      Future<void> openToday() async {
+        await tester.tap(find.text(_todayLabel()));
         await tester.pump(const Duration(milliseconds: 800));
-        await captureAt('02-editor', '390x844');
-        if (!serverMode) {
-          await tester.longPress(blockText('Morning walk'));
-          await tester.pump(const Duration(milliseconds: 500));
-          await captureAt('02c-editor-selection', '390x844');
-          if (tester.any(find.byTooltip('Clear selection'))) {
-            await tester.tap(find.byTooltip('Clear selection'));
-            await tester.pump(const Duration(milliseconds: 300));
-          }
-
-          await tester.tap(blockText('Morning walk'));
-          await tester.pump(const Duration(milliseconds: 500));
-          await captureAt('02b-editor-focused', '390x844');
-        }
-        await captureAt('02d-editor-tablet', '768x1024');
-        await captureAt('02e-editor-desktop', '1440x1000');
-
-        final previousTheme = ctx.read<ThemeProvider>().themeMode;
-        await ctx.read<ThemeProvider>().setThemeMode(AppThemeMode.light);
-        await tester.pump(const Duration(milliseconds: 500));
-        await captureAt('02f-editor-light', '390x844');
-        await ctx.read<ThemeProvider>().setThemeMode(previousTheme);
-        tester.binding.platformDispatcher.textScaleFactorTestValue = 2.0;
-        await tester.pump(const Duration(milliseconds: 500));
-        await captureAt('02g-editor-text200', '390x844');
-        tester.binding.platformDispatcher.textScaleFactorTestValue = 1.0;
-        await tester.pump(const Duration(milliseconds: 300));
-
-        if (!serverMode) {
-          final handles = find.byType(LongPressDraggable<BlockNode>);
-          expect(handles.evaluate().length, greaterThanOrEqualTo(2));
-          final dragStart = tester.getCenter(handles.at(1));
-          final dragEnd = tester.getTopLeft(handles.at(0)) + const Offset(0, 2);
-          final gesture = await tester.startGesture(dragStart);
-          await tester.pump(const Duration(milliseconds: 350));
-          await gesture.moveTo(dragEnd);
-          await tester.pump(const Duration(milliseconds: 300));
-          await gesture.up();
-          await tester.pump(const Duration(milliseconds: 1400));
-          await captureAt('02h-editor-reordered', '390x844');
-
-          if (blockText('Morning walk').evaluate().isNotEmpty) {
-            await tester.tap(blockText('Morning walk'));
-          }
-          await tester.enterText(
-            find.byType(TextField).first,
-            '**Morning walk:** saved on exit',
-          );
-          await tester.tap(find.byType(BackButton));
-          await waitUntil(
-            tester,
-            () => !tester.any(find.byType(BackButton)),
-            waitingFor: 'the editor to close after saving',
-          );
-          await ensureNav(tester);
-          final afterBack = await auth.syncService!.cache.getChildren(
-            dateToDayUuid(DateTime.now()),
-          );
-          debugPrint(
-            'EDITOR-AFTER-BACK: ${afterBack.map((node) => node.name).join(' | ')}',
-          );
-          await openToday();
-          final saved = blockText('saved on exit');
-          await waitUntil(
-            tester,
-            () => saved.evaluate().isNotEmpty,
-            waitingFor: 'the edit saved during immediate back navigation',
-          );
-          final ideas = blockText('Ideas:');
-          expect(
-            tester.getTopLeft(ideas).dy,
-            lessThan(tester.getTopLeft(saved).dy),
-            reason: 'the drag reorder must survive save and reopen',
-          );
-        }
-        try {
-          GoRouter.of(shellContext(tester)).go(Routes.dashboard);
-          await tester.pump(const Duration(milliseconds: 600));
-          await ensureNav(tester);
-        } catch (e) {
-          debugPrint('⚠️ editor step cleanup skipped: $e');
-        }
-        if (!serverMode) {
-          await tester.tap(find.text('Reading list').first);
-          await tester.pump(const Duration(milliseconds: 900));
-          await waitUntil(
-            tester,
-            () => tester.any(find.textContaining('Shelve · 2')),
-            waitingFor: 'two opened nodes in the shelve',
-          );
-          await waitUntil(
-            tester,
-            () => tester.any(find.text('Deep Work — notes')),
-            waitingFor: 'the live query result',
-          );
-          expect(find.text('Default'), findsOneWidget);
-          await captureAt('02i-shelve', '390x844');
-          await captureAt('02j-shelve-tablet', '768x1024');
-          expect(find.text('Reading list'), findsWidgets);
-          await captureAt('02k-shelve-close', '390x844');
-          final closeAll = find.byWidgetPredicate(
-            (widget) =>
-                widget is Semantics &&
-                widget.properties.label == 'Close all nodes',
-          );
-          final closeAllButton = find.descendant(
-            of: closeAll,
-            matching: find.byType(IconButton),
-          );
-          await tester.ensureVisible(closeAllButton);
-          await tester.tap(closeAllButton);
-          await tester.pump(const Duration(milliseconds: 400));
-          await ensureNav(tester);
-          expect(find.textContaining('Shelve ·'), findsNothing);
-        }
-      });
-
-      if (env['NOTEES_AUDIT_EDITOR_ONLY'] == '1') {
-        expect(stepFailed, isFalse, reason: 'the editor walk must complete every step');
-        return;
       }
 
-      await step('tasks', () async {
-        await ensureNav(tester);
-        await tester.tap(find.text('Tasks'));
-        await waitUntil(tester, () => tester.any(find.byTooltip('Create task')));
-        // The local store answers fast but the first frame can still be the
-        // skeleton pass — settle past it so the capture is content, not
-        // shimmer placeholders.
+      Future<void> captureAt(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      Finder blockText(String text) => find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains(text),
+      );
+
+      if (tester.any(find.text(_todayLabel()))) {
+        await openToday();
+      } else {
+        GoRouter.of(shellContext(tester)).push(Routes.library);
+        await waitUntil(tester, () => tester.any(find.text('All pages')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byType(ListTile).first);
+      }
+      if (!serverMode) {
         await waitUntil(
           tester,
-          () => !tester.any(find.byType(TaskListSkeleton)),
-          maxSteps: 40,
-          waitingFor: 'tasks content past the skeleton',
+          () => blockText('Morning walk').evaluate().isNotEmpty,
+          waitingFor: 'the populated editor body',
         );
-        await tester.pump(const Duration(milliseconds: 300));
-        await pause('03-tasks', size: '430x932');
-        await capture('03-tasks');
-        await tester.tap(find.byTooltip('Create task'));
-        await pump(tester);
-        await pause('04-task-create-sheet', size: '430x932');
-        await capture('04-task-create-sheet');
-        await popTop(tester);
-      });
-
-      await step('journal + calendar', () async {
-        await ensureNav(tester);
-        await tester.tap(find.text('Journal'));
-        await waitUntil(tester, () => tester.any(find.text('Recent entries')));
-        await pause('05-journal', size: '430x932');
-        await capture('05-journal');
-        if (tester.any(find.byTooltip('Jump to date'))) {
-          await tester.tap(find.byTooltip('Jump to date'));
-          await waitUntil(
-              tester, () => tester.any(find.text('Jump to journal')));
-          await pause('06-journal-calendar', size: '430x932');
-          await capture('06-journal-calendar');
-          await tester.tap(find.byTooltip('Close'));
-          await pump(tester);
-        }
-      });
-
-      await step('library', () async {
-        await ensureNav(tester);
-        await tester.tap(find.text('Library'));
-        await waitUntil(tester, () => tester.any(find.text('All pages')));
-        await pump(tester);
-        await pause('07-library', size: '430x932');
-        await capture('07-library');
-        if (tester.any(find.text('All classes'))) {
-          await tester.tap(find.text('All classes'));
-          await tester.pump(const Duration(milliseconds: 500));
-          await pause('08-library-classes', size: '430x932');
-          await capture('08-library-classes');
-        }
-      });
-
-      await step('command palette', () async {
-        await ensureNav(tester);
-        // Search lives in the More sheet on the phone bar (the bar's 5th
-        // slot is the labeled More destination).
-        await tester.tap(find.text('More'));
+      }
+      await tester.pump(const Duration(milliseconds: 800));
+      await captureAt('02-editor', '390x844');
+      if (!serverMode) {
+        await tester.longPress(blockText('Morning walk'));
         await tester.pump(const Duration(milliseconds: 500));
-        await tester.tap(find.text('Search'));
-        await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
-        await pause('09-command-palette', size: '430x932');
-        await capture('09-command-palette');
-        await tester.enterText(find.byType(TextField).first, 'notas');
-        await tester.pump(const Duration(milliseconds: 800));
-        await pause('10-command-palette-query', size: '430x932');
-        await capture('10-command-palette-query');
-        await popTop(tester);
-      });
+        await captureAt('02c-editor-selection', '390x844');
+        if (tester.any(find.byTooltip('Clear selection'))) {
+          await tester.tap(find.byTooltip('Clear selection'));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
 
-      await step('cards', () async {
-        GoRouter.of(shellContext(tester)).push(Routes.cards);
-        await tester.pump(const Duration(milliseconds: 800));
-        await pause('12-cards', size: '430x932');
-        await capture('12-cards');
-        await popTop(tester);
-      });
+        await tester.tap(blockText('Morning walk'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await captureAt('02b-editor-focused', '390x844');
+      }
+      await captureAt('02d-editor-tablet', '768x1024');
+      await captureAt('02e-editor-desktop', '1440x1000');
 
-      await step('graph', () async {
-        GoRouter.of(shellContext(tester)).push(Routes.graph);
-        await tester.pump(const Duration(milliseconds: 1500));
-        await pause('13-graph', size: '430x932');
-        await capture('13-graph');
-        await popTop(tester);
-      });
+      final previousTheme = ctx.read<ThemeProvider>().themeMode;
+      await ctx.read<ThemeProvider>().setThemeMode(AppThemeMode.light);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final lightScheme = Theme.of(
+        tester.element(find.byType(EditorInlineToolbar)),
+      ).colorScheme;
+      expect(lightScheme.brightness, Brightness.light);
+      await captureAt('02f-editor-light', '390x844');
+      await ctx.read<ThemeProvider>().setThemeMode(previousTheme);
+      tester.binding.platformDispatcher.textScaleFactorTestValue = 2.0;
+      await tester.pump(const Duration(milliseconds: 500));
+      await captureAt('02g-editor-text200', '390x844');
+      tester.binding.platformDispatcher.textScaleFactorTestValue = 1.0;
+      await tester.pump(const Duration(milliseconds: 300));
 
-      await step('notifications', () async {
-        GoRouter.of(shellContext(tester)).push(Routes.notifications);
-        await tester.pump(const Duration(milliseconds: 700));
-        await pause('14-notifications', size: '430x932');
-        await capture('14-notifications');
-        await popTop(tester);
-      });
+      if (!serverMode) {
+        final handles = find.byType(LongPressDraggable<BlockNode>);
+        expect(handles.evaluate().length, greaterThanOrEqualTo(2));
+        final dragStart = tester.getCenter(handles.at(1));
+        final dragEnd = tester.getTopLeft(handles.at(0)) + const Offset(0, 2);
+        final gesture = await tester.startGesture(dragStart);
+        await tester.pump(const Duration(milliseconds: 350));
+        await gesture.moveTo(dragEnd);
+        await tester.pump(const Duration(milliseconds: 300));
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 1400));
+        await captureAt('02h-editor-reordered', '390x844');
 
-      await step('trash and archived', () async {
-        GoRouter.of(shellContext(tester)).push(Routes.trash);
-        await tester.pump(const Duration(milliseconds: 700));
-        await pause('15-trash', size: '430x932');
-        await capture('15-trash');
-        await popTop(tester);
-        GoRouter.of(shellContext(tester)).push(Routes.archived);
-        await tester.pump(const Duration(milliseconds: 700));
-        await pause('16-archived', size: '430x932');
-        await capture('16-archived');
-        await popTop(tester);
-      });
+        final classifiedBlock = blockText('Classified reading note');
+        expect(classifiedBlock, findsOneWidget);
+        await tester.ensureVisible(classifiedBlock);
+        await tester.pump(const Duration(milliseconds: 300));
+        final classOverflow = find.widgetWithText(ActionChip, '+2');
+        expect(classOverflow, findsOneWidget);
+        await tester.ensureVisible(classOverflow);
+        await tester.tap(classOverflow);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('All classes'), findsOneWidget);
+        await captureAt('02h1-class-overflow', '390x844');
+        await captureAt('02h2-class-overflow-tablet', '768x1024');
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 400));
 
-      await step('quick capture sheet', () async {
-        // Pushed routes cover the shell's Capture FAB — reset to the
-        // dashboard first so the FAB is actually reachable.
+        if (blockText('Morning walk').evaluate().isNotEmpty) {
+          await tester.tap(blockText('Morning walk'));
+        }
+        await tester.enterText(
+          find.byType(TextField).first,
+          '**Morning walk:** saved on exit',
+        );
+        await tester.tap(find.byType(BackButton));
+        await waitUntil(
+          tester,
+          () => !tester.any(find.byType(BackButton)),
+          waitingFor: 'the editor to close after saving',
+        );
+        await ensureNav(tester);
+        final afterBack = await auth.syncService!.cache.getChildren(
+          dateToDayUuid(DateTime.now()),
+        );
+        debugPrint(
+          'EDITOR-AFTER-BACK: ${afterBack.map((node) => node.name).join(' | ')}',
+        );
+        await openToday();
+        final saved = blockText('saved on exit');
+        await waitUntil(
+          tester,
+          () => saved.evaluate().isNotEmpty,
+          waitingFor: 'the edit saved during immediate back navigation',
+        );
+        final ideas = blockText('Ideas:');
+        expect(
+          tester.getTopLeft(ideas).dy,
+          lessThan(tester.getTopLeft(saved).dy),
+          reason: 'the drag reorder must survive save and reopen',
+        );
+      }
+      try {
         GoRouter.of(shellContext(tester)).go(Routes.dashboard);
         await tester.pump(const Duration(milliseconds: 600));
         await ensureNav(tester);
-        await tester.tap(find.byTooltip('Capture'));
-        await pump(tester);
-        await pause('17-quick-capture', size: '430x932');
-        await capture('17-quick-capture');
-        await popTop(tester);
-      });
-
-      await step('settings + sync section', () async {
-        GoRouter.of(shellContext(tester)).push(Routes.settings);
-        await waitUntil(tester, () => tester.any(find.text('Appearance')));
-        await pause('18-settings-top', size: '430x932');
-        await capture('18-settings-top');
-        if (tester.any(find.text('Upload workspace snapshot'))) {
-          await tester.scrollUntilVisible(
-            find.text('Upload workspace snapshot'),
-            250,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await pump(tester);
-          await pause('19-settings-sync', size: '430x932');
-          await capture('19-settings-sync');
-        }
-
-        // Dead-letter sheet with representative rows (pure presentation —
-        // callbacks are no-ops; nothing drains or uploads).
-        final failed = PendingAssetRow(
-          id: 'audit-failed-1',
-          localPath: '/tmp/audit-recording.m4a',
-          mime: 'audio/mp4',
-          originalName: 'Recording — team sync.m4a',
-          sizeBytes: 812334,
-          state: 'failed',
-          retryCount: 6,
-          lastError: 'Attach failed: target node not found (404)',
-          createdAt: DateTime.now().millisecondsSinceEpoch,
+      } catch (e) {
+        debugPrint('⚠️ editor step cleanup skipped: $e');
+      }
+      if (!serverMode) {
+        final readingListLink = find.text('Reading list');
+        expect(readingListLink, findsWidgets);
+        await tester.ensureVisible(readingListLink.first);
+        await tester.tap(readingListLink.first);
+        await tester.pump(const Duration(milliseconds: 900));
+        await waitUntil(
+          tester,
+          () => tester.any(find.textContaining('Shelve · 2')),
+          waitingFor: 'two opened nodes in the shelve',
         );
-        // Fire-and-forget: showModalBottomSheet's future only completes at
-        // dismissal — awaiting it here deadlocks the walk before the capture.
-        unawaited(
-          showModalBottomSheet<void>(
-            context: shellContext(tester),
-            showDragHandle: true,
-            builder: (_) => PendingUploadsSheet(
-              pendingCount: 2,
-              failed: [failed],
-              onRetry: (_) async {},
-              onDiscard: (_) async {},
-            ),
-          ),
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Deep Work — notes')),
+          waitingFor: 'the live query result',
         );
-        // Let the sheet's entrance animation run to completion before the
-        // external capture reads the frame.
-        await tester.pump(const Duration(milliseconds: 800));
-        debugPrint('pending-uploads sheet in tree: '
-            '${tester.any(find.text('Pending uploads'))}');
-        await pause('20-pending-uploads-sheet', size: '430x932');
-        await capture('20-pending-uploads-sheet');
-        await popTop(tester);
-
-        if (tester.any(find.text('Rebuild local data'))) {
-          await tester.tap(find.text('Rebuild local data'));
-          await pump(tester);
-          await pause('21-rebuild-confirm', size: '430x932');
-          await capture('21-rebuild-confirm');
-          await tester.tap(find.text('Cancel'));
-          await pump(tester);
-        }
-        await popTop(tester);
-      });
-
-      await step('sync surfaces', () async {
-        final status = tester
-            .element(find.byType(MaterialApp))
-            .read<SyncStatusProvider>();
-        status.syncStarted();
-        status.syncProgress(fraction: 0.42, applied: 42, total: 180);
-        await pump(tester, const Duration(milliseconds: 600));
-        await pause('22-sync-progress-bar', size: '430x932');
-        await capture('22-sync-progress-bar');
-
-        // The web-parity detail sheet, opened from the bar.
-        // Fire-and-forget (the future completes only at dismissal — awaiting
-        // it would deadlock the walk before the capture); the sheet is closed
-        // by the tapAt on the barrier below.
-        unawaited(SyncStatusSheet.show(shellContext(tester)));
-        await tester.pump(const Duration(milliseconds: 800));
-        debugPrint('sync sheet in tree: '
-            '${tester.any(find.text('Rebuild and checkpoint controls live in Settings → Sync'))}');
-        await pause('23-sync-sheet', size: '430x932');
-        await capture('23-sync-sheet');
-        await tester.tapAt(const Offset(20, 20));
-        await tester.pumpAndSettle();
-        status.syncCompleted();
-        await pump(tester);
-
-        status.syncFailed(
-          'DioException [bad response]: null 502 Bad Gateway … long raw dump',
-        );
-        await pump(tester, const Duration(milliseconds: 400));
-        await pause('24-sync-error-banner', size: '430x932');
-        await capture('24-sync-error-banner');
-        status.dismissError();
-        status.syncCompleted();
-        await pump(tester);
-      });
-
-      await step('offline banner', () async {
-        _connectivity.emit([ConnectivityResult.none]);
-        await tester.pump(const Duration(milliseconds: 700));
-        await pause('24-offline-banner', size: '430x932');
-        await capture('24-offline-banner');
-        // Restore connectivity; pump past any transient snack bars so the
-        // wide pass and the next boot stay clean.
-        _connectivity.emit([ConnectivityResult.wifi]);
+        expect(find.text('Default'), findsOneWidget);
+        final editQuery = find.byTooltip('Edit query');
+        await tester.ensureVisible(editQuery);
+        await tester.tap(editQuery);
         await tester.pump(const Duration(milliseconds: 500));
-        await tester.pump(const Duration(seconds: 5));
-      });
+        expect(find.text('Query builder'), findsOneWidget);
+        await tester.tap(find.text('ANY'));
+        await tester.pump(const Duration(milliseconds: 700));
+        await captureAt('02i3-query-preview', '390x844');
+        await captureAt('02i4-query-preview-tablet', '768x1024');
+        await tester.tap(find.text('Revert'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pump(const Duration(milliseconds: 400));
+        await captureAt('02i-shelve', '390x844');
+        await captureAt('02j-shelve-tablet', '768x1024');
+        expect(find.text('Reading list'), findsWidgets);
+        await captureAt('02k-shelve-close', '390x844');
+        final closeAll = find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label == 'Close all nodes',
+        );
+        final closeAllButton = find.descendant(
+          of: closeAll,
+          matching: find.byType(IconButton),
+        );
+        await tester.ensureVisible(closeAllButton);
+        await tester.tap(closeAllButton);
+        await tester.pump(const Duration(milliseconds: 400));
+        await ensureNav(tester);
+        expect(find.textContaining('Shelve ·'), findsNothing);
+      }
+    });
 
-      await step('wide rail pass', () async {
-        await pause('30-home-wide', size: '1120x840');
-        await capture('30-home-wide');
-        GoRouter.of(shellContext(tester)).push(Routes.settings);
-        await waitUntil(tester, () => tester.any(find.text('Appearance')));
-        await pause('31-settings-wide', size: '1120x840');
-        await capture('31-settings-wide');
-        // W1 evidence: a pushed list route at wide width centers in its
-        // content column instead of hugging the left edge with dead space.
-        GoRouter.of(shellContext(tester)).push(Routes.trash);
-        await tester.pump(const Duration(milliseconds: 800));
-        await pause('32-trash-wide', size: '1120x840');
-        await capture('32-trash-wide');
-      });
+    if (env['NOTEES_AUDIT_EDITOR_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the editor walk must complete every step',
+      );
+      return;
+    }
 
-      debugPrint('Audit walk complete. stepFailed=$stepFailed');
-    },
-    timeout: const Timeout(Duration(minutes: 30)),
-  );
+    await step('tasks', () async {
+      await ensureNav(tester);
+      await tester.tap(find.text('Tasks'));
+      await waitUntil(tester, () => tester.any(find.byTooltip('Create task')));
+      // The local store answers fast but the first frame can still be the
+      // skeleton pass — settle past it so the capture is content, not
+      // shimmer placeholders.
+      await waitUntil(
+        tester,
+        () => !tester.any(find.byType(TaskListSkeleton)),
+        maxSteps: 40,
+        waitingFor: 'tasks content past the skeleton',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await pause('03-tasks', size: '430x932');
+      await capture('03-tasks');
+      await tester.tap(find.byTooltip('Create task'));
+      await pump(tester);
+      await pause('04-task-create-sheet', size: '430x932');
+      await capture('04-task-create-sheet');
+      await popTop(tester);
+    });
+
+    await step('journal + calendar', () async {
+      await ensureNav(tester);
+      await tester.tap(find.text('Journal'));
+      await waitUntil(tester, () => tester.any(find.text('Recent entries')));
+      await pause('05-journal', size: '430x932');
+      await capture('05-journal');
+      if (tester.any(find.byTooltip('Jump to date'))) {
+        await tester.tap(find.byTooltip('Jump to date'));
+        await waitUntil(tester, () => tester.any(find.text('Jump to journal')));
+        await pause('06-journal-calendar', size: '430x932');
+        await capture('06-journal-calendar');
+        await tester.tap(find.byTooltip('Close'));
+        await pump(tester);
+      }
+    });
+
+    await step('library', () async {
+      await ensureNav(tester);
+      await tester.tap(find.text('Library'));
+      await waitUntil(tester, () => tester.any(find.text('All pages')));
+      await pump(tester);
+      await pause('07-library', size: '430x932');
+      await capture('07-library');
+      if (tester.any(find.text('All classes'))) {
+        await tester.tap(find.text('All classes'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await pause('08-library-classes', size: '430x932');
+        await capture('08-library-classes');
+      }
+    });
+
+    await step('command palette', () async {
+      await ensureNav(tester);
+      // Search lives in the More sheet on the phone bar (the bar's 5th
+      // slot is the labeled More destination).
+      await tester.tap(find.text('More'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Search'));
+      await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
+      await pause('09-command-palette', size: '430x932');
+      await capture('09-command-palette');
+      await tester.enterText(find.byType(TextField).first, 'notas');
+      await tester.pump(const Duration(milliseconds: 800));
+      await pause('10-command-palette-query', size: '430x932');
+      await capture('10-command-palette-query');
+      await popTop(tester);
+    });
+
+    await step('cards', () async {
+      GoRouter.of(shellContext(tester)).push(Routes.cards);
+      await tester.pump(const Duration(milliseconds: 800));
+      await pause('12-cards', size: '430x932');
+      await capture('12-cards');
+      await popTop(tester);
+    });
+
+    await step('graph', () async {
+      GoRouter.of(shellContext(tester)).push(Routes.graph);
+      await tester.pump(const Duration(milliseconds: 1500));
+      await pause('13-graph', size: '430x932');
+      await capture('13-graph');
+      await popTop(tester);
+    });
+
+    await step('notifications', () async {
+      GoRouter.of(shellContext(tester)).push(Routes.notifications);
+      await tester.pump(const Duration(milliseconds: 700));
+      await pause('14-notifications', size: '430x932');
+      await capture('14-notifications');
+      await popTop(tester);
+    });
+
+    await step('trash and archived', () async {
+      GoRouter.of(shellContext(tester)).push(Routes.trash);
+      await tester.pump(const Duration(milliseconds: 700));
+      await pause('15-trash', size: '430x932');
+      await capture('15-trash');
+      await popTop(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.archived);
+      await tester.pump(const Duration(milliseconds: 700));
+      await pause('16-archived', size: '430x932');
+      await capture('16-archived');
+      await popTop(tester);
+    });
+
+    await step('quick capture sheet', () async {
+      // Pushed routes cover the shell's Capture FAB — reset to the
+      // dashboard first so the FAB is actually reachable.
+      GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+      await tester.pump(const Duration(milliseconds: 600));
+      await ensureNav(tester);
+      await tester.tap(find.byTooltip('Capture'));
+      await pump(tester);
+      await pause('17-quick-capture', size: '430x932');
+      await capture('17-quick-capture');
+      await popTop(tester);
+    });
+
+    await step('settings + sync section', () async {
+      GoRouter.of(shellContext(tester)).push(Routes.settings);
+      await waitUntil(tester, () => tester.any(find.text('Appearance')));
+      await pause('18-settings-top', size: '430x932');
+      await capture('18-settings-top');
+      if (tester.any(find.text('Upload workspace snapshot'))) {
+        await tester.scrollUntilVisible(
+          find.text('Upload workspace snapshot'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await pump(tester);
+        await pause('19-settings-sync', size: '430x932');
+        await capture('19-settings-sync');
+      }
+
+      // Dead-letter sheet with representative rows (pure presentation —
+      // callbacks are no-ops; nothing drains or uploads).
+      final failed = PendingAssetRow(
+        id: 'audit-failed-1',
+        localPath: '/tmp/audit-recording.m4a',
+        mime: 'audio/mp4',
+        originalName: 'Recording — team sync.m4a',
+        sizeBytes: 812334,
+        state: 'failed',
+        retryCount: 6,
+        lastError: 'Attach failed: target node not found (404)',
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      // Fire-and-forget: showModalBottomSheet's future only completes at
+      // dismissal — awaiting it here deadlocks the walk before the capture.
+      unawaited(
+        showModalBottomSheet<void>(
+          context: shellContext(tester),
+          showDragHandle: true,
+          builder: (_) => PendingUploadsSheet(
+            pendingCount: 2,
+            failed: [failed],
+            onRetry: (_) async {},
+            onDiscard: (_) async {},
+          ),
+        ),
+      );
+      // Let the sheet's entrance animation run to completion before the
+      // external capture reads the frame.
+      await tester.pump(const Duration(milliseconds: 800));
+      debugPrint(
+        'pending-uploads sheet in tree: '
+        '${tester.any(find.text('Pending uploads'))}',
+      );
+      await pause('20-pending-uploads-sheet', size: '430x932');
+      await capture('20-pending-uploads-sheet');
+      await popTop(tester);
+
+      if (tester.any(find.text('Rebuild local data'))) {
+        await tester.tap(find.text('Rebuild local data'));
+        await pump(tester);
+        await pause('21-rebuild-confirm', size: '430x932');
+        await capture('21-rebuild-confirm');
+        await tester.tap(find.text('Cancel'));
+        await pump(tester);
+      }
+      await popTop(tester);
+    });
+
+    await step('sync surfaces', () async {
+      final status = tester
+          .element(find.byType(MaterialApp))
+          .read<SyncStatusProvider>();
+      status.syncStarted();
+      status.syncProgress(fraction: 0.42, applied: 42, total: 180);
+      await pump(tester, const Duration(milliseconds: 600));
+      await pause('22-sync-progress-bar', size: '430x932');
+      await capture('22-sync-progress-bar');
+
+      // The web-parity detail sheet, opened from the bar.
+      // Fire-and-forget (the future completes only at dismissal — awaiting
+      // it would deadlock the walk before the capture); the sheet is closed
+      // by the tapAt on the barrier below.
+      unawaited(SyncStatusSheet.show(shellContext(tester)));
+      await tester.pump(const Duration(milliseconds: 800));
+      debugPrint(
+        'sync sheet in tree: '
+        '${tester.any(find.text('Rebuild and checkpoint controls live in Settings → Sync'))}',
+      );
+      await pause('23-sync-sheet', size: '430x932');
+      await capture('23-sync-sheet');
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      status.syncCompleted();
+      await pump(tester);
+
+      status.syncFailed(
+        'DioException [bad response]: null 502 Bad Gateway … long raw dump',
+      );
+      await pump(tester, const Duration(milliseconds: 400));
+      await pause('24-sync-error-banner', size: '430x932');
+      await capture('24-sync-error-banner');
+      status.dismissError();
+      status.syncCompleted();
+      await pump(tester);
+    });
+
+    await step('offline banner', () async {
+      _connectivity.emit([ConnectivityResult.none]);
+      await tester.pump(const Duration(milliseconds: 700));
+      await pause('24-offline-banner', size: '430x932');
+      await capture('24-offline-banner');
+      // Restore connectivity; pump past any transient snack bars so the
+      // wide pass and the next boot stay clean.
+      _connectivity.emit([ConnectivityResult.wifi]);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    await step('wide rail pass', () async {
+      await pause('30-home-wide', size: '1120x840');
+      await capture('30-home-wide');
+      GoRouter.of(shellContext(tester)).push(Routes.settings);
+      await waitUntil(tester, () => tester.any(find.text('Appearance')));
+      await pause('31-settings-wide', size: '1120x840');
+      await capture('31-settings-wide');
+      // W1 evidence: a pushed list route at wide width centers in its
+      // content column instead of hugging the left edge with dead space.
+      GoRouter.of(shellContext(tester)).push(Routes.trash);
+      await tester.pump(const Duration(milliseconds: 800));
+      await pause('32-trash-wide', size: '1120x840');
+      await capture('32-trash-wide');
+    });
+
+    debugPrint('Audit walk complete. stepFailed=$stepFailed');
+  }, timeout: const Timeout(Duration(minutes: 30)));
 
   debugDefaultTargetPlatformOverride = null;
 }
@@ -907,16 +962,31 @@ Future<void> _seedAuditData(AuthProvider auth) async {
       },
     ],
   );
-  await create(uuid: Uuid7.generate(), title: 'Sourdough notes',
-      parentId: readingList);
-  await create(uuid: Uuid7.generate(), title: 'Deep Work — notes',
-      parentId: readingList);
-  await create(uuid: Uuid7.generate(), title: 'Align on Q1 roadmap',
-      parentId: meetingNotes);
-  await create(uuid: Uuid7.generate(), title: '3 eggs, 2 potatoes, 1 onion',
-      parentId: recipe);
-  await create(uuid: Uuid7.generate(), title: 'Low heat, 8 minutes per side',
-      parentId: recipe);
+  await create(
+    uuid: Uuid7.generate(),
+    title: 'Sourdough notes',
+    parentId: readingList,
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: 'Deep Work — notes',
+    parentId: readingList,
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: 'Align on Q1 roadmap',
+    parentId: meetingNotes,
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: '3 eggs, 2 potatoes, 1 onion',
+    parentId: recipe,
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: 'Low heat, 8 minutes per side',
+    parentId: recipe,
+  );
   await create(uuid: Uuid7.generate(), title: 'Project Atlas overview');
 
   await create(
@@ -972,8 +1042,11 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     payload: OperationPayloads.propertySet(
       objectId: todayTask,
       propertySchemaId: SystemPropertyUuids.taskDeadline,
-      value: DateTime(todayDate.year, todayDate.month, todayDate.day)
-          .toIso8601String(),
+      value: DateTime(
+        todayDate.year,
+        todayDate.month,
+        todayDate.day,
+      ).toIso8601String(),
     ),
     affectedNodeIds: [todayTask],
   );
@@ -1025,15 +1098,13 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     title: 'The Design of Everyday Things',
     classIds: [books],
   );
+  await create(uuid: Uuid7.generate(), title: 'Deep Work', classIds: [books]);
+  await create(uuid: Uuid7.generate(), title: 'Sam Rivera', classIds: [people]);
   await create(
     uuid: Uuid7.generate(),
-    title: 'Deep Work',
-    classIds: [books],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Sam Rivera',
-    classIds: [people],
+    title: 'Classified reading note',
+    parentId: todayUuid,
+    classIds: [books, SystemClassUuids.meeting, SystemClassUuids.quote],
   );
 
   final actorId = sync.hasUserActor ? sync.actorId : null;

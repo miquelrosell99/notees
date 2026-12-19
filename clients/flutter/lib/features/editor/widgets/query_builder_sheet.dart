@@ -20,14 +20,13 @@ typedef QueryNodePicker = Future<Node?> Function(NodePickerMode mode);
 /// v2 draft AST, adapted to the mobile idioms (bottom sheet + chips per the
 /// repo's design system, NOT a pixel port of the web's flat column rows).
 ///
-/// The builder edits a DRAFT root group ([FilterQuery.group]); Apply composes
-/// it through the prune ([draftOrFactoryAst]) and pops the resulting
-/// [QueryAst]. A blocks ⇄ JSON toggle rides the head row: the JSON mode is
-/// the EXCHANGE format (the web's raw-AST arm) — it edits the WHOLE token
-/// AST verbatim (scope/root/sort/aggregation), which doubles as the mobile
-/// aggregation-authoring escape hatch (the full pivot-style aggregation
-/// builder is deliberately out of scope; slice 3 already renders
-/// aggregation ASTs, the JSON arm authors them).
+/// The builder edits a DRAFT root group ([FilterQuery.group]) and reports
+/// every composed edit through [onPreview]. Revert restores the opening AST;
+/// dismissing the sheet leaves the caller to restore its stored result. Apply
+/// pops the resulting [QueryAst]. A blocks ⇄ JSON toggle rides the head row:
+/// the JSON mode is the EXCHANGE format (the web's raw-AST arm) — it edits
+/// the WHOLE token AST verbatim (scope/root/sort/aggregation). Structured
+/// edits preserve those other fields.
 ///
 /// The sheet never writes: the caller commits the popped AST through the
 /// content-update op path (the web's `updateQueryTokenAst` /
@@ -39,6 +38,7 @@ class QueryBuilderSheet extends StatefulWidget {
     required this.pickNode,
     this.initialAst,
     this.selfNodeId,
+    this.onPreview,
   });
 
   /// The picker-source facts (classes + bound properties) the rows render.
@@ -55,12 +55,17 @@ class QueryBuilderSheet extends StatefulWidget {
   /// mode is not offered, the web's host-less ruling).
   final String? selfNodeId;
 
+  /// A composed draft, the raw JSON text while invalid, or null to restore
+  /// the stored query result.
+  final ValueChanged<Object?>? onPreview;
+
   static Future<QueryAst?> show(
     BuildContext context, {
     required BuilderFacts facts,
     required QueryNodePicker pickNode,
     QueryAst? initialAst,
     String? selfNodeId,
+    ValueChanged<Object?>? onPreview,
   }) {
     return showModalBottomSheet<QueryAst>(
       context: context,
@@ -71,6 +76,7 @@ class QueryBuilderSheet extends StatefulWidget {
         pickNode: pickNode,
         initialAst: initialAst,
         selfNodeId: selfNodeId,
+        onPreview: onPreview,
       ),
     );
   }
@@ -81,6 +87,7 @@ class QueryBuilderSheet extends StatefulWidget {
 
 class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
   late FilterQuery _draft;
+  late QueryAst _wholeAst;
   String _view = 'blocks';
   final _rawController = TextEditingController();
   String? _rawError;
@@ -94,12 +101,13 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
   void initState() {
     super.initState();
     final initial = widget.initialAst;
+    _wholeAst = initial ?? factoryQueryAst;
     _draft = FilterQuery(
       group: initial?.root ?? const Group(logic: 'and', children: []),
     );
-    _rawController.text = const JsonEncoder.withIndent('  ').convert(
-          (initial ?? factoryQueryAst).toJson(),
-        );
+    _rawController.text = const JsonEncoder.withIndent(
+      '  ',
+    ).convert((initial ?? factoryQueryAst).toJson());
   }
 
   @override
@@ -108,23 +116,83 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
     super.dispose();
   }
 
+  QueryAst get _composedAst {
+    final group = filterQueryToGroup(_draft);
+    if (group == null && widget.initialAst == null) return factoryQueryAst;
+    return QueryAst(
+      scope: _wholeAst.scope,
+      root: group ?? Group(logic: _draft.group.logic, children: const []),
+      sort: _wholeAst.sort,
+      aggregation: _wholeAst.aggregation,
+    );
+  }
+
+  void _updateDraft(Group group) {
+    setState(() => _draft = FilterQuery(group: group));
+    widget.onPreview?.call(_composedAst);
+  }
+
+  ({QueryAst? ast, String? error}) _parseRaw() {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(_rawController.text);
+    } catch (e) {
+      return (ast: null, error: 'Invalid JSON — $e');
+    }
+    try {
+      return (ast: QueryAst.parse(decoded), error: null);
+    } catch (e) {
+      return (ast: null, error: 'Not a query AST — $e');
+    }
+  }
+
+  void _previewRaw(String _) {
+    final parsed = _parseRaw();
+    setState(() => _rawError = parsed.error);
+    final ast = parsed.ast;
+    if (ast != null) _wholeAst = ast;
+    widget.onPreview?.call(ast ?? _rawController.text);
+  }
+
+  void _setView(String view) {
+    if (view == _view) return;
+    setState(() {
+      if (view == 'raw') {
+        _rawController.text = const JsonEncoder.withIndent(
+          '  ',
+        ).convert(_composedAst.toJson());
+      } else {
+        _draft = FilterQuery(group: _wholeAst.root);
+      }
+      _view = view;
+      _rawError = null;
+    });
+    widget.onPreview?.call(_composedAst);
+  }
+
+  void _revert() {
+    setState(() {
+      _wholeAst = widget.initialAst ?? factoryQueryAst;
+      _draft = FilterQuery(group: _wholeAst.root);
+      _rawController.text = const JsonEncoder.withIndent(
+        '  ',
+      ).convert(_wholeAst.toJson());
+      _rawError = null;
+    });
+    widget.onPreview?.call(null);
+  }
+
   void _apply() {
     if (_view == 'raw') {
-      Object? parsed;
-      try {
-        parsed = jsonDecode(_rawController.text);
-      } catch (e) {
-        setState(() => _rawError = 'Invalid JSON — $e');
+      final parsed = _parseRaw();
+      if (parsed.error != null) {
+        setState(() => _rawError = parsed.error);
         return;
       }
-      try {
-        Navigator.of(context).pop(QueryAst.parse(parsed));
-      } catch (e) {
-        setState(() => _rawError = 'Not a query AST — $e');
-      }
+      Navigator.of(context).pop(parsed.ast);
       return;
     }
-    Navigator.of(context).pop(draftOrFactoryAst(_draft));
+    Navigator.of(context).pop(_composedAst);
   }
 
   @override
@@ -138,6 +206,45 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
       maxChildSize: 0.95,
       expand: false,
       builder: (context, scrollController) {
+        final title = Text(
+          'Query builder',
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        );
+        final controls = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _LogicToggle(
+              logic: _draft.group.logic,
+              onChanged: (logic) => _updateDraft(
+                Group(logic: logic, children: _draft.group.children),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: 'blocks',
+                  label: Text('Blocks'),
+                  icon: Icon(Icons.toys_outlined, size: 16),
+                ),
+                ButtonSegment(
+                  value: 'raw',
+                  label: Text('JSON'),
+                  icon: Icon(Icons.code, size: 16),
+                ),
+              ],
+              selected: {_view},
+              onSelectionChanged: (selection) => _setView(selection.first),
+            ),
+          ],
+        );
         return Container(
           decoration: BoxDecoration(
             color: colors.surface,
@@ -148,57 +255,29 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
               const BottomSheetDragHandle(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Query builder',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // The head row carries BOTH switches (the web's
-                    // nt-fb__head): the root Match ALL/ANY logic toggle and
-                    // the blocks ⇄ JSON exchange toggle.
-                    _LogicToggle(
-                      logic: _draft.group.logic,
-                      onChanged: (logic) => setState(
-                        () => _draft = FilterQuery(
-                          group: Group(
-                            logic: logic,
-                            children: _draft.group.children,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 520) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          title,
+                          const SizedBox(height: 8),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: controls,
                           ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SegmentedButton<String>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      segments: const [
-                        ButtonSegment(
-                          value: 'blocks',
-                          label: Text('Blocks'),
-                          icon: Icon(Icons.toys_outlined, size: 16),
-                        ),
-                        ButtonSegment(
-                          value: 'raw',
-                          label: Text('JSON'),
-                          icon: Icon(Icons.code, size: 16),
-                        ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: title),
+                        const SizedBox(width: 8),
+                        controls,
                       ],
-                      selected: {_view},
-                      onSelectionChanged: (selection) => setState(
-                        () => _view = selection.first,
-                      ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
               Expanded(
@@ -209,9 +288,7 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
                         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                         child: _GroupEditor(
                           group: _draft.group,
-                          onChanged: (group) => setState(
-                            () => _draft = FilterQuery(group: group),
-                          ),
+                          onChanged: _updateDraft,
                           facts: widget.facts,
                           pickedLabels: _pickedLabels,
                           pickNode: widget.pickNode,
@@ -237,9 +314,9 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
           Text(
             'Query AST (JSON) — the whole token payload: scope, root, sort, '
             'aggregation.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
           ),
           const SizedBox(height: 8),
           Expanded(
@@ -253,7 +330,7 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
                 border: OutlineInputBorder(),
                 contentPadding: EdgeInsets.all(12),
               ),
-              onChanged: (_) => setState(() => _rawError = null),
+              onChanged: _previewRaw,
             ),
           ),
           if (_rawError != null)
@@ -277,13 +354,11 @@ class _QueryBuilderSheetState extends State<QueryBuilderSheet> {
           children: [
             if (_view == 'blocks')
               TextButton(
-                onPressed: () => setState(
-                  () => _draft = FilterQuery(
-                    group: const Group(logic: 'and', children: []),
-                  ),
-                ),
+                onPressed: () =>
+                    _updateDraft(const Group(logic: 'and', children: [])),
                 child: const Text('Clear'),
               ),
+            TextButton(onPressed: _revert, child: const Text('Revert')),
             const Spacer(),
             FilledButton.icon(
               onPressed: _apply,
@@ -326,8 +401,8 @@ class _GroupEditor extends StatelessWidget {
   final bool isRoot;
 
   void _patch({String? logic, List<QueryAstChild>? children}) => onChanged(
-        Group(logic: logic ?? group.logic, children: children ?? group.children),
-      );
+    Group(logic: logic ?? group.logic, children: children ?? group.children),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -377,7 +452,9 @@ class _GroupEditor extends StatelessWidget {
           decoration: isRoot
               ? null
               : BoxDecoration(
-                  border: Border(left: BorderSide(color: colors.outlineVariant)),
+                  border: Border(
+                    left: BorderSide(color: colors.outlineVariant),
+                  ),
                 ),
           padding: EdgeInsets.only(left: isRoot ? 0 : 12),
           child: Column(
@@ -406,17 +483,17 @@ class _GroupEditor extends StatelessWidget {
   ) {
     final child = group.children[index];
     void replace(QueryAstChild next) => _patch(
-          children: [
-            for (var i = 0; i < group.children.length; i++)
-              i == index ? next : group.children[i],
-          ],
-        );
+      children: [
+        for (var i = 0; i < group.children.length; i++)
+          i == index ? next : group.children[i],
+      ],
+    );
     void delete() => _patch(
-          children: [
-            for (var i = 0; i < group.children.length; i++)
-              if (i != index) group.children[i],
-          ],
-        );
+      children: [
+        for (var i = 0; i < group.children.length; i++)
+          if (i != index) group.children[i],
+      ],
+    );
 
     if (child is Group) {
       return _GroupEditor(
@@ -493,9 +570,9 @@ class _NotGroupEditor extends StatelessWidget {
             child: Text(
               'NOT',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: colors.error,
-                    fontWeight: FontWeight.w700,
-                  ),
+                color: colors.error,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
@@ -628,7 +705,8 @@ class _ConditionRowState extends State<_ConditionRow> {
     final family = familyOf(condition);
     final label = familyLabels[family] ?? family;
     final operatorOpts = operatorOptions(family, condition, widget.facts);
-    final memberFamily = condition is MemberCondition &&
+    final memberFamily =
+        condition is MemberCondition &&
             family != ConditionKinds.type &&
             family != ConditionKinds.placement
         ? condition.family
@@ -671,7 +749,8 @@ class _ConditionRowState extends State<_ConditionRow> {
                 _OperatorDropdown(
                   options: operatorOpts,
                   value: operatorOf(condition, view.negated),
-                  onChanged: (op) => _replaceChild(applyOperator(condition, op)),
+                  onChanged: (op) =>
+                      _replaceChild(applyOperator(condition, op)),
                 ),
               ],
               const Spacer(),
@@ -789,24 +868,27 @@ class _MemberModeSwitch extends StatelessWidget {
     final carriedIds = condition.target is IdsTarget
         ? (condition.target! as IdsTarget).ids
         : const <String>[];
-    final inOp =
-        condition.op == 'not-in' || condition.op == 'not-exists' ? 'not-in' : 'in';
+    final inOp = condition.op == 'not-in' || condition.op == 'not-exists'
+        ? 'not-in'
+        : 'in';
     final next = switch (nextMode) {
       'query' => MemberCondition(
-          family: condition.family,
-          op: inOp,
-          target: const QueryTarget(root: Group(logic: 'and', children: [])),
+        family: condition.family,
+        op: inOp,
+        target: const QueryTarget(
+          root: Group(logic: 'and', children: []),
         ),
+      ),
       'self' => MemberCondition(
-          family: condition.family,
-          op: inOp,
-          target: const SelfTarget(),
-        ),
+        family: condition.family,
+        op: inOp,
+        target: const SelfTarget(),
+      ),
       _ => MemberCondition(
-          family: condition.family,
-          op: inOp,
-          target: IdsTarget(ids: [...carriedIds]),
-        ),
+        family: condition.family,
+        op: inOp,
+        target: IdsTarget(ids: [...carriedIds]),
+      ),
     };
     onChanged(next);
   }
@@ -959,30 +1041,30 @@ class _AddConditionButton extends StatelessWidget {
   /// glyphs where a natural MdiIcons member exists and falls back to a
   /// generic filter glyph (the register data stays web-faithful).
   static IconData _iconFor(String mdi) => switch (mdi) {
-        'mdi mdi-tag-outline' => MdiIcons.tagOutline,
-        'mdi mdi-shape-outline' => MdiIcons.shapeOutline,
-        'mdi mdi-format-align-left' => MdiIcons.formatAlignLeft,
-        'mdi mdi-text-box-outline' => MdiIcons.textBoxOutline,
-        'mdi mdi-code-braces' => MdiIcons.codeBraces,
-        'mdi mdi-tag-multiple-outline' => MdiIcons.tagMultipleOutline,
-        'mdi mdi-link-variant' => MdiIcons.linkVariant,
-        'mdi mdi-link-plus' => MdiIcons.linkPlus,
-        'mdi mdi-file-tree-outline' => MdiIcons.fileTreeOutline,
-        'mdi mdi-file-tree' => MdiIcons.fileTree,
-        'mdi mdi-arrow-decision-outline' => MdiIcons.arrowDecisionOutline,
-        'mdi mdi-page-layout-body' => MdiIcons.pageLayoutBody,
-        'mdi mdi-source-branch' => MdiIcons.sourceBranch,
-        'mdi mdi-arrow-collapse-up' => MdiIcons.arrowCollapseUp,
-        'mdi mdi-image-outline' => MdiIcons.imageOutline,
-        'mdi mdi-page-layout-header' => MdiIcons.pageLayoutHeader,
-        'mdi mdi-repeat-variant' => MdiIcons.repeatVariant,
-        'mdi mdi-calendar-arrow-right' => MdiIcons.calendarArrowRight,
-        'mdi mdi-calendar-edit' => MdiIcons.calendarEdit,
-        'mdi mdi-set-all' => MdiIcons.setAll,
-        'mdi mdi-set-center' => MdiIcons.setCenter,
-        'mdi mdi-cancel' => MdiIcons.cancel,
-        _ => MdiIcons.filterVariant,
-      };
+    'mdi mdi-tag-outline' => MdiIcons.tagOutline,
+    'mdi mdi-shape-outline' => MdiIcons.shapeOutline,
+    'mdi mdi-format-align-left' => MdiIcons.formatAlignLeft,
+    'mdi mdi-text-box-outline' => MdiIcons.textBoxOutline,
+    'mdi mdi-code-braces' => MdiIcons.codeBraces,
+    'mdi mdi-tag-multiple-outline' => MdiIcons.tagMultipleOutline,
+    'mdi mdi-link-variant' => MdiIcons.linkVariant,
+    'mdi mdi-link-plus' => MdiIcons.linkPlus,
+    'mdi mdi-file-tree-outline' => MdiIcons.fileTreeOutline,
+    'mdi mdi-file-tree' => MdiIcons.fileTree,
+    'mdi mdi-arrow-decision-outline' => MdiIcons.arrowDecisionOutline,
+    'mdi mdi-page-layout-body' => MdiIcons.pageLayoutBody,
+    'mdi mdi-source-branch' => MdiIcons.sourceBranch,
+    'mdi mdi-arrow-collapse-up' => MdiIcons.arrowCollapseUp,
+    'mdi mdi-image-outline' => MdiIcons.imageOutline,
+    'mdi mdi-page-layout-header' => MdiIcons.pageLayoutHeader,
+    'mdi mdi-repeat-variant' => MdiIcons.repeatVariant,
+    'mdi mdi-calendar-arrow-right' => MdiIcons.calendarArrowRight,
+    'mdi mdi-calendar-edit' => MdiIcons.calendarEdit,
+    'mdi mdi-set-all' => MdiIcons.setAll,
+    'mdi mdi-set-center' => MdiIcons.setCenter,
+    'mdi mdi-cancel' => MdiIcons.cancel,
+    _ => MdiIcons.filterVariant,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1039,7 +1121,8 @@ class _ConditionValue extends StatelessWidget {
           return _ValueHint(text: 'this page', icon: MdiIcons.crosshairs);
         }
         final ids = (target as IdsTarget).ids;
-        final single = family == 'parent' ||
+        final single =
+            family == 'parent' ||
             family == 'page' ||
             family == 'root' ||
             condition.op == 'exact';
@@ -1141,7 +1224,11 @@ class _ConditionValue extends StatelessWidget {
           return _PeriodPick(
             value: condition.period ?? 'today',
             onChanged: (period) => onReplaceCondition(
-              DateCondition(field: condition.field, op: 'within', period: period),
+              DateCondition(
+                field: condition.field,
+                op: 'within',
+                period: period,
+              ),
             ),
           );
         }
@@ -1149,7 +1236,11 @@ class _ConditionValue extends StatelessWidget {
           controller: timestampController,
           hint: '{today} or 2026-10-04',
           onChanged: (value) => onReplaceCondition(
-            DateCondition(field: condition.field, op: condition.op, timestamp: value),
+            DateCondition(
+              field: condition.field,
+              op: condition.op,
+              timestamp: value,
+            ),
           ),
         );
       case NodeFieldCondition():
@@ -1162,7 +1253,11 @@ class _ConditionValue extends StatelessWidget {
               (value: 'false', label: 'Not a class'),
             ],
             onChanged: (value) => onReplaceCondition(
-              NodeFieldCondition(field: condition.field, op: condition.op, value: value),
+              NodeFieldCondition(
+                field: condition.field,
+                op: condition.op,
+                value: value,
+              ),
             ),
           );
         }
@@ -1175,7 +1270,11 @@ class _ConditionValue extends StatelessWidget {
               (value: 'false', label: 'Page (standalone)'),
             ],
             onChanged: (value) => onReplaceCondition(
-              NodeFieldCondition(field: condition.field, op: condition.op, value: value),
+              NodeFieldCondition(
+                field: condition.field,
+                op: condition.op,
+                value: value,
+              ),
             ),
           );
         }
@@ -1219,7 +1318,8 @@ class _PropertyValue extends StatelessWidget {
     final type = schema?.type ?? 'text';
     final numeric = type == 'number' || type == 'integer';
     final dateLike = type == 'datetime';
-    final nodeTyped = type == 'object' || (schema?.targetClassFilter ?? []).isNotEmpty;
+    final nodeTyped =
+        type == 'object' || (schema?.targetClassFilter ?? []).isNotEmpty;
 
     final children = <Widget>[];
     if (condition.op == 'between') {
@@ -1280,7 +1380,8 @@ class _PropertyValue extends StatelessWidget {
           aria: 'Value',
           placeholder: 'Pick an option',
           options: [
-            for (final option in schema?.options ?? const <BuilderPropertyOption>[])
+            for (final option
+                in schema?.options ?? const <BuilderPropertyOption>[])
               (value: option.id, label: option.label),
           ],
           onChanged: (value) => onReplaceCondition(
@@ -1298,15 +1399,16 @@ class _PropertyValue extends StatelessWidget {
       // re-materializes the eq row: is-true ≡ is set + true).
       children.add(
         _ValueDropdown(
-          value: condition.value is bool ? (condition.value! as bool).toString() : '',
+          value: condition.value is bool
+              ? (condition.value! as bool).toString()
+              : '',
           aria: 'Value',
           options: const [
             (value: 'true', label: 'True'),
             (value: 'false', label: 'False'),
           ],
-          onChanged: (value) => onReplaceCondition(
-            applyBooleanValue(condition, value == 'true'),
-          ),
+          onChanged: (value) =>
+              onReplaceCondition(applyBooleanValue(condition, value == 'true')),
         ),
       );
     } else if (condition.op != 'exists' && nodeTyped) {
@@ -1347,10 +1449,7 @@ class _PropertyValue extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final child in children) ...[
-          child,
-          const SizedBox(height: 6),
-        ],
+        for (final child in children) ...[child, const SizedBox(height: 6)],
       ],
     );
   }
@@ -1371,7 +1470,9 @@ class _NodeValuePick extends StatelessWidget {
 
   String _nodeId() {
     final value = condition.value;
-    if (value is Map && value['nodeId'] is String) return value['nodeId'] as String;
+    if (value is Map && value['nodeId'] is String) {
+      return value['nodeId'] as String;
+    }
     return '';
   }
 
@@ -1395,9 +1496,7 @@ class _NodeValuePick extends StatelessWidget {
       },
       icon: const Icon(Icons.search, size: 16),
       label: Text(
-        nodeId.isEmpty
-            ? 'Pick a node…'
-            : (pickedLabels[nodeId] ?? nodeId),
+        nodeId.isEmpty ? 'Pick a node…' : (pickedLabels[nodeId] ?? nodeId),
         overflow: TextOverflow.ellipsis,
       ),
     );
@@ -1438,7 +1537,8 @@ class _IdPicks extends StatelessWidget {
           InputChip(
             visualDensity: VisualDensity.compact,
             label: Text(labels[id] ?? classNames[id] ?? id),
-            onDeleted: () => onChanged(ids.where((other) => other != id).toList()),
+            onDeleted: () =>
+                onChanged(ids.where((other) => other != id).toList()),
           ),
         // The single-slot register (parent/page/root, the class "is" arm):
         // the add chip hides while a value rides — clear via the pill's ×
@@ -1572,9 +1672,9 @@ class _ValueHint extends StatelessWidget {
         Flexible(
           child: Text(
             text,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
           ),
         ),
       ],

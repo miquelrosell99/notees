@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../domain/services/sync_v2_service.dart';
 import '../selection_utils.dart';
+
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import '../../../core/constants/system.dart';
 import '../../../core/utils/ast_builder.dart';
 import '../../../core/utils/ast_stringifier.dart';
+import '../../../core/utils/class_icon_resolver.dart';
 import '../../../core/utils/color_presets.dart';
 import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
@@ -21,6 +23,7 @@ import '../../../domain/services/query_service.dart';
 import '../../../shared/widgets/node_picker.dart';
 import './asset_block_widget.dart';
 import './ast_rich_text.dart';
+import './class_pills.dart';
 import './query_builder_sheet.dart';
 import './query_node_section.dart';
 import './tag_pills.dart';
@@ -186,6 +189,13 @@ class BlockTreeEditor extends StatefulWidget {
     this.onOpenTag,
     this.onRemoveTag,
     this.onAddTag,
+    this.classStyles = const {},
+    this.onOpenClass,
+    this.onOpenClassInShelve,
+    this.onEditClass,
+    this.onAddClass,
+    this.onRemoveClass,
+    this.onReorderClass,
     this.queryService,
     this.hostNodeUuid,
     this.onOpenQueryResult,
@@ -291,6 +301,15 @@ class BlockTreeEditor extends StatefulWidget {
   /// Invoked from the block options menu to assign a tag to the block.
   final ValueChanged<BlockNode>? onAddTag;
 
+  final Map<String, ResolvedClassStyle> classStyles;
+  final ValueChanged<String>? onOpenClass;
+  final ValueChanged<String>? onOpenClassInShelve;
+  final ValueChanged<String>? onEditClass;
+  final ValueChanged<BlockNode>? onAddClass;
+  final void Function(BlockNode node, String classId)? onRemoveClass;
+  final void Function(BlockNode node, String draggedId, String targetId)?
+  onReorderClass;
+
   /// The query run-site seam (slice 1). When set, a block whose content
   /// carries a `query` token renders the live [QueryNodeSection] below its
   /// row; null = read-only projection (no live sections — the existing
@@ -336,6 +355,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
   BlockNode? _dragging;
   final _focusNodes = <BlockNode, FocusNode>{};
   final _rowKeys = <BlockNode, GlobalKey>{};
+  final _queryPreviews = <String, Object?>{};
+  final _previewingQueries = <String>{};
 
   /// Block identities seen in the previous build, used to detect newly
   /// inserted rows (add, duplicate, task conversion) and animate them in.
@@ -665,6 +686,42 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
 
+    if (node.node.classesUuid.isNotEmpty ||
+        (isFocused && widget.onAddClass != null)) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          content,
+          Padding(
+            padding: EdgeInsets.only(left: indent + 48, top: 2, bottom: 2),
+            child: ClassPills(
+              classIds: node.node.classesUuid,
+              names: widget.classNames,
+              styles: widget.classStyles,
+              source: node.node.name,
+              overflow: true,
+              compact: true,
+              readOnly:
+                  widget.onRemoveClass == null && widget.onAddClass == null,
+              onOpen: widget.onOpenClass,
+              onOpenInShelve: widget.onOpenClassInShelve,
+              onEdit: widget.onEditClass,
+              onAdd: !isFocused || widget.onAddClass == null
+                  ? null
+                  : () => widget.onAddClass!(node),
+              onRemove: widget.onRemoveClass == null
+                  ? null
+                  : (id) => widget.onRemoveClass!(node, id),
+              onReorder: widget.onReorderClass == null
+                  ? null
+                  : (dragged, target) =>
+                        widget.onReorderClass!(node, dragged, target),
+            ),
+          ),
+        ],
+      );
+    }
+
     // Query token: the live result section rides below the block row (web
     // QueryNodeSection parity — the block stays a normal row, the first
     // `query` token's AST renders as the section below it). The section
@@ -698,6 +755,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               queryNodeId: node.node.uuid,
               sectionViews: widget.sectionViews,
               storeChanges: widget.storeChanges,
+              previewActive: _previewingQueries.contains(node.node.uuid),
+              previewAst: _queryPreviews[node.node.uuid],
             ),
           ),
         ],
@@ -1037,10 +1096,21 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       widget.queryNodePicker != null &&
       widget.onCommitQuery != null;
 
-  /// The slice-4 authoring flow: load the picker facts, open the query
-  /// builder over the block's first query token (a fresh draft when the
-  /// block carries no payload yet), and commit the popped AST through the
-  /// caller's op-path write-back.
+  void _setQueryPreview(BlockNode node, Object? ast) {
+    if (!mounted) return;
+    setState(() {
+      if (ast == null) {
+        _queryPreviews.remove(node.node.uuid);
+        _previewingQueries.remove(node.node.uuid);
+      } else {
+        _queryPreviews[node.node.uuid] = ast;
+        _previewingQueries.add(node.node.uuid);
+      }
+    });
+  }
+
+  /// Opens the builder over the selected hosted tab or the block's first
+  /// query token. Every draft previews locally; only Apply reaches a write.
   Future<void> _editQuery(BlockNode node, [String? viewId]) async {
     final loader = widget.queryFactsLoader;
     final picker = widget.queryNodePicker;
@@ -1052,28 +1122,39 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
 
     final tokens = contentTokensFromSource(node.node.name);
     final index = firstQueryTokenIndex(tokens);
+    Object? storedAst = index < 0 ? null : tokens[index]['queryAst'];
+    if (viewId != null && widget.sectionViews != null) {
+      final views = await widget.sectionViews!.list(node.node.uuid, '');
+      storedAst = views
+          .where((view) => view.id == viewId)
+          .firstOrNull
+          ?.queryAst;
+    }
     QueryAst? initial;
-    if (index >= 0) {
-      try {
-        initial = QueryAst.parse(tokens[index]['queryAst']);
-      } catch (_) {
-        initial = null; // A malformed token opens a fresh draft.
-      }
+    try {
+      initial = storedAst == null ? null : QueryAst.parse(storedAst);
+    } catch (_) {
+      initial = null; // A malformed token opens a fresh draft.
     }
 
-    if (!context.mounted) return;
-    final result = await QueryBuilderSheet.show(
-      context,
-      facts: facts,
-      pickNode: picker,
-      initialAst: initial,
-      selfNodeId: widget.hostNodeUuid,
-    );
-    if (result == null || !mounted) return;
-    if (viewId != null) {
-      await widget.onCommitCustomQuery?.call(node, viewId, result);
-    } else {
-      await commit(node, result);
+    if (!mounted) return;
+    try {
+      final result = await QueryBuilderSheet.show(
+        context,
+        facts: facts,
+        pickNode: picker,
+        initialAst: initial,
+        selfNodeId: widget.hostNodeUuid,
+        onPreview: (ast) => _setQueryPreview(node, ast),
+      );
+      if (result == null || !mounted) return;
+      if (viewId != null) {
+        await widget.onCommitCustomQuery?.call(node, viewId, result);
+      } else {
+        await commit(node, result);
+      }
+    } finally {
+      _setQueryPreview(node, null);
     }
   }
 
@@ -1191,15 +1272,26 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           children: [
             for (final entry in [
               (label: 'Bullet', style: null, icon: MdiIcons.circleSmall),
-              (label: 'Numbered', style: 'numbered', icon: MdiIcons.formatListNumbered),
-              (label: 'Alphabetical', style: 'alpha', icon: MdiIcons.formatListText),
+              (
+                label: 'Numbered',
+                style: 'numbered',
+                icon: MdiIcons.formatListNumbered,
+              ),
+              (
+                label: 'Alphabetical',
+                style: 'alpha',
+                icon: MdiIcons.formatListText,
+              ),
               (label: 'Roman', style: 'roman', icon: MdiIcons.formatListText),
             ])
               ListTile(
                 leading: Icon(entry.icon),
                 title: Text(entry.label),
                 trailing: node.node.listStyle == entry.style
-                    ? Icon(MdiIcons.check, color: Theme.of(ctx).colorScheme.primary)
+                    ? Icon(
+                        MdiIcons.check,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      )
                     : null,
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -1657,20 +1749,20 @@ class _Bullet extends StatelessWidget {
                     color: colors.onSurfaceVariant,
                   )
                 : marker != null
-                    ? Text(
-                        marker!,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      )
-                    : Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: colors.onSurfaceVariant,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+                ? Text(
+                    marker!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  )
+                : Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colors.onSurfaceVariant,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
           ),
         ),
       ),

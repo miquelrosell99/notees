@@ -22,27 +22,27 @@ void main() {
   const uuidTag = 'bbbbbbbb-0000-7000-8000-000000000002';
 
   BuilderFacts facts() => BuilderFacts(
-        classes: const [
-          BuilderClassInfo(id: uuidClass, name: 'Book'),
-        ],
-        boundProperties: const [
-          BuilderPropertyInfo(id: uuidTag, name: 'Pages', type: 'number'),
-          BuilderPropertyInfo(
-            id: 'cccccccc-0000-7000-8000-000000000003',
-            name: 'Read',
-            type: 'boolean',
-          ),
-        ],
-      );
+    classes: const [BuilderClassInfo(id: uuidClass, name: 'Book')],
+    boundProperties: const [
+      BuilderPropertyInfo(id: uuidTag, name: 'Pages', type: 'number'),
+      BuilderPropertyInfo(
+        id: 'cccccccc-0000-7000-8000-000000000003',
+        name: 'Read',
+        type: 'boolean',
+      ),
+    ],
+  );
 
   Node pickedNode() => Node(
-        id: 0,
-        uuid: uuidTag,
-        name: jsonEncode([{'type': 'text', 'text': 'Urgent'}]),
-        displayName: 'Urgent',
-        classesUuid: const [],
-        tagsUuid: const [],
-      );
+    id: 0,
+    uuid: uuidTag,
+    name: jsonEncode([
+      {'type': 'text', 'text': 'Urgent'},
+    ]),
+    displayName: 'Urgent',
+    classesUuid: const [],
+    tagsUuid: const [],
+  );
 
   /// Pumps a host whose button opens the builder through the production
   /// [.show] seam; [initialAst] seeds the token payload. Returns a future
@@ -53,32 +53,37 @@ void main() {
     QueryNodePicker? pickNode,
     QueryAst? initialAst,
     String? selfNodeId,
+    ValueChanged<Object?>? onPreview,
   }) async {
     final completer = Completer<QueryAst?>();
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async {
-              completer.complete(
-                await QueryBuilderSheet.show(
-                  context,
-                  facts: facts ??
-                      BuilderFacts(
-                        classes: const [],
-                        boundProperties: const [],
-                      ),
-                  pickNode: pickNode ?? (_) async => null,
-                  initialAst: initialAst,
-                  selfNodeId: selfNodeId,
-                ),
-              );
-            },
-            child: const Text('open'),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                completer.complete(
+                  await QueryBuilderSheet.show(
+                    context,
+                    facts:
+                        facts ??
+                        BuilderFacts(
+                          classes: const [],
+                          boundProperties: const [],
+                        ),
+                    pickNode: pickNode ?? (_) async => null,
+                    initialAst: initialAst,
+                    selfNodeId: selfNodeId,
+                    onPreview: onPreview,
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
           ),
         ),
       ),
-    ));
+    );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     return completer.future;
@@ -93,7 +98,9 @@ void main() {
     await tester.ensureVisible(
       find.widgetWithText(OutlinedButton, 'Add condition').first,
     );
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Add condition').first);
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, 'Add condition').first,
+    );
     await tester.pumpAndSettle();
     final entry = find.text(label).last;
     await tester.ensureVisible(entry);
@@ -114,6 +121,23 @@ void main() {
     expect(ast, isNotNull);
     expect(ast!.root.children, isEmpty);
     expect(ast.scope, isA<EntireWorkspaceScope>());
+  });
+
+  testWidgets('the phone header keeps the full title above its controls', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final pending = await openBuilder(tester, facts: facts());
+    final title = tester.widget<Text>(find.text('Query builder'));
+    expect(title.overflow, isNull);
+    expect(
+      tester.getTopLeft(find.text('Query builder')).dy,
+      lessThan(tester.getTopLeft(find.text('Blocks')).dy),
+    );
+    expect(tester.takeException(), isNull);
+    await apply(tester);
+    await pending;
   });
 
   testWidgets('the add menu offers the full register and a content row '
@@ -279,7 +303,9 @@ void main() {
     await tester.ensureVisible(
       find.widgetWithText(OutlinedButton, 'Add condition').first,
     );
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Add condition').first);
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, 'Add condition').first,
+    );
     await tester.pumpAndSettle();
     final entry = find.text('Content').last;
     await tester.ensureVisible(entry);
@@ -297,7 +323,9 @@ void main() {
   });
 
   testWidgets('a boolean property folds the truth value into the value '
-      'column (the operator register carries only the set bits)', (tester) async {
+      'column (the operator register carries only the set bits)', (
+    tester,
+  ) async {
     final pending = await openBuilder(tester, facts: facts());
     await addCondition(tester, 'Property');
 
@@ -315,8 +343,9 @@ void main() {
     expect(condition.value, isTrue);
   });
 
-  testWidgets('a manual ids pick appends a chip and lands the ids target',
-      (tester) async {
+  testWidgets('a manual ids pick appends a chip and lands the ids target', (
+    tester,
+  ) async {
     final pending = await openBuilder(
       tester,
       facts: facts(),
@@ -335,8 +364,9 @@ void main() {
     expect((condition.target! as IdsTarget).ids, [uuidTag]);
   });
 
-  testWidgets('the single-slot register hides the add chip while filled',
-      (tester) async {
+  testWidgets('the single-slot register hides the add chip while filled', (
+    tester,
+  ) async {
     final pending = await openBuilder(
       tester,
       facts: facts(),
@@ -396,6 +426,108 @@ void main() {
     expect(ast!.aggregation, isNotNull);
     expect(ast.aggregation!.dimensions.single.kind, 'isClass');
     expect(ast.root.children, hasLength(1));
+  });
+
+  testWidgets('structured edits preview immediately and preserve the '
+      'opening scope, sort, and aggregation', (tester) async {
+    final previews = <Object?>[];
+    final pending = await openBuilder(
+      tester,
+      facts: facts(),
+      initialAst: QueryAst.parse(const {
+        'version': 2,
+        'scope': {'type': 'pages'},
+        'root': {'type': 'group', 'logic': 'and', 'children': <dynamic>[]},
+        'sort': [
+          {'field': 'name', 'dir': 'asc'},
+        ],
+        'aggregation': {
+          'dimensions': [
+            {'kind': 'isClass'},
+          ],
+          'measures': [
+            {'function': 'count', 'kind': 'node'},
+          ],
+        },
+      }),
+      onPreview: previews.add,
+    );
+    await tester.tap(find.text('ANY'));
+    await tester.pump();
+
+    final preview = previews.single! as QueryAst;
+    expect(preview.root.logic, 'or');
+    expect(preview.scope, isA<PagesScope>());
+    expect(preview.sort, isNotNull);
+    expect(preview.aggregation, isNotNull);
+    await apply(tester);
+    expect((await pending)!.toJson(), preview.toJson());
+  });
+
+  testWidgets('Revert restores the opening draft and asks the host to '
+      'restore its stored result', (tester) async {
+    final previews = <Object?>[];
+    await openBuilder(
+      tester,
+      facts: facts(),
+      initialAst: QueryAst.parse(const {
+        'version': 2,
+        'scope': {'type': 'entire_workspace'},
+        'root': {
+          'type': 'group',
+          'logic': 'and',
+          'children': [
+            {'type': 'content', 'op': 'contains', 'value': 'stored'},
+          ],
+        },
+      }),
+      onPreview: previews.add,
+    );
+    await tester.tap(find.text('ANY'));
+    await tester.pump();
+    expect(previews.single, isA<QueryAst>());
+
+    await tester.tap(find.text('Revert'));
+    await tester.pump();
+    expect(previews, [isA<QueryAst>(), isNull]);
+    expect(find.text('stored'), findsOneWidget);
+    await tester.tap(find.text('ANY'));
+    await tester.pump();
+    expect((previews.last! as QueryAst).root.logic, 'or');
+  });
+
+  testWidgets('raw edits preview valid ASTs and invalid source distinctly', (
+    tester,
+  ) async {
+    final previews = <Object?>[];
+    await openBuilder(tester, facts: facts(), onPreview: previews.add);
+    await tester.tap(find.text('JSON'));
+    await tester.pumpAndSettle();
+    previews.clear();
+
+    await tester.enterText(find.byType(TextField).first, '{nope');
+    await tester.pump();
+    expect(previews.single, '{nope');
+    expect(find.textContaining('Invalid JSON'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      jsonEncode(const {
+        'version': 2,
+        'scope': {'type': 'pages'},
+        'root': {
+          'type': 'group',
+          'logic': 'and',
+          'children': [
+            {'type': 'content', 'op': 'contains', 'value': 'preview'},
+          ],
+        },
+      }),
+    );
+    await tester.pump();
+    expect(previews.last, isA<QueryAst>());
+    expect((previews.last! as QueryAst).scope, isA<PagesScope>());
+    expect(find.textContaining('Invalid JSON'), findsNothing);
   });
 
   testWidgets('invalid JSON in the raw arm reports the error and never '

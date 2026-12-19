@@ -47,6 +47,8 @@ class QueryNodeSection extends StatefulWidget {
     this.queryNodeId,
     this.sectionViews,
     this.storeChanges,
+    this.previewActive = false,
+    this.previewAst,
   });
 
   /// The hosting block's content document (the `node.name` JSON, or an
@@ -82,6 +84,11 @@ class QueryNodeSection extends StatefulWidget {
   /// The store-change subscription the coalesced re-run rides. Defaults to
   /// [StoreChangeBus.instance] (every local apply funnel notifies).
   final Stream<void>? storeChanges;
+
+  /// A transient builder draft. Invalid raw JSON rides as a String so the
+  /// ordinary invalid-query state renders instead of the previous result.
+  final bool previewActive;
+  final Object? previewAst;
 
   @override
   State<QueryNodeSection> createState() => _QueryNodeSectionState();
@@ -139,8 +146,12 @@ class _QueryNodeSectionState extends State<QueryNodeSection> {
     return null;
   }
 
-  Object? get _effectiveAst =>
-      _selectedView?.queryAst ?? _firstQueryToken()?['queryAst'];
+  Object? get _effectiveAst {
+    final raw = widget.previewActive
+        ? widget.previewAst
+        : _selectedView?.queryAst ?? _firstQueryToken()?['queryAst'];
+    return raw is QueryAst ? raw.toJson() : raw;
+  }
 
   Future<void> _loadViews() async {
     if (!_hasHostedTabs) return;
