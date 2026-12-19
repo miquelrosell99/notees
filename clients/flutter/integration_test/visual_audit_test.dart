@@ -409,6 +409,27 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
+        await tester.tap(find.byTooltip('View: outline'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Prose'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('View: prose'), findsOneWidget);
+        await captureAt('02p-editor-prose', '390x844');
+        await tester.tap(find.byTooltip('View: prose'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Condensed'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byTooltip('View: condensed'), findsOneWidget);
+        await captureAt('02q-editor-condensed', '390x844');
+        await tester.tap(find.byTooltip('Stretch block').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02r-editor-stretched', '390x844');
+        await tester.tap(find.byTooltip('View: condensed'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Outline'));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      if (!serverMode) {
         await tester.longPress(blockText('Morning walk'));
         await tester.pump(const Duration(milliseconds: 500));
         await captureAt('02c-editor-selection', '390x844');

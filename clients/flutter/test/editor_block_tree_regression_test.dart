@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:notees/data/models/node.dart';
+import 'package:notees/features/editor/widgets/ast_rich_text.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 
 /// Regression for the "grey box where page content should be" bug: rows must
@@ -32,6 +33,10 @@ void main() {
     List<BlockNode>? roots,
     void Function(BlockNode, BlockNode, bool)? onJoinBlock,
     void Function(BlockNode, String)? onPasteText,
+    EditorBodyMode bodyMode = EditorBodyMode.outline,
+    Set<BlockNode> stretchedBlocks = const {},
+    ValueChanged<BlockNode>? onToggleStretch,
+    ValueChanged<BlockNode>? onToggleCollapse,
   }) {
     BlockNode? focused = focusedNode;
     return StatefulBuilder(
@@ -53,7 +58,10 @@ void main() {
             onAddChild: (_) {},
             onIndent: (_) {},
             onOutdent: (_) {},
-            onToggleCollapse: (_) {},
+            onToggleCollapse: onToggleCollapse ?? (_) {},
+            bodyMode: bodyMode,
+            stretchedBlocks: stretchedBlocks,
+            onToggleStretch: onToggleStretch,
           ),
         ),
       ),
@@ -380,5 +388,89 @@ void main() {
     expect(add, findsOneWidget);
     expect(tester.getSize(collapse), const Size(48, 48));
     expect(tester.getSize(add).height, 48);
+  });
+
+  testWidgets('prose flattens bullets while outline preserves them', (
+    tester,
+  ) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Paragraph"}]',
+    );
+
+    await tester.pumpWidget(host(root));
+    expect(find.byType(LongPressDraggable<BlockNode>), findsOneWidget);
+
+    await tester.pumpWidget(host(root, bodyMode: EditorBodyMode.prose));
+    expect(find.byType(LongPressDraggable<BlockNode>), findsNothing);
+  });
+
+  testWidgets('condensed caps excerpts and stretching restores full content', (
+    tester,
+  ) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"A long paragraph that should stretch"}]',
+    );
+    var stretched = false;
+
+    await tester.pumpWidget(
+      host(
+        root,
+        bodyMode: EditorBodyMode.condensed,
+        onToggleStretch: (_) => stretched = true,
+      ),
+    );
+    final rich = tester.widget<AstRichText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AstRichText &&
+            widget.source.toString().contains('A long paragraph'),
+      ),
+    );
+    expect(rich.maxLines, 1);
+
+    await tester.tap(find.byTooltip('Stretch block'));
+    expect(stretched, isTrue);
+
+    await tester.pumpWidget(
+      host(root, bodyMode: EditorBodyMode.condensed, stretchedBlocks: {root}),
+    );
+    final expanded = tester.widget<AstRichText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AstRichText &&
+            widget.source.toString().contains('A long paragraph'),
+      ),
+    );
+    expect(expanded.maxLines, 100);
+  });
+
+  testWidgets('reading modes keep a collapsed-subtree expansion affordance', (
+    tester,
+  ) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Parent"}]',
+    )..collapsed = true;
+    root.children.add(
+      block(
+        'aaaaaaaa-0000-0000-0000-000000000002',
+        '[{"type":"text","text":"Hidden child"}]',
+      ),
+    );
+    var toggled = false;
+
+    await tester.pumpWidget(
+      host(
+        root,
+        bodyMode: EditorBodyMode.condensed,
+        onToggleCollapse: (_) => toggled = true,
+      ),
+    );
+
+    expect(find.text('Hidden child'), findsNothing);
+    await tester.tap(find.byTooltip('Expand block'));
+    expect(toggled, isTrue);
   });
 }

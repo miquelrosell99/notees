@@ -114,7 +114,7 @@ overlay/widget behavior still needs an Android device pass.
 | Text structure | Split/join/indent/paste | Native equivalents | Shipped |
 | Undo/redo | Global undo journal | No global journal | Open |
 | Selection/DnD | Multi-block selection + previews | Single-block DnD; selection exists | Partial |
-| Prose/condensed | Page triad + condensed layer | Collection list/card/table | Open |
+| Prose/condensed | Page triad + condensed layer | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page persistence | Resolved in this branch |
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
 | Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |

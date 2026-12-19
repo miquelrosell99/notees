@@ -25,7 +25,7 @@ not mean a feature is complete.
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
 | Multi-line paste and global undo/redo | Block editor + undo journal | Multi-line block paste shipped; global undo/redo in progress |
 | Drag/drop with previews and selection stacks | Outliner DnD | Partial — single-block reorder works |
-| Prose and condensed layers | View transforms | In progress |
+| Prose and condensed layers | View transforms | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page mode/stretch persistence |
 | Query result execution and aggregation | QueryNodeSection | Shipped |
 | Query tabs, views, live-preview editing, export | QueryNodeSection | Shipped — hosted tabs, view switcher, export, live draft preview, Revert, close-to-discard, invalid-query states |
 | Assets and voice recording | Asset pipeline | Shipped |

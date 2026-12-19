@@ -178,6 +178,8 @@ enum DropPosition { before, after, child }
 /// Actions available from the long-press context menu on a node/class link.
 enum NodeLinkAction { open, openInShelve, edit, delete, unlink }
 
+enum EditorBodyMode { outline, prose, condensed }
+
 class BlockTreeEditor extends StatefulWidget {
   const BlockTreeEditor({
     super.key,
@@ -199,6 +201,9 @@ class BlockTreeEditor extends StatefulWidget {
     required this.onToggleCollapse,
     this.selectionMode = false,
     this.selectedBlocks = const {},
+    this.bodyMode = EditorBodyMode.outline,
+    this.stretchedBlocks = const {},
+    this.onToggleStretch,
     this.onEnterSelection,
     this.onToggleSelected,
     this.onGhostRealize,
@@ -261,6 +266,12 @@ class BlockTreeEditor extends StatefulWidget {
 
   /// The currently selected blocks (only relevant when [selectionMode]).
   final Set<BlockNode> selectedBlocks;
+
+  /// Presentation only: outline, flattened prose, or one-line condensed
+  /// excerpts. Editing, structure, and saving use the same tree in all modes.
+  final EditorBodyMode bodyMode;
+  final Set<BlockNode> stretchedBlocks;
+  final ValueChanged<BlockNode>? onToggleStretch;
 
   /// Invoked when the user long-presses a block's content to enter
   /// multi-select mode with that block selected.
@@ -531,7 +542,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     final selectionMode = widget.selectionMode;
     final isSelected = selectionMode && widget.selectedBlocks.contains(node);
     final isFocused = !selectionMode && widget.focusedNode == node;
-    final indent = node.depth * 24.0;
+    final indent = widget.bodyMode == EditorBodyMode.outline
+        ? node.depth * 24.0
+        : 0.0;
     final disableAnimations = MediaQuery.of(context).disableAnimations;
 
     Widget field;
@@ -632,41 +645,72 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           disableAnimations: disableAnimations,
         ),
         SizedBox(width: indent),
-        _DragHandle(
-          node: node,
-          onDragStarted: () => setState(() => _dragging = node),
-          onDragEnded: () => setState(() => _dragging = null),
-          onIndent: () => widget.onIndent(node),
-          onOutdent: () => widget.onOutdent(node),
-          child: isTask
-              ? _TaskCheckbox(
-                  done: isTaskDone,
-                  onToggle: () => widget.onToggleTask?.call(node),
-                  colors: colors,
-                )
-              : _Bullet(
-                  collapsed: node.collapsed,
-                  hasChildren: node.children.isNotEmpty,
-                  onToggleCollapse: () => widget.onToggleCollapse(node),
-                  colors: colors,
-                  marker: _listMarker(node, rows, index),
-                ),
-        ),
-        for (final prop in bulletProps)
-          _BulletPropertyButton(
-            node: node,
-            value: prop,
-            onWrite: widget.onBulletPropertyWrite,
-            colors: colors,
+        if (widget.bodyMode != EditorBodyMode.outline &&
+            node.collapsed &&
+            node.children.isNotEmpty)
+          IconButton(
+            icon: Icon(MdiIcons.chevronRight, size: 20),
+            tooltip: 'Expand block',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            padding: EdgeInsets.zero,
+            onPressed: () => widget.onToggleCollapse(node),
           ),
-        for (final prop in inlineProps)
-          _BulletPropertyButton(
+        if (widget.bodyMode == EditorBodyMode.outline)
+          _DragHandle(
             node: node,
-            value: prop,
-            onWrite: widget.onBulletPropertyWrite,
-            colors: colors,
+            onDragStarted: () => setState(() => _dragging = node),
+            onDragEnded: () => setState(() => _dragging = null),
+            onIndent: () => widget.onIndent(node),
+            onOutdent: () => widget.onOutdent(node),
+            child: isTask
+                ? _TaskCheckbox(
+                    done: isTaskDone,
+                    onToggle: () => widget.onToggleTask?.call(node),
+                    colors: colors,
+                  )
+                : _Bullet(
+                    collapsed: node.collapsed,
+                    hasChildren: node.children.isNotEmpty,
+                    onToggleCollapse: () => widget.onToggleCollapse(node),
+                    colors: colors,
+                    marker: _listMarker(node, rows, index),
+                  ),
           ),
+        if (widget.bodyMode == EditorBodyMode.outline)
+          for (final prop in bulletProps)
+            _BulletPropertyButton(
+              node: node,
+              value: prop,
+              onWrite: widget.onBulletPropertyWrite,
+              colors: colors,
+            ),
+        if (widget.bodyMode == EditorBodyMode.outline)
+          for (final prop in inlineProps)
+            _BulletPropertyButton(
+              node: node,
+              value: prop,
+              onWrite: widget.onBulletPropertyWrite,
+              colors: colors,
+            ),
         Expanded(child: field),
+        if (widget.bodyMode == EditorBodyMode.condensed)
+          IconButton(
+            icon: Icon(MdiIcons.dotsHorizontal, size: 20),
+            tooltip: widget.stretchedBlocks.contains(node)
+                ? 'Condense block'
+                : 'Stretch block',
+            color: widget.stretchedBlocks.contains(node)
+                ? colors.onPrimaryContainer
+                : colors.onSurfaceVariant,
+            style: IconButton.styleFrom(
+              backgroundColor: widget.stretchedBlocks.contains(node)
+                  ? colors.primaryContainer
+                  : null,
+            ),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            padding: EdgeInsets.zero,
+            onPressed: () => widget.onToggleStretch?.call(node),
+          ),
         if (isFocused)
           IconButton(
             icon: Icon(MdiIcons.dotsVertical, size: 20),
@@ -695,7 +739,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     // Tags: dedicated row below the block row, only when set (web BlockRow
     // `nt-block-tags` parity — an untagged block renders no row). The pills
     // indent under the block content, past the bullet column.
-    if (shouldShowTagRow(node.node.tagsUuid)) {
+    if (widget.bodyMode == EditorBodyMode.outline &&
+        shouldShowTagRow(node.node.tagsUuid)) {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -720,8 +765,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
 
-    if (node.node.classesUuid.isNotEmpty ||
-        (isFocused && widget.onAddClass != null)) {
+    if (widget.bodyMode == EditorBodyMode.outline &&
+        (node.node.classesUuid.isNotEmpty ||
+            (isFocused && widget.onAddClass != null))) {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1102,7 +1148,11 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               color: colors.onSurface,
             )
           : null,
-      maxLines: 100,
+      maxLines:
+          widget.bodyMode == EditorBodyMode.condensed &&
+              !widget.stretchedBlocks.contains(node)
+          ? 1
+          : 100,
       overflow: TextOverflow.ellipsis,
     );
   }
