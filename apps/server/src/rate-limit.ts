@@ -30,6 +30,13 @@ export class FixedWindowLimiter {
     return true;
   }
 
+  /** Milliseconds until the caller's current fixed window resets. */
+  retryAfterMs(key: string): number {
+    const entry = this.windows.get(key);
+    if (entry === undefined) return 0;
+    return Math.max(0, this.windowMs - (Date.now() - entry.windowStartMs));
+  }
+
   /** Housekeeping for long-lived processes (tests call this explicitly). */
   prune(): void {
     const now = Date.now();

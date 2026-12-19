@@ -275,7 +275,8 @@ export interface SyncEngineOptions {
   /**
    * Outbox retry backoff schedule (ms per failed-attempt index): a failed
    * push marks its envelopes failed and waits `retryDelaysMs[attempt - 1]`
-   * before they ride again; past the schedule they quarantine. Defaults to
+   * before they ride again; past the schedule they quarantine. A 429 instead
+   * rides Retry-After without quarantining for rate limiting alone. Defaults to
    * the production ladder (5 s, 15 s, 60 s, 5 min, 30 min) — tests shorten
    * it so a failed-then-restored push retries inside the scenario's own
    * awaits (the offline-gate conflict pin).
@@ -702,7 +703,11 @@ export class SyncEngine {
         onProgress?.({ sent, total });
       } catch (err) {
         const error = asError(err);
-        const quarantined = this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs);
+        const rateLimited = error instanceof TransportError && error.status === 429;
+        const quarantined = this.outbox.markFailed(ids, error.message, this.now(), this.retryDelaysMs, {
+          rateLimited,
+          ...(rateLimited ? { retryAfterMs: error.retryAfterMs } : {}),
+        });
         if (quarantined.length > 0) this.callbacks.onQuarantined?.(quarantined, error.message);
         this.reportOutboxCounts();
         this.setStatus("error", error);
@@ -712,6 +717,15 @@ export class SyncEngine {
     }
 
     this.reportOutboxCounts();
+    const remaining = this.outbox.counts();
+    if (
+      this.status === "error" &&
+      remaining.pending === 0 &&
+      remaining.failed === 0 &&
+      remaining.quarantined === 0
+    ) {
+      this.setStatus("idle", null);
+    }
     if (total > 0) this.callbacks.onPush?.(total, changeInfo);
   }
 
@@ -719,8 +733,17 @@ export class SyncEngine {
 
   async pull(options: { ignoreSnapshot?: boolean; skipSnapshotUpload?: boolean } = {}): Promise<void> {
     this.pullInFlight = true;
+    // A cursor-zero pull with no prior verified content is a full derived-store
+    // rebuild even when no epoch reset requested it. Defer search/stats to the
+    // same bulk tail as explicit rebuilds; a snapshot restore abandons the
+    // window and keeps its established online tail behavior.
+    const initialReplay = this.cursorSeq === 0 && this.verifiedSeq === 0 && !this.store.inBulk;
+    if (initialReplay) this.store.beginBulk();
     try {
-      await this.pullInternal(options);
+      await this.pullInternal({
+        ...options,
+        endBulkBeforeSnapshotUpload: initialReplay,
+      });
       // The resume completed the replay: content verified through the head,
       // the upload gate is open (this pull's own maybeUploadSnapshot already
       // saw it), the flag retires.
@@ -729,6 +752,7 @@ export class SyncEngine {
         this.persistState();
       }
     } finally {
+      if (initialReplay && this.store.inBulk) this.store.endBulk();
       this.pullInFlight = false;
       // The progress contract's clearing signal: consumers (the sidebar bar,
       // the connecting screen, the sync modal's Receiving header) hold the
@@ -743,6 +767,7 @@ export class SyncEngine {
     ignoreSnapshot?: boolean;
     skipSnapshotUpload?: boolean;
     replayingHistory?: boolean;
+    endBulkBeforeSnapshotUpload?: boolean;
   }): Promise<void> {
     this.reportPhase("fetching-snapshot", "Fetching latest snapshot…");
     const meta = await this.transport.getSnapshotMeta();
@@ -835,8 +860,11 @@ export class SyncEngine {
     let totalEnvelopes = 0;
     let appliedOps = 0;
     let changeInfo: BatchChangeInfo | undefined;
+    const pageLimit = this.store.inBulk && this.catchUpLimit === DEFAULT_CATCH_UP_LIMIT
+      ? 10_000
+      : this.catchUpLimit;
     for (;;) {
-      const page = await this.transport.catchUp(afterSeq, this.catchUpLimit);
+      const page = await this.transport.catchUp(afterSeq, pageLimit);
       if (page.restoreEpoch !== this.restoreEpoch) {
         await this.resyncFromEpochChange(page.restoreEpoch);
         return;
@@ -859,7 +887,12 @@ export class SyncEngine {
         // every read RPC on the embedding worker behind it. The page cursor
         // still advances once, below, so a crash mid-page replays
         // idempotently from the last applied page.
-        const subBatch = this.applySubBatchSize > 1 ? this.applySubBatchSize : page.envelopes.length;
+        // A bulk rebuild already defers indexes and yields between relay pages;
+        // use the whole page to avoid ten times the OPFS journal commits. Live
+        // pulls keep the small sub-batch responsiveness bound.
+        const subBatch = this.store.inBulk
+          ? page.envelopes.length
+          : this.applySubBatchSize > 1 ? this.applySubBatchSize : page.envelopes.length;
         for (let offset = 0; offset < page.envelopes.length; offset += subBatch) {
           if (offset > 0) await yieldMacrotask();
           const slice = page.envelopes
@@ -905,7 +938,7 @@ export class SyncEngine {
     // healing — the target exists by now, so retry the table before the
     // pull's own upload gate reads it. A recovery dirties state the page
     // loop never saw: notify broadly (undefined = treat everything stale).
-    const recovered = this.store.retryQuarantinedEnvelopes();
+    const recovered = totalEnvelopes === 0 ? 0 : this.store.retryQuarantinedEnvelopes();
     if (recovered > 0) {
       console.error(`[sync] quarantine drain: ${recovered} quarantined op(s) applied — cross-batch gaps healed`);
     }
@@ -922,6 +955,9 @@ export class SyncEngine {
       this.persistState();
     }
 
+    // A checkpoint must never capture deferred search/stats tables or the
+    // open-window marker. The outer pull's finally remains the error path.
+    if (options.endBulkBeforeSnapshotUpload === true) this.store.endBulk();
     this.callbacks.onPull?.(totalEnvelopes, recovered > 0 ? undefined : (changeInfo ?? { affectedNodeIds: [], structural: false }));
     await this.maybeUploadSnapshot(meta, options.skipSnapshotUpload === true);
     this.reportPhase("synced", "Synced");
@@ -1045,6 +1081,14 @@ export class SyncEngine {
     // it runs inline, exactly as before.
     if (this.waitForIdle !== undefined) await this.waitForIdle();
     try {
+      // OPFS can report the raw image size without exporting it. Sealing adds
+      // overhead, so an image already at the cap is certainly unuploadable;
+      // skip before a whole-image allocation drops the worker.
+      const byteLength = await this.store.snapshotSize();
+      if (byteLength !== null && byteLength >= this.snapshotUploadLimit) {
+        this.reportOversizeSnapshot(byteLength);
+        return;
+      }
       {
         // E2EE-only: seal before upload — the streaming source would upload
         // the RAW image (the OPFS stream is unsealed), so buffer, seal, and
@@ -1063,16 +1107,7 @@ export class SyncEngine {
         const sealed = await this.crypto.encryptSnapshot(bytes);
         this.noteBlock("snapshot-seal", this.now() - sealStart, `${sealed.byteLength} bytes sealed`);
         if (sealed.byteLength >= this.snapshotUploadLimit) {
-          this.reportSnapshotUpload(null);
-          if (!this.snapshotOversizeReported) {
-            this.snapshotOversizeReported = true;
-            const message =
-              `snapshot upload skipped: the sealed local projection (${Math.round(sealed.byteLength / 1048576)} MiB) ` +
-              "meets the relay's body cap — uploading would be rejected. A server-side snapshot covers " +
-              "restore; the client upload stays skipped this session.";
-            console.error(`[sync] ${message}`);
-            this.callbacks.onError?.(new Error(message));
-          }
+          this.reportOversizeSnapshot(sealed.byteLength);
           return;
         }
         this.reportSnapshotUpload({ phase: "uploading", sentBytes: 0, totalBytes: sealed.byteLength });
@@ -1146,6 +1181,18 @@ export class SyncEngine {
         this.callbacks.onError?.(new Error(message));
       }
     }
+  }
+
+  private reportOversizeSnapshot(byteLength: number): void {
+    this.reportSnapshotUpload(null);
+    if (this.snapshotOversizeReported) return;
+    this.snapshotOversizeReported = true;
+    const message =
+      `snapshot upload skipped: the local projection (${Math.round(byteLength / 1048576)} MiB) ` +
+      "meets the relay's body cap — uploading would be rejected. A server-side snapshot covers " +
+      "restore; the client upload stays skipped this session.";
+    console.error(`[sync] ${message}`);
+    this.callbacks.onError?.(new Error(message));
   }
 
   /**

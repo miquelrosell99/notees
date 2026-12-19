@@ -241,6 +241,30 @@ describe("quarantine drain (retryQuarantinedEnvelopes)", () => {
     }
   });
 
+  it("bounds each drain attempt batch while preserving later recovery", () => {
+    const store = openStore();
+    const first = "22222222-3333-4444-8555-6666666666a1";
+    const second = "22222222-3333-4444-8555-6666666666a2";
+    try {
+      store.applyMany([
+        env("object.update", { objectId: first, contentAst: [{ type: "text", text: "first rename" }] }),
+        env("object.update", { objectId: second, contentAst: [{ type: "text", text: "second rename" }] }),
+      ], { quarantinePoisonOps: true, deferNotFoundOps: true });
+      expect(store.quarantinedEnvelopes()).toHaveLength(2);
+      store.applyMany([
+        env("object.create", { objectId: first, contentAst: [{ type: "text", text: "first" }] }),
+        env("object.create", { objectId: second, contentAst: [{ type: "text", text: "second" }] }),
+      ]);
+
+      expect(store.retryQuarantinedEnvelopes(1)).toBe(1);
+      expect(store.quarantinedEnvelopes()).toHaveLength(1);
+      expect(store.retryQuarantinedEnvelopes()).toBe(1);
+      expect(store.quarantinedEnvelopes()).toHaveLength(0);
+    } finally {
+      store.close();
+    }
+  });
+
   it("an empty table drains as zero (the common steady-state path)", () => {
     const store = openStore();
     try {

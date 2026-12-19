@@ -1516,7 +1516,7 @@ export function buildOpenApiDocument(serverVersion: string): JsonSchema {
       ]),
     ),
     "x-rate-limits": {
-      note: "Single fixed-window limiters, in-process (restart clears counters). 429 answers carry code rate_limited (account lockouts: account_locked). Per-endpoint-class tightening is follow-up work.",
+      note: "Single fixed-window limiters, in-process (restart clears counters). 429 answers carry code rate_limited (account lockouts: account_locked); global and relay-batch limits also carry Retry-After seconds. Per-endpoint-class tightening is follow-up work.",
       global: {
         default: "10000 req/min/IP",
         env: "NOTEES_GLOBAL_REQ_PER_MINUTE",

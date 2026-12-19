@@ -531,17 +531,15 @@ interface ScoreContext {
 }
 
 /**
- * Score one candidate against the query. `titleLower`/`titleTokens`/
- * `textTokens` are precomputed; the parent title is fetched lazily
- * (tier 4 only). Returns null when the candidate violates the query mode
+ * Score one candidate against the query. Token arrays are derived only after
+ * literal tiers miss; the parent title is fetched lazily (tier 4 only).
+ * Returns null when the candidate violates the query mode
  * (exact / starts) — mode-nonconforming rows are dropped, never ranked.
  */
 function scoreCandidate(
   row: SearchCandidateRow,
   ctx: ScoreContext,
   titleLower: string,
-  titleTokens: string[],
-  textTokens: string[],
 ): TierScore | null {
   const { normalized, terms, mode } = ctx.query;
   const isMain = row.isClass === 1 || row.parentId === null || row.isEmbedded === 0;
@@ -568,6 +566,8 @@ function scoreCandidate(
   const textLit = textLower.indexOf(normalized);
   if (!isMain && textLit >= 0) return { tier: 1, subA: textLit, subB: textLower.length };
 
+  const titleTokens = tokenizeLower(titleLower);
+  const textTokens = tokenizeLower(foldSearchText(row.indexedText ?? ""));
   const titleOrder = orderedTermPositions(titleTokens, terms);
   if (isMain && titleOrder !== null) {
     return { tier: 2, subA: titleOrder[titleOrder.length - 1]! - titleOrder[0]!, subB: titleLower.length };
@@ -715,9 +715,7 @@ export function searchNodesPage(
     // Folded (diacritic-stripped) haystacks — the v19 tokenizer folds the
     // FTS side; folding here keeps substring/token tiers consistent.
     const titleLower = foldSearchText(extractContentPlaintext(db, row.rawContent).toLowerCase());
-    const titleTokens = tokenizeLower(titleLower);
-    const textTokens = tokenizeLower(foldSearchText(row.indexedText ?? ""));
-    const score = scoreCandidate(row, ctx, titleLower, titleTokens, textTokens);
+    const score = scoreCandidate(row, ctx, titleLower);
     if (score !== null) scored.push({ row, score });
   };
 
@@ -1033,8 +1031,35 @@ export function reindexAllSearch(db: StoreDatabase): void {
       db.exec("DELETE FROM search_index");
     }
     db.exec("DELETE FROM search_index_docid");
-    const rows = db.prepare("SELECT id FROM node WHERE is_active = 1").all() as { id: string }[];
-    for (const row of rows) reindexNode(db, row.id);
+    const rows = db.prepare("SELECT id, content FROM node WHERE is_active = 1").all() as { id: string; content: string }[];
+    const propertyNodeIds = new Set(
+      (db.prepare("SELECT DISTINCT node_id FROM property_value").all() as { node_id: string }[])
+        .map((row) => row.node_id),
+    );
+    const pending: Array<{ nodeId: string; indexed: string }> = [];
+    let nextDocid = 1;
+    const flush = (): void => {
+      if (pending.length === 0) return;
+      const firstDocid = nextDocid;
+      nextDocid += pending.length;
+      const placeholders = pending.map(() => "(?, ?)").join(", ");
+      db.prepare(`INSERT INTO search_index (rowid, content) VALUES ${placeholders}`).run(
+        ...pending.flatMap((row, index) => [firstDocid + index, row.indexed]),
+      );
+      db.prepare(`INSERT INTO search_index_docid (node_id, docid) VALUES ${placeholders}`).run(
+        ...pending.flatMap((row, index) => [row.nodeId, firstDocid + index]),
+      );
+      pending.length = 0;
+    };
+    for (const row of rows) {
+      const indexed = foldSearchText(
+        extractSearchPlaintext(db, row.content, row.id, propertyNodeIds.has(row.id)),
+      );
+      if (!indexed) continue;
+      pending.push({ nodeId: row.id, indexed });
+      if (pending.length === 400) flush();
+    }
+    flush();
   });
   run();
 }

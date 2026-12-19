@@ -260,8 +260,9 @@ export interface WorkerClientOptions {
    * surface (multiRead / searchPage / getSearchSnippet) routes to a second
    * worker running its own in-memory replica of the store, so reads never
    * queue behind the writer's sync applies, persist exports, or snapshot
-   * seals. Absent → single-worker mode (reads stay on the writer — the
-   * pre-replica behavior, and every test that injects only `spawn`).
+   * seals. An oversized cold tail defers to the writer and detaches its feed.
+   * Absent → single-worker mode (reads stay on the writer — the pre-replica
+   * behavior, and every test that injects only `spawn`).
    */
   spawnReader?: () => Worker;
   /**
@@ -451,6 +452,7 @@ export class WorkerClient {
       | WorkerResponseMessage
       | { type: "readerReady" }
       | { type: "readerFailed"; reason: string }
+      | { type: "readerDeferred"; reason: string }
       | { type: "needWriterBootstrap" };
     if ("type" in message && message.type === "readerReady") {
       this.readerReady = true;
@@ -458,6 +460,10 @@ export class WorkerClient {
     }
     if ("type" in message && message.type === "readerFailed") {
       this.handleReaderFailure(message.reason);
+      return;
+    }
+    if ("type" in message && message.type === "readerDeferred") {
+      this.handleReaderFailure(message.reason, true);
       return;
     }
     if ("type" in message && message.type === "needWriterBootstrap") {
@@ -485,8 +491,12 @@ export class WorkerClient {
    * to the writer for the rest of the session — loud, never silent, and
    * never a stale replica left serving.
    */
-  private handleReaderFailure(reason: string): void {
-    console.error(`WorkerClient: read replica unavailable (${reason}); reads stay on the writer`);
+  private handleReaderFailure(reason: string, expected = false): void {
+    const message = `WorkerClient: read replica unavailable (${reason}); reads stay on the writer`;
+    if (expected) console.warn(message);
+    else console.error(message);
+    // The writer must stop forwarding into a channel whose reader is gone.
+    void this.call("detachReader", []).catch(() => {});
     this.readerReady = false;
     this.reader?.terminate();
     this.reader = null;

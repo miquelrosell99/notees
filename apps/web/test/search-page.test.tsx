@@ -25,7 +25,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -107,7 +107,7 @@ async function seedSearchWorld(): Promise<SearchWorld> {
 
 function renderSearchPage(
   client: WorkspaceClient,
-  handlers: { onOpenNode?: (id: string) => void; initialQuery?: string } = {},
+  handlers: { onOpenNode?: (id: string) => void; initialQuery?: string; onQueryChange?: (query: string) => void } = {},
 ) {
   const opened: string[] = [];
   render(
@@ -115,6 +115,7 @@ function renderSearchPage(
       client={client}
       onOpenNode={handlers.onOpenNode ?? ((id) => opened.push(id))}
       initialQuery={handlers.initialQuery ?? ""}
+      onQueryChange={handlers.onQueryChange}
     />,
   );
   return { opened };
@@ -247,6 +248,55 @@ describe("SearchPage results", () => {
     });
     expect(await screen.findByText("Beta Alpha", { selector: ".node-result-item__row .list-row__primary > span" })).not.toBeNull();
     expect(screen.queryByText("Alphabet Soup", { selector: ".node-result-item__row .list-row__primary > span" })).toBeNull();
+  });
+});
+
+describe("SearchPage rendering", () => {
+  it("does not recompute settled snippets for filter-only renders", async () => {
+    const { client } = await seedSearchWorld();
+    const snippetSpy = vi.spyOn(client, "getSearchSnippet");
+    renderSearchPage(client);
+    typeQuery("alpha");
+    expect(await screen.findByText("alpha", { selector: ".nt-search-mark" })).not.toBeNull();
+    const settledCalls = snippetSpy.mock.calls.length;
+    expect(settledCalls).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Main" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Blocks" }));
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
+
+    expect(snippetSpy.mock.calls.length).toBe(settledCalls);
+  });
+});
+
+describe("SearchPage deep links", () => {
+  it("reports the answered query for URL replacement and follows external query changes", async () => {
+    const { client } = await seedSearchWorld();
+    const onQueryChange = vi.fn();
+    const { rerender } = render(
+      <SearchPage client={client} onOpenNode={() => {}} initialQuery="alpha" onQueryChange={onQueryChange} />,
+    );
+    await waitFor(() => expect(onQueryChange).toHaveBeenCalledWith("alpha"));
+    onQueryChange.mockClear();
+
+    typeQuery("bravo");
+    await waitFor(() => expect(onQueryChange).toHaveBeenCalledWith("bravo"));
+    expect(screen.getByLabelText("Search everything")).toHaveProperty("value", "bravo");
+
+    rerender(
+      <SearchPage client={client} onOpenNode={() => {}} initialQuery="bravo" onQueryChange={onQueryChange} />,
+    );
+    rerender(
+      <SearchPage client={client} onOpenNode={() => {}} initialQuery="alpha" onQueryChange={onQueryChange} />,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Search everything")).toHaveProperty("value", "alpha"));
+    expect(await screen.findByText("Alpha", { selector: ".node-result-item__row .list-row__primary > span" })).not.toBeNull();
+
+    rerender(
+      <SearchPage client={client} onOpenNode={() => {}} initialQuery="" onQueryChange={onQueryChange} />,
+    );
+    await waitFor(() => expect(screen.getByLabelText("Search everything")).toHaveProperty("value", ""));
+    expect(await screen.findByText(/Type to search the whole workspace/)).not.toBeNull();
   });
 });
 

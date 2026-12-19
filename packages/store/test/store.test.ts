@@ -13,7 +13,7 @@
  * MATCH/prefix syntax; the other two declare FTS5).
  */
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -372,6 +372,23 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
       expect(JSON.parse(book?.class_ids ?? "[]")).toEqual([BOOK_CLASS]);
     });
 
+    it("reindexAllSearch batches node reads and skips property queries for property-free nodes", () => {
+      const store = makeStore();
+      store.applyMany([
+        env("object.create", { objectId: NODE_PAGE, contentAst: [{ type: "text", text: "Plain page" }] }, 1727200000000),
+        env("object.create", { objectId: NODE_BLOCK, parentId: NODE_PAGE, contentAst: [{ type: "text", text: "Plain block" }] }, 1727200000100),
+      ]);
+      const prepareSpy = vi.spyOn(store.database, "prepare");
+
+      reindexAllSearch(store.database);
+
+      expect(prepareSpy.mock.calls.map(([sql]) => sql)).not.toContain("SELECT content FROM node WHERE id = ?");
+      expect(
+        prepareSpy.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("property_value")),
+      ).toEqual(["SELECT DISTINCT node_id FROM property_value"]);
+      expect(store.search("Plain").map((hit) => hit.nodeId)).toEqual([NODE_PAGE, NODE_BLOCK]);
+    });
+
     it("reindexAllSearch over a populated index replaces rows instead of orphaning them", async () => {
     const store = makeStore();
     store.applyMany(await allFixtureEnvelopes());
@@ -413,7 +430,9 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
   it("the whole corpus replays inside the bulk window and converges the deferred tables", async () => {
       const envelopes = await allFixtureEnvelopes();
       const bulk = makeStore();
+      const previousJournalMode = String(bulk.database.pragma("journal_mode", { simple: true })).toLowerCase();
       bulk.beginBulk();
+      expect(String(bulk.database.pragma("journal_mode", { simple: true })).toLowerCase()).toBe("memory");
       try {
         bulk.applyMany(envelopes);
         // Deferral is visible INSIDE the window: the stats table is empty
@@ -426,6 +445,7 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
         bulk.endBulk();
       }
 
+      expect(String(bulk.database.pragma("journal_mode", { simple: true })).toLowerCase()).toBe(previousJournalMode);
       // The tail landed: a stats row per node row and a live search index.
       const counts = bulk.database
         .prepare(
@@ -1353,7 +1373,7 @@ describe.each(adapters)("$name", ({ makeBackend, name }) => {
       store.database
         .prepare("UPDATE node SET is_embedded = 1 WHERE id = ?")
         .run(monthId);
-      store.database.pragma(`user_version = ${SCHEMA_VERSION - 1}`);
+      store.database.pragma("user_version = 41");
       migrate(store.database);
       expect(store.getNode(monthId)?.is_embedded).toBe(0);
       expect(store.getNode(yearId)?.is_embedded).toBe(0);
@@ -4603,6 +4623,26 @@ describe.each(adapters)("$name: v19 -> v20 migration (the bulk-replay read index
   });
 });
 
+
+// --- v42 -> v43: ordered sibling-position lookups ----------------------------
+
+describe.each(adapters)("$name: v42 -> v43 migration (ordered sibling positions)", ({ makeBackend }) => {
+  it("upgrades the parent-only index to cover parent and position", () => {
+    const store = Store.open(makeBackend());
+    const db = store.database;
+    db.exec("DROP INDEX IF EXISTS idx_node_child_order_parent");
+    db.exec("CREATE INDEX idx_node_child_order_parent ON node_child_order (parent_id)");
+    db.pragma("user_version = 42");
+
+    migrate(db, "fts5");
+
+    expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
+    const columns = (db.prepare("PRAGMA index_info(idx_node_child_order_parent)").all() as { name: string }[])
+      .map((row) => row.name);
+    expect(columns).toEqual(["parent_id", "position"]);
+    store.close();
+  });
+});
 
 // --- v7 -> v8 migration: node_type -> (is_class, is_embedded) -------------
 

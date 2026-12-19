@@ -93,7 +93,7 @@ export async function buildServer(
       // The sealed-asset IV rides asset downloads; browsers refuse to hand a
       // cross-origin client a non-exposed header (the web client reads it to
       // decrypt).
-      exposedHeaders: ["x-notees-asset-iv", "x-notees-asset-key-epoch"],
+      exposedHeaders: ["x-notees-asset-iv", "x-notees-asset-key-epoch", "retry-after"],
     });
   }
 
@@ -115,20 +115,25 @@ export async function buildServer(
   app.addHook("onRequest", async (request, reply) => {
     if (request.url === "/healthz") return;
     const ip = request.ip;
+    const limiterKey = `global:${ip}`;
     if (
-      !ctx.limiters.global.tryAcquire(`global:${ip}`, 1, config.globalRequestsPerMinute)
+      !ctx.limiters.global.tryAcquire(limiterKey, 1, config.globalRequestsPerMinute)
     ) {
       const body = errorBody(
         429,
         "rate_limited",
         `global rate limit exceeded (${config.globalRequestsPerMinute} req/min/IP)`,
       );
+      reply.header("Retry-After", Math.max(1, Math.ceil(ctx.limiters.global.retryAfterMs(limiterKey) / 1000)));
       reply.code(429).send(body);
     }
   });
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
+      if (error.retryAfterMs !== undefined) {
+        reply.header("Retry-After", Math.max(1, Math.ceil(error.retryAfterMs / 1000)));
+      }
       reply.code(error.status).send(errorBody(error.status, error.code, error.message));
       return;
     }

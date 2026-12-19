@@ -28,7 +28,7 @@ import type { SqliteDB } from "./db.js";
 import { resolveEdgeTarget } from "./edges.js";
 import { dropSearchIndex, reindexAllSearch } from "./search.js";
 
-export const SCHEMA_VERSION = 42;
+export const SCHEMA_VERSION = 43;
 
 /**
  * The v35 memorization-card review history (SCHEMA.md "Memorization cards"):
@@ -203,7 +203,7 @@ CREATE TABLE IF NOT EXISTS node_child_order (
 );
 
 CREATE INDEX IF NOT EXISTS idx_node_child_order_parent
-    ON node_child_order (parent_id);
+    ON node_child_order (parent_id, position);
 
 -- OR-Set of class assignments; the applier recomputes node.class_ids from
 -- the present rows (add-wins, LWW per (node_id, class_id) by (hlc, actor)).
@@ -1644,6 +1644,14 @@ export function migrate(
         AND (id LIKE '00000000-0000-0000-00aa-%'
           OR id LIKE '00000000-0000-0000-00bb-%'
           OR id LIKE '00000000-0000-0000-00dd-%');
+    `);
+  }
+  // v42 -> v43: sibling midpoint/allocation reads order by position within a
+  // parent. Cover that ordering directly instead of sorting a parent-wide scan.
+  if (current < 43) {
+    db.exec(`
+      DROP INDEX IF EXISTS idx_node_child_order_parent;
+      CREATE INDEX idx_node_child_order_parent ON node_child_order (parent_id, position);
     `);
   }
   db.pragma(`user_version = ${SCHEMA_VERSION}`);

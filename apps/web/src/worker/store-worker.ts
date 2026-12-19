@@ -12,10 +12,10 @@
  * official sqlite-wasm build over the OPFS VFS — database pages live in OPFS
  * and only the working set touches WASM memory, so a snapshot restore stages
  * the (gzipped) bytes into the OPFS file and opens by name instead of holding
- * the whole image in the heap. ANY unavailability (no `sqliteWasmUrl`, init
- * failure, no `opfs` VFS — non-secure contexts, no AccessHandles) falls back
- * to the sql.js backend with whole-file OPFS persistence, byte-identical
- * behavior from the worker core's perspective.
+ * the whole image in the heap. The VFS requires SharedArrayBuffer/Atomics:
+ * nginx and Vite send COOP same-origin + COEP credentialless. ANY unavailability
+ * (no `sqliteWasmUrl`, init failure, no `opfs` VFS — non-secure contexts, no
+ * AccessHandles) falls back to sql.js whole-file persistence.
  *
  * After every local apply / sync completion the core fires onNotify and the
  * worker posts a {type:"changed"} notification so the main-thread proxy can

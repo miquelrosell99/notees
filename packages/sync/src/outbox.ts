@@ -87,15 +87,27 @@ export class Outbox {
   /**
    * Backoff: attemptCount (already incremented at in_flight) indexes
    * the retry schedule; once the schedule is exhausted the entry quarantines
-   * (nextRetryAt null) and stops auto-retrying. Returns the ids that
-   * quarantined on this mark (the host's diagnostics hook).
+   * (nextRetryAt null) and stops auto-retrying. A 429 instead waits for the
+   * relay's Retry-After (60s fallback) and never quarantines merely for being
+   * rate-limited. Returns the ids that quarantined on this mark.
    */
-  markFailed(ids: string[], message: string, now: number, retryDelaysMs: readonly number[]): string[] {
+  markFailed(
+    ids: string[],
+    message: string,
+    now: number,
+    retryDelaysMs: readonly number[],
+    options: { rateLimited?: boolean; retryAfterMs?: number | undefined } = {},
+  ): string[] {
     const quarantined: string[] = [];
     for (const id of ids) {
       const entry = this.entries.get(id);
       if (!entry || entry.state === "acknowledged") continue;
       entry.lastError = message;
+      if (options.rateLimited === true) {
+        entry.state = "failed";
+        entry.nextRetryAt = now + Math.max(1_000, options.retryAfterMs ?? 60_000);
+        continue;
+      }
       const delayIndex = entry.attemptCount - 1;
       if (delayIndex >= 0 && delayIndex < retryDelaysMs.length) {
         entry.state = "failed";

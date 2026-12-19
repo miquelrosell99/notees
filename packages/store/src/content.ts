@@ -196,9 +196,10 @@ export function extractSearchPlaintext(
   db: StoreDatabase,
   raw: string | null | undefined,
   nodeId?: string,
+  includeProperties = true,
 ): string {
   const parts = [contentPlaintext(db, raw)];
-  if (nodeId !== undefined) parts.push(propertyValuesPlaintext(db, nodeId));
+  if (nodeId !== undefined && includeProperties) parts.push(propertyValuesPlaintext(db, nodeId));
   return parts
     .filter((p) => p.length > 0)
     .join(" ")

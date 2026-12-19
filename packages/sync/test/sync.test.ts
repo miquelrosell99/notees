@@ -270,7 +270,125 @@ describe("two-device convergence", () => {
   });
 });
 
+describe("cold catch-up maintenance", () => {
+  it("defers a fresh full-log pull to one bulk tail and returns the rebuilt search index", async () => {
+    const relay = new MemoryRelay();
+    const envelopes = [
+      ...baseEnvelopes(DEVICE_A),
+      ...Array.from({ length: 100 }, (_, index) =>
+        makeEnvelope(DEVICE_A, T0 + 100 + index, "object.create", {
+          objectId: `0192a000-0000-7000-8000-${String(index + 1000).padStart(12, "0")}`,
+          parentId: PARENT,
+          contentAst: [{ type: "text", text: `Bulk child ${index}` }],
+        }),
+      ),
+    ];
+    await relay.ingest(await sealAll(envelopes));
+    const device = makeDevice(relay, DEVICE_B, () => T0 + 1000);
+    const applySpy = vi.spyOn(device.store, "applyMany");
+    const catchUpSpy = vi.spyOn(device.transport, "catchUp");
+    const beginSpy = vi.spyOn(device.store, "beginBulk");
+    const endSpy = vi.spyOn(device.store, "endBulk");
+
+    await device.engine.pull();
+
+    expect(beginSpy).toHaveBeenCalledTimes(1);
+    expect(endSpy).toHaveBeenCalledTimes(1);
+    expect(applySpy.mock.calls.map(([input]) => input.length)).toEqual([envelopes.length]);
+    expect(catchUpSpy.mock.calls[0]?.[1]).toBe(10_000);
+    expect(device.store.inBulk).toBe(false);
+    expect(device.store.search("Node").map((hit) => hit.nodeId)).toContain(NODE);
+
+    await device.engine.pull({ skipSnapshotUpload: true });
+    expect(beginSpy).toHaveBeenCalledTimes(1);
+    expect(endSpy).toHaveBeenCalledTimes(1);
+    expect(catchUpSpy.mock.calls.at(-1)?.[1]).toBe(1_000);
+
+    const restored = makeDevice(relay, "device-c", () => T0 + 2000);
+    await restored.engine.pull({ skipSnapshotUpload: true });
+    expect(restored.store.search("Node").map((hit) => hit.nodeId)).toContain(NODE);
+    restored.store.close();
+    device.store.close();
+  });
+});
+
 describe("retry and quarantine", () => {
+  it("waits for Retry-After instead of retrying rate limits hot or quarantining them", async () => {
+    const relay = new MemoryRelay();
+    let nowMs = 100_000;
+    let attempts = 0;
+    let limited = true;
+    const transport = new MemoryTransport(relay, {
+      hooks: {
+        beforeSendBatch: async () => {
+          attempts += 1;
+          if (limited) {
+            throw new TransportError("rate_limited", "slow down", 429, { retryAfterMs: 60_000 });
+          }
+        },
+      },
+    });
+    const store = new Store();
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      now: () => nowMs,
+      retryDelaysMs: [],
+    });
+    engine.enqueue(makeEnvelope(DEVICE_A, T0 + 100, "object.create", {
+      objectId: PARENT,
+      contentAst: [{ type: "text", text: "Patient write" }],
+    }));
+
+    await expect(engine.push()).rejects.toMatchObject({ status: 429 });
+    expect(engine.getOutboxEntries()[0]).toMatchObject({ state: "failed", nextRetryAt: 160_000 });
+    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 1, quarantined: 0 });
+
+    nowMs = 159_999;
+    await engine.push();
+    expect(attempts).toBe(1);
+
+    nowMs = 160_000;
+    await expect(engine.push()).rejects.toMatchObject({ status: 429 });
+    expect(attempts).toBe(2);
+    expect(engine.getOutboxEntries()[0]).toMatchObject({ state: "failed", nextRetryAt: 220_000 });
+
+    limited = false;
+    nowMs = 220_000;
+    await engine.push();
+    expect(attempts).toBe(3);
+    expect(engine.getOutboxCounts()).toEqual({ pending: 0, failed: 0, quarantined: 0 });
+    expect(engine.getStatus()).toBe("idle");
+    expect(engine.getLastError()).toBeNull();
+    expect(relay.envelopeCount).toBe(1);
+    store.close();
+  });
+
+  it("uses a 60-second fallback when an older relay omits Retry-After", async () => {
+    const relay = new MemoryRelay();
+    const transport = new MemoryTransport(relay, {
+      hooks: {
+        beforeSendBatch: async () => {
+          throw new TransportError("rate_limited", "slow down", 429);
+        },
+      },
+    });
+    const store = new Store();
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      now: () => 100_000,
+    });
+    engine.enqueue(makeEnvelope(DEVICE_A, T0 + 100, "object.create", {
+      objectId: PARENT,
+      contentAst: [{ type: "text", text: "Fallback delay" }],
+    }));
+
+    await expect(engine.push()).rejects.toMatchObject({ status: 429 });
+    expect(engine.getOutboxEntries()[0]).toMatchObject({ nextRetryAt: 160_000 });
+    store.close();
+  });
+
   it("honors a custom retryDelaysMs schedule (the test-shortened seam)", async () => {
     const relay = new MemoryRelay();
     let nowMs = 100_000;
@@ -1089,10 +1207,13 @@ describe("catch-up replay idempotency", () => {
     expect(dumpDb(b.store)).toEqual(before);
     expect(b.engine.getCursorSeq()).toBe(5);
 
-    // A pull on the same cursor fetches nothing new.
+    // A pull on the same cursor fetches nothing new and does not retry a
+    // quarantine backlog without any new evidence that could heal it.
+    const drainSpy = vi.spyOn(b.store, "retryQuarantinedEnvelopes");
     const pulled: number[] = [];
     b.engine.setCallbacks({ onPull: (count) => pulled.push(count) });
     await b.engine.pull();
+    expect(drainSpy).not.toHaveBeenCalled();
     expect(pulled).toEqual([0]);
     expect(appliedRows()).toBe(5);
   });
@@ -1120,9 +1241,8 @@ describe("catch-up sub-batching + block instrumentation", () => {
     // (the apply path under test), not restore A's uploaded image.
     await a.engine.syncOnce({ skipSnapshotUpload: true });
 
-    // 7 envelopes in one catch-up page, sub-batch 3 → three applyMany
-    // transactions (each followed by a macrotask yield) instead of one
-    // uninterruptible 7-envelope stretch.
+    // The cold pull takes one bulk transaction. A later live page keeps
+    // sub-batch 3 → three applyMany transactions with macrotask yields.
     const store = new Store();
     const transport = new MemoryTransport(relay);
     let applyManyCalls = 0;
@@ -1137,17 +1257,30 @@ describe("catch-up sub-batching + block instrumentation", () => {
       now: () => nowMs,
       applySubBatchSize: 3,
     });
-    await engine.pull();
+    await engine.pull({ skipSnapshotUpload: true });
     expect(engine.getCursorSeq()).toBe(7);
+    expect(applyManyCalls).toBe(1);
+    expect(dumpDb(store)).toEqual(dumpDb(a.store));
+
+    for (let index = 0; index < 7; index += 1) {
+      a.engine.enqueue(makeEnvelope(DEVICE_A, T0 + 80 + index * 10, "object.update", {
+        objectId: NODE,
+        contentAst: [{ type: "text", text: `live edit ${index}` }],
+      }));
+    }
+    await a.engine.syncOnce({ skipSnapshotUpload: true });
+    applyManyCalls = 0;
+    await engine.pull();
+    expect(engine.getCursorSeq()).toBe(14);
     expect(applyManyCalls).toBe(3);
     expect(dumpDb(store)).toEqual(dumpDb(a.store));
 
-    // Every sub-batch apply left a block sample (the starvation surface);
-    // B's own snapshot upload adds a seal sample on top.
+    // The cold page and every live sub-batch left a block sample; the live
+    // pull's snapshot upload adds a seal sample on top.
     const samples = engine.blockStats();
     const applySamples = samples.filter((s) => s.kind === "apply");
-    expect(applySamples).toHaveLength(3);
-    expect(applySamples.map((s) => s.detail)).toEqual(["3 envelopes", "3 envelopes", "1 envelopes"]);
+    expect(applySamples).toHaveLength(4);
+    expect(applySamples.map((s) => s.detail)).toEqual(["7 envelopes", "3 envelopes", "3 envelopes", "1 envelopes"]);
     expect(samples.some((s) => s.kind === "snapshot-seal")).toBe(true);
   });
 
@@ -1369,6 +1502,36 @@ describe("snapshot upload — the pre-flight size guard", () => {
     expect(uploadCalls).toBeGreaterThan(0);
     expect(relay.getSnapshotMeta().hasSnapshot).toBe(true);
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe("snapshot upload — streamed size preflight", () => {
+  it("skips whole-image serialization when an OPFS-sized image already meets the cap", async () => {
+    const relay = new MemoryRelay();
+    const store = new Store();
+    const transport = new MemoryTransport(relay);
+    const uploadSpy = vi.spyOn(transport, "uploadSnapshot");
+    const snapshotSpy = vi.spyOn(store, "snapshot");
+    vi.spyOn(store, "snapshotSize").mockResolvedValue(100);
+    const errors: Error[] = [];
+    const engine = new SyncEngine(store, transport, new Clock(DEVICE_A), {
+      crypto: testCrypto(),
+      workspaceId: WS,
+      snapshotUploadLimit: 100,
+      callbacks: { onError: (error) => errors.push(error) },
+    });
+    engine.enqueue(makeEnvelope(DEVICE_A, T0 + 100, "object.create", {
+      objectId: PARENT,
+      contentAst: [{ type: "text", text: "Large image" }],
+    }));
+
+    await engine.syncOnce();
+
+    expect(snapshotSpy).not.toHaveBeenCalled();
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toMatch(/snapshot upload skipped/);
+    store.close();
   });
 });
 

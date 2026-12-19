@@ -76,6 +76,7 @@ describe("CORS (NOTEES_CORS_ORIGIN)", () => {
     expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:8080");
     expect(res.headers["access-control-allow-headers"]).toContain("x-api-key");
     expect(res.headers["access-control-expose-headers"]).toContain("x-notees-asset-iv");
+    expect(res.headers["access-control-expose-headers"]).toContain("retry-after");
   });
 
   it("the desktop shell's webview origins are always allowed, others are not", async () => {

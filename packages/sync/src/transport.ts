@@ -62,7 +62,16 @@ function defaultWebSocketImpl(): WebSocketImpl | null {
   return (globalThis as { WebSocket?: WebSocketImpl }).WebSocket ?? null;
 }
 
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  if (/^\d+$/.test(value.trim())) return Number(value.trim()) * 1_000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
+}
+
 async function toTransportError(response: Response): Promise<TransportError> {
+  const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+  const options = retryAfterMs === undefined ? {} : { retryAfterMs };
   try {
     const body = (await response.json()) as { error?: { code?: string; message?: string } };
     if (body.error && typeof body.error.code === "string") {
@@ -70,12 +79,13 @@ async function toTransportError(response: Response): Promise<TransportError> {
         body.error.code,
         body.error.message ?? response.statusText,
         response.status,
+        options,
       );
     }
   } catch {
     // Not the JSON error envelope; fall through to a generic HTTP error.
   }
-  return new TransportError("http_error", `HTTP ${response.status}: ${response.statusText}`, response.status);
+  return new TransportError("http_error", `HTTP ${response.status}: ${response.statusText}`, response.status, options);
 }
 
 /** One-shot gzip through the built-in CompressionStream (browsers, Node 18+). */

@@ -71,12 +71,15 @@ export function SearchPage({
   client,
   onOpenNode,
   initialQuery = "",
+  onQueryChange,
 }: {
   client: AnyClient;
   /** The App-level open funnel (alias resolution + URL + recents). */
   onOpenNode: (nodeId: string) => void;
-  /** Pre-filled query (the palette's "Search all for …" handoff, via ?q=). */
+  /** The route's current query (the palette handoff and every popstate landing). */
   initialQuery?: string;
+  /** Replace the current history slot with the debounced, answered query. */
+  onQueryChange?: ((query: string) => void) | undefined;
 }) {
   const [input, setInput] = useState(initialQuery);
   /** Debounced query the stream actually answers. */
@@ -90,12 +93,24 @@ export function SearchPage({
   const [classFilter, setClassFilter] = useState<string | null>(null);
   /** Stale-page guard: only the latest debounced fetch may commit. */
   const generation = useRef(0);
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
+
+  // Back/Forward and shared links can change the route without remounting the page.
+  useEffect(() => {
+    setInput(initialQuery);
+    setQuery(initialQuery.trim());
+  }, [initialQuery]);
 
   // Debounce the input onto the query the stream answers (the palette cadence).
   useEffect(() => {
     const timer = setTimeout(() => setQuery(input.trim()), DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [input]);
+
+  useEffect(() => {
+    onQueryChangeRef.current?.(query);
+  }, [query]);
 
   // (Re)run the stream whenever the answered query changes: page one
   // replaces the accumulated list; a generation counter drops responses
@@ -137,6 +152,13 @@ export function SearchPage({
         if (generation.current === mine) setLoading(false);
       });
   };
+
+  const snippets = useMemo(
+    () => new Map(
+      hits.map((node) => [node.id, query === "" ? null : client.getSearchSnippet(node.id, query)]),
+    ),
+    [hits, query, client, client.revision],
+  );
 
   // Display filters over the accumulated stream. Scope: classes count as
   // Main (the render-state model's is_class branch); Blocks keeps only
@@ -223,8 +245,7 @@ export function SearchPage({
                   ) : (
                     <>
                       {visible.map((node) => {
-                        const snippet =
-                          query === "" ? null : client.getSearchSnippet(node.id, query);
+                        const snippet = snippets.get(node.id) ?? null;
                         // The snippet line earns its place only when it says
                         // something the title doesn't — when the match IS the
                         // title the row would render the same words twice

@@ -42,7 +42,7 @@ Only `id`, `protocolVersion`, `workspaceId`, `keyEpoch`, `keyId?`, and the `$e` 
 ## 1. Endpoints
 
 ### `POST /batch`
-Submit a batch of v4 sealed envelopes. Request `{"envelopes": [...]}` (≤ 1000; each `$e` payload ≤ 1 MB). Optional `X-Actor-Id: <uuid>` claims the caller's own device actor. Response 200 `{"savedCount": n, "savedIds": [...]}`; duplicate ids silently ignored (idempotent retry). Restricted members (`role: "member"`) must present a subtree capability `keyId` (unscoped writes are refused 403). Errors: 401, 403, 422 (validation), 429.
+Submit a batch of v4 sealed envelopes. Request `{"envelopes": [...]}` (≤ 1000; each `$e` payload ≤ 1 MB). Optional `X-Actor-Id: <uuid>` claims the caller's own device actor. Response 200 `{"savedCount": n, "savedIds": [...]}`; duplicate ids silently ignored (idempotent retry). Restricted members (`role: "member"`) must present a subtree capability `keyId` (unscoped writes are refused 403). Errors: 401, 403, 422 (validation), 429. A 429 carries `Retry-After` seconds until the fixed window resets (also exposed to browser CORS clients); keyed clients wait for that deadline and use 60 seconds when it is absent.
 
 ### `POST /catch-up`
 Request `{"workspaceId": "...", "afterSeq": 0, "limit": 1000}` (limit clamped [1, 10000]). Response 200:

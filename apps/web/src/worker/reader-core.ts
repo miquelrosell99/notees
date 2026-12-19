@@ -27,7 +27,9 @@
  * to the writer's read-idle-gated export (main brokers the request; the
  * bytes ride the channel, never the main thread) and catches up from the
  * restored image's persisted cursor. A bootstrap that cannot complete at
- * all reports failed — main flips reads back to the writer, loud.
+ * all reports failed — main flips reads back to the writer, loud. A cold
+ * tail above the bounded replay budget defers immediately through the same
+ * writer path instead of duplicating an oversized log into sql.js memory.
  *
  * Consistency contract (the FIFO edge): once streaming, the writer forwards
  * envelopes over the channel BEFORE it acks/notifies the main thread, and
@@ -82,6 +84,10 @@ export interface ReaderCoreOptions {
   onReady?: () => void;
   /** The replica cannot bootstrap at all — main flips reads back to the writer (loud). */
   onFailed?: (reason: string) => void;
+  /** Expected scale fallback: the cold sql.js replay exceeds its bounded budget. */
+  onDeferred?: (reason: string) => void;
+  /** Maximum cold catch-up tail to materialize in the in-memory replica. */
+  maxColdReplayEnvelopes?: number;
   /**
    * The relay coordinates (absent → the replica bootstraps from the writer's
    * export only — the offline path).
@@ -108,8 +114,10 @@ export interface ReaderCoreOptions {
 
 /** The relay epoch moved under the bootstrap — restart from a fresh meta. */
 class EpochRestart extends Error {}
+class ColdReplayLimit extends Error {}
 
 const MAX_BOOTSTRAP_RESTARTS = 3;
+const DEFAULT_MAX_COLD_REPLAY_ENVELOPES = 100_000;
 
 export class ReaderCore {
   private readonly client: WorkspaceClient;
@@ -196,6 +204,12 @@ export class ReaderCore {
         return;
       } catch (error) {
         if (error instanceof EpochRestart) continue; // the relay moved; retry from a fresh meta
+        if (error instanceof ColdReplayLimit) {
+          this.state = "failed";
+          if (this.options.onDeferred === undefined) this.fail(error.message);
+          else this.options.onDeferred(error.message);
+          return;
+        }
         console.warn(
           "reader-core: relay bootstrap unavailable, falling back to the writer export:",
           error instanceof Error ? error.message : String(error),
@@ -219,6 +233,13 @@ export class ReaderCore {
     if (this.options.offline === true) throw new Error("offline mode");
     const transport = this.transport();
     const meta = await transport.getSnapshotMeta();
+    const coldTail = Math.max(0, (meta.latestSeq ?? 0) - (meta.hasSnapshot ? (meta.upToSeq ?? 0) : 0));
+    const replayLimit = this.options.maxColdReplayEnvelopes ?? DEFAULT_MAX_COLD_REPLAY_ENVELOPES;
+    if (coldTail > replayLimit) {
+      throw new ColdReplayLimit(
+        `read replica cold replay (${coldTail} envelopes) exceeds the ${replayLimit}-envelope budget`,
+      );
+    }
     let afterSeq = 0;
     if (meta.hasSnapshot) {
       if (meta.sealed !== true) {

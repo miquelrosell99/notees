@@ -44,11 +44,19 @@ export default defineConfig({
     }),
   ],
   server: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "credentialless",
+    },
     // Same-origin API in dev: /api/* proxies to a local sync server (the
     // deployed web container does the same in nginx — one origin for UI+API).
     proxy: { "/api": { target: "http://localhost:8377", ws: true } },
   },
   preview: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "credentialless",
+    },
     // Same-origin API for `vite preview` (local build verification against a
     // running sync server — the graph probes ride this).
     proxy: { "/api": { target: "http://localhost:8377", ws: true } },

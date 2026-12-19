@@ -53,6 +53,7 @@ export interface SqliteWasmRawDb {
 
 export interface SqliteWasmRawStmt {
   bind(values: readonly unknown[]): unknown;
+  reset(alsoClearBinds?: boolean): unknown;
   step(): boolean;
   get(columnNameMode?: object): Record<string, unknown>;
   finalize(): void;
@@ -79,53 +80,65 @@ function bindParams(params: unknown[]): unknown[] {
 }
 
 class SqliteWasmStatement implements SqliteStatement {
+  private readonly stmt: SqliteWasmRawStmt;
+
   constructor(
     private readonly db: SqliteWasmRawDb,
-    private readonly sql: string,
-  ) {}
+    sql: string,
+    stmt?: SqliteWasmRawStmt,
+  ) {
+    this.stmt = stmt ?? db.prepare(sql);
+  }
 
   run(...params: unknown[]): { changes: number } {
-    const stmt = this.db.prepare(this.sql);
     try {
-      if (params.length > 0) stmt.bind(bindParams(params));
-      stmt.step();
+      this.stmt.reset(true);
+      if (params.length > 0) this.stmt.bind(bindParams(params));
+      this.stmt.step();
       return { changes: this.db.changes() };
     } catch (error) {
       tagSqliteError(error);
     } finally {
-      stmt.finalize();
+      this.stmt.reset(true);
     }
   }
 
   get(...params: unknown[]): unknown {
-    const stmt = this.db.prepare(this.sql);
     try {
-      if (params.length > 0) stmt.bind(bindParams(params));
-      if (!stmt.step()) return undefined;
-      return stmt.get({});
+      this.stmt.reset(true);
+      if (params.length > 0) this.stmt.bind(bindParams(params));
+      if (!this.stmt.step()) return undefined;
+      return this.stmt.get({});
     } catch (error) {
       tagSqliteError(error);
     } finally {
-      stmt.finalize();
+      this.stmt.reset(true);
     }
   }
 
   all(...params: unknown[]): unknown[] {
-    const stmt = this.db.prepare(this.sql);
     try {
-      if (params.length > 0) stmt.bind(bindParams(params));
+      this.stmt.reset(true);
+      if (params.length > 0) this.stmt.bind(bindParams(params));
       const rows: unknown[] = [];
-      while (stmt.step()) rows.push(stmt.get({}));
+      while (this.stmt.step()) rows.push(this.stmt.get({}));
       return rows;
     } catch (error) {
       tagSqliteError(error);
     } finally {
-      stmt.finalize();
+      this.stmt.reset(true);
     }
+  }
+
+  finalize(): void {
+    this.stmt.finalize();
   }
 }
 
 class SqliteWasmDB implements SqliteDB {
+  private static readonly STMT_CACHE_CAP = 1000;
+  private readonly stmtCache = new Map<string, SqliteWasmStatement>();
+
   constructor(
     readonly raw: SqliteWasmRawDb,
     private readonly sqlite3: SqliteWasmModule,
@@ -140,7 +153,15 @@ class SqliteWasmDB implements SqliteDB {
   }
 
   prepare(sql: string): SqliteStatement {
-    return new SqliteWasmStatement(this.raw, sql);
+    const cached = this.stmtCache.get(sql);
+    if (cached !== undefined) return cached;
+    if (this.stmtCache.size >= SqliteWasmDB.STMT_CACHE_CAP) {
+      for (const stmt of this.stmtCache.values()) stmt.finalize();
+      this.stmtCache.clear();
+    }
+    const stmt = new SqliteWasmStatement(this.raw, sql);
+    this.stmtCache.set(sql, stmt);
+    return stmt;
   }
 
   pragma(source: string, options?: { simple?: boolean }): unknown {
@@ -191,6 +212,8 @@ class SqliteWasmDB implements SqliteDB {
     // again during the adopt swap; a second close must be a no-op.
     if (this.closed) return;
     this.closed = true;
+    for (const stmt of this.stmtCache.values()) stmt.finalize();
+    this.stmtCache.clear();
     this.raw.close();
   }
 }
@@ -268,6 +291,11 @@ export function sqliteWasmBackend(sqlite3: SqliteWasmModule, options: SqliteWasm
       restoreAsync: async (bytes) => {
         await options.writeFile(bytes);
         return new SqliteWasmDB(openOpfs(), sqlite3);
+      },
+      snapshotSize: async (): Promise<number | null> => {
+        if (options.openFile === undefined) return null;
+        const file = await options.openFile();
+        return file.size;
       },
       snapshotStream: async (): Promise<SnapshotStreamSource | null> => {
         if (options.openFile === undefined) return null;

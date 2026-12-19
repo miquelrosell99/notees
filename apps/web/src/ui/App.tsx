@@ -647,8 +647,8 @@ export function App() {
   /**
    * Open the full-page search surface: state + URL together (the pushState
    * seam the popstate handler maps back on back/forward). An optional query
-   * rides the ?q= param — the palette's "Search all for …" handoff; the
-   * SearchPage reads it on mount.
+   * rides the ?q= param — the palette's "Search all for …" handoff and every
+   * later popstate landing; SearchPage keeps the route and answered query in step.
    */
   function openSearchPage(query?: string): void {
     setSearchOpen(true);
@@ -662,6 +662,17 @@ export function App() {
     const path =
       query !== undefined && query !== "" ? `/search?q=${encodeURIComponent(query)}` : "/search";
     pushNav(path, { view: "search" });
+  }
+
+  /** Query edits replace, rather than grow, the search surface's history slot. */
+  function navigateSearchQuery(query: string): void {
+    const path = query === "" ? "/search" : `/search?q=${encodeURIComponent(query)}`;
+    if (currentNavUrl() === path) return;
+    window.history.replaceState({ view: "search" }, "", path);
+    setNavStack((stack) => ({
+      ...stack,
+      entries: stack.entries.map((entry, index) => (index === stack.index ? path : entry)),
+    }));
   }
 
   /**
@@ -1238,6 +1249,7 @@ export function App() {
         handleForgetServer={handleForgetServer}
         handleConnectServer={handleConnectServer}
         searchOpen={searchOpen}
+        onSearchQueryChange={navigateSearchQuery}
         queryBuilderOpen={queryBuilderOpen}
         setQueryBuilderOpen={setQueryBuilderOpen}
         consoleOpen={consoleOpen}

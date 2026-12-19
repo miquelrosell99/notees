@@ -88,7 +88,7 @@ server-side plaintext image install or clone path.
 
 `packages/store` is the single semantic-store implementation. Across the five storage
 categories, the derived schema
-(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 42`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query, v41 the per-node RGA sequence state `node_text_crdt`) holds:
+(`packages/store/src/schema.ts`, `SCHEMA_VERSION = 43`, DDL mirrored as `SCHEMA_SQL`; additive `PRAGMA user_version` migrations — v2 class_property LWW columns, v3 date columns, v4 FTS4→FTS5, v5 tags `tag_member_set` + `node.tag_ids`, v6 → v7 `node.class_order`, v7 → v8 the Revision-11 render-state model (`is_class` + `present_as_main` replace `node_type`, node table rebuilt in place), v21 the Revision-12 embedding flag (`is_embedded` rename + polarity inversion, node table rebuilt), v16 the wire node fields `cover_asset_id`/`banner_asset_id`/`aliased_node_id` on `node`, v17 the alias resolved-target materialization: `edge.resolved_target_id`, the applier-maintained alias-terminal of each edge's target — the backlinks roll-up's alias family and the graph read the column instead of walking alias chains per query, v41 the per-node RGA sequence state `node_text_crdt`, v43 the composite `(parent_id, position)` sibling-order index) holds:
 
 | Category | Tables | Notes |
 |---|---|---|
@@ -137,15 +137,20 @@ validate the declared snapshot epoch against both its sealed header and the work
 current epoch. Snapshot bytes remain opaque throughout.
 
 **The bulk replay window** (`Store.beginBulk()`/`endBulk()`, `store.ts`): a full
-wipe-rebuild replay (server hydration, the sync engine's epoch-change resync) wraps its
-replay in an explicit window. Inside it, the two derived-only maintenance families defer
+wipe-rebuild or cold replay (server hydration, the sync engine's cold/epoch resync)
+wraps its replay in an explicit window. Inside it, the two derived-only maintenance families defer
 to one end-of-rebuild pass — `node_stats` (`rebuildNodeStats` only records ids;
 `rebuildAllNodeStats` rebuilds the whole table in one chunked pass) and the search index
 (`reindexNode`/`removeSearchIndexEntry` skip; `reindexAllSearch` runs once, clearing the
 FTS table before repopulating so a restart never orphans rows) — because nothing in the
 appliers reads either table. Per-op apply semantics (node rows, child order, edges,
-summaries) are untouched, and `synchronous` drops to `OFF` for the window (the derived
-DB is disposable — wipe-rebuildable by design). **Torn-window safety is on disk**:
+summaries) are untouched. `synchronous` drops to `OFF` and rollback journals use
+`MEMORY` during replay (the derived DB is disposable); the prior journal mode returns
+BEFORE the final whole-index transaction so its rollback pages stay out of the WASM
+heap. The full search rebuild reads node `id, content` together, computes the
+property-bearing ID set once, skips empty-index deletes and property-free property
+queries, and writes 400 rows per FTS/mapping statement with explicit docids.
+**Torn-window safety is on disk**:
 `beginBulk` commits the `notees:bulk_window_open` marker to `app_meta` before any bulk
 work, so process death inside a window is discoverable — the next `Store.open` runs the
 total tail before serving a single read, and `endBulk`'s tail (same transaction as the
@@ -321,7 +326,7 @@ write is async). Three adapters ship:
 |---|---|---|---|
 | better-sqlite3 | `packages/store/src/adapters/better-sqlite3.ts` | server, CLI (native, file-backed) | default where Node runs; synchronous single-writer fits the per-workspace derived-DB model |
 | sql.js | `packages/store/src/adapters/sqljs.ts` | browser (WASM, in-memory) | synchronous WASM SQLite; exported via `@notees/store/sqljs` |
-| sqlite-wasm | `packages/store/src/adapters/sqlitewasm.ts` | browser (official `@sqlite.org/sqlite-wasm` build) | the OPFS-VFS mode keeps DB pages in OPFS and only the working set in WASM memory — a snapshot restore stages the (gzipped) bytes into the OPFS file and opens by name instead of holding the whole image in the heap; the official build ships FTS5, so the restore-time FTS repair arm never fires; exported via `@notees/store/sqlitewasm` |
+| sqlite-wasm | `packages/store/src/adapters/sqlitewasm.ts` | browser (official `@sqlite.org/sqlite-wasm` build) | the OPFS-VFS mode keeps DB pages in OPFS and only the working set in WASM memory — a snapshot restore stages the (gzipped) bytes into the OPFS file and opens by name instead of holding the whole image in the heap; the VFS requires SharedArrayBuffer/Atomics (nginx/Vite send COOP same-origin + COEP credentialless); the official build ships FTS5, so the restore-time FTS repair arm never fires; exported via `@notees/store/sqlitewasm` |
 
 **Why three:** the store package must run unchanged in the browser worker and in Node
 (the dual-language tax must not recur), so all SQL goes through the
@@ -367,10 +372,11 @@ file and swaps the connection (temp dir removed on close); sql.js exports/import
 database bytes in memory; the sqlite-wasm OPFS-VFS backend restores staged-async — the
 bytes land in the OPFS file via the caller's `writeFile`, then the connection opens by
 name (`Store.restoreAsync` prefers a backend's `restoreAsync` over the sync restore).
-The same backend's `snapshotStream()` powers a lazy UPLOAD source — WAL-checkpoint,
-then a stream over the OPFS file — so a client-produced snapshot upload never
-materializes the image either (`Transport.uploadSnapshotStream`, gzip-piped,
-duplex-half fetch; every caller without the seam keeps the bytes path).
+The same backend's `snapshotSize()` reads the OPFS file's raw byte length without
+opening another SQLite connection or exporting the image; `snapshotStream()`
+exposes the consistent file-backed image when a caller needs its bytes. Client-sealed checkpoints still
+buffer before encryption, so the engine uses that length as a preflight: an image
+already at the upload cap is declined before `snapshot()` can allocate it.
 
 ## 7. The sync engine
 
@@ -414,13 +420,21 @@ backup restore); an epoch wipe resets it durably.
 store worker is single-threaded: reads (search, the picker caches) and the sync writer
 share it, so any long synchronous stretch starves queued read RPCs. Three disciplines
 keep reads live during sync: (1) the sub-batch/yield applies above bound every apply
-transaction to ~100 envelopes; (2) the whole-file persist export (sql.js fallback
+transaction to ~100 envelopes. A cursor-zero cold pull rides the store's bulk
+window and applies whole relay pages (up to the wire maximum 10,000 on the default
+cold path), so search/statistics maintenance
+and journal commits collapse before one final rebuild ahead of any snapshot upload;
+bulk rollback journals use MEMORY and restore the prior journal mode before the final index transaction
+(a later incremental pull keeps 100-envelope batches and per-op maintenance); (2) the whole-file persist export (sql.js fallback
 backend) defers while read RPCs were served within a 250 ms quiet window (bounded at
-5 s — the local op log rides the same DB), and the main thread flushes on
-visibility-hidden/pagehide so the deferral never widens the crash window on a clean
-exit; (3) the snapshot seal (compact + export + encrypt — the engine's longest stretch)
+5 s — the local op log rides the same DB), and additionally defers whole-file exports
+throughout a measured catch-up, landing one export on settlement instead of repeatedly
+allocating the growing image; local writes and explicit flush always persist immediately,
+and the main thread flushes on visibility-hidden/pagehide so the deferral never widens
+the crash window on a clean exit; (3) the snapshot seal (compact + export + encrypt — the engine's longest stretch)
 awaits a host read-idle gate (`SyncEngineOptions.waitForIdle`, wired by the worker to
-the same probe, 30 s bound) before starting. The instrumentation surface is
+the same probe, 30 s bound) before starting. The OPFS file-size preflight skips an
+already-over-cap image before this whole-image seal. The instrumentation surface is
 `blockStats()`: the engine records every apply/seal stretch and the worker every
 persist export (`BlockSample`, console-warned at ≥100 ms), exposed over the worker RPC
 so diagnostics can name WHICH stretch blocked. The main-thread read drain paces itself
@@ -457,6 +471,9 @@ main thread routes only the interactive, stale-tolerant surface to the replica �
 sync, status, and the UNCACHED fresh reads the write-time guards rely on stay on the
 writer (the authority). Until the replica reports ready (and for the rest of the
 session after a replica failure — loud, never silent) reads fall back to the writer.
+A cold tail above 100,000 envelopes takes that writer path immediately instead of
+materializing a second full sql.js projection; the main thread's `detachReader` RPC
+then closes the channel, clears its flow-control timer, and disables forwarding.
 Both read paths serve through one shared dispatch (`read-dispatch.ts`) so the two
 stores cannot drift on read semantics, and the replica runs the same multiRead
 delta-stamp protocol against its own store. Forwarded apply summaries advance

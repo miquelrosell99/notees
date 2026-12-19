@@ -87,6 +87,12 @@ client-side in the browser's Web Crypto — a secure context: plain-http clients
 mint one (§10). The exemption allowlist and the internal test seam retired with the
 E2EE-only removal — `keying-gate.test.ts` pins their absence in every spelling.
 
+The web image also sends `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: credentialless`. These are required for the
+sqlite-wasm OPFS backend's SharedArrayBuffer/Atomics working-set storage and
+must survive any custom reverse proxy. The sql.js fallback remains available
+for contexts without cross-origin isolation; the Tauri shell uses that path.
+
 CLI environment (for clients, `clients/cli`'s `src/cli.ts`): `NOTEES_SERVER` (server URL),
 `NOTEES_API_KEY` (the same `nk_` key; flags `--server`/`--key` override),
 `NOTEES_STATE_FILE` / `NOTEES_CONFIG_FILE` (default homes

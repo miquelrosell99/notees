@@ -73,6 +73,8 @@ export interface AppBodyProps {
   handleForgetServer: () => void;
   handleConnectServer: (url: string) => void;
   searchOpen: boolean;
+  /** The search surface's answered query replaces the current /search?q= slot. */
+  onSearchQueryChange: (query: string) => void;
   /** The routed query-builder surface flag (law 9 — /query-builder owns its URL). */
   queryBuilderOpen: boolean;
   setQueryBuilderOpen: Dispatch<SetStateAction<boolean>>;
@@ -144,6 +146,7 @@ export function AppBody(props: AppBodyProps) {
     handleForgetServer,
     handleConnectServer,
     searchOpen,
+    onSearchQueryChange,
     queryBuilderOpen,
     consoleOpen,
     setQueryBuilderOpen,
@@ -311,6 +314,7 @@ export function AppBody(props: AppBodyProps) {
             client={client}
             onOpenNode={openPage}
             initialQuery={new URLSearchParams(window.location.search).get("q") ?? ""}
+            onQueryChange={onSearchQueryChange}
           />
         ) : queryBuilderOpen ? (
           /* The routed query builder (law 9 — /query-builder owns its URL

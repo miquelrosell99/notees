@@ -55,6 +55,51 @@ describe("HttpTransport error typing", () => {
     });
   });
 
+  it("surfaces Retry-After timing on relay rate limits", async () => {
+    const transport = new HttpTransport({
+      baseUrl: "http://relay.test",
+      apiKey: "k",
+      workspaceId: WS,
+      fetchImpl: vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "17" },
+        }),
+      ) as unknown as typeof fetch,
+    });
+
+    await expect(transport.sendBatch([])).rejects.toMatchObject({
+      code: "rate_limited",
+      status: 429,
+      retryAfterMs: 17_000,
+    });
+  });
+
+  it("parses an HTTP-date Retry-After value", async () => {
+    const transport = new HttpTransport({
+      baseUrl: "http://relay.test",
+      apiKey: "k",
+      workspaceId: WS,
+      fetchImpl: vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code: "rate_limited", message: "slow down" } }), {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "retry-after": new Date(Date.now() + 30_000).toUTCString(),
+          },
+        }),
+      ) as unknown as typeof fetch,
+    });
+
+    await expect(transport.getSnapshotMeta()).rejects.toMatchObject({
+      status: 429,
+      retryAfterMs: expect.any(Number),
+    });
+    const error = (await transport.getSnapshotMeta().catch((caught: unknown) => caught as TransportError)) as TransportError;
+    expect(error.retryAfterMs).toBeGreaterThan(20_000);
+    expect(error.retryAfterMs).toBeLessThanOrEqual(30_000);
+  });
+
   it("keeps wire HTTP errors distinct from network failures", async () => {
     const transport = new HttpTransport({
       baseUrl: "http://relay.test",

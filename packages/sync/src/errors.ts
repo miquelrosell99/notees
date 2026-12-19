@@ -1,17 +1,21 @@
 /**
  * Transport-level error: the WIRE.md error envelope
  * `{"error": {"code", "message", "status"}}` surfaced as a typed Error.
+ * A 429 may carry Retry-After in milliseconds for the outbox's delayed retry.
  */
 
 export class TransportError extends Error {
+  readonly retryAfterMs: number | undefined;
+
   constructor(
     readonly code: string,
     message: string,
     readonly status: number,
-    options?: ErrorOptions,
+    options?: ErrorOptions & { retryAfterMs?: number },
   ) {
     super(message, options);
     this.name = "TransportError";
+    this.retryAfterMs = options?.retryAfterMs;
   }
 }
 

@@ -34,7 +34,7 @@
  *  - bulk:     the Store bulk window (beginBulk/endBulk around the replay).
  *
  * Usage (from the repo root):
- *   pnpm --filter @notees/server exec tsx scripts/bench-replay.mts \
+ *   pnpm --filter @notees/server exec tsx ../../scripts/bench-replay.mts \
  *     --mode server --envelopes 20000 [--mix classic|wide|both]
  *   NODE_OPTIONS=--cpu-prof …  # drop a .cpuprofile next to the CWD
  *

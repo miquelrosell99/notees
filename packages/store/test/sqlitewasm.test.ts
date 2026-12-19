@@ -38,6 +38,20 @@ describe("sqlite-wasm backend (memory mode)", () => {
     store.close();
   });
 
+  it("reuses prepared statements without leaking bindings between queries", () => {
+    const db = sqliteWasmBackend(sqliteWasm, { kind: "memory" }).open();
+    db.exec("CREATE TABLE kv (id TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.prepare("INSERT INTO kv (id, value) VALUES ('one', 'first'), ('two', 'second')").run();
+    const query = "SELECT value FROM kv WHERE id = ?";
+    const first = db.prepare(query);
+    const second = db.prepare(query);
+    expect(second).toBe(first);
+    expect(first.get("one")).toMatchObject({ value: "first" });
+    expect(second.get("two")).toMatchObject({ value: "second" });
+    expect(() => db.exec("DROP TABLE kv")).not.toThrow();
+    db.close?.();
+  });
+
   it("write → serialize → sync restore round-trips through the posix file layer", () => {
     const store = Store.open(sqliteWasmBackend(sqliteWasm, { kind: "memory" }));
     store.applyMany([]);
@@ -136,6 +150,19 @@ describe("sqlite-wasm backend (opfs mode)", () => {
       writeFile: async () => {},
     });
     expect(await backend.snapshotStream?.()).toBeNull();
+  });
+
+  it("opfs size preflight reads file metadata without opening another database", async () => {
+    const backend = sqliteWasmBackend(sqliteWasm, {
+      kind: "opfs",
+      fileName: "ws.db",
+      writeFile: async () => {},
+      openFile: async () => ({
+        size: 3,
+        stream: () => new Blob([new Uint8Array([1, 2, 3])]).stream(),
+      }),
+    });
+    await expect(backend.snapshotSize?.()).resolves.toBe(3);
   });
 
   it("opfs mode with openFile requires the VFS (checkpoints before reading)", async () => {

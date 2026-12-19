@@ -316,6 +316,57 @@ describe("WorkerCore OPFS persistence", () => {
     }
   });
 
+  it("defers whole-file export during catch-up but forces local writes and saves on settlement", async () => {
+    vi.useFakeTimers();
+    try {
+      const { opfs, files } = createMemoryOpfs();
+      let saves = 0;
+      const counting: OpfsStore = {
+        loadFile: opfs.loadFile,
+        saveFile: async (name, bytes) => {
+          if (name === FILE) saves += 1;
+          await opfs.saveFile(name, bytes);
+        },
+      };
+      let core: WorkerCore | undefined;
+      core = await createCore({
+        opfs: counting,
+        fileName: FILE,
+        workspaceId: WS,
+        transport: new MemoryTransport(new MemoryRelay()),
+        debounceMs: 500,
+      });
+
+      await core.invoke("createObject", [{ isEmbedded: false, name: "Before replay" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      (core as unknown as { replayActive: boolean }).replayActive = true;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(saves).toBe(0);
+
+      await core.invoke("createObject", [{ isEmbedded: false, name: "Local during replay" }]);
+      expect(saves).toBe(1);
+
+      await core.applyBatch(await sealTestEnvelopes([
+        newEnvelope({
+          workspaceId: WS,
+          actorId: "0192a000-0000-7000-8000-0000000000b0",
+          deviceId: "other-device",
+          hlc: { physical: 1_800_000_000_000, logical: 0 },
+          opType: "object.create",
+          payload: { objectId: "0192a000-0000-7000-8000-0000000000b1", contentAst: [{ type: "text", text: "Remote during replay" }] },
+        }),
+      ]));
+      await core.whenRealtimeIdle();
+      (core as unknown as { replayActive: boolean }).replayActive = false;
+      await vi.advanceTimersByTimeAsync(600);
+      expect(saves).toBe(2);
+      expect(files.has(FILE)).toBe(true);
+      await core.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("blockStats reports the host persist exports and the engine samples", async () => {
     const { opfs } = createMemoryOpfs();
     const core = await createCore({

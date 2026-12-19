@@ -144,6 +144,7 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
       parentId: pageId,
       contentAst: [{ type: "text", text: "before" }],
     });
+    await clientA.push();
     await clientB.sync();
     expect(deriveDisplayName(clientB.getPage(pageId)!)).toBe("Rename Me");
 

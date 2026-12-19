@@ -53,6 +53,16 @@ The account-less **Work offline** workspace — the boot screen's local-only pat
 
 Deliberate **Work offline** mode performs no sync or realtime attempts and does not report an error: local seeds and edits accumulate in the durable outbox until an online adoption. When online, background pushes coalesce rapid writes into short batches with one request in flight and one queued drain, while local apply and read-your-writes remain immediate.
 
+A relay write 429 carries `Retry-After` seconds; the client waits for that deadline before pushing again and uses 60 seconds when an older relay omits it. Rate-limited envelopes keep their order and stay in the failed/retry state instead of quarantining or retrying hot. Early push calls during the wait do not issue another request.
+
+A cold pull from sequence zero applies full relay pages (up to 10,000 envelopes on the default path) and defers search/statistics index maintenance to one final rebuild instead of committing and updating both indexes for every 100-envelope batch. The rebuild finishes before a new snapshot can be uploaded; later incremental pulls keep immediate per-operation maintenance.
+
+Quarantined operations retry only when a pull fetched new evidence that could heal them, with at most 1,000 attempts per pull. A large historical poison backlog therefore cannot block every later sync and search.
+
+The in-memory read replica has a 100,000-envelope cold-bootstrap budget. A larger cold tail keeps reads on the OPFS writer and detaches the replica feed instead of duplicating the whole log into a second sql.js image. Snapshot uploads preflight the OPFS file size before any whole-image serialization and skip an already-over-cap image.
+
+On the sql.js whole-file fallback, a measured catch-up defers full-database exports until it settles rather than repeatedly allocating the growing image. Local writes and explicit save/close flushes still persist immediately; one export lands when replay ends. The self-persisting sqlite-wasm OPFS backend needs no whole-file export.
+
 ## What the relay sees on an encrypted workspace
 
 Every workspace is end-to-end encrypted, and **Envelope v4 seals the operation metadata along with the payload**. What stays visible to the relay is only what it needs to route and order bytes: the envelope id (a time-ordered UUIDv7), the workspace id, the key epoch and optional subtree-capability key id, the server-assigned sequence number, and the arrival time. Inside the seal sit the author (actor and device, plus the client claim), the HLC and timestamp, the operation type ("a property changed"), the affected-node ids ("node X changed"), and the operation's content. Workspaces can also opt into fixed-bucket size padding so ciphertext length reveals less about how much was written. The relay has **no derived workspace database**, runs no content indexing, and stores only sealed snapshots uploaded by keyed clients; what it does see is timing, sizes, workspace routing ids, and (when you use public live links or scoped member grants) which subtree capability key id an envelope was sealed under.

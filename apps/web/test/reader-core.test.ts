@@ -254,6 +254,37 @@ describe("ReaderCore relay bootstrap", () => {
     }
   });
 
+  it("defers an oversized cold replay to the writer without fetching pages or requesting an export", async () => {
+    const transport = new MemoryTransport(new MemoryRelay());
+    transport.getSnapshotMeta = async () => ({
+      snapshotId: "none",
+      hasSnapshot: false,
+      restoreEpoch: 0,
+      upToSeq: null,
+      sealed: true,
+      latestSeq: 1_001,
+    });
+    const catchUpSpy = vi.spyOn(transport, "catchUp");
+    let deferred: string | null = null;
+    let needWriter = false;
+    const rig = await createRig({
+      transport,
+      manualBootstrap: false,
+      maxColdReplayEnvelopes: 1_000,
+      onDeferred: (reason) => {
+        deferred = reason;
+      },
+      onNeedWriterBootstrap: () => {
+        needWriter = true;
+      },
+    });
+
+    await vi.waitFor(() => expect(deferred).toContain("1001 envelopes"));
+    expect(rig.reader.bootstrapState).toBe("failed");
+    expect(catchUpSpy).not.toHaveBeenCalled();
+    expect(needWriter).toBe(false);
+  });
+
   it("buffers channel messages during the bootstrap and drains them in order at the live edge", async () => {
     const relay = new MemoryRelay();
     const transport = new MemoryTransport(relay);
@@ -382,6 +413,32 @@ describe("ReaderCore flow control", () => {
 });
 
 describe("WorkerCore replication flow control", () => {
+  it("detachReader closes the feed and stops forwarding later applies", async () => {
+    const channel = new MessageChannel();
+    const posted: Array<{ type?: string }> = [];
+    channel.port2.onmessage = (event) => {
+      posted.push(event.data as { type?: string });
+    };
+    const writer = await WorkerCore.create({
+      SQL: sqlModule,
+      opfs: createMemoryOpfs(),
+      fileName: FILE,
+      workspaceId: WS,
+      transport: new MemoryTransport(new MemoryRelay()),
+      readerPort: channel.port1,
+    } as WorkerCoreOptions);
+    cores.push(writer);
+    await writer.invoke("detachReader", []);
+    // Bootstrap envelopes posted before detach may still be queued on port2.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    posted.length = 0;
+    const store = (writer as unknown as { client: { store: Store } }).client.store;
+    store.applyMany([createPageEnvelope(T0 + 100, "0192a000-0000-7000-8000-0000000000e1", "Detached")]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(posted).toHaveLength(0);
+  });
+
   it("requests a re-bootstrap when the unacked backlog crosses the envelope bound", async () => {
     const channel = new MessageChannel();
     const posted: Array<{ type?: string }> = [];

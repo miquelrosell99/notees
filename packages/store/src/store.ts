@@ -207,6 +207,8 @@ export class Store {
   private bulkDidApply = false;
   /** The connection's synchronous level before the window (restored after). */
   private bulkPrevSynchronous: number | null = null;
+  /** The connection's rollback-journal mode before the window (restored after). */
+  private bulkPrevJournalMode: string | null = null;
   /**
    * Cached MAX(applied_envelope.seq) for recordEnvelope — see there. Null =
    * lazily read from the connection on the next record; invalidated on
@@ -287,15 +289,16 @@ export class Store {
   /**
    * Open the bulk replay window. Callers wrap a FULL derived-store rebuild
    * (wipe + replay the log) in beginBulk/endBulk — the server hydrate path
-   * and the sync engine's epoch-change resync. Inside the window:
+   * and the sync engine's cold or epoch-change replay. Inside the window:
    *  - node_stats and search-index maintenance defer to endBulk's one-pass
    *    rebuild (the per-op cost that dominates a large replay);
-   *  - synchronous drops to OFF for the bulk window (the derived DB is
-   *    disposable — wipe-rebuildable by design; a power-loss corruption is
-   *    healed by deleting the file and replaying).
+   *  - synchronous drops to OFF and rollback journals move to MEMORY for the
+   *    bulk window (the derived DB is disposable — wipe-rebuildable by design;
+   *    a power-loss corruption is healed by deleting the file and replaying).
+   *    OPFS otherwise pays a second file write for every journal page.
    *
    * TORN-WINDOW SAFETY: beginBulk writes the BULK_WINDOW_META_KEY marker to
-   * app_meta and commits it BEFORE synchronous drops — so a process death
+   * app_meta and commits it BEFORE the durability settings change — so a process death
    * at any point inside the window leaves the marker on disk, and the next
    * Store.open runs the total tail (stats + search + marker clear) before
    * the store serves a single read. endBulk's tail also runs after a
@@ -313,8 +316,8 @@ export class Store {
     }
     this.bulkDepth = 1;
     this.bulkDidApply = false;
-    // The marker commits at the CURRENT synchronous level — before OFF —
-    // so it survives whatever the window does afterwards.
+    // The marker commits at the CURRENT durability settings — before OFF and
+    // the in-memory journal — so it survives whatever the window does next.
     this.db
       .prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, '1')")
       .run(BULK_WINDOW_META_KEY);
@@ -331,6 +334,17 @@ export class Store {
     } catch {
       // A backend without pragma support still gets the deferral win.
       this.bulkPrevSynchronous = null;
+    }
+    try {
+      const prev = this.db.pragma("journal_mode", { simple: true });
+      if (typeof prev === "string") {
+        this.bulkPrevJournalMode = prev;
+        this.db.pragma("journal_mode = MEMORY");
+      } else {
+        this.bulkPrevJournalMode = null;
+      }
+    } catch {
+      this.bulkPrevJournalMode = null;
     }
     setNodeStatsDeferral(this.db, true);
     setSearchIndexDeferral(this.db, true);
@@ -357,6 +371,17 @@ export class Store {
       setNodeStatsDeferral(this.db, false);
       setSearchIndexDeferral(this.db, false);
       if (this.bulkDidApply) {
+        // The replay's small commits can use RAM journals, but the final
+        // whole-index transaction cannot: restore the durable journal first
+        // so its rollback pages do not accumulate in the WASM heap.
+        if (this.bulkPrevJournalMode !== null) {
+          try {
+            this.db.pragma(`journal_mode = ${this.bulkPrevJournalMode}`);
+          } catch {
+            // Best-effort restore — the next open() re-asserts the defaults.
+          }
+          this.bulkPrevJournalMode = null;
+        }
         const run = this.db.transaction(() => {
           rebuildAllNodeStats(this.db);
           reindexAllSearch(this.db);
@@ -369,6 +394,14 @@ export class Store {
     } catch (error) {
       maintenanceError = error;
     } finally {
+      if (this.bulkPrevJournalMode !== null) {
+        try {
+          this.db.pragma(`journal_mode = ${this.bulkPrevJournalMode}`);
+        } catch {
+          // Best-effort restore — the next open() re-asserts the defaults.
+        }
+        this.bulkPrevJournalMode = null;
+      }
       if (typeof this.bulkPrevSynchronous === "number") {
         try {
           this.db.pragma(`synchronous = ${this.bulkPrevSynchronous}`);
@@ -627,14 +660,15 @@ export class Store {
    * legacy rows fall back to the timestamp-derived physical, logical 0, and
    * an empty actor — best-effort for the historical scar class (whose net
    * effect rides later repair envelopes), never silently claimed exact.
-   * Returns the recovered count.
+   * Attempts at most `maxAttempts` rows per drain so a large permanent-poison
+   * backlog cannot monopolize a sync pull. Returns the recovered count.
    */
-  retryQuarantinedEnvelopes(): number {
+  retryQuarantinedEnvelopes(maxAttempts = 1_000): number {
     const rows = this.quarantinedEnvelopes();
     if (rows.length === 0) return 0;
     const drop = this.db.prepare("DELETE FROM quarantined_envelope WHERE id = ?");
     let recovered = 0;
-    for (const row of rows) {
+    for (const row of rows.slice(0, maxAttempts)) {
       let payload: unknown;
       try {
         payload = JSON.parse(row.payload);
@@ -1424,6 +1458,11 @@ export class Store {
     return this.backend.snapshotStream?.() ?? Promise.resolve(null);
   }
 
+  /** Raw image size for upload preflight, or null for memory-only backends. */
+  snapshotSize(): Promise<number | null> {
+    return this.backend.snapshotSize?.() ?? Promise.resolve(null);
+  }
+
   /**
    * Replace the database with a previously snapshotted byte stream.
    *
@@ -1471,6 +1510,7 @@ export class Store {
     if (this.bulkDepth === 0) return;
     this.bulkDepth = 0;
     this.bulkPrevSynchronous = null;
+    this.bulkPrevJournalMode = null;
     this.bulkDidApply = false;
   }
 

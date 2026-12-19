@@ -28,6 +28,8 @@ inside the class.
 
 A non-empty query also offers a **Search all for "…"** row opening the full-page search (same as **Ctrl/Cmd+Shift+F**): the ranked results with snippets, scope tabs (All/Main/Blocks), and a class filter, paginated until exhausted ("Load more results" — the pagination convention is [views.md](views.md#long-lists--one-pagination-convention)).
 
+The answered query lives in the `/search?q=` URL. Editing it replaces the current history slot, so refresh and shared links restore the same search and Back/Forward does not walk through every keystroke. Navigating away and returning restores both the field and its results; scope and class filters stay display-side state.
+
 ## In-page find
 
 **Cmd/Ctrl+F** on a page searches the whole block tree (collapsed blocks included, the data is the haystack) with a match counter, next/previous cycling, case and whole-word toggles, and replace inside text blocks.

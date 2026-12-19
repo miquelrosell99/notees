@@ -244,6 +244,26 @@ const ACK_EXCLUDED_METHODS: ReadonlySet<string> = new Set([
   "applyBatch",
 ]);
 
+const REPLAY_PERSIST_SKIP_METHODS: ReadonlySet<string> = new Set([
+  ...ACK_EXCLUDED_METHODS,
+  "exportForReader",
+  "exportBytes",
+  "stats",
+  "status",
+  "blockStats",
+  "getPrefs",
+  "listSectionViews",
+  "flush",
+  "close",
+  "startRealtime",
+  "stopRealtime",
+  "isRealtimeActive",
+  "subscribePresence",
+  "sendPresence",
+  "storageHealth",
+  "detachReader",
+]);
+
 /** Default when no transport is configured: sync attempts fail without blocking local boot. */
 export class NullTransport implements Transport {
   private fail(): never {
@@ -323,9 +343,10 @@ export interface WorkerCoreOptions {
    */
   onSyncPhase?: (phase: string, message: string) => void;
   /**
-   * Engine catch-up progress ({applied, total} per page) — NOT consumed by
-   * the core; forwarded to the wrapped WorkspaceClient (the store-worker
-   * entry postMessages it to the main thread as {type:"syncProgress"}).
+   * Engine catch-up progress ({applied, total} per page): a nonzero total
+   * marks the replay's whole-file-export deferral window; zero clears it.
+   * Forwarded to the wrapped WorkspaceClient (the store-worker entry
+   * postMessages it to the main thread as {type:"syncProgress"}).
    */
   onSyncProgress?: (applied: number, total: number) => void;
   /** Local envelopes enqueued while a shared-space mirror listener is attached. */
@@ -357,6 +378,7 @@ export class WorkerCore {
   private readonly notifyDebounceMs: number;
   private readonly readServer: ReadServer;
   private readonly readerPort: MessagePort | undefined;
+  private stopReplication: (() => void) | undefined;
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Coalescing window timer; non-null from the first notify of a burst until the single trailing emit. */
@@ -364,6 +386,7 @@ export class WorkerCore {
   /** Payload merged from notifications that arrived inside the current window. */
   private notifyPending: ChangeNotification | null = null;
   private dirty = false;
+  private replayActive = false;
   private closed = false;
   private lastPersistError: Error | null = null;
   private saveChain: Promise<void> = Promise.resolve();
@@ -413,9 +436,9 @@ export class WorkerCore {
               throw new Error("worker-core: either SQL (sql.js) or a StoreBackend is required");
             })()),
     );
-    if (options.readerPort !== undefined) {
-      WorkerCore.installReplication(store, options.readerPort);
-    }
+    const stopReplication = options.readerPort !== undefined
+      ? WorkerCore.installReplication(store, options.readerPort)
+      : undefined;
     if (!persistent) {
       // Whole-file persistence (sql.js): restore the saved OPFS bytes. A
       // self-persisting backend (OPFS VFS) opens its file directly — no
@@ -441,7 +464,12 @@ export class WorkerCore {
       ...(options.onConflict !== undefined ? { onConflict: options.onConflict } : {}),
       ...(options.onSyncError !== undefined ? { onSyncError: options.onSyncError } : {}),
       ...(options.onSyncPhase !== undefined ? { onSyncPhase: options.onSyncPhase } : {}),
-      ...(options.onSyncProgress !== undefined ? { onSyncProgress: options.onSyncProgress } : {}),
+      onSyncProgress: (applied, total) => {
+        if (coreRef !== null) {
+          coreRef.replayActive = total > 0;
+        }
+        options.onSyncProgress?.(applied, total);
+      },
       // The durable per-workspace sync activity journal (Settings → Sync →
       // Activity log) — a sidecar file next to the store image, written by
       // the writer session only (the replica never journals).
@@ -459,6 +487,7 @@ export class WorkerCore {
       clearTimeout.bind(globalThis),
     );
     coreRef = core;
+    core.stopReplication = stopReplication;
     client.subscribe((change) => {
       core.seenRevision = change.revision;
       // A self-persisting backend (OPFS VFS) needs no whole-file export save.
@@ -520,7 +549,8 @@ export class WorkerCore {
    * than letting the channel queue grow without bound. One request per
    * recovery: the flag clears when the acks catch up.
    */
-  private static installReplication(store: Store, port: MessagePort): void {
+  private static installReplication(store: Store, port: MessagePort): () => void {
+    let active = true;
     let forwardedBytes = 0;
     let lastAckedSeq = 0;
     let lastAckedBytes = 0;
@@ -528,7 +558,7 @@ export class WorkerCore {
     let rebootRequested = false;
 
     const checkLag = (): void => {
-      if (rebootRequested) return;
+      if (!active || rebootRequested) return;
       const watermark = store.appliedWatermark();
       const unackedEnvelopes = watermark - lastAckedSeq;
       const unackedBytes = forwardedBytes - lastAckedBytes;
@@ -572,6 +602,7 @@ export class WorkerCore {
       // once, at the trust boundary.
       const validated = inputs.map((input) => validateEnvelope(input));
       const summaries = originalApplyMany(validated, { ...opts, prevalidated: true });
+      if (!active) return summaries;
       const fresh = validated.filter((_, i) => summaries[i]?.ignored !== true);
       if (fresh.length > 0) {
         forwardedBytes += JSON.stringify(fresh).length;
@@ -587,14 +618,20 @@ export class WorkerCore {
     };
     const originalReset = store.reset.bind(store);
     store.reset = () => {
-      port.postMessage({ type: "reset" });
+      if (active) port.postMessage({ type: "reset" });
       return originalReset();
     };
     const originalRestoreAsync = store.restoreAsync.bind(store);
     store.restoreAsync = async (bytes: Uint8Array) => {
       // The replica gets its own copy — the writer's bytes stay intact.
-      port.postMessage({ type: "restore", bytes: bytes.slice() });
+      if (active) port.postMessage({ type: "restore", bytes: bytes.slice() });
       return originalRestoreAsync(bytes);
+    };
+    return () => {
+      active = false;
+      clearInterval(ackTimer);
+      port.onmessage = null;
+      port.close();
     };
   }
 
@@ -636,11 +673,21 @@ export class WorkerCore {
    * Read-idle discipline: the export is a whole-DB serialization that blocks
    * the worker for seconds on a large workspace, so while read RPCs are
    * being served (an active search/read stream) the save re-arms instead of
-   * jumping the queue. Deferral is bounded — the local op log rides the same
-   * DB, so the durability window stays small. `force` (flush) never defers.
+   * jumping the queue. Catch-up defers wholesale until it settles — a giant
+   * replay must not repeatedly allocate the whole image; local writes and
+   * `force` (flush) always persist immediately. Other deferral is bounded —
+   * the local op log rides the same DB, so that durability window stays small.
    */
   private persistNow(force = false): void {
     if (!this.dirty) return;
+    if (!force && this.replayActive) {
+      this.dirty = true;
+      this.timer = this.setTimer(() => {
+        this.timer = null;
+        this.persistNow();
+      }, this.debounceMs);
+      return;
+    }
     if (!force) {
       const now = Date.now();
       const readsActive = now - this.lastReadServedAt < PERSIST_READ_QUIET_MS;
@@ -1094,6 +1141,13 @@ export class WorkerCore {
     // drift on read semantics.
     if (method === "multiRead") return this.readServer.multiRead(args[0] as string[]);
     if (isReadMethod(method)) return dispatchRead(this.client, method, args);
+    const result = await this.dispatchWrite(method, args);
+    // A local write must stay durable even while a long replay defers exports.
+    if (this.replayActive && !REPLAY_PERSIST_SKIP_METHODS.has(method)) this.persistNow(true);
+    return result;
+  }
+
+  private async dispatchWrite(method: string, args: unknown[]): Promise<unknown> {
     switch (method) {
       case "applyBatch":
         return this.applyBatch(args[0] as unknown[]);
@@ -1420,6 +1474,10 @@ export class WorkerCore {
         return this.client.redo();
       case "flush":
         return this.flush();
+      case "detachReader":
+        this.stopReplication?.();
+        this.stopReplication = undefined;
+        return null;
       case "close":
         return this.close();
       default:
@@ -1431,6 +1489,8 @@ export class WorkerCore {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.stopReplication?.();
+    this.stopReplication = undefined;
     if (this.timer !== null) {
       this.clearTimer(this.timer);
       this.timer = null;

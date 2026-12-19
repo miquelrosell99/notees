@@ -67,6 +67,8 @@ describe("POST /batch", () => {
     const res = await ingest(server, envelopes);
     expect(res.statusCode).toBe(429);
     expect(res.json().error.code).toBe("rate_limited");
+    expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+    expect(Number(res.headers["retry-after"])).toBeLessThanOrEqual(60);
   });
 });
 

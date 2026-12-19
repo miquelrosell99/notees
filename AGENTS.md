@@ -67,7 +67,7 @@ AGENTS.md
 
 - `packages/protocol` — op wire spec, v4 sealed envelopes, X25519 key wraps and epochs, subtree capability helpers, fixtures (the convergence gate corpus), `SCHEMA.md` (the normative model)
 - `packages/domain` — seeds (fixed system-class UUIDs), display-name derivation, content stringify (the text-only flatten for class content and the create/promotion boundaries), the `text-crdt.ts` RGA sequence CRDT, pure shared-space mirror conversion
-- `packages/store` — derived SQLite schema (v41) + appliers; one TS implementation, three backends (better-sqlite3, sql.js, sqlite-wasm — the last with memory and OPFS-VFS modes)
+- `packages/store` — derived SQLite schema (v43) + appliers; one TS implementation, three backends (better-sqlite3, sql.js, sqlite-wasm — the last with memory and OPFS-VFS modes)
 - `packages/sync` — SyncEngine (HLC + server seq, snapshots, compaction, WebSocket + ephemeral `sendPresence`) + shared-space bootstrap and the durable mirror runner
 - `packages/query` — QueryAST model + SQLite compiler
 - `packages/export` — export projections over the object graph: IR + serializers (markdown/html/docx/latex package-side, pdf client-side in the web app, csv + json-archive view-shaped); detail in `docs/developers/architecture.md`

@@ -42,6 +42,7 @@ const ctx: WorkerContext = {
       ...(offline !== undefined ? { offline } : {}),
       onReady: () => workerScope.postMessage({ type: "readerReady" }),
       onFailed: (reason) => workerScope.postMessage({ type: "readerFailed", reason }),
+      onDeferred: (reason) => workerScope.postMessage({ type: "readerDeferred", reason }),
       onNeedWriterBootstrap: () => workerScope.postMessage({ type: "needWriterBootstrap" }),
     });
   },

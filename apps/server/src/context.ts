@@ -164,9 +164,10 @@ export class ServerContext {
     const savedIds: string[] = [];
     const seqs: Record<string, number> = {};
     for (const [workspaceId, group] of groups) {
+      const limiterKey = `relay:batch:${workspaceId}`;
       if (
         !this.limiters.relayBatch.tryAcquire(
-          `relay:batch:${workspaceId}`,
+          limiterKey,
           group.length,
           this.config.relayBatchPerMinute,
         )
@@ -175,6 +176,7 @@ export class ServerContext {
           429,
           "rate_limited",
           `relay batch rate limit exceeded (${this.config.relayBatchPerMinute} envelopes/min/workspace)`,
+          this.limiters.relayBatch.retryAfterMs(limiterKey),
         );
       }
       const fresh = group.filter((envelope) => !this.relay.hasEnvelope(envelope.id));

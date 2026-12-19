@@ -75,6 +75,8 @@ export interface StoreBackend {
    * serialize()/snapshot() and hold the whole image.
    */
   snapshotStream?(): Promise<SnapshotStreamSource | null>;
+  /** File-backed image size without opening another connection or exporting bytes. */
+  snapshotSize?(): Promise<number | null>;
   /** Fresh database after dropping any prior storage (files or memory). */
   reset(): SqliteDB;
   /**
