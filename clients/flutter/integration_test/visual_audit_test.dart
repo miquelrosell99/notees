@@ -470,6 +470,39 @@ Future<void> main() async {
         } catch (e) {
           debugPrint('⚠️ editor step cleanup skipped: $e');
         }
+        if (!serverMode) {
+          await tester.tap(find.text('Reading list').first);
+          await tester.pump(const Duration(milliseconds: 900));
+          await waitUntil(
+            tester,
+            () => tester.any(find.textContaining('Shelve · 2')),
+            waitingFor: 'two opened nodes in the shelve',
+          );
+          await waitUntil(
+            tester,
+            () => tester.any(find.text('Deep Work — notes')),
+            waitingFor: 'the live query result',
+          );
+          expect(find.text('Default'), findsOneWidget);
+          await captureAt('02i-shelve', '390x844');
+          await captureAt('02j-shelve-tablet', '768x1024');
+          expect(find.text('Reading list'), findsWidgets);
+          await captureAt('02k-shelve-close', '390x844');
+          final closeAll = find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.label == 'Close all nodes',
+          );
+          final closeAllButton = find.descendant(
+            of: closeAll,
+            matching: find.byType(IconButton),
+          );
+          await tester.ensureVisible(closeAllButton);
+          await tester.tap(closeAllButton);
+          await tester.pump(const Duration(milliseconds: 400));
+          await ensureNav(tester);
+          expect(find.textContaining('Shelve ·'), findsNothing);
+        }
       });
 
       if (env['NOTEES_AUDIT_EDITOR_ONLY'] == '1') {
@@ -851,6 +884,29 @@ Future<void> _seedAuditData(AuthProvider auth) async {
   await create(uuid: readingList, title: 'Reading list');
   await create(uuid: meetingNotes, title: 'Meeting notes');
   await create(uuid: recipe, title: 'Recipe — tortilla de patatas');
+  await create(
+    uuid: Uuid7.generate(),
+    title: '',
+    parentId: readingList,
+    classIds: [SystemClassUuids.query],
+    contentAst: [
+      {'type': 'text', 'text': 'Deep Work reading query'},
+      {
+        'type': 'query',
+        'queryAst': {
+          'version': 2,
+          'scope': {'type': 'entire_workspace'},
+          'root': {
+            'type': 'group',
+            'logic': 'and',
+            'children': [
+              {'type': 'content', 'op': 'contains', 'value': 'Deep Work'},
+            ],
+          },
+        },
+      },
+    ],
+  );
   await create(uuid: Uuid7.generate(), title: 'Sourdough notes',
       parentId: readingList);
   await create(uuid: Uuid7.generate(), title: 'Deep Work — notes',

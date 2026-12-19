@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,15 +24,21 @@ void main() {
         controller: TextEditingController(text: ''),
       );
 
-  Widget host(BlockNode root, {VoidCallback? onGhostRealize}) {
+  Widget host(
+    BlockNode root, {
+    VoidCallback? onGhostRealize,
+    ValueChanged<BlockNode>? onSplitBlock,
+    BlockNode? focusedNode,
+  }) {
     return MaterialApp(
       home: Scaffold(
         body: BlockTreeEditor(
           roots: [root],
           onGhostRealize: onGhostRealize,
+          onSplitBlock: onSplitBlock,
           classNames: const {},
           dio: Dio(),
-          focusedNode: null,
+          focusedNode: focusedNode,
           onFocus: (_) {},
           onDelete: (_) {},
           onMove: (_, _, _) {},
@@ -137,6 +144,81 @@ void main() {
     await tester.pumpWidget(host(root));
 
     expect(find.text('Content unavailable'), findsOneWidget);
+  });
+
+  testWidgets('Enter splits while Shift+Enter inserts a hard break', (tester) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Alpha beta"}]',
+    );
+    root.controller.text = 'Alpha beta';
+    root.controller.selection = const TextSelection.collapsed(offset: 5);
+    final splits = <BlockNode>[];
+    await tester.pumpWidget(
+      host(root, onSplitBlock: splits.add, focusedNode: root),
+    );
+
+    await tester.tap(find.byType(TextField));
+    root.controller.selection = const TextSelection.collapsed(offset: 5);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(splits, [root]);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(root.controller.text, 'Alpha\n beta');
+    expect(splits, hasLength(1));
+  });
+
+  testWidgets('list markers derive from the contiguous sibling run', (tester) async {
+    final first = block('aaaaaaaa-0000-0000-0000-000000000001', '[]');
+    first.node = Node(
+      id: 1,
+      uuid: first.node.uuid,
+      name: '[]',
+      displayName: '',
+      listStyle: 'numbered',
+    );
+    final second = block('aaaaaaaa-0000-0000-0000-000000000002', '[]');
+    second.node = Node(
+      id: 2,
+      uuid: second.node.uuid,
+      name: '[]',
+      displayName: '',
+      listStyle: 'numbered',
+    );
+    final third = block('aaaaaaaa-0000-0000-0000-000000000003', '[]');
+    third.node = Node(
+      id: 3,
+      uuid: third.node.uuid,
+      name: '[]',
+      displayName: '',
+      listStyle: 'alpha',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlockTreeEditor(
+            roots: [first, second, third],
+            classNames: const {},
+            dio: Dio(),
+            focusedNode: null,
+            onFocus: (_) {},
+            onDelete: (_) {},
+            onMove: (_, _, _) {},
+            onAddSibling: () {},
+            onAddChild: (_) {},
+            onIndent: (_) {},
+            onOutdent: (_) {},
+            onToggleCollapse: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('1.'), findsOneWidget);
+    expect(find.text('2.'), findsOneWidget);
+    expect(find.text('a.'), findsOneWidget);
   });
 
   testWidgets('collapse and ghost controls have accessible 48dp targets', (tester) async {

@@ -12,6 +12,12 @@ lives in git history.
   - Verification: `flutter analyze` clean; 53 focused editor/recording tests; strict editor-only live walk proves immediate-Back content and drag order through derived-store readback and reopen, with settled 390/768/1440, light, selection, and 200%-text captures. Full `flutter test`: 1,555 green.
   - Files: `lib/domain/{models,services}/`, `lib/features/{editor,record,home,tasks,capture}/`, `test/`, `integration_test/visual_audit_test.dart`, `README.md`, `docs/features/outliner.md`, `CHANGELOG.md`.
 
+## 2026-12-19
+
+- **feat(editor,navigation): open-node shelve, hosted query tabs, class reorder, list styles, and Enter splitting.** The web right-rail peek becomes a persistent bottom shelve with recency, active state, close/close others/close all, stale pruning, and per-workspace device-local state. Query nodes gain hosted custom tabs with full lifecycle, outline/table switching, Markdown export, in-flight deduplication, and honest offline reads. Class pills persist drag order through `class.reorder` with rollback; blocks gain numbered/alphabetical/Roman list styles and Enter splitting with Shift+Enter hard breaks and Tab indentation. Isolated provider-free harnesses and serverless local workspaces are supported.
+  - Verification: `flutter analyze` clean; 39 focused editor/navigation tests plus compatibility pins; strict live walk with query results and a two-node shelve at 390/768; full `flutter test` 1,569 green.
+  - Files: `lib/{app.dart,data,features}/`, `test/`, `integration_test/visual_audit_test.dart`, `{AGENTS.md,README.md,docs/}`, `docs/features/outliner.md`, `.audits/2026-12-19-flutter-parity/`, `CHANGELOG.md`.
+
 ## 2026-12-18
 
 - **docs(lockstep): clear the retired `customLabel` mention and GTK asset-UI entries.** Both slices are already converged: `MentionToken` / `AstBuilder.nodeLink` / `plainTextExcerpt` / `AstRichText` render and round-trip `customLabel` (tolerating legacy `text`/`displayText` on read, never re-emitting them), and GTK now wires its E2EE asset channel into its page UI (`clients/gtk` attach + `asset_ref` preview/download). `content_lockstep_test.dart` + `content_tokens_test.dart` 59 green; `docs/lockstep-debt.md` carries no open entries.

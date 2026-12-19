@@ -47,6 +47,44 @@ List<BlockNode> orderBlocksByTree(
   return ordered;
 }
 
+String listStyleMarker(String style, int number) {
+  if (style == 'numbered') return '$number.';
+  if (style == 'alpha') {
+    var n = number;
+    var label = '';
+    while (n > 0) {
+      n--;
+      label = '${String.fromCharCode(97 + n % 26)}$label';
+      n ~/= 26;
+    }
+    return '$label.';
+  }
+  if (style == 'roman') {
+    const values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    const numerals = ['m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i'];
+    var n = number;
+    var label = '';
+    for (var i = 0; i < values.length; i++) {
+      while (n >= values[i]) {
+        label += numerals[i];
+        n -= values[i];
+      }
+    }
+    return '$label.';
+  }
+  return '';
+}
+
+List<String> moveIdBefore(List<String> ids, String movedId, String targetId) {
+  final moved = ids.where((id) => id == movedId).toList();
+  if (moved.isEmpty || movedId == targetId) return List.of(ids);
+  final remaining = ids.where((id) => id != movedId).toList();
+  final target = remaining.indexOf(targetId);
+  if (target < 0) return List.of(ids);
+  remaining.insert(target, movedId);
+  return remaining;
+}
+
 BlockNode duplicateBlockTree(BlockNode block, {BlockNode? parent}) {
   final source = block.node;
   final copy = BlockNode(
@@ -79,6 +117,7 @@ BlockNode duplicateBlockTree(BlockNode block, {BlockNode? parent}) {
       writeDate: source.writeDate,
       isClass: source.isClass,
       isEmbedded: source.isEmbedded,
+      listStyle: source.listStyle,
       aliasedNodeId: source.aliasedNodeId,
       coverAssetId: source.coverAssetId,
     ),

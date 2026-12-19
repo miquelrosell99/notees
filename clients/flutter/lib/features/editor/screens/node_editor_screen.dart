@@ -9,6 +9,7 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/system.dart';
@@ -25,6 +26,7 @@ import '../../../data/models/breadcrumb_item.dart';
 import '../../../data/models/linked_reference.dart';
 import '../../../data/models/node.dart';
 import '../../../domain/query/query_ast.dart';
+import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/models/editor_block_snapshot.dart';
 import '../../../domain/services/editor_save_service.dart';
 import '../../../domain/services/pending_asset_service.dart';
@@ -32,8 +34,10 @@ import '../../../domain/services/quick_capture.dart';
 import '../../../data/models/property.dart';
 import '../../../data/repositories/node_cache_repository.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../data/repositories/section_views_repository.dart';
 import '../../../domain/services/query_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../home/providers/open_nodes_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
 import '../selection_utils.dart';
@@ -229,6 +233,24 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     });
   }
 
+  Future<void> _commitCustomQueryAst(
+    BlockNode block,
+    String viewId,
+    QueryAst ast,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    await SectionViewsRepository(
+      dio: auth.dio!,
+      prefs: context.read<SharedPreferences>(),
+    ).patch(
+      nodeId: block.node.uuid,
+      sectionKey: '',
+      viewId: viewId,
+      queryAst: ast.toJson(),
+    );
+  }
+
   Future<void> _loadPage() async {
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
@@ -401,6 +423,18 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         });
       }
       if (mounted) {
+        final workspaceId = auth.activeWorkspaceId;
+        final openNodes = maybeOpenNodes(context);
+        if (workspaceId != null && openNodes != null) {
+          openNodes.recordOpen(
+            OpenNodeEntry(
+              uuid: page.uuid,
+              title: resolveNodeDisplayName(page, dateFormat: dateFormat),
+              icon: page.icon,
+            ),
+            workspaceId: workspaceId,
+          );
+        }
         unawaited(_refreshBulletProperties());
         unawaited(_loadFavoriteStatus());
         unawaited(_loadLinkedReferences());
@@ -753,6 +787,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
     );
   }
 
@@ -784,6 +819,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
     );
   }
 
@@ -797,6 +833,52 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     );
     setState(() {
       _roots.add(newBlock);
+      _focusedBlock = newBlock;
+    });
+    _markDirty();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _blockTreeKey.currentState?.requestFocusFor(newBlock);
+    });
+  }
+
+  void _onSplitBlock(BlockNode block) {
+    HapticFeedback.lightImpact();
+    final controller = block.controller;
+    final text = controller.text;
+    final selection = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: text.length);
+    final start = selection.start.clamp(0, text.length);
+    final end = selection.end.clamp(start, text.length);
+    final head = text.substring(0, start);
+    final tail = text.substring(end);
+    final atStart = start == 0;
+    final newBlock = BlockNode(
+      node: Node(id: 0, uuid: '', name: '', displayName: ''),
+      controller: TextEditingController(text: atStart ? '' : tail),
+      parent: null,
+      isNew: true,
+    );
+
+    setState(() {
+      if (atStart) {
+        newBlock.parent = block.parent;
+        final siblings = block.parent?.children ?? _roots;
+        final index = siblings.indexOf(block);
+        siblings.insert(index < 0 ? siblings.length : index, newBlock);
+      } else if (block.children.isNotEmpty) {
+        newBlock.parent = block;
+        block.children.insert(0, newBlock);
+        block.collapsed = false;
+        controller.text = head;
+      } else {
+        newBlock.parent = block.parent;
+        final siblings = block.parent?.children ?? _roots;
+        final index = siblings.indexOf(block);
+        siblings.insert(index < 0 ? siblings.length : index + 1, newBlock);
+        controller.text = head;
+      }
+      controller.selection = TextSelection.collapsed(offset: head.length);
       _focusedBlock = newBlock;
     });
     _markDirty();
@@ -1045,6 +1127,31 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
+  Future<void> _openNodeInShelve(String target) async {
+    final auth = context.read<AuthProvider>();
+    final workspaceId = auth.activeWorkspaceId;
+    if (auth.dio == null || workspaceId == null || !_looksLikeUuid(target)) {
+      return;
+    }
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    try {
+      final node = await repo.fetchNodeByUuid(target);
+      if (!mounted) return;
+      maybeOpenNodes(context)?.recordOpen(
+        OpenNodeEntry(
+          uuid: node.uuid,
+          title: resolveNodeDisplayName(node),
+          icon: node.icon,
+        ),
+        workspaceId: workspaceId,
+        activate: false,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Added to shelve')),
+      );
+    } catch (_) {}
+  }
+
   bool _looksLikeUuid(String value) {
     return RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(value);
   }
@@ -1061,6 +1168,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     switch (action) {
       case NodeLinkAction.open:
         _onNodeLinkTap(target);
+        return;
+      case NodeLinkAction.openInShelve:
+        _openNodeInShelve(target);
         return;
       case NodeLinkAction.edit:
         if (newTarget == null || newTarget.isEmpty) return;
@@ -1421,6 +1531,65 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     }
   }
 
+  Future<void> _onListStyle(BlockNode block, String? listStyle) async {
+    if (block.node.uuid.isEmpty) return;
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null) return;
+    try {
+      await service.emitLocal(
+        opType: 'object.update',
+        payload: OperationPayloads.objectUpdate(
+          objectId: block.node.uuid,
+          listStyle: listStyle,
+        ),
+        affectedNodeIds: [block.node.uuid],
+      );
+      if (!mounted) return;
+      setState(() {
+        block.node = _copyNodeWithListStyle(block.node, listStyle);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update list style: $e')),
+      );
+    }
+  }
+
+  Node _copyNodeWithListStyle(Node node, String? listStyle) {
+    return Node(
+      id: node.id,
+      uuid: node.uuid,
+      name: node.name,
+      displayName: node.displayName,
+      icon: node.icon,
+      color: node.color,
+      parentUuid: node.parentUuid,
+      pageUuid: node.pageUuid,
+      sequence: node.sequence,
+      isPage: node.isPage,
+      isTask: node.isTask,
+      isDaily: node.isDaily,
+      isMonthly: node.isMonthly,
+      isYearly: node.isYearly,
+      isTable: node.isTable,
+      isAsset: node.isAsset,
+      isComment: node.isComment,
+      isPrivate: node.isPrivate,
+      classes: node.classes,
+      classesUuid: node.classesUuid,
+      tags: node.tags,
+      tagsUuid: node.tagsUuid,
+      properties: node.properties,
+      children: node.children,
+      createDate: node.createDate,
+      writeDate: node.writeDate,
+      isClass: node.isClass,
+      isEmbedded: node.isEmbedded,
+      listStyle: listStyle,
+    );
+  }
+
   String _nodeNameToMarkdown(Node node) {
     final ast = _tryParseAst(node.name);
     return AstBuilder.toMarkdown(ast);
@@ -1458,6 +1627,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
     );
   }
 
@@ -1492,6 +1662,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
     );
   }
 
@@ -2286,23 +2457,48 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           final style = _classStyles[uuid];
           final chipColor = style?.color ?? _linkColors[uuid] ?? colors.primary;
           final icon = style?.icon;
-          return GestureDetector(
-            onLongPress: () => _onClassLongPress(uuid),
-            child: ActionChip(
-              avatar:
-                  icon != null && (icon.iconData != null || icon.emoji != null)
-                  ? _ResolvedClassAvatar(icon: icon, size: 16, color: chipColor)
-                  : Icon(MdiIcons.tagOutline, size: 16, color: chipColor),
-              label: Text(name),
-              labelStyle: TextStyle(color: chipColor),
-              backgroundColor: chipColor.withAlpha((0.10 * 255).round()),
-              side: BorderSide(
-                color: chipColor.withAlpha((0.30 * 255).round()),
-              ),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _onClassTap(uuid),
+          final chip = ActionChip(
+            avatar:
+                icon != null && (icon.iconData != null || icon.emoji != null)
+                ? _ResolvedClassAvatar(icon: icon, size: 16, color: chipColor)
+                : Icon(MdiIcons.tagOutline, size: 16, color: chipColor),
+            label: Text(name),
+            labelStyle: TextStyle(color: chipColor),
+            backgroundColor: chipColor.withAlpha((0.10 * 255).round()),
+            side: BorderSide(
+              color: chipColor.withAlpha((0.30 * 255).round()),
             ),
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _onClassTap(uuid),
+          );
+          return DragTarget<String>(
+            onWillAcceptWithDetails: (details) => details.data != uuid,
+            onAcceptWithDetails: (details) =>
+                _reorderClassIds(details.data, uuid),
+            builder: (context, candidateData, rejectedData) {
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                decoration: BoxDecoration(
+                  color: candidateData.isNotEmpty
+                      ? colors.primaryContainer.withAlpha((0.45 * 255).round())
+                      : null,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: LongPressDraggable<String>(
+                  data: uuid,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: chip,
+                  ),
+                  childWhenDragging: Opacity(opacity: 0.35, child: chip),
+                  child: GestureDetector(
+                    onLongPress: () => _onClassLongPress(uuid),
+                    child: chip,
+                  ),
+                ),
+              );
+            },
           );
         }).toList(),
       ),
@@ -2463,6 +2659,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
       aliasedNodeId: node.aliasedNodeId,
       coverAssetId: node.coverAssetId,
     );
@@ -2471,6 +2668,47 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   void _onClassTap(String classUuid) {
     HapticFeedback.lightImpact();
     unawaited(_pushEditor(classUuid));
+  }
+
+  Future<void> _reorderClassIds(String draggedUuid, String targetUuid) async {
+    final next = moveIdBefore(_pageClassUuids, draggedUuid, targetUuid);
+    if (next == _pageClassUuids) return;
+    final previous = _pageClassUuids;
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _pageClassUuids = next);
+    try {
+      await service.reorderClasses(
+        objectId: widget.nodeUuid,
+        classIds: next,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _pageClassUuids = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not reorder classes: $e')),
+      );
+    }
+  }
+
+  void _openClassInShelve(String classUuid) {
+    final auth = context.read<AuthProvider>();
+    final workspaceId = auth.activeWorkspaceId;
+    final cls = _classes.where((node) => node.uuid == classUuid).firstOrNull;
+    if (cls == null || workspaceId == null) return;
+    maybeOpenNodes(context)?.recordOpen(
+      OpenNodeEntry(
+        uuid: cls.uuid,
+        title: resolveNodeDisplayName(cls),
+        icon: cls.icon,
+      ),
+      workspaceId: workspaceId,
+      activate: false,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Added to shelve')),
+    );
   }
 
   void _onClassLongPress(String classUuid) {
@@ -2509,6 +2747,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
               onTap: () {
                 Navigator.of(ctx).pop();
                 _onClassTap(classUuid);
+              },
+            ),
+            ListTile(
+              leading: Icon(MdiIcons.dockBottom),
+              title: const Text('Open in shelve'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openClassInShelve(classUuid);
               },
             ),
             ListTile(
@@ -2624,6 +2870,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onMove: _onMove,
       onAddSibling: _addBlock,
       onAddChild: _onAddChild,
+      onSplitBlock: _onSplitBlock,
       onGhostRealize: _addBlock,
       onIndent: _onIndent,
       onOutdent: _onOutdent,
@@ -2636,6 +2883,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onNodeLinkAction: _onNodeLinkAction,
       onContentChanged: _markDirty,
       onToggleTask: _onToggleTaskStatus,
+      onListStyle: _onListStyle,
       linkColors: _linkColors,
       bulletProperties: _bulletProperties,
       onBulletPropertyWrite: _onBulletPropertyWrite,
@@ -2649,6 +2897,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       queryFactsLoader: () => context.read<QueryService>().buildFacts(),
       queryNodePicker: (mode) => NodePicker.show(context, mode: mode),
       onCommitQuery: _commitQueryAst,
+      sectionViews: SectionViewsRepository(
+        dio: auth.dio!,
+        prefs: context.read<SharedPreferences>(),
+        serverless: auth.syncService?.serverless ?? false,
+      ),
+      onCommitCustomQuery: _commitCustomQueryAst,
     );
   }
 

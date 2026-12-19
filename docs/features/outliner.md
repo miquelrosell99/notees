@@ -55,7 +55,23 @@ The focused-block toolbar keeps the daily actions on one phone-width row;
 the selection and caret, images insert as positioned asset blocks through the
 offline upload queue, and audio opens the same recorder as the page's microphone
 button. Block creation, collapse, task, and property controls have 48dp touch
-targets and accessible labels.
+targets and accessible labels. Enter splits a block at the caret; Shift+Enter
+inserts an in-block hard break, and Tab / Shift+Tab change indentation. The
+block menu writes numbered, alphabetical, and Roman list styles, whose markers
+derive from the contiguous same-style sibling run. Class pills are draggable
+and persist their order through `class.reorder`.
+
+The **Shelve** is the native counterpart of the web's right-rail peek cards.
+Every opened node joins one ordered bottom panel, with recency on reopen,
+active highlighting, close / close others / close all, and device-local
+persistence per workspace. Link and class menus also offer **Open in shelve**
+without leaving the current editor. It is UI state only, never an operation.
+
+Query nodes run their default AST from the content token and support hosted
+custom tabs through the same node-scoped views API as the web. Tabs can be
+created, renamed, reordered, and deleted; results switch between outline and
+table, and export as Markdown. Offline reads use the last synchronized views;
+offline writes fail honestly instead of pretending to persist.
 
 Long-form writing emerges from nesting bullets, not from a document mode. That is a deliberate bet — the confident statement is: structure you got for free beats structure you typed as metadata.
 

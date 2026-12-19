@@ -1,0 +1,47 @@
+# Flutter ↔ web feature parity register
+
+This register tracks current, code-verified parity. It replaces the older
+MVP-scoped gap analysis as the implementation checklist. “In progress” means
+behavior is still missing or materially narrower than the web contract; it does
+not mean a feature is complete.
+
+## Open-node navigation
+
+| Capability | Web reference | Flutter status |
+|---|---|---|
+| Ordered opened-node stack, recency on reopen | Right-rail cards | Shipped — bottom shelve |
+| Open/peek without losing current page | Right-rail cards | Shipped |
+| Close, close others, close all | Right-rail cards | Shipped |
+| Device-local UI-state persistence and stale-id pruning | `useRailCards` | Shipped |
+| Favorites, recents, breadcrumbs, deep links | Sidebar + routing | Shipped |
+
+## Editor and content
+
+| Capability | Web reference | Flutter status |
+|---|---|---|
+| Local-first diff saves and anchored structure | Block editor + operation log | Shipped |
+| Enter split/join, Tab indentation, caret chords | Outliner text core | In progress |
+| Inline marks, links, mentions, class pills | Block editor | Partial — class reorder + shelve shipped; overflow and inline dedup remain |
+| List styles (numbered/alpha/roman) | Block context menu | Shipped |
+| Multi-line paste and global undo/redo | Block editor + undo journal | In progress |
+| Drag/drop with previews and selection stacks | Outliner DnD | Partial — single-block reorder works |
+| Prose and condensed layers | View transforms | In progress |
+| Query result execution and aggregation | QueryNodeSection | Shipped |
+| Query tabs, views, live-preview editing, export | QueryNodeSection | Hosted tabs + view switcher + export shipped; live builder preview in progress |
+| Assets and voice recording | Asset pipeline | Shipped |
+| Templates, tables, embeds, comments/history | Page surfaces | Partial/in progress |
+| Full property and class editing | Metadata surfaces | Partial |
+
+## Workspace surfaces
+
+| Capability | Flutter status |
+|---|---|
+| Journal, tasks, library, graph, search, cards, shares | Native surfaces shipped; deeper per-surface gaps remain |
+| Sources, contacts, assets hubs | In progress |
+| Recurrence and advanced collection modes | In progress |
+| Workspace administration, import/export | Partial/in progress |
+| Live shared-space presence | In progress |
+| Features only designed on the web | Excluded from the shipped-parity claim and tracked separately |
+
+The register is updated with every parity slice. No row may move to “Shipped”
+without its behavioral regression coverage and the relevant live flow.

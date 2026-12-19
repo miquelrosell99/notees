@@ -5,12 +5,14 @@ import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/data/models/node.dart';
+import 'package:notees/data/repositories/section_views_repository.dart';
 import 'package:notees/domain/query/query_ast.dart';
 import 'package:notees/domain/query/query_placeholders.dart';
 import 'package:notees/domain/query/query_runner.dart';
 import 'package:notees/domain/services/query_service.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/query_node_section.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The slice-3 live query section, widget level: the editor's `query`
 /// content token renders as a live section whose AST runs through the slice-1
@@ -66,22 +68,24 @@ void main() {
 
   /// A block content document whose first `query` token carries [ast].
   String contentWithQuery(Map<String, dynamic> ast) => jsonEncode([
-        {'type': 'text', 'text': 'Tracked items'},
-        {'type': 'query', 'queryAst': ast},
-      ]);
+    {'type': 'text', 'text': 'Tracked items'},
+    {'type': 'query', 'queryAst': ast},
+  ]);
 
   Node resultNode(String uuid, String title) => Node(
-        id: 0,
-        uuid: uuid,
-        name: jsonEncode([{'type': 'text', 'text': title}]),
-        displayName: title,
-        isPage: true,
-        classesUuid: const [],
-        tagsUuid: const [],
-        isEmbedded: false,
-        createDate: '2026-11-01T09:00:00.000Z',
-        writeDate: '2026-11-01T09:00:00.000Z',
-      );
+    id: 0,
+    uuid: uuid,
+    name: jsonEncode([
+      {'type': 'text', 'text': title},
+    ]),
+    displayName: title,
+    isPage: true,
+    classesUuid: const [],
+    tagsUuid: const [],
+    isEmbedded: false,
+    createDate: '2026-11-01T09:00:00.000Z',
+    writeDate: '2026-11-01T09:00:00.000Z',
+  );
 
   Future<void> pumpSection(
     WidgetTester tester,
@@ -90,18 +94,25 @@ void main() {
     required String source,
     String selfNodeId = host,
     ValueChanged<String>? onOpenNode,
+    SectionViewsRepository? sectionViews,
+    Future<void> Function(String viewId)? onEditCustomQuery,
   }) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: QueryNodeSection(
-      source: source,
-      selfNodeId: selfNodeId,
-      queryService: service,
-          onOpenNode: onOpenNode,
-          storeChanges: bus.stream,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QueryNodeSection(
+            source: source,
+            selfNodeId: selfNodeId,
+            queryService: service,
+            onOpenNode: onOpenNode,
+            onEditCustomQuery: onEditCustomQuery,
+            queryNodeId: sectionViews == null ? null : 'query-block-1',
+            sectionViews: sectionViews,
+            storeChanges: bus.stream,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
   }
 
@@ -120,40 +131,42 @@ void main() {
   }
 
   testWidgets(
-      'query token renders a live section whose run carries the hosting '
-      'page as selfNodeId', (tester) async {
-    final service = _FakeQueryService();
-    final bus = StreamController<void>.broadcast();
-    final opened = <String>[];
-    await pumpSection(
-      tester,
-      service,
-      bus,
-      source: contentWithQuery(plainAst),
-      onOpenNode: opened.add,
-    );
+    'query token renders a live section whose run carries the hosting '
+    'page as selfNodeId',
+    (tester) async {
+      final service = _FakeQueryService();
+      final bus = StreamController<void>.broadcast();
+      final opened = <String>[];
+      await pumpSection(
+        tester,
+        service,
+        bus,
+        source: contentWithQuery(plainAst),
+        onOpenNode: opened.add,
+      );
 
-    // The render plan pin: exactly one run request, the token's AST
-    // verbatim, the hosting page threaded as the `self` anchor.
-    expect(service.runs, hasLength(1));
-    expect(service.runs.single.ast.toJson(), plainAst);
-    expect(service.runs.single.options.selfNodeId, host);
+      // The render plan pin: exactly one run request, the token's AST
+      // verbatim, the hosting page threaded as the `self` anchor.
+      expect(service.runs, hasLength(1));
+      expect(service.runs.single.ast.toJson(), plainAst);
+      expect(service.runs.single.options.selfNodeId, host);
 
-    // While the run is in flight the section renders nothing extra.
-    expect(find.text('Alpha result'), findsNothing);
+      // While the run is in flight the section renders nothing extra.
+      expect(find.text('Alpha result'), findsNothing);
 
-    await finishRun(tester, service, [
-      resultNode('10000000-0000-7000-8000-000000000001', 'Alpha result'),
-      resultNode('10000000-0000-7000-8000-000000000002', 'Second result'),
-    ]);
+      await finishRun(tester, service, [
+        resultNode('10000000-0000-7000-8000-000000000001', 'Alpha result'),
+        resultNode('10000000-0000-7000-8000-000000000002', 'Second result'),
+      ]);
 
-    // The web row chrome: titles, open on tap.
-    expect(find.text('Alpha result'), findsOneWidget);
-    expect(find.text('Second result'), findsOneWidget);
+      // The web row chrome: titles, open on tap.
+      expect(find.text('Alpha result'), findsOneWidget);
+      expect(find.text('Second result'), findsOneWidget);
 
-    await tester.tap(find.text('Second result'));
-    expect(opened, ['10000000-0000-7000-8000-000000000002']);
-  });
+      await tester.tap(find.text('Second result'));
+      expect(opened, ['10000000-0000-7000-8000-000000000002']);
+    },
+  );
 
   testWidgets('a store notification re-runs and replaces the rows '
       '(deletions/renames converge without a manual refresh)', (tester) async {
@@ -226,8 +239,9 @@ void main() {
     expect(service.runs, hasLength(1));
   });
 
-  testWidgets('a new selfNodeId is part of the run identity and re-runs',
-      (tester) async {
+  testWidgets('a new selfNodeId is part of the run identity and re-runs', (
+    tester,
+  ) async {
     final service = _FakeQueryService();
     final bus = StreamController<void>.broadcast();
     await pumpSection(tester, service, bus, source: contentWithQuery(plainAst));
@@ -256,7 +270,9 @@ void main() {
       tester,
       service,
       bus,
-      source: jsonEncode([{'type': 'query', 'queryAst': unspecifiedAst}]),
+      source: jsonEncode([
+        {'type': 'query', 'queryAst': unspecifiedAst},
+      ]),
     );
 
     expect(find.text('Set a query to see results.'), findsOneWidget);
@@ -277,7 +293,10 @@ void main() {
       service,
       bus,
       source: jsonEncode([
-        {'type': 'query', 'queryAst': <String, dynamic>{'nope': true}},
+        {
+          'type': 'query',
+          'queryAst': <String, dynamic>{'nope': true},
+        },
       ]),
     );
 
@@ -301,13 +320,17 @@ void main() {
     expect(service.aggregateRuns.single.options.selfNodeId, host);
 
     await tester.runAsync(() async {
-      service.pendingAggregates.removeAt(0).complete(AggregateResult(
-            columns: ['isClass', 'count'],
-            rows: [
-              [true, 3],
-              [null, 1],
-            ],
-          ));
+      service.pendingAggregates
+          .removeAt(0)
+          .complete(
+            AggregateResult(
+              columns: ['isClass', 'count'],
+              rows: [
+                [true, 3],
+                [null, 1],
+              ],
+            ),
+          );
       await Future<void>.delayed(Duration.zero);
     });
     await tester.pump();
@@ -317,6 +340,61 @@ void main() {
     expect(find.text('true'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('—'), findsOneWidget); // the null cell read
+  });
+
+  testWidgets('hosted tabs run their own AST and creating a view selects it', (
+    tester,
+  ) async {
+    final service = _FakeQueryService();
+    final bus = StreamController<void>.broadcast();
+    final customAst = <String, dynamic>{
+      ...plainAst,
+      'root': {
+        'type': 'group',
+        'logic': 'and',
+        'children': [
+          {'type': 'content', 'op': 'contains', 'value': 'beta'},
+        ],
+      },
+    };
+    final repository = _FakeSectionViewsRepository([
+      SectionView(
+        id: 'view-1',
+        nodeId: 'query-block-1',
+        sectionKey: '',
+        name: 'Active',
+        sequence: 0,
+        queryAst: customAst,
+        createdAt: 1,
+        updatedAt: 1,
+      ),
+    ]);
+
+    await pumpSection(
+      tester,
+      service,
+      bus,
+      source: contentWithQuery(plainAst),
+      sectionViews: repository,
+    );
+    await tester.pump();
+    await finishRun(tester, service, const []);
+    expect(service.runs.single.ast.toJson(), plainAst);
+    expect(find.text('Active'), findsOneWidget);
+
+    await tester.tap(find.text('Active'));
+    await tester.pump();
+    await finishRun(tester, service, const []);
+    expect(service.runs.last.ast.toJson(), customAst);
+
+    await tester.tap(find.byTooltip('Create view'));
+    await tester.pump();
+    await tester.pump();
+    expect(repository.created, isNotNull);
+    expect(repository.created!.name, 'View 2');
+    expect(repository.created!.queryAst, customAst);
+    expect(service.runs.last.ast.toJson(), customAst);
+    expect(find.text('View 2'), findsOneWidget);
   });
 
   testWidgets('BlockTreeEditor mounts the live section under a query-token '
@@ -333,27 +411,29 @@ void main() {
       controller: TextEditingController(text: ''),
     );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BlockTreeEditor(
-          roots: [block],
-          classNames: const {},
-          dio: Dio(),
-          focusedNode: null,
-          onFocus: (_) {},
-          onDelete: (_) {},
-          onMove: (_, _, _) {},
-          onAddSibling: () {},
-          onAddChild: (_) {},
-          onIndent: (_) {},
-          onOutdent: (_) {},
-          onToggleCollapse: (_) {},
-          queryService: service,
-          hostNodeUuid: host,
-          storeChanges: bus.stream,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlockTreeEditor(
+            roots: [block],
+            classNames: const {},
+            dio: Dio(),
+            focusedNode: null,
+            onFocus: (_) {},
+            onDelete: (_) {},
+            onMove: (_, _, _) {},
+            onAddSibling: () {},
+            onAddChild: (_) {},
+            onIndent: (_) {},
+            onOutdent: (_) {},
+            onToggleCollapse: (_) {},
+            queryService: service,
+            hostNodeUuid: host,
+            storeChanges: bus.stream,
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
 
     expect(find.byType(QueryNodeSection), findsOneWidget);
@@ -378,28 +458,114 @@ void main() {
       controller: TextEditingController(text: ''),
     );
 
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: BlockTreeEditor(
-          roots: [block],
-          classNames: const {},
-          dio: Dio(),
-          focusedNode: null,
-          onFocus: (_) {},
-          onDelete: (_) {},
-          onMove: (_, _, _) {},
-          onAddSibling: () {},
-          onAddChild: (_) {},
-          onIndent: (_) {},
-          onOutdent: (_) {},
-          onToggleCollapse: (_) {},
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BlockTreeEditor(
+            roots: [block],
+            classNames: const {},
+            dio: Dio(),
+            focusedNode: null,
+            onFocus: (_) {},
+            onDelete: (_) {},
+            onMove: (_, _, _) {},
+            onAddSibling: () {},
+            onAddChild: (_) {},
+            onIndent: (_) {},
+            onOutdent: (_) {},
+            onToggleCollapse: (_) {},
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
 
     expect(find.byType(QueryNodeSection), findsNothing);
   });
+}
+
+class _FakeSectionViewsRepository extends SectionViewsRepository {
+  _FakeSectionViewsRepository(this._views) : super(dio: Dio(), prefs: _prefs);
+
+  static final _prefs = SharedPreferencesWithMock();
+  final List<SectionView> _views;
+  SectionView? created;
+
+  @override
+  Future<List<SectionView>> list(String nodeId, String sectionKey) async =>
+      List.of(_views);
+
+  @override
+  Future<SectionView> create({
+    required String nodeId,
+    required String sectionKey,
+    required String name,
+    required Object? queryAst,
+  }) async {
+    created = SectionView(
+      id: 'view-2',
+      nodeId: nodeId,
+      sectionKey: sectionKey,
+      name: name,
+      sequence: _views.length,
+      queryAst: queryAst,
+      createdAt: 2,
+      updatedAt: 2,
+    );
+    _views.add(created!);
+    return created!;
+  }
+
+  @override
+  Future<SectionView> patch({
+    required String nodeId,
+    required String sectionKey,
+    required String viewId,
+    String? name,
+    Object? queryAst,
+  }) async {
+    final index = _views.indexWhere((view) => view.id == viewId);
+    final updated = _views[index].copyWith(name: name, queryAst: queryAst);
+    _views[index] = updated;
+    return updated;
+  }
+
+  @override
+  Future<List<SectionView>> reorder({
+    required String nodeId,
+    required String sectionKey,
+    required List<String> orderedIds,
+  }) async {
+    _views.sort(
+      (a, b) => orderedIds.indexOf(a.id).compareTo(orderedIds.indexOf(b.id)),
+    );
+    return List.of(_views);
+  }
+
+  @override
+  Future<void> delete({
+    required String nodeId,
+    required String sectionKey,
+    required String viewId,
+  }) async {
+    _views.removeWhere((view) => view.id == viewId);
+  }
+}
+
+class SharedPreferencesWithMock implements SharedPreferences {
+  final values = <String, Object?>{};
+
+  @override
+  String? getString(String key) => values[key] as String?;
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// The service seam: records every run request (AST + compile options) and

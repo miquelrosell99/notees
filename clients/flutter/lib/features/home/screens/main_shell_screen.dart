@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../providers/open_nodes_provider.dart';
 import '../../search/widgets/command_palette.dart';
 import '../../capture/widgets/quick_capture_sheet.dart';
 import '../../home/widgets/sync_badges.dart';
@@ -93,6 +94,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final openNodes = maybeOpenNodes(context);
+      if (openNodes != null) {
+        openNodes.setScope(context.read<AuthProvider>().activeWorkspaceId);
+        openNodes.clearActive();
+      }
+    });
   }
 
   @override

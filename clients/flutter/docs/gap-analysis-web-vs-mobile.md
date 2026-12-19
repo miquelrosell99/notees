@@ -1,5 +1,9 @@
 # Gap Analysis — Notees Mobile (Flutter) vs. Web Client
 
+> **Superseded as a checklist:** this is the historical MVP-era analysis. Use
+> `feature-parity.md` for the current code-verified parity register and the
+> remaining implementation work.
+
 **Date:** 2026-08-10  
 **Scope:** Mobile app `lib/` vs. the web client in the main Notees monorepo.  
 **Purpose:** Identify feature, UX, and protocol gaps so the mobile roadmap can be prioritized against the web source of truth.

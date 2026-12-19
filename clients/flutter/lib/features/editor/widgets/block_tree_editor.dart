@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../domain/services/sync_v2_service.dart';
+import '../selection_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +14,7 @@ import '../../../core/utils/color_presets.dart';
 import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
 import '../../../data/models/node.dart';
+import '../../../data/repositories/section_views_repository.dart';
 import '../../../domain/query/builder_facts.dart';
 import '../../../domain/query/query_ast.dart';
 import '../../../domain/services/query_service.dart';
@@ -145,7 +147,7 @@ class BlockNode {
 enum DropPosition { before, after, child }
 
 /// Actions available from the long-press context menu on a node/class link.
-enum NodeLinkAction { open, edit, delete, unlink }
+enum NodeLinkAction { open, openInShelve, edit, delete, unlink }
 
 class BlockTreeEditor extends StatefulWidget {
   const BlockTreeEditor({
@@ -160,6 +162,7 @@ class BlockTreeEditor extends StatefulWidget {
     required this.onMove,
     required this.onAddSibling,
     required this.onAddChild,
+    this.onSplitBlock,
     required this.onIndent,
     required this.onOutdent,
     required this.onToggleCollapse,
@@ -175,6 +178,7 @@ class BlockTreeEditor extends StatefulWidget {
     this.onExternalLinkTap,
     this.onContentChanged,
     this.onToggleTask,
+    this.onListStyle,
     this.linkColors,
     this.bulletProperties = const {},
     this.onBulletPropertyWrite,
@@ -189,6 +193,9 @@ class BlockTreeEditor extends StatefulWidget {
     this.queryFactsLoader,
     this.queryNodePicker,
     this.onCommitQuery,
+    this.sectionViews,
+    this.onEditCustomQuery,
+    this.onCommitCustomQuery,
   });
 
   final List<BlockNode> roots;
@@ -202,6 +209,7 @@ class BlockTreeEditor extends StatefulWidget {
   onMove;
   final VoidCallback onAddSibling;
   final ValueChanged<BlockNode> onAddChild;
+  final ValueChanged<BlockNode>? onSplitBlock;
   final ValueChanged<BlockNode> onIndent;
   final ValueChanged<BlockNode> onOutdent;
   final ValueChanged<BlockNode> onToggleCollapse;
@@ -250,6 +258,8 @@ class BlockTreeEditor extends StatefulWidget {
 
   /// Invoked when the user taps a task checkbox.
   final ValueChanged<BlockNode>? onToggleTask;
+
+  final void Function(BlockNode node, String? listStyle)? onListStyle;
 
   /// Data colors for link targets (node/class uuid → color).
   final Map<String, Color>? linkColors;
@@ -312,6 +322,11 @@ class BlockTreeEditor extends StatefulWidget {
   /// [BlockNode] through the content-update op path (the caller owns the
   /// op enqueue, the flush, and the in-memory block update).
   final Future<void> Function(BlockNode block, QueryAst ast)? onCommitQuery;
+
+  final SectionViewsRepository? sectionViews;
+  final Future<void> Function(String viewId)? onEditCustomQuery;
+  final Future<void> Function(BlockNode block, String viewId, QueryAst ast)?
+  onCommitCustomQuery;
 
   @override
   BlockTreeEditorState createState() => BlockTreeEditorState();
@@ -484,33 +499,36 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         ),
       );
     } else if (isFocused) {
-      field = TextField(
-        controller: node.controller,
+      field = KeyboardListener(
         focusNode: _focusFor(node),
-        maxLines: null,
-        minLines: 1,
-        keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
-        style: _isCode(node)
-            ? TextStyle(
-                fontFamily: 'monospace',
-                fontFamilyFallback: const ['monospace'],
-                color: colors.onSurface,
-              )
-            : null,
-        decoration: InputDecoration(
-          hintText: _hintForBlock(node),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
-          isDense: true,
+        onKeyEvent: (event) => _handleEditorKey(node, event),
+        child: TextField(
+          controller: node.controller,
+          maxLines: null,
+          minLines: 1,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
+          style: _isCode(node)
+              ? TextStyle(
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: const ['monospace'],
+                  color: colors.onSurface,
+                )
+              : null,
+          decoration: InputDecoration(
+            hintText: _hintForBlock(node),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            isDense: true,
+          ),
+          onTap: () => widget.onFocus(node),
+          onChanged: (value) {
+            if (widget.focusedNode != node) {
+              widget.onFocus(node);
+            }
+            widget.onContentChanged?.call();
+          },
         ),
-        onTap: () => widget.onFocus(node),
-        onChanged: (value) {
-          if (widget.focusedNode != node) {
-            widget.onFocus(node);
-          }
-          widget.onContentChanged?.call();
-        },
       );
 
       if (_calloutColor(node, colors) case final color?) {
@@ -576,6 +594,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
                   hasChildren: node.children.isNotEmpty,
                   onToggleCollapse: () => widget.onToggleCollapse(node),
                   colors: colors,
+                  marker: _listMarker(node, rows, index),
                 ),
         ),
         for (final prop in bulletProps)
@@ -673,6 +692,11 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
               queryService: widget.queryService!,
               onOpenNode: widget.onOpenQueryResult,
               onEditQuery: _hasQueryAuthoring ? () => _editQuery(node) : null,
+              onEditCustomQuery: _hasQueryAuthoring
+                  ? (viewId) => _editQuery(node, viewId)
+                  : null,
+              queryNodeId: node.node.uuid,
+              sectionViews: widget.sectionViews,
               storeChanges: widget.storeChanges,
             ),
           ),
@@ -802,6 +826,48 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     );
   }
 
+  KeyEventResult _handleEditorKey(BlockNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.enter) {
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        _insertHardBreak(node);
+      } else {
+        _splitBlock(node);
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        widget.onOutdent(node);
+      } else {
+        widget.onIndent(node);
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _splitBlock(BlockNode node) {
+    if (node.controller.value.composing.isValid) return;
+    widget.onSplitBlock?.call(node);
+  }
+
+  void _insertHardBreak(BlockNode node) {
+    if (node.controller.value.composing.isValid) return;
+    final controller = node.controller;
+    final selection = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: controller.text.length);
+    controller
+      ..text = controller.text.replaceRange(
+        selection.start,
+        selection.end,
+        '\n',
+      )
+      ..selection = TextSelection.collapsed(offset: selection.start + 1);
+    widget.onContentChanged?.call();
+  }
+
   FocusNode _focusFor(BlockNode node) {
     return _focusNodes.putIfAbsent(node, () {
       final focusNode = FocusNode();
@@ -846,6 +912,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       writeDate: node.writeDate,
       isClass: node.isClass,
       isEmbedded: node.isEmbedded,
+      listStyle: node.listStyle,
     );
   }
 
@@ -912,6 +979,19 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
   bool _isCode(BlockNode node) =>
       node.node.isTable || _hasSystemClass(node, 'code');
 
+  String? _listMarker(BlockNode node, List<_VisibleRow> rows, int index) {
+    final style = node.node.listStyle;
+    if (style == null) return null;
+    var number = 1;
+    for (var i = index - 1; i >= 0; i--) {
+      final sibling = rows[i].node;
+      if (sibling.parent != node.parent) continue;
+      if (sibling.node.listStyle != style) break;
+      number++;
+    }
+    return listStyleMarker(style, number);
+  }
+
   bool _isTaskDone(BlockNode node) {
     final status =
         node.node.properties[SystemPropertyUuids.taskStatus] as String?;
@@ -961,7 +1041,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
   /// builder over the block's first query token (a fresh draft when the
   /// block carries no payload yet), and commit the popped AST through the
   /// caller's op-path write-back.
-  Future<void> _editQuery(BlockNode node) async {
+  Future<void> _editQuery(BlockNode node, [String? viewId]) async {
     final loader = widget.queryFactsLoader;
     final picker = widget.queryNodePicker;
     final commit = widget.onCommitQuery;
@@ -990,7 +1070,11 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       selfNodeId: widget.hostNodeUuid,
     );
     if (result == null || !mounted) return;
-    await commit(node, result);
+    if (viewId != null) {
+      await widget.onCommitCustomQuery?.call(node, viewId, result);
+    } else {
+      await commit(node, result);
+    }
   }
 
   void _showBlockMenu(BlockNode node) {
@@ -1058,6 +1142,14 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
                 },
               ),
             ListTile(
+              leading: Icon(MdiIcons.formatListNumbered),
+              title: const Text('List style'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _showListStyleMenu(node);
+              },
+            ),
+            ListTile(
               leading: Icon(MdiIcons.deleteOutline),
               title: const Text('Delete block'),
               onTap: () {
@@ -1081,6 +1173,37 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
                 onTap: () {
                   Navigator.of(ctx).pop();
                   widget.onInsertAudio!();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showListStyleMenu(BlockNode node) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final entry in [
+              (label: 'Bullet', style: null, icon: MdiIcons.circleSmall),
+              (label: 'Numbered', style: 'numbered', icon: MdiIcons.formatListNumbered),
+              (label: 'Alphabetical', style: 'alpha', icon: MdiIcons.formatListText),
+              (label: 'Roman', style: 'roman', icon: MdiIcons.formatListText),
+            ])
+              ListTile(
+                leading: Icon(entry.icon),
+                title: Text(entry.label),
+                trailing: node.node.listStyle == entry.style
+                    ? Icon(MdiIcons.check, color: Theme.of(ctx).colorScheme.primary)
+                    : null,
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  widget.onListStyle?.call(node, entry.style);
                 },
               ),
           ],
@@ -1214,6 +1337,19 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
                 widget.onNodeLinkAction?.call(
                   block,
                   NodeLinkAction.open,
+                  linkId,
+                  label,
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(MdiIcons.dockBottom),
+              title: const Text('Open in shelve'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                widget.onNodeLinkAction?.call(
+                  block,
+                  NodeLinkAction.openInShelve,
                   linkId,
                   label,
                 );
@@ -1484,12 +1620,14 @@ class _Bullet extends StatelessWidget {
     required this.hasChildren,
     required this.onToggleCollapse,
     required this.colors,
+    this.marker,
   });
 
   final bool collapsed;
   final bool hasChildren;
   final VoidCallback onToggleCollapse;
   final ColorScheme colors;
+  final String? marker;
 
   @override
   Widget build(BuildContext context) {
@@ -1518,14 +1656,21 @@ class _Bullet extends StatelessWidget {
                     size: 18,
                     color: colors.onSurfaceVariant,
                   )
-                : Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: colors.onSurfaceVariant,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
+                : marker != null
+                    ? Text(
+                        marker!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    : Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: colors.onSurfaceVariant,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
           ),
         ),
       ),

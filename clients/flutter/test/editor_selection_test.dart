@@ -70,6 +70,24 @@ void main() {
     });
   });
 
+  test('list markers cover numbered, alphabetical, and Roman sequences', () {
+    expect(listStyleMarker('numbered', 3), '3.');
+    expect(listStyleMarker('alpha', 1), 'a.');
+    expect(listStyleMarker('alpha', 26), 'z.');
+    expect(listStyleMarker('alpha', 27), 'aa.');
+    expect(listStyleMarker('roman', 4), 'iv.');
+    expect(listStyleMarker('roman', 9), 'ix.');
+    expect(listStyleMarker('roman', 14), 'xiv.');
+    expect(listStyleMarker('bullet', 1), isEmpty);
+  });
+
+  test('class ids move before their target without losing members', () {
+    expect(moveIdBefore(['a', 'b', 'c'], 'c', 'a'), ['c', 'a', 'b']);
+    expect(moveIdBefore(['a', 'b', 'c'], 'a', 'c'), ['b', 'a', 'c']);
+    expect(moveIdBefore(['a', 'b', 'c'], 'b', 'c'), ['a', 'b', 'c']);
+    expect(moveIdBefore(['a', 'b', 'c'], 'missing', 'a'), ['a', 'b', 'c']);
+  });
+
   test('nested duplication preserves the parent and descendant links', () {
     final copy = duplicateBlockTree(c, parent: c.parent);
 
