@@ -90,4 +90,6 @@ The final page uses 291 MB JS heap; rAF p95 is 16.67 ms. The expected warnings a
 
 ## Final gate and release
 
-Post-rebase workspace typecheck and full tests are green: web **344 files / 4,017 tests**, CLI **25 / 386**, store **1,235 passed + 2 skipped**, and all protocol/domain/export/query/sync/server suites. CSS token gate **CLEAN**; production web build passes. The resumed production replay and all final query timings pass. Pending: landing, redeploy, and publish outcome.
+Post-rebase workspace typecheck and full tests are green: web **344 files / 4,017 tests**, CLI **25 / 386**, store **1,235 passed + 2 skipped**, and all protocol/domain/export/query/sync/server suites. CSS token gate **CLEAN**; production web build passes. The resumed production replay and all final query timings pass.
+
+Landed on main as `694015bb3`. Both changed services rebuilt and recreated successfully and are healthy. A fresh synthetic encrypted workspace completed unlock, page creation, and search with **VERIFY-PASS**. The per-push Docker publish completed successfully in **4m30s** (run `50552201483`).
