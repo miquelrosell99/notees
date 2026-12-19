@@ -1022,6 +1022,60 @@ async function objectDelete(ctx: CommandContext, rawId: string, options: { perma
 }
 
 /**
+ * Flatten a stored content column for the duplicates audit's human line:
+ * chrome rows store the flattened text (a JSON string), embedded rows the
+ * token array — either way the preview is the joined text.
+ */
+function contentPreview(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const text =
+      typeof parsed === "string"
+        ? parsed
+        : Array.isArray(parsed)
+          ? parsed
+              .map((token) =>
+                token !== null && typeof token === "object" && "text" in token
+                  ? String((token as { text?: unknown }).text ?? "")
+                  : "",
+              )
+              .join("")
+          : "";
+    return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+  } catch {
+    return raw.slice(0, 60);
+  }
+}
+
+/**
+ * `notees object duplicates` — the exact-twin audit (read-only): clusters of
+ * live nodes sharing a parent, an identical class/tag set, and identical
+ * stored content — the shape a bulk import with a broken find-or-create
+ * mints. Collapse a cluster with `notees object merge <source> <target>`.
+ */
+async function objectDuplicates(ctx: CommandContext, options: { minCluster?: string }): Promise<void> {
+  const minCluster = options.minCluster !== undefined ? Number.parseInt(options.minCluster, 10) : 2;
+  if (!Number.isFinite(minCluster) || minCluster < 2) failUsage("--min-cluster must be an integer >= 2");
+  const local = await ctx.local();
+  const { clusters } = local.duplicateClusters({ minCluster });
+  const lines: string[] = [];
+  for (const cluster of clusters) {
+    lines.push(
+      `${cluster.count} × "${contentPreview(cluster.content)}" (parent ${cluster.parentId ?? "root"}` +
+        `${cluster.classIds.length > 0 ? `, classes ${cluster.classIds.join(", ")}` : ""}):`,
+    );
+    for (const node of cluster.nodes) {
+      lines.push(`  ${node.id}${node.createdAt !== null ? `  created ${node.createdAt}` : ""}`);
+    }
+  }
+  emit(
+    ctx,
+    clusters.length === 0 ? "no exact-duplicate clusters\n" : `${lines.join("\n")}\n`,
+    { total: clusters.length, clusters },
+  );
+}
+
+/**
  * `notees trash empty` — the web Trash hub's "Empty trash" gesture: emit the
  * `trash.empty` op, which permanently deletes EVERY soft-trashed subtree at
  * apply time (the subtree rides each root, like `object.delete {permanent:
@@ -2376,7 +2430,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.4";
+export const CLI_VERSION = "4.7.5";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -6758,6 +6812,17 @@ function buildProgram(): Command {
     )
     .action(async (options: object, command: Command) => {
       await objectList(ctxOf(command), options);
+    });
+
+  object
+    .command("duplicates")
+    .description(
+      "audit: exact-twin clusters — live nodes with identical content + class set under one parent (read-only; " +
+        "the mass-import failure class; collapse a cluster with `object merge`)",
+    )
+    .option("--min-cluster <n>", "minimum cluster size (default 2)", "2")
+    .action(async (options: { minCluster?: string }, command: Command) => {
+      await objectDuplicates(ctxOf(command), options);
     });
 
   const trash = program.command("trash").description("trash operations (list it with `object list --trashed`)");

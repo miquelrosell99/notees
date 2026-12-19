@@ -4954,6 +4954,53 @@ describe("object restore + trash listing", () => {
   });
 });
 
+describe("object duplicates (exact-twin audit)", () => {
+  it("clusters identical content + class set + parent and stays empty on distinct nodes", async () => {
+    const h = harness;
+    const parent = await h.createPage("dup-audit-parent", []);
+    const klass = "0192a000-0000-7000-8000-0000000000c9";
+    const twin = async (name: string) => {
+      expect(
+        await h.runCliWithStdin(
+          JSON.stringify({ isEmbedded: true, parentId: parent, contentAst: [{ type: "text", text: name }], classIds: [klass] }),
+          "--json",
+          "object",
+          "create",
+          "--stdin",
+        ),
+      ).toBe(EXIT.ok);
+      return (JSON.parse(h.io.stdoutText) as { id: string }).id;
+    };
+    const a = await twin("dup-audit-probe");
+    const b = await twin("dup-audit-probe");
+    // Control: same parent and class, different content — never a cluster.
+    await twin("dup-audit-probe-distinct");
+
+    expect(await h.runCli("--json", "object", "duplicates")).toBe(EXIT.ok);
+    const body = JSON.parse(h.io.stdoutText) as {
+      total: number;
+      clusters: Array<{ count: number; parentId: string | null; nodes: Array<{ id: string }> }>;
+    };
+    const probe = body.clusters.filter((c) => c.nodes.some((n) => n.id === a));
+    expect(probe).toHaveLength(1);
+    expect(probe[0]!.count).toBe(2);
+    expect(probe[0]!.parentId).toBe(parent);
+    expect(probe[0]!.nodes.map((n) => n.id).sort()).toEqual([a, b].sort());
+    // The distinct-content control is not clustered with them.
+    expect(probe[0]!.nodes).toHaveLength(2);
+  });
+
+  it("respects --min-cluster", async () => {
+    const h = harness;
+    // The 2-node probe cluster from the previous test exists in the shared
+    // workspace; a floor of 3 excludes it.
+    expect(await h.runCli("--json", "object", "duplicates", "--min-cluster", "3")).toBe(EXIT.ok);
+    const body = JSON.parse(h.io.stdoutText) as { total: number; clusters: Array<{ count: number }> };
+    expect(body.clusters.every((c) => c.count >= 3)).toBe(true);
+    expect(body.clusters.some((c) => c.count === 2)).toBe(false);
+  });
+});
+
 describe("trash empty", () => {
   it("empties every trashed subtree via the trash.empty op (--yes)", async () => {
     const h = harness;

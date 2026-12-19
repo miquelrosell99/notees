@@ -1844,6 +1844,92 @@ export class LocalWorkspace {
     return found;
   }
 
+  /**
+   * Exact-twin clusters — the mass-duplication audit (read-only). Live
+   * non-class nodes sharing a parent, an identical class/tag set, and
+   * identical stored content: the shape a bulk import with a broken
+   * find-or-create mints (thousands of identical classified nodes in
+   * minutes — the live incident class this audit exists for). The
+   * preventive alternative (a create-time applier guard) is rejected by
+   * design: exact twins are a legitimate product operation (clone, template
+   * instantiation, recurrence detach), so the shield is detection — this
+   * scan plus `object merge` to collapse a cluster.
+   */
+  duplicateClusters(options: { minCluster?: number } = {}): {
+    clusters: Array<{
+      parentId: string | null;
+      content: string;
+      classIds: string[];
+      tagIds: string[];
+      count: number;
+      nodes: Array<{ id: string; createdAt: string | null }>;
+    }>;
+  } {
+    const minCluster = Math.max(2, options.minCluster ?? 2);
+    const groups = this.store.database
+      .prepare(
+        `SELECT parent_id AS parentId, content, COUNT(*) AS n
+         FROM node
+         WHERE is_class = 0 AND is_active = 1 AND content NOT IN ('', '[]', '""')
+         GROUP BY parent_id, content
+         HAVING COUNT(*) >= 2
+         ORDER BY n DESC, parent_id, content`,
+      )
+      .all() as { parentId: string | null; content: string; n: number }[];
+    const clusters: Array<{
+      parentId: string | null;
+      content: string;
+      classIds: string[];
+      tagIds: string[];
+      count: number;
+      nodes: Array<{ id: string; createdAt: string | null }>;
+    }> = [];
+    for (const group of groups) {
+      const rows = this.store.database
+        .prepare(
+          `SELECT id, class_ids AS classIds, tag_ids AS tagIds, created_at AS createdAt
+           FROM node
+           WHERE is_class = 0 AND is_active = 1 AND parent_id IS ? AND content = ?
+           ORDER BY id`,
+        )
+        .all(group.parentId, group.content) as {
+        id: string;
+        classIds: string;
+        tagIds: string;
+        createdAt: string | null;
+      }[];
+      // Sub-group by the class/tag set: membership is a set, never an order.
+      const bySet = new Map<
+        string,
+        { classIds: string[]; tagIds: string[]; nodes: Array<{ id: string; createdAt: string | null }> }
+      >();
+      for (const row of rows) {
+        const classIds = (JSON.parse(row.classIds) as string[]).sort();
+        const tagIds = (JSON.parse(row.tagIds) as string[]).sort();
+        const key = `${classIds.join(",")}#${tagIds.join(",")}`;
+        let bucket = bySet.get(key);
+        if (bucket === undefined) {
+          bucket = { classIds, tagIds, nodes: [] };
+          bySet.set(key, bucket);
+        }
+        bucket.nodes.push({ id: row.id, createdAt: row.createdAt });
+      }
+      for (const cluster of bySet.values()) {
+        if (cluster.nodes.length >= minCluster) {
+          clusters.push({
+            parentId: group.parentId,
+            content: group.content,
+            classIds: cluster.classIds,
+            tagIds: cluster.tagIds,
+            count: cluster.nodes.length,
+            nodes: cluster.nodes,
+          });
+        }
+      }
+    }
+    return { clusters };
+  }
+
   async restoreObject(id: string): Promise<{ object: unknown }> {
     this.requireNode(id);
     await this.submit("object.restore", { objectId: id }, [id]);

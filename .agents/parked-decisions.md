@@ -238,3 +238,32 @@ cached edge plan. Continuous zoom at 10k: p95 166.7 → 16.8 ms, frames >33
 ms 119/346 → 1/597; 7k: 116.6 → 16.7 ms, 119/351 → 0/600; pixel-identical
 settled frames at five zoom levels both sizes. The renderer-replacement
 trigger returns to its resting state: no measured Pixi limitation stands.
+
+## Duplicate prevention at the applier — REJECTED with evidence (2026-12-19)
+
+The parked "blindaje" against the October mass-duplication incident (a
+broken import minting thousands of byte-identical classified person nodes)
+was prototyped as a deterministic guard in the keyed clients'
+`object.create` appliers: a fresh classified create whose exact twin (same
+parent, embedding role, class/tag set, stored content) the same actor
+authored within a 5-minute HLC window fails loud. The implementation
+converged across TS + GTK + Flutter with a canonical fixture — and the web
+suite rejected it: **21 product tests failed**, because exact twins are a
+legitimate product operation by design — `cloneSubtree`'s T4 duplicate
+path, template instantiation, calendar recurrence detach, quick-create
+same-title, and the import surfaces all mint in-window same-actor twins on
+purpose. The applier cannot tell a deliberate clone from runaway junk
+without an explicit wire signal, and wiring that signal (`intentionalTwin`
+on `object.create`) through every duplication surface in three clients is a
+multi-session project with runtime-failure risk for every missed surface.
+
+**What shipped instead:** detection — `notees object duplicates` (the
+exact-twin audit: same parent + identical class/tag set + identical stored
+content, live nodes only, `--min-cluster` floor) + `object merge` to
+collapse a cluster. That is the full realistic shield under the platform's
+constraints: server-side prevention is impossible (the relay is
+zero-knowledge) and client-side prevention is user-hostile.
+
+**Revival trigger:** only if mass-duplication incidents recur DESPITE the
+audit (i.e. junk accumulates faster than the owner audits) — and then the
+wire-signal design is the shape, not a window/actor heuristic.
