@@ -18,13 +18,7 @@ import '../../settings/providers/settings_provider.dart';
 import './audio_recorder_sheet.dart';
 import '../../../shared/widgets/node_picker.dart';
 
-enum _CaptureType {
-  note,
-  task,
-  voice,
-  photo,
-  journal,
-}
+enum _CaptureType { note, task, voice, photo, journal }
 
 /// Bottom sheet for creating a quick note, task, journal entry, voice memo, or
 /// photo. Saves immediately if online, or queues for sync if offline.
@@ -33,12 +27,14 @@ class QuickCaptureSheet extends StatefulWidget {
     super.key,
     this.initialText = '',
     this.imagePath,
+    this.imagePaths = const [],
     this.initialType = QuickCaptureType.note,
     this.onSaved,
   });
 
   final String initialText;
   final String? imagePath;
+  final List<String> imagePaths;
   final QuickCaptureType initialType;
   final VoidCallback? onSaved;
 
@@ -51,15 +47,19 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
   _CaptureType _type = _CaptureType.note;
   String _selectedColor = ColorPresets.defaultHex;
   bool _isSaving = false;
-  File? _imageFile;
+  List<File> _imageFiles = const [];
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialText);
     _type = _mapCaptureType(widget.initialType);
-    if (widget.imagePath != null && widget.imagePath!.isNotEmpty) {
-      _imageFile = File(widget.imagePath!);
+    final paths = <String>[
+      ...widget.imagePaths,
+      if (widget.imagePath case final path? when path.isNotEmpty) path,
+    ];
+    if (paths.isNotEmpty) {
+      _imageFiles = List.unmodifiable(paths.toSet().map(File.new));
       _type = _CaptureType.photo;
     }
   }
@@ -92,11 +92,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
-      ).save(
-        text,
-        color: _selectedColor,
-        parentUuid: parentUuid,
-      );
+      ).save(text, color: _selectedColor, parentUuid: parentUuid);
     }
     if (mounted) {
       Navigator.of(context).pop();
@@ -116,12 +112,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
-      ).save(
-        text,
-        isTask: true,
-        color: _selectedColor,
-        parentUuid: parentUuid,
-      );
+      ).save(text, isTask: true, color: _selectedColor, parentUuid: parentUuid);
     }
     if (mounted) {
       Navigator.of(context).pop();
@@ -136,17 +127,16 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
 
     setState(() => _isSaving = true);
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final journal = await repo.getOrCreateDailyJournal(DateTime.now());
       if (!mounted) return;
       await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
-      ).save(
-        text,
-        color: _selectedColor,
-        parentUuid: journal.uuid,
-      );
+      ).save(text, color: _selectedColor, parentUuid: journal.uuid);
       if (mounted) {
         Navigator.of(context).pop();
         widget.onSaved?.call();
@@ -154,9 +144,9 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Journal entry failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Journal entry failed: $e')));
       }
     }
   }
@@ -182,14 +172,17 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
 
     setState(() {
       _isSaving = true;
-      _imageFile = File(image.path);
+      _imageFiles = [File(image.path)];
     });
 
     try {
       final text = _controller.text.trim();
       final noteName = text.isEmpty ? 'Photo note' : text;
 
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final block = await repo.createInboxBlock(
         name: noteName,
         color: _selectedColor,
@@ -198,7 +191,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       final outcome = await QuickCaptureService(
         dio: auth.dio!,
         syncService: auth.syncService,
-      ).uploadAsset(_imageFile!, parentUuid: block.uuid);
+      ).uploadAsset(_imageFiles.first, parentUuid: block.uuid);
 
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
@@ -215,15 +208,15 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Photo note failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Photo note failed: $e')));
       }
     }
   }
 
   Future<void> _saveSharedImageToInbox(AuthProvider auth) async {
-    if (auth.dio == null || _imageFile == null) return;
+    if (auth.dio == null || _imageFiles.isEmpty) return;
     setState(() => _isSaving = true);
     try {
       final settings = context.read<SettingsProvider>();
@@ -234,54 +227,58 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image save failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Image save failed: $e')));
       }
     }
   }
 
   Future<void> _saveSharedImageToJournal(AuthProvider auth) async {
-    if (auth.dio == null || _imageFile == null) return;
+    if (auth.dio == null || _imageFiles.isEmpty) return;
     setState(() => _isSaving = true);
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final journal = await repo.getOrCreateDailyJournal(DateTime.now());
       if (!mounted) return;
       await _uploadImageToParent(auth, journal.uuid);
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image save failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Image save failed: $e')));
       }
     }
   }
 
   Future<void> _attachSharedImageToPage(AuthProvider auth) async {
-    if (auth.dio == null || _imageFile == null) return;
+    if (auth.dio == null || _imageFiles.isEmpty) return;
     if (!mounted) return;
     final page = await NodePicker.show(context, mode: NodePickerMode.page);
     if (page == null || !mounted) return;
 
     setState(() => _isSaving = true);
     try {
-      final outcome = await QuickCaptureService(
-        dio: auth.dio!,
-        syncService: auth.syncService,
-      ).uploadAsset(
-        _imageFile!,
-        existingNodeUuid: page.uuid,
-      );
+      var queued = false;
+      for (final file in _imageFiles) {
+        final outcome = await QuickCaptureService(
+          dio: auth.dio!,
+          syncService: auth.syncService,
+        ).uploadAsset(file, existingNodeUuid: page.uuid);
+        queued = queued || outcome.outcome == AssetUploadOutcome.queued;
+      }
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
         widget.onSaved?.call();
-        if (outcome.outcome == AssetUploadOutcome.queued) {
+        if (queued) {
           messenger.showSnackBar(
             const SnackBar(
-              content: Text('Image saved — uploads when back online'),
+              content: Text('Images saved — uploads when back online'),
             ),
           );
         }
@@ -289,14 +286,17 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Attach failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Attach failed: $e')));
       }
     }
   }
 
-  Future<void> _uploadImageToParent(AuthProvider auth, String parentUuid) async {
+  Future<void> _uploadImageToParent(
+    AuthProvider auth,
+    String parentUuid,
+  ) async {
     final text = _controller.text.trim();
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
     final block = await repo.createInboxBlock(
@@ -304,18 +304,22 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       color: _selectedColor,
       parentUuid: parentUuid,
     );
-    final outcome = await QuickCaptureService(
-      dio: auth.dio!,
-      syncService: auth.syncService,
-    ).uploadAsset(_imageFile!, parentUuid: block.uuid);
+    var queued = false;
+    for (final file in _imageFiles) {
+      final outcome = await QuickCaptureService(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      ).uploadAsset(file, parentUuid: block.uuid);
+      queued = queued || outcome.outcome == AssetUploadOutcome.queued;
+    }
     if (mounted) {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
       widget.onSaved?.call();
-      if (outcome.outcome == AssetUploadOutcome.queued) {
+      if (queued) {
         messenger.showSnackBar(
           const SnackBar(
-            content: Text('Image saved — uploads when back online'),
+            content: Text('Images saved — uploads when back online'),
           ),
         );
       }
@@ -350,17 +354,19 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
         widget.onSaved?.call();
         messenger.showSnackBar(
           SnackBar(
-            content: Text(outcome.outcome == AssetUploadOutcome.queued
-                ? 'Audio note saved — uploads when back online'
-                : 'Audio note saved'),
+            content: Text(
+              outcome.outcome == AssetUploadOutcome.queued
+                  ? 'Audio note saved — uploads when back online'
+                  : 'Audio note saved',
+            ),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Audio upload failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Audio upload failed: $e')));
       }
     }
   }
@@ -445,7 +451,8 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
   Widget build(BuildContext context) {
     final auth = context.read<AuthProvider>();
     final isOnline = context.watch<ConnectivityProvider>().online;
-    final showTextField = _type != _CaptureType.voice && _type != _CaptureType.photo;
+    final showTextField =
+        _type != _CaptureType.voice && _type != _CaptureType.photo;
     final title = switch (_type) {
       _CaptureType.note => 'Quick note',
       _CaptureType.task => 'Quick task',
@@ -472,7 +479,9 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(2),
-                color: Theme.of(context).colorScheme.onSurfaceVariant.withAlpha((0.35 * 255).round()),
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurfaceVariant.withAlpha((0.35 * 255).round()),
               ),
             ),
           ),
@@ -500,8 +509,8 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
             builder: (context, settings, _) => Text(
               'Saved to ${quickCaptureDestinationLabel(settings.quickCaptureDestination)}',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -512,18 +521,33 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
               textInputAction: TextInputAction.done,
               maxLines: 4,
               minLines: 1,
-              decoration: const InputDecoration(hintText: 'What is on your mind?'),
+              decoration: const InputDecoration(
+                hintText: 'What is on your mind?',
+              ),
               onSubmitted: (_) => _onPrimaryAction(auth),
             )
-          else if (_imageFile != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Image.file(
-                _imageFile!,
-                height: 240,
-                width: double.infinity,
-                fit: BoxFit.cover,
-              ),
+          else if (_imageFiles.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Image.file(
+                    _imageFiles.first,
+                    height: 240,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                if (_imageFiles.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${_imageFiles.length} photos selected',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+              ],
             )
           else
             Container(
@@ -534,7 +558,9 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
               ),
               child: Center(
                 child: Icon(
-                  _type == _CaptureType.photo ? MdiIcons.imageOutline : MdiIcons.microphone,
+                  _type == _CaptureType.photo
+                      ? MdiIcons.imageOutline
+                      : MdiIcons.microphone,
                   size: 48,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -544,20 +570,21 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
           if (_type == _CaptureType.note || _type == _CaptureType.task)
             _ColorPicker(
               selectedColor: _selectedColor,
-              onColorSelected: (color) => setState(() => _selectedColor = color),
+              onColorSelected: (color) =>
+                  setState(() => _selectedColor = color),
             ),
           const SizedBox(height: 8),
           if (!isOnline)
             Text(
               'You are offline. This note will be saved when you reconnect.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           const SizedBox(height: 20),
           if (_isSaving)
             const Center(child: CircularProgressIndicator())
-          else if (_imageFile != null)
+          else if (_imageFiles.isNotEmpty)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -596,7 +623,8 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                     label: Text(_primaryLabel(_type)),
                   ),
                 ),
-                if (_type == _CaptureType.note || _type == _CaptureType.task) ...[
+                if (_type == _CaptureType.note ||
+                    _type == _CaptureType.task) ...[
                   const SizedBox(width: 12),
                   IconButton.filledTonal(
                     onPressed: isOnline || auth.isLocalMode
@@ -707,7 +735,9 @@ class _ColorButton extends StatelessWidget {
                   border: Border.all(
                     color: isSelected
                         ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.outline.withAlpha((0.2 * 255).round()),
+                        : Theme.of(
+                            context,
+                          ).colorScheme.outline.withAlpha((0.2 * 255).round()),
                     width: isSelected ? 3 : 1,
                   ),
                 ),

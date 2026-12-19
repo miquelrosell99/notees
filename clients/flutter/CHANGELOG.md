@@ -8,6 +8,12 @@ lives in git history.
 
 ## 2026-12-19
 
+- **fix(capture): make Android share intake reliable and multi-image.** Empty cold-start pending-share answers no longer open a blank capture; incoming text/photos remain pending until an authenticated listener presents them, with one sheet at a time. `ACTION_SEND_MULTIPLE` preserves every image, and Inbox/journal/page capture attaches the full selection instead of only the first photo. Pending deep links are consumed once. The visual-audit harness now asserts the real task sheet and cleans up pushed routes instead of cascading stale captures.
+  - Verification: new intent-receiver regressions cover empty native answers, pre-authentication custody, legacy single-image payloads, and multi-image retention; `flutter analyze` clean; 3 focused intent regressions green; Android debug APK build green.
+  - Files: `lib/{app.dart,native/intent_receiver.dart,features/capture/widgets/quick_capture_sheet.dart}`, `android/app/src/main/{AndroidManifest.xml,kotlin/com/notees/notees/MainActivity.kt}`, `test/intent_receiver_test.dart`, `integration_test/visual_audit_test.dart`, `README.md`, `CHANGELOG.md`.
+
+## 2026-12-19
+
 - **feat(editor): block joins, structural multi-line paste, and one-tap focus.** Backspace/Delete joins at collapsed caret boundaries merge adjacent blocks and preserve children on the survivor. Multi-line paste replaces the selection with its first line and creates real sibling blocks for the rest. Read-only content now focuses its editor on the first tap. Live paste/join/save/readback leaves exactly the merged block.
   - Verification: `flutter analyze` clean; full `flutter test` 1,584 green; focused keyboard and child-preservation tests plus compositor store readback.
   - Files: `lib/features/editor/`, `test/editor_block_tree_regression_test.dart`, `integration_test/visual_audit_test.dart`, `docs/feature-parity.md`, `CHANGELOG.md`.

@@ -6,7 +6,7 @@ A first-class Flutter companion app for [Notees](https://github.com/notees/notee
 
 - **Self-hosted first**: connect to any Notees server you control.
 - **Biometric lock**: protect the app with fingerprint/face unlock.
-- **Quick capture**: jot down notes or receive shared text from other apps.
+- **Quick capture**: jot down notes or receive shared text and one or more images from other apps. Incoming shares wait for authentication instead of being dropped, and multi-image captures attach every image to the chosen Inbox block, journal, or page.
 - **Offline queue**: save quick notes locally and sync when connectivity returns.
 - **Native editor**: edit pages with a native block-based editor. Local-first autosave writes only changed blocks, preserves drag order and nested duplication, and flushes pending edits on navigation or backgrounding. Inline styles, node/class/tag links, positioned image assets, voice recording, block selection, and an accessible phone-width toolbar are supported. Enter splits blocks, Shift+Enter inserts hard breaks, class pills reorder through `class.reorder`, and numbered/alphabetical/Roman list styles derive from sibling runs.
 - **Open-node shelve**: opened nodes form a persistent, workspace-scoped bottom stack with recency ordering, active highlighting, close/close others/close all, and peek actions that preserve the current editor.

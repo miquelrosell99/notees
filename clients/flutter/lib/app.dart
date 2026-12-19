@@ -252,6 +252,8 @@ class ShareListener extends StatefulWidget {
 
 class _ShareListenerState extends State<ShareListener> {
   StreamSubscription<SharePayload>? _sub;
+  SharePayload? _pending;
+  bool _sheetVisible = false;
 
   @override
   void initState() {
@@ -266,23 +268,52 @@ class _ShareListenerState extends State<ShareListener> {
   }
 
   void _onShare(SharePayload payload) {
+    if (!payload.hasContent) return;
+    _pending = payload;
+    _scheduleDrain();
+  }
+
+  void _scheduleDrain() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_drain());
+    });
+  }
+
+  Future<void> _drain() async {
+    if (_sheetVisible) return;
+    final payload = _pending ?? IntentReceiver.instance.pendingShare;
+    if (payload == null) return;
     final ctx = _navigatorContext;
     if (ctx == null || !ctx.mounted) return;
-    final auth = ctx.read<AuthProvider>();
-    if (!auth.isAuthenticated) return;
-    showModalBottomSheet(
+    if (!ctx.read<AuthProvider>().isAuthenticated) {
+      _pending = payload;
+      return;
+    }
+
+    _sheetVisible = true;
+    _pending = null;
+    IntentReceiver.instance.clearPendingShare();
+    await showModalBottomSheet<void>(
       context: ctx,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => QuickCaptureSheet(
         initialText: payload.text ?? '',
-        imagePath: payload.imagePath,
+        imagePaths: payload.imagePaths,
       ),
     );
+    _sheetVisible = false;
+    if (_pending != null) _scheduleDrain();
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    context.watch<AuthProvider>();
+    if ((_pending ?? IntentReceiver.instance.pendingShare) != null) {
+      _scheduleDrain();
+    }
+    return widget.child;
+  }
 }
 
 /// Listens for incoming deep links from [IntentReceiver] and navigates the

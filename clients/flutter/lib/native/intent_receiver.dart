@@ -5,30 +5,36 @@ import 'package:flutter/services.dart';
 
 /// Payload delivered by an incoming Android share intent.
 class SharePayload {
-  const SharePayload({this.text, this.imagePath});
+  const SharePayload({this.text, this.imagePaths = const []});
 
   final String? text;
-  final String? imagePath;
+  final List<String> imagePaths;
 
-  bool get hasImage => imagePath != null && imagePath!.isNotEmpty;
+  String? get imagePath => imagePaths.isEmpty ? null : imagePaths.first;
+  bool get hasImage => imagePaths.isNotEmpty;
+  bool get hasContent => text?.isNotEmpty == true || hasImage;
 
   factory SharePayload.fromMap(dynamic arguments) {
-    if (arguments is! Map) {
-      return const SharePayload();
-    }
-    final map = arguments;
-    final text = map['text'] as String?;
-    final imagePath = map['imagePath'] as String?;
+    if (arguments is! Map) return const SharePayload();
+    final text = arguments['text'] as String?;
+    final paths = <String>[
+      ...?(arguments['imagePaths'] as List<dynamic>?)
+          ?.whereType<String>()
+          .where((path) => path.isNotEmpty),
+      if (arguments['imagePath'] case final String path when path.isNotEmpty)
+        path,
+    ];
     return SharePayload(
       text: text?.isNotEmpty == true ? text : null,
-      imagePath: imagePath?.isNotEmpty == true ? imagePath : null,
+      imagePaths: List.unmodifiable(paths.toSet()),
     );
   }
 
   Map<String, dynamic> toMap() => {
-        if (text != null) 'text': text,
-        if (imagePath != null) 'imagePath': imagePath,
-      };
+    if (text != null) 'text': text,
+    if (hasImage) 'imagePaths': imagePaths,
+    'imagePath': ?imagePath,
+  };
 }
 
 /// Receives Android intents (share, deep link) via a platform MethodChannel.
@@ -49,18 +55,29 @@ class IntentReceiver {
   Stream<void> get onAudioNoteTile => _audioNoteTileController.stream;
 
   bool _initialized = false;
+  SharePayload? _pendingShare;
+
+  /// The newest unconsumed share. Keeping it above the widget tree prevents a
+  /// capture received before authentication from disappearing.
+  SharePayload? get pendingShare => _pendingShare;
+
+  void clearPendingShare() => _pendingShare = null;
+
+  void _publishShare(SharePayload payload) {
+    if (!payload.hasContent) return;
+    _pendingShare = payload;
+    _shareController.add(payload);
+  }
 
   Future<void> initialize() async {
     if (_initialized) return;
-    // The intents channel only has an Android implementation.
     if (defaultTargetPlatform != TargetPlatform.android) return;
     _initialized = true;
 
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'onShare':
-          final payload = SharePayload.fromMap(call.arguments);
-          _shareController.add(payload);
+          _publishShare(SharePayload.fromMap(call.arguments));
           return null;
         case 'onDeepLink':
           final link = call.arguments as String?;
@@ -77,18 +94,32 @@ class IntentReceiver {
     });
 
     try {
-      final pendingShare = await _channel.invokeMethod<Map<dynamic, dynamic>>('getPendingShare');
+      final pendingShare = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getPendingShare',
+      );
       if (pendingShare != null) {
-        _shareController.add(SharePayload.fromMap(pendingShare));
+        _publishShare(SharePayload.fromMap(pendingShare));
       }
-      final pendingLink = await _channel.invokeMethod<String>('getPendingDeepLink');
+      final pendingLink = await _channel.invokeMethod<String>(
+        'getPendingDeepLink',
+      );
       if (pendingLink != null) _deepLinkController.add(pendingLink);
-      final pendingQuickNote = await _channel.invokeMethod<bool>('getPendingQuickNoteTile');
+      final pendingQuickNote = await _channel.invokeMethod<bool>(
+        'getPendingQuickNoteTile',
+      );
       if (pendingQuickNote == true) _quickNoteTileController.add(null);
-      final pendingAudioNote = await _channel.invokeMethod<bool>('getPendingAudioNoteTile');
+      final pendingAudioNote = await _channel.invokeMethod<bool>(
+        'getPendingAudioNoteTile',
+      );
       if (pendingAudioNote == true) _audioNoteTileController.add(null);
     } on PlatformException catch (_) {
       // Platform channel not available (e.g., iOS or tests).
     }
+  }
+
+  @visibleForTesting
+  void debugResetForTests() {
+    _initialized = false;
+    _pendingShare = null;
   }
 }

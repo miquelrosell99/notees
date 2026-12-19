@@ -22,12 +22,13 @@ class MainActivity : FlutterActivity() {
 
     data class SharePayload(
         var text: String? = null,
-        var imagePath: String? = null,
+        var imagePaths: List<String> = emptyList(),
     ) {
-        fun toMap(): Map<String, String?> {
+        fun toMap(): Map<String, Any?> {
             return mapOf(
                 "text" to text,
-                "imagePath" to imagePath,
+                "imagePaths" to imagePaths,
+                "imagePath" to imagePaths.firstOrNull(),
             )
         }
     }
@@ -51,7 +52,7 @@ class MainActivity : FlutterActivity() {
             when (call.method) {                "getPendingShare" -> {
                     val payload = pendingShare
                     pendingShare = null
-                    result.success(payload?.toMap() ?: emptyMap<String, String>())
+                    result.success(payload?.toMap())
                 }
                 "getPendingDeepLink" -> {
                     val link = pendingDeepLink
@@ -113,7 +114,7 @@ class MainActivity : FlutterActivity() {
                         if (uri != null) {
                             val path = cacheUri(uri)
                             if (path != null) {
-                                pendingShare = SharePayload(imagePath = path)
+                                pendingShare = SharePayload(imagePaths = listOf(path))
                                 flushPendingEvents()
                             }
                         }
@@ -132,6 +133,16 @@ class MainActivity : FlutterActivity() {
                             pendingShare = SharePayload(text = text.take(100_000))
                             flushPendingEvents()
                         }
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                if (intent.type?.startsWith("image/") == true) {
+                    val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                    val paths = uris.mapNotNull(::cacheUri)
+                    if (paths.isNotEmpty()) {
+                        pendingShare = SharePayload(imagePaths = paths)
+                        flushPendingEvents()
                     }
                 }
             }
@@ -177,8 +188,9 @@ class MainActivity : FlutterActivity() {
             pendingShare = null
             methodChannel?.invokeMethod("onShare", it.toMap())
         }
-        if (pendingDeepLink != null) {
-            methodChannel?.invokeMethod("onDeepLink", pendingDeepLink)
+        pendingDeepLink?.let {
+            pendingDeepLink = null
+            methodChannel?.invokeMethod("onDeepLink", it)
         }
         if (pendingQuickNoteTile) {
             pendingQuickNoteTile = false

@@ -328,7 +328,7 @@ Future<void> main() async {
             .read<SyncStatusProvider>();
         if (!barSeen && st.showProgressBar) {
           barSeen = true;
-          await pause('00d-first-sync', size: '430x932');
+          await pause('00d-first-sync', size: '390x844');
           await capture('00d-first-sync');
         }
         if ((tester.any(find.byType(NavigationBar)) ||
@@ -365,7 +365,7 @@ Future<void> main() async {
         await waitUntil(tester, () => tester.any(find.text(_todayLabel())));
       }
       await pump(tester);
-      await pause('01-home', size: '430x932');
+      await pause('01-home', size: '390x844');
       await capture('01-home');
     });
 
@@ -417,7 +417,7 @@ Future<void> main() async {
         await captureAt('02b-editor-focused', '390x844');
       }
       await captureAt('02d-editor-tablet', '768x1024');
-      await captureAt('02e-editor-desktop', '1440x1000');
+      await captureAt('02e-editor-desktop', '1440x900');
 
       final previousTheme = ctx.read<ThemeProvider>().themeMode;
       await ctx.read<ThemeProvider>().setThemeMode(AppThemeMode.light);
@@ -621,25 +621,27 @@ Future<void> main() async {
         waitingFor: 'tasks content past the skeleton',
       );
       await tester.pump(const Duration(milliseconds: 300));
-      await pause('03-tasks', size: '430x932');
+      await pause('03-tasks', size: '390x844');
       await capture('03-tasks');
+      await tester.ensureVisible(find.byTooltip('Create task'));
       await tester.tap(find.byTooltip('Create task'));
-      await pump(tester);
-      await pause('04-task-create-sheet', size: '430x932');
+      await waitUntil(tester, () => tester.any(find.text('New task')));
+      await pause('04-task-create-sheet', size: '390x844');
       await capture('04-task-create-sheet');
-      await popTop(tester);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 400));
     });
 
     await step('journal + calendar', () async {
       await ensureNav(tester);
       await tester.tap(find.text('Journal'));
       await waitUntil(tester, () => tester.any(find.text('Recent entries')));
-      await pause('05-journal', size: '430x932');
+      await pause('05-journal', size: '390x844');
       await capture('05-journal');
       if (tester.any(find.byTooltip('Jump to date'))) {
         await tester.tap(find.byTooltip('Jump to date'));
         await waitUntil(tester, () => tester.any(find.text('Jump to journal')));
-        await pause('06-journal-calendar', size: '430x932');
+        await pause('06-journal-calendar', size: '390x844');
         await capture('06-journal-calendar');
         await tester.tap(find.byTooltip('Close'));
         await pump(tester);
@@ -651,13 +653,14 @@ Future<void> main() async {
       await tester.tap(find.text('Library'));
       await waitUntil(tester, () => tester.any(find.text('All pages')));
       await pump(tester);
-      await pause('07-library', size: '430x932');
+      await pause('07-library', size: '390x844');
       await capture('07-library');
       if (tester.any(find.text('All classes'))) {
         await tester.tap(find.text('All classes'));
         await tester.pump(const Duration(milliseconds: 500));
-        await pause('08-library-classes', size: '430x932');
+        await pause('08-library-classes', size: '390x844');
         await capture('08-library-classes');
+        await popTop(tester);
       }
     });
 
@@ -669,11 +672,11 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('Search'));
       await waitUntil(tester, () => tester.any(find.text('Go to inbox')));
-      await pause('09-command-palette', size: '430x932');
+      await pause('09-command-palette', size: '390x844');
       await capture('09-command-palette');
       await tester.enterText(find.byType(TextField).first, 'notas');
       await tester.pump(const Duration(milliseconds: 800));
-      await pause('10-command-palette-query', size: '430x932');
+      await pause('10-command-palette-query', size: '390x844');
       await capture('10-command-palette-query');
       await popTop(tester);
     });
@@ -681,7 +684,7 @@ Future<void> main() async {
     await step('cards', () async {
       GoRouter.of(shellContext(tester)).push(Routes.cards);
       await tester.pump(const Duration(milliseconds: 800));
-      await pause('12-cards', size: '430x932');
+      await pause('12-cards', size: '390x844');
       await capture('12-cards');
       await popTop(tester);
     });
@@ -689,7 +692,7 @@ Future<void> main() async {
     await step('graph', () async {
       GoRouter.of(shellContext(tester)).push(Routes.graph);
       await tester.pump(const Duration(milliseconds: 1500));
-      await pause('13-graph', size: '430x932');
+      await pause('13-graph', size: '390x844');
       await capture('13-graph');
       await popTop(tester);
     });
@@ -697,7 +700,7 @@ Future<void> main() async {
     await step('notifications', () async {
       GoRouter.of(shellContext(tester)).push(Routes.notifications);
       await tester.pump(const Duration(milliseconds: 700));
-      await pause('14-notifications', size: '430x932');
+      await pause('14-notifications', size: '390x844');
       await capture('14-notifications');
       await popTop(tester);
     });
@@ -705,12 +708,12 @@ Future<void> main() async {
     await step('trash and archived', () async {
       GoRouter.of(shellContext(tester)).push(Routes.trash);
       await tester.pump(const Duration(milliseconds: 700));
-      await pause('15-trash', size: '430x932');
+      await pause('15-trash', size: '390x844');
       await capture('15-trash');
       await popTop(tester);
       GoRouter.of(shellContext(tester)).push(Routes.archived);
       await tester.pump(const Duration(milliseconds: 700));
-      await pause('16-archived', size: '430x932');
+      await pause('16-archived', size: '390x844');
       await capture('16-archived');
       await popTop(tester);
     });
@@ -723,7 +726,7 @@ Future<void> main() async {
       await ensureNav(tester);
       await tester.tap(find.byTooltip('Capture'));
       await pump(tester);
-      await pause('17-quick-capture', size: '430x932');
+      await pause('17-quick-capture', size: '390x844');
       await capture('17-quick-capture');
       await popTop(tester);
     });
@@ -731,7 +734,7 @@ Future<void> main() async {
     await step('settings + sync section', () async {
       GoRouter.of(shellContext(tester)).push(Routes.settings);
       await waitUntil(tester, () => tester.any(find.text('Appearance')));
-      await pause('18-settings-top', size: '430x932');
+      await pause('18-settings-top', size: '390x844');
       await capture('18-settings-top');
       if (tester.any(find.text('Upload workspace snapshot'))) {
         await tester.scrollUntilVisible(
@@ -740,7 +743,7 @@ Future<void> main() async {
           scrollable: find.byType(Scrollable).first,
         );
         await pump(tester);
-        await pause('19-settings-sync', size: '430x932');
+        await pause('19-settings-sync', size: '390x844');
         await capture('19-settings-sync');
       }
 
@@ -778,14 +781,14 @@ Future<void> main() async {
         'pending-uploads sheet in tree: '
         '${tester.any(find.text('Pending uploads'))}',
       );
-      await pause('20-pending-uploads-sheet', size: '430x932');
+      await pause('20-pending-uploads-sheet', size: '390x844');
       await capture('20-pending-uploads-sheet');
       await popTop(tester);
 
       if (tester.any(find.text('Rebuild local data'))) {
         await tester.tap(find.text('Rebuild local data'));
         await pump(tester);
-        await pause('21-rebuild-confirm', size: '430x932');
+        await pause('21-rebuild-confirm', size: '390x844');
         await capture('21-rebuild-confirm');
         await tester.tap(find.text('Cancel'));
         await pump(tester);
@@ -800,7 +803,7 @@ Future<void> main() async {
       status.syncStarted();
       status.syncProgress(fraction: 0.42, applied: 42, total: 180);
       await pump(tester, const Duration(milliseconds: 600));
-      await pause('22-sync-progress-bar', size: '430x932');
+      await pause('22-sync-progress-bar', size: '390x844');
       await capture('22-sync-progress-bar');
 
       // The web-parity detail sheet, opened from the bar.
@@ -813,7 +816,7 @@ Future<void> main() async {
         'sync sheet in tree: '
         '${tester.any(find.text('Rebuild and checkpoint controls live in Settings → Sync'))}',
       );
-      await pause('23-sync-sheet', size: '430x932');
+      await pause('23-sync-sheet', size: '390x844');
       await capture('23-sync-sheet');
       await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
@@ -824,7 +827,7 @@ Future<void> main() async {
         'DioException [bad response]: null 502 Bad Gateway … long raw dump',
       );
       await pump(tester, const Duration(milliseconds: 400));
-      await pause('24-sync-error-banner', size: '430x932');
+      await pause('24-sync-error-banner', size: '390x844');
       await capture('24-sync-error-banner');
       status.dismissError();
       status.syncCompleted();
@@ -834,7 +837,7 @@ Future<void> main() async {
     await step('offline banner', () async {
       _connectivity.emit([ConnectivityResult.none]);
       await tester.pump(const Duration(milliseconds: 700));
-      await pause('24-offline-banner', size: '430x932');
+      await pause('24-offline-banner', size: '390x844');
       await capture('24-offline-banner');
       // Restore connectivity; pump past any transient snack bars so the
       // wide pass and the next boot stay clean.
@@ -844,17 +847,20 @@ Future<void> main() async {
     });
 
     await step('wide rail pass', () async {
-      await pause('30-home-wide', size: '1120x840');
+      GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+      await tester.pump(const Duration(milliseconds: 600));
+      await ensureNav(tester);
+      await pause('30-home-wide', size: '1440x900');
       await capture('30-home-wide');
       GoRouter.of(shellContext(tester)).push(Routes.settings);
       await waitUntil(tester, () => tester.any(find.text('Appearance')));
-      await pause('31-settings-wide', size: '1120x840');
+      await pause('31-settings-wide', size: '1440x900');
       await capture('31-settings-wide');
       // W1 evidence: a pushed list route at wide width centers in its
       // content column instead of hugging the left edge with dead space.
       GoRouter.of(shellContext(tester)).push(Routes.trash);
       await tester.pump(const Duration(milliseconds: 800));
-      await pause('32-trash-wide', size: '1120x840');
+      await pause('32-trash-wide', size: '1440x900');
       await capture('32-trash-wide');
     });
 
