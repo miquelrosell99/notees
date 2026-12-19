@@ -98,11 +98,9 @@ class BulletPropertyWrite {
     this.idx = 0,
   }) : unset = false;
 
-  const BulletPropertyWrite.unset(
-    this.propertySchemaId, {
-    this.idx = 0,
-  })  : value = null,
-        unset = true;
+  const BulletPropertyWrite.unset(this.propertySchemaId, {this.idx = 0})
+    : value = null,
+      unset = true;
 
   final String propertySchemaId;
   final dynamic value;
@@ -421,38 +419,41 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
   Widget _buildGhostRow() {
     final colors = Theme.of(context).colorScheme;
     final ghostColor = colors.onSurfaceVariant.withAlpha((0.6 * 255).round());
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.lightImpact();
-        widget.onGhostRealize?.call();
-      },
-      child: Row(
-        children: [
-          // Muted bullet in the same 36x44 gutter as normal rows.
-          SizedBox(
-            width: 36,
-            height: 44,
-            child: Center(
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: ghostColor,
-                  shape: BoxShape.circle,
+    return Semantics(
+      button: true,
+      label: 'Add block',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          widget.onGhostRealize?.call();
+        },
+        child: Row(
+          children: [
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: Center(
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: ghostColor,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
             ),
-          ),
-          Expanded(
-            child: Text(
-              '+ Add block',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: ghostColor),
+            Expanded(
+              child: Text(
+                '+ Add block',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyLarge?.copyWith(color: ghostColor),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -470,7 +471,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     if (node.node.isAsset) {
       field = GestureDetector(
         onTap: () => widget.onFocus(node),
-        onLongPress: selectionMode ? null : () => widget.onEnterSelection?.call(node),
+        onLongPress: selectionMode
+            ? null
+            : () => widget.onEnterSelection?.call(node),
         child: AssetBlockWidget(
           dio: widget.dio,
           syncService: widget.syncService,
@@ -536,7 +539,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     // Value-display buttons: the bullet group hugs the bullet, the
     // inline group hugs the content (mirrors the web BlockRow). In read-only
     // projections (no write handler) the icons render but open nothing.
-    final displayProps = widget.bulletProperties[node.node.uuid] ??
+    final displayProps =
+        widget.bulletProperties[node.node.uuid] ??
         const <BulletPropertyValue>[];
     final bulletProps = displayProps
         .where((p) => p.display == 'bullet')
@@ -594,7 +598,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
             icon: Icon(MdiIcons.dotsVertical, size: 20),
             tooltip: 'Block options',
             color: colors.onSurfaceVariant,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             padding: EdgeInsets.zero,
             onPressed: () => _showBlockMenu(node),
           ),
@@ -623,7 +627,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         children: [
           content,
           Padding(
-            padding: EdgeInsets.only(left: indent + 30, top: 2, bottom: 2),
+            padding: EdgeInsets.only(left: indent + 48, top: 2, bottom: 2),
             child: TagPills(
               tagIds: node.node.tagsUuid,
               nodesByUuid: widget.tagNodes,
@@ -651,8 +655,8 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     // token). Only with the service seam AND the hosting page id — the
     // `self` anchor is part of every run's identity, so both thread
     // together or not at all.
-    final isQuerySurface = _hasQueryToken(node) ||
-        _hasSystemClass(node, 'query');
+    final isQuerySurface =
+        _hasQueryToken(node) || _hasSystemClass(node, 'query');
     if (widget.queryService != null &&
         widget.hostNodeUuid != null &&
         isQuerySurface) {
@@ -662,7 +666,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         children: [
           content,
           Padding(
-            padding: EdgeInsets.only(left: indent + 30, top: 2, bottom: 2),
+            padding: EdgeInsets.only(left: indent + 48, top: 2, bottom: 2),
             child: QueryNodeSection(
               source: node.node.name,
               selfNodeId: widget.hostNodeUuid!,
@@ -761,8 +765,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         if (_dragging != null)
           _buildDropLine(node, DropPosition.before, colors),
         content,
-        if (_dragging != null)
-          _buildDropLine(node, DropPosition.after, colors),
+        if (_dragging != null) _buildDropLine(node, DropPosition.after, colors),
       ],
     );
   }
@@ -863,9 +866,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
         child: Text(
           'Content unavailable',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-                fontStyle: FontStyle.italic,
-              ),
+            color: colors.onSurfaceVariant,
+            fontStyle: FontStyle.italic,
+          ),
         ),
       );
     }
@@ -1105,16 +1108,19 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           builder: (ctx, scrollController) {
             return SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Focused view',
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: colors.onSurfaceVariant,
-                          ),
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Expanded(
@@ -1437,30 +1443,34 @@ class _TaskCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onToggle();
-      },
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: Center(
-          child: Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: done ? colors.primary : Colors.transparent,
-              border: Border.all(
-                color: done ? colors.primary : colors.outline,
-                width: 2,
+    return Semantics(
+      button: true,
+      label: done ? 'Mark task as not done' : 'Mark task as done',
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onToggle();
+        },
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? colors.primary : Colors.transparent,
+                border: Border.all(
+                  color: done ? colors.primary : colors.outline,
+                  width: 2,
+                ),
               ),
+              child: done
+                  ? Icon(MdiIcons.check, size: 14, color: colors.onPrimary)
+                  : null,
             ),
-            child: done
-                ? Icon(MdiIcons.check, size: 14, color: colors.onPrimary)
-                : null,
           ),
         ),
       ),
@@ -1483,32 +1493,40 @@ class _Bullet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: hasChildren
-          ? () {
-              HapticFeedback.lightImpact();
-              onToggleCollapse();
-            }
-          : null,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 36,
-        height: 44,
-        child: Center(
-          child: hasChildren && collapsed
-              ? Icon(
-                  MdiIcons.chevronRight,
-                  size: 18,
-                  color: colors.onSurfaceVariant,
-                )
-              : Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
+    return Semantics(
+      button: hasChildren,
+      label: hasChildren
+          ? collapsed
+                ? 'Expand block'
+                : 'Collapse block'
+          : 'Block',
+      child: GestureDetector(
+        onTap: hasChildren
+            ? () {
+                HapticFeedback.lightImpact();
+                onToggleCollapse();
+              }
+            : null,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: hasChildren && collapsed
+                ? Icon(
+                    MdiIcons.chevronRight,
+                    size: 18,
                     color: colors.onSurfaceVariant,
-                    shape: BoxShape.circle,
+                  )
+                : Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: colors.onSurfaceVariant,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -1584,8 +1602,7 @@ class _BulletPropertyButton extends StatelessWidget {
           .where((e) => e.ids.contains(optionId))
           .firstOrNull;
       if (carrying != null) {
-        final remaining =
-            carrying.ids.where((id) => id != optionId).toList();
+        final remaining = carrying.ids.where((id) => id != optionId).toList();
         if (remaining.isNotEmpty) {
           return BulletPropertyWrite.set(
             value.propertySchemaId,
@@ -1623,7 +1640,8 @@ class _BulletPropertyButton extends StatelessWidget {
       );
     }
     if (option == null) return const SizedBox(width: 18, height: 18);
-    final color = ColorPresets.tryResolve(option.color) ?? colors.onSurfaceVariant;
+    final color =
+        ColorPresets.tryResolve(option.color) ?? colors.onSurfaceVariant;
     final iconData = mdiFromName(option.icon);
     if (iconData != null) {
       return Icon(iconData, size: 18, color: color);
@@ -1725,18 +1743,18 @@ class _BulletPropertyButton extends StatelessWidget {
     final glyph = _glyph(_currentOption, unset: unset);
     final handler = onWrite;
     if (handler == null) {
-      return SizedBox(
-        width: 28,
-        height: 44,
-        child: Center(child: glyph),
-      );
+      return SizedBox(width: 48, height: 48, child: Center(child: glyph));
     }
-    return GestureDetector(
-      onTap: () => _openSheet(context),
-      behavior: HitTestBehavior.opaque,
-      child: Tooltip(
-        message: tooltip,
-        child: SizedBox(width: 28, height: 44, child: Center(child: glyph)),
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: GestureDetector(
+        onTap: () => _openSheet(context),
+        behavior: HitTestBehavior.opaque,
+        child: Tooltip(
+          message: tooltip,
+          child: SizedBox(width: 48, height: 48, child: Center(child: glyph)),
+        ),
       ),
     );
   }

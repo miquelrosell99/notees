@@ -926,10 +926,13 @@ class _TasksScreenState extends State<TasksScreen> {
       ),
       floatingActionButton: _selectionMode
           ? null
-          : FloatingActionButton(
-              onPressed: _createTask,
-              tooltip: 'Create task',
-              child: Icon(MdiIcons.plus),
+          : HeroMode(
+              enabled: false,
+              child: FloatingActionButton(
+                onPressed: _createTask,
+                tooltip: 'Create task',
+                child: Icon(MdiIcons.plus),
+              ),
             ),
       bottomNavigationBar: _selectionMode ? _buildSelectionBar(colors) : null,
     );

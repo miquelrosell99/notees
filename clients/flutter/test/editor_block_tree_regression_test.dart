@@ -23,11 +23,12 @@ void main() {
         controller: TextEditingController(text: ''),
       );
 
-  Widget host(BlockNode root) {
+  Widget host(BlockNode root, {VoidCallback? onGhostRealize}) {
     return MaterialApp(
       home: Scaffold(
         body: BlockTreeEditor(
           roots: [root],
+          onGhostRealize: onGhostRealize,
           classNames: const {},
           dio: Dio(),
           focusedNode: null,
@@ -136,5 +137,28 @@ void main() {
     await tester.pumpWidget(host(root));
 
     expect(find.text('Content unavailable'), findsOneWidget);
+  });
+
+  testWidgets('collapse and ghost controls have accessible 48dp targets', (tester) async {
+    final root = block(
+      'aaaaaaaa-0000-0000-0000-000000000001',
+      '[{"type":"text","text":"Parent"}]',
+    );
+    root.children.add(
+      block(
+        'aaaaaaaa-0000-0000-0000-000000000002',
+        '[{"type":"text","text":"Child"}]',
+      ),
+    );
+    await tester.pumpWidget(host(root, onGhostRealize: () {}));
+
+    final collapse = find.bySemanticsLabel('Collapse block');
+    final add = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == 'Add block',
+    );
+    expect(collapse, findsOneWidget);
+    expect(add, findsOneWidget);
+    expect(tester.getSize(collapse), const Size(48, 48));
+    expect(tester.getSize(add).height, 48);
   });
 }

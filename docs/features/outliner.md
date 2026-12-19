@@ -38,6 +38,23 @@ Notees is a Logseq-style outliner: bullet points, and each bullet is a block is 
 | `Alt+←` / `Alt+→` | **Back / Forward** through the pages you opened — the app's own history stack, the same one deep links ride. |
 | `Ctrl/Cmd+N`, `Ctrl/Cmd+,`, `Ctrl/Cmd+\` | **New page** (created and opened), **Settings** (the full settings page, deep-linkable at `/settings/<section>`; the quick-tweaks modal retired — the palette's **Toggle theme** command covers the one-gesture flip), **toggle the sidebar**. Every global chord yields to text fields. |
 
+## Flutter editor
+
+The Flutter companion edits the same block tree with local-first autosave. A
+save emits operations only for changed blocks and structural moves; creates and
+reorders use the same `beforeId` / `afterId` sibling anchors as the other
+clients. Leaving the page, opening another node, refreshing, or backgrounding
+the app flushes pending edits to the local operation log before navigation, and
+a slower sync never turns a successful local save back into an unsaved draft.
+Collapse state stays view-only.
+
+The focused-block toolbar keeps the daily actions on one phone-width row;
+**More commands** opens the complete native command sheet. Formatting preserves
+the selection and caret, images insert as positioned asset blocks through the
+offline upload queue, and audio opens the same recorder as the page's microphone
+button. Block creation, collapse, task, and property controls have 48dp touch
+targets and accessible labels.
+
 Long-form writing emerges from nesting bullets, not from a document mode. That is a deliberate bet — the confident statement is: structure you got for free beats structure you typed as metadata.
 
 Blocks are first-class storage but second-class display. Display defaults keep them quiet: backlinks aggregate mentions per containing page ([links.md](links.md)), search ranks page-title literal matches ahead of block hits (with block hits labeled by their containing page — the sidebar search field and the palette's Content section, [search.md](search.md)), and queries default to root scope. When a bullet matters enough to stand alone, you promote it — see [pages.md](pages.md#promotion-and-demotion).

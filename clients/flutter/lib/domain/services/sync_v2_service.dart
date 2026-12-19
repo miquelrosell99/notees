@@ -256,6 +256,7 @@ class SyncV2Service {
     required String nodeUuid,
     String? parentUuid,
     String? afterUuid,
+    String? beforeUuid,
     int? newIndex,
     List<Map<String, dynamic>>? contentAst,
     String? name,
@@ -314,6 +315,7 @@ class SyncV2Service {
       nodeUuid: nodeUuid,
       parentUuid: parentUuid,
       afterUuid: afterUuid,
+      beforeUuid: beforeUuid,
       newIndex: newIndex,
       contentAst: contentAst,
       name: name,
@@ -1994,9 +1996,6 @@ class SyncV2Service {
         final contentAst =
             op.contentAst ??
             (op.name != null ? AstBuilder.parseInline(op.name!) : null);
-        // Legacy create also carried a zero-padded child `index` and `color`;
-        // object.create has no position slot (sibling order rides
-        // object.move) and no color slot (color rides object.update).
         opType = 'object.create';
         payload = OperationPayloads.objectCreate(
           objectId: op.nodeUuid,
@@ -2005,6 +2004,8 @@ class SyncV2Service {
           tagIds: op.tagUuids,
           contentAst: contentAst,
           parentId: op.parentUuid,
+          afterId: op.afterUuid,
+          beforeId: op.beforeUuid,
         );
       case 'update_content':
         opType = 'object.update';
@@ -2062,14 +2063,12 @@ class SyncV2Service {
           'un-delete; object.delete is one-way',
         );
       case 'move':
-        // the legacy queue ordered children with a zero-padded newIndex
-        // position; the relay orders by parentId + afterId (server-side
-        // fractional allocator).
         opType = 'object.move';
         payload = OperationPayloads.objectMove(
           objectId: op.nodeUuid,
           parentId: op.parentUuid,
           afterId: op.afterUuid,
+          beforeId: op.beforeUuid,
         );
       case 'set_property':
         opType = 'property.set';

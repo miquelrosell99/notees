@@ -159,12 +159,15 @@ class _AudioRecorderSheetState extends State<AudioRecorderSheet> {
                 else
                   const SizedBox(width: 64),
                 const SizedBox(width: 16),
-                FloatingActionButton(
-                  onPressed: _toggleRecording,
-                  backgroundColor: _isRecording ? colors.error : colors.primary,
-                  child: Icon(
-                    _isRecording ? MdiIcons.stop : MdiIcons.microphone,
-                    color: _isRecording ? colors.onError : colors.onPrimary,
+                HeroMode(
+                  enabled: false,
+                  child: FloatingActionButton(
+                    onPressed: _toggleRecording,
+                    backgroundColor: _isRecording ? colors.error : colors.primary,
+                    child: Icon(
+                      _isRecording ? MdiIcons.stop : MdiIcons.microphone,
+                      color: _isRecording ? colors.onError : colors.onPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),

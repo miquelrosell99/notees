@@ -38,6 +38,8 @@ import 'package:notees/core/api/error_reporter.dart';
 import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/routing/router.dart';
 import 'package:notees/core/secure/secure_storage.dart';
+import 'package:notees/core/theme/theme_builder.dart';
+import 'package:notees/core/theme/theme_provider.dart';
 import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/core/utils/date_uuid.dart';
 import 'package:notees/core/utils/uuid7.dart';
@@ -47,6 +49,7 @@ import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
+import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
@@ -353,21 +356,113 @@ Future<void> main() async {
       });
 
       await step('editor (today or first page)', () async {
-        if (tester.any(find.text(_todayLabel()))) {
+        Future<void> openToday() async {
           await tester.tap(find.text(_todayLabel()));
+          await tester.pump(const Duration(milliseconds: 800));
+        }
+
+        Future<void> captureAt(String name, String size) async {
+          await pause('$name-resize', size: size);
+          await tester.pump(const Duration(milliseconds: 600));
+          await pause(name, size: size);
+          await capture(name);
+        }
+
+        Finder blockText(String text) => find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().contains(text),
+            );
+
+        if (tester.any(find.text(_todayLabel()))) {
+          await openToday();
         } else {
           GoRouter.of(shellContext(tester)).push(Routes.library);
           await waitUntil(tester, () => tester.any(find.text('All pages')));
           await tester.pump(const Duration(milliseconds: 400));
           await tester.tap(find.byType(ListTile).first);
         }
+        if (!serverMode) {
+          await waitUntil(
+            tester,
+            () => blockText('Morning walk').evaluate().isNotEmpty,
+            waitingFor: 'the populated editor body',
+          );
+        }
         await tester.pump(const Duration(milliseconds: 800));
-        await pause('02-editor', size: '430x932');
-        await capture('02-editor');
-        // Back to the shell by route reset — robust even when the editor
-        // route misbehaves on real data (a pushed-route leftover would hide
-        // the nav bar from every later step). Never let this strand the
-        // walk.
+        await captureAt('02-editor', '390x844');
+        if (!serverMode) {
+          await tester.longPress(blockText('Morning walk'));
+          await tester.pump(const Duration(milliseconds: 500));
+          await captureAt('02c-editor-selection', '390x844');
+          if (tester.any(find.byTooltip('Clear selection'))) {
+            await tester.tap(find.byTooltip('Clear selection'));
+            await tester.pump(const Duration(milliseconds: 300));
+          }
+
+          await tester.tap(blockText('Morning walk'));
+          await tester.pump(const Duration(milliseconds: 500));
+          await captureAt('02b-editor-focused', '390x844');
+        }
+        await captureAt('02d-editor-tablet', '768x1024');
+        await captureAt('02e-editor-desktop', '1440x1000');
+
+        final previousTheme = ctx.read<ThemeProvider>().themeMode;
+        await ctx.read<ThemeProvider>().setThemeMode(AppThemeMode.light);
+        await tester.pump(const Duration(milliseconds: 500));
+        await captureAt('02f-editor-light', '390x844');
+        await ctx.read<ThemeProvider>().setThemeMode(previousTheme);
+        tester.binding.platformDispatcher.textScaleFactorTestValue = 2.0;
+        await tester.pump(const Duration(milliseconds: 500));
+        await captureAt('02g-editor-text200', '390x844');
+        tester.binding.platformDispatcher.textScaleFactorTestValue = 1.0;
+        await tester.pump(const Duration(milliseconds: 300));
+
+        if (!serverMode) {
+          final handles = find.byType(LongPressDraggable<BlockNode>);
+          expect(handles.evaluate().length, greaterThanOrEqualTo(2));
+          final dragStart = tester.getCenter(handles.at(1));
+          final dragEnd = tester.getTopLeft(handles.at(0)) + const Offset(0, 2);
+          final gesture = await tester.startGesture(dragStart);
+          await tester.pump(const Duration(milliseconds: 350));
+          await gesture.moveTo(dragEnd);
+          await tester.pump(const Duration(milliseconds: 300));
+          await gesture.up();
+          await tester.pump(const Duration(milliseconds: 1400));
+          await captureAt('02h-editor-reordered', '390x844');
+
+          if (blockText('Morning walk').evaluate().isNotEmpty) {
+            await tester.tap(blockText('Morning walk'));
+          }
+          await tester.enterText(
+            find.byType(TextField).first,
+            '**Morning walk:** saved on exit',
+          );
+          await tester.tap(find.byType(BackButton));
+          await waitUntil(
+            tester,
+            () => !tester.any(find.byType(BackButton)),
+            waitingFor: 'the editor to close after saving',
+          );
+          await ensureNav(tester);
+          final afterBack = await auth.syncService!.cache.getChildren(
+            dateToDayUuid(DateTime.now()),
+          );
+          debugPrint(
+            'EDITOR-AFTER-BACK: ${afterBack.map((node) => node.name).join(' | ')}',
+          );
+          await openToday();
+          final saved = blockText('saved on exit');
+          await waitUntil(
+            tester,
+            () => saved.evaluate().isNotEmpty,
+            waitingFor: 'the edit saved during immediate back navigation',
+          );
+          final ideas = blockText('Ideas:');
+          expect(
+            tester.getTopLeft(ideas).dy,
+            lessThan(tester.getTopLeft(saved).dy),
+            reason: 'the drag reorder must survive save and reopen',
+          );
+        }
         try {
           GoRouter.of(shellContext(tester)).go(Routes.dashboard);
           await tester.pump(const Duration(milliseconds: 600));
@@ -376,6 +471,11 @@ Future<void> main() async {
           debugPrint('⚠️ editor step cleanup skipped: $e');
         }
       });
+
+      if (env['NOTEES_AUDIT_EDITOR_ONLY'] == '1') {
+        expect(stepFailed, isFalse, reason: 'the editor walk must complete every step');
+        return;
+      }
 
       await step('tasks', () async {
         await ensureNav(tester);

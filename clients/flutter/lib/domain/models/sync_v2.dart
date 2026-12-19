@@ -7,6 +7,7 @@ class OperationIntent {
     required this.nodeUuid,
     this.parentUuid,
     this.afterUuid,
+    this.beforeUuid,
     this.newIndex,
     this.contentAst,
     this.name,
@@ -37,6 +38,7 @@ class OperationIntent {
   final String nodeUuid;
   final String? parentUuid;
   final String? afterUuid;
+  final String? beforeUuid;
   final int? newIndex;
   final List<Map<String, dynamic>>? contentAst;
   final String? name;
@@ -67,6 +69,7 @@ class OperationIntent {
     'node_uuid': nodeUuid,
     if (parentUuid != null) 'parent_uuid': parentUuid,
     if (afterUuid != null) 'after_uuid': afterUuid,
+    if (beforeUuid != null) 'before_uuid': beforeUuid,
     if (newIndex != null) 'new_index': newIndex,
     if (contentAst != null) 'content_ast': contentAst,
     if (name != null) 'name': name,
@@ -99,6 +102,7 @@ class OperationIntent {
         nodeUuid: json['node_uuid'] as String,
         parentUuid: json['parent_uuid'] as String?,
         afterUuid: json['after_uuid'] as String?,
+        beforeUuid: json['before_uuid'] as String?,
         newIndex: json['new_index'] as int?,
         contentAst: json['content_ast'] != null
             ? (json['content_ast'] as List<dynamic>)

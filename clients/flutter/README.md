@@ -8,7 +8,7 @@ A first-class Flutter companion app for [Notees](https://github.com/notees/notee
 - **Biometric lock**: protect the app with fingerprint/face unlock.
 - **Quick capture**: jot down notes or receive shared text from other apps.
 - **Offline queue**: save quick notes locally and sync when connectivity returns.
-- **Native editor**: edit pages with a native block-based editor. Inline styles (bold, italic, strikethrough, code, highlight), node/class/tag links via a bottom-sheet picker, and a read-only properties panel are supported.
+- **Native editor**: edit pages with a native block-based editor. Local-first autosave writes only changed blocks, preserves drag order and nested duplication, and flushes pending edits on navigation or backgrounding. Inline styles, node/class/tag links, positioned image assets, voice recording, block selection, and an accessible phone-width toolbar are supported.
 - **View modes**: browse nodes as a list, cards, or table. Toggle from Search and Pages; the choice is persisted locally.
 - **Bottom navigation**: Home, Tasks, Pages, and Search tabs.
 - **Advanced search**: plain text search plus an Immich-style bottom-sheet filter for node type, task state, date range, and sort order.

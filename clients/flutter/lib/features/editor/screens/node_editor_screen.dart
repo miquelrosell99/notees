@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
@@ -23,11 +25,14 @@ import '../../../data/models/breadcrumb_item.dart';
 import '../../../data/models/linked_reference.dart';
 import '../../../data/models/node.dart';
 import '../../../domain/query/query_ast.dart';
+import '../../../domain/models/editor_block_snapshot.dart';
+import '../../../domain/services/editor_save_service.dart';
+import '../../../domain/services/pending_asset_service.dart';
+import '../../../domain/services/quick_capture.dart';
 import '../../../data/models/property.dart';
 import '../../../data/repositories/node_cache_repository.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/services/query_service.dart';
-import '../../../domain/services/sync_v2_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
@@ -38,6 +43,7 @@ import '../widgets/alias_target_guard.dart';
 import '../widgets/block_tree_editor.dart';
 import '../widgets/cover_image_widget.dart';
 import '../../record/recording_button.dart';
+import '../editor_text_actions.dart';
 import '../widgets/editor_inline_toolbar.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
@@ -64,7 +70,8 @@ class NodeEditorScreen extends StatefulWidget {
   State<NodeEditorScreen> createState() => _NodeEditorScreenState();
 }
 
-class _NodeEditorScreenState extends State<NodeEditorScreen> {
+class _NodeEditorScreenState extends State<NodeEditorScreen>
+    with WidgetsBindingObserver {
   final _titleController = TextEditingController();
   final _scrollController = ScrollController();
   final _blockTreeKey = GlobalKey<BlockTreeEditorState>();
@@ -126,20 +133,40 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   bool _selectionMode = false;
   final Set<BlockNode> _selectedBlocks = {};
 
-  /// Autosave: edits mark the page dirty and debounce a background save.
+  /// Autosave: edits mark the page dirty and debounce a local-first save.
   Timer? _autosaveTimer;
+  Timer? _savedIndicatorTimer;
+  List<EditorBlockSnapshot> _savedRoots = const [];
   bool _dirty = false;
+  int _editRevision = 0;
+  final _saveVisual = ValueNotifier<_SaveVisual>(_SaveVisual.idle);
+  bool _poppingAfterSave = false;
+  bool _allowPop = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _titleController.addListener(_markDirty);
     _loadPage();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive) &&
+        _dirty &&
+        !_loading) {
+      unawaited(_save());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _autosaveTimer?.cancel();
+    _savedIndicatorTimer?.cancel();
+    _saveVisual.dispose();
     _titleController.dispose();
     _scrollController.dispose();
     for (final block in _allBlocks()) {
@@ -152,8 +179,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   void _markDirty() {
     if (_loading) return;
     _dirty = true;
+    _editRevision++;
+    _saveVisual.value = _SaveVisual.unsaved;
+    _savedIndicatorTimer?.cancel();
     _autosaveTimer?.cancel();
-    _autosaveTimer = Timer(const Duration(seconds: 2), _autosave);
+    _autosaveTimer = Timer(const Duration(milliseconds: 800), _autosave);
   }
 
   void _autosave() {
@@ -234,9 +264,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         ),
       );
 
-      final properties = await repo.fetchNodeProperties(widget.nodeUuid);
-      final classes = await repo.fetchClasses();
-      final breadcrumbs = await repo.fetchBreadcrumbs(widget.nodeUuid);
+      final propertiesFuture = repo.fetchNodeProperties(widget.nodeUuid);
+      final classesFuture = repo.fetchClasses();
+      final breadcrumbsFuture = repo.fetchBreadcrumbs(widget.nodeUuid);
+      final properties = await propertiesFuture;
+      final classes = await classesFuture;
+      final breadcrumbs = await breadcrumbsFuture;
 
       // Class-level property bindings (hidden/required/default) for this node's classes.
       final classProps = <String, ClassProperty>{};
@@ -257,14 +290,15 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         } catch (_) {}
       }
 
-      final propertyValueNames = await _buildPropertyValueNameMap(repo, properties, dateFormat);
+      final propertyValueNames = await _buildPropertyValueNameMap(
+        repo,
+        properties,
+        dateFormat,
+      );
 
-      // Bullet buttons: best-effort — a failure here must not take
-      // down the page load (the properties panel still works).
-      Map<String, List<BulletPropertyValue>> bulletProperties = const {};
-      try {
-        bulletProperties = await _loadBulletProperties(repo);
-      } catch (_) {}
+      // Bullet buttons load behind the first paint; their per-block reads must
+      // not hold the page's text hostage.
+      const bulletProperties = <String, List<BulletPropertyValue>>{};
 
       // Node-alias chrome: best-effort the same way (non-critical).
       List<Node> aliasNodes = const [];
@@ -291,6 +325,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
             collectTags(n.children);
           }
         }
+
         collectTags(page.children);
         if (tagUuids.isNotEmpty) {
           final fetched = await repo.fetchNodesByUuids(tagUuids.toList());
@@ -360,11 +395,15 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
           // reference stale BlockNode identities — escape selection mode.
           _selectionMode = false;
           _selectedBlocks.clear();
+          _savedRoots = _snapshotBlocks();
+          _dirty = false;
+          _saveVisual.value = _SaveVisual.idle;
         });
       }
       if (mounted) {
-        await _loadFavoriteStatus();
-        await _loadLinkedReferences();
+        unawaited(_refreshBulletProperties());
+        unawaited(_loadFavoriteStatus());
+        unawaited(_loadLinkedReferences());
       }
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -481,15 +520,15 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       await repo.updateNode(widget.nodeUuid, name: titleAst);
       if (mounted) {
         setState(() => _titleController.text = name);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Page renamed')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Page renamed')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not rename page: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not rename page: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -582,135 +621,107 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     return AstBuilder.parseInline(name);
   }
 
-  Future<void> _save() async {
+  Future<bool>? _saveInFlight;
+
+  Future<bool> _save() {
+    final inFlight = _saveInFlight;
+    if (inFlight != null) return inFlight;
+    late final Future<bool> future;
+    future = _saveInternal().whenComplete(() {
+      if (identical(_saveInFlight, future)) _saveInFlight = null;
+    });
+    _saveInFlight = future;
+    return future;
+  }
+
+  Future<bool> _saveInternal() async {
+    if (!mounted) return false;
     final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
-    if (_saving) return; // avoid overlapping saves
+    final service = auth.syncService;
+    if (auth.dio == null || service == null) return false;
 
     setState(() => _saving = true);
+    _saveVisual.value = _SaveVisual.saving;
     try {
-      final service = auth.syncService;
-      if (service == null) {
-        throw StateError('Sync service not available');
-      }
-
-      // Page title changes are handled explicitly via _renamePage; do not
-      // rewrite the title here so autosave cannot accidentally overwrite it.
-
-      // Ensure every focused block's AST is synced before serializing.
-      _syncAllBlockNames();
-      _assignSequences(_roots, 0);
-
-      // Identify new blocks before assigning UUIDs so we can emit create ops
-      // for them and update ops for existing blocks.
-      final newBlocks = _collectNewBlocks(_roots);
-
-      // Assign fresh UUIDs to every new block so creates can reference their
-      // own parent UUIDs and future saves treat them as updates.
+      final revision = _editRevision;
       _assignUuidsToNewBlocks(_roots);
+      final roots = _snapshotBlocks();
+      final deleted = _deletedBlockUuids.toList();
+      await EditorSaveService(syncService: service).savePage(
+        pageUuid: widget.nodeUuid,
+        title: '',
+        roots: roots,
+        previousRoots: _savedRoots,
+        deletedUuids: deleted,
+        updateTitle: false,
+        flush: false,
+      );
 
-      // Enqueue updates for existing blocks and creates for new blocks.
-      await _enqueueBlockWrites(service, _roots, newBlocks);
-
-      for (final uuid in _deletedBlockUuids) {
-        await service.enqueue(type: 'delete', nodeUuid: uuid);
-      }
-      _deletedBlockUuids.clear();
-
-      await service.flush();
-      if (!mounted) return;
-      _dirty = false;
-    } catch (e) {
-      if (mounted) setState(() => _error = humanizeSyncError(e));
+      _savedRoots = roots;
+      _deletedBlockUuids.removeAll(deleted);
+      final settled = revision == _editRevision;
+      _dirty = !settled;
       if (mounted) {
-        // Stay dirty and retry in the background.
+        setState(() => _error = null);
+        _saveVisual.value = settled ? _SaveVisual.saved : _SaveVisual.unsaved;
+        _savedIndicatorTimer?.cancel();
+        if (settled) {
+          _savedIndicatorTimer = Timer(const Duration(seconds: 2), () {
+            if (mounted && !_dirty) _saveVisual.value = _SaveVisual.idle;
+          });
+        } else {
+          _autosaveTimer?.cancel();
+          _autosaveTimer = Timer(const Duration(milliseconds: 800), _autosave);
+        }
+      }
+      unawaited(service.flush().catchError((Object _) => const <String>[]));
+      return settled;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = humanizeSyncError(e));
+        _saveVisual.value = _SaveVisual.unsaved;
         _autosaveTimer?.cancel();
         _autosaveTimer = Timer(const Duration(seconds: 5), _autosave);
       }
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _syncAllBlockNames() {
-    for (final block in _allBlocks()) {
-      final ast = AstBuilder.parseInlinePreservingQuery(
-        block.controller.text,
-        queryTokensOf(contentTokensFromSource(block.node.name)),
-      );
-      block.node = _copyNodeWithName(block.node, AstBuilder.serialize(ast));
+  List<EditorBlockSnapshot> _snapshotBlocks() {
+    List<EditorBlockSnapshot> snapshot(
+      List<BlockNode> nodes,
+      String parentUuid,
+    ) {
+      return nodes.map((block) {
+        final contentAst = AstBuilder.parseInlinePreservingQuery(
+          block.controller.text,
+          queryTokensOf(contentTokensFromSource(block.node.name)),
+        );
+        block.node = _copyNodeWithName(
+          block.node,
+          AstBuilder.serialize(contentAst),
+        );
+        return EditorBlockSnapshot(
+          uuid: block.node.uuid,
+          text: block.controller.text,
+          parentUuid: parentUuid,
+          contentAst: contentAst,
+          children: snapshot(block.children, block.node.uuid),
+        );
+      }).toList();
     }
-  }
 
-  double _assignSequences(List<BlockNode> nodes, double start) {
-    var sequence = start;
-    for (final node in nodes) {
-      node.node = _copyNodeWithSequence(node.node, sequence);
-      sequence += 1.0;
-      if (node.children.isNotEmpty) {
-        sequence = _assignSequences(node.children, sequence);
-      }
-    }
-    return sequence;
-  }
-
-  Set<BlockNode> _collectNewBlocks(List<BlockNode> nodes) {
-    final result = <BlockNode>{};
-    for (final block in nodes) {
-      if (block.node.uuid.isEmpty) {
-        result.add(block);
-      }
-      result.addAll(_collectNewBlocks(block.children));
-    }
-    return result;
+    return snapshot(_roots, widget.nodeUuid);
   }
 
   void _assignUuidsToNewBlocks(List<BlockNode> nodes) {
     for (final block in nodes) {
       if (block.node.uuid.isEmpty) {
-        block.node = _copyNodeWithId(
-          block.node,
-          0,
-          const Uuid().v7(),
-        );
+        block.node = _copyNodeWithId(block.node, 0, const Uuid().v7());
       }
       _assignUuidsToNewBlocks(block.children);
-    }
-  }
-
-  Future<void> _enqueueBlockWrites(
-    SyncV2Service service,
-    List<BlockNode> nodes,
-    Set<BlockNode> newBlocks,
-  ) async {
-    for (final block in nodes) {
-      final parentUuid = block.parent?.node.uuid ?? widget.nodeUuid;
-      final contentAst = AstBuilder.parseInlinePreservingQuery(
-        block.controller.text,
-        queryTokensOf(contentTokensFromSource(block.node.name)),
-      );
-      if (newBlocks.contains(block)) {
-        await service.enqueue(
-          type: 'create',
-          nodeUuid: block.node.uuid,
-          parentUuid: parentUuid,
-          contentAst: contentAst,
-        );
-      } else {
-        await service.enqueue(
-          type: 'update_content',
-          nodeUuid: block.node.uuid,
-          contentAst: contentAst,
-        );
-        if (block.node.parentUuid != parentUuid) {
-          await service.enqueue(
-            type: 'move',
-            nodeUuid: block.node.uuid,
-            parentUuid: parentUuid,
-          );
-        }
-      }
-      await _enqueueBlockWrites(service, block.children, newBlocks);
     }
   }
 
@@ -756,37 +767,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       parentUuid: node.parentUuid,
       pageUuid: node.pageUuid,
       sequence: node.sequence,
-      isPage: node.isPage,
-      isTask: node.isTask,
-      isDaily: node.isDaily,
-      isMonthly: node.isMonthly,
-      isYearly: node.isYearly,
-      isTable: node.isTable,
-      isAsset: node.isAsset,
-      isComment: node.isComment,
-      isPrivate: node.isPrivate,
-      classes: node.classes,
-      tags: node.tags,
-      properties: node.properties,
-      children: node.children,
-      createDate: node.createDate,
-      writeDate: node.writeDate,
-      isClass: node.isClass,
-      isEmbedded: node.isEmbedded,
-    );
-  }
-
-  Node _copyNodeWithSequence(Node node, double sequence) {
-    return Node(
-      id: node.id,
-      uuid: node.uuid,
-      name: node.name,
-      displayName: node.displayName,
-      icon: node.icon,
-      color: node.color,
-      parentUuid: node.parentUuid,
-      pageUuid: node.pageUuid,
-      sequence: sequence,
       isPage: node.isPage,
       isTask: node.isTask,
       isDaily: node.isDaily,
@@ -938,7 +918,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   void _onToggleCollapse(BlockNode block) {
     HapticFeedback.lightImpact();
     setState(() => block.collapsed = !block.collapsed);
-    _markDirty();
   }
 
   void _onEnterSelection(BlockNode block) {
@@ -1021,21 +1000,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     _markDirty();
   }
 
-  /// Deep-copies [block] (including children) as new unsaved blocks: ids are
-  /// reset to 0 and uuids cleared so the next save emits create ops for them.
-  BlockNode _duplicateBlock(BlockNode block, {BlockNode? parent}) {
-    final copy = BlockNode(
-      node: _copyNodeWithId(block.node, 0, ''),
-      controller: TextEditingController(text: block.controller.text),
-      parent: parent,
-      isNew: true,
-    );
-    for (final child in block.children) {
-      copy.children.add(_duplicateBlock(child, parent: copy));
-    }
-    return copy;
-  }
-
   /// Batch duplicate: each effective selected block is deep-copied right after
   /// its original. Selection exits because the duplicates are new identities.
   void _duplicateSelected() {
@@ -1047,7 +1011,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     HapticFeedback.lightImpact();
     setState(() {
       for (final block in ordered) {
-        final copy = _duplicateBlock(block);
+        final copy = duplicateBlockTree(block, parent: block.parent);
         final siblings = block.parent?.children ?? _roots;
         final index = siblings.indexOf(block);
         siblings.insert(index >= 0 ? index + 1 : siblings.length, copy);
@@ -1070,13 +1034,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       repo
           .fetchNodeByUuid(target)
           .then((node) {
-            if (mounted) context.push('${Routes.editor}/${node.uuid}');
+            if (mounted) unawaited(_pushEditor(node.uuid));
           })
           .catchError((_) {});
     } else {
       final id = int.tryParse(target);
       if (id != null && mounted) {
-        context.push('${Routes.editor}/$id');
+        unawaited(_pushEditor('$id'));
       }
     }
   }
@@ -1250,23 +1214,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   Future<void> _applyEditorAction(BlockNode block, EditorAction action) async {
     final controller = block.controller;
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
 
-    String wrap(String marker, {String? defaultText}) {
-      final selected = selection.isValid && !selection.isCollapsed
-          ? text.substring(selection.start, selection.end)
-          : defaultText ?? marker;
-      final replacement = '$marker$selected$marker';
-      final newText = text.replaceRange(
-        selection.start,
-        selection.end,
-        replacement,
-      );
-      final newOffset = selection.start + replacement.length;
-      controller
-        ..text = newText
-        ..selection = TextSelection.collapsed(offset: newOffset);
-      return newText;
+    void wrap(String marker) {
+      controller.value = wrapEditorText(controller.value, marker);
     }
 
     switch (action) {
@@ -1297,11 +1248,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       case EditorAction.link:
       case EditorAction.classLink:
       case EditorAction.tagLink:
-      case EditorAction.image:
-      case EditorAction.property:
-      case EditorAction.template:
         await _insertNodeLink(block, action);
         if (!mounted) return;
+      case EditorAction.image:
+        await _insertImage(block);
+        if (!mounted) return;
+      case EditorAction.audio:
+        await _startRecordingFromToolbar();
+        return;
       case EditorAction.task:
         await _convertToTask(block);
         if (!mounted) return;
@@ -1317,7 +1271,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
           );
       case EditorAction.slash:
       case EditorAction.mention:
-      case EditorAction.audio:
         return;
     }
     _markDirty();
@@ -1325,7 +1278,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
   void _applyHeading(TextEditingController controller, int level) {
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final prefix = '${'#' * level} ';
     final cursor = selection.isValid ? selection.start : 0;
     var lineStart = text.lastIndexOf('\n', cursor == 0 ? 0 : cursor - 1);
@@ -1350,7 +1303,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
   void _applyHeadingCycle(TextEditingController controller) {
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final cursor = selection.isValid ? selection.start : 0;
     final lineStart = text.lastIndexOf('\n', cursor == 0 ? 0 : cursor - 1);
     final start = lineStart == -1 ? 0 : lineStart + 1;
@@ -1363,23 +1316,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   }
 
   void _applyBullet(TextEditingController controller) {
-    final text = controller.text;
-    final selection = controller.selection;
-    final cursor = selection.isValid ? selection.start : 0;
-    final lineStart = text.lastIndexOf('\n', cursor == 0 ? 0 : cursor - 1);
-    final start = lineStart == -1 ? 0 : lineStart + 1;
-    const replacement = '- ';
-    final newText = text.replaceRange(start, start, replacement);
-    controller
-      ..text = newText
-      ..selection = TextSelection.collapsed(
-        offset: (cursor + replacement.length).clamp(0, newText.length),
-      );
+    controller.value = toggleEditorLinePrefix(controller.value, '- ');
   }
 
   void _insertDate(TextEditingController controller) {
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final cursor = selection.isValid ? selection.start : 0;
     final now = DateTime.now();
     final replacement =
@@ -1553,6 +1495,51 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     );
   }
 
+  Future<void> _insertImage(BlockNode block) async {
+    final auth = context.read<AuthProvider>();
+    final service = auth.syncService;
+    if (auth.dio == null || service == null) return;
+    final image = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (image == null || !mounted) return;
+    if ((_dirty || block.node.uuid.isEmpty) && !await _save()) return;
+    if (!mounted) return;
+
+    final assetNodeUuid = const Uuid().v7();
+    try {
+      await service.enqueue(
+        type: 'create',
+        nodeUuid: assetNodeUuid,
+        parentUuid: block.parent?.node.uuid ?? widget.nodeUuid,
+        afterUuid: block.node.uuid,
+        contentAst: const [],
+      );
+      final outcome = await QuickCaptureService(
+        dio: auth.dio!,
+        syncService: service,
+      ).uploadAsset(File(image.path), existingNodeUuid: assetNodeUuid);
+      if (!mounted) return;
+      await _loadPage();
+      if (!mounted) return;
+      if (outcome.outcome == AssetUploadOutcome.queued) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Image inserted — uploads when back online'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not insert image: ${humanizeSyncError(e)}'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _startRecordingFromToolbar() =>
+      startNodeRecording(context, widget.nodeUuid);
+
   Future<void> _insertNodeLink(BlockNode block, EditorAction action) async {
     final mode = action == EditorAction.classLink
         ? NodePickerMode.classNode
@@ -1566,7 +1553,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
     final controller = block.controller;
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final open = action == EditorAction.classLink ? '{{' : '[[';
     final close = action == EditorAction.classLink ? '}}' : ']]';
     final replacement = '$open${node.uuid}|${node.displayName}$close';
@@ -1591,7 +1578,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
     final controller = block.controller;
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final cursor = selection.isValid ? selection.start : 0;
     if (cursor > 0 && text.substring(cursor - 1, cursor) == '/') {
       final newText = text.replaceRange(cursor - 1, cursor, '');
@@ -1615,7 +1602,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
     final controller = block.controller;
     final text = controller.text;
-    final selection = controller.selection;
+    final selection = editorSelectionOrEnd(controller.value);
     final cursor = selection.isValid ? selection.start : 0;
 
     final replacement = result.isUser
@@ -1709,8 +1696,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
             ? row.value == true
                   ? const ['true']
                   : row.value == false
-                      ? const ['false']
-                      : const <String>[]
+                  ? const ['false']
+                  : const <String>[]
             : _bulletIdsOf(row.value);
         for (final id in ids) {
           if (!group.selectedIds.contains(id)) group.selectedIds.add(id);
@@ -1730,7 +1717,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
             display: group.display,
             type: group.type,
             options: [
-              for (final raw in schema?.options ?? const <Map<String, dynamic>>[])
+              for (final raw
+                  in schema?.options ?? const <Map<String, dynamic>>[])
                 if (raw['id'] != null && raw['label'] is String)
                   BulletPropertyOption(
                     id: raw['id'] as String,
@@ -1789,10 +1777,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     final sync = auth.syncService;
     if (sync == null || !mounted) return;
     try {
-      final repo = NodeRepository(
-        dio: auth.dio ?? Dio(),
-        syncService: sync,
-      );
+      final repo = NodeRepository(dio: auth.dio ?? Dio(), syncService: sync);
       final refreshed = await _loadBulletProperties(repo);
       if (!mounted) return;
       setState(() => _bulletProperties = refreshed);
@@ -1801,8 +1786,32 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     }
   }
 
+  Future<void> _pushEditor(String uuid) async {
+    if (_dirty && !await _save()) return;
+    if (mounted) await context.push('${Routes.editor}/$uuid');
+  }
+
+  Future<void> _reloadPage() async {
+    if (_dirty && !await _save()) return;
+    if (mounted) await _loadPage();
+  }
+
+  Future<void> _popAfterSave() async {
+    if (_poppingAfterSave) return;
+    _poppingAfterSave = true;
+    final saved = !_dirty || await _save();
+    if (saved && mounted) {
+      _allowPop = true;
+      setState(() {});
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) Navigator.of(context).pop();
+    } else {
+      _poppingAfterSave = false;
+    }
+  }
+
   void _openBreadcrumbNode(BreadcrumbItem item) {
-    context.push('${Routes.editor}/${item.uuid}');
+    unawaited(_pushEditor(item.uuid));
   }
 
   @override
@@ -1810,28 +1819,69 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     final colors = Theme.of(context).colorScheme;
     final settings = context.watch<SettingsProvider>();
 
-    return Scaffold(
-      appBar: AppBar(
-        // Saving is fully automatic (2s debounce); the app bar only exposes
-        // recording, and the overflow menu.
-        actions: [
-          if (!_loading && _loadedPage != null)
-            RecordingButton(key: const ValueKey('record'), nodeUuid: widget.nodeUuid),
-          IconButton(
-            icon: Icon(MdiIcons.dotsVertical),
-            tooltip: 'More options',
-            onPressed: _showPageOptionsMenu,
-          ),
-          const SizedBox(width: 8),
-        ],
+    return ValueListenableBuilder<_SaveVisual>(
+      valueListenable: _saveVisual,
+      builder: (context, _, child) => PopScope<void>(
+        canPop: _allowPop,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_popAfterSave());
+        },
+        child: child!,
       ),
-      body: AnimatedSwitcher(
-        duration: MediaQuery.of(context).disableAnimations
-            ? Duration.zero
-            : const Duration(milliseconds: 200),
-        child: _loading
-            ? const _EditorSkeleton()
-            : _buildLoadedBody(colors, settings),
+      child: Scaffold(
+        appBar: AppBar(
+          foregroundColor: colors.onSurface,
+          leading: BackButton(color: colors.onSurface),
+          actions: [
+            ValueListenableBuilder<_SaveVisual>(
+              valueListenable: _saveVisual,
+              builder: (context, status, _) {
+                if (status == _SaveVisual.idle) {
+                  return const SizedBox.shrink();
+                }
+                final label = switch (status) {
+                  _SaveVisual.unsaved => 'Unsaved',
+                  _SaveVisual.saving => 'Saving…',
+                  _SaveVisual.saved => 'Saved',
+                  _SaveVisual.idle => '',
+                };
+                return Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Center(
+                      child: Text(
+                        label,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            if (!_loading && _loadedPage != null)
+              RecordingButton(
+                key: const ValueKey('record'),
+                nodeUuid: widget.nodeUuid,
+              ),
+            IconButton(
+              icon: Icon(MdiIcons.dotsVertical),
+              color: colors.onSurface,
+              tooltip: 'More options',
+              onPressed: _showPageOptionsMenu,
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: AnimatedSwitcher(
+          duration: MediaQuery.of(context).disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          child: _loading
+              ? const _EditorSkeleton()
+              : _buildLoadedBody(colors, settings),
+        ),
       ),
     );
   }
@@ -1863,7 +1913,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
           ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: _loadPage,
+            onRefresh: _reloadPage,
             child: ListView(
               controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
@@ -1962,7 +2012,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       final item = _breadcrumbs[i];
       final isLast = i == _breadcrumbs.length - 1;
       final label = resolveNodeDisplayName(
-        Node(id: 0, uuid: item.uuid, name: item.name, displayName: item.displayName, icon: item.icon),
+        Node(
+          id: 0,
+          uuid: item.uuid,
+          name: item.name,
+          displayName: item.displayName,
+          icon: item.icon,
+        ),
         dateFormat: dateFormat,
       );
 
@@ -2045,54 +2101,66 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         ? null
         : resolveNodeStyle(loadedPage, _classStyles);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final titleStyle =
+        isJournalDatePage && MediaQuery.sizeOf(context).width < 600
+        ? Theme.of(context).textTheme.headlineSmall
+        : Theme.of(context).textTheme.headlineMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: canRename ? _onTitleTap : null,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: NodeIcon(
-              iconField: pageStyle?.iconField ?? _pageIcon,
-              size: 32,
-              fallbackColor: colors.onSurfaceVariant,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            InkWell(
+              onTap: canRename ? _onTitleTap : null,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: NodeIcon(
+                  iconField: pageStyle?.iconField ?? _pageIcon,
+                  size: 32,
+                  fallbackColor: colors.onSurfaceVariant,
+                ),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: GestureDetector(
-            onTap: canRename ? _onTitleTap : null,
-            behavior: HitTestBehavior.opaque,
-            child: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _titleController,
-              builder: (context, value, _) {
-                final title = value.text.trim();
-                return Text(
-                  title.isEmpty ? 'Untitled' : value.text,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: title.isEmpty
-                        ? colors.onSurfaceVariant.withAlpha((0.6 * 255).round())
-                        : colors.onSurface,
-                  ),
-                );
-              },
+            const SizedBox(width: 4),
+            Expanded(
+              child: GestureDetector(
+                onTap: canRename ? _onTitleTap : null,
+                behavior: HitTestBehavior.opaque,
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _titleController,
+                  builder: (context, value, _) {
+                    final title = value.text.trim();
+                    return Text(
+                      title.isEmpty ? 'Untitled' : value.text,
+                      style: titleStyle?.copyWith(
+                        color: title.isEmpty
+                            ? colors.onSurfaceVariant.withAlpha(
+                                (0.6 * 255).round(),
+                              )
+                            : colors.onSurface,
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
-          ),
+            if (_pageIsPrivate) ...[
+              const SizedBox(width: 8),
+              Icon(
+                MdiIcons.lockOutline,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ],
         ),
-        if (_loadedPage?.isPage == true) ...[
-          const SizedBox(width: 8),
-          _buildAliasesAffordance(colors),
-        ],
-        if (_pageIsPrivate) ...[
-          const SizedBox(width: 8),
-          Icon(
-            MdiIcons.lockOutline,
-            size: 18,
-            color: colors.onSurfaceVariant,
+        if (_loadedPage?.isPage == true && _aliasNodes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 52, top: 4),
+            child: _buildAliasesAffordance(colors),
           ),
-        ],
       ],
     );
   }
@@ -2103,16 +2171,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   /// the picked page's `aliasedNodeId` becomes this node).
   Widget _buildAliasesAffordance(ColorScheme colors) {
     return ActionChip(
-      avatar: Icon(
-        MdiIcons.repeat,
-        size: 16,
-        color: colors.onSurfaceVariant,
-      ),
+      avatar: Icon(MdiIcons.repeat, size: 16, color: colors.onSurfaceVariant),
       label: Text(
         'Aliases · ${_aliasNodes.length}',
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
+        style: Theme.of(
+          context,
+        ).textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant),
       ),
       backgroundColor: colors.onSurfaceVariant.withAlpha((0.08 * 255).round()),
       side: BorderSide(
@@ -2133,7 +2197,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     // The sheet's row tap returns the alias uuid: open the ALIAS page
     // itself (no redirect seam exists, so the push lands on its own view).
     if (openAlias != null && mounted) {
-      context.push('${Routes.editor}/$openAlias');
+      unawaited(_pushEditor(openAlias));
     }
   }
 
@@ -2149,8 +2213,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         syncService: auth.syncService,
       );
       final aliases = await repo.fetchAliasNodesOf(widget.nodeUuid);
-      final self =
-          (await repo.fetchNodesByUuids([widget.nodeUuid])).firstOrNull;
+      final self = (await repo.fetchNodesByUuids([
+        widget.nodeUuid,
+      ])).firstOrNull;
       final targetId = self?.aliasedNodeId;
       Node? target;
       if (targetId != null) {
@@ -2170,9 +2235,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     if (picked == null || !mounted) return;
     final guardError = aliasTargetError(picked, carrierUuid: widget.nodeUuid);
     if (guardError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(guardError)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(guardError)));
       return;
     }
     await _writeAliasedNodeId(picked.uuid);
@@ -2194,9 +2259,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       await _refreshAliasState();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -2224,13 +2289,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
           return GestureDetector(
             onLongPress: () => _onClassLongPress(uuid),
             child: ActionChip(
-              avatar: icon != null && (icon.iconData != null || icon.emoji != null)
+              avatar:
+                  icon != null && (icon.iconData != null || icon.emoji != null)
                   ? _ResolvedClassAvatar(icon: icon, size: 16, color: chipColor)
                   : Icon(MdiIcons.tagOutline, size: 16, color: chipColor),
               label: Text(name),
               labelStyle: TextStyle(color: chipColor),
               backgroundColor: chipColor.withAlpha((0.10 * 255).round()),
-              side: BorderSide(color: chipColor.withAlpha((0.30 * 255).round())),
+              side: BorderSide(
+                color: chipColor.withAlpha((0.30 * 255).round()),
+              ),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
               onPressed: () => _onClassTap(uuid),
@@ -2255,7 +2323,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         nodesByUuid: _tagNodes,
         colorsByUuid: _linkColors,
         fallbackColor: colors.primary,
-        onOpen: (tag) => context.push('${Routes.editor}/${tag.uuid}'),
+        onOpen: (tag) => unawaited(_pushEditor(tag.uuid)),
         onRemove: _removePageTag,
         onAdd: _addPageTag,
       ),
@@ -2276,12 +2344,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       );
       await auth.syncService!.flush();
       if (!mounted) return;
-      await _loadPage();
+      await _reloadPage();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not remove tag: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not remove tag: $e')));
       }
     }
   }
@@ -2310,9 +2378,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       setState(() {});
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not remove tag: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not remove tag: $e')));
       }
     }
   }
@@ -2321,7 +2389,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
   /// picker searches the page space (any page can act as a tag), the picked
   /// page rides the offline outbox as an add-wins `add_tag` enqueue — the
   /// same queue class writes use (`_removeClass` is the remove mirror).
-  Future<void> _assignTag(String carrierUuid, List<String> currentTagIds) async {
+  Future<void> _assignTag(
+    String carrierUuid,
+    List<String> currentTagIds,
+  ) async {
     final picked = await NodePicker.show(context, mode: NodePickerMode.tag);
     if (picked == null || !mounted) return;
     if (currentTagIds.contains(picked.uuid)) return;
@@ -2337,25 +2408,27 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       await sync.flush();
       if (!mounted) return;
       if (carrierUuid == widget.nodeUuid) {
-        await _loadPage();
+        await _reloadPage();
       } else {
         // Block carrier: update the row in place and keep the resolved tag
         // node for the pill (the flush already applied the op to the cache).
-        final block = _allBlocks().where((b) => b.node.uuid == carrierUuid).firstOrNull;
+        final block = _allBlocks()
+            .where((b) => b.node.uuid == carrierUuid)
+            .firstOrNull;
         if (block != null) {
-          block.node = _copyNodeWithTags(
-            block.node,
-            [...block.node.tagsUuid, picked.uuid],
-          );
+          block.node = _copyNodeWithTags(block.node, [
+            ...block.node.tagsUuid,
+            picked.uuid,
+          ]);
         }
         _tagNodes = {..._tagNodes, picked.uuid: picked};
         setState(() {});
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not add tag: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not add tag: $e')));
       }
     }
   }
@@ -2397,7 +2470,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 
   void _onClassTap(String classUuid) {
     HapticFeedback.lightImpact();
-    context.push('${Routes.editor}/$classUuid');
+    unawaited(_pushEditor(classUuid));
   }
 
   void _onClassLongPress(String classUuid) {
@@ -2496,16 +2569,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         color: result.color,
       );
       if (!mounted) return;
-      await _loadPage();
+      await _reloadPage();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Class updated')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Class updated')));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not update class: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not update class: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -2525,12 +2598,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       );
       await auth.syncService!.flush();
       if (!mounted) return;
-      await _loadPage();
+      await _reloadPage();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not remove class: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not remove class: $e')));
       }
     }
   }
@@ -2567,12 +2640,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
       bulletProperties: _bulletProperties,
       onBulletPropertyWrite: _onBulletPropertyWrite,
       tagNodes: _tagNodes,
-      onOpenTag: (tagUuid) => context.push('${Routes.editor}/$tagUuid'),
+      onOpenTag: (tagUuid) => unawaited(_pushEditor(tagUuid)),
       onRemoveTag: _removeBlockTag,
       onAddTag: _addBlockTag,
       queryService: context.read<QueryService>(),
       hostNodeUuid: widget.nodeUuid,
-      onOpenQueryResult: (uuid) => context.push('${Routes.editor}/$uuid'),
+      onOpenQueryResult: (uuid) => unawaited(_pushEditor(uuid)),
       queryFactsLoader: () => context.read<QueryService>().buildFacts(),
       queryNodePicker: (mode) => NodePicker.show(context, mode: mode),
       onCommitQuery: _commitQueryAst,
@@ -2594,7 +2667,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
         const SizedBox(height: 8),
         NodeListView(
           nodes: _childPages,
-          onNodeTap: (node) => context.push('${Routes.editor}/${node.uuid}'),
+          onNodeTap: (node) => unawaited(_pushEditor(node.uuid)),
           shrinkWrap: true,
           dateFormat: dateFormat,
           classStyles: _classStyles,
@@ -2628,31 +2701,34 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
             if (showAliasRow)
               AliasedNodeRow(
                 target: _aliasedTargetNode,
-                brokenTargetUuid:
-                    _aliasedTargetNode == null ? _aliasedTargetId : null,
-                onOpen: () =>
-                    context.push('${Routes.editor}/${_aliasedTargetId!}'),
+                brokenTargetUuid: _aliasedTargetNode == null
+                    ? _aliasedTargetId
+                    : null,
+                onOpen: () => unawaited(_pushEditor(_aliasedTargetId!)),
                 onChange: _changeAliasedNode,
                 onClear: _clearAliasedNode,
               ),
             InkWell(
-              onTap: () => setState(() => _propertiesExpanded = !_propertiesExpanded),
+              onTap: () =>
+                  setState(() => _propertiesExpanded = !_propertiesExpanded),
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Icon(
-                      _propertiesExpanded ? MdiIcons.chevronDown : MdiIcons.chevronRight,
+                      _propertiesExpanded
+                          ? MdiIcons.chevronDown
+                          : MdiIcons.chevronRight,
                       size: 18,
                       color: colors.onSurfaceVariant,
                     ),
                     const SizedBox(width: 8),
                     Text(
                       'Properties',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const Spacer(),
                     Text(
@@ -2732,7 +2808,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     try {
       await repo.setNodeProperty(widget.nodeUuid, property.uuid, value);
       final refreshed = await repo.fetchNodeProperties(widget.nodeUuid);
-      final refreshedNames = await _buildPropertyValueNameMap(repo, refreshed, dateFormat);
+      final refreshedNames = await _buildPropertyValueNameMap(
+        repo,
+        refreshed,
+        dateFormat,
+      );
       if (!mounted) return;
       setState(() {
         _properties = _buildDisplayProperties(
@@ -2774,14 +2854,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
     final nodes = await repo.fetchNodesByUuids(targetUuids.toList());
     return {
       for (final node in nodes)
-        if (node.uuid.isNotEmpty) node.uuid: resolveNodeDisplayName(node, dateFormat: dateFormat),
+        if (node.uuid.isNotEmpty)
+          node.uuid: resolveNodeDisplayName(node, dateFormat: dateFormat),
     };
   }
 
   String? _extractPropertyTargetUuid(dynamic value) {
     if (value is String && _looksLikeUuid(value)) return value;
     if (value is Map<String, dynamic>) {
-      final candidate = value['target_node_id'] ??
+      final candidate =
+          value['target_node_id'] ??
           value['target_id'] ??
           value['node_id'] ??
           value['uuid'];
@@ -2836,8 +2918,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
               subtitle: subtitle != null
                   ? Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis)
                   : null,
-              onTap: () =>
-                  context.push('${Routes.editor}/${ref.sourceNode.uuid}'),
+              onTap: () => unawaited(_pushEditor(ref.sourceNode.uuid)),
             );
           }),
         ],
@@ -2847,7 +2928,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen> {
 }
 
 class _ResolvedClassAvatar extends StatelessWidget {
-  const _ResolvedClassAvatar({required this.icon, required this.size, required this.color});
+  const _ResolvedClassAvatar({
+    required this.icon,
+    required this.size,
+    required this.color,
+  });
 
   final ParsedNodeIcon icon;
   final double size;
@@ -2856,13 +2941,16 @@ class _ResolvedClassAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (icon.emoji != null) {
-      return Text(icon.emoji!, style: TextStyle(fontSize: size * 0.9, height: 1.1));
+      return Text(
+        icon.emoji!,
+        style: TextStyle(fontSize: size * 0.9, height: 1.1),
+      );
     }
     return Icon(icon.iconData ?? MdiIcons.tagOutline, size: size, color: color);
   }
 }
 
-
+enum _SaveVisual { idle, unsaved, saving, saved }
 
 /// Loading skeleton for the editor: a title bar placeholder followed by block
 /// line placeholders with a 1.4s pulse (no third-party shimmer packages).

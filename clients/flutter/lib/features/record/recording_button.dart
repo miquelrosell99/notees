@@ -4,6 +4,29 @@ import 'package:provider/provider.dart';
 import './recording_controller.dart';
 import './recording_sheet.dart';
 
+Future<void> startNodeRecording(BuildContext context, String nodeUuid) async {
+  final recording = context.read<RecordingController>();
+  if (recording.isActive) {
+    await RecordingSheet.show(context);
+    return;
+  }
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await recording.start(nodeUuid);
+  } on RecordingPermissionException {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text('Microphone permission denied')),
+    );
+    return;
+  } catch (e) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text('Could not start recording: $e')),
+    );
+    return;
+  }
+  if (context.mounted) await RecordingSheet.show(context);
+}
+
 /// The recorder's top-bar surface. Two faces:
 /// - idle: a mic button that starts a take for [nodeUuid] and opens the
 ///   recording sheet;
@@ -29,22 +52,9 @@ class RecordingButton extends StatelessWidget {
     }
     return IconButton(
       tooltip: 'Record audio',
+      color: Theme.of(context).colorScheme.onSurface,
       icon: const Icon(Icons.mic_none),
-      onPressed: () async {
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        try {
-          await context.read<RecordingController>().start(nodeUuid);
-        } on RecordingPermissionException {
-          messenger?.showSnackBar(
-            const SnackBar(content: Text('Microphone permission denied')),
-          );
-          return;
-        } catch (e) {
-          messenger?.showSnackBar(SnackBar(content: Text('Could not start recording: $e')));
-          return;
-        }
-        if (context.mounted) await RecordingSheet.show(context);
-      },
+      onPressed: () => startNodeRecording(context, nodeUuid),
     );
   }
 }

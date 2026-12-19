@@ -198,10 +198,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
       ),
       floatingActionButton: useRail
           ? null
-          : FloatingActionButton(
-              onPressed: _openCaptureSheet,
-              tooltip: 'Capture',
-              child: Icon(MdiIcons.plus),
+          : HeroMode(
+              enabled: false,
+              child: FloatingActionButton(
+                onPressed: _openCaptureSheet,
+                tooltip: 'Capture',
+                child: Icon(MdiIcons.plus),
+              ),
             ),
       floatingActionButtonLocation:
           useRail ? null : FloatingActionButtonLocation.endFloat,

@@ -69,4 +69,14 @@ void main() {
       expect(orderBlocksByTree(roots, {}), isEmpty);
     });
   });
+
+  test('nested duplication preserves the parent and descendant links', () {
+    final copy = duplicateBlockTree(c, parent: c.parent);
+
+    expect(copy.parent, a);
+    expect(copy.node.uuid, isEmpty);
+    expect(copy.children.single.node.uuid, isEmpty);
+    expect(copy.children.single.parent, copy);
+    expect(copy.controller.text, c.controller.text);
+  });
 }

@@ -72,7 +72,10 @@ class AstRichText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final defaultStyle = style ?? DefaultTextStyle.of(context).style;
+    final defaultStyle = style ??
+        DefaultTextStyle.of(context).style.copyWith(
+          color: Theme.of(context).colorScheme.onSurface,
+        );
     final tokens = contentTokensFromSource(source);
     if (tokens.isEmpty) {
       return RichText(

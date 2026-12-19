@@ -211,5 +211,112 @@ void main() {
       });
       expect(jsonEncode(movePayload), contains(blockA));
     });
+
+    test('an unchanged tree emits no operations', () async {
+      final syncService = await buildService();
+      final service = EditorSaveService(syncService: syncService);
+      final roots = [
+        EditorBlockSnapshot(uuid: blockA, text: 'A'),
+        EditorBlockSnapshot(uuid: blockB, text: 'B'),
+      ];
+
+      final writes = await service.savePage(
+        pageUuid: pageUuid,
+        title: 'Unused',
+        roots: roots,
+        previousRoots: roots,
+        deletedUuids: const [],
+        updateTitle: false,
+      );
+
+      expect(writes, 0);
+      expect(pushed, isEmpty);
+    });
+
+    test('only the edited block emits a content update', () async {
+      final syncService = await buildService();
+      final service = EditorSaveService(syncService: syncService);
+      final previous = [
+        EditorBlockSnapshot(uuid: blockA, text: 'A'),
+        EditorBlockSnapshot(uuid: blockB, text: 'B'),
+      ];
+
+      final writes = await service.savePage(
+        pageUuid: pageUuid,
+        title: 'Unused',
+        roots: [
+          EditorBlockSnapshot(uuid: blockA, text: 'A'),
+          EditorBlockSnapshot(uuid: blockB, text: 'B edited'),
+        ],
+        previousRoots: previous,
+        deletedUuids: const [],
+        updateTitle: false,
+      );
+
+      expect(writes, 1);
+      expect(pushed, hasLength(1));
+      final payload = await openPayload(pushed.single);
+      expect(payload['objectId'], blockB);
+      expect(payload['contentAst'], [
+        {'type': 'text', 'text': 'B edited'},
+      ]);
+    });
+
+    test('same-parent reorder uses beforeId for a move to first', () async {
+      final syncService = await buildService();
+      final service = EditorSaveService(syncService: syncService);
+      final previous = [
+        EditorBlockSnapshot(uuid: blockA, text: 'A'),
+        EditorBlockSnapshot(uuid: blockB, text: 'B'),
+        EditorBlockSnapshot(uuid: blockC, text: 'C'),
+      ];
+
+      await service.savePage(
+        pageUuid: pageUuid,
+        title: 'Unused',
+        roots: [previous[2], previous[0], previous[1]],
+        previousRoots: previous,
+        deletedUuids: const [],
+        updateTitle: false,
+      );
+
+      final opened = await Future.wait(pushed.map(openTestWireEnvelope));
+      expect(opened, hasLength(1));
+      expect(opened.single.opType, 'object.move');
+      expect(opened.single.payload, {
+        'objectId': blockC,
+        'parentId': pageUuid,
+        'beforeId': blockA,
+      });
+    });
+
+    test('new blocks carry their exact sibling anchors without moving neighbors', () async {
+      final syncService = await buildService();
+      final service = EditorSaveService(syncService: syncService);
+      final previous = [
+        EditorBlockSnapshot(uuid: blockA, text: 'A'),
+        EditorBlockSnapshot(uuid: blockB, text: 'B'),
+      ];
+
+      await service.savePage(
+        pageUuid: pageUuid,
+        title: 'Unused',
+        roots: [
+          EditorBlockSnapshot(uuid: '', text: 'First'),
+          previous[0],
+          EditorBlockSnapshot(uuid: '', text: 'Middle'),
+          previous[1],
+        ],
+        previousRoots: previous,
+        deletedUuids: const [],
+        updateTitle: false,
+      );
+
+      final opened = await Future.wait(pushed.map(openTestWireEnvelope));
+      expect(opened.map((e) => e.opType), ['object.create', 'object.create']);
+      expect(opened[0].payload['beforeId'], blockA);
+      expect(opened[1].payload['afterId'], blockA);
+      expect(opened.where((e) => e.opType == 'object.move'), isEmpty);
+    });
   });
 }

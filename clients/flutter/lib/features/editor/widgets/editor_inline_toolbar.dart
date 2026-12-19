@@ -21,9 +21,7 @@ enum EditorAction {
   image,
   audio,
   task,
-  property,
   table,
-  template,
   date,
   slash,
   mention,
@@ -31,10 +29,7 @@ enum EditorAction {
 
 /// A keyboard-snapped toolbar for the native editor.
 class EditorInlineToolbar extends StatelessWidget {
-  const EditorInlineToolbar({
-    super.key,
-    required this.onAction,
-  });
+  const EditorInlineToolbar({super.key, required this.onAction});
 
   final void Function(EditorAction action) onAction;
 
@@ -44,14 +39,13 @@ class EditorInlineToolbar extends StatelessWidget {
 
     return Container(
       color: colors.surfaceContainerHighest,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              // Inline formatting
               _ToolbarButton(
                 icon: MdiIcons.formatBold,
                 tooltip: 'Bold',
@@ -63,31 +57,9 @@ class EditorInlineToolbar extends StatelessWidget {
                 onPressed: () => onAction(EditorAction.italic),
               ),
               _ToolbarButton(
-                icon: MdiIcons.formatUnderline,
-                tooltip: 'Underline',
-                onPressed: () => onAction(EditorAction.underline),
-              ),
-              _ToolbarButton(
-                icon: MdiIcons.formatStrikethrough,
-                tooltip: 'Strikethrough',
-                onPressed: () => onAction(EditorAction.strikethrough),
-              ),
-              _ToolbarButton(
-                icon: MdiIcons.marker,
-                tooltip: 'Highlight',
-                onPressed: () => onAction(EditorAction.highlight),
-              ),
-              const VerticalDivider(width: 16),
-              // Block types
-              _ToolbarButton(
                 icon: MdiIcons.formatHeader1,
                 tooltip: 'Heading',
                 onPressed: () => onAction(EditorAction.heading),
-              ),
-              _ToolbarButton(
-                icon: MdiIcons.formatListBulleted,
-                tooltip: 'Bullet list',
-                onPressed: () => onAction(EditorAction.bullet),
               ),
               _ToolbarButton(
                 icon: MdiIcons.checkboxMarkedOutline,
@@ -95,29 +67,10 @@ class EditorInlineToolbar extends StatelessWidget {
                 onPressed: () => onAction(EditorAction.task),
               ),
               _ToolbarButton(
-                icon: MdiIcons.calendar,
-                tooltip: 'Insert date',
-                onPressed: () => onAction(EditorAction.date),
-              ),
-              const VerticalDivider(width: 16),
-              // Links and mentions
-              _ToolbarButton(
                 icon: MdiIcons.link,
                 tooltip: 'Link to node',
                 onPressed: () => onAction(EditorAction.link),
               ),
-              _ToolbarButton(
-                icon: MdiIcons.shapeOutline,
-                tooltip: 'Link to class',
-                onPressed: () => onAction(EditorAction.classLink),
-              ),
-              _ToolbarButton(
-                icon: MdiIcons.at,
-                tooltip: 'Mention',
-                onPressed: () => onAction(EditorAction.mention),
-              ),
-              const VerticalDivider(width: 16),
-              // Inserts
               _ToolbarButton(
                 icon: MdiIcons.image,
                 tooltip: 'Insert image',
@@ -125,7 +78,7 @@ class EditorInlineToolbar extends StatelessWidget {
               ),
               _ToolbarButton(
                 icon: MdiIcons.microphone,
-                tooltip: 'Insert audio',
+                tooltip: 'Record audio',
                 onPressed: () => onAction(EditorAction.audio),
               ),
               _ToolbarButton(
@@ -156,6 +109,7 @@ class _ToolbarButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       icon: Icon(icon),
+      color: Theme.of(context).colorScheme.onSurface,
       tooltip: tooltip,
       onPressed: () {
         HapticFeedback.lightImpact();

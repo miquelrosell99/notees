@@ -119,11 +119,6 @@ class SlashCommandPalette extends StatelessWidget {
                 label: 'Table',
                 action: EditorAction.table,
               ),
-              (
-                icon: MdiIcons.fileDocumentOutline,
-                label: 'Template',
-                action: EditorAction.template,
-              ),
             ],
           ),
           (
@@ -135,11 +130,6 @@ class SlashCommandPalette extends StatelessWidget {
                 icon: MdiIcons.shapeOutline,
                 label: 'Class',
                 action: EditorAction.classLink,
-              ),
-              (
-                icon: MdiIcons.tune,
-                label: 'Property',
-                action: EditorAction.property,
               ),
             ],
           ),
