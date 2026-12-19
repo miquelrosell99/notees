@@ -146,6 +146,30 @@ class BlockNode {
   }
 }
 
+/// Merges [block] into [target], preserving every child on the surviving
+/// block and returning the joined-text caret offset.
+int joinBlockIntoTarget(
+  BlockNode block,
+  BlockNode target, {
+  required bool targetFirst,
+}) {
+  final caret = targetFirst
+      ? target.controller.text.length
+      : block.controller.text.length;
+  target.controller.text = targetFirst
+      ? '${target.controller.text}${block.controller.text}'
+      : '${block.controller.text}${target.controller.text}';
+  for (final child in block.children) {
+    child.parent = target;
+  }
+  target.children.addAll(block.children);
+  block.children.clear();
+  return caret;
+}
+
+List<String> blockPasteLines(String source) =>
+    source.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+
 /// Where a dragged block should be inserted relative to a target block.
 enum DropPosition { before, after, child }
 
@@ -166,6 +190,8 @@ class BlockTreeEditor extends StatefulWidget {
     required this.onAddSibling,
     required this.onAddChild,
     this.onSplitBlock,
+    this.onJoinBlock,
+    this.onPasteText,
     required this.onIndent,
     required this.onOutdent,
     required this.onToggleCollapse,
@@ -220,6 +246,9 @@ class BlockTreeEditor extends StatefulWidget {
   final VoidCallback onAddSibling;
   final ValueChanged<BlockNode> onAddChild;
   final ValueChanged<BlockNode>? onSplitBlock;
+  final void Function(BlockNode block, BlockNode target, bool targetFirst)?
+  onJoinBlock;
+  final void Function(BlockNode block, String text)? onPasteText;
   final ValueChanged<BlockNode> onIndent;
   final ValueChanged<BlockNode> onOutdent;
   final ValueChanged<BlockNode> onToggleCollapse;
@@ -565,7 +594,10 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       }
     } else {
       field = GestureDetector(
-        onTap: () => widget.onFocus(node),
+        onTap: () {
+          widget.onFocus(node);
+          _focusFor(node).requestFocus();
+        },
         onLongPress: () => widget.onEnterSelection?.call(node),
         behavior: HitTestBehavior.translucent,
         child: _buildReadOnlyContent(node, colors),
@@ -895,6 +927,33 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       }
       return KeyEventResult.handled;
     }
+    if (event.logicalKey == LogicalKeyboardKey.backspace &&
+        _collapsedAt(node, 0)) {
+      final rows = <_VisibleRow>[];
+      _flatten(widget.roots, rows);
+      final index = rows.indexWhere((row) => row.node == node);
+      if (index > 0) {
+        widget.onJoinBlock?.call(node, rows[index - 1].node, true);
+        return KeyEventResult.handled;
+      }
+    }
+    if (event.logicalKey == LogicalKeyboardKey.delete &&
+        _collapsedAt(node, node.controller.text.length)) {
+      final rows = <_VisibleRow>[];
+      _flatten(widget.roots, rows);
+      final index = rows.indexWhere((row) => row.node == node);
+      if (index >= 0 && index + 1 < rows.length) {
+        widget.onJoinBlock?.call(node, rows[index + 1].node, false);
+        return KeyEventResult.handled;
+      }
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyV &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed) &&
+        widget.onPasteText != null) {
+      unawaited(_paste(node));
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.tab) {
       if (HardwareKeyboard.instance.isShiftPressed) {
         widget.onOutdent(node);
@@ -904,6 +963,21 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  bool _collapsedAt(BlockNode node, int offset) {
+    final selection = node.controller.selection;
+    return !node.controller.value.composing.isValid ||
+        !selection.isValid ||
+        selection.isCollapsed && selection.start == offset;
+  }
+
+  Future<void> _paste(BlockNode node) async {
+    if (node.controller.value.composing.isValid) return;
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || !mounted) return;
+    widget.onPasteText?.call(node, text);
   }
 
   void _splitBlock(BlockNode node) {

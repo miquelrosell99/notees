@@ -8,6 +8,12 @@ lives in git history.
 
 ## 2026-12-19
 
+- **feat(editor): block joins, structural multi-line paste, and one-tap focus.** Backspace/Delete joins at collapsed caret boundaries merge adjacent blocks and preserve children on the survivor. Multi-line paste replaces the selection with its first line and creates real sibling blocks for the rest. Read-only content now focuses its editor on the first tap. Live paste/join/save/readback leaves exactly the merged block.
+  - Verification: `flutter analyze` clean; full `flutter test` 1,584 green; focused keyboard and child-preservation tests plus compositor store readback.
+  - Files: `lib/features/editor/`, `test/editor_block_tree_regression_test.dart`, `integration_test/visual_audit_test.dart`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-19
+
 - **feat(editor,theme): live query previews, shared class-pill management, and reliable light-mode chrome.** Structured and raw query drafts preview locally without losing scope/sort/aggregation; Revert and dismissal restore stored results, invalid JSON renders explicitly, and only Apply writes. Page/block class pills share complete membership actions, inline-link deduplication/dissolution, overflow management, and journal locks. Editor snapshots preserve class/tag relations and wire fields. One resolved theme drives both app layers with readable icon foregrounds; block add-class chrome stays hidden until focus, and the query header adapts to phones.
   - Verification: `flutter analyze` clean; full `flutter test` 1,580 green; strict editor walk with live preview/revert, class overflow, 390/768 captures, and a light-theme assertion.
   - Files: `lib/{app.dart,core,features}/`, `test/`, `integration_test/visual_audit_test.dart`, `docs/feature-parity.md`, `CHANGELOG.md`.

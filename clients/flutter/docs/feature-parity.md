@@ -20,10 +20,10 @@ not mean a feature is complete.
 | Capability | Web reference | Flutter status |
 |---|---|---|
 | Local-first diff saves and anchored structure | Block editor + operation log | Shipped |
-| Enter split/join, Tab indentation, caret chords | Outliner text core | In progress |
+| Enter split/join, Tab indentation, caret chords | Outliner text core | Shipped — split, Backspace/Delete joins, hard breaks, indentation, one-tap focus |
 | Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/shelve |
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
-| Multi-line paste and global undo/redo | Block editor + undo journal | In progress |
+| Multi-line paste and global undo/redo | Block editor + undo journal | Multi-line block paste shipped; global undo/redo in progress |
 | Drag/drop with previews and selection stacks | Outliner DnD | Partial — single-block reorder works |
 | Prose and condensed layers | View transforms | In progress |
 | Query result execution and aggregation | QueryNodeSection | Shipped |

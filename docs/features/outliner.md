@@ -59,7 +59,10 @@ targets and accessible labels. Light and dark modes resolve through one theme
 at both app layers, with mode-correct icon foregrounds. Editor snapshots
 preserve class/tag relations, ordering, and node fields. Enter splits a block
 at the caret; Shift+Enter inserts an in-block hard break, and Tab / Shift+Tab
-change indentation. The
+change indentation. Backspace at the start and Delete at the end join adjacent
+blocks, preserving children on the survivor and restoring its caret. Multi-line
+paste creates real sibling blocks after replacing the selection with the first
+line. Tapping read-only content enters edit mode and focuses its field. The
 block menu writes numbered, alphabetical, and Roman list styles, whose markers
 derive from the contiguous same-style sibling run. Page and block class pills
 share add, remove, reorder, edit, open, and shelve actions. Inline class links

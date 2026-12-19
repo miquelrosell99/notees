@@ -924,6 +924,68 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     });
   }
 
+  void _onJoinBlock(BlockNode block, BlockNode target, bool targetFirst) {
+    HapticFeedback.lightImpact();
+    final caret = joinBlockIntoTarget(block, target, targetFirst: targetFirst);
+    setState(() {
+      if (block.node.uuid.isNotEmpty) {
+        _deletedBlockUuids.add(block.node.uuid);
+      }
+      _removeBlockFromTree(block);
+      target.controller.selection = TextSelection.collapsed(offset: caret);
+      _focusedBlock = target;
+      block.controller.dispose();
+    });
+    _markDirty();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _blockTreeKey.currentState?.requestFocusFor(target);
+    });
+  }
+
+  void _onPasteText(BlockNode block, String source) {
+    final controller = block.controller;
+    final current = controller.text;
+    final selection = controller.selection.isValid
+        ? controller.selection
+        : TextSelection.collapsed(offset: current.length);
+    final start = selection.start.clamp(0, current.length);
+    final end = selection.end.clamp(start, current.length);
+    final lines = blockPasteLines(source);
+    final head = '${current.substring(0, start)}${lines.first}';
+    setState(() {
+      controller.value = TextEditingValue(
+        text: '$head${current.substring(end)}',
+        selection: TextSelection.collapsed(offset: head.length),
+      );
+      if (lines.length > 1) {
+        final siblings = block.parent?.children ?? _roots;
+        var insertAt = siblings.indexOf(block) + 1;
+        if (insertAt <= 0) insertAt = siblings.length;
+        BlockNode? last;
+        for (final line in lines.skip(1)) {
+          last = BlockNode(
+            node: Node(id: 0, uuid: '', name: '', displayName: ''),
+            controller: TextEditingController(text: line),
+            parent: block.parent,
+            isNew: true,
+          );
+          siblings.insert(insertAt, last);
+          insertAt += 1;
+        }
+        _focusedBlock = last;
+      } else {
+        _focusedBlock = block;
+      }
+    });
+    _markDirty();
+    final focus = _focusedBlock;
+    if (focus != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _blockTreeKey.currentState?.requestFocusFor(focus);
+      });
+    }
+  }
+
   void _onAddChild(BlockNode parent) {
     if (parent.node.uuid.isEmpty) return;
     HapticFeedback.lightImpact();
@@ -2922,6 +2984,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onAddSibling: _addBlock,
       onAddChild: _onAddChild,
       onSplitBlock: _onSplitBlock,
+      onJoinBlock: _onJoinBlock,
+      onPasteText: _onPasteText,
       onGhostRealize: _addBlock,
       onIndent: _onIndent,
       onOutdent: _onOutdent,

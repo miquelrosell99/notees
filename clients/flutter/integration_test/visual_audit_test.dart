@@ -463,9 +463,41 @@ Future<void> main() async {
         await tester.tapAt(const Offset(5, 5));
         await tester.pump(const Duration(milliseconds: 400));
 
-        if (blockText('Morning walk').evaluate().isNotEmpty) {
-          await tester.tap(blockText('Morning walk'));
-        }
+        await tester.tap(blockText('Call Sam about the Atlas backup schedule'));
+        await tester.pump(const Duration(milliseconds: 300));
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.getData') {
+            return <String, dynamic>{'text': '\r\nsecond line'};
+          }
+          return null;
+        });
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('second line'), findsOneWidget);
+        await captureAt('02h3-multiline-paste', '390x844');
+        await tester.tap(find.text('second line'));
+        await tester.pump(const Duration(milliseconds: 300));
+        final pastedField = tester.widget<TextField>(find.byType(TextField));
+        pastedField.controller!.selection = const TextSelection.collapsed(
+          offset: 0,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.pump(const Duration(milliseconds: 1200));
+        expect(blockText('second line'), findsNothing);
+        await tester.tap(blockText('Morning walk'));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller?.text,
+          contains('Morning walk'),
+        );
         await tester.enterText(
           find.byType(TextField).first,
           '**Morning walk:** saved on exit',
@@ -482,6 +514,17 @@ Future<void> main() async {
         );
         debugPrint(
           'EDITOR-AFTER-BACK: ${afterBack.map((node) => node.name).join(' | ')}',
+        );
+        final joined = afterBack.where(
+          (node) => node.name.contains('second line'),
+        );
+        expect(joined, hasLength(1));
+        expect(joined.single.name, contains('Call Sam'));
+        expect(
+          afterBack.where(
+            (node) => node.name == '[{"type":"text","text":"second line"}]',
+          ),
+          isEmpty,
         );
         await openToday();
         final saved = blockText('saved on exit');
