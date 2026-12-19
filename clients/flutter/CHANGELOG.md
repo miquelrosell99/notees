@@ -8,6 +8,12 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add prose and condensed reading modes with persistent stretch state.** The page app bar now switches among outline, flattened prose with live editing, and one-line condensed excerpts. A dedicated 48dp ellipsis stretches/re-condenses in place with a filled active state; text keeps normal full editing, collapse retains an explicit chevron, and per-page view/stretch state persists locally without entering the operation log.
+  - Verification: 16 focused embed/editor tests green including prose, excerpt stretch, and collapsed expansion; `flutter analyze` clean; full `flutter test` 1,609 green; real prose/condensed/stretched compositor captures.
+  - Files: `lib/features/editor/{screens/node_editor_screen.dart,widgets/block_tree_editor.dart}`, `test/editor_block_tree_regression_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/outliner.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
+## 2026-12-20
+
 - **feat(editor): render live embed subtrees and bounded identity cards.** Lone embed blocks now mount a read-only recursive projection from the derived store instead of a placeholder. Small and wide cards resolve target identity (plus the wide excerpt) without transcluding, open on tap, and work offline. Ancestry is checked before loading so cycles cannot trigger background failures; missing targets render an unavailable notice.
   - Verification: 16 focused embed/editor tests green; `flutter analyze` clean; full `flutter test` 1,606 green.
   - Files: `lib/features/editor/widgets/{embed_ref_view.dart,block_tree_editor.dart}`, `test/embed_ref_view_test.dart`, `{README.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/links.md`, `.audits/2026-12-19-flutter-full-parity/audit.md`.

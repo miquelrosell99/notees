@@ -138,6 +138,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   /// to toggle, batch actions run from the bottom selection bar.
   bool _selectionMode = false;
   final Set<BlockNode> _selectedBlocks = {};
+  EditorBodyMode _bodyMode = EditorBodyMode.outline;
+  final Set<BlockNode> _stretchedBlocks = {};
+
+  String get _bodyModeKey => 'editor_body_mode.${widget.nodeUuid}';
+  String get _stretchedKey => 'editor_stretched.${widget.nodeUuid}';
 
   /// Autosave: edits mark the page dirty and debounce a local-first save.
   Timer? _autosaveTimer;
@@ -264,8 +269,15 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         dio: auth.dio!,
         syncService: auth.syncService,
       );
+      final prefs = context.read<SharedPreferences>();
       final pageContent = await repo.fetchPageContent(widget.nodeUuid);
       final page = pageContent.node;
+      final bodyMode = EditorBodyMode.values.firstWhere(
+        (mode) => mode.name == prefs.getString(_bodyModeKey),
+        orElse: () => EditorBodyMode.outline,
+      );
+      final stretched = (prefs.getStringList(_stretchedKey) ?? const [])
+          .toSet();
 
       for (final block in _allBlocks()) {
         block.controller.dispose();
@@ -419,6 +431,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           // reference stale BlockNode identities — escape selection mode.
           _selectionMode = false;
           _selectedBlocks.clear();
+          _bodyMode = bodyMode;
+          _stretchedBlocks
+            ..clear()
+            ..addAll(
+              _allBlocks().where(
+                (block) => stretched.contains(block.node.uuid),
+              ),
+            );
           _savedRoots = _snapshotBlocks();
           _dirty = false;
           _saveVisual.value = _SaveVisual.idle;
@@ -569,6 +589,62 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _showBodyModePicker() async {
+    HapticFeedback.lightImpact();
+    final selected = await showModalBottomSheet<EditorBodyMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final mode in EditorBodyMode.values)
+              ListTile(
+                leading: Icon(switch (mode) {
+                  EditorBodyMode.outline => MdiIcons.viewListOutline,
+                  EditorBodyMode.prose => MdiIcons.textLong,
+                  EditorBodyMode.condensed => MdiIcons.textShort,
+                }),
+                title: Text(switch (mode) {
+                  EditorBodyMode.outline => 'Outline',
+                  EditorBodyMode.prose => 'Prose',
+                  EditorBodyMode.condensed => 'Condensed',
+                }),
+                subtitle: Text(switch (mode) {
+                  EditorBodyMode.outline => 'Nested blocks and full metadata',
+                  EditorBodyMode.prose => 'Flat paragraphs with live editing',
+                  EditorBodyMode.condensed =>
+                    'One-line excerpts; tap to stretch',
+                }),
+                trailing: _bodyMode == mode ? Icon(MdiIcons.check) : null,
+                onTap: () => Navigator.of(sheetContext).pop(mode),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) await _setBodyMode(selected);
+  }
+
+  Future<void> _setBodyMode(EditorBodyMode mode) async {
+    final prefs = context.read<SharedPreferences>();
+    await prefs.setString(_bodyModeKey, mode.name);
+    if (mounted) setState(() => _bodyMode = mode);
+  }
+
+  Future<void> _toggleStretch(BlockNode block) async {
+    final prefs = context.read<SharedPreferences>();
+    final changed = _stretchedBlocks.contains(block)
+        ? _stretchedBlocks.remove(block)
+        : _stretchedBlocks.add(block);
+    if (!changed) return;
+    await prefs.setStringList(
+      _stretchedKey,
+      _stretchedBlocks.map((block) => block.node.uuid).toList(),
+    );
+    if (mounted) setState(() {});
   }
 
   void _showPageOptionsMenu() {
@@ -2142,6 +2218,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 );
               },
             ),
+            IconButton(
+              icon: Icon(switch (_bodyMode) {
+                EditorBodyMode.outline => MdiIcons.viewListOutline,
+                EditorBodyMode.prose => MdiIcons.textLong,
+                EditorBodyMode.condensed => MdiIcons.textShort,
+              }),
+              color: colors.onSurface,
+              tooltip: 'View: ${_bodyMode.name}',
+              onPressed: _showBodyModePicker,
+            ),
             if (!_loading && _loadedPage != null)
               RecordingButton(
                 key: const ValueKey('record'),
@@ -2993,6 +3079,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       onToggleCollapse: _onToggleCollapse,
       selectionMode: _selectionMode,
       selectedBlocks: _selectedBlocks,
+      bodyMode: _bodyMode,
+      stretchedBlocks: _stretchedBlocks,
+      onToggleStretch: _toggleStretch,
       onEnterSelection: _onEnterSelection,
       onToggleSelected: _onToggleBlockSelected,
       onNodeLinkTap: _onNodeLinkTap,
