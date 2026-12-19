@@ -1,32 +1,54 @@
-// ignore_for_file: use_null_aware_elements
-
 import 'package:dio/dio.dart';
 
+/// Digest-only public-link metadata. Full URLs exist only in mint responses.
 class Share {
   Share({
-    required this.shareUuid,
-    required this.nodeUuid,
+    required this.id,
+    required this.nodeId,
+    required this.workspaceId,
     required this.createdAt,
-    this.expiryDate,
-    this.url,
-    this.nodeName,
+    this.expiresAt,
+    this.revokedAt,
+    this.hasArtifact = false,
+    this.sealedAt,
+    this.mode = 'snapshot',
+    this.accessCount = 0,
+    this.maxAccesses,
+    this.token,
+    this.urlPath,
   });
 
-  final String shareUuid;
-  final String nodeUuid;
-  final String createdAt;
-  final String? expiryDate;
-  final String? url;
-  final String? nodeName;
+  final String id;
+  final String nodeId;
+  final String workspaceId;
+  final int createdAt;
+  final int? expiresAt;
+  final int? revokedAt;
+  final bool hasArtifact;
+  final int? sealedAt;
+  final String mode;
+  final int accessCount;
+  final int? maxAccesses;
+  final String? token;
+  final String? urlPath;
+
+  bool get active => revokedAt == null;
 
   factory Share.fromJson(Map<String, dynamic> json) => Share(
-        shareUuid: (json['share_uuid'] ?? json['uuid']) as String,
-        nodeUuid: (json['node_uuid'] ?? '') as String,
-        createdAt: json['created_at'] as String,
-        expiryDate: json['expiry_date'] as String?,
-        url: json['url'] as String?,
-        nodeName: json['node_name'] as String?,
-      );
+    id: json['id'] as String,
+    nodeId: json['nodeId'] as String? ?? '',
+    workspaceId: json['workspaceId'] as String? ?? '',
+    createdAt: (json['createdAt'] as num).toInt(),
+    expiresAt: (json['expiresAt'] as num?)?.toInt(),
+    revokedAt: (json['revokedAt'] as num?)?.toInt(),
+    hasArtifact: json['hasArtifact'] as bool? ?? false,
+    sealedAt: (json['sealedAt'] as num?)?.toInt(),
+    mode: json['mode'] as String? ?? 'snapshot',
+    accessCount: (json['accessCount'] as num?)?.toInt() ?? 0,
+    maxAccesses: (json['maxAccesses'] as num?)?.toInt(),
+    token: json['token'] as String?,
+    urlPath: json['urlPath'] as String?,
+  );
 }
 
 class ShareRepository {
@@ -35,47 +57,67 @@ class ShareRepository {
   final Dio dio;
 
   Future<List<Share>> fetchShares() async {
-    final response = await dio.get<dynamic>('/shares');
-    final data = response.data;
-    if (data == null) return [];
-    final List<dynamic> items;
-    if (data is List) {
-      items = data;
-    } else if (data is Map<String, dynamic>) {
-      items = (data['shares'] ?? data['items'] ?? []) as List<dynamic>;
-    } else {
-      items = [];
-    }
-    return items.map((e) => Share.fromJson(e as Map<String, dynamic>)).toList();
+    final response = await dio.get<Map<String, dynamic>>(
+      '/sharing/shares',
+      queryParameters: const {'kind': 'link'},
+    );
+    return _parseList(response.data);
   }
 
-  Future<Share> createShare(
-    String nodeUuid, {
-    String? expiryDate,
-    String? password,
+  Future<List<Share>> fetchNodeShares(String nodeId) async {
+    final response = await dio.get<Map<String, dynamic>>(
+      '/sharing/shares',
+      queryParameters: {'kind': 'link', 'nodeId': nodeId},
+    );
+    return _parseList(response.data, nodeId: nodeId);
+  }
+
+  List<Share> _parseList(Map<String, dynamic>? data, {String? nodeId}) {
+    final items = (data?['shares'] as List<dynamic>? ?? const []);
+    return items.map((item) {
+      final json = Map<String, dynamic>.from(item as Map);
+      json['nodeId'] ??= nodeId;
+      return Share.fromJson(json);
+    }).toList();
+  }
+
+  Future<Share> createSealedSnapshot({
+    required String nodeId,
+    required String artifact,
+    required int sourceRevision,
+    required int sealedAt,
+    int? expiresAt,
+    int? maxAccesses,
   }) async {
     final response = await dio.post<Map<String, dynamic>>(
-      '/nodes/$nodeUuid/shares',
+      '/shares',
       data: {
-        if (expiryDate != null) 'expiry_date': expiryDate,
-        if (password != null) 'password': password,
+        'nodeId': nodeId,
+        'artifact': artifact,
+        'sourceRevision': sourceRevision,
+        'sealedAt': sealedAt,
+        'expiresAt': ?expiresAt,
+        'maxAccesses': ?maxAccesses,
       },
     );
-    final json = response.data!;
-    return Share.fromJson({...json, 'node_uuid': nodeUuid});
+    final share = response.data?['share'];
+    if (share is! Map) {
+      throw StateError('Share mint returned no share');
+    }
+    return Share.fromJson(Map<String, dynamic>.from(share));
   }
 
-  Future<List<Share>> fetchNodeShares(String nodeUuid) async {
-    final response = await dio.get<Map<String, dynamic>>('/nodes/$nodeUuid/shares');
-    final data = response.data;
-    if (data == null) return [];
-    final items = (data['shares'] ?? data['items']) as List<dynamic>? ?? [];
-    return items
-        .map((e) => Share.fromJson({...(e as Map<String, dynamic>), 'node_uuid': nodeUuid}))
-        .toList();
+  Future<void> revokeShare(String shareId) async {
+    await dio.delete<void>('/sharing/shares/$shareId');
   }
 
-  Future<void> revokeShare(String shareUuid) async {
-    await dio.delete<Map<String, dynamic>>('/shares/$shareUuid');
+  /// Completes a mint response with its one-time fragment key.
+  String fullShareUrl(Share share, String fragmentKey) {
+    final path = share.urlPath;
+    if (path == null || path.isEmpty) {
+      throw StateError('Share mint returned no public path');
+    }
+    final base = dio.options.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+    return '$base$path#$fragmentKey';
   }
 }

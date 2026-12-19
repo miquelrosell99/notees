@@ -205,7 +205,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
           Expanded(child: _buildBody()),
         ],
       ),
-      floatingActionButton: useRail
+      floatingActionButton:
+          useRail || (_currentIndex != 0 && _currentIndex != 2)
           ? null
           : HeroMode(
               enabled: false,

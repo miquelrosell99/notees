@@ -40,7 +40,8 @@ not mean a feature is complete.
 | Sources, contacts, assets hubs | In progress |
 | Recurrence and advanced collection modes | In progress |
 | Workspace administration, import/export | Partial/in progress |
-| Live shared-space presence | In progress |
+| Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |
+| Live links, confidential shares, shared spaces, presence | In progress |
 | Features only designed on the web | Excluded from the shipped-parity claim and tracked separately |
 
 The register is updated with every parity slice. No row may move to “Shipped”

@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:notees/core/routing/router.dart';
 import 'package:notees/shared/widgets/wide_constrained.dart';
 
 void main() {
@@ -12,11 +13,11 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const MaterialApp(
-      home: WideConstrained(
-        child: Scaffold(body: SizedBox.expand()),
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: WideConstrained(child: Scaffold(body: SizedBox.expand())),
       ),
-    ));
+    );
 
     final scaffold = tester.getSize(find.byType(Scaffold));
     expect(scaffold.width, 600);
@@ -32,14 +33,32 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const MaterialApp(
-      home: WideConstrained(
-        maxWidth: 760,
-        child: Scaffold(body: SizedBox.expand()),
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: WideConstrained(
+          maxWidth: 760,
+          child: Scaffold(body: SizedBox.expand()),
+        ),
       ),
-    ));
+    );
 
     expect(tester.getSize(find.byType(Scaffold)).width, 760);
+  });
+
+  testWidgets('raw Navigator detail routes use the same wide constraint', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final route = wideDetailRoute<void>(
+      child: const Scaffold(body: SizedBox.expand()),
+    );
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: route.builder)));
+
+    expect(tester.getSize(find.byType(Scaffold)).width, 600);
+    expect(tester.getTopLeft(find.byType(Scaffold)).dx, 420);
   });
 
   testWidgets('phone width: the constraint never binds', (tester) async {
@@ -47,11 +66,11 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const MaterialApp(
-      home: WideConstrained(
-        child: Scaffold(body: SizedBox.expand()),
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: WideConstrained(child: Scaffold(body: SizedBox.expand())),
       ),
-    ));
+    );
 
     expect(tester.getSize(find.byType(Scaffold)).width, 430);
   });

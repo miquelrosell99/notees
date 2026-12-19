@@ -1,0 +1,204 @@
+# Flutter ↔ web UI, UX, and feature-parity audit
+
+Date: 2026-12-19. Stack: current Flutter client at `e96cf3cc8` plus the parity
+branch, compared with current web source and its shipped feature documentation.
+
+## Scope and method
+
+- Enumerated Flutter routes, feature folders, native Android integrations, web
+  routes, and the shipped web contracts for pages, outliner, properties, views,
+  queries, tasks, sources, contacts, sharing, import/export, and settings.
+- Drove one real populated local workspace on the Linux compositor at 390, 768,
+  and 1440 logical pixels. Exercised the editor, selection, formatting, joins,
+  paste, class overflow, query preview, light theme, and 200% text. Captured
+  Home, Tasks, task creation, Journal/calendar, Library/classes, Cards, Graph,
+  Trash/Archive, quick capture, Settings, sync states, and wide routes.
+- Read native share/widget code and added focused channel, crypto, API, and
+  widget regressions. Android debug builds validate Kotlin/native compilation.
+- Web authority: `apps/web/src/ui/app/routing.ts`, `docs/feature-status.md`, and
+  the feature documents under `docs/features/`. Designed-only web features are
+  excluded from the shipped-parity target.
+
+The parity target is behavioral coverage with native phone/tablet presentation,
+not identical desktop geometry. A native sheet can satisfy a desktop modal; a
+missing capability cannot.
+
+## Headline
+
+The Flutter app is a substantial local-first client, not a thin capture shell.
+Core sync, editing, query, task, journal, cards, graph, and native capture paths
+are real. It is not yet at full web parity. The largest remaining gaps are rich
+metadata, page context, modern collaboration, advanced collection/hub surfaces,
+and import/export. All five Warning findings now have implemented fixes with
+regressions. Deep feature parity remains an explicit program, and physical
+overlay/widget behavior still needs an Android device pass.
+
+## Findings
+
+- **W1 — Public sharing used retired plaintext endpoints.** The old repository
+  called `/nodes/:id/shares` and returned server-created links, incompatible
+  with current client-sealed, digest-only sharing
+  (`clients/flutter/lib/data/repositories/share_repository.dart`; web reference
+  `apps/web/src/features/sharing/shareApi.ts:207`).
+  **Fix shape:** render locally, seal with the versioned AES-GCM envelope, mint
+  through `/api/shares`, show the full fragment URL only at mint time, and manage
+  rows through `/api/sharing/shares`. **Status: fixed in this branch.**
+- **W2 — Incoming shares could open blank, disappear before login, or lose
+  images.** Native returned `{}` for no pending share, the listener dropped
+  unauthenticated payloads, and only one image survived
+  (`clients/flutter/android/app/src/main/kotlin/com/notees/notees/MainActivity.kt`,
+  `clients/flutter/lib/app.dart`, `clients/flutter/lib/native/intent_receiver.dart`).
+  **Fix shape:** ignore empty payloads, retain custody until authenticated,
+  serialize sheet presentation, and carry every image through SEND_MULTIPLE and
+  the save paths. **Status: fixed and shipped in `bbe7ce03f`.**
+- **W3 — Auxiliary Library lists still collapse to a phone-width strip on wide
+  windows.** `captures/before/30-home-wide.png` shows Classes using roughly the
+  left quarter of a 1440px window. `_NodeListScreen` is pushed with a raw
+  `MaterialPageRoute`, bypassing the GoRouter `WideConstrained` wrapper
+  (`clients/flutter/lib/features/library/screens/library_screen.dart:197`,
+  `:524`). **Fix shape:** constrain/center these routes through the shared wide
+  wrapper, with a master/detail treatment when a selection is open.
+  **Status: fixed in this branch with a raw-route regression.**
+- **W4 — “Floating bubble” is in-app only.** `BubbleService` is a stub and the
+  UI copy promises a future overlay (`clients/flutter/lib/native/bubble_service.dart:5`;
+  `clients/flutter/lib/features/settings/screens/settings_screen.dart:640`).
+  Users asking for capture over other apps do not receive it.
+  **Fix shape:** Android overlay permission + draggable foreground bubble,
+  explicit opt-in and honest non-Android fallback. **Status: implemented in this
+  branch; channel tests and Android build green, physical-device pass open.**
+- **W5 — The shell Capture FAB obscures tab-specific create actions.** Tasks
+  and Library each own a primary-create FAB while the shell presents Capture at
+  the same destination. The real after-walk's task tap hit the wrong action and
+  opened Quick note (`clients/flutter/lib/features/home/screens/main_shell_screen.dart`).
+  **Fix shape:** show global Capture only on Home and Journal; Tasks owns Create
+  task and Library owns New page. **Status: fixed in this branch with a shell
+  regression and a fresh compositor walk.**
+
+- **N1 — Home favorites clip without a strong continuation cue.** The third
+  favorite is cut at the phone edge in `captures/before/01-home.png`. The strip
+  scrolls, but the clipped text is the only hint.
+  **Fix shape:** bounded chips and a trailing overflow/fade affordance.
+- **N2 — Quick-capture type strip clips its final label.** “Photo” is truncated
+  in `captures/before/04-task-create-sheet.png`; scrolling works but the end is
+  not signposted. **Fix shape:** compact labels or the same overflow cue.
+- **N3 — Full-bleed Settings becomes excessively wide at desktop sizes.**
+  `captures/before/31-settings-wide.png` stretches controls across 1440px.
+  **Fix shape:** centered readable measure with a section rail on wide screens.
+- **N4 — Physical native verification remains necessary.** No Android/iOS
+  device was attached. Home-screen widgets, overlay permission, TalkBack /
+  VoiceOver, biometric lock, and real OEM share sheets need on-device passes;
+  absence of this evidence is not presented as a defect in those implementations.
+
+## Retracted / invalid baseline evidence
+
+- Cards, Graph, Trash, and several sync captures showed the Classes route. A
+  missed task-FAB tap left the walk in a stale route. Those images do not prove
+  broken Cards/Graph/Trash surfaces and are excluded as app findings. The
+  harness now asserts **New task**, dismisses sheets explicitly, and cleans up
+  pushed routes before continuing.
+- The tablet frame with a large blank shelve area and the first resized frames
+  are capture races unless an in-tree probe confirms the layout. They are not
+  filed as defects from pixels alone.
+- Older gap-analysis claims (no cards/graph/native tables/shares/templates) are
+  stale. Current code proves those surfaces exist; the matrix below assesses
+  depth rather than repeating the old MVP register.
+
+## Web ↔ Flutter feature matrix
+
+| Area | Web shipped contract | Flutter verified state | Gap |
+|---|---|---|---|
+| Shell | Routed hubs + history + sidebar | Native bottom bar/rail + deep links | Different idiom, core present |
+| Favorites/recents | Cross-device prefs | Native lists + local recents | Cross-device depth needs review |
+| Open-node stack | Right rail cards | Persistent bottom shelve | Shipped |
+| Editor saves | Local-first op log | Diffed structural/content saves | Shipped |
+| Text structure | Split/join/indent/paste | Native equivalents | Shipped |
+| Undo/redo | Global undo journal | No global journal | Open |
+| Selection/DnD | Multi-block selection + previews | Single-block DnD; selection exists | Partial |
+| Prose/condensed | Page triad + condensed layer | Collection list/card/table | Open |
+| Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
+| Embeds | Live read-only transclusion | Placeholder token | Open |
+| Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
+| Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
+| Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
+| Page context | Local graph/TOC/activity/history/comments | No equivalent context column | Open |
+| Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
+| Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
+| Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
+| displayTemplate/citekeys | Resolved reference chrome | Store/domain ports only | Open render integration |
+| Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
+| Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
+| Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
+| Sort/group/rank | Multi-sort/group-by/ranked board | Basic sort/filter/kanban | Partial |
+| Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
+| Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
+| Cards | Hub + review/session scheduling | Native hub + review | Shipped |
+| Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
+| Contacts | Agent hub + inline channels + vCard | Generic nodes only | Open |
+| Assets hub | Dedicated gallery/management | Asset blocks only | Open |
+| Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
+| Live public links | Subtree-key live stream | Not implemented | Open |
+| Confidential shares | Password-sealed recipient snapshots | Not implemented | Open |
+| Shared spaces/presence | Isolated mirror + ephemeral carets | Sync RGA; no presence UI | Open |
+| Shares hub/inbox | All kinds + audit + incoming | Per-node static-link sheet only | Open |
+| Import | JSON/Markdown/Logseq/vCard/table | Source resolver only | Large gap |
+| Export | Rich multi-format/batch/workspace | Query Markdown + native public share | Large gap |
+| Workspace admin | Members/roles/key rotation/security | Sharing sheet + server/workspace management | Partial |
+| Plugins/workflows/console | Shipped web administration surfaces | No native equivalents | Open |
+| Offline/sync | Derived store + WS + status/activity | Local-first + WS + native status | Strong parity |
+| Capture | Web quick add | QS tiles, bubble, shortcuts, share intake | Mobile leads |
+| Home-screen widgets | Not applicable | Tasks/favorites/Inbox providers | Mobile leads; device pass needed |
+| Native sharing | Browser/public links | Multi-image intake + native sealed-link share | Mobile leads |
+| Appearance | Generated fleet themes | Same generated theme/accents | Shipped |
+| Accessibility | Responsive/focus/touch/text scale | 48dp work + 200% editor capture | Full TalkBack/VoiceOver pass open |
+
+## Prioritized action plan
+
+1. **Mobile correctness:** share intake (done) and sealed static links (this
+   branch). Acceptance: channel/crypto/API/widget regressions plus rendered UI.
+2. **Native capture parity:** true Android overlay and capture widget; retain
+   the existing tasks/favorites/Inbox widgets. Acceptance: Kotlin build, channel
+   contracts, and physical-device checklist.
+3. **Layout warnings:** wide auxiliary routes and readable Settings measure.
+   Acceptance: 390/768/1440 before/after captures and text-scale pass.
+4. **High-leverage editor parity:** global undo, real embeds, prose/condensed,
+   displayTemplate/citekey chrome, page context. Acceptance: behavior tests and
+   real editor flows, not placeholder surfaces.
+5. **Metadata and content:** complete property editors, tables, templates,
+   comments/history. Acceptance: every shipped web editor family has a native
+   equivalent or a recorded platform-specific interaction.
+6. **Workspace depth:** Sources/Contacts/Assets, recurrence, advanced views,
+   import/export, live/confidential/shared-space collaboration and presence.
+
+## Verified good
+
+- Real populated editor rendering, split/join/paste/save/readback, class
+  overflow, live query preview/revert, and open-node shelve.
+- Light/dark scheme consistency and editor 200%-text scroll access.
+- Home agenda, Tasks, Journal/calendar, Library recents/classes, quick capture,
+  Settings, and non-blocking sync chrome.
+- Incoming share custody/multi-image handling, native Android debug build.
+- Sealed artifact byte layout/AAD, out-of-subtree redaction, digest-only API,
+  populated share-sheet state, and analyzer.
+
+## Scope not covered
+
+- Physical Android/iOS devices, OEM share sheets/widgets, TalkBack/VoiceOver,
+  biometric hardware, RTL locales, and release-mode performance.
+- A credentialed real-relay sharing flow in this audit workspace. API calls are
+  scripted to the current contract; no owner's live content was read or shared.
+- Full visual capture of every web surface. Web behavior was inventoried from
+  current code and normative shipped contracts; Flutter surfaces were captured
+  directly. The final after-walk result and limitations are recorded below.
+
+## Final verification
+
+- `flutter analyze`: clean.
+- Eight intent/share regressions, three bubble-channel regressions, 18
+  navigation regressions, and four wide-layout regressions: green.
+- Strict compositor walk: every step completed, `stepFailed=false`. Valid
+  after-captures include New task, Cards, Graph, quick capture, and the sealed
+  public-share sheet at 390px, plus editor tablet/desktop states.
+- Android debug APK: builds with the overlay and Quick capture, Tasks,
+  Favorites, and Inbox widgets.
+- Physical overlay/widget/OEM verification remains a required device pass; it
+  is not claimed here.

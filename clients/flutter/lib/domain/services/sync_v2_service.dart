@@ -235,6 +235,10 @@ class SyncV2Service {
     return rows.first['value'] as String?;
   }
 
+  /// The applied relay cursor used to authenticate a share's source revision.
+  Future<int> sourceRevision(String workspaceId) =>
+      _watermarks.getCursorSeq(workspaceId);
+
   /// The local derived store changed (a batch applied or a snapshot
   /// restored): notify the change bus so live query views re-run
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).

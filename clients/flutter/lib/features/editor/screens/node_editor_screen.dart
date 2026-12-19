@@ -613,8 +613,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     );
   }
 
-  void _openShareSheet() {
-    SharesBottomSheet.show(context, nodeUuid: widget.nodeUuid);
+  Future<void> _openShareSheet() async {
+    if (_dirty && !await _save()) return;
+    if (!mounted) return;
+    await SharesBottomSheet.show(context, nodeUuid: widget.nodeUuid);
   }
 
   List<BlockNode> _nodesToBlockTree(

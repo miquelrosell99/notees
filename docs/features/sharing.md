@@ -23,6 +23,8 @@ Anyone holding the complete unguessable URL (with its fragment key) can read tha
 
 Versioned artifacts authenticate the workspace id, root id, source revision, and export time as AES-GCM associated data. References to nodes outside the exported subtree—including mentions, class links, embeds, relation values, and qualifiers—are redacted without revealing the target's title or private id. In-subtree references resolve normally.
 
+The Flutter editor's **Share** action publishes the same versioned static snapshots. It flushes pending edits first, renders the subtree locally, supports the same expiry and optional view caps, and opens the operating system's share sheet with the full fragment-bearing URL. New links can also be copied; older management rows retain lifecycle metadata and revocation only, because their raw token is unavailable. Flutter currently publishes static links; live links, confidential shares, and shared spaces use the web client.
+
 ### Live links
 
 A **Live** link registers (or reuses) a random **subtree capability key** bound to that page, records the binding in the sealed log (`workspace.capability.set`), seals an initial `{ v: 1, rootNodeId, html, nodes }` bundle under the subtree key, and mints a `mode: "live"` link whose `#fragment` carries the subtree key.

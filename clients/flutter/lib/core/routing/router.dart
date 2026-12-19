@@ -93,6 +93,17 @@ CustomTransitionPage<void> _pushTransitionPage({
   );
 }
 
+/// Raw Navigator routes use the same wide-window register as GoRouter detail
+/// routes instead of hugging the left edge outside the router's page builder.
+MaterialPageRoute<T> wideDetailRoute<T>({
+  required Widget child,
+  double contentWidth = 600,
+}) {
+  return MaterialPageRoute<T>(
+    builder: (_) => WideConstrained(maxWidth: contentWidth, child: child),
+  );
+}
+
 GoRouter createRouter({required AuthProvider authProvider}) {
   return GoRouter(
     navigatorKey: apiErrorNavigatorKey,
@@ -119,9 +130,7 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         }
       }
 
-      if (authenticated &&
-          !onboardingCompleted &&
-          path != Routes.onboarding) {
+      if (authenticated && !onboardingCompleted && path != Routes.onboarding) {
         return Routes.onboarding;
       }
 
@@ -177,10 +186,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
       ),
       GoRoute(
         path: Routes.about,
-        pageBuilder: (context, state) => _pushTransitionPage(
-          key: state.pageKey,
-          child: const AboutScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _pushTransitionPage(key: state.pageKey, child: const AboutScreen()),
       ),
       GoRoute(
         path: Routes.archived,
@@ -219,10 +226,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
       ),
       GoRoute(
         path: Routes.trash,
-        pageBuilder: (context, state) => _pushTransitionPage(
-          key: state.pageKey,
-          child: const TrashScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _pushTransitionPage(key: state.pageKey, child: const TrashScreen()),
       ),
       GoRoute(
         path: '${Routes.editor}/:nodeUuid',
@@ -266,10 +271,8 @@ GoRouter createRouter({required AuthProvider authProvider}) {
       ),
       GoRoute(
         path: Routes.cards,
-        pageBuilder: (context, state) => _pushTransitionPage(
-          key: state.pageKey,
-          child: const CardsScreen(),
-        ),
+        pageBuilder: (context, state) =>
+            _pushTransitionPage(key: state.pageKey, child: const CardsScreen()),
       ),
       GoRoute(
         path: Routes.cardsReview,
@@ -337,7 +340,10 @@ class _JournalRedirectState extends State<_JournalRedirect> {
     if (auth.dio == null) return;
 
     try {
-      final journal = await NodeRepository(dio: auth.dio!, syncService: auth.syncService).getOrCreateDailyJournal(DateTime.now());
+      final journal = await NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      ).getOrCreateDailyJournal(DateTime.now());
       if (mounted) {
         context.go('${Routes.editor}/${journal.uuid}');
       }
@@ -350,8 +356,6 @@ class _JournalRedirectState extends State<_JournalRedirect> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
-    );
+    return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }
 }

@@ -20,6 +20,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,11 +49,15 @@ import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
+import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
+import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
+import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
 import 'package:notees/shared/widgets/sync_status.dart';
 
@@ -683,6 +688,11 @@ Future<void> main() async {
 
     await step('cards', () async {
       GoRouter.of(shellContext(tester)).push(Routes.cards);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(CardsScreen)),
+        waitingFor: 'the Cards route',
+      );
       await tester.pump(const Duration(milliseconds: 800));
       await pause('12-cards', size: '390x844');
       await capture('12-cards');
@@ -691,6 +701,11 @@ Future<void> main() async {
 
     await step('graph', () async {
       GoRouter.of(shellContext(tester)).push(Routes.graph);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(GraphScreen)),
+        waitingFor: 'the Graph route',
+      );
       await tester.pump(const Duration(milliseconds: 1500));
       await pause('13-graph', size: '390x844');
       await capture('13-graph');
@@ -724,11 +739,77 @@ Future<void> main() async {
       GoRouter.of(shellContext(tester)).go(Routes.dashboard);
       await tester.pump(const Duration(milliseconds: 600));
       await ensureNav(tester);
+      await tester.tap(find.text('Home'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byTooltip('Capture'));
       await pump(tester);
       await pause('17-quick-capture', size: '390x844');
       await capture('17-quick-capture');
       await popTop(tester);
+    });
+
+    await step('sealed public share sheet', () async {
+      GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+      await tester.pump(const Duration(milliseconds: 400));
+      await ensureNav(tester);
+      final shareDio = Dio(
+        BaseOptions(baseUrl: 'https://notees.example.com/api'),
+      );
+      shareDio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                data: {
+                  'shares': [
+                    {
+                      'id': 'share-1',
+                      'nodeId': SystemPageUuids.inbox,
+                      'workspaceId': 'workspace-1',
+                      'createdAt': 1000,
+                      'expiresAt': null,
+                      'revokedAt': null,
+                      'hasArtifact': true,
+                      'sealedAt': 900,
+                      'mode': 'snapshot',
+                    },
+                  ],
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final shareAuth = _AuditShareAuthProvider(
+        preferences: prefs,
+        dioOverride: shareDio,
+        syncOverride: auth.syncService!,
+      );
+      unawaited(
+        showModalBottomSheet<void>(
+          context: shellContext(tester),
+          isScrollControlled: true,
+          builder: (_) => ChangeNotifierProvider<AuthProvider>.value(
+            value: shareAuth,
+            child: const SharesBottomSheet(nodeUuid: SystemPageUuids.inbox),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+      expect(find.text('Share public snapshot'), findsOneWidget);
+      expect(
+        find.text('Sealed snapshot · full URL available only when minted'),
+        findsOneWidget,
+      );
+      await pause('25-public-share', size: '390x844');
+      await capture('25-public-share');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump(const Duration(milliseconds: 400));
     });
 
     await step('settings + sync section', () async {
@@ -865,9 +946,35 @@ Future<void> main() async {
     });
 
     debugPrint('Audit walk complete. stepFailed=$stepFailed');
+    expect(
+      stepFailed,
+      isFalse,
+      reason: 'every visual-audit step must complete',
+    );
   }, timeout: const Timeout(Duration(minutes: 30)));
 
   debugDefaultTargetPlatformOverride = null;
+}
+
+class _AuditShareAuthProvider extends AuthProvider {
+  _AuditShareAuthProvider({
+    required SharedPreferences preferences,
+    required this.dioOverride,
+    required this.syncOverride,
+  }) : super(
+         serverRepository: ServerRepository(prefs: preferences),
+         secureStorage: const SecureStorage(),
+         prefs: preferences,
+       );
+
+  final Dio dioOverride;
+  final SyncV2Service syncOverride;
+
+  @override
+  Dio get dio => dioOverride;
+
+  @override
+  SyncV2Service get syncService => syncOverride;
 }
 
 String _todayLabel() => DateFormat.yMMMMEEEEd().format(DateTime.now());

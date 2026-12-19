@@ -1,15 +1,17 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 
+import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/share_repository.dart';
-import '../../auth/providers/auth_provider.dart';
-import '../../../shared/widgets/fleet_card.dart';
+import '../../../domain/services/share_publisher.dart';
 import '../../../shared/widgets/bottom_sheet_drag_handle.dart';
+import '../../../shared/widgets/fleet_card.dart';
+import '../../auth/providers/auth_provider.dart';
 
-/// Bottom sheet for creating and revoking public share links for a node.
+/// Publishes and manages client-sealed static public snapshots.
 class SharesBottomSheet extends StatefulWidget {
   const SharesBottomSheet({super.key, required this.nodeUuid});
 
@@ -20,6 +22,7 @@ class SharesBottomSheet extends StatefulWidget {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -32,11 +35,13 @@ class SharesBottomSheet extends StatefulWidget {
 }
 
 class _SharesBottomSheetState extends State<SharesBottomSheet> {
+  final _maxAccessesController = TextEditingController();
   List<Share> _shares = [];
+  final _sessionUrls = <String, String>{};
   bool _loading = true;
+  bool _busy = false;
   String? _error;
-  bool _hasExpiry = false;
-  DateTime? _expiry;
+  String _expiresIn = 'never';
 
   @override
   void initState() {
@@ -44,14 +49,20 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
     _loadShares();
   }
 
+  @override
+  void dispose() {
+    _maxAccessesController.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadShares() async {
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
-
     setState(() => _loading = true);
     try {
-      final repo = ShareRepository(dio: auth.dio!);
-      final shares = await repo.fetchNodeShares(widget.nodeUuid);
+      final shares = await ShareRepository(
+        dio: auth.dio!,
+      ).fetchNodeShares(widget.nodeUuid);
       if (mounted) {
         setState(() {
           _shares = shares;
@@ -65,87 +76,138 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
     }
   }
 
+  int? _expiryTimestamp() {
+    final days = switch (_expiresIn) {
+      'day' => 1,
+      'week' => 7,
+      'month' => 30,
+      _ => 0,
+    };
+    if (days == 0) return null;
+    return DateTime.now().add(Duration(days: days)).millisecondsSinceEpoch;
+  }
+
+  int? _maxAccesses() {
+    final raw = _maxAccessesController.text.trim();
+    if (raw.isEmpty) return null;
+    final value = int.tryParse(raw);
+    if (value == null || value < 1) {
+      throw const FormatException('Maximum views must be a positive number');
+    }
+    return value;
+  }
+
   Future<void> _createShare() async {
     final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
-
-    setState(() => _loading = true);
+    final sync = auth.syncService;
+    if (auth.dio == null || sync == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final repo = ShareRepository(dio: auth.dio!);
-      final expiryDate = _hasExpiry && _expiry != null
-          ? _expiry!.toUtc().toIso8601String()
-          : null;
-      final share = await repo.createShare(
-        widget.nodeUuid,
-        expiryDate: expiryDate,
-      );
-      if (share.url != null && share.url!.isNotEmpty) {
-        await share_plus.SharePlus.instance.share(
-          share_plus.ShareParams(uri: Uri.parse(share.url!)),
-        );
+      final workspaceId = await sync.getWorkspaceId();
+      if (workspaceId == null) {
+        throw StateError('Open a workspace before publishing');
       }
+      final repository = NodeRepository(dio: auth.dio!, syncService: sync);
+      final content = await repository.fetchPageContent(widget.nodeUuid);
+      final sourceRevision = await sync.sourceRevision(workspaceId);
+      final sealedAt = DateTime.now().millisecondsSinceEpoch;
+      final sealed = await sealShareSnapshot(
+        workspaceId: workspaceId,
+        nodeId: widget.nodeUuid,
+        sourceRevision: sourceRevision,
+        sealedAt: sealedAt,
+        html: renderShareSnapshotHtml(content.node),
+      );
+      final repositoryShares = ShareRepository(dio: auth.dio!);
+      final share = await repositoryShares.createSealedSnapshot(
+        nodeId: widget.nodeUuid,
+        artifact: sealed.artifact,
+        sourceRevision: sourceRevision,
+        sealedAt: sealedAt,
+        expiresAt: _expiryTimestamp(),
+        maxAccesses: _maxAccesses(),
+      );
+      final url = repositoryShares.fullShareUrl(share, sealed.key);
       if (!mounted) return;
+      setState(() => _sessionUrls[share.id] = url);
       await _loadShares();
+      await share_plus.SharePlus.instance.share(
+        share_plus.ShareParams(
+          uri: Uri.parse(url),
+          title: 'Shared from Notees',
+        ),
+      );
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copy(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Full link copied, including its key')),
+      );
     }
   }
 
   Future<void> _revokeShare(Share share) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Revoke public link?'),
+        content: const Text(
+          'Anyone holding this link loses access on their next request.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep link'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Revoke'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
-
-    setState(() => _loading = true);
+    setState(() => _busy = true);
     try {
-      final repo = ShareRepository(dio: auth.dio!);
-      await repo.revokeShare(share.shareUuid);
+      await ShareRepository(dio: auth.dio!).revokeShare(share.id);
       if (!mounted) return;
+      setState(() => _sessionUrls.remove(share.id));
       await _loadShares();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _pickExpiry() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: now.add(const Duration(days: 7)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
-    );
-    if (!mounted) return;
-    if (picked != null) {
-      setState(() {
-        _expiry = picked;
-        _hasExpiry = true;
-      });
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const BottomSheetDragHandle(),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Share page',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    'Share public snapshot',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -155,6 +217,13 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              'A static, read-only copy sealed on this device. The key travels only in the link fragment; the server stores ciphertext and a token digest.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: 16),
             FleetCard(
               child: Padding(
@@ -162,93 +231,171 @@ class _SharesBottomSheetState extends State<SharesBottomSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: _hasExpiry,
-                          onChanged: (value) =>
-                              setState(() => _hasExpiry = value ?? false),
-                        ),
-                        const Expanded(child: Text('Set expiry date')),
-                      ],
-                    ),
-                    if (_hasExpiry) ...[
-                      const SizedBox(height: 8),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          _expiry == null
-                              ? 'Select date'
-                              : _expiry!.toIso8601String().split('T').first,
-                        ),
-                        trailing: Icon(MdiIcons.calendarOutline),
-                        onTap: _pickExpiry,
+                    DropdownButtonFormField<String>(
+                      initialValue: _expiresIn,
+                      decoration: const InputDecoration(
+                        labelText: 'Link expiry',
                       ),
-                    ],
+                      items: const [
+                        DropdownMenuItem(value: 'never', child: Text('Never')),
+                        DropdownMenuItem(value: 'day', child: Text('24 hours')),
+                        DropdownMenuItem(value: 'week', child: Text('7 days')),
+                        DropdownMenuItem(
+                          value: 'month',
+                          child: Text('30 days'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (value) =>
+                                setState(() => _expiresIn = value ?? 'never'),
+                    ),
                     const SizedBox(height: 12),
+                    TextField(
+                      controller: _maxAccessesController,
+                      enabled: !_busy,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Maximum views (optional)',
+                        hintText: 'No view limit',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     FilledButton.icon(
-                      onPressed: _createShare,
-                      icon: Icon(MdiIcons.link),
-                      label: const Text('Create public link'),
+                      onPressed: _busy ? null : _createShare,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(MdiIcons.shareVariant),
+                      label: Text(_busy ? 'Working…' : 'Create and share link'),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-            Text(
-              'Active shares',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.35,
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
               ),
-              child: _buildSharesList(colors),
-            ),
+            const SizedBox(height: 20),
+            Text('Links', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            _buildSharesList(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSharesList(ColorScheme colors) {
+  Widget _buildSharesList() {
     if (_loading && _shares.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-
-    if (_error != null) {
-      return Center(
-        child: Text(_error!, style: TextStyle(color: colors.error)),
+    if (_shares.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('No public links yet'),
       );
     }
+    return Column(
+      children: [
+        for (final share in _shares) ...[
+          _ShareRow(
+            share: share,
+            url: _sessionUrls[share.id],
+            busy: _busy,
+            onCopy: () => _copy(_sessionUrls[share.id]!),
+            onShare: () => share_plus.SharePlus.instance.share(
+              share_plus.ShareParams(uri: Uri.parse(_sessionUrls[share.id]!)),
+            ),
+            onRevoke: () => _revokeShare(share),
+          ),
+          const Divider(height: 1),
+        ],
+      ],
+    );
+  }
+}
 
-    if (_shares.isEmpty) {
-      return const Center(child: Text('No active shares'));
-    }
+class _ShareRow extends StatelessWidget {
+  const _ShareRow({
+    required this.share,
+    required this.url,
+    required this.busy,
+    required this.onCopy,
+    required this.onShare,
+    required this.onRevoke,
+  });
 
-    return ListView.builder(
-      shrinkWrap: true,
-      itemCount: _shares.length,
-      itemBuilder: (context, index) {
-        final share = _shares[index];
-        return ListTile(
-          title: Text(
-            share.url ?? 'Share link',
-            maxLines: 1,
+  final Share share;
+  final String? url;
+  final bool busy;
+  final VoidCallback onCopy;
+  final Future<void> Function() onShare;
+  final VoidCallback onRevoke;
+
+  @override
+  Widget build(BuildContext context) {
+    final created = DateTime.fromMillisecondsSinceEpoch(share.createdAt);
+    final status = share.active
+        ? 'Created ${created.toLocal().toIso8601String().split('T').first}'
+        : 'Revoked';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(status),
+          const SizedBox(height: 4),
+          Text(
+            url ??
+                (share.active
+                    ? 'Sealed snapshot · full URL available only when minted'
+                    : 'This link no longer resolves'),
+            maxLines: url == null ? 2 : 3,
             overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
-          subtitle: Text(share.expiryDate ?? 'No expiry'),
-          trailing: IconButton(
-            icon: Icon(MdiIcons.deleteOutline),
-            tooltip: 'Delete',
-            onPressed: () => _revokeShare(share),
-          ),
-        );
-      },
+          if (share.active)
+            Wrap(
+              spacing: 4,
+              children: [
+                if (url != null) ...[
+                  TextButton.icon(
+                    onPressed: onCopy,
+                    icon: Icon(MdiIcons.contentCopy, size: 18),
+                    label: const Text('Copy'),
+                  ),
+                  TextButton.icon(
+                    onPressed: onShare,
+                    icon: Icon(MdiIcons.shareVariant, size: 18),
+                    label: const Text('Share'),
+                  ),
+                ],
+                TextButton.icon(
+                  onPressed: busy ? null : onRevoke,
+                  icon: Icon(MdiIcons.linkVariantOff, size: 18),
+                  label: const Text('Revoke'),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

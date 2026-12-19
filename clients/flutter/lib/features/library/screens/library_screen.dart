@@ -179,8 +179,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     HapticFeedback.lightImpact();
     final dateFormat = context.read<SettingsProvider>().dateFormat;
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _NodeListScreen(
+      wideDetailRoute<void>(
+        child: _NodeListScreen(
           title: 'Pages',
           nodes: _rootPages,
           onNodeTap: _openNode,
@@ -197,8 +197,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void _openAllClasses() {
     HapticFeedback.lightImpact();
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _NodeListScreen(
+      wideDetailRoute<void>(
+        child: _NodeListScreen(
           title: 'Classes',
           nodes: _classes,
           onNodeTap: _showClassNodes,

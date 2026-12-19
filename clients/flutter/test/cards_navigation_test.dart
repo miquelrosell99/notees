@@ -88,6 +88,29 @@ void main() {
       expect(find.byType(LibraryScreen), findsOneWidget);
     });
 
+    testWidgets('tab create actions never share the global Capture FAB target', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200.0, 1800.0);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(appWithShell(initialIndex: 1));
+      await tester.pump();
+      expect(find.byTooltip('Create task'), findsOneWidget);
+      expect(find.byTooltip('Capture'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(appWithShell(initialIndex: 3));
+      await tester.pump();
+      expect(find.byTooltip('New page'), findsOneWidget);
+      expect(find.byTooltip('Capture'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(appWithShell());
+      await tester.pump();
+      expect(find.byTooltip('Capture'), findsOneWidget);
+    });
+
     testWidgets('the Home agenda renders with the honest empty line', (tester) async {
       tester.view.physicalSize = const Size(1200.0, 1800.0);
       addTearDown(tester.view.resetPhysicalSize);
