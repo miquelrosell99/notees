@@ -1802,6 +1802,48 @@ export class LocalWorkspace {
     return { id, deleted: true, permanent };
   }
 
+  /** The trash-empty preview: soft-trashed roots carrying a live node row. */
+  trashedRootCount(): number {
+    return (
+      this.store.database
+        .prepare(
+          "SELECT COUNT(*) AS n FROM trash t JOIN node nd ON nd.id = t.node_id WHERE t.is_permanent = 0",
+        )
+        .get() as { n: number }
+    ).n;
+  }
+
+  /**
+   * Empty the trash — emit the `trash.empty` op (the web Trash hub's "Empty
+   * trash" gesture): at apply time every soft-trashed subtree is permanently
+   * deleted, the whole subtree riding each root like `object.delete
+   * {permanent: true}`. The set is apply-time, not authored — the envelope
+   * stays tiny at any trash size.
+   */
+  async emptyTrash(): Promise<{ emptied: number }> {
+    const emptied = this.trashedRootCount();
+    await this.submit("trash.empty", {}, []);
+    return { emptied };
+  }
+
+  /**
+   * Batched content read for table listings: one query for every id (the
+   * listing projection carries no contentAst, and deriving display names for
+   * a big listing one `getObject` per row is minutes at trash scale).
+   */
+  contentsFor(ids: string[]): Map<string, ContentAst> {
+    const found = new Map<string, ContentAst>();
+    if (ids.length === 0) return found;
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = this.store.database
+      .prepare(`SELECT id, content FROM node WHERE id IN (${placeholders})`)
+      .all(...ids) as { id: string; content: string | null }[];
+    for (const row of rows) {
+      found.set(row.id, JSON.parse(row.content ?? "[]") as ContentAst);
+    }
+    return found;
+  }
+
   async restoreObject(id: string): Promise<{ object: unknown }> {
     this.requireNode(id);
     await this.submit("object.restore", { objectId: id }, [id]);

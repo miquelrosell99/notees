@@ -1195,7 +1195,7 @@ class TestTrashEmptyFixture:
         assert restored is not None
         assert (restored.is_active, restored.is_embedded) == (True, False)
 
-    def test_retention_rows_are_exactly_the_two_emptied_roots_and_permanent(self, store: LocalStore) -> None:
+    def test_hard_deletes_record_no_retention_rows(self, store: LocalStore) -> None:
         self._replay(store)
         fixture_ids = (self.A, self.A_CHILD, self.B, self.B_CHILD, self.C)
         rows = [
@@ -1203,7 +1203,7 @@ class TestTrashEmptyFixture:
             for (node_id, is_permanent) in raw(store, "SELECT node_id, is_permanent FROM trash ORDER BY node_id")
             if node_id in fixture_ids
         ]
-        assert rows == [(self.A, 1), (self.B, 1)]
+        assert rows == []
 
     def test_a_second_empty_with_a_fresh_envelope_is_a_no_op(self, store: LocalStore) -> None:
         self._replay(store)

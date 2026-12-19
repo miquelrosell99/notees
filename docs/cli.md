@@ -198,7 +198,7 @@ $ notees object delete 01a0dd78-cd48-73d5-87d6-8f650e8d7487 --yes
 deleted 01a0dd78-cd48-73d5-87d6-8f650e8d7487
 ```
 
-Delete is a **trash, not a purge**: the node and its subtree go inactive (`isActive: false`, still retrievable via `object get`) until retention cleans up. `--permanent --yes` hard-deletes and says "unrecoverable" in the preview.
+Delete is a **trash, not a purge**: the node and its subtree go inactive (`isActive: false`, still retrievable via `object get`) until you restore it or purge it. `--permanent --yes` hard-deletes and says "unrecoverable" in the preview.
 
 **Restore.** The trash is recoverable — `object list --trashed` shows it, `object restore <id>…` brings nodes back:
 
@@ -211,7 +211,16 @@ $ notees object restore 01a0dd78-cd48-73d5-87d6-8f650e8d7487
 01a0dd78-cd48-73d5-87d6-8f650e8d7487
 ```
 
-Restore is **whole-tree**: children trashed with the node come back (tree placement intact); a child trashed on its own earlier stays trashed until you restore it. A permanently deleted node is gone — restore fails loud (exit 1). `object list` also filters `--parent <id>` for direct-children scans.
+Restore is **whole-tree**: children trashed with the node come back (tree placement intact); a child trashed on its own earlier stays trashed until you restore it. A permanently deleted node is gone — restore fails loud (exit 1). Ids are trimmed, so a batch file with CRLF line endings works verbatim. `object list` also filters `--parent <id>` for direct-children scans.
+
+**Empty the trash.** `notees trash empty` permanently deletes EVERY trashed subtree — the web Trash hub's "Empty trash" gesture as a command (the `trash.empty` op). It previews the trashed count and refuses without `--yes` (or a TTY y/N), exactly like `object delete --permanent`:
+
+```console
+$ notees trash empty --yes
+trash emptied — 2 objects permanently deleted
+```
+
+A hard delete leaves nothing behind — no tombstone, no retention row; the op log carries the deletion.
 
 **8. Watch the log grow.** The relay is the authority; the CLI keeps a local cursor per profile:
 
@@ -221,7 +230,7 @@ server http://localhost:8477: 54 envelopes (restoreEpoch 0)
 local cursor: seq 0 — 54 behind
 ```
 
-Useful supporting commands: `notees object list --isEmbedded --q <text> --limit 20 --cursor <id>` (add `--all` to follow the cursor to exhaustion; `--parent <id>` and `--trashed` filter direct children and the trash), `notees object get <id>` (`--ids <uuid…>` fetches many, in order), `notees object create --id <uuid>` (create with an exact UUID — deterministic date-chain or idempotent import ids; exit 4 if it already exists), `notees object children <id>`, `notees object restore <id>…`, `notees object property set|delete <id> <schema> <value> [--idx N]`, `notees object update <id> --name … --isEmbedded|--no-isEmbedded --icon … --color …` (`--color` takes a preset token — `red orange yellow green teal sky blue purple pink gray` — or a custom `#RRGGBB` hex; `--color none` clears; this is also promotion/demotion — flipping the embedding flag in place, identity and links intact; see [features/pages.md](features/pages.md#promotion-and-demotion)), and `notees ops [opType]` — the operation catalog (one-line description, example payload, affected-node shape per op) that backs the shell's `submitOp`.
+Useful supporting commands: `notees object list --isEmbedded --q <text> --limit 20 --cursor <id>` (add `--all` to follow the cursor to exhaustion; `--parent <id>` and `--trashed` filter direct children and the trash), `notees object get <id>` (`--ids <uuid…>` fetches many, in order), `notees object create --id <uuid>` (create with an exact UUID — deterministic date-chain or idempotent import ids; exit 4 if it already exists), `notees object children <id>`, `notees object restore <id>…`, `notees trash empty` (permanently delete every trashed subtree — preview-first), `notees object property set|delete <id> <schema> <value> [--idx N]`, `notees object update <id> --name … --isEmbedded|--no-isEmbedded --icon … --color …` (`--color` takes a preset token — `red orange yellow green teal sky blue purple pink gray` — or a custom `#RRGGBB` hex; `--color none` clears; this is also promotion/demotion — flipping the embedding flag in place, identity and links intact; see [features/pages.md](features/pages.md#promotion-and-demotion)), and `notees ops [opType]` — the operation catalog (one-line description, example payload, affected-node shape per op) that backs the shell's `submitOp`.
 
 ## Reading tracker + KOReader
 

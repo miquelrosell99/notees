@@ -593,8 +593,12 @@ CREATE TABLE IF NOT EXISTS local_op_log (
     pushed_at INTEGER
 );
 
--- Soft-delete retention. is_permanent distinguishes trash rows recorded for
--- retention cleanup before a hard delete from plain soft deletes.
+-- Soft-delete retention. is_permanent distinguishes plain soft deletes (0)
+-- from the retired permanent-retention tombstone (1): hard deletes record NO
+-- row — nothing read the tombstone (the trash listing filters it out, a
+-- restore of a purged id fails on the missing node row, and the Flutter
+-- implementation never wrote it). Rows with 1 are legacy-only, written by
+-- pre-retirement builds and swept at store open (scrubTrashTombstones).
 CREATE TABLE IF NOT EXISTS trash (
     node_id TEXT PRIMARY KEY,
     deleted_at TEXT NOT NULL,

@@ -671,9 +671,13 @@ async function objectChildren(ctx: CommandContext, id: string, options: {
  */
 async function objectRestore(ctx: CommandContext, ids: string[]): Promise<void> {
   if (ids.length === 0) failUsage("object restore requires at least one id");
+  // Ids arrive verbatim from the shell — a CRLF-batch file hands us
+  // "\r"-laden arguments that fail as "does not exist"; trim each.
+  const cleanIds = ids.map((raw) => raw.trim());
+  if (cleanIds.some((id) => id.length === 0)) failUsage("object restore received an empty id");
   const restored: Array<Record<string, unknown>> = [];
   const local = await ctx.local();
-  for (const id of ids) {
+  for (const id of cleanIds) {
     const body = await local.restoreObject(id);
     restored.push(body.object as Record<string, unknown>);
   }
@@ -941,9 +945,10 @@ async function fetchObjectNames(ctx: CommandContext, ids: readonly string[]): Pr
 /**
  * Display name for every NAME-less row of a table listing, derived from the
  * row's rich tokens with mentions resolved live. Rows that carry no
- * contentAst (the list endpoint's summary projection) are re-read one GET
- * each first — they are the rare case. Returns only the name-less rows:
- * named rows render their API name unchanged.
+ * contentAst (the list endpoint's summary projection) are content-read in
+ * ONE batched query first — at trash scale (tens of thousands of rows) the
+ * one-get-per-row shape was a minutes-long listing. Returns only the
+ * name-less rows: named rows render their API name unchanged.
  */
 async function resolveNamelessDisplayNames(
   ctx: CommandContext,
@@ -957,21 +962,15 @@ async function resolveNamelessDisplayNames(
     if (row.contentAst === undefined) needsAst.set(String(row.id), row);
     else for (const target of mentionTargetIds(row.contentAst)) targets.add(target);
   }
-  const astQueue = [...needsAst.keys()];
-  await Promise.all(
-    Array.from({ length: Math.min(8, astQueue.length) }, async () => {
-      for (let id = astQueue.pop(); id !== undefined; id = astQueue.pop()) {
-        try {
-          const body = await local.getObject(id);
-          const row = needsAst.get(id)!;
-          row.contentAst = (body.object as Record<string, unknown>).contentAst ?? null;
-          for (const target of mentionTargetIds(row.contentAst)) targets.add(target);
-        } catch {
-          // unresolvable row stays name-less
-        }
-      }
-    }),
-  );
+  // One query for every name-less row's content — a row the listing raced
+  // out of existence stays name-less (the old per-row getObject's catch).
+  const asts = local.contentsFor([...needsAst.keys()]);
+  for (const [id, row] of needsAst) {
+    const ast = asts.get(id);
+    if (ast === undefined) continue;
+    row.contentAst = ast;
+    for (const target of mentionTargetIds(ast)) targets.add(target);
+  }
   const mentionNames = await fetchObjectNames(ctx, [...targets]);
   const resolved = new Map<string, string>();
   for (const row of nameless) {
@@ -991,7 +990,9 @@ async function resolveNamelessDisplayNames(
   return resolved;
 }
 
-async function objectDelete(ctx: CommandContext, id: string, options: { permanent?: boolean; yes?: boolean }): Promise<void> {
+async function objectDelete(ctx: CommandContext, rawId: string, options: { permanent?: boolean; yes?: boolean }): Promise<void> {
+  const id = rawId.trim();
+  if (id.length === 0) failUsage("object delete received an empty id");
   const permanent = options.permanent === true;
   if (options.yes !== true) {
     // Blast-radius preview — the confirm seam prompts y/N only on an
@@ -1018,6 +1019,37 @@ async function objectDelete(ctx: CommandContext, id: string, options: { permanen
   const result = await local.deleteObject(id, { permanent });
   await warnIfPushPending(ctx, local);
   emit(ctx, `deleted ${result.id}${result.permanent ? " (permanent)" : ""}\n`, result);
+}
+
+/**
+ * `notees trash empty` — the web Trash hub's "Empty trash" gesture: emit the
+ * `trash.empty` op, which permanently deletes EVERY soft-trashed subtree at
+ * apply time (the subtree rides each root, like `object.delete {permanent:
+ * true}`). Preview-first like the per-object permanent delete.
+ */
+async function trashEmpty(ctx: CommandContext, options: { yes?: boolean }): Promise<void> {
+  const local = await ctx.local();
+  const trashed = local.trashedRootCount();
+  if (trashed === 0) {
+    emit(ctx, "trash is already empty\n", { emptied: 0 });
+    return;
+  }
+  if (options.yes !== true) {
+    await confirmDestructive(ctx, options, {
+      preview: `About to permanently delete ${trashed} trashed object${trashed === 1 ? "" : "s"} (unrecoverable).`,
+      refusal:
+        `Refusing to empty the trash (${trashed} trashed objects) without confirmation.\n` +
+        "Re-run with --yes to proceed.\n",
+      detail: { trashed },
+    });
+  }
+  const result = await local.emptyTrash();
+  await warnIfPushPending(ctx, local);
+  emit(
+    ctx,
+    `trash emptied — ${result.emptied} object${result.emptied === 1 ? "" : "s"} permanently deleted\n`,
+    result,
+  );
 }
 
 async function objectList(ctx: CommandContext, options: {
@@ -2344,7 +2376,7 @@ async function runWordServe(command: Command, options: { port?: string; restart?
 }
 
 /** CLI release version — aligned with the server release train. */
-export const CLI_VERSION = "4.7.3";
+export const CLI_VERSION = "4.7.4";
 
 /** "3.0.0-m1" → [3, 0] (major, minor) for the drift comparison. */
 function versionMajorMinor(version: string): [number, number] {
@@ -6355,6 +6387,7 @@ const HELP_ROWS: Record<string, { flags: string }> = {
   journal: { flags: "--limit" },
   class: { flags: "list --tree · remap --dry-run · set-extends · render-as" },
   tag: { flags: "assign · unassign" },
+  trash: { flags: "empty --yes" },
   workflow: { flags: "list · enable <id> · disable <id>" },
   feature: { flags: "list · enable <feature> · disable <feature>" },
   auth: { flags: "login · store --key-stdin · status · key show" },
@@ -6725,6 +6758,15 @@ function buildProgram(): Command {
     )
     .action(async (options: object, command: Command) => {
       await objectList(ctxOf(command), options);
+    });
+
+  const trash = program.command("trash").description("trash operations (list it with `object list --trashed`)");
+  trash
+    .command("empty")
+    .description("permanently delete every trashed object — the trash.empty op (unrecoverable; --yes or the TTY y/N prompt confirms)")
+    .option("--yes", "confirm the destructive action", false)
+    .action(async (options: { yes?: boolean }, command: Command) => {
+      await trashEmpty(ctxOf(command), options);
     });
 
   program

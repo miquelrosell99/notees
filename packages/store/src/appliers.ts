@@ -1258,20 +1258,21 @@ function applyObjectDelete(db: StoreDatabase, env: Envelope): ChangeSummary {
 }
 
 /**
- * Hard-delete a subtree and record the root's permanent retention row —
- * the shared body of `object.delete {permanent: true}` and `trash.empty`
- * (SCHEMA.md deletion semantics). Every descendant table owned by the
- * subtree is purged; incoming references from SURVIVING nodes keep their
- * rows (PB1 — see the object.delete applier's comment) and the alias/edge
- * projections are re-materialized for the deleted id set. The purge also
- * rebuilds node_stats for everything that lost a count: the subtree's edge
- * targets (backlinks) and its ancestors (descendant counts).
+ * Hard-delete a subtree — the shared body of `object.delete {permanent:
+ * true}` and `trash.empty` (SCHEMA.md deletion semantics). Every descendant
+ * table owned by the subtree is purged; incoming references from SURVIVING
+ * nodes keep their rows (PB1 — see the object.delete applier's comment) and
+ * the alias/edge projections are re-materialized for the deleted id set. The
+ * purge also rebuilds node_stats for everything that lost a count: the
+ * subtree's edge targets (backlinks) and its ancestors (descendant counts).
+ * A hard delete records NO trash row: nothing reads the historical
+ * `is_permanent = 1` retention rows (the trash listing filters them out,
+ * restore fails on the missing node row, and Flutter never wrote them), so
+ * the retention artifact is retired — the log carries the deletion, the
+ * projection records nothing (see scrubTrashTombstones for the legacy-row
+ * sweep).
  */
 function permanentlyDeleteSubtree(db: StoreDatabase, objectId: string, ts: string): void {
-  db.prepare(
-    "INSERT OR REPLACE INTO trash (node_id, deleted_at, is_permanent) VALUES (?, ?, 1)",
-  ).run(objectId, ts);
-
   const ids = subtreeIdsDepthDesc(db, objectId);
   // Everything that loses a materialized count in this purge, collected
   // BEFORE the rows die: the subtree's edge targets lose backlinks and the
@@ -1351,7 +1352,10 @@ function permanentlyDeleteSubtree(db: StoreDatabase, objectId: string, ts: strin
     db.prepare(`DELETE FROM node_link WHERE source_id IN (${ph})`).run(...chunk);
     db.prepare(`DELETE FROM edge WHERE source_id IN (${ph})`).run(...chunk);
     db.prepare(`DELETE FROM node_stats WHERE node_id IN (${ph})`).run(...chunk);
-    db.prepare(`DELETE FROM trash WHERE node_id IN (${ph}) AND node_id != ?`).run(...chunk, objectId);
+    // The root's own trash row dies with it — a hard delete records nothing
+    // (the retired retention tombstone; the soft-delete row must not survive
+    // the purge either).
+    db.prepare(`DELETE FROM trash WHERE node_id IN (${ph})`).run(...chunk);
   }
   for (const id of ids) removeSearchIndexEntry(db, id);
   // Deleted rows are ghosts that never resolve through: re-materialize the
@@ -1359,6 +1363,59 @@ function permanentlyDeleteSubtree(db: StoreDatabase, objectId: string, ts: strin
   // rows by design — PB1 — with the resolution their chain now yields).
   reresolveEdgeTargets(db, ids);
   rebuildNodeStats(db, [...ancestors, ...lostBacklinkTargets]);
+}
+
+/**
+ * Retention scrub for the trash table's legacy `is_permanent = 1` rows — the
+ * permanent-retention tombstone is retired (permanentlyDeleteSubtree no
+ * longer writes it; nothing ever read it), and this sweep disposes of the
+ * rows earlier builds recorded. Idempotent and cheap on a healthy store (one
+ * indexed scan of a permanently empty set), so it runs at every store open:
+ *
+ * - ORPHAN rows (no node row behind them): the node is gone, the row is pure
+ *   garbage — delete. This is the 11k+ accumulation class.
+ * - STUCK rows with the node still present (is_active = 0): pre-purge-mirror
+ *   legacy state — the row was recorded before the applier learned to purge
+ *   the subtree, so the log says permanently deleted while the projection
+ *   kept the rows. Complete the purge with the same subtree purge the op
+ *   carries (a fresh log replay with today's applier produces exactly that),
+ *   then drop the row.
+ * - STUCK rows with a LIVE node (is_active = 1): unreachable by construction
+ *   (a restore consumes the row, and no modern writer pairs a live node with
+ *   a permanent row) — drop the row, keep the node.
+ *
+ * Pure derived-state repair: no envelope, no HLC/actor stamps move, and every
+ * replica that opens converges to the same state because the authority (the
+ * log) already carries the permanent deletes.
+ */
+export function scrubTrashTombstones(db: StoreDatabase): {
+  orphanRowsRemoved: number;
+  stuckPurgesCompleted: number;
+} {
+  const orphanRowsRemoved = db
+    .prepare(
+      `DELETE FROM trash
+       WHERE is_permanent = 1
+         AND NOT EXISTS (SELECT 1 FROM node WHERE node.id = trash.node_id)`,
+    )
+    .run().changes;
+  const stuck = db
+    .prepare(
+      `SELECT t.node_id AS id, t.deleted_at AS ts, n.is_active AS active
+       FROM trash t JOIN node n ON n.id = t.node_id
+       WHERE t.is_permanent = 1
+       ORDER BY t.node_id`,
+    )
+    .all() as { id: string; ts: string; active: number }[];
+  let stuckPurgesCompleted = 0;
+  for (const row of stuck) {
+    if (row.active === 0) {
+      permanentlyDeleteSubtree(db, row.id, row.ts);
+      stuckPurgesCompleted += 1;
+    }
+    db.prepare("DELETE FROM trash WHERE node_id = ?").run(row.id);
+  }
+  return { orphanRowsRemoved, stuckPurgesCompleted };
 }
 
 /**

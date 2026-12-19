@@ -42,6 +42,7 @@ import {
   NotFoundError,
   PropertyValueShapeError,
   resolveEffectiveDisplayTemplate,
+  scrubTrashTombstones,
   SCHEMA_VERSION,
   Store,
   SystemExtendsLockError,
@@ -248,7 +249,7 @@ const adapters: { name: string; makeBackend: () => StoreBackend }[] = [
 
 // --- suites (run against every adapter) ------------------------------------------
 
-describe.each(adapters)("$name", ({ makeBackend }) => {
+describe.each(adapters)("$name", ({ makeBackend, name }) => {
   function makeStore(): Store {
     return Store.open(makeBackend());
   }
@@ -531,15 +532,13 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       }
       // The page restored before the empty survived it.
       expect(store.getNode(c)).toMatchObject({ is_active: 1, is_embedded: 0 });
-      // Retention rows: exactly the two emptied roots, permanent.
+      // No retention rows: hard deletes record nothing — the permanent
+      // tombstone is retired (nothing read it; the log carries the deletion).
       const rows = store.database
         .prepare("SELECT node_id, is_permanent FROM trash ORDER BY node_id")
         .all() as { node_id: string; is_permanent: number }[];
       const mine = rows.filter((r) => [a, aChild, b, bChild, c].includes(r.node_id));
-      expect(mine).toEqual([
-        { node_id: a, is_permanent: 1 },
-        { node_id: b, is_permanent: 1 },
-      ]);
+      expect(mine).toEqual([]);
       // Idempotent: a second empty (fresh envelope, so the applier itself
       // runs again rather than the applied_envelope dedupe) is a no-op.
       store.apply(env("trash.empty", {}, 1727200009000));
@@ -547,6 +546,76 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
         (store.database.prepare("SELECT COUNT(*) AS n FROM trash WHERE is_permanent = 0").get() as { n: number }).n,
       ).toBe(0);
     });
+
+    it("scrubs legacy permanent tombstones — orphans, stuck purges, live rows", () => {
+      const store = baseStoreWithBlock();
+      // Three legacy row classes, hand-written the way pre-retirement builds
+      // (or the pre-purge-mirror era) left them behind:
+      // 1. an orphan row — the node is long gone, only the tombstone remains;
+      // 2. a STUCK row — permanent marker over a still-present soft-trashed
+      //    subtree (the pre-purge-mirror intermediate state): the log says
+      //    permanently deleted, the projection kept the rows;
+      // 3. a row over a LIVE node (unreachable by construction — a restore
+      //    consumes the row): the node survives, the row goes.
+      const orphan = "0192a000-0000-7000-8000-0000000000e9";
+      const insertLegacy = store.database.prepare(
+        "INSERT OR REPLACE INTO trash (node_id, deleted_at, is_permanent) VALUES (?, ?, 1)",
+      );
+      insertLegacy.run(orphan, "2026-10-01T00:00:00.000Z");
+      store.apply(env("object.delete", { objectId: NODE_PAGE }, 1727200003000));
+      store.database
+        .prepare("UPDATE trash SET is_permanent = 1 WHERE node_id = ?")
+        .run(NODE_PAGE);
+      insertLegacy.run(NODE_BOOK, "2026-10-01T00:00:00.000Z");
+
+      const summary = scrubTrashTombstones(store.database);
+      expect(summary).toEqual({ orphanRowsRemoved: 1, stuckPurgesCompleted: 1 });
+
+      // The orphan tombstone is gone; the stuck purge COMPLETED (whole
+      // subtree, same body as the op — the node and its child are purged,
+      // the search index entry with them); the live node kept its row clean.
+      expect(
+        store.database.prepare("SELECT 1 FROM trash WHERE node_id = ?").get(orphan),
+      ).toBeUndefined();
+      expect(store.getNode(NODE_PAGE)).toBeUndefined();
+      expect(store.getNode(NODE_BLOCK)).toBeUndefined();
+      expect(
+        store.database.prepare("SELECT 1 FROM trash WHERE node_id = ?").get(NODE_PAGE),
+      ).toBeUndefined();
+      expect(store.getNode(NODE_BOOK)).toMatchObject({ is_active: 1 });
+      expect(
+        store.database.prepare("SELECT 1 FROM trash WHERE node_id = ?").get(NODE_BOOK),
+      ).toBeUndefined();
+      // Idempotent: a healthy store scrubs to zeroes.
+      expect(scrubTrashTombstones(store.database)).toEqual({
+        orphanRowsRemoved: 0,
+        stuckPurgesCompleted: 0,
+      });
+    });
+
+    it.skipIf(name !== "better-sqlite3")(
+      "runs the tombstone scrub at store open (a reopened file store self-heals)",
+      () => {
+        const dir = mkdtempSync(join(tmpdir(), "notees-trash-scrub-"));
+        tmpDirs.push(dir);
+        const path = join(dir, "store.db");
+        const seed = Store.openFile(path);
+        seed.apply(createPage(NODE_PAGE, 1727200000000));
+        seed.apply(env("object.delete", { objectId: NODE_PAGE }, 1727200003000));
+        // Legacy stuck row: permanent marker, node still present.
+        seed.database
+          .prepare("UPDATE trash SET is_permanent = 1 WHERE node_id = ?")
+          .run(NODE_PAGE);
+        seed.close();
+
+        const reopened = Store.openFile(path);
+        expect(reopened.getNode(NODE_PAGE)).toBeUndefined();
+        expect(
+          reopened.database.prepare("SELECT 1 FROM trash WHERE node_id = ?").get(NODE_PAGE),
+        ).toBeUndefined();
+        reopened.close();
+      },
+    );
 
     it("converges the property LWW fixture to the higher-HLC phone value", async () => {
       const store = makeStore();
@@ -2612,10 +2681,11 @@ describe.each(adapters)("$name", ({ makeBackend }) => {
       expect(store.getNode(child)).toBeUndefined();
       expect(store.children(NODE_PAGE)).toEqual([]);
       expect(store.search("child")).toEqual([]);
-      const permanentTrash = store.database
-        .prepare("SELECT is_permanent FROM trash WHERE node_id = ?")
-        .get(NODE_PAGE) as { is_permanent: number };
-      expect(permanentTrash.is_permanent).toBe(1);
+      // The permanent delete records NO trash row (the retired retention
+      // tombstone — nothing read it, so the applier no longer writes it).
+      expect(
+        store.database.prepare("SELECT 1 FROM trash WHERE node_id = ?").get(NODE_PAGE),
+      ).toBeUndefined();
     });
 
     describe("permanent delete heals node_stats (the badge counts live edges only)", () => {

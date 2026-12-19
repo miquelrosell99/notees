@@ -911,10 +911,10 @@ class NodeCacheRepository {
   }
 
   /// The apply-time victim set for `trash.empty`: every trash_root row
-  /// with is_permanent = 0 (a permanent delete never lands here — this
-  /// store's hard-delete PURGES trash_root rows instead of recording the
-  /// TS reference's is_permanent = 1 tombstone), ordered by node_id for
-  /// deterministic replay.
+  /// with is_permanent = 0 (a hard delete never lands here — the hard-delete
+  /// PURGES trash_root rows instead of recording a permanent tombstone, the
+  /// behavior the TS reference and GTK converged on when the retention
+  /// tombstone was retired), ordered by node_id for deterministic replay.
   Future<List<String>> nonPermanentTrashRootIds() async {
     final db = await _database.database;
     final rows = await db.rawQuery(

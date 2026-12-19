@@ -4926,6 +4926,81 @@ describe("object restore + trash listing", () => {
     expect(await h.runCli("--json", "object", "get", page)).toBe(EXIT.ok);
     expect(JSON.parse(h.io.stdoutText).object.isActive).toBe(true);
   });
+
+  it("restore trims CRLF/whitespace-suffixed ids (batch-file leftovers)", async () => {
+    const h = harness;
+    const page = await h.createPage("restore-crlf-probe", []);
+    expect(await h.runCli("object", "delete", page, "--yes")).toBe(EXIT.ok);
+    // A CRLF batch file hands every argument a "\r" — it must not fail as
+    // "does not exist".
+    expect(await h.runCli("--json", "object", "restore", `${page}\r`)).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText).restored).toEqual([page]);
+    expect(await h.runCli("--json", "object", "get", page)).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText).object.isActive).toBe(true);
+  });
+
+  it("a nameless row renders as (untitled) without a per-row content get", async () => {
+    const h = harness;
+    const page = await h.createPage("untitled-probe", []);
+    expect(await h.runCli("object", "create", "--parent", page)).toBe(EXIT.ok);
+    const blockId = h.io.stdoutText.trim();
+    // Human table: the display-name derivation fills (untitled) (the machine
+    // rows keep name null — the JSON shape is additive-only).
+    expect(await h.runCli("object", "list", "--parent", page)).toBe(EXIT.ok);
+    expect(h.io.stdoutText).toContain("(untitled)");
+    expect(await h.runCli("--json", "object", "list", "--parent", page)).toBe(EXIT.ok);
+    const rows = JSON.parse(h.io.stdoutText).objects as Array<{ id: string; name: string | null }>;
+    expect(rows.find((r) => r.id === blockId)?.name).toBeNull();
+  });
+});
+
+describe("trash empty", () => {
+  it("empties every trashed subtree via the trash.empty op (--yes)", async () => {
+    const h = harness;
+    // Drain whatever earlier suites left in the shared workspace's trash —
+    // the count assertion must start from a known-empty trash.
+    expect(await h.runCli("trash", "empty", "--yes")).toBe(EXIT.ok);
+
+    const parent = await h.createPage("trash-empty-probe", []);
+    expect(await h.runCli("object", "create", "--name", "trash-empty-block", "--parent", parent)).toBe(EXIT.ok);
+    const blockId = h.io.stdoutText.trim();
+    const other = await h.createPage("trash-empty-other", []);
+    expect(await h.runCli("object", "delete", parent, "--yes")).toBe(EXIT.ok);
+    expect(await h.runCli("object", "delete", other, "--yes")).toBe(EXIT.ok);
+
+    expect(await h.runCli("--json", "trash", "empty", "--yes")).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText)).toEqual({ emptied: 2 });
+    // Both subtrees are permanently gone — the child rode its parent's root.
+    // (The trashed listing also carries inactive seed/archive rows by design,
+    // so the pin is the probes' absence, not an empty list.)
+    expect(await h.runCli("--json", "object", "list", "--trashed")).toBe(EXIT.ok);
+    const trashedIds = (JSON.parse(h.io.stdoutText).objects as Array<{ id: string }>).map((o) => o.id);
+    for (const id of [parent, blockId, other]) {
+      expect(trashedIds).not.toContain(id);
+    }
+    for (const id of [parent, blockId, other]) {
+      expect(await h.runCli("--json", "object", "get", id)).toBe(EXIT.domain);
+    }
+  });
+
+  it("refuses without --yes (non-TTY: the refusal text + exit 2)", async () => {
+    const h = harness;
+    const page = await h.createPage("trash-empty-refusal", []);
+    expect(await h.runCli("object", "delete", page, "--yes")).toBe(EXIT.ok);
+    expect(await h.runCli("trash", "empty")).toBe(EXIT.usage);
+    expect(h.io.stderrText).toContain("Re-run with --yes");
+    // Refused: still trashed, still recoverable.
+    expect(await h.runCli("--json", "object", "list", "--trashed")).toBe(EXIT.ok);
+    expect((JSON.parse(h.io.stdoutText).objects as Array<{ id: string }>).map((o) => o.id)).toContain(page);
+    expect(await h.runCli("trash", "empty", "--yes")).toBe(EXIT.ok);
+    expect(await h.runCli("--json", "object", "get", page)).toBe(EXIT.domain);
+  });
+
+  it("an empty trash is a reported no-op", async () => {
+    const h = harness;
+    expect(await h.runCli("--json", "trash", "empty", "--yes")).toBe(EXIT.ok);
+    expect(JSON.parse(h.io.stdoutText)).toEqual({ emptied: 0 });
+  });
 });
 
 describe("object property set/delete", () => {
@@ -5700,7 +5775,7 @@ describe("help command", () => {
     expect(code).toBe(EXIT.ok);
     for (const name of [
       "object", "cover", "property", "search", "today", "date", "journal",
-      "class", "tag", "auth", "config", "ops", "backlinks", "asset", "sync",
+      "class", "tag", "trash", "auth", "config", "ops", "backlinks", "asset", "sync",
       "doctor", "shell", "export", "import", "help",
     ]) {
       expect(io.stdoutText).toMatch(new RegExp(`^${name}\\s\\s`, "m"));

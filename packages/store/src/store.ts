@@ -23,7 +23,7 @@
 import type { ContentAst, Envelope, OpPayload, TextEdit, TextSplice, WorkspaceFeature } from "@notees/protocol";
 import { isFamilyFeature, managedClassIds } from "@notees/domain";
 
-import { applyEnvelope, validateEnvelope, type ChangeSummary } from "./appliers.js";
+import { applyEnvelope, scrubTrashTombstones, validateEnvelope, type ChangeSummary } from "./appliers.js";
 import { buildStoredTextMergeEdits, buildStoredTextSplice } from "./text-crdt-store.js";
 import type { SnapshotStreamSource, SqliteDB, StoreBackend } from "./db.js";
 import { betterSqlite3Backend } from "./adapters/better-sqlite3.js";
@@ -229,6 +229,10 @@ export class Store {
         : backendOrPath;
     this.db = this.backend.open();
     migrate(this.db, this.backend.ftsModule);
+    // Legacy `is_permanent = 1` trash rows (pre-retirement builds) are
+    // derived-state garbage the log already superseded — sweep them at every
+    // open (idempotent no-op on a healthy store).
+    scrubTrashTombstones(this.db);
     this.healInterruptedBulkWindow();
   }
 
@@ -1479,6 +1483,9 @@ export class Store {
     // current version — migrate() is version-gated and idempotent, and no-ops
     // when the bytes are already current.
     migrate(next, this.backend.ftsModule);
+    // A restored snapshot is another replica's bytes; its legacy permanent
+    // tombstones get the same open-time sweep (idempotent no-op when clean).
+    scrubTrashTombstones(next);
     if (!isSearchIndexQueryable(next)) {
       dropSearchIndex(next);
       if (next.serialize === undefined) {
@@ -1521,6 +1528,7 @@ export class Store {
     this.db.close?.();
     this.db = this.backend.reset();
     migrate(this.db, this.backend.ftsModule);
+    scrubTrashTombstones(this.db);
   }
 
   close(): void {

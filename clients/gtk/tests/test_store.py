@@ -1448,10 +1448,9 @@ class TestObjectDelete:
         assert store.node(WS_A, uid("c")) is None
         assert store.children(WS_A, uid("p")) == []
         assert raw_rows(store, f"SELECT COUNT(*) FROM property_value WHERE node_id = '{uid('c')}'") == [(0,)]
-        assert raw_rows(
-            store,
-            f"SELECT is_permanent FROM trash WHERE node_id = '{uid('p')}'",
-        ) == [(1,)]
+        # The permanent delete records NO trash row — the permanent retention
+        # tombstone is retired (nothing read it; the log carries the delete).
+        assert raw_rows(store, f"SELECT COUNT(*) FROM trash WHERE node_id = '{uid('p')}'") == [(0,)]
 
 
 class TestObjectRestore:
@@ -1529,9 +1528,9 @@ class TestTrashEmpty:
         # The child is trashed on its own BEFORE the parent — its own trash
         # row makes it an independent root of the apply-time set. uid("c")
         # sorts before uid("p"), so the child is purged first as its own
-        # root (keeping its retention row) and the parent's subtree no
-        # longer contains it; the opposite order (the fixture's f3/f4 case)
-        # consumes the child's row in the parent's purge instead.
+        # root and the parent's subtree no longer contains it; the opposite
+        # order (the fixture's f3/f4 case) consumes the child's row in the
+        # parent's purge instead.
         store.apply_remote(delete_env(uid("c"), hlc=(4, 0)))
         store.apply_remote(delete_env(uid("p"), hlc=(5, 0)))
         store.apply_remote(delete_env(uid("s"), hlc=(6, 0)))
@@ -1539,12 +1538,8 @@ class TestTrashEmpty:
         store.apply_remote(trash_empty_env(hlc=(7, 0)))
         for label in ("p", "c", "s"):
             assert store.node(WS_A, uid(label)) is None
-        # Retention rows: every snapshotted root, permanent.
-        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash ORDER BY node_id") == [
-            (uid("c"), 1),
-            (uid("p"), 1),
-            (uid("s"), 1),
-        ]
+        # Hard deletes record nothing: no retention rows, the trash is empty.
+        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash ORDER BY node_id") == []
 
     def test_child_trash_row_consumed_by_the_parents_earlier_purge_is_swept(self, store: LocalStore, tmp_path: Path) -> None:
         # uid("p") sorts before uid("s"): the parent's purge runs first and
@@ -1559,7 +1554,7 @@ class TestTrashEmpty:
         store.apply_remote(trash_empty_env(hlc=(5, 0)))
         assert store.node(WS_A, uid("p")) is None
         assert store.node(WS_A, uid("s")) is None
-        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash") == [(uid("p"), 1)]
+        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash") == []
 
     def test_restore_landing_before_the_empty_keeps_the_node_alive(self, store: LocalStore, tmp_path: Path) -> None:
         store.apply_remote(create_env(uid("p"), parent_id=None, hlc=(1, 0)))
@@ -1574,7 +1569,7 @@ class TestTrashEmpty:
         store.apply_remote(delete_env(uid("p"), hlc=(2, 0)))
         store.apply_remote(trash_empty_env(hlc=(3, 0)))
         store.apply_remote(trash_empty_env(hlc=(4, 0)))
-        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash") == [(uid("p"), 1)]
+        assert raw_rows(store, "SELECT node_id, is_permanent FROM trash") == []
 
     def test_stale_trash_row_without_a_node_row_is_swept_not_fatal(self, store: LocalStore, tmp_path: Path) -> None:
         store.apply_remote(create_env(uid("p"), parent_id=None, hlc=(1, 0)))
@@ -1586,8 +1581,63 @@ class TestTrashEmpty:
         )
         store.apply_remote(trash_empty_env(hlc=(3, 0)))
         assert store.node(WS_A, uid("p")) is None
-        # The ghost row was swept; the emptied root's permanent row survived.
-        assert raw_rows(store, "SELECT node_id FROM trash ORDER BY node_id") == [(uid("p"),)]
+        # The ghost row was swept; hard deletes record nothing — no rows at all.
+        assert raw_rows(store, "SELECT node_id FROM trash ORDER BY node_id") == []
+
+    def test_scrub_disposes_legacy_permanent_tombstones(self, store: LocalStore, tmp_path: Path) -> None:
+        """Lockstep with the TS reference's ``scrubTrashTombstones``: the three
+        legacy row classes pre-retirement builds left behind — an orphan row
+        (node long gone), a stuck row over a still-present soft-trashed
+        subtree (the pre-purge-mirror intermediate state: the log says
+        permanently deleted, the projection kept the rows), and a row over a
+        live node (unreachable by construction — a restore consumes the row).
+        """
+        store.apply_remote(create_env(uid("p"), parent_id=None, hlc=(1, 0)))
+        store.apply_remote(create_env(uid("c"), parent_id=uid("p"), content="child", hlc=(2, 0)))
+        store.apply_remote(create_env(uid("live"), parent_id=None, hlc=(3, 0)))
+        store.apply_remote(delete_env(uid("p"), hlc=(4, 0)))
+        store._conn.execute(  # noqa: SLF001
+            "UPDATE trash SET is_permanent = 1 WHERE node_id = ?", (uid("p"),)
+        )
+        store._conn.execute(  # noqa: SLF001
+            "INSERT INTO trash (node_id, deleted_at, is_permanent) VALUES (?, '2026-10-01T00:00:00.000Z', 1)",
+            (uid("ghost"),),
+        )
+        store._conn.execute(  # noqa: SLF001
+            "INSERT INTO trash (node_id, deleted_at, is_permanent) VALUES (?, '2026-10-01T00:00:00.000Z', 1)",
+            (uid("live"),),
+        )
+
+        store._scrub_trash_tombstones()  # noqa: SLF001
+
+        # The orphan tombstone is gone; the stuck purge COMPLETED (whole
+        # subtree, same body as the op); the live node survived, its row gone.
+        assert raw_rows(store, "SELECT COUNT(*) FROM trash WHERE node_id = ?", (uid("ghost"),)) == [(0,)]
+        assert store.node(WS_A, uid("p")) is None
+        assert store.node(WS_A, uid("c")) is None
+        assert raw_rows(store, "SELECT COUNT(*) FROM trash WHERE node_id = ?", (uid("p"),)) == [(0,)]
+        assert store.node(WS_A, uid("live")) is not None
+        assert store.node(WS_A, uid("live")).is_active is True
+        assert raw_rows(store, "SELECT COUNT(*) FROM trash WHERE node_id = ?", (uid("live"),)) == [(0,)]
+        # Idempotent: a healthy store scrubs to nothing.
+        store._scrub_trash_tombstones()  # noqa: SLF001
+        assert raw_rows(store, "SELECT COUNT(*) FROM trash WHERE is_permanent = 1") == [(0,)]
+
+    def test_scrub_runs_at_store_open(self, tmp_path: Path) -> None:
+        """A reopened store self-heals: the scrub is part of the open path."""
+        path = tmp_path / "store.db"
+        seed = LocalStore(path)
+        seed.apply_remote(create_env(uid("p"), parent_id=None, hlc=(1, 0)))
+        seed.apply_remote(delete_env(uid("p"), hlc=(2, 0)))
+        with seed._conn:  # noqa: SLF001
+            seed._conn.execute(  # noqa: SLF001
+                "UPDATE trash SET is_permanent = 1 WHERE node_id = ?", (uid("p"),)
+            )
+        seed.close()
+
+        reopened = LocalStore(path)
+        assert reopened.node(WS_A, uid("p")) is None
+        assert raw_rows(reopened, "SELECT COUNT(*) FROM trash WHERE node_id = ?", (uid("p"),)) == [(0,)]
 
 
 class TestClassOps:

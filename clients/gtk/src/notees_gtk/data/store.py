@@ -1393,6 +1393,10 @@ class LocalStore:
         # lock so listeners may unsubscribe re-entrantly.
         self._listeners: list[Callable[[], None]] = []
         self._migrate()
+        # Legacy ``is_permanent = 1`` trash rows (pre-retirement builds) are
+        # derived-state garbage the log already superseded — sweep them at
+        # every open (idempotent no-op on a healthy store).
+        self._scrub_trash_tombstones()
 
     # ------------------------------------------------------ change notification
 
@@ -2837,12 +2841,17 @@ class LocalStore:
         return True
 
     def _permanently_delete_subtree(self, workspace_id: str, object_id: str, ts: str) -> None:
-        """Hard-delete a subtree and record the root's permanent retention row
- the shared body of ``object.delete {permanent: true} `` and
-        ``trash.empty `` (lockstep with the TS reference's
-        ``permanentlyDeleteSubtree ``, ``packages/store/src/appliers.ts ``).
-        Every descendant table owned by the subtree is purged; the root's
-        ``is_permanent = 1 `` trash row survives with ``deleted_at = ts ``."""
+        """Hard-delete a subtree — the shared body of
+        ``object.delete {permanent: true} `` and ``trash.empty `` (lockstep
+        with the TS reference's ``permanentlyDeleteSubtree``,
+        ``packages/store/src/appliers.ts ``). Every descendant table owned by
+        the subtree is purged. A hard delete records NO trash row: nothing
+        read the historical ``is_permanent = 1 `` retention rows (the trash
+        listing filters them out, a restore of a purged id fails on the
+        missing node row, and Flutter never wrote them), so the retention
+        artifact is retired — the log carries the deletion, the projection
+        records nothing (see ``_scrub_trash_tombstones `` for the legacy-row
+        sweep)."""
         ids = self._subtree_ids(workspace_id, object_id)
         placeholders = ", ".join("?" for _ in ids)
         # Everything that loses a materialized count in this purge, collected
@@ -2858,10 +2867,6 @@ class LocalStore:
             ).fetchall()
         ]
         ancestors = self._ancestor_ids(workspace_id, object_id)
-        self._conn.execute(
-            "INSERT OR REPLACE INTO trash (node_id, deleted_at, is_permanent) VALUES (?, ?, 1)",
-            (object_id, ts),
-        )
         self._conn.execute(f"DELETE FROM nodes WHERE id IN ({placeholders})", ids)
         self._conn.execute(f"DELETE FROM node_text_crdt WHERE node_id IN ({placeholders})", ids)
         self._conn.execute(f"DELETE FROM node_text_crdt_state WHERE node_id IN ({placeholders})", ids)
@@ -2899,9 +2904,10 @@ class LocalStore:
         self._conn.execute(f"DELETE FROM edge WHERE source_id IN ({placeholders})", ids)
         self._conn.execute(f"DELETE FROM node_link WHERE source_id IN ({placeholders})", ids)
         self._conn.execute(f"DELETE FROM node_stats WHERE node_id IN ({placeholders})", ids)
-        self._conn.execute(
-            f"DELETE FROM trash WHERE node_id IN ({placeholders}) AND node_id != ?", [*ids, object_id]
-        )
+        # The root's own trash row dies with it — a hard delete records
+        # nothing (the retired retention tombstone; the soft-delete row must
+        # not survive the purge either).
+        self._conn.execute(f"DELETE FROM trash WHERE node_id IN ({placeholders})", ids)
         # Deleted rows are ghosts that never resolve through: re-materialize
         # the rows whose alias chains touched the subtree (incoming edges
         # keep their rows by design — PB1 — with the resolution their chain
@@ -2910,6 +2916,42 @@ class LocalStore:
         # The survivors' counts recompute: ancestors lose descendants, the
         # lost-backlink targets lose the purged sources' references.
         self._rebuild_node_stats(workspace_id, [*ancestors, *lost_backlink_targets])
+
+    def _scrub_trash_tombstones(self) -> None:
+        """Retention scrub for the trash table's legacy ``is_permanent = 1 ``
+        rows (lockstep with the TS reference's ``scrubTrashTombstones``,
+        ``packages/store/src/appliers.ts``): the permanent-retention
+        tombstone is retired — nothing ever read it, a hard delete records no
+        row — so the rows pre-retirement builds recorded are disposed of
+        here. Three arms, idempotent and cheap on a healthy store (one scan
+        of a permanently empty set):
+
+        - ORPHAN rows (no node row behind them): pure garbage — deleted.
+        - STUCK rows over a still-present INACTIVE subtree (the
+          pre-purge-mirror intermediate state — the log says permanently
+          deleted while the projection kept the rows): the purge COMPLETES
+          via the same subtree purge the op carries, then the row drops.
+        - STUCK rows over a LIVE node (unreachable by construction — a
+          restore consumes the row): the row drops, the node survives.
+
+        Pure derived-state repair: no envelope, no stamps move, and every
+        replica converges because the authority (the log) already carries the
+        permanent deletes. Runs at every store open.
+        """
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM trash WHERE is_permanent = 1"
+                " AND NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.id = trash.node_id)"
+            )
+            stuck = self._conn.execute(
+                "SELECT t.node_id, t.deleted_at, n.workspace_id, n.is_active"
+                " FROM trash t JOIN nodes n ON n.id = t.node_id"
+                " WHERE t.is_permanent = 1 ORDER BY t.node_id"
+            ).fetchall()
+            for node_id, deleted_at, workspace_id, is_active in stuck:
+                if is_active == 0:
+                    self._permanently_delete_subtree(workspace_id, node_id, deleted_at)
+                self._conn.execute("DELETE FROM trash WHERE node_id = ?", (node_id,))
 
     def _apply_trash_empty(self, env: RelayEnvelope) -> bool:
         """Empty the trash (lockstep with the TS reference's
@@ -6857,8 +6899,12 @@ CREATE TABLE IF NOT EXISTS collection_member (
 );
 CREATE INDEX IF NOT EXISTS idx_collection_member_object ON collection_member (object_id);
 
--- Soft-delete retention; is_permanent distinguishes trash rows recorded for
--- retention cleanup before a hard delete from plain soft deletes.
+-- Soft-delete retention. is_permanent distinguishes plain soft deletes (0)
+-- from the retired permanent-retention tombstone (1): hard deletes record NO
+-- row — nothing read the tombstone (the trash listing filters it out, a
+-- restore of a purged id fails on the missing node row, and the Flutter
+-- implementation never wrote it). Rows with 1 are legacy-only, written by
+-- pre-retirement builds and swept at store open (_scrub_trash_tombstones).
 CREATE TABLE IF NOT EXISTS trash (
     node_id TEXT PRIMARY KEY,
     deleted_at TEXT NOT NULL,
