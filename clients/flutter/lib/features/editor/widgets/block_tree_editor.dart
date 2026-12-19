@@ -17,6 +17,8 @@ import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
 import '../../../data/models/node.dart';
 import '../../../data/repositories/section_views_repository.dart';
+import '../../../data/repositories/node_repository.dart';
+import 'embed_ref_view.dart';
 import '../../../domain/query/builder_facts.dart';
 import '../../../domain/query/query_ast.dart';
 import '../../../domain/services/query_service.dart';
@@ -1070,6 +1072,20 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
             fontStyle: FontStyle.italic,
           ),
         ),
+      );
+    }
+    if (tokens.length == 1 &&
+        tokens.first['type'] == 'embed_ref' &&
+        widget.syncService != null) {
+      return EmbedRefView(
+        nodeId: tokens.first['nodeId'] as String? ?? '',
+        view: tokens.first['view'] as String?,
+        cache: widget.syncService!.cache,
+        titleRepository: NodeRepository(
+          dio: Dio(),
+          syncService: widget.syncService,
+        ),
+        ancestry: {node.node.uuid},
       );
     }
     return AstRichText(
