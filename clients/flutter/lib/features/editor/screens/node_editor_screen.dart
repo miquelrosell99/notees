@@ -55,6 +55,7 @@ import '../../../shared/widgets/fleet_card.dart';
 import '../widgets/mention_picker.dart';
 import '../widgets/node_edit_modal.dart';
 import '../../../shared/widgets/node_picker.dart';
+import '../../../shared/widgets/templated_node_title.dart';
 import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
@@ -2292,16 +2293,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     for (var i = 0; i < _breadcrumbs.length; i++) {
       final item = _breadcrumbs[i];
       final isLast = i == _breadcrumbs.length - 1;
-      final label = resolveNodeDisplayName(
-        Node(
-          id: 0,
-          uuid: item.uuid,
-          name: item.name,
-          displayName: item.displayName,
-          icon: item.icon,
-        ),
-        dateFormat: dateFormat,
-      );
 
       items.add(
         InkWell(
@@ -2320,8 +2311,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                   ),
                   const SizedBox(width: 6),
                 ],
-                Text(
-                  label,
+                TemplatedNodeTitle(
+                  node: Node(
+                    id: 0,
+                    uuid: item.uuid,
+                    name: item.name,
+                    displayName: item.displayName,
+                    icon: item.icon,
+                    classesUuid: item.classesUuid,
+                  ),
+                  dateFormat: dateFormat,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: isLast ? colors.onSurface : colors.onSurfaceVariant,
                     fontWeight: isLast ? FontWeight.w600 : FontWeight.normal,

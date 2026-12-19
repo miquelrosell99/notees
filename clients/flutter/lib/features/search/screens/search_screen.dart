@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/routing/router.dart';
 import '../../../core/utils/class_icon_resolver.dart';
-import '../../../core/utils/node_display_name.dart';
 import '../../../core/utils/view_mode_store.dart';
 import '../../../data/models/node.dart';
 import '../../../data/repositories/node_repository.dart';
@@ -26,15 +25,12 @@ import '../widgets/filter_chip_bar.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/section_title.dart';
 import '../../../shared/widgets/skeletons.dart';
+import '../../../shared/widgets/templated_node_title.dart';
 import '../../../shared/widgets/view_mode_sheet.dart';
 
 /// Live search across nodes with advanced filters.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({
-    super.key,
-    this.initialQuery,
-    this.initialFilters,
-  });
+  const SearchScreen({super.key, this.initialQuery, this.initialFilters});
 
   final String? initialQuery;
   final SearchFilters? initialFilters;
@@ -209,7 +205,10 @@ class _SearchScreenState extends State<SearchScreen> {
     });
 
     try {
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       if (isFavorite) {
         await repo.removeFavorite(node.uuid);
       } else {
@@ -226,9 +225,9 @@ class _SearchScreenState extends State<SearchScreen> {
           _favorites.removeWhere((n) => n.uuid == node.uuid);
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update favorite: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not update favorite: $e')));
     }
   }
 
@@ -250,10 +249,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final query = _controller.text.trim();
 
     final page = append ? _currentPage + 1 : 1;
-    final searchFilters = _filters.copyWith(
-      query: query,
-      page: page,
-    );
+    final searchFilters = _filters.copyWith(query: query, page: page);
 
     setState(() {
       if (append) {
@@ -276,8 +272,10 @@ class _SearchScreenState extends State<SearchScreen> {
       final languageAst = looksLikeQueryLanguage(query)
           ? await queryService.parseQueryLanguage(query)
           : null;
-      final ast =
-          searchFiltersToQueryAst(searchFilters, languageAst: languageAst);
+      final ast = searchFiltersToQueryAst(
+        searchFilters,
+        languageAst: languageAst,
+      );
       final all = await queryService.runNodes(ast);
       if (!mounted) return;
       final start = (page - 1) * searchFilters.limit;
@@ -396,10 +394,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: Column(
         children: [
-          FilterChipBar(
-            filters: _filters,
-            onChanged: _onFiltersChanged,
-          ),
+          FilterChipBar(filters: _filters, onChanged: _onFiltersChanged),
           if (_controller.text.trim().isEmpty &&
               _filters.isEmpty &&
               !_loadingHistory &&
@@ -413,8 +408,8 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Text(
                       'Recent searches',
                       style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -509,7 +504,10 @@ class _SearchScreenState extends State<SearchScreen> {
                         classStyles: _classStyles,
                         fallbackIcon: _iconForNode(node),
                       ),
-                      title: Text(resolveNodeDisplayName(node, dateFormat: _dateFormat())),
+                      title: TemplatedNodeTitle(
+                        node: node,
+                        dateFormat: _dateFormat(),
+                      ),
                       trailing: _favoriteTrailing(node),
                       onTap: () => _openNode(node),
                     ),
@@ -537,7 +535,10 @@ class _SearchScreenState extends State<SearchScreen> {
                             _iconForNode(node),
                             color: colors.onSurfaceVariant,
                           ),
-                          title: Text(resolveNodeDisplayName(node, dateFormat: _dateFormat())),
+                          title: TemplatedNodeTitle(
+                            node: node,
+                            dateFormat: _dateFormat(),
+                          ),
                           trailing: _favoriteTrailing(node),
                           onTap: () => _openNode(node),
                         ),
@@ -567,12 +568,17 @@ class _SearchScreenState extends State<SearchScreen> {
         IconButton(
           icon: Icon(
             isFavorite ? MdiIcons.star : MdiIcons.starOutline,
-            color: isFavorite ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
+            color: isFavorite
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.onSurfaceVariant,
           ),
           tooltip: isFavorite ? 'Remove favorite' : 'Add favorite',
           onPressed: () => _toggleFavorite(node),
         ),
-        Icon(MdiIcons.chevronRight, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        Icon(
+          MdiIcons.chevronRight,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       ],
     );
   }
@@ -584,8 +590,8 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Text(
           message,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
     );

@@ -8,6 +8,7 @@ import '../../core/utils/node_display_name.dart';
 import '../../data/models/node.dart';
 import '../../data/repositories/node_repository.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import 'templated_node_title.dart';
 
 /// Modes for the node picker.
 enum NodePickerMode { any, page, classNode, tag }
@@ -79,9 +80,11 @@ class _NodePickerState extends State<NodePicker> {
             // mirror): "video" finds the class "Vídeo".
             final lower = removeDiacritics(query.toLowerCase());
             results = results
-                .where((n) =>
-                    removeDiacritics(resolveNodeDisplayName(n).toLowerCase())
-                        .contains(lower))
+                .where(
+                  (n) => removeDiacritics(
+                    resolveNodeDisplayName(n).toLowerCase(),
+                  ).contains(lower),
+                )
                 .toList();
           }
         case NodePickerMode.tag:
@@ -192,7 +195,7 @@ class _NodePickerState extends State<NodePicker> {
                               : MdiIcons.fileDocumentOutline,
                           color: colors.onSurfaceVariant,
                         ),
-                        title: Text(resolveNodeDisplayName(node)),
+                        title: TemplatedNodeTitle(node: node),
                         onTap: () => _select(node),
                       );
                     },

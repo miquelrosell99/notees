@@ -3,9 +3,9 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:flutter/services.dart';
 
 import '../../core/utils/class_icon_resolver.dart';
-import '../../core/utils/node_display_name.dart';
 import '../../core/utils/node_icon.dart';
 import '../../data/models/node.dart';
+import '../widgets/templated_node_title.dart';
 
 /// Reusable list view for a collection of nodes.
 class NodeListView extends StatelessWidget {
@@ -55,7 +55,9 @@ class NodeListView extends StatelessWidget {
     final itemCount = nodes.length + (footer != null ? 1 : 0);
 
     return ListView.builder(
-      padding: continuous ? EdgeInsets.zero : const EdgeInsets.symmetric(vertical: 8),
+      padding: continuous
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(vertical: 8),
       shrinkWrap: shrinkWrap,
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
       itemCount: itemCount,
@@ -77,10 +79,7 @@ class NodeListView extends StatelessWidget {
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        wrapped,
-        const Divider(height: 1),
-      ],
+      children: [wrapped, const Divider(height: 1)],
     );
   }
 
@@ -100,10 +99,12 @@ class NodeListView extends StatelessWidget {
               fallbackIcon: _iconForNode(node),
               fallbackColor: colors.onSurfaceVariant,
             ),
-      title: Text(resolveNodeDisplayName(node, dateFormat: dateFormat)),
+      title: TemplatedNodeTitle(node: node, dateFormat: dateFormat),
       trailing: _buildTrailing(context, node, isFavorite, colors),
       onTap: () => onNodeTap(node),
-      onLongPress: onNodeLongPress == null ? null : () => onNodeLongPress!(node),
+      onLongPress: onNodeLongPress == null
+          ? null
+          : () => onNodeLongPress!(node),
     );
   }
 
@@ -115,8 +116,8 @@ class NodeListView extends StatelessWidget {
     final direction = canPin && canArchive
         ? DismissDirection.horizontal
         : canPin
-            ? DismissDirection.startToEnd
-            : DismissDirection.endToStart;
+        ? DismissDirection.startToEnd
+        : DismissDirection.endToStart;
     final colors = Theme.of(context).colorScheme;
     final isFavorite = favoriteUuids?.contains(node.uuid) ?? false;
 
@@ -150,7 +151,12 @@ class NodeListView extends StatelessWidget {
     );
   }
 
-  Widget _buildTrailing(BuildContext context, Node node, bool isFavorite, ColorScheme colors) {
+  Widget _buildTrailing(
+    BuildContext context,
+    Node node,
+    bool isFavorite,
+    ColorScheme colors,
+  ) {
     final toggle = onFavoriteToggle;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -175,7 +181,9 @@ class NodeListView extends StatelessWidget {
   IconData _iconForNode(Node node) {
     if (node.isJournal) return MdiIcons.calendarOutline;
     if (node.isTask) return MdiIcons.checkCircleOutline;
-    return node.icon?.isNotEmpty == true ? MdiIcons.fileDocumentOutline : MdiIcons.fileDocumentOutline;
+    return node.icon?.isNotEmpty == true
+        ? MdiIcons.fileDocumentOutline
+        : MdiIcons.fileDocumentOutline;
   }
 }
 
@@ -210,9 +218,9 @@ class _SwipeBackground extends StatelessWidget {
             Text(
               label,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: foregroundColor,
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: foregroundColor,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),

@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/utils/node_display_name.dart';
 import '../../core/utils/node_icon.dart';
 import '../../data/models/node.dart';
 import './_view_helpers.dart';
+import '../widgets/templated_node_title.dart';
 
 /// Table view for a collection of nodes.
 ///
@@ -110,8 +110,8 @@ class _NodeTableViewState extends State<NodeTableView> {
               Text(
                 '${widget.nodes.length} items',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                  color: colors.onSurfaceVariant,
+                ),
               ),
               const Spacer(),
               IconButton(
@@ -133,13 +133,12 @@ class _NodeTableViewState extends State<NodeTableView> {
                 columns: [
                   const DataColumn(label: Text('Name')),
                   ..._selectedColumns.map(
-                    (key) => DataColumn(
-                      label: Text(propertyDisplayName(key)),
-                    ),
+                    (key) => DataColumn(label: Text(propertyDisplayName(key))),
                   ),
                 ],
                 rows: widget.nodes.map((node) {
-                  final isFavorite = widget.favoriteUuids?.contains(node.uuid) ?? false;
+                  final isFavorite =
+                      widget.favoriteUuids?.contains(node.uuid) ?? false;
                   return DataRow(
                     cells: [
                       DataCell(
@@ -154,19 +153,26 @@ class _NodeTableViewState extends State<NodeTableView> {
                             ),
                             const SizedBox(width: 8),
                             Flexible(
-                              child: Text(
-                                resolveNodeDisplayName(node, dateFormat: widget.dateFormat),
+                              child: TemplatedNodeTitle(
+                                node: node,
+                                dateFormat: widget.dateFormat,
                               ),
                             ),
                             if (widget.onFavoriteToggle != null) ...[
                               const SizedBox(width: 8),
                               IconButton(
                                 icon: Icon(
-                                  isFavorite ? MdiIcons.star : MdiIcons.starOutline,
+                                  isFavorite
+                                      ? MdiIcons.star
+                                      : MdiIcons.starOutline,
                                   size: 18,
-                                  color: isFavorite ? colors.primary : colors.onSurfaceVariant,
+                                  color: isFavorite
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
                                 ),
-                                tooltip: isFavorite ? 'Remove favorite' : 'Add favorite',
+                                tooltip: isFavorite
+                                    ? 'Remove favorite'
+                                    : 'Add favorite',
                                 onPressed: () {
                                   HapticFeedback.lightImpact();
                                   widget.onFavoriteToggle!(node);
@@ -196,10 +202,7 @@ class _NodeTableViewState extends State<NodeTableView> {
 }
 
 class _ColumnSelector extends StatefulWidget {
-  const _ColumnSelector({
-    required this.available,
-    required this.selected,
-  });
+  const _ColumnSelector({required this.available, required this.selected});
 
   final List<String> available;
   final Set<String> selected;
@@ -230,9 +233,9 @@ class _ColumnSelectorState extends State<_ColumnSelector> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
               child: Text(
                 'Select columns',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
             Flexible(

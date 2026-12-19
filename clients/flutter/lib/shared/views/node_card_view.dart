@@ -3,11 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 
 import '../../core/utils/color_presets.dart';
-import '../../core/utils/node_display_name.dart';
 import '../../core/utils/node_icon.dart';
 import '../../data/models/node.dart';
 import '../widgets/fleet_card.dart';
 import '../widgets/responsive_card_grid_delegate.dart';
+import '../widgets/templated_node_title.dart';
 
 /// Card grid view for a collection of nodes.
 class NodeCardView extends StatelessWidget {
@@ -63,9 +63,13 @@ class NodeCardView extends StatelessWidget {
                       IconButton(
                         icon: Icon(
                           isFavorite ? MdiIcons.star : MdiIcons.starOutline,
-                          color: isFavorite ? colors.primary : colors.onSurfaceVariant,
+                          color: isFavorite
+                              ? colors.primary
+                              : colors.onSurfaceVariant,
                         ),
-                        tooltip: isFavorite ? 'Remove favorite' : 'Add favorite',
+                        tooltip: isFavorite
+                            ? 'Remove favorite'
+                            : 'Add favorite',
                         onPressed: () {
                           HapticFeedback.lightImpact();
                           onFavoriteToggle!(node);
@@ -75,11 +79,12 @@ class NodeCardView extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Expanded(
-                  child: Text(
-                    resolveNodeDisplayName(node, dateFormat: dateFormat),
+                  child: TemplatedNodeTitle(
+                    node: node,
+                    dateFormat: dateFormat,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -100,40 +105,56 @@ class NodeCardView extends StatelessWidget {
   Widget _buildChips(BuildContext context, Node node, ColorScheme colors) {
     final chips = <Widget>[];
     if (node.isTask) {
-      chips.add(_Chip('Task', colors.primaryContainer, colors.onPrimaryContainer));
+      chips.add(
+        _Chip('Task', colors.primaryContainer, colors.onPrimaryContainer),
+      );
     }
     if (node.isJournal) {
-      chips.add(_Chip('Journal', colors.secondaryContainer, colors.onSecondaryContainer));
+      chips.add(
+        _Chip(
+          'Journal',
+          colors.secondaryContainer,
+          colors.onSecondaryContainer,
+        ),
+      );
     }
     if (node.classesUuid.isNotEmpty) {
       final index = classIndex;
       if (index == null) {
-        chips.add(_Chip('${node.classesUuid.length}', colors.surfaceContainerHighest, colors.onSurfaceVariant));
+        chips.add(
+          _Chip(
+            '${node.classesUuid.length}',
+            colors.surfaceContainerHighest,
+            colors.onSurfaceVariant,
+          ),
+        );
       } else {
         for (final uuid in node.classesUuid) {
           final cls = index[uuid];
           if (cls == null) continue;
           final color = ColorPresets.tryResolve(cls.color);
-          chips.add(_Chip(
-            cls.displayName,
-            color ?? colors.surfaceContainerHighest,
-            color != null ? ColorPresets.foregroundFor(color) : colors.onSurfaceVariant,
-          ));
+          chips.add(
+            _Chip(
+              cls.displayName,
+              color ?? colors.surfaceContainerHighest,
+              color != null
+                  ? ColorPresets.foregroundFor(color)
+                  : colors.onSurfaceVariant,
+            ),
+          );
         }
       }
     }
 
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: chips,
-    );
+    return Wrap(spacing: 6, runSpacing: 6, children: chips);
   }
 
   IconData _iconForNode(Node node) {
     if (node.isJournal) return MdiIcons.calendarOutline;
     if (node.isTask) return MdiIcons.checkCircleOutline;
-    return node.icon?.isNotEmpty == true ? MdiIcons.fileDocumentOutline : MdiIcons.fileDocumentOutline;
+    return node.icon?.isNotEmpty == true
+        ? MdiIcons.fileDocumentOutline
+        : MdiIcons.fileDocumentOutline;
   }
 }
 
@@ -155,9 +176,9 @@ class _Chip extends StatelessWidget {
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: foregroundColor,
-              fontWeight: FontWeight.w500,
-            ),
+          color: foregroundColor,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

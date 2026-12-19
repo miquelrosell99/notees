@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-20
+
+- **feat(titles): resolve class displayTemplate and derived citekeys across reference chrome.** One repository-backed resolver covers dual display-name/system-wire-key placeholders, effective properties, select options, multi values, node/date refs, and deterministic derived-citekey collisions. List, card, table, search, picker, and breadcrumb titles consume it through one async widget with immediate content-title fallback; offline rows and the node's own editable title stay unchanged.
+  - Verification: 4 in-memory resolver acceptances + 2 title widget states + 6 offline/search regressions green; `flutter analyze` clean. Full gate runs after the rebase and is recorded below.
+  - Files: `lib/{domain/services/display_template.dart,shared/widgets/templated_node_title.dart,shared/views,shared/widgets/node_picker.dart,features/search,features/editor,data}`, `test/{display_template_test.dart,templated_node_title_test.dart}`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/sources.md`.
+
 ## 2026-12-19
 
 - **feat(capture): add Android overlay capture and a Quick capture home-screen widget.** An explicit opt-in opens Android's overlay-permission flow and starts a draggable 56dp foreground bubble that opens Quick note over any app. Launch restores the enabled overlay, disabling stops it, unsupported platforms retain the in-app bubble, and live recording keeps its separate status face. The new 1×1 home-screen widget joins Tasks, Favorites, and Inbox with the same `notees://shortcut/note` capture deep link and Notees widget palette.

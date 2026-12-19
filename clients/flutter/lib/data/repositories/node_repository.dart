@@ -26,10 +26,7 @@ import '../models/property.dart';
 const Object _undefinedColor = Object();
 
 class NodeRepository {
-  NodeRepository({
-    required this.dio,
-    this.syncService,
-  });
+  NodeRepository({required this.dio, this.syncService});
 
   final Dio dio;
   final SyncV2Service? syncService;
@@ -72,12 +69,13 @@ class NodeRepository {
     _requireCache();
     final workspaceId = await syncService!.getWorkspaceId();
     if (workspaceId != null) {
-      await _cache!.addFavorite(workspaceId, nodeUuid, actorId: syncService!.actorId);
+      await _cache!.addFavorite(
+        workspaceId,
+        nodeUuid,
+        actorId: syncService!.actorId,
+      );
     }
-    await syncService!.enqueue(
-      type: 'add_favorite',
-      nodeUuid: nodeUuid,
-    );
+    await syncService!.enqueue(type: 'add_favorite', nodeUuid: nodeUuid);
     await syncService!.flush();
   }
 
@@ -85,12 +83,13 @@ class NodeRepository {
     _requireCache();
     final workspaceId = await syncService!.getWorkspaceId();
     if (workspaceId != null) {
-      await _cache!.removeFavorite(workspaceId, nodeUuid, actorId: syncService!.actorId);
+      await _cache!.removeFavorite(
+        workspaceId,
+        nodeUuid,
+        actorId: syncService!.actorId,
+      );
     }
-    await syncService!.enqueue(
-      type: 'remove_favorite',
-      nodeUuid: nodeUuid,
-    );
+    await syncService!.enqueue(type: 'remove_favorite', nodeUuid: nodeUuid);
     await syncService!.flush();
   }
 
@@ -112,7 +111,11 @@ class NodeRepository {
     }
     final moved = uuids.removeAt(fromIndex);
     uuids.insert(toIndex, moved);
-    await _cache!.reorderFavorites(workspaceId, uuids, actorId: syncService!.actorId);
+    await _cache!.reorderFavorites(
+      workspaceId,
+      uuids,
+      actorId: syncService!.actorId,
+    );
     await syncService!.enqueue(
       type: 'reorder_favorites',
       nodeUuid: '',
@@ -210,13 +213,16 @@ class NodeRepository {
     final uuids = await _cache!.getBreadcrumbs(uuid);
     final nodes = await _cache!.getByUuids(uuids);
     return nodes
-        .map((n) => BreadcrumbItem(
-              uuid: n.uuid,
-              name: n.name,
-              displayName: n.displayName,
-              icon: n.icon,
-              isPage: n.isPage,
-            ))
+        .map(
+          (n) => BreadcrumbItem(
+            uuid: n.uuid,
+            name: n.name,
+            displayName: n.displayName,
+            icon: n.icon,
+            isPage: n.isPage,
+            classesUuid: n.classesUuid,
+          ),
+        )
         .toList();
   }
 
@@ -332,7 +338,8 @@ class NodeRepository {
 
   Future<Node> getOrCreateDailyJournal(DateTime date) async {
     _requireCache();
-    final formatted = '${date.year.toString().padLeft(4, '0')}-'
+    final formatted =
+        '${date.year.toString().padLeft(4, '0')}-'
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
 
@@ -371,7 +378,9 @@ class NodeRepository {
   /// trashed chain node; this client has no restore op, so a trashed chain
   /// node reads as missing and the re-issued create is a membership-only
   /// no-op against the tombstoned row.
-  Future<({String year, String month, String day})> ensureDateChain(DateTime date) async {
+  Future<({String year, String month, String day})> ensureDateChain(
+    DateTime date,
+  ) async {
     _requireCache();
     final year = dateToYearUuid(date);
     final month = dateToMonthUuid(date);
@@ -450,7 +459,10 @@ class NodeRepository {
   }) async {
     _requireCache();
     if (await syncService!.getCachedNode(cardId) == null) {
-      throw NodeNotFoundError('reviewCard: card $cardId does not exist', 'card.review');
+      throw NodeNotFoundError(
+        'reviewCard: card $cardId does not exist',
+        'card.review',
+      );
     }
     final props = await _cache!.getEffectiveProperties(cardId);
     int idxOf(String schemaId) {
@@ -462,7 +474,9 @@ class NodeRepository {
 
     final due = stateAfter.due;
     if (due == null) {
-      throw StateError('reviewCard: stateAfter.due is null — the scheduler always sets a due day');
+      throw StateError(
+        'reviewCard: stateAfter.due is null — the scheduler always sets a due day',
+      );
     }
     final chain = await ensureDateChain(DateTime.parse(due));
     await syncService!.setPropertyValue(
@@ -519,7 +533,11 @@ class NodeRepository {
     );
   }
 
-  Future<List<Node>> fetchTasks({bool includeComplete = false, int page = 1, int pageSize = 50}) async {
+  Future<List<Node>> fetchTasks({
+    bool includeComplete = false,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
     _requireCache();
     return _cache!.getTasks(includeComplete: includeComplete);
   }
@@ -547,7 +565,10 @@ class NodeRepository {
   }
 
   /// Fetches nodes that link to the given node (backlinks with context).
-  Future<LinkedReferencesResult> fetchLinkedReferences(String uuid, {int limit = 50}) async {
+  Future<LinkedReferencesResult> fetchLinkedReferences(
+    String uuid, {
+    int limit = 50,
+  }) async {
     _requireCache();
     return _cache!.getLinkedReferences(uuid);
   }
@@ -582,11 +603,7 @@ class NodeRepository {
           contentAst: ast.cast<Map<String, dynamic>>(),
         );
       } catch (_) {
-        await service.enqueue(
-          type: 'update_node',
-          nodeUuid: uuid,
-          name: name,
-        );
+        await service.enqueue(type: 'update_node', nodeUuid: uuid, name: name);
       }
     }
 
@@ -637,11 +654,7 @@ class NodeRepository {
       final currentSet = currentTags.toSet();
       final nextSet = tags.toSet();
       for (final added in nextSet.difference(currentSet)) {
-        await service.enqueue(
-          type: 'add_tag',
-          nodeUuid: uuid,
-          tagUuid: added,
-        );
+        await service.enqueue(type: 'add_tag', nodeUuid: uuid, tagUuid: added);
       }
       for (final removed in currentSet.difference(nextSet)) {
         await service.enqueue(
@@ -670,10 +683,7 @@ class NodeRepository {
     if (node != null) {
       await _cache!.upsert(node.copyWithIsArchived(true));
     }
-    await syncService!.enqueue(
-      type: 'archive',
-      nodeUuid: uuid,
-    );
+    await syncService!.enqueue(type: 'archive', nodeUuid: uuid);
     await syncService!.flush();
   }
 
@@ -683,10 +693,7 @@ class NodeRepository {
     if (node != null) {
       await _cache!.upsert(node.copyWithIsArchived(false));
     }
-    await syncService!.enqueue(
-      type: 'restore',
-      nodeUuid: uuid,
-    );
+    await syncService!.enqueue(type: 'restore', nodeUuid: uuid);
     await syncService!.flush();
   }
 
@@ -780,12 +787,19 @@ class NodeRepository {
 
   /// Fetches the properties a class applies to its nodes, including the
   /// class-level `hidden`, `required` and `default_value` attributes.
-  Future<List<ClassProperty>> fetchClassProperties(String classNodeUuid, {bool includeInherited = true}) async {
+  Future<List<ClassProperty>> fetchClassProperties(
+    String classNodeUuid, {
+    bool includeInherited = true,
+  }) async {
     _requireCache();
     return _cache!.getClassProperties(classNodeUuid);
   }
 
-  Future<void> setNodeProperty(String nodeUuid, String propertyUuid, dynamic value) async {
+  Future<void> setNodeProperty(
+    String nodeUuid,
+    String propertyUuid,
+    dynamic value,
+  ) async {
     _requireCache();
     await syncService!.enqueue(
       type: 'set_property',
@@ -799,7 +813,9 @@ class NodeRepository {
   /// The effective (schema, idx) rows for [nodeUuid] — the source
   /// of the block-bullet value button (display bullet/inline select,
   /// multi_select and boolean rows).
-  Future<List<EffectiveProperty>> fetchEffectiveProperties(String nodeUuid) async {
+  Future<List<EffectiveProperty>> fetchEffectiveProperties(
+    String nodeUuid,
+  ) async {
     _requireCache();
     return _cache!.getEffectiveProperties(nodeUuid);
   }
@@ -825,7 +841,10 @@ class NodeRepository {
 
   /// The op-log class binding's active flag for [classUuid]/[schemaUuid];
   /// null when no binding row exists.
-  Future<bool?> fetchClassPropertyBindingActive(String classUuid, String schemaUuid) async {
+  Future<bool?> fetchClassPropertyBindingActive(
+    String classUuid,
+    String schemaUuid,
+  ) async {
     _requireCache();
     return _cache!.classPropertyBindingActive(classUuid, schemaUuid);
   }
@@ -845,7 +864,10 @@ class NodeRepository {
     return _cache!.getTaskRecurrence(taskUuid);
   }
 
-  Future<void> recordTaskCompletion(String taskUuid, {String status = 'done'}) async {
+  Future<void> recordTaskCompletion(
+    String taskUuid, {
+    String status = 'done',
+  }) async {
     _requireCache();
     final completionId = Uuid7.generate();
     final completedAt = DateTime.now().toUtc().toIso8601String();
@@ -854,8 +876,10 @@ class NodeRepository {
 
     final node = await _cache?.getByUuid(taskUuid);
     if (node != null) {
-      scheduledDate = node.properties[SystemPropertyUuids.taskScheduled] as String?;
-      deadlineDate = node.properties[SystemPropertyUuids.taskDeadline] as String?;
+      scheduledDate =
+          node.properties[SystemPropertyUuids.taskScheduled] as String?;
+      deadlineDate =
+          node.properties[SystemPropertyUuids.taskDeadline] as String?;
     }
 
     await _cache!.recordTaskCompletion(
@@ -878,7 +902,10 @@ class NodeRepository {
     await syncService!.flush();
   }
 
-  Future<void> deleteTaskCompletion(String taskUuid, String completionId) async {
+  Future<void> deleteTaskCompletion(
+    String taskUuid,
+    String completionId,
+  ) async {
     _requireCache();
     await _cache!.deleteTaskCompletion(taskUuid, completionId);
     await syncService!.enqueue(
