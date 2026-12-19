@@ -9,7 +9,7 @@ lives in git history.
 ## 2026-12-20
 
 - **feat(titles): resolve class displayTemplate and derived citekeys across reference chrome.** One repository-backed resolver covers dual display-name/system-wire-key placeholders, effective properties, select options, multi values, node/date refs, and deterministic derived-citekey collisions. List, card, table, search, picker, and breadcrumb titles consume it through one async widget with immediate content-title fallback; offline rows and the node's own editable title stay unchanged.
-  - Verification: 4 in-memory resolver acceptances + 2 title widget states + 6 offline/search regressions green; `flutter analyze` clean. Full gate runs after the rebase and is recorded below.
+  - Verification: 4 in-memory resolver acceptances + 2 title widget states + 6 offline/search regressions green; `flutter analyze` clean; post-rebase full `flutter test` 1,603 green.
   - Files: `lib/{domain/services/display_template.dart,shared/widgets/templated_node_title.dart,shared/views,shared/widgets/node_picker.dart,features/search,features/editor,data}`, `test/{display_template_test.dart,templated_node_title_test.dart}`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/sources.md`.
 
 ## 2026-12-19

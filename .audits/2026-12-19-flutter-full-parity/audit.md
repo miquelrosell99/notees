@@ -124,7 +124,7 @@ overlay/widget behavior still needs an Android device pass.
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
-| displayTemplate/citekeys | Resolved reference chrome | Store/domain ports only | Open render integration |
+| displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
@@ -192,7 +192,8 @@ overlay/widget behavior still needs an Android device pass.
 
 ## Final verification
 
-- `flutter analyze`: clean.
+- `flutter analyze`: clean; the title slice's post-rebase full `flutter test`
+  passed 1,603 tests.
 - Eight intent/share regressions, three bubble-channel regressions, 18
   navigation regressions, and four wide-layout regressions: green.
 - Strict compositor walk: every step completed, `stepFailed=false`. Valid
