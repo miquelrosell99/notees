@@ -6,6 +6,9 @@
     <string name="recording_service_recording">Recording — tap to return</string>
     <string name="recording_service_paused">Recording paused — tap to return</string>
     <string name="recording_service_channel">Voice recording</string>
+    <string name="bubble_service_title">Quick capture</string>
+    <string name="bubble_service_text">The floating Notees bubble is active</string>
+    <string name="bubble_service_channel">Floating capture</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">New note</string>
     <string name="shortcut_new_task_short">New task</string>
@@ -25,6 +28,7 @@
     <string name="widget_no_favorites">No favorites yet</string>
     <string name="widget_inbox_title">Inbox</string>
     <string name="widget_inbox_empty">Inbox is empty</string>
+    <string name="widget_capture_title">Quick capture</string>
 
     <plurals name="widget_task_count">
         <item quantity="one">%d task</item>

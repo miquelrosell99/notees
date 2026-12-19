@@ -8,6 +8,24 @@ lives in git history.
 
 ## 2026-12-19
 
+- **feat(capture): add Android overlay capture and a Quick capture home-screen widget.** An explicit opt-in opens Android's overlay-permission flow and starts a draggable 56dp foreground bubble that opens Quick note over any app. Launch restores the enabled overlay, disabling stops it, unsupported platforms retain the in-app bubble, and live recording keeps its separate status face. The new 1×1 home-screen widget joins Tasks, Favorites, and Inbox with the same `notees://shortcut/note` capture deep link and Notees widget palette.
+  - Verification: 3 bubble channel regressions green; `flutter analyze` clean; Android debug APK (overlay + all four widgets) builds green. Physical overlay/widget/OEM behavior is explicitly left for an on-device pass.
+  - Files: `android/app/src/main/`, `lib/{app.dart,native/bubble_service.dart,features/capture,features/settings}`, `test/bubble_service_test.dart`, `CHANGELOG.md`.
+
+## 2026-12-19
+
+- **fix(shell,library): separate create actions and center raw detail routes.** The global Capture FAB now appears only on Home and Journal, leaving Tasks' Create task and Library's New page actions unobscured. Raw Navigator pages/classes routes share the router's 600px wide constraint instead of hugging the left edge at desktop widths. The strict compositor walk fails on any incomplete step and proves the real New task sheet, Cards, Graph, quick capture, and public-share surfaces.
+  - Verification: 18 navigation tests + 4 wide-layout tests green; `flutter analyze` clean; full strict visual walk `stepFailed=false` at 390/768/1440, with valid task, Cards, Graph, quick-capture, and share-sheet captures.
+  - Files: `lib/features/{home,library}/`, `lib/core/routing/router.dart`, `test/{cards_navigation_test.dart,wide_constrained_test.dart}`, `integration_test/visual_audit_test.dart`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
+## 2026-12-19
+
+- **feat(sharing): publish client-sealed static public snapshots.** The editor flushes pending edits and renders a self-contained HTML subtree with rich text and out-of-subtree redaction. A fresh AES-256-GCM key seals the versioned, AAD-authenticated web-viewer artifact; only ciphertext and a token digest reach the server. Expiry/view caps, native sharing, full-link copy at mint time, digest-only history, and confirmed revocation ride the unified sharing API. Retired plaintext share endpoints are removed.
+  - Verification: 5 focused publisher/API/widget tests (8 including the share-intake regressions) green; `flutter analyze` clean; real share-sheet compositor capture and corrected full visual walk recorded in the completion note; Android debug build green.
+  - Files: `lib/domain/services/{share_publisher.dart,sync_v2_service.dart}`, `lib/data/repositories/share_repository.dart`, `lib/features/{editor/screens/node_editor_screen.dart,shares/widgets/shares_bottom_sheet.dart}`, `test/{share_publisher_test.dart,share_repository_test.dart,shares_bottom_sheet_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/sharing.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
+## 2026-12-19
+
 - **fix(capture): make Android share intake reliable and multi-image.** Empty cold-start pending-share answers no longer open a blank capture; incoming text/photos remain pending until an authenticated listener presents them, with one sheet at a time. `ACTION_SEND_MULTIPLE` preserves every image, and Inbox/journal/page capture attaches the full selection instead of only the first photo. Pending deep links are consumed once. The visual-audit harness now asserts the real task sheet and cleans up pushed routes instead of cascading stale captures.
   - Verification: new intent-receiver regressions cover empty native answers, pre-authentication custody, legacy single-image payloads, and multi-image retention; `flutter analyze` clean; 3 focused intent regressions green; Android debug APK build green.
   - Files: `lib/{app.dart,native/intent_receiver.dart,features/capture/widgets/quick_capture_sheet.dart}`, `android/app/src/main/{AndroidManifest.xml,kotlin/com/notees/notees/MainActivity.kt}`, `test/intent_receiver_test.dart`, `integration_test/visual_audit_test.dart`, `README.md`, `CHANGELOG.md`.

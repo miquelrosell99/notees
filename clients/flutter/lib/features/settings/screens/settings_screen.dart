@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/constants/capture_types.dart';
+import '../../../native/bubble_service.dart';
 import '../../../core/routing/router.dart';
 import '../../../core/theme/generated/fleet_theme.g.dart';
 import '../../../core/theme/theme_builder.dart';
@@ -65,15 +68,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await sync.uploadSnapshot();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Snapshot uploaded')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Snapshot uploaded')));
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Snapshot upload failed: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Snapshot upload failed: $e')));
       }
     }
   }
@@ -112,7 +115,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             try {
               if (!encryption.isEnabled) {
                 if (password.length < 8) {
-                  setState(() => error = 'Password must be at least 8 characters');
+                  setState(
+                    () => error = 'Password must be at least 8 characters',
+                  );
                   return;
                 }
                 if (password != confirmController.text) {
@@ -140,8 +145,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               !encryption.isEnabled
                   ? 'Enable local encryption'
                   : !encryption.isUnlocked
-                      ? 'Unlock local encryption'
-                      : 'Local encryption active',
+                  ? 'Unlock local encryption'
+                  : 'Local encryption active',
             ),
             content: SingleChildScrollView(
               child: Column(
@@ -186,7 +191,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                   if (error != null) ...[
                     const SizedBox(height: 12),
-                    Text(error!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                    Text(
+                      error!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
                   ],
                 ],
               ),
@@ -199,7 +207,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (!encryption.isEnabled || !encryption.isUnlocked)
                 TextButton(
                   onPressed: busy ? null : submit,
-                  child: busy ? const CircularProgressIndicator() : const Text('Confirm'),
+                  child: busy
+                      ? const CircularProgressIndicator()
+                      : const Text('Confirm'),
                 ),
               if (encryption.isEnabled && encryption.isUnlocked) ...[
                 TextButton(
@@ -248,15 +258,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           FleetCard(
             child: Column(
               children: [
-                _ThemeRow(
-                  mode: theme.themeMode,
-                  onChanged: theme.setThemeMode,
-                ),
+                _ThemeRow(mode: theme.themeMode, onChanged: theme.setThemeMode),
                 const Divider(height: 1),
-                _AccentRow(
-                  accent: theme.accent,
-                  onChanged: theme.setAccent,
-                ),
+                _AccentRow(accent: theme.accent, onChanged: theme.setAccent),
                 const Divider(height: 1),
                 _PureBlackRow(
                   value: theme.pureBlack,
@@ -317,10 +321,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(MdiIcons.plusCircleOutline),
                   title: const Text('Quick capture destination'),
                   trailing: Text(
-                    quickCaptureDestinationLabel(settings.quickCaptureDestination),
+                    quickCaptureDestinationLabel(
+                      settings.quickCaptureDestination,
+                    ),
                     style: TextStyle(color: colors.onSurfaceVariant),
                   ),
-                  onTap: () => _showQuickCaptureDestinationPicker(context, settings),
+                  onTap: () =>
+                      _showQuickCaptureDestinationPicker(context, settings),
                 ),
               ],
             ),
@@ -334,10 +341,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ListTile(
                   leading: Icon(MdiIcons.checkboxBlankCircleOutline),
                   title: const Text('Floating capture bubble'),
-                  subtitle: const Text('A quick-capture dot that follows you inside the app'),
+                  subtitle: const Text(
+                    'Capture anywhere, including over other apps on Android',
+                  ),
                   trailing: Switch(
                     value: settings.floatingCaptureBubbleEnabled,
-                    onChanged: (value) => _setBubbleEnabled(context, settings, value),
+                    onChanged: (value) =>
+                        _setBubbleEnabled(context, settings, value),
                   ),
                 ),
                 if (settings.floatingCaptureBubbleEnabled) ...[
@@ -346,10 +356,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: Icon(MdiIcons.noteEditOutline),
                     title: const Text('Default capture type'),
                     trailing: Text(
-                      quickCaptureTypeLabel(settings.floatingCaptureBubbleDefaultType),
+                      quickCaptureTypeLabel(
+                        settings.floatingCaptureBubbleDefaultType,
+                      ),
                       style: TextStyle(color: colors.onSurfaceVariant),
                     ),
-                    onTap: () => _showBubbleDefaultTypePicker(context, settings),
+                    onTap: () =>
+                        _showBubbleDefaultTypePicker(context, settings),
                   ),
                 ],
               ],
@@ -386,59 +399,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 28),
           if (!auth.isLocalMode) ...[
-          SectionTitle(icon: MdiIcons.layersTripleOutline, label: 'Workspace'),
-          const SizedBox(height: 8),
-          FleetCard(
-            child: ListTile(
-              leading: Icon(MdiIcons.layersTripleOutline),
-              title: const Text('Workspaces'),
-              subtitle: Text(_activeWorkspaceLabel(auth)),
-              trailing: Icon(MdiIcons.chevronRight),
-              // The fullscreen manager is the single workspace-management
-              // surface (select, create, rename); settings only links to it.
-              onTap: () => context.push(Routes.workspaces),
+            SectionTitle(
+              icon: MdiIcons.layersTripleOutline,
+              label: 'Workspace',
             ),
-          ),
-          const SizedBox(height: 28),
+            const SizedBox(height: 8),
+            FleetCard(
+              child: ListTile(
+                leading: Icon(MdiIcons.layersTripleOutline),
+                title: const Text('Workspaces'),
+                subtitle: Text(_activeWorkspaceLabel(auth)),
+                trailing: Icon(MdiIcons.chevronRight),
+                // The fullscreen manager is the single workspace-management
+                // surface (select, create, rename); settings only links to it.
+                onTap: () => context.push(Routes.workspaces),
+              ),
+            ),
+            const SizedBox(height: 28),
           ],
           if (!auth.isLocalMode) ...[
-          SectionTitle(icon: MdiIcons.cloudUploadOutline, label: 'Sync'),
-          const SizedBox(height: 8),
-          FleetCard(
-            child: Column(
-              children: [
-                const SyncStatusTile(),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(MdiIcons.cloudUploadOutline),
-                  title: const Text('Upload workspace snapshot'),
-                  subtitle: const Text(
-                    'Sends the local derived state to the relay so other devices can restore from it',
+            SectionTitle(icon: MdiIcons.cloudUploadOutline, label: 'Sync'),
+            const SizedBox(height: 8),
+            FleetCard(
+              child: Column(
+                children: [
+                  const SyncStatusTile(),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(MdiIcons.cloudUploadOutline),
+                    title: const Text('Upload workspace snapshot'),
+                    subtitle: const Text(
+                      'Sends the local derived state to the relay so other devices can restore from it',
+                    ),
+                    trailing: Icon(MdiIcons.chevronRight),
+                    onTap: () => _uploadSnapshot(context),
                   ),
-                  trailing: Icon(MdiIcons.chevronRight),
-                  onTap: () => _uploadSnapshot(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(MdiIcons.wifi),
-                  title: const Text('Upload checkpoints on Wi-Fi only'),
-                  subtitle: const Text(
-                    'After syncing, automatically send a checkpoint on unmetered connections',
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: Icon(MdiIcons.wifi),
+                    title: const Text('Upload checkpoints on Wi-Fi only'),
+                    subtitle: const Text(
+                      'After syncing, automatically send a checkpoint on unmetered connections',
+                    ),
+                    trailing: Switch(
+                      value: settings.uploadSnapshotsOnWifiOnly,
+                      onChanged: (value) => _setUploadSnapshotsOnWifiOnly(
+                        context,
+                        settings,
+                        value,
+                      ),
+                    ),
                   ),
-                  trailing: Switch(
-                    value: settings.uploadSnapshotsOnWifiOnly,
-                    onChanged: (value) =>
-                        _setUploadSnapshotsOnWifiOnly(context, settings, value),
-                  ),
-                ),
-                const Divider(height: 1),
-                const PendingUploadsTile(),
-                const Divider(height: 1),
-                const RebuildLocalTile(),
-              ],
+                  const Divider(height: 1),
+                  const PendingUploadsTile(),
+                  const Divider(height: 1),
+                  const RebuildLocalTile(),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
+            const SizedBox(height: 28),
           ],
           SectionTitle(icon: MdiIcons.deleteClockOutline, label: 'Trash'),
           const SizedBox(height: 8),
@@ -465,8 +484,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: auth.isLocalMode
                       ? const Text('Offline profile — this device only')
                       : auth.user != null
-                          ? Text(auth.user!.email)
-                          : null,
+                      ? Text(auth.user!.email)
+                      : null,
                   trailing: auth.isLocalMode
                       ? null
                       : Icon(MdiIcons.chevronRight),
@@ -495,7 +514,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Biometric lock'),
                   subtitle: biometric.available == false
                       ? const Text('No biometrics enrolled on this device')
-                      : const Text('Require authentication and encrypt the local database'),
+                      : const Text(
+                          'Require authentication and encrypt the local database',
+                        ),
                   trailing: Switch(
                     value: biometric.enabled,
                     onChanged: biometric.available == true
@@ -520,7 +541,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Divider(height: 1),
                   ListTile(
                     leading: Icon(MdiIcons.logout, color: colors.error),
-                    title: Text('Sign out', style: TextStyle(color: colors.error)),
+                    title: Text(
+                      'Sign out',
+                      style: TextStyle(color: colors.error),
+                    ),
                     onTap: _logout,
                   ),
                 ],
@@ -559,7 +583,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ListTile(
                   leading: Icon(MdiIcons.numeric),
                   title: const Text('Version'),
-                  trailing: Text(_version, style: TextStyle(color: colors.onSurfaceVariant)),
+                  trailing: Text(
+                    _version,
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
                 ),
               ],
             ),
@@ -569,7 +596,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Future<void> _showViewModePicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showViewModePicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     final mode = await _showEnumPicker<NodeViewMode>(
       context: context,
       title: 'Default view mode',
@@ -580,7 +610,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mode != null) await settings.setDefaultViewMode(mode);
   }
 
-  Future<void> _showCollapseLevelPicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showCollapseLevelPicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     final level = await _showIntPicker(
       context: context,
       title: 'Linked refs collapse level',
@@ -591,7 +624,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (level != null) await settings.setLinkedRefsCollapseLevel(level);
   }
 
-  Future<void> _showFirstDayOfWeekPicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showFirstDayOfWeekPicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     const values = [0, 1, 6];
     final day = await _showIntPicker(
       context: context,
@@ -603,7 +639,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (day != null) await settings.setFirstDayOfWeek(day);
   }
 
-  Future<void> _showDateFormatPicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showDateFormatPicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     final format = await _showStringPicker(
       context: context,
       title: 'Date format',
@@ -614,7 +653,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (format != null) await settings.setDateFormat(format);
   }
 
-  Future<void> _showTrashRetentionPicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showTrashRetentionPicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     const values = [7, 14, 30, 60, 90];
     final days = await _showIntPicker(
       context: context,
@@ -626,7 +668,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (days != null) await settings.setTrashRetentionDays(days);
   }
 
-  Future<void> _showQuickCaptureDestinationPicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showQuickCaptureDestinationPicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     final destination = await _showEnumPicker<QuickCaptureDestination>(
       context: context,
       title: 'Quick capture destination',
@@ -634,7 +679,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       selected: settings.quickCaptureDestination,
       labelBuilder: quickCaptureDestinationLabel,
     );
-    if (destination != null) await settings.setQuickCaptureDestination(destination);
+    if (destination != null) {
+      await settings.setQuickCaptureDestination(destination);
+    }
   }
 
   Future<void> _setBubbleEnabled(
@@ -644,13 +691,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ) async {
     HapticFeedback.lightImpact();
     if (!value) {
+      await BubbleService.instance.stopBubble();
       await settings.setFloatingCaptureBubbleEnabled(false);
       return;
     }
     final granted = await _requestBubblePermission(context);
-    if (granted) {
+    if (!granted) return;
+    if (!Platform.isAndroid) {
       await settings.setFloatingCaptureBubbleEnabled(true);
+      return;
     }
+
+    var allowed = await BubbleService.instance.canDrawOverlays();
+    if (!allowed) {
+      await BubbleService.instance.requestOverlayPermission();
+      allowed = await BubbleService.instance.canDrawOverlays();
+    }
+    if (!allowed) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Grant “Display over other apps” to enable the floating bubble',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final started = await BubbleService.instance.startBubble();
+    if (!started) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not start the floating bubble')),
+        );
+      }
+      return;
+    }
+    await settings.setFloatingCaptureBubbleEnabled(true);
   }
 
   Future<bool> _requestBubblePermission(BuildContext context) async {
@@ -658,10 +736,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Enable floating bubble'),
-        content: const Text(
-          'The capture bubble appears on top of the Notees app so you can '
-          'capture ideas quickly. A future version will draw the bubble over '
-          'other apps and require the system overlay permission.',
+        content: Text(
+          Platform.isAndroid
+              ? 'The bubble can float over other apps so you can capture without '
+                    'switching context. Android will ask for “Display over other '
+                    'apps” permission. You can turn it off at any time.'
+              : 'The capture bubble floats inside Notees so you can capture '
+                    'ideas quickly from any surface.',
         ),
         actions: [
           TextButton(
@@ -678,7 +759,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return confirmed ?? false;
   }
 
-  Future<void> _showBubbleDefaultTypePicker(BuildContext context, SettingsProvider settings) async {
+  Future<void> _showBubbleDefaultTypePicker(
+    BuildContext context,
+    SettingsProvider settings,
+  ) async {
     final type = await _showEnumPicker<QuickCaptureType>(
       context: context,
       title: 'Default capture type',
@@ -714,8 +798,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     title,
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   IconButton(
                     icon: Icon(MdiIcons.close),
@@ -725,16 +809,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            ...values.map((value) => ListTile(
-                  title: Text(labelBuilder(value)),
-                  trailing: value == selected
-                      ? Icon(MdiIcons.check, color: Theme.of(ctx).colorScheme.primary)
-                      : null,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.of(ctx).pop(value);
-                  },
-                )),
+            ...values.map(
+              (value) => ListTile(
+                title: Text(labelBuilder(value)),
+                trailing: value == selected
+                    ? Icon(
+                        MdiIcons.check,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      )
+                    : null,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(ctx).pop(value);
+                },
+              ),
+            ),
             const SizedBox(height: 16),
           ],
         ),
@@ -767,8 +856,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     title,
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   IconButton(
                     icon: Icon(MdiIcons.close),
@@ -778,16 +867,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            ...values.map((value) => ListTile(
-                  title: Text(labelBuilder(value)),
-                  trailing: value == selected
-                      ? Icon(MdiIcons.check, color: Theme.of(ctx).colorScheme.primary)
-                      : null,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.of(ctx).pop(value);
-                  },
-                )),
+            ...values.map(
+              (value) => ListTile(
+                title: Text(labelBuilder(value)),
+                trailing: value == selected
+                    ? Icon(
+                        MdiIcons.check,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      )
+                    : null,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(ctx).pop(value);
+                },
+              ),
+            ),
             const SizedBox(height: 16),
           ],
         ),
@@ -820,8 +914,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(
                     title,
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   IconButton(
                     icon: Icon(MdiIcons.close),
@@ -831,16 +925,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            ...values.map((value) => ListTile(
-                  title: Text(labelBuilder(value)),
-                  trailing: value == selected
-                      ? Icon(MdiIcons.check, color: Theme.of(ctx).colorScheme.primary)
-                      : null,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Navigator.of(ctx).pop(value);
-                  },
-                )),
+            ...values.map(
+              (value) => ListTile(
+                title: Text(labelBuilder(value)),
+                trailing: value == selected
+                    ? Icon(
+                        MdiIcons.check,
+                        color: Theme.of(ctx).colorScheme.primary,
+                      )
+                    : null,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(ctx).pop(value);
+                },
+              ),
+            ),
             const SizedBox(height: 16),
           ],
         ),
@@ -904,9 +1003,9 @@ class _ThemeRow extends StatelessWidget {
           Expanded(
             child: Text(
               'Theme',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           _ThemeButton(
@@ -971,7 +1070,9 @@ class _ThemeButton extends StatelessWidget {
             child: Icon(
               icon,
               size: 18,
-              color: selected ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+              color: selected
+                  ? colors.onPrimaryContainer
+                  : colors.onSurfaceVariant,
             ),
           ),
         ),
@@ -998,7 +1099,8 @@ class _AccentRow extends StatelessWidget {
         _AccentChoice(
           label: fleetAccentName(id),
           selected: accent.name == id,
-          swatch: fleetAccentSwatch(id, brightness) ??
+          swatch:
+              fleetAccentSwatch(id, brightness) ??
               Theme.of(context).colorScheme.onSurface,
           onTap: () => onChanged(AppAccent.values.byName(id)),
         ),
@@ -1023,9 +1125,9 @@ class _AccentRow extends StatelessWidget {
             children: [
               Text(
                 'Accent Color',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(width: 8),
               Text(
@@ -1033,9 +1135,9 @@ class _AccentRow extends StatelessWidget {
                     ? 'Dynamic'
                     : fleetAccentName(accent.name),
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
@@ -1114,7 +1216,9 @@ class _AccentSwatch extends StatelessWidget {
                   color: color ?? colors.primaryContainer,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: selected ? colors.primary : colors.outline.withAlpha((0.2 * 255).round()),
+                    color: selected
+                        ? colors.primary
+                        : colors.outline.withAlpha((0.2 * 255).round()),
                     width: selected ? 2.5 : 1,
                   ),
                 ),
@@ -1164,20 +1268,21 @@ class _PureBlackRow extends StatelessWidget {
               child: Text(
                 'Dark only',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onPrimaryContainer,
-                    ),
+                  color: colors.onPrimaryContainer,
+                ),
               ),
             ),
           Switch(
             value: value,
-            onChanged: enabled ? (v) {
-              HapticFeedback.lightImpact();
-              onChanged(v);
-            } : null,
+            onChanged: enabled
+                ? (v) {
+                    HapticFeedback.lightImpact();
+                    onChanged(v);
+                  }
+                : null,
           ),
         ],
       ),
     );
   }
 }
-

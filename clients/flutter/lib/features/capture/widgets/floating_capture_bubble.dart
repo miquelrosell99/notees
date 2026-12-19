@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -11,12 +12,10 @@ import '../../record/recording_sheet.dart';
 import '../../settings/providers/settings_provider.dart';
 import './floating_capture_sheet.dart';
 
-/// In-app floating quick-capture bubble.
+/// In-app floating quick-capture and recording-status bubble.
 ///
-/// This implementation lives inside the Notees app so it works without a
-/// native foreground service or `SYSTEM_ALERT_WINDOW` runtime permission. A
-/// future version can swap the widget for a system-level overlay managed by
-/// [BubbleService].
+/// Android uses the native overlay for quick capture; this widget remains the
+/// non-Android fallback and the in-app recording-status surface everywhere.
 class FloatingCaptureBubble extends StatefulWidget {
   const FloatingCaptureBubble({super.key, required this.child});
 
@@ -128,9 +127,7 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
     await showDialog<void>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => FloatingCaptureSheet(
-        onSaved: () => saved = true,
-      ),
+      builder: (_) => FloatingCaptureSheet(onSaved: () => saved = true),
     );
 
     if (!mounted) return;
@@ -147,9 +144,7 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
         content: Text(message),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -160,7 +155,9 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
     // The recording status overrides the bubble toggle: a live take must
     // stay visible even when the capture bubble is disabled in settings.
     final recording = context.watch<RecordingController>();
-    final enabled = settings.floatingCaptureBubbleEnabled || recording.isActive;
+    final enabled =
+        recording.isActive ||
+        (settings.floatingCaptureBubbleEnabled && !Platform.isAndroid);
 
     if (!enabled) return widget.child;
 
@@ -169,8 +166,10 @@ class _FloatingCaptureBubbleState extends State<FloatingCaptureBubble>
         if (!_initialized) {
           _initialized = true;
           _offset = Offset(
-            max(_margin, constraints.maxWidth - _bubbleSize - _margin)
-                .toDouble(),
+            max(
+              _margin,
+              constraints.maxWidth - _bubbleSize - _margin,
+            ).toDouble(),
             constraints.maxHeight / 2 - _bubbleSize / 2,
           );
         }

@@ -3,6 +3,7 @@ package com.notees.notees
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -14,6 +15,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val CHANNEL = "com.notees.notees/intents"
         const val RECORDER_CHANNEL = "com.notees.notees/recorder"
+        const val BUBBLE_CHANNEL = "com.notees.notees/bubble"
         private var pendingShare: SharePayload? = null
         private var pendingDeepLink: String? = null
         private var pendingQuickNoteTile: Boolean = false
@@ -97,6 +99,33 @@ class MainActivity : FlutterActivity() {
                         stopService(
                             Intent(this, RecordingForegroundService::class.java),
                         )
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BUBBLE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canDrawOverlays" -> result.success(Settings.canDrawOverlays(this))
+                    "requestOverlayPermission" -> {
+                        val permissionIntent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName"),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(permissionIntent)
+                        result.success(null)
+                    }
+                    "startBubble" -> {
+                        if (Settings.canDrawOverlays(this)) {
+                            startService(Intent(this, BubbleOverlayService::class.java))
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    }
+                    "stopBubble" -> {
+                        stopService(Intent(this, BubbleOverlayService::class.java))
                         result.success(null)
                     }
                     else -> result.notImplemented()

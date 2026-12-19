@@ -21,6 +21,7 @@ import './domain/services/pending_asset_service.dart';
 import './domain/services/quick_capture.dart';
 import './native/app_locker.dart';
 import './native/background_sync.dart';
+import './native/bubble_service.dart';
 import './native/intent_receiver.dart';
 import './native/offline_sync.dart';
 import './native/reminder_service.dart';
@@ -116,7 +117,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
     auth.snapshotUploadGate = () =>
         !settings.uploadSnapshotsOnWifiOnly || connectivity.unmetered;
     _router = createRouter(authProvider: auth);
-    _initializeAfterFirstFrame(encryption, auth);
+    _initializeAfterFirstFrame(encryption, auth, settings);
     unawaited(IntentReceiver.instance.initialize());
     unawaited(ReminderService.instance.initialize());
   }
@@ -127,6 +128,7 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
   void _initializeAfterFirstFrame(
     EncryptionProvider encryption,
     AuthProvider auth,
+    SettingsProvider settings,
   ) {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
@@ -147,6 +149,10 @@ class _NoteesAppBodyState extends State<_NoteesAppBody> {
         await WidgetService.refreshSnapshots(
           NodeRepository(dio: auth.dio!, syncService: auth.syncService),
         );
+      }
+
+      if (settings.floatingCaptureBubbleEnabled && Platform.isAndroid) {
+        await BubbleService.instance.startBubble();
       }
 
       if (auth.activeServer != null && BackgroundSync.isInitialized) {

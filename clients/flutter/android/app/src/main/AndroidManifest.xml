@@ -10,6 +10,7 @@
     <!-- Keeps a voice-recording take alive while the app is backgrounded. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Used by a future native floating bubble that draws over other apps. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -97,6 +98,16 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- User-enabled quick-capture bubble over other apps. -->
+        <service
+            android:name=".BubbleOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled draggable quick-capture overlay" />
+        </service>
+
         <!-- Reschedule task reminders after the device reboots. -->
         <receiver
             android:name=".BootReceiver"
@@ -147,6 +158,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/page_widget_info" />
+        </receiver>
+
+        <!-- One-tap quick capture home-screen widget. -->
+        <receiver
+            android:name=".CaptureWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_capture_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/capture_widget_info" />
         </receiver>
 
         <!-- Don't delete the meta-data below.
