@@ -5,7 +5,7 @@
  * store sees everything. Pure Node, no browser.
  */
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { deriveDisplayName, DEFAULT_CLASS_ICON, DEFAULT_PAGE_ICON } from "@notees/domain";
@@ -150,6 +150,7 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     // B updates the block content; A receives it.
     const blockId = clientB.getBlockTree(pageId)[0]!.node.id;
     await clientB.updateObject(blockId, { contentAst: [{ type: "text", text: "after" }] });
+    await clientB.push();
     await clientA.sync();
     expect(clientA.getBlockTree(pageId)[0]?.node.contentAst).toEqual([{ type: "text", text: "after" }]);
 
@@ -225,8 +226,7 @@ describe("WorkspaceClient over a shared MemoryRelay", () => {
     // A goes offline and deletes the page locally (push fails, op stays pending).
     gateA.offline = true;
     await clientA.deleteObject(pageId);
-    await tick();
-    expect(syncErrors.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(syncErrors.length).toBeGreaterThan(0));
     expect(clientA.getPage(pageId)).toBeUndefined();
 
     // B edits the page and pushes the edit to the relay.

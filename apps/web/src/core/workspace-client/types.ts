@@ -198,10 +198,13 @@ export interface SyncActivityLog {
  *    read and force conservative re-renders.
  *  - `structural === true` WITH `affectedNodeIds` → a listing-scale change
  *    (create/move/delete/…) whose touched set IS known (ancestor-expanded):
- *    cache invalidation stays full (a create can move listings anywhere —
- *    e.g. a move's vacated side is not reconstructible post-apply), but
  *    row-level subscribers MAY scope re-renders to rows naming one of these
- *    ids — data outside them cannot have moved.
+ *    ids. Cache invalidation stays full unless `scopeComplete === true`.
+ *  - `scopeComplete === true` → a LOCAL change whose affected set includes
+ *    every new AND old ancestor chain (moves included). Node-scoped reads
+ *    invalidate only when their id appears; listing/definition-global reads
+ *    still refresh. Remote structural batches omit this flag because the
+ *    post-apply walk cannot prove the vacated side of a move.
  *  - `structural === false` with a non-empty `affectedNodeIds` → a
  *    content-only edit of those ids (already ancestor-expanded): invalidate
  *    reads scoped to those ids plus content-global reads (search/reference
@@ -217,6 +220,8 @@ export interface ChangeNotification {
   revision: number;
   affectedNodeIds?: string[];
   structural?: boolean;
+  /** Local-only proof that affectedNodeIds covers both old and new ancestor chains. */
+  scopeComplete?: boolean;
 }
 
 /**

@@ -87,24 +87,26 @@ describe("client-side seeding of empty keyed workspaces", () => {
     expect(sealed.length).toBeGreaterThan(0);
   });
 
-  it("an empty keyed OFFLINE workspace IS seeded despite the offline sync refusal (Task 9)", async () => {
-    // Offline workspaces are keyed at creation (device-local custody), so the
-    // client-seed gate now covers them — but the bootstrap's engine.sync()
-    // rejects against the OfflineTransport BEFORE the seed gate. The gate
-    // must still run (the rejection re-throws after seeding; local-first
-    // callers swallow it): an offline workspace has no server shim to seed
-    // it, and its sealed seeds drain on the first password-session sync.
+  it("an empty keyed OFFLINE workspace seeds locally without a sync failure", async () => {
+    // Offline workspaces are keyed at creation and seed into their durable
+    // outbox for a later online adoption. Bootstrap never calls the refusing
+    // transport or reports a sync error for deliberate offline operation.
+    const syncErrors: Error[] = [];
     const client = await WorkspaceClient.create({
       transport: new OfflineTransport(),
       actorId: ACTOR,
       sqlJs: sqlModule,
       workspaceKey: KEY,
+      onSyncError: (error) => syncErrors.push(error),
     });
     clients.push(client);
 
-    await expect(client.bootstrapWorkspace(WS)).rejects.toThrow("not connected to a sync server");
+    await expect(client.bootstrapWorkspace(WS)).resolves.toBeUndefined();
+    client.startRealtime();
     expect(client.getNode(INBOX)).toBeDefined();
     expect(client.getNode(SOURCE)).toBeDefined();
+    expect(syncErrors).toEqual([]);
+    expect(client.status().status).toBe("idle");
   });
 
   it("two keyed devices seeding concurrently converge", async () => {

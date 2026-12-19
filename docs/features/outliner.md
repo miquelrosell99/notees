@@ -38,6 +38,8 @@ Notees is a Logseq-style outliner: bullet points, and each bullet is a block is 
 | `Alt+←` / `Alt+→` | **Back / Forward** through the pages you opened — the app's own history stack, the same one deep links ride. |
 | `Ctrl/Cmd+N`, `Ctrl/Cmd+,`, `Ctrl/Cmd+\` | **New page** (created and opened), **Settings** (the full settings page, deep-linkable at `/settings/<section>`; the quick-tweaks modal retired — the palette's **Toggle theme** command covers the one-gesture flip), **toggle the sidebar**. Every global chord yields to text fields. |
 
+Structural editor gestures apply as one ordered write batch and one undo entry, so a split does not repaint once for the head update and again for the new block. Focus and edit-thread updates use per-row subscriptions instead of re-rendering the whole tree. The editable tree stays mounted to preserve drafts and focus; offscreen rows skip layout and paint through `content-visibility` without hiding content from the DOM.
+
 ## Flutter editor
 
 The Flutter companion edits the same block tree with local-first autosave. A

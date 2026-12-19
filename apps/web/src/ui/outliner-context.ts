@@ -260,6 +260,8 @@ export interface OutlinerContextValue {
   focusRequest: FocusRequest | null;
   requestFocus: (blockId: string, caret?: CaretPlacement) => void;
   acknowledgeFocus: () => void;
+  /** Per-block focus delivery: only the targeted row is notified. */
+  subscribeFocus: (blockId: string, listener: (request: FocusRequest) => void) => () => void;
   /**
    * The durable half of a focus request: the pending caret for a block id,
    * read-and-cleared when a row MOUNTS. `requestFocus` writes both channels;
@@ -345,6 +347,8 @@ export interface OutlinerContextValue {
   replaceSelection: (blockIds: ReadonlySet<string>, anchor?: string | null) => void;
   toggleSelected: (blockId: string) => void;
   clearSelection: () => void;
+  /** Selection delivery scoped to rows whose visual state actually changed. */
+  subscribeSelection: (listener: (selection: ReadonlySet<string>) => void) => () => void;
   /** Document-order inclusive id range between two rows ([] when either id is outside this tree). */
   rangeBetween: (a: string, b: string) => string[];
   /** The drag-selection surface arms a one-shot swallow for the RELEASE row's
@@ -466,7 +470,19 @@ export function useOutlinerValue(
     defaultCollapsed?: ReadonlySet<string> | undefined;
   },
 ): OutlinerContextValue {
-  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const focusRequestRef = useRef<FocusRequest | null>(null);
+  const focusListenersRef = useRef(new Map<string, Set<(request: FocusRequest) => void>>());
+  const subscribeFocus = useCallback((blockId: string, listener: (request: FocusRequest) => void) => {
+    const listeners = focusListenersRef.current.get(blockId) ?? new Set<(request: FocusRequest) => void>();
+    listeners.add(listener);
+    focusListenersRef.current.set(blockId, listeners);
+    const current = focusRequestRef.current;
+    if (current !== null && current.id === blockId) listener(current);
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) focusListenersRef.current.delete(blockId);
+    };
+  }, []);
   // The durable edit intent per block id — requestFocus's second channel
   // (see the interface doc). A ref-held map (not state): the consumers are
   // row mount effects, and a state-shaped copy would re-render every row
@@ -554,8 +570,18 @@ export function useOutlinerValue(
     persistIdSet(STRETCHED_STORAGE_PREFIX, rootId, next);
   }, [rootId]);
 
-  const [selectedRoots, setSelectedRoots] = useState<ReadonlySet<string>>(() => new Set<string>());
-  const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
+  const selectedRootsRef = useRef<ReadonlySet<string>>(new Set<string>());
+  const selectionListenersRef = useRef(new Set<(selection: ReadonlySet<string>) => void>());
+  const subscribeSelection = useCallback((listener: (selection: ReadonlySet<string>) => void) => {
+    selectionListenersRef.current.add(listener);
+    return () => {
+      selectionListenersRef.current.delete(listener);
+    };
+  }, []);
+  const selectionAnchorRef = useRef<string | null>(null);
+  const setSelectionAnchor = useCallback((blockId: string | null) => {
+    selectionAnchorRef.current = blockId;
+  }, []);
   // Latest-value subtree map: the selection cap/toggle callbacks are stable
   // ([]) and must read the CURRENT tree, not the render that created them.
   const subtreeOfRef = useRef<Map<string, string[]>>(new Map());
@@ -625,29 +651,29 @@ export function useOutlinerValue(
     return capped;
   };
   const replaceSelection = useCallback((blockIds: ReadonlySet<string>, anchor?: string | null) => {
-    setSelectedRoots(capSelection(blockIds));
+    publishSelection(capSelection(blockIds));
     if (anchor !== undefined) setSelectionAnchor(anchor);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- capSelection reads the latest tree through positionsRef.
   }, []);
   const toggleSelected = useCallback((blockId: string) => {
-    setSelectedRoots((prev) => {
-      if (prev.has(blockId)) {
-        const next = new Set(prev);
-        next.delete(blockId);
-        return next;
-      }
-      // Inside an already-selected subtree the ancestor is the selected
-      // entity — toggling the row would open a deeper level in the stack,
-      // which the cap rule forbids. No-op.
-      for (const root of prev) {
-        if (isDescendantOf(blockId, root)) return prev;
-      }
-      return capSelection(new Set([...prev, blockId]));
-    });
+    const previous = selectedRootsRef.current;
+    if (previous.has(blockId)) {
+      const next = new Set(previous);
+      next.delete(blockId);
+      publishSelection(next);
+      return;
+    }
+    // Inside an already-selected subtree the ancestor is the selected
+    // entity — toggling the row would open a deeper level in the stack,
+    // which the cap rule forbids. No-op.
+    for (const root of previous) {
+      if (isDescendantOf(blockId, root)) return;
+    }
+    publishSelection(capSelection(new Set([...previous, blockId])));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- same derivation as replaceSelection.
   }, []);
   const clearSelection = useCallback(() => {
-    setSelectedRoots(new Set<string>());
+    if (selectedRootsRef.current.size > 0) publishSelection(new Set<string>());
     setSelectionAnchor(null);
   }, []);
   const dragClickRef = useRef<string | null>(null);
@@ -768,6 +794,11 @@ export function useOutlinerValue(
     selectionCacheRef.current = { roots, map: subtreeOfRef.current, value };
     return value;
   }, []);
+  const publishSelection = (roots: ReadonlySet<string>): void => {
+    selectedRootsRef.current = roots;
+    const exposed = selectionFor(roots);
+    for (const listener of selectionListenersRef.current) listener(exposed);
+  };
 
   /**
    * The context value: memoized on the STATE it derives from (collapse /
@@ -787,10 +818,15 @@ export function useOutlinerValue(
       focusMode: options?.focusMode ?? false,
       selectionEnabled: options?.selection ?? false,
       get selection() {
-        return selectionFor(selectedRoots);
+        return selectionFor(selectedRootsRef.current);
       },
-      selectionRoots: selectedRoots,
-      selectionAnchor,
+      get selectionRoots() {
+        return selectedRootsRef.current;
+      },
+      subscribeSelection,
+      get selectionAnchor() {
+        return selectionAnchorRef.current;
+      },
       setSelectionAnchor,
       replaceSelection,
       toggleSelected,
@@ -801,7 +837,10 @@ export function useOutlinerValue(
       get positions() {
         return positionsRef.current;
       },
-      focusRequest,
+      get focusRequest() {
+        return focusRequestRef.current;
+      },
+      subscribeFocus,
       takePendingEdit,
       requestFocus: (blockId: string, caret: CaretPlacement = "end") => {
         // Durable twin of the transient state nudge: the pending intent
@@ -810,9 +849,13 @@ export function useOutlinerValue(
         // mounted consume the transient request; a row that remounts before
         // the request lands consumes the durable intent on mount.
         pendingEditRef.current.set(blockId, caret);
-        setFocusRequest({ id: blockId, caret });
+        const request = { id: blockId, caret };
+        focusRequestRef.current = request;
+        for (const listener of focusListenersRef.current.get(blockId) ?? []) listener(request);
       },
-      acknowledgeFocus: () => setFocusRequest(null),
+      acknowledgeFocus: () => {
+        focusRequestRef.current = null;
+      },
       nextBlockId: (blockId) => stepVisibleOrder(visibleOrderRef.current, blockId, 1),
       previousBlockId: (blockId) => stepVisibleOrder(visibleOrderRef.current, blockId, -1),
       firstBlockId: () => visibleOrderRef.current[0] ?? null,
@@ -859,12 +902,12 @@ export function useOutlinerValue(
   }, [
     client,
     rootId,
-    selectedRoots,
-    selectionAnchor,
+    subscribeSelection,
+    setSelectionAnchor,
     selectionFor,
     effectiveCollapsed,
     stretchedIds,
-    focusRequest,
+    subscribeFocus,
     takePendingEdit,
     replaceSelection,
     toggleSelected,

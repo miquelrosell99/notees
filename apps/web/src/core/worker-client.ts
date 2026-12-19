@@ -609,11 +609,11 @@ export class WorkerClient {
   }
 
   /**
-   * Incremental cache invalidation: a structural or scope-unknown
-   * change dirties every cached key; a content-only change dirties only the
-   * keys its affected set (ancestor-expanded) touches — scoped reads (the
-   * reference family via edge-target inclusion), plus the content-global
-   * class (search embeds titles and link marks from anywhere).
+   * Incremental cache invalidation: a scope-unknown change — or a structural
+   * change without a complete local old+new ancestor scope — dirties every
+   * cached key. Complete local structural changes dirty listing/definition
+   * globals plus only their affected node scopes; content-only changes use
+   * the same node scopes plus content-global reads.
    */
   private handleChanged(change: ChangeNotification & { type: "changed" }): void {
     // The payload rides to subscribers (notify runs after the refresh
@@ -627,20 +627,20 @@ export class WorkerClient {
   private dirtyKeysForChange(change: ChangeNotification): void {
     const structural = change.structural === true;
     const affected = change.affectedNodeIds;
-    const full = structural || affected === undefined;
+    const full = affected === undefined || (structural && change.scopeComplete !== true);
     const affectedSet = full ? null : new Set(affected);
     // A scoped payload with an empty affected set means "nothing is stale"
     // (status flips, no-op sync cycles): subscribers still run, but no cache
     // key dirties.
     if (affectedSet !== null && affectedSet.size === 0) return;
     for (const key of this.cache.keys()) {
-      if (full || this.isKeyInvalidated(key, affectedSet!)) {
+      if (full || this.isKeyInvalidated(key, affectedSet!, structural)) {
         this.refreshDirty.add(key);
       }
     }
   }
 
-  private isKeyInvalidated(key: string, affectedSet: Set<string>): boolean {
+  private isKeyInvalidated(key: string, affectedSet: Set<string>, structural: boolean): boolean {
     // Fast path: metadata captured at seed time (see keyMeta). The parse
     // fallback only covers keys seeded before this map existed (defensive —
     // every seed goes through cachedRead) and unparseable keys, which stay
@@ -648,7 +648,7 @@ export class WorkerClient {
     const meta = this.keyMeta.get(key);
     if (meta !== undefined) {
       if (meta.kind === "change") return true;
-      if (meta.kind === "structure") return false;
+      if (meta.kind === "structure") return structural;
       return meta.scopeId !== null && affectedSet.has(meta.scopeId);
     }
     let method: string;
@@ -660,7 +660,7 @@ export class WorkerClient {
     }
     const kind = READ_INVALIDATION[method] ?? "change";
     if (kind === "change") return true;
-    if (kind === "structure") return false;
+    if (kind === "structure") return structural;
     const scopeId = args[0];
     return typeof scopeId === "string" && affectedSet.has(scopeId);
   }

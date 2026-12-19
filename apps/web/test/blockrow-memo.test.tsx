@@ -13,7 +13,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
 
@@ -186,6 +186,35 @@ describe("BlockRow bail-out (memoized rows)", () => {
       .filter(([id]) => id !== pageId)
       .reduce((sum, [, n]) => sum + n, 0);
     expect(rowRenders).toBeLessThanOrEqual(ROW_COUNT + 1);
+  });
+
+  it("an Enter focus hand-off does not add a second full-tree render", async () => {
+    const client = await seedClient();
+    const { pageId, rowIds } = await seedPage(client);
+    await settle(client);
+    const { container } = render(<PageView client={client} pageId={pageId} />);
+    await settle(client);
+    const spy = vi.spyOn(client, "getBacklinkCount");
+    const baseline = spy.mock.calls.length;
+    const firstContent = container.querySelector(".nt-block-content")!;
+    fireEvent.click(firstContent);
+    const editor = container.querySelector(".nt-block-text")!;
+
+    await act(async () => {
+      fireEvent.keyDown(editor, { key: "Enter" });
+    });
+    await settle(client);
+
+    const counts = new Map<string, number>();
+    for (const call of spy.mock.calls.slice(baseline)) {
+      const id = call[0] as string;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    expect(counts.get(rowIds[0]!) ?? 0).toBeLessThanOrEqual(4);
+    expect(counts.get(rowIds[1]!) ?? 0).toBeLessThanOrEqual(2);
+    for (const id of rowIds.slice(2)) {
+      expect(counts.get(id) ?? 0).toBeLessThanOrEqual(1);
+    }
   });
 
   it("a create in one subtree leaves sibling-subtree rows completely bailed", async () => {

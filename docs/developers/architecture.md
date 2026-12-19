@@ -459,12 +459,19 @@ writer (the authority). Until the replica reports ready (and for the rest of the
 session after a replica failure — loud, never silent) reads fall back to the writer.
 Both read paths serve through one shared dispatch (`read-dispatch.ts`) so the two
 stores cannot drift on read semantics, and the replica runs the same multiRead
-delta-stamp protocol against its own store. Local write acknowledgements cover both
+delta-stamp protocol against its own store. Forwarded apply summaries advance
+those revisions; bootstrap/reset/restore fully invalidates them, so a served
+tree cannot remain `READ_UNCHANGED` after a local create or rebuild. Local write acknowledgements cover both
 read paths: the writer proactively refreshes its own served keys, while the main
 thread invalidates the same impacted keys and drains any still-stale replica-served
 keys through the active route before notifying subscribers. Ack-refreshed keys are
 excluded from that drain, so the single-worker path keeps its synchronous
-read-your-writes behavior without a duplicate fetch. Title-bearing page listings
+read-your-writes behavior without a duplicate fetch. Local structural changes
+carry `scopeComplete` when their affected set includes every old and new
+ancestor chain; only then does main-thread invalidation skip unrelated
+node-scoped reads. Remote or otherwise incomplete structural changes retain
+full conservative invalidation. Listing- and definition-global reads refresh
+in both modes. Title-bearing page listings
 (`listPages`, `listPageSummaries`, `roots`) also re-stamp with the content family,
 because title-is-content makes a rename a visible listing change even when
 membership and order stay fixed. Why a replica and not a second connection
@@ -753,7 +760,10 @@ client, `detectStoreMode()` warns in the console (naming the missing capability)
 UI shows the dismissible `InProcessStoreBanner`;
 writes build envelopes (`newEnvelope`, deviceId `web`), apply optimistically via
 `enqueue`, then push best-effort (`push()` awaits delivery when it must be
-deterministic). Every local write funnels through the `enqueueLocal` seam, which
+deterministic). Best-effort background pushes coalesce for 25 ms, run one
+flight, and allow one queued drain; deliberate offline transport never starts
+sync, realtime, or background-push attempts. Every local write funnels through
+the `enqueueLocal` seam, which
 captures the op's inverse intent (pre-apply snapshot) into the session-local undo
 journal (`src/core/undo-journal.ts`) — undo/redo compose existing ops back
 through the same seam; the journal is in-memory per tab and never touches the wire.

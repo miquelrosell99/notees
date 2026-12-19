@@ -519,13 +519,11 @@
   font-size: var(--font-size-button);
   font-weight: 600;
   color: var(--md-sys-color-on-surface);
-  /* Two-line clamp instead of the single-line ellipsis: at 200 % text the
-     name truncated to a single letter ("M…"). */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  /* One readable line: a two-line clamp broke long account names mid-word
+     at 200% text. */
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 
 .nt-profile-email {

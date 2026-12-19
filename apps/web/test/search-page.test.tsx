@@ -186,6 +186,32 @@ describe("SearchPage results", () => {
     ).not.toBeNull();
   });
 
+  it("a fresh search hit's title wins over an older cached node row", async () => {
+    const { client, block } = await seedSearchWorld();
+    const staleClient = new Proxy(client, {
+      get(target, property, receiver) {
+        if (property === "getNode") {
+          return (id: string) => {
+            const node = target.getNode(id);
+            return id === block && node !== undefined
+              ? { ...node, contentAst: [], updatedAt: "2000-01-01T00:00:00.000Z" }
+              : node;
+          };
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    renderSearchPage(staleClient);
+
+    typeQuery("alpha");
+
+    expect(await screen.findByText("alpha bravo charlie", {
+      selector: ".node-result-item__row .list-row__primary > span",
+    })).not.toBeNull();
+    expect(screen.queryByText("Untitled", { selector: ".node-result-item__row .list-row__primary > span" })).toBeNull();
+  });
+
   it("a query with no results renders the honest empty state", async () => {
     const { client } = await seedSearchWorld();
     renderSearchPage(client);

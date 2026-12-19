@@ -5,7 +5,7 @@
  * still present in stored rows) aliases to mdi-format-color-highlight.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 
 import { Icon } from "../src/ui/Icon.js";
@@ -35,6 +35,17 @@ describe("Icon resolution", () => {
     const { container } = render(<Icon path="🔥" />);
     expect(container.querySelector("use")).toBeNull();
     expect(container.textContent).toBe("🔥");
+  });
+
+  it("plain MDI names never pay the legacy JSON parse path", () => {
+    const parseSpy = vi.spyOn(JSON, "parse");
+    try {
+      expect(spriteHref("mdi-heart-outline")).toBe("/mdi-sprite.svg#mdi-heart-outline");
+      expect(spriteHref("mdiHeart")).toBe("/mdi-sprite.svg#mdi-heart");
+      expect(parseSpy).not.toHaveBeenCalled();
+    } finally {
+      parseSpy.mockRestore();
+    }
   });
 
   it("unwrapping JSON-wrapped legacy icon rows", () => {

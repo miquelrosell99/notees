@@ -545,6 +545,11 @@ export function PageView({
     handleFindReplace,
     handleFindReplaceAll,
   } = machinery;
+  const [, setSelectionVersion] = useState(0);
+  useEffect(
+    () => outliner.subscribeSelection(() => setSelectionVersion((version) => version + 1)),
+    [outliner.subscribeSelection],
+  );
 
   /**
    * The Capacities-parity find-in-page bar (Ctrl/Cmd+F — owner slice): opens

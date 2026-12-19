@@ -12,7 +12,7 @@
  *  payload shapes through the real client seam.
  */
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { MemoryRelay, MemoryTransport } from "@notees/sync";
@@ -35,9 +35,9 @@ afterEach(() => {
   while (clients.length > 0) clients.pop()!.close();
 });
 
-async function seedClient(): Promise<WorkspaceClient> {
+async function seedClient(transport = new MemoryTransport(new MemoryRelay())): Promise<WorkspaceClient> {
   const client = await WorkspaceClient.create({
-    transport: new MemoryTransport(new MemoryRelay()),
+    transport,
     actorId: ACTOR,
     sqlJs: sqlModule,
   });
@@ -66,10 +66,27 @@ describe("notification payload shapes", () => {
     const batch = payloads.slice(baseline);
     const createPayload = batch[batch.length - 1]!;
     expect(createPayload.structural).toBe(true);
+    expect(createPayload.scopeComplete).toBe(true);
     // Both the created node and its ancestor chain ride along — rows scope
     // their re-renders against exactly these ids.
     expect(createPayload.affectedNodeIds).toContain(blockId);
     expect(createPayload.affectedNodeIds).toContain(pageId);
+  });
+
+  it("a local move carries both old and new ancestors in its complete invalidation scope", async () => {
+    const client = await seedClient();
+    const oldPage = await client.createObject({ isEmbedded: false, contentAst: [{ type: "text", text: "Old" }] });
+    const newPage = await client.createObject({ isEmbedded: false, contentAst: [{ type: "text", text: "New" }] });
+    const blockId = await client.createObject({ parentId: oldPage, contentAst: [{ type: "text", text: "body" }] });
+    const payloads: ChangeNotification[] = [];
+    client.subscribe((change) => payloads.push(change));
+
+    await client.moveObject(blockId, newPage);
+
+    const movePayload = payloads[payloads.length - 1]!;
+    expect(movePayload.structural).toBe(true);
+    expect(movePayload.scopeComplete).toBe(true);
+    expect(movePayload.affectedNodeIds).toEqual(expect.arrayContaining([blockId, oldPage, newPage]));
   });
 
   it("a content edit stays scoped with structural: false", async () => {
@@ -94,5 +111,39 @@ describe("notification payload shapes", () => {
     expect(editPayload.structural).toBe(false);
     expect(editPayload.affectedNodeIds).toContain(blockId);
     expect(editPayload.affectedNodeIds).toContain(pageId);
+  });
+
+  it("a synchronous write burst coalesces into one relay batch", async () => {
+    const transport = new MemoryTransport(new MemoryRelay());
+    const sendSpy = vi.spyOn(transport, "sendBatch");
+    const client = await seedClient(transport);
+    sendSpy.mockClear();
+    vi.useFakeTimers();
+    try {
+      for (let index = 0; index < 10; index += 1) {
+        await client.createObject({ contentAst: [{ type: "text", text: `Burst ${index}` }] });
+      }
+      expect(sendSpy).toHaveBeenCalledTimes(0);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closing the client cancels a scheduled background push", async () => {
+    const transport = new MemoryTransport(new MemoryRelay());
+    const sendSpy = vi.spyOn(transport, "sendBatch");
+    const client = await seedClient(transport);
+    sendSpy.mockClear();
+    vi.useFakeTimers();
+    try {
+      await client.createObject({ contentAst: [{ type: "text", text: "Local only" }] });
+      client.close();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sendSpy).toHaveBeenCalledTimes(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

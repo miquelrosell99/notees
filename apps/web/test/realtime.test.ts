@@ -8,7 +8,7 @@
  * client drives in the app.
  */
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { deriveDisplayName , buildSystemSeedEnvelopes } from "@notees/domain";
@@ -145,7 +145,7 @@ describe("WorkspaceClient realtime (MemoryRelay subscribe surface)", () => {
     // Local-first: the write applies immediately; the push fails and stays pending.
     gate.offline = true;
     await client.createObject({ isEmbedded: false, name: "Pending Page" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(client.status().status).toBe("error"));
 
     const snapshot = client.status();
     expect(snapshot.status).toBe("error");

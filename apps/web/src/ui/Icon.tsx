@@ -49,19 +49,31 @@ const LEGACY_ALIASES: Record<string, string> = {
   "format-highlight": "format-color-highlight",
 };
 
+const RESOLVED_ICON_CACHE = new Map<string, ResolvedIcon>();
+
 function resolveIcon(path: string): ResolvedIcon {
+  if (RESOLVED_ICON_CACHE.has(path)) return RESOLVED_ICON_CACHE.get(path)!;
+  const resolved = resolveIconValue(path);
+  if (RESOLVED_ICON_CACHE.size >= 256) RESOLVED_ICON_CACHE.clear();
+  RESOLVED_ICON_CACHE.set(path, resolved);
+  return resolved;
+}
+
+function resolveIconValue(path: string): ResolvedIcon {
   let value = path.trim();
   if (value === "") return null;
 
   // JSON-encoded icon field (legacy rows): {"icon":"mdiHeart", …}.
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (typeof parsed === "object" && parsed !== null) {
-      const inner = (parsed as Record<string, unknown>).icon;
-      if (typeof inner === "string") value = inner.trim();
+  if (value.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === "object" && parsed !== null) {
+        const inner = (parsed as Record<string, unknown>).icon;
+        if (typeof inner === "string") value = inner.trim();
+      }
+    } catch {
+      // Malformed legacy JSON falls through to a text glyph.
     }
-  } catch {
-    // not JSON — the common case
   }
 
   const stripped = value.replace(/^mdi\s+/, "").replace(/^mdi-/, "");

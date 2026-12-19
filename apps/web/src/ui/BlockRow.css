@@ -18,6 +18,11 @@
   position: relative;
 }
 
+.nt-page-body .nt-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2em;
+}
+
 /* Block-level metadata (BlockRow → MetadataSection with hideWhenEmpty):
    rides the children container's indent grid (same margin — the section
    hangs off the row into the children column) and keeps the chrome compact

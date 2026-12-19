@@ -81,7 +81,9 @@
 .node-view-section__title-area {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
+  flex-wrap: wrap;
+  row-gap: var(--spacing-micro);
+  column-gap: var(--spacing-2);
   flex: 1;
   min-width: 0;
 }
@@ -96,12 +98,10 @@
 .node-view-section__title {
   font: var(--font-title-small);
   color: var(--md-sys-color-on-surface);
-  /* Wrap whole words instead of the single-line ellipsis: at 200 % text a
-     side-panel section truncated mid-word ("Back…") — wrapping keeps the
-     name readable (overflow breaks a word only when the column is narrower
-     than the word itself). */
+  /* The title and count may wrap onto separate lines; normal word-breaking
+     keeps a section name whole at 200% text. */
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* The header count chip: the fleet Badge (neutral pill) owns the look — the

@@ -60,21 +60,36 @@ interface EditThreadContextValue {
   reportEditing: (id: string) => void;
   /** BlockRow: this block left edit mode (clears only if it still owns the id). */
   clearEditing: (id: string) => void;
+  /** The overlay editing-id subscription; rows never re-render for it. */
+  subscribeEditing: (listener: () => void) => () => void;
 }
 
 export const EditThreadContext = createContext<EditThreadContextValue | null>(null);
 
 /** The page body hosts the overlay provider around its block tree. */
 export function EditThreadProvider({ children }: { children: ReactNode }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const value = useMemo<EditThreadContextValue>(
-    () => ({
-      editingId,
-      reportEditing: (id) => setEditingId(id),
-      clearEditing: (id) => setEditingId((current) => (current === id ? null : current)),
-    }),
-    [editingId],
-  );
+  const editingIdRef = useRef<string | null>(null);
+  const listenersRef = useRef(new Set<() => void>());
+  const value = useMemo<EditThreadContextValue>(() => ({
+    get editingId() {
+      return editingIdRef.current;
+    },
+    reportEditing: (id) => {
+      editingIdRef.current = id;
+      for (const listener of listenersRef.current) listener();
+    },
+    clearEditing: (id) => {
+      if (editingIdRef.current !== id) return;
+      editingIdRef.current = null;
+      for (const listener of listenersRef.current) listener();
+    },
+    subscribeEditing: (listener) => {
+      listenersRef.current.add(listener);
+      return () => {
+        listenersRef.current.delete(listener);
+      };
+    },
+  }), []);
   return <EditThreadContext.Provider value={value}>{children}</EditThreadContext.Provider>;
 }
 
@@ -261,6 +276,8 @@ export function EditThreadOverlay({
   rootId: string;
 }) {
   const thread = useContext(EditThreadContext);
+  const [, setEditingVersion] = useState(0);
+  useEffect(() => thread?.subscribeEditing(() => setEditingVersion((version) => version + 1)), [thread]);
   const editingId = thread?.editingId ?? null;
   const [path, setPath] = useState<string | null>(null);
   const pathRef = useRef<string | null>(null);

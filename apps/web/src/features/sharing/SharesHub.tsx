@@ -108,6 +108,7 @@ export function SharesHub({
   }, [load]);
 
   const liveShares = (shares ?? []).filter((entry) => entry.revokedAt === null);
+  const managementDenied = error?.includes("owner/admin only") === true;
 
   function handleRevoke(id: string): void {
     revokeUnifiedShare(serverUrl, credential, id)
@@ -226,6 +227,13 @@ export function SharesHub({
             <div className="nt-shares-hub__loading">
               <Spinner />
             </div>
+          ) : error !== null && shares === null && managementDenied ? (
+            <EmptyState
+              className="nt-shares-hub__state"
+              icon={<Icon path="mdi-lock-outline" size={2} />}
+              title="Shares are managed by workspace owners"
+              description="Ask an owner or admin to manage share links for this workspace."
+            />
           ) : error !== null && shares === null ? (
             <EmptyState
               className="nt-shares-hub__state"

@@ -196,7 +196,7 @@ describe("keyboard reorder anchors (planReorder wiring)", () => {
         <PageView client={client} pageId={pageId} />
       </WorkspaceDndHost>,
     );
-    const moveSpy = vi.spyOn(client, "moveObject");
+    const applySpy = vi.spyOn(client, "applyOps");
 
     const contents = container.querySelectorAll<HTMLElement>(".nt-block-content");
     fireEvent.click(contents[1]!); // "two"
@@ -204,12 +204,16 @@ describe("keyboard reorder anchors (planReorder wiring)", () => {
 
     fireEvent.keyDown(editor, { key: "ArrowUp", altKey: true, shiftKey: true });
     await flushMoves();
-    expect(moveSpy).toHaveBeenNthCalledWith(1, two, pageId, undefined, one);
+    expect(applySpy.mock.calls[0]![0]).toEqual([
+      { kind: "move", id: two, parentId: pageId, afterId: undefined, beforeId: one },
+    ]);
 
     fireEvent.keyDown(editor, { key: "ArrowDown", altKey: true, shiftKey: true });
     await flushMoves();
     // After the up move "two" sits first — its next sibling is now "one".
-    expect(moveSpy).toHaveBeenNthCalledWith(2, two, pageId, one, undefined);
+    expect(applySpy.mock.calls[1]![0]).toEqual([
+      { kind: "move", id: two, parentId: pageId, afterId: one, beforeId: undefined },
+    ]);
     expect(rootOrder(client, pageId)).toEqual([one, two, three]);
   });
 });

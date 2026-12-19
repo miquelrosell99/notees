@@ -218,6 +218,17 @@ describe("SharesHub", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No shares yet")).not.toBeNull();
   });
+
+  it("a member without share-management rights gets guidance instead of a failure retry", async () => {
+    const client = await seedClient();
+    vi.mocked(listUnifiedShares).mockRejectedValue(new Error("managing shares is owner/admin only"));
+    render(<SharesHub client={client} serverUrl="http://server" credential="tok" onOpenNode={() => {}} />);
+
+    expect(await screen.findByText("Shares are managed by workspace owners")).not.toBeNull();
+    expect(screen.getByText(/Ask an owner or admin to manage share links/)).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByText("Failed to load shares")).toBeNull();
+  });
 });
 
 describe("SharesHub — the Shares Inbox (per-node grants)", () => {

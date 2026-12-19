@@ -94,7 +94,7 @@ Grant state is coordination state, not operation-log state. Revoking a grant rem
 
 ## Shares hub, revocation, and audit
 
-The **Shares** hub (account popup → Shares, `/shares`) lists public links, per-node grants, and confidential shares with their kind, capability, lifecycle timestamps, snapshot metadata, and view counters. **Shared with me** shows incoming grants and confidential snapshots. **Activity** loads the audit trail on demand. Live shared-space coordination and leader history use their own API rather than snapshot-artifact rows.
+The **Shares** hub (account popup → Shares, `/shares`) lists public links, per-node grants, and confidential shares with their kind, capability, lifecycle timestamps, snapshot metadata, and view counters. **Shared with me** shows incoming grants and confidential snapshots. **Activity** loads the audit trail on demand. Members without share-management rights see guidance to ask a workspace owner or admin, rather than a failed-load retry. Live shared-space coordination and leader history use their own API rather than snapshot-artifact rows.
 
 Static-share revocation takes effect on the next request. Trashing or permanently deleting a share root revokes its public and confidential artifacts (the deleting client reports the full pre-delete / pre-empty subtree to `POST /api/sharing/revoke-deleted`); restoring the node does not reactivate them. **Delete copy** purges the stored ciphertext while retaining minimal audit history. Workspace deletion purges share artifacts and shared-space coordination metadata. Previously downloaded plaintext is outside revocation in every sharing model.
 

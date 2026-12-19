@@ -17,6 +17,7 @@ import {
   deserializeWorkspaceKeyring,
   isListingAffectingEnvelope,
   keyringCryptoProvider,
+  OfflineTransport,
   SyncEngine,
   type BatchChangeInfo,
   type EnvelopeCrypto,
@@ -131,6 +132,10 @@ export class ClientContext {
   readonly sharedSpaceAcknowledgementListeners = new Set<(ids: string[]) => void>();
   readonly presenceListeners = new Set<(presence: import("@notees/protocol").RemotePresence) => void>();
   closed = false;
+  private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushInFlight = false;
+  private pushQueued = false;
+  private pushFlight: Promise<void> | null = null;
   /** Per-session monotonic counter; see ChangeNotification. */
   revision = 0;
   /**
@@ -387,8 +392,9 @@ export class ClientContext {
     this.undoJournal.commit(prepared, mode, verbOverride);
     this.revisions.bumpLocal(envelope, summary, oldAncestors);
     this.notify({
-      affectedNodeIds: summary.affectedNodeIds,
+      affectedNodeIds: [...summary.affectedNodeIds, ...oldAncestors],
       structural: isListingAffectingEnvelope(envelope),
+      scopeComplete: true,
     });
     this.kickPush();
   }
@@ -406,13 +412,55 @@ export class ClientContext {
     return out;
   }
 
-  /** Best-effort background push after a local write; errors go to onSyncError. */
+  /** Best-effort background push: one short coalescing window, one flight, one queued drain. */
   kickPush(): void {
-    this.requireEngine()
-      .push()
-      .catch((err: unknown) => {
-        this.userOnSyncError?.(err instanceof Error ? err : new Error(String(err)));
-      });
+    if (this.closed || this.transport instanceof OfflineTransport) return;
+    if (this.pushInFlight) {
+      this.pushQueued = true;
+      return;
+    }
+    if (this.pushTimer !== null) return;
+    this.pushTimer = setTimeout(() => {
+      this.pushTimer = null;
+      void this.drainPush().catch(() => {});
+    }, 25);
+  }
+
+  /** Deterministic push/sync barrier: include the scheduled window and any active flight. */
+  async flushPush(): Promise<void> {
+    if (this.closed || this.transport instanceof OfflineTransport) return;
+    if (this.pushTimer !== null) {
+      clearTimeout(this.pushTimer);
+      this.pushTimer = null;
+    }
+    this.pushQueued = true;
+    await this.drainPush();
+  }
+
+  private async drainPush(): Promise<void> {
+    if (this.closed) return;
+    if (this.pushFlight !== null) {
+      this.pushQueued = true;
+      return this.pushFlight;
+    }
+    this.pushInFlight = true;
+    const flight = (async () => {
+      do {
+        this.pushQueued = false;
+        await this.requireEngine().push();
+      } while (this.pushQueued && !this.closed);
+    })();
+    this.pushFlight = flight;
+    try {
+      await flight;
+    } catch (error: unknown) {
+      this.userOnSyncError?.(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    } finally {
+      this.pushFlight = null;
+      this.pushInFlight = false;
+      if (this.pushQueued && !this.closed) this.kickPush();
+    }
   }
 
   subscribe(listener: (change: ChangeNotification) => void): () => void {
@@ -434,17 +482,16 @@ export class ClientContext {
    *
    * Scopes are ancestor-expanded here (a page-tree read of P contains node X
    * iff P is an ancestor of X), bounded by CHANGE_AFFECT_CAP. A structural
-   * batch KEEPS its expanded affected set when it fits the cap: cache
-   * invalidation stays full regardless (a move's vacated side is not
-   * reconstructible post-apply, so scoped key dirtying would serve stale
-   * listings), but row-level subscribers scope their re-renders to rows
-   * naming one of these ids — the expensive half of a structural gesture is
-   * forcing every mounted row to re-render. An empty expanded set (an
+   * batch KEEPS its expanded affected set when it fits the cap. Local writes
+   * mark that set `scopeComplete`: enqueueLocal has already unioned the
+   * pre-apply ancestors, so node-scoped cache reads can invalidate by id.
+   * Remote/unknown structural batches stay fully invalidating because their
+   * vacated ancestor chain is not provable. An empty expanded set (an
    * evaluate-at-apply op such as trash.empty touching an unknowable set, or
    * a caller that knows nothing) keeps the scope-less `structural: true`
    * shape: no ids to scope by.
    */
-  notify(change?: { affectedNodeIds?: string[]; structural?: boolean }): void {
+  notify(change?: { affectedNodeIds?: string[]; structural?: boolean; scopeComplete?: boolean }): void {
     if (this.closed) return;
     if (change === undefined) {
       this.revisions.bumpAll();
@@ -462,7 +509,12 @@ export class ClientContext {
         if (structural || !known) payload = { revision: this.revision, structural: true };
         else payload = { revision: this.revision, affectedNodeIds: [], structural: false };
       } else {
-        payload = { revision: this.revision, affectedNodeIds: affected, structural };
+        payload = {
+          revision: this.revision,
+          affectedNodeIds: affected,
+          structural,
+          ...(change.scopeComplete === true ? { scopeComplete: true } : {}),
+        };
       }
     }
     for (const listener of this.listeners) listener(payload);
@@ -520,6 +572,10 @@ export class ClientContext {
   close(stopRealtime: () => void): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.pushTimer !== null) {
+      clearTimeout(this.pushTimer);
+      this.pushTimer = null;
+    }
     stopRealtime();
     this.store.close();
   }

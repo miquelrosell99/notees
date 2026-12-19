@@ -51,6 +51,7 @@ import {
   deserializeWorkspaceKeyring,
   hasSqliteMagic,
   HttpTransport,
+  isListingAffectingEnvelope,
   keyringCryptoProvider,
   type EnvelopeCrypto,
   type SerializedWorkspaceKeyring,
@@ -277,6 +278,7 @@ export class ReaderCore {
         );
       }
     }
+    this.client.notifyFromInfo(undefined);
     this.state = "streaming";
     this.options.onReady?.();
   }
@@ -360,11 +362,20 @@ export class ReaderCore {
         // the replica is a projection of the writer's apply decisions, so
         // re-validating buys nothing (the relay catch-up path keeps full
         // validation — that IS a trust boundary).
-        this.client.store.applyMany(message.envelopes, {
+        const summaries = this.client.store.applyMany(message.envelopes, {
           quarantinePoisonOps: true,
               deferNotFoundOps: true,
           prevalidated: true,
         });
+        const affectedNodeIds = [...new Set(
+          summaries.filter((summary) => !summary.ignored).flatMap((summary) => summary.affectedNodeIds),
+        )];
+        const structural = summaries.some((summary, index) =>
+          !summary.ignored && isListingAffectingEnvelope(message.envelopes[index]!),
+        );
+        if (affectedNodeIds.length > 0 || structural) {
+          this.client.notifyFromInfo({ affectedNodeIds, structural });
+        }
         // The flow-control ack: the replica's own watermark + the writer's
         // cumulative byte counter at this batch — the writer's unacked gap
         // is the replica's backlog.
@@ -377,6 +388,9 @@ export class ReaderCore {
       case "bootstrap":
       case "rebootstrap":
         break; // handled by handleChannelMessage
+    }
+    if (message.type === "restore" || message.type === "reset") {
+      this.client.notifyFromInfo(undefined);
     }
   }
 

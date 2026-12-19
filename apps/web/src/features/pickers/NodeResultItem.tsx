@@ -56,9 +56,10 @@ export interface NodeResultItemProps {
 
 /**
  * The row's line + tooltip titles: the capped display name and the uncapped
- * full title, both derived from the FRESH per-node read when a client is
- * present (independently of the listing pool's transfer shape) and from the
- * pooled row otherwise. Pseudo-rows (`{ name }` only) render their label unchanged.
+ * full title derive from the NEWER of the scoped cache row and the listing
+ * pool row. A raw search response can be fresher than a creation-era cache
+ * entry; a later cache refresh can be fresher than the original listing.
+ * Pseudo-rows (`{ name }` only) render their label unchanged.
  */
 /**
  * A title-less node's human fallback (never the raw id — the id leaking into
@@ -82,7 +83,8 @@ function rowTitles(
   client: NodeRowPreviewClient | undefined,
 ): { lineName: string; fullName: string } {
   if (!("id" in node)) return { lineName: node.name, fullName: node.name };
-  const titleNode = client?.getNode(node.id) ?? node;
+  const cached = client?.getNode(node.id);
+  const titleNode = cached !== undefined && (cached.updatedAt ?? "") >= (node.updatedAt ?? "") ? cached : node;
   // The chrome flatten (the dense-row idiom — markdown spans reduced to
   // their label, chips and mentions resolved to their CURRENT names): a
   // bare mention stores no text of its own, so without the resolvers its

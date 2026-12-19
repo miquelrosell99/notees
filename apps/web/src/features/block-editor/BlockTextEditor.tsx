@@ -1001,30 +1001,12 @@ export function BlockTextEditor({ node, caret, onExitEdit, variant = "block", ro
   const intentResolvers = { resolveClassName, resolveMentionName };
 
   /**
-   * Execute an intent plan's ops through the ordinary write path, IN ORDER
-   * (the plan is pure — see editor/intents.ts; the ops are the same client
-   * calls the pre-extraction branches issued, awaiting each keeps the store
-   * order the fire-and-forget chain relied on).
+   * Execute an intent plan as ONE ordered write batch (one undo entry and,
+   * on the worker client, one RPC). A split's update and create must not pay
+   * for separate whole-tree acknowledgement and refresh cycles.
    */
   const executeIntentOps = async (ops: readonly ClientWriteOp[]): Promise<void> => {
-    for (const op of ops) {
-      switch (op.kind) {
-        case "create":
-          await client.createObject(op.input);
-          break;
-        case "update":
-          await client.updateObject(op.id, op.fields);
-          break;
-        case "move":
-          await client.moveObject(op.id, op.parentId, op.afterId, op.beforeId);
-          break;
-        case "delete":
-          await client.deleteObject(op.id);
-          break;
-        default:
-          throw new Error(`editor intents never execute ${op.kind} ops`);
-      }
-    }
+    await client.applyOps([...ops], ops.length === 1 ? {} : { verb: "edit outline" });
   };
 
   /**

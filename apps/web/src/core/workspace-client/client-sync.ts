@@ -8,7 +8,7 @@
  */
 
 import { newEnvelope, wireEnvelopeSchema, type Envelope, type WireEnvelope } from "@notees/protocol";
-import { deserializeWorkspaceKeyring, keyringCryptoProvider } from "@notees/sync";
+import { deserializeWorkspaceKeyring, keyringCryptoProvider, OfflineTransport } from "@notees/sync";
 import { SyncEngine, type BlockSample, type EnvelopeCrypto } from "@notees/sync";
 import { buildSystemSeedEnvelopes } from "@notees/domain";
 
@@ -56,12 +56,16 @@ export class WorkspaceClientSync {
    */
   async bootstrapWorkspace(workspaceId: string): Promise<void> {
     await this.prepareEngine(workspaceId);
-    // The sync cycle may reject (offline transport, unreachable relay). The
-    // client-seed gate below must still run: a keyed OFFLINE workspace (Task
-    // 9 — keyed at creation, device-local custody) has no server shim to
-    // seed it, and its empty store would stay seedless forever. The gate is
-    // empty-store-only, so a mid-sync snapshot restore still suppresses
-    // reseeding; the error re-throws below exactly as before.
+    // Offline workspaces seed locally and keep their outbox for a later
+    // online adoption; there is no failing sync cycle to surface.
+    if (this.ctx.transport instanceof OfflineTransport) {
+      this.seedWorkspaceIfEmpty(workspaceId);
+      this.ctx.notify();
+      return;
+    }
+    // An unreachable relay may reject. The client-seed gate still runs:
+    // it is empty-store-only, so a mid-sync snapshot restore suppresses
+    // reseeding; the error re-throws after the gate.
     let syncError: unknown = null;
     try {
       await this.ctx.requireEngine().sync();
@@ -88,6 +92,11 @@ export class WorkspaceClientSync {
    */
   async startBackgroundSync(workspaceId: string): Promise<void> {
     await this.prepareEngine(workspaceId);
+    if (this.ctx.transport instanceof OfflineTransport) {
+      this.seedWorkspaceIfEmpty(workspaceId);
+      this.ctx.notify();
+      return;
+    }
     void (async () => {
       try {
         await this.ctx.requireEngine().sync();
@@ -398,6 +407,7 @@ export class WorkspaceClientSync {
    * no-op cycle must not invalidate the read cache).
    */
   async sync(): Promise<void> {
+    await this.ctx.flushPush();
     await this.ctx.requireEngine().sync();
   }
 
@@ -408,7 +418,7 @@ export class WorkspaceClientSync {
    * notify (an empty outbox changes nothing).
    */
   async push(): Promise<void> {
-    await this.ctx.requireEngine().push();
+    await this.ctx.flushPush();
   }
 
   /** Pull now: snapshot shortcut when newer, then seq catch-up. */
@@ -440,6 +450,7 @@ export class WorkspaceClientSync {
    * running.
    */
   startRealtime(): void {
+    if (this.ctx.transport instanceof OfflineTransport) return;
     const engine = this.ctx.requireEngine();
     this.stopRealtime();
     const stopChannel = engine.startRealtime();

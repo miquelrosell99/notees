@@ -376,6 +376,40 @@ describe("incremental cache invalidation", () => {
     }
   });
 
+  it("a complete local structural scope skips unrelated node reads but refreshes listings and both move parents", async () => {
+    const { client, pushChanged, calls } = await makeControlled(seedHandler);
+    try {
+      client.search("q");
+      client.roots();
+      client.listPages();
+      client.getNode("n1");
+      client.getNode("n2");
+      client.getBlockTree("old-parent");
+      client.getBlockTree("new-parent");
+      client.getBlockTree("other-parent");
+      client.listClasses();
+      await vi.waitFor(() => expect(calls.get("multiRead")).toBeGreaterThanOrEqual(1));
+      calls.clear();
+
+      pushChanged({
+        revision: 8,
+        affectedNodeIds: ["n1", "old-parent", "new-parent"],
+        structural: true,
+        scopeComplete: true,
+      });
+      await vi.waitFor(() => expect(calls.get("multiRead")).toBe(1));
+
+      expect(calls.get("getNode")).toBe(1);
+      expect(calls.get("getBlockTree")).toBe(2);
+      expect(calls.has("search")).toBe(true);
+      expect(calls.has("roots")).toBe(true);
+      expect(calls.has("listPages")).toBe(true);
+      expect(calls.has("listClasses")).toBe(true);
+    } finally {
+      client.close();
+    }
+  });
+
   it("a scope-unknown change (no payload fields) refetches everything", async () => {
     const { client, pushChanged, calls } = await makeControlled(seedHandler);
     try {

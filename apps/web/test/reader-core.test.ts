@@ -120,6 +120,24 @@ describe("ReaderCore", () => {
     });
   });
 
+  it("invalidates a served tree when a forwarded local create lands", async () => {
+    const rig = await createRig();
+    const pageId = await rig.writer.createObject({ isEmbedded: false, name: "Alpha" });
+    await rig.writer.exportForReader();
+    await vi.waitFor(() => expect(rig.ready()).toBe(true));
+    const key = JSON.stringify(["getBlockTree", [pageId, null]]);
+    expect((await rig.reader.invoke("multiRead", [[key]])) as unknown[]).toEqual([[]]);
+    expect((await rig.reader.invoke("multiRead", [[key]])) as unknown[]).toEqual([READ_UNCHANGED]);
+
+    const childId = await rig.writer.createObject({ parentId: pageId, contentAst: [{ type: "text", text: "child" }] });
+    let latest: unknown[] = [];
+    await vi.waitFor(async () => {
+      latest = (await rig.reader.invoke("multiRead", [[key]])) as unknown[];
+      expect(latest[0]).not.toBe(READ_UNCHANGED);
+    });
+    expect(JSON.stringify(latest[0])).toContain(childId);
+  });
+
   it("follows reset and restore control messages", async () => {
     const rig = await createRig();
     await rig.writer.createObject({ isEmbedded: false, name: "Alpha" });

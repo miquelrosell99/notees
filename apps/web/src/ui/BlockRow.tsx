@@ -353,7 +353,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     rootId,
     openNode,
     openInSidebar,
-    focusRequest,
+    subscribeFocus,
     acknowledgeFocus,
     takePendingEdit,
     collapsed,
@@ -362,6 +362,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     toggleStretched,
     selectionEnabled,
     selection,
+    subscribeSelection,
     selectionAnchor,
     setSelectionAnchor,
     replaceSelection,
@@ -371,6 +372,17 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     consumeDragClick,
     focusMode,
   } = useOutliner();
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    if (!selectionEnabled) return;
+    return subscribeSelection((next) => {
+      const previous = selectionRef.current;
+      if (previous.size === next.size && previous.has(node.id) === next.has(node.id)) return;
+      selectionRef.current = next;
+      forceRowRender((value) => value + 1);
+    });
+  }, [selectionEnabled, subscribeSelection, node.id]);
   const dropLine = useContext(DropLineContext);
   // The drag session's source set: a selection-stack drag faints EVERY root
   // row (the grip row's own isDragging only covers the one under the grip).
@@ -503,8 +515,7 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     }
   };
 
-  useEffect(() => {
-    if (focusRequest === null || focusRequest.id !== node.id) return;
+  useEffect(() => subscribeFocus(node.id, (request) => {
     // A request that arrives while THIS instance is already editing targets
     // the instance's POST-MOVE self: the Tab/Shift+Tab refocus resolves
     // before the reparent remount (the worker read cache lags the write
@@ -519,9 +530,9 @@ export function BlockRowRenderer({ tree, client, resolveName, readOnly = false, 
     // later unrelated remount can't re-enter edit mode.
     takePendingEdit(node.id);
     if (readOnly) return;
-    setCaret(focusRequest.caret);
+    setCaret(request.caret);
     setEditing(true);
-  }, [focusRequest, node.id, editing, acknowledgeFocus, takePendingEdit, readOnly]);
+  }), [subscribeFocus, node.id, editing, acknowledgeFocus, takePendingEdit, readOnly]);
 
   // The durable edit intent (requestFocus's second channel): a reparent
   // remount drops this instance's local state, so a focus request captured

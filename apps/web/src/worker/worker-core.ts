@@ -812,7 +812,9 @@ export class WorkerCore {
    * affected sets union; revision takes the max (revisions are monotonic).
    * When neither side carried an affected set, the merged structural payload
    * OMITS the key — an empty array would read as "known scope, nothing
-   * affected" and rows would skip their conservative force-render.
+   * affected" and rows would skip their conservative force-render. Scope
+   * completeness ANDs: one remote/unknown structural input makes the whole
+   * merged payload fully invalidating.
    */
   private static mergeChangeNotifications(
     pending: ChangeNotification | null,
@@ -832,6 +834,7 @@ export class WorkerCore {
       revision: Math.max(pending.revision, next.revision),
       affectedNodeIds: [...affected],
       structural,
+      scopeComplete: pending.scopeComplete === true && next.scopeComplete === true,
     };
   }
 

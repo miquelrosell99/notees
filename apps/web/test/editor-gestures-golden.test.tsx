@@ -107,6 +107,31 @@ function recordOps(client: WorkspaceClient): RecordedOp[] {
     ops.push({ op: "delete", id });
     return del(id);
   });
+  const apply = client.applyOps.bind(client);
+  vi.spyOn(client, "applyOps").mockImplementation(async (batch, opts) => {
+    const results = await apply(batch, opts);
+    batch.forEach((op, index) => {
+      switch (op.kind) {
+        case "create":
+          ops.push({ op: "create", input: op.input, resultId: results[index]! });
+          break;
+        case "update":
+          ops.push({ op: "update", id: op.id, fields: op.fields });
+          break;
+        case "move":
+          ops.push({
+            op: "move", id: op.id, parentId: op.parentId,
+            ...(op.afterId !== undefined ? { afterId: op.afterId } : {}),
+            ...(op.beforeId !== undefined ? { beforeId: op.beforeId } : {}),
+          });
+          break;
+        case "delete":
+          ops.push({ op: "delete", id: op.id });
+          break;
+      }
+    });
+    return results;
+  });
   return ops;
 }
 
@@ -324,6 +349,22 @@ describe("Enter", () => {
     ]);
     expect(run.tree.map((t) => t.contentAst)).toEqual([text("hello "), text("world"), text("next")]);
     expect(await replay(blocks, run.ops)).toEqual(run.tree);
+  });
+
+  it("mid-text: the update and create ride ONE applyOps batch", async () => {
+    const client = await seedClient();
+    await seedPage(client, [{ id: BLOCK_A, text: "hello world" }]);
+    const applySpy = vi.spyOn(client, "applyOps");
+    const { container } = render(<PageView client={client} pageId={PAGE} />);
+    const editor = clickIntoBlock(container, 0);
+    setProseCaret(editor, 6);
+
+    await act(async () => {
+      fireEvent.keyDown(editor, { key: "Enter" });
+    });
+
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(applySpy.mock.calls[0]![0].map((op) => op.kind)).toEqual(["update", "create"]);
   });
 
   it("at the end: an empty sibling right after", async () => {

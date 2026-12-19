@@ -25,6 +25,7 @@ import initSqlJs, { type SqlJsStatic } from "sql.js";
 
 import { HttpTransport, OfflineTransport } from "@notees/sync";
 import type {
+  BatchChangeInfo,
   SharedSpaceMirrorCursor,
   SharedSpaceMirrorPersistedState,
 } from "@notees/sync";
@@ -854,6 +855,11 @@ export class WorkspaceClient {
   /** The multiRead delta stamp for one cached-read key (read-revisions.ts). */
   readStamp(method: string, args: unknown[]): string {
     return this.ctx.readStamp(method, args);
+  }
+
+  /** Advance read validity after a replicated apply, matching remote-batch notifications. */
+  notifyFromInfo(info: BatchChangeInfo | undefined): void {
+    this.ctx.notifyFromInfo(info);
   }
 
   updateObject(id: string, fields: UpdateObjectInput) {

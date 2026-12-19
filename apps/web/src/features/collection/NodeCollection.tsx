@@ -122,6 +122,21 @@ export function NodeCollection({
     openNode: (id) => props.onNodeClick?.(id),
     openInSidebar: (id) => props.onNodeShiftClick?.(id),
   });
+  const [, setBodyVersion] = useState(0);
+  const resolvesBodyItems = props.items === undefined && props.rootId !== undefined;
+  useEffect(() => {
+    if (!resolvesBodyItems) return;
+    return props.client.subscribe((change) => {
+      if (
+        change.affectedNodeIds !== undefined &&
+        change.structural !== true &&
+        !change.affectedNodeIds.includes(bundleRootId)
+      ) {
+        return;
+      }
+      setBodyVersion((version) => version + 1);
+    });
+  }, [props.client, bundleRootId, resolvesBodyItems]);
   const threadHostRef = useRef<HTMLDivElement | null>(null);
   const ghostWarnedRef = useRef(false);
   // The hosted-views state always lives in the same hook order: without the
