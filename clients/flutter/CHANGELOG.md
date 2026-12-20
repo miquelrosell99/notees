@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add class inheritance controls and full-width desktop routes.** The class editor now replaces the full parent set through `class.setExtends`, with navigable parent pills, a searchable class picker, scroll-safe actions, and read-only seeded system mappings. Cycle and system-lock enforcement remain applier-side. Desktop routes now fill the window instead of leaving black margins, while tablet columns stay constrained.
+  - Verification: full `flutter test` green (1,672 tests, including 28 focused inheritance/layout tests); `flutter analyze` clean; strict real parent-edit walk with stored-id assertion and reviewed full-width 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{core/routing,data/repositories,features/editor,shared/widgets/wide_constrained.dart}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart,wide_constrained_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/classes.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add gated property type conversion.** Property actions now convert value-free schemas through a fresh id, preserving compatible options, scope, defaults, render metadata, and class-binding flags before deleting the old schema. Authored usage anywhere blocks conversion with guidance to create and migrate manually; incompatible defaults are dropped.
   - Verification: full `flutter test` green (1,668 tests, including 20 focused conversion tests); `flutter analyze` clean; strict real blocked/successful conversion walk with fresh-id, binding, and zero-copy assertions plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.

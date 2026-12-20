@@ -32,6 +32,7 @@ class NodeEditModal extends StatefulWidget {
     this.initialColor,
     this.allowIconColor = true,
     this.confirmLabel = 'Save',
+    this.additionalChildren,
   });
 
   final String title;
@@ -40,6 +41,7 @@ class NodeEditModal extends StatefulWidget {
   final String? initialColor;
   final bool allowIconColor;
   final String confirmLabel;
+  final List<Widget> Function(BuildContext context)? additionalChildren;
 
   static Future<NodeEditResult?> show(
     BuildContext context, {
@@ -49,6 +51,7 @@ class NodeEditModal extends StatefulWidget {
     String? initialColor,
     bool allowIconColor = true,
     String confirmLabel = 'Save',
+    List<Widget> Function(BuildContext context)? additionalChildren,
   }) {
     return showModalBottomSheet<NodeEditResult>(
       context: context,
@@ -68,6 +71,7 @@ class NodeEditModal extends StatefulWidget {
           initialColor: initialColor,
           allowIconColor: allowIconColor,
           confirmLabel: confirmLabel,
+          additionalChildren: additionalChildren,
         ),
       ),
     );
@@ -137,7 +141,8 @@ class _NodeEditModalState extends State<NodeEditModal> {
     final textTheme = Theme.of(context).textTheme;
 
     return SafeArea(
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -257,6 +262,8 @@ class _NodeEditModalState extends State<NodeEditModal> {
               ),
             ),
           ],
+          if (widget.additionalChildren != null)
+            ...widget.additionalChildren!(context),
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -279,6 +286,7 @@ class _NodeEditModalState extends State<NodeEditModal> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

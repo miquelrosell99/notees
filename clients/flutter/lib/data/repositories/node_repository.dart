@@ -590,6 +590,22 @@ class NodeRepository {
     return _cache!.getClasses();
   }
 
+  Future<void> setClassExtends(
+    String classUuid,
+    List<String> parentClassIds,
+  ) async {
+    _requireCache();
+    await syncService!.emitLocal(
+      opType: 'class.setExtends',
+      payload: OperationPayloads.classSetExtends(
+        classId: classUuid,
+        parentClassIds: parentClassIds,
+      ),
+      affectedNodeIds: [classUuid],
+    );
+    await syncService!.flush();
+  }
+
   Future<Node?> findClassByUuid(String uuid) async {
     final classes = await fetchClasses();
     for (final c in classes) {

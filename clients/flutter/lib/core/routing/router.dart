@@ -65,9 +65,9 @@ CustomTransitionPage<void> _pushTransitionPage({
 }) {
   return CustomTransitionPage<void>(
     key: key,
-    // Wide-window constraint (audit W1): every pushed route centers in a
-    // contentWidth column past phone widths (600 for lists/forms, 760 for
-    // reading surfaces); fullBleed opts out (Settings, the graph canvas).
+    // Wide-window constraint: tablet routes center in a contentWidth column
+    // (600 for lists/forms, 760 for reading surfaces), while desktop routes
+    // expand to the window; fullBleed opts out (Settings, the graph canvas).
     child: fullBleed
         ? child
         : WideConstrained(maxWidth: contentWidth, child: child),

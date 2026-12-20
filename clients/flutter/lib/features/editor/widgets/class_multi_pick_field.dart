@@ -10,12 +10,16 @@ class ClassMultiPickField extends StatelessWidget {
     required this.selectedClassIds,
     required this.onChanged,
     required this.addLabel,
+    this.readOnly = false,
+    this.onOpenClass,
   });
 
   final List<Node> classes;
   final List<String> selectedClassIds;
   final ValueChanged<List<String>> onChanged;
   final String addLabel;
+  final bool readOnly;
+  final ValueChanged<String>? onOpenClass;
 
   @override
   Widget build(BuildContext context) {
@@ -27,14 +31,20 @@ class ClassMultiPickField extends StatelessWidget {
         for (final classId in selectedClassIds)
           InputChip(
             label: Text(byId[classId]?.displayName ?? classId),
-            onDeleted: () => onChanged(
-              selectedClassIds.where((id) => id != classId).toList(),
-            ),
+            onPressed: onOpenClass == null
+                ? null
+                : () => onOpenClass!(classId),
+            onDeleted: readOnly
+                ? null
+                : () => onChanged(
+                    selectedClassIds.where((id) => id != classId).toList(),
+                  ),
           ),
-        ActionChip(
-          avatar: Icon(MdiIcons.plus, size: 18),
-          label: Text(addLabel),
-          onPressed: () async {
+        if (!readOnly)
+          ActionChip(
+            avatar: Icon(MdiIcons.plus, size: 18),
+            label: Text(addLabel),
+            onPressed: () async {
             final next = await showModalBottomSheet<List<String>>(
               context: context,
               showDragHandle: true,

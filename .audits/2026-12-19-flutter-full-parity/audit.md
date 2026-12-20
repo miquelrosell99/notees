@@ -450,6 +450,27 @@ overlay/widget behavior still needs an Android device pass.
   explanation at all three widths. The complete strict editor walk passes with
   `stepFailed=false`.
 
+## Class inheritance continuation
+
+- The class editor now replaces the full parent set through `class.setExtends`.
+  Parent pills open their class, the shared picker adds parents, and seeded
+  system mappings render read-only. The editor scrolls with the new section,
+  while cycles and system deviations stay fail-loud at the applier.
+- Desktop routes now fill the window instead of leaving black margins, while
+  tablet columns keep their 600/760px constraints. A 1440px regression proves
+  full-width reading and raw Navigator routes.
+- A repository regression proves full parent replacement, and widget
+  regressions cover user parent selection and the seeded lock. All 28 focused
+  tests pass, `flutter analyze` is clean, and the full `flutter test` suite
+  passes 1,672 tests.
+- The real child-class app-bar action opens the editor and adds Audit parent.
+  The stored `extendsUuid` is exactly that parent id. Reviewed
+  `captures/after-class-extends/02h5a-class-extends.png`,
+  `02h5b-class-extends-tablet.png`, and
+  `02h5c-class-extends-desktop.png` show the selected parent chip and actions;
+  the desktop route fills the window with no black margins. The complete strict
+  editor walk passes with `stepFailed=false`.
+
 ## Final verification
 
 - `flutter analyze`: clean; the title slice's post-rebase full `flutter test`

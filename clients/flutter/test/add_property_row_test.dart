@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/constants/system.dart';
 import 'package:notees/data/models/node.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/add_property_row.dart';
+import 'package:notees/features/editor/widgets/class_extends_field.dart';
 import 'package:notees/features/editor/widgets/property_convert_sheet.dart';
 import 'package:notees/features/editor/widgets/property_create_sheet.dart';
 import 'package:notees/features/editor/widgets/property_settings_sheet.dart';
@@ -13,6 +15,14 @@ import 'package:notees/features/editor/widgets/property_value_cell.dart';
 
 Property _property(String uuid, String name) =>
     Property(id: 0, uuid: uuid, name: name, type: 'text');
+
+Node _classNode(String uuid, String name) => Node(
+  id: 0,
+  uuid: uuid,
+  name: name,
+  displayName: name,
+  isClass: true,
+);
 
 void main() {
   testWidgets('property picker filters and returns the selected schema', (
@@ -465,6 +475,52 @@ void main() {
     expect(result?.uuid, 'fresh');
     expect(requestedType, 'multi_select');
     expect(requestedCarry, isTrue);
+  });
+
+  testWidgets('user classes add parents through the extends picker', (
+    tester,
+  ) async {
+    final current = _classNode('child', 'Child');
+    final parent = _classNode('parent', 'Parent');
+    final saved = <List<String>>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClassExtendsField(
+            currentClass: current,
+            classes: [current, parent],
+            onSave: (ids) async => saved.add(ids),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add parent class'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('class-pick-parent')));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(saved, [
+      ['parent'],
+    ]);
+    expect(find.text('Parent'), findsOneWidget);
+  });
+
+  testWidgets('system class extends is read-only', (tester) async {
+    final current = _classNode(SystemClassUuids.quote, 'Quote');
+    final parent = _classNode('parent', 'Parent');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ClassExtendsField(
+            currentClass: current,
+            classes: [current, parent],
+            onSave: (_) async => fail('a system class must not be edited'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Seeded inheritance is locked'), findsOneWidget);
+    expect(find.text('Add parent class'), findsNothing);
   });
 
   testWidgets('creation actions stay above the expanded open-node shelve', (

@@ -398,6 +398,39 @@ void main() {
     expect(await sync.cache.getPropertySchema(original.uuid), isNull);
   });
 
+  test('class extends writes the full replacement parent set', () async {
+    const parentA = '0192a000-0000-7000-8000-0000000000c2';
+    const parentB = '0192a000-0000-7000-8000-0000000000c3';
+    for (final entry in [
+      (_class, 'Child'),
+      (parentA, 'Parent A'),
+      (parentB, 'Parent B'),
+    ]) {
+      await sync.emitLocal(
+        opType: 'class.create',
+        payload: OperationPayloads.classCreate(
+          classId: entry.$1,
+          name: entry.$2,
+        ),
+        affectedNodeIds: [entry.$1],
+      );
+    }
+    await repository.setClassExtends(_class, [parentA, parentB]);
+    expect(
+      (await repository.fetchClasses())
+          .singleWhere((cls) => cls.uuid == _class)
+          .extendsUuid,
+      [parentA, parentB],
+    );
+    await repository.setClassExtends(_class, [parentB]);
+    expect(
+      (await repository.fetchClasses())
+          .singleWhere((cls) => cls.uuid == _class)
+          .extendsUuid,
+      [parentB],
+    );
+  });
+
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
     await sync.emitLocal(

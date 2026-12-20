@@ -882,11 +882,86 @@ Future<void> main() async {
           affectedNodeIds: [convertedProperty.uuid],
         );
         await removeAuditProperty('Audit renamed');
+        final parentClassId = Uuid7.generate();
+        final childClassId = Uuid7.generate();
+        for (final entry in [
+          (parentClassId, 'Audit parent'),
+          (childClassId, 'Audit child'),
+        ]) {
+          await auth.syncService!.emitLocal(
+            opType: 'class.create',
+            payload: OperationPayloads.classCreate(
+              classId: entry.$1,
+              name: entry.$2,
+            ),
+            affectedNodeIds: [entry.$1],
+          );
+        }
+        GoRouter.of(
+          shellContext(tester),
+        ).push('${Routes.editor}/$childClassId');
+        await tester.pump(const Duration(milliseconds: 900));
+        expect((await scopeRepo.fetchNode(childClassId)).isClass, isTrue);
+        debugPrint(
+          'CLASS-ACTIONS: ${tester.widgetList<IconButton>(find.byType(IconButton)).map((button) => button.tooltip).toList()}',
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(find.byTooltip('Edit class')),
+          waitingFor: 'the loaded class editor action',
+        );
+        await tester.tap(find.byTooltip('Edit class'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.ensureVisible(find.text('Add parent class'));
+        await tester.tap(find.text('Add parent class'));
+        await tester.pump(const Duration(milliseconds: 300));
+        final parentClassPick = find.byKey(
+          ValueKey('class-pick-$parentClassId'),
+        );
+        await tester.scrollUntilVisible(
+          parentClassPick,
+          240,
+          scrollable: find.descendant(
+            of: find.byKey(
+              const ValueKey('class-pick-list-Add parent class'),
+            ),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(parentClassPick);
+        await tester.tap(find.text('Done'));
+        await tester.pump(const Duration(milliseconds: 1200));
+        expect(find.text('Audit parent'), findsWidgets);
+        await captureAt('02h5a-class-extends', '390x844');
+        await captureAt('02h5b-class-extends-tablet', '768x1024');
+        await captureAt('02h5c-class-extends-desktop', '1440x900');
+        expect(
+          (await scopeRepo.fetchClasses())
+              .singleWhere((cls) => cls.uuid == childClassId)
+              .extendsUuid,
+          [parentClassId],
+        );
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.tap(find.text('Cancel'));
+        await tester.pump(const Duration(milliseconds: 300));
+        for (final classId in [childClassId, parentClassId]) {
+          await auth.syncService!.emitLocal(
+            opType: 'object.delete',
+            payload: OperationPayloads.objectDelete(
+              objectId: classId,
+              permanent: true,
+            ),
+            affectedNodeIds: [classId],
+          );
+        }
         await auth.syncService!.enqueue(
           type: 'remove_class',
           nodeUuid: readingList.uuid,
           classUuid: SystemClassUuids.quote,
         );
+        GoRouter.of(shellContext(tester)).pop();
+        await tester.pump(const Duration(milliseconds: 900));
         GoRouter.of(shellContext(tester)).pop();
         await tester.pump(const Duration(milliseconds: 900));
         final journalProperties = find.text('Properties').last;
@@ -898,7 +973,7 @@ Future<void> main() async {
 
         await tester.tap(find.text('Add property').last);
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.enterText(find.byType(TextField), 'Layout probe');
+        await tester.enterText(find.byType(TextField).last, 'Layout probe');
         await tester.pump(const Duration(milliseconds: 150));
         await tester.tap(find.text('Create property "Layout probe"'));
         await tester.pump(const Duration(milliseconds: 800));
