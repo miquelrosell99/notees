@@ -9,6 +9,7 @@ from notees_gtk.ui.rich_text import (
     insert_hard_break,
     remap_spans,
     slice_spans,
+    splice_atomic_span,
     toggle_marks,
     tokens_from_rich_buffer,
 )
@@ -96,3 +97,28 @@ def test_insertions_at_span_boundaries_belong_to_one_plain_run() -> None:
         {"type": "text", "text": "one!"},
         {"type": "text", "text": "two", "marks": ["italic"]},
     ]
+
+
+def test_atomic_capture_splice_preserves_surrounding_marks_and_existing_tokens() -> None:
+    """Inserting a mention must not flatten either neighboring marks or older atoms."""
+    existing = {"type": "math", "expression": "x^2"}
+    mention = {"type": "mention", "targetNodeId": "target", "linkId": "link"}
+    model = build_rich_model(
+        json.dumps([{"type": "text", "text": "ab", "marks": ["bold"]}, existing, {"type": "text", "text": "cd", "marks": ["italic"]}]),
+        resolve_name=lambda _id: None,
+    )
+    spans = splice_atomic_span(model.spans, 2, 2, mention, "Target")
+    text = "abTargetx^2cd"
+    assert tokens_from_rich_buffer(text, spans) == [
+        {"type": "text", "text": "ab", "marks": ["bold"]},
+        mention,
+        existing,
+        {"type": "text", "text": "cd", "marks": ["italic"]},
+    ]
+
+
+def test_empty_capture_splice_removes_only_the_trigger_range() -> None:
+    """Tag/class assignment removes its sigil without changing the document AST elsewhere."""
+    model = build_rich_model(json.dumps([{"type": "text", "text": "a #b", "marks": ["bold"]}]), resolve_name=lambda _id: None)
+    spans = splice_atomic_span(model.spans, 2, 3, None, "")
+    assert tokens_from_rich_buffer("a b", spans) == [{"type": "text", "text": "a b", "marks": ["bold"]}]

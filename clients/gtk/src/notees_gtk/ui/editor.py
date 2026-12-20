@@ -8,23 +8,28 @@ from dataclasses import dataclass
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, GObject, Gtk
+from gi.repository import Gdk, Gio, Gtk
 
 from notees_gtk.core.protocol.clock import Clock
+from notees_gtk.core.protocol.dates import parse_date_node_id
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.protocol.presence import utf16_offsets
 from notees_gtk.data.store import LocalStore, NodeRow
 from notees_gtk.ui import config_store
+from notees_gtk.ui.capture_dialog import CaptureCandidate, NodeCaptureDialog
 from notees_gtk.ui.editor_ops import (
     NodeSnapshot,
     create_envelope,
     delete_envelope,
+    drop_before_target,
     inverse_envelopes,
     move_envelope,
     multiline_create_envelopes,
     snapshot_of,
     update_envelope,
 )
+from notees_gtk.ui.inline_capture import class_link_token, mention_token, typed_capture
+from notees_gtk.ui.metadata_ops import class_assign_envelope
 from notees_gtk.ui.outline import OutlineEntry, split_plaintext
 from notees_gtk.ui.rich_text import (
     RichModel,
@@ -32,9 +37,11 @@ from notees_gtk.ui.rich_text import (
     insert_hard_break,
     remap_spans,
     slice_spans,
+    splice_atomic_span,
     toggle_marks,
     tokens_from_rich_buffer,
 )
+from notees_gtk.ui.tag_ops import tag_assign_candidates, tag_assign_envelope
 
 __all__ = ["EditorView"]
 
@@ -79,6 +86,9 @@ class EditorView(Gtk.Box):
         self._models: dict[str, RichModel] = {}
         self._buffers: dict[str, Gtk.TextBuffer] = {}
         self._views: dict[str, Gtk.TextView] = {}
+        self._row_containers: dict[str, Gtk.Box] = {}
+        self._pointer_drag_node: str | None = None
+        self._pointer_drop: tuple[str, bool] | None = None
         self._initial: dict[str, str] = {}
         self._loading = False
         self._autosave_source = 0
@@ -86,6 +96,7 @@ class EditorView(Gtk.Box):
         self._undo_entries: list[UndoEntry] = []
         self._redo_entries: list[UndoEntry] = []
         self._current_buffer: Gtk.TextBuffer | None = None
+        self._capture_dialog: NodeCaptureDialog | None = None
 
         header = Gtk.Box(spacing=4, margin_start=6, margin_end=6, margin_top=6)
         self.append(header)
@@ -98,6 +109,15 @@ class EditorView(Gtk.Box):
         ):
             button = Gtk.Button(icon_name=icon, tooltip_text=tooltip)
             button.connect("clicked", self._on_mark_clicked, mark)
+            header.append(button)
+        for kind, label, tooltip in (
+            ("mention", "@", "Insert mention"),
+            ("tag", "#", "Assign tag"),
+            ("class", "+", "Assign class or insert class link"),
+        ):
+            button = Gtk.Button(label=label, tooltip_text=tooltip)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
+            button.connect("clicked", self._on_capture_clicked, kind)
             header.append(button)
         self._undo_button = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="Undo (Ctrl+Z)")
         self._undo_button.connect("clicked", self.undo)
@@ -149,6 +169,9 @@ class EditorView(Gtk.Box):
         outline: Sequence[OutlineEntry] = (),
     ) -> None:
         self.flush_pending()
+        if self._capture_dialog is not None:
+            self._capture_dialog.close()
+            self._capture_dialog = None
         if self._on_caret is not None:
             self._on_caret(None, None, None, False)
         self.reset_scroll()
@@ -161,6 +184,9 @@ class EditorView(Gtk.Box):
         self._models = {}
         self._buffers = {}
         self._views = {}
+        self._row_containers = {}
+        self._pointer_drag_node = None
+        self._pointer_drop = None
         self._initial = {}
         while child := self._content.get_first_child():
             self._content.remove(child)
@@ -239,6 +265,7 @@ class EditorView(Gtk.Box):
         entry = self._undo_entries.pop()
         self._restore_undo_entry(entry)
         self._redo_entries.append(entry)
+        self._update_undo_buttons()
 
     def redo(self, *_args: object) -> None:
         if not self._redo_entries:
@@ -246,6 +273,7 @@ class EditorView(Gtk.Box):
         entry = self._redo_entries.pop()
         self._restore_undo_entry(entry, redo=True)
         self._undo_entries.append(entry)
+        self._update_undo_buttons()
 
     def _on_save_clicked(self, *_args: object) -> None:
         self.flush_pending()
@@ -290,6 +318,7 @@ class EditorView(Gtk.Box):
         if self._typing_source:
             GLib.source_remove(self._typing_source)
         self._typing_source = GLib.timeout_add(900, self._typing_tick, buffer, node_id)
+        self._maybe_typed_capture(buffer, node_id)
 
     def _typing_tick(self, buffer: Gtk.TextBuffer, node_id: str) -> bool:
         self._typing_source = 0
@@ -316,6 +345,109 @@ class EditorView(Gtk.Box):
             self._typing_source = 0
         if self._on_caret is not None:
             self._on_caret(None, None, None, False)
+
+    def _on_capture_clicked(self, _button: Gtk.Button, kind: str) -> None:
+        buffer = self._current_buffer or next(iter(self._buffers.values()), None)
+        if buffer is None:
+            return
+        node_id = next((node_id for node_id, candidate in self._buffers.items() if candidate is buffer), None)
+        if node_id is None:
+            return
+        caret = buffer.get_iter_at_mark(buffer.get_insert()).get_offset()
+        self._open_capture(kind, node_id, caret, caret)
+
+    def _maybe_typed_capture(self, buffer: Gtk.TextBuffer, node_id: str) -> None:
+        if self._capture_dialog is not None:
+            return
+        text = self._text(buffer)
+        caret = buffer.get_iter_at_mark(buffer.get_insert()).get_offset()
+        trigger = typed_capture(text, caret, node_id)
+        if trigger is not None:
+            self._open_capture(trigger.kind, node_id, trigger.start, caret)
+
+    def _open_capture(self, kind: str, node_id: str, start: int, end: int) -> None:
+        if self._capture_dialog is not None or (kind == "class" and parse_date_node_id(node_id) is not None):
+            return
+        row = self._row(node_id)
+        if row is None:
+            return
+        rows = self._store.nodes(self._workspace_id)
+        by_id = {candidate.id: candidate for candidate in rows}
+        if kind == "mention":
+            candidates = [candidate for candidate in rows if not candidate.is_class]
+        elif kind == "tag":
+            candidates = tag_assign_candidates(rows, row.id, by_id, self._store.class_extends_edges())
+        else:
+            candidates = [candidate for candidate in rows if candidate.is_class]
+        entries = [
+            CaptureCandidate(candidate.id, self._resolve_name(candidate.id) or candidate.content_plain.strip() or "Untitled")
+            for candidate in candidates
+        ]
+        entries.sort(key=lambda candidate: (candidate.label.casefold(), candidate.id))
+        dialog = NodeCaptureDialog(
+            kind=kind,
+            candidates=entries,
+            on_pick=lambda target_id, action: self._on_capture_pick(node_id, start, end, kind, target_id, action),
+        )
+        self._capture_dialog = dialog
+        dialog.connect("closed", self._on_capture_closed)
+        dialog.present(self)
+
+    def _on_capture_closed(self, _dialog: NodeCaptureDialog) -> None:
+        self._capture_dialog = None
+
+    def _on_capture_pick(self, node_id: str, start: int, end: int, kind: str, target_id: str, action: str) -> None:
+        row = self._row(node_id)
+        buffer = self._buffers.get(node_id)
+        if row is None or buffer is None:
+            return
+        envelopes = []
+        if kind == "tag":
+            envelopes.append(
+                tag_assign_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=self._actor_id,
+                    device_id=config_store.ensure_device_id(),
+                    node=row,
+                    tag_id=target_id,
+                    clock=self._clock,
+                )
+            )
+        elif kind == "class":
+            envelopes.append(
+                class_assign_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=self._actor_id,
+                    device_id=config_store.ensure_device_id(),
+                    node=row,
+                    class_id=target_id,
+                    clock=self._clock,
+                )
+            )
+        token = mention_token(target_id) if kind == "mention" else class_link_token(target_id) if action == "insert" else None
+        if token is not None or start != end:
+            label = (self._resolve_name(target_id) or "Untitled") if token is not None else ""
+            text = self._text(buffer)
+            spans = splice_atomic_span(remap_spans(text, self._models[node_id].spans), start, end, token, label)
+            next_text = text[:start] + label + text[end:]
+            next_ast = tokens_from_rich_buffer(next_text, spans)
+            envelopes.append(
+                update_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=self._actor_id,
+                    device_id=config_store.ensure_device_id(),
+                    node_id=node_id,
+                    content_ast=next_ast,
+                    clock=self._clock,
+                    text_splice=self._store.build_text_splice(node_id, next_ast),
+                )
+            )
+        self._perform(envelopes, before_ids=[node_id], after_ids=[node_id])
+        if token is not None or start != end:
+            self._models[node_id] = RichModel(text=next_text, spans=spans)
+            self._initial[node_id] = next_text
+            self._replace_buffer(node_id, preserve_cursor=start + len(label))
+        self._notify_structure_changed(node_id)
 
     def _on_mark_clicked(self, _button: object, mark: str) -> None:
         candidates = [self._current_buffer, *self._buffers.values()]
@@ -637,24 +769,48 @@ class EditorView(Gtk.Box):
         self._perform(envelopes, before_ids=[node_id], after_ids=created_ids)
         self._notify_structure_changed(created_ids[-1])
 
-    def _install_drag_reorder(self, container: Gtk.Box, handle: Gtk.Label, node_id: str) -> None:
-        source = Gtk.DragSource()
-        source.set_actions(Gdk.DragAction.MOVE)
-        source.set_content(Gdk.ContentProvider.new_for_value(GObject.Value(GObject.TYPE_STRING, node_id)))
-        handle.add_controller(source)
-        target = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-        target.connect("drop", self._on_drop, node_id)
-        container.add_controller(target)
+    def _install_drag_reorder(self, container: Gtk.Box, handle: Gtk.Widget, node_id: str) -> None:
+        self._row_containers[node_id] = container
+        drag = Gtk.GestureDrag(button=1)
+        drag.connect("drag-begin", self._on_pointer_drag_begin, node_id)
+        drag.connect("drag-update", self._on_pointer_drag_update, handle)
+        drag.connect("drag-end", self._on_pointer_drag_end, handle)
+        handle.add_controller(drag)
 
-    def _on_drop(
-        self,
-        _target: Gtk.DropTarget,
-        value: GObject.Value,
-        _x: float,
-        _y: float,
-        target_id: str,
-    ) -> bool:
-        node_id = value.get_string()
+    def _on_pointer_drag_begin(self, _gesture: Gtk.GestureDrag, _x: float, _y: float, node_id: str) -> None:
+        self._pointer_drag_node = node_id
+        self._pointer_drop = None
+
+    def _on_pointer_drag_update(self, _gesture: Gtk.GestureDrag, x: float, y: float, handle: Gtk.Widget) -> None:
+        self._pointer_drop = self._pointer_drop_target(handle, x, y)
+
+    def _on_pointer_drag_end(self, _gesture: Gtk.GestureDrag, x: float, y: float, handle: Gtk.Widget) -> None:
+        node_id = self._pointer_drag_node
+        drop = self._pointer_drop or self._pointer_drop_target(handle, x, y)
+        self._pointer_drag_node = None
+        self._pointer_drop = None
+        if node_id is not None and drop is not None:
+            target_id, before = drop
+            self._drop_on_node(node_id, target_id, before=before)
+
+    def _pointer_drop_target(self, handle: Gtk.Widget, x: float, y: float) -> tuple[str, bool] | None:
+        point = handle.translate_coordinates(self._content, round(x), round(y))
+        if point is None:
+            return None
+        _point_x, point_y = point
+        for target_id, widget in self._row_containers.items():
+            if target_id == self._root_id:
+                continue
+            origin = widget.translate_coordinates(self._content, 0, 0)
+            if origin is None:
+                continue
+            _origin_x, origin_y = origin
+            local_y = point_y - origin_y
+            if 0 <= local_y <= widget.get_allocated_height():
+                return target_id, drop_before_target(local_y, widget.get_allocated_height())
+        return None
+
+    def _drop_on_node(self, node_id: str, target_id: str, *, before: bool) -> bool:
         row = self._row(node_id)
         target = self._row(target_id)
         if row is None or target is None or node_id == target_id or target_id in self._store.subtree_ids(self._workspace_id, [node_id]):
@@ -665,7 +821,8 @@ class EditorView(Gtk.Box):
             device_id=config_store.ensure_device_id(),
             node_id=node_id,
             parent_id=target.parent_id,
-            before_id=target_id,
+            before_id=target_id if before else None,
+            after_id=None if before else target_id,
             clock=self._clock,
         )
         self._perform([envelope], before_ids=[node_id], after_ids=[node_id])
@@ -720,7 +877,6 @@ class EditorView(Gtk.Box):
             ):
                 self._store.enqueue(envelope)
                 self._store.apply_remote(envelope)
-        self._update_undo_buttons()
         self._notify_structure_changed(self._root_id or next(iter(entry.before), ""))
 
     def _snapshots(self, ids: Sequence[str]) -> dict[str, NodeSnapshot | None]:

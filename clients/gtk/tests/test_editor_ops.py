@@ -11,6 +11,7 @@ from notees_gtk.ui.editor_ops import (
     NodeSnapshot,
     create_envelope,
     delete_envelope,
+    drop_before_target,
     inverse_envelopes,
     move_envelope,
     multiline_create_envelopes,
@@ -22,6 +23,12 @@ from notees_gtk.ui.editor_ops import (
 NODE = "019c0000-0000-7000-8000-00000000000a"
 PARENT = "019c0000-0000-7000-8000-00000000000b"
 AFTER = "019c0000-0000-7000-8000-00000000000c"
+CLASS_NEW = "019c0000-0000-7000-8000-0000000000c1"
+CLASS_OLD = "019c0000-0000-7000-8000-0000000000c2"
+TAG_NEW = "019c0000-0000-7000-8000-0000000000c3"
+TAG_OLD = "019c0000-0000-7000-8000-0000000000c4"
+CLASS_KEEP = "019c0000-0000-7000-8000-0000000000c5"
+TAG_KEEP = "019c0000-0000-7000-8000-0000000000c6"
 
 
 def row(node_id: str, parent: str | None, text: str, embedded: bool = True) -> NodeRow:
@@ -46,6 +53,54 @@ def row(node_id: str, parent: str | None, text: str, embedded: bool = True) -> N
         list_style=None,
         parentless_role=None,
     )
+
+
+def test_pointer_drop_uses_target_half_to_choose_sibling_anchor() -> None:
+    """Dragging above/below the midpoint must not collapse every drop to before."""
+    assert drop_before_target(10, 40)
+    assert not drop_before_target(30, 40)
+
+
+def test_restore_envelopes_reverses_class_and_tag_membership_with_content() -> None:
+    """Undoing an inline capture must roll back its membership and token together."""
+    before = NodeSnapshot(
+        id=NODE,
+        parent_id=PARENT,
+        is_embedded=True,
+        content_ast=[{"type": "class_link", "classId": CLASS_NEW}],
+        class_ids=(CLASS_NEW, CLASS_KEEP),
+        tag_ids=(TAG_NEW, TAG_KEEP),
+    )
+    after = NodeSnapshot(
+        id=NODE,
+        parent_id=PARENT,
+        is_embedded=True,
+        content_ast=[],
+        class_ids=(CLASS_OLD, CLASS_KEEP),
+        tag_ids=(TAG_OLD, TAG_KEEP),
+    )
+    envelopes = restore_envelopes(workspace_id="ws", actor_id="actor", device_id="device", before=before, after=after, clock=Clock("device"))
+    assert [(envelope.op_type, envelope.payload) for envelope in envelopes[1:]] == [
+        ("class.unassign", {"objectId": NODE, "classId": CLASS_NEW}),
+        ("tag.unassign", {"objectId": NODE, "tagId": TAG_NEW}),
+        (
+            "object.create",
+            {"objectId": NODE, "parentId": PARENT, "contentAst": [], "classIds": [CLASS_OLD]},
+        ),
+        (
+            "object.create",
+            {"objectId": NODE, "parentId": PARENT, "contentAst": [], "tagIds": [TAG_OLD]},
+        ),
+    ]
+
+
+def test_restore_envelopes_restores_embedding_after_a_root_move_round_trip() -> None:
+    """Moving a block to root and back must restore its inline-block role."""
+    before = NodeSnapshot(id=NODE, parent_id=None, is_embedded=False, content_ast=[], class_ids=(), tag_ids=())
+    after = NodeSnapshot(id=NODE, parent_id=PARENT, is_embedded=True, content_ast=[], class_ids=(), tag_ids=())
+    envelopes = restore_envelopes(workspace_id="ws", actor_id="actor", device_id="device", before=before, after=after, clock=Clock("device"))
+    assert envelopes[0].op_type == "object.move"
+    assert envelopes[1].op_type == "object.update" and envelopes[1].payload == {"objectId": NODE, "isEmbedded": True}
 
 
 def test_move_supports_anchors_and_delete_declares_subtree() -> None:
