@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(core,ui): add durable native voice recording.** The header microphone and command palette record PipeWire audio with pause/resume, labeled flags, and takes that continue while the dialog is closed. A workspace-scoped local library preserves audio and metadata across offline failure and retries on workspace open. Successful drains seal/upload CAS bytes and author an asset node, embedded audio block, and editable bookmark blocks. Recorder failures stay visible, status controls keep a stable layout, and the microphone icon restores after save.
+  - Verification: full GTK suite 2,049 passed; changed source/tests pass ruff and mypy covers 119 source files; real-dialog GStreamer test-tone acceptance with pause/flag/background/save/restart, zero pending/quarantined operations, and independent decrypted RIFF/WAVE readback. The headless host had no capturable microphone target.
+  - Files: `src/notees_gtk/{core,ui}`, `tests/test_recording.py`, `README.md`, `AGENTS.md`, `PKGBUILD`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(core,data,ui): add local graph focus and incremental merge typing.** Graph scope controls select the workspace or a deterministic one-to-three-hop neighborhood around the current page, preserve isolated roots, reframe on scope changes, and render theme-readable labels and live counts. Ordinary editor typing now authors minimal `object.text.merge` edits against the live SQL RGA projection; class rows, no-ops, splits, joins, moves, and snapshot restoration retain their structural contracts.
   - Verification: full GTK suite 2,045 passed; changed source/tests pass ruff and mypy covers 117 source files; live isolated/connected graph scopes and native merge typing with RGA readback; independent A/B edits converge in both delivery orders without duplication. Repository-wide ruff still reports the pre-existing import order in `tests/test_whiteboard_model.py`.
   - Files: `src/notees_gtk/{core,data,ui}`, `tests/{test_graph_focus.py,test_text_crdt.py}`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
