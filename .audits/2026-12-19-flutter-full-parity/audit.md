@@ -122,8 +122,8 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/empty/remove + offline value history; defaults/conversion and remaining advanced editors open | Partial lifecycle shipped |
-| Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
+| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/defaults/conversion/empty/remove + offline value history; remaining advanced editors open | Broad lifecycle shipped |
+| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings | Extended by and templates open |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
@@ -470,6 +470,34 @@ overlay/widget behavior still needs an Android device pass.
   `02h5c-class-extends-desktop.png` show the selected parent chip and actions;
   the desktop route fills the window with no black margins. The complete strict
   editor walk passes with `stepFailed=false`.
+
+## Class binding management continuation
+
+- Class pages now separate direct and nearest-ancestor inherited bindings. The
+  searchable Bind property picker filters schemas through the class's
+  extends-aware scope and supports create-and-bind. Direct rows write active,
+  pinned-tier, and node-row preview flags through `class.property.set`, open
+  shared schema settings, and remove user schemas through a confirmed
+  `class.property.unset`; system schemas have no removal action.
+- Both lists derive pinned-first, alphabetical order. Inherited rows identify
+  the supplying ancestor and expose definition settings without ancestor
+  binding toggles. Phones consolidate all binding flags and actions into a
+  bottom sheet; wider rows also expose pin, preview, and removal inline.
+- Four SQLite regressions cover direct/nearest attribution, duplicate shadowing,
+  both pin-tier groups, scope-eligible candidates, and all binding flags. Four
+  widget regressions cover compact actions, inherited read-only bindings,
+  system removal, confirmation, and picking. All 21 focused tests pass,
+  `flutter analyze` is clean, and the corrected phone sheet has a coordinate
+  regression keeping Property settings above the expanded open-node shelve.
+  The full `flutter test` suite passes 1,680 tests.
+- The strict real flow creates a value-free schema, binds it through the
+  picker, toggles all three flags, verifies nearest inheritance, and confirms
+  removal. Reviewed `captures/after-class-bindings/02h5d-class-binding-options.png`,
+  `02h5e-class-bindings.png`, `02h5f-class-bindings-tablet.png`, and
+  `02h5g-class-bindings-desktop.png` show the complete phone sheet, inherited
+  attribution, wide inline controls, and a full-window desktop route. The first
+  capture exposed shelve overlap; the clearance fix and recapture resolve it.
+  The final strict editor walk finishes with `stepFailed=false`.
 
 ## Final verification
 

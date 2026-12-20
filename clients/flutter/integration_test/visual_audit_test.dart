@@ -945,6 +945,110 @@ Future<void> main() async {
         await tester.ensureVisible(find.text('Cancel'));
         await tester.tap(find.text('Cancel'));
         await tester.pump(const Duration(milliseconds: 300));
+
+        final inheritedProperty = await scopeRepo.createPropertySchema(
+          name: 'Audit inherited binding',
+          type: 'text',
+        );
+        await scopeRepo.setClassProperty(
+          parentClassId,
+          inheritedProperty.uuid,
+        );
+        final bindingProperty = await scopeRepo.createPropertySchema(
+          name: 'Audit binding candidate',
+          type: 'text',
+        );
+        GoRouter.of(
+          shellContext(tester),
+        ).pushReplacement('${Routes.editor}/$childClassId');
+        await tester.pump(const Duration(milliseconds: 1200));
+        await revealBlock(find.text('Class properties'));
+        await tester.tap(find.text('Bind property'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+          find.byType(TextField).last,
+          'Audit binding candidate',
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(
+          find.byKey(ValueKey('add-property-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await scopeRepo.fetchClassBindingDefinitions(childClassId))
+              .direct
+              .map((binding) => binding.propertyUuid),
+          [bindingProperty.uuid],
+        );
+
+        final bindingRow = find.byKey(
+          ValueKey('class-binding-${bindingProperty.uuid}'),
+        );
+        await revealBlock(bindingRow);
+        await tester.tap(
+          find.byKey(ValueKey('binding-options-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await captureAt('02h5d-class-binding-options', '390x844');
+        await tester.tap(
+          find.byKey(ValueKey('binding-active-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await revealBlock(bindingRow);
+        await tester.tap(
+          find.byKey(ValueKey('binding-options-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(
+          find.byKey(ValueKey('binding-pinned-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await revealBlock(bindingRow);
+        await tester.tap(
+          find.byKey(ValueKey('binding-options-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(
+          find.byKey(ValueKey('binding-preview-${bindingProperty.uuid}')),
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        final updatedBinding = (await scopeRepo.fetchClassBindingDefinitions(
+          childClassId,
+        )).direct.single;
+        expect(updatedBinding.active, isFalse);
+        expect(updatedBinding.pinned, isTrue);
+        expect(updatedBinding.showInNodeRows, isTrue);
+        await revealBlock(find.text('Inherited'));
+        await tester.tap(find.text('Inherited'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Inherited from Audit parent'), findsOneWidget);
+        await revealBlock(bindingRow);
+        await captureAt('02h5e-class-bindings', '390x844');
+        await captureAt('02h5f-class-bindings-tablet', '768x1024');
+        await captureAt('02h5g-class-bindings-desktop', '1440x900');
+        await tester.tap(
+          find.byTooltip('Remove Audit binding candidate from class'),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const ValueKey('confirm-remove-binding')));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(
+          (await scopeRepo.fetchClassBindingDefinitions(childClassId)).direct,
+          isEmpty,
+        );
+        await scopeRepo.unsetClassProperty(
+          parentClassId,
+          inheritedProperty.uuid,
+        );
+        for (final property in [bindingProperty, inheritedProperty]) {
+          await auth.syncService!.emitLocal(
+            opType: 'propertySchema.delete',
+            payload: OperationPayloads.propertySchemaDelete(
+              propertySchemaId: property.uuid,
+            ),
+            affectedNodeIds: [property.uuid],
+          );
+        }
         for (final classId in [childClassId, parentClassId]) {
           await auth.syncService!.emitLocal(
             opType: 'object.delete',

@@ -606,6 +606,60 @@ class NodeRepository {
     await syncService!.flush();
   }
 
+  Future<({List<ClassBinding> direct, List<ClassBinding> inherited})>
+  fetchClassBindingDefinitions(String classUuid) async {
+    _requireCache();
+    return _cache!.getClassBindingDefinitions(classUuid);
+  }
+
+  Future<List<Property>> fetchBindableProperties(String classUuid) async {
+    _requireCache();
+    return _cache!.getBindableProperties(classUuid);
+  }
+
+  Future<Property?> fetchPropertySchema(String propertySchemaId) async {
+    _requireCache();
+    return _cache!.getPropertySchema(propertySchemaId);
+  }
+
+  Future<void> setClassProperty(
+    String classUuid,
+    String propertySchemaId, {
+    bool? active,
+    bool? pinned,
+    bool? showInNodeRows,
+  }) async {
+    _requireCache();
+    await syncService!.emitLocal(
+      opType: 'class.property.set',
+      payload: OperationPayloads.classPropertySet(
+        classId: classUuid,
+        propertySchemaId: propertySchemaId,
+        active: active,
+        pinned: pinned,
+        showInNodeRows: showInNodeRows,
+      ),
+      affectedNodeIds: [classUuid],
+    );
+    await syncService!.flush();
+  }
+
+  Future<void> unsetClassProperty(
+    String classUuid,
+    String propertySchemaId,
+  ) async {
+    _requireCache();
+    await syncService!.emitLocal(
+      opType: 'class.property.unset',
+      payload: OperationPayloads.classPropertyUnset(
+        classId: classUuid,
+        propertySchemaId: propertySchemaId,
+      ),
+      affectedNodeIds: [classUuid],
+    );
+    await syncService!.flush();
+  }
+
   Future<Node?> findClassByUuid(String uuid) async {
     final classes = await fetchClasses();
     for (final c in classes) {

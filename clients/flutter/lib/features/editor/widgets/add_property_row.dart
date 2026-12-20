@@ -11,6 +11,7 @@ class AddPropertyRow extends StatelessWidget {
     required this.onSelected,
     this.onCreate,
     this.existingNames = const {},
+    this.label = 'Add property',
   });
 
   final List<Property> properties;
@@ -18,12 +19,13 @@ class AddPropertyRow extends StatelessWidget {
   final ValueChanged<Property> onSelected;
   final ValueChanged<String>? onCreate;
   final Set<String> existingNames;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return ActionChip(
       avatar: Icon(MdiIcons.plus, size: 18),
-      label: const Text('Add property'),
+      label: Text(label),
       onPressed: () => showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -34,6 +36,7 @@ class AddPropertyRow extends StatelessWidget {
           onSelected: onSelected,
           onCreate: onCreate,
           existingNames: existingNames,
+          label: label,
         ),
       ),
     );
@@ -47,6 +50,7 @@ class _PropertyPickerSheet extends StatefulWidget {
     required this.onSelected,
     required this.onCreate,
     required this.existingNames,
+    required this.label,
   });
 
   final List<Property> properties;
@@ -54,6 +58,7 @@ class _PropertyPickerSheet extends StatefulWidget {
   final ValueChanged<Property> onSelected;
   final ValueChanged<String>? onCreate;
   final Set<String> existingNames;
+  final String label;
 
   @override
   State<_PropertyPickerSheet> createState() => _PropertyPickerSheetState();
@@ -86,7 +91,7 @@ class _PropertyPickerSheetState extends State<_PropertyPickerSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Add property',
+                    widget.label,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 12),
