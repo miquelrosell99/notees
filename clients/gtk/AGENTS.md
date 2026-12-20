@@ -92,7 +92,8 @@ AGENTS.md
   (`query_builder.py`), whose commits rewrite the token's `queryAst`
   through the content-update op path (`query_tokens.py`, headless);
   `transfer_ops.py`/`transfer_pdf.py` implement rich document formats and
-  version-2 JSON archive re-import; the
+  version-2 JSON archive re-import; `page_sections.py` hosts reference and
+  history tabs while `page_toc.py` derives heading navigation; the
   graph surface (`graph_view.py`) draws the headless `core/graph/`
   projection (topology, deterministic layout, viewport, color groups — all
   GTK-free and unit-tested) behind the "Graph" sidebar row; the Tasks hub
