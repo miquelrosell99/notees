@@ -47,6 +47,7 @@ import '../widgets/aliases_sheet.dart';
 import '../widgets/alias_target_guard.dart';
 import '../widgets/block_tree_editor.dart';
 import '../widgets/class_pills.dart';
+import '../widgets/comments_section.dart';
 import '../widgets/cover_image_widget.dart';
 import '../../record/recording_button.dart';
 import '../editor_text_actions.dart';
@@ -60,6 +61,7 @@ import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
 import '../widgets/tag_pills.dart';
+import '../widgets/version_history_section.dart';
 
 /// Native page editor with a web-app-like bullet tree and breadcrumbs.
 ///
@@ -82,6 +84,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   final _scrollController = ScrollController();
   final _blockTreeKey = GlobalKey<BlockTreeEditorState>();
   final List<BlockNode> _roots = [];
+  List<Node> _comments = [];
   List<Node> _childPages = [];
 
   List<BreadcrumbItem> _breadcrumbs = [];
@@ -289,12 +292,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       // main-children ("Child pages") zone when its present_as_main bit is
       // set, inline in the body otherwise (the bit is the one partition bit
       // for every parent type).
-      _childPages = page.children
+      _comments = page.children.where((node) => node.isComment).toList();
+      final bodyChildren = editorBodyChildren(page.children);
+      _childPages = bodyChildren
           .where((b) => !b.isClass && b.isEmbedded == false)
           .toList();
       _roots.addAll(
         _nodesToBlockTree(
-          page.children
+          bodyChildren
               .where((b) => b.isClass || b.isEmbedded != false)
               .toList(),
         ),
@@ -702,7 +707,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     Set<String>? visited,
   }) {
     visited ??= <String>{};
-    final sorted = List<Node>.from(nodes)
+    final sorted = editorBodyChildren(nodes)
       ..sort((a, b) => a.sequence.compareTo(b.sequence));
     return sorted.map((node) {
       final ast = _tryParseAst(node.name);
@@ -2154,6 +2159,21 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     if (mounted) await _loadPage();
   }
 
+  Future<void> _refreshComments() async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final content = await NodeRepository(
+      dio: auth.dio!,
+      syncService: auth.syncService,
+    ).fetchPageContent(widget.nodeUuid);
+    if (!mounted) return;
+    setState(() {
+      _comments = content.node.children
+          .where((node) => node.isComment)
+          .toList();
+    });
+  }
+
   Future<void> _popAfterSave() async {
     if (_poppingAfterSave) return;
     _poppingAfterSave = true;
@@ -2269,6 +2289,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
 
   /// The loaded page body: breadcrumbs, title, properties and the block tree.
   Widget _buildLoadedBody(ColorScheme colors, SettingsProvider settings) {
+    final auth = context.read<AuthProvider>();
     return Column(
       children: [
         if (_showBreadcrumbs)
@@ -2309,9 +2330,35 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 // trailing ghost row ("+ Add block") is the primary creation
                 // affordance.
                 _buildBlockTree(colors),
-                const SizedBox(height: 80),
+                const SizedBox(height: 24),
+                if (auth.dio != null) ...[
+                  CommentsSection(
+                    key: ValueKey('comments-${widget.nodeUuid}'),
+                    nodeUuid: widget.nodeUuid,
+                    repository: NodeRepository(
+                      dio: auth.dio!,
+                      syncService: auth.syncService,
+                    ),
+                    comments: _comments,
+                    onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+                    onChanged: _refreshComments,
+                  ),
+                  const SizedBox(height: 12),
+                  VersionHistorySection(
+                    key: ValueKey('history-${widget.nodeUuid}'),
+                    nodeUuid: widget.nodeUuid,
+                    repository: NodeRepository(
+                      dio: auth.dio!,
+                      syncService: auth.syncService,
+                    ),
+                    onBeforeRestore: () async => !_dirty || await _save(),
+                    onRestored: _reloadPage,
+                  ),
+                  const SizedBox(height: 20),
+                ],
                 _buildChildPagesSection(colors, settings.dateFormat),
                 _buildLinkedReferencesSection(colors),
+                const SizedBox(height: 112),
               ],
             ),
           ),

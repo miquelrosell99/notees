@@ -19,6 +19,7 @@ import '../../data/repositories/relay_client.dart';
 import '../../data/repositories/relay_outbox_repository.dart';
 import '../../data/repositories/relay_ws_client.dart';
 import '../../data/repositories/sync_watermark_repository.dart';
+import '../models/node_history_entry.dart';
 import '../models/relay/hlc.dart';
 import '../models/relay/operation_envelope.dart';
 import '../models/relay/operation_payloads.dart';
@@ -238,6 +239,41 @@ class SyncV2Service {
   /// The applied relay cursor used to authenticate a share's source revision.
   Future<int> sourceRevision(String workspaceId) =>
       _watermarks.getCursorSeq(workspaceId);
+
+  /// The current workspace's archived operations affecting [uuid], newest
+  /// first. The local archive includes both applied relay and local operations,
+  /// so reads and snapshot restores remain available offline.
+  Future<List<NodeHistoryEntry>> nodeHistory(String uuid) async {
+    final workspaceId = await getWorkspaceId();
+    if (workspaceId == null) return const [];
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT rowid AS sequence, id, actor_id, hlc_physical, hlc_logical, '
+      'op_type, payload, timestamp, is_local FROM relay_operations '
+      'WHERE workspace_id = ? AND affected_node_ids LIKE ? '
+      'ORDER BY hlc_physical DESC, hlc_logical DESC, rowid DESC',
+      [workspaceId, '%"$uuid"%'],
+    );
+    return rows.map((row) {
+      final rawPayload = jsonDecode(row['payload'] as String);
+      if (rawPayload is! Map) {
+        throw const FormatException('History payload is not an object');
+      }
+      return NodeHistoryEntry(
+        id: row['id'] as String,
+        sequence: row['sequence'] as int,
+        actorId: row['actor_id'] as String,
+        opType: row['op_type'] as String,
+        payload: rawPayload.cast<String, dynamic>(),
+        hlc: Hlc(
+          physical: row['hlc_physical'] as int,
+          logical: row['hlc_logical'] as int,
+        ),
+        timestamp: DateTime.parse(row['timestamp'] as String),
+        isLocal: row['is_local'] as int == 1,
+      );
+    }).toList();
+  }
 
   /// The local derived store changed (a batch applied or a snapshot
   /// restored): notify the change bus so live query views re-run

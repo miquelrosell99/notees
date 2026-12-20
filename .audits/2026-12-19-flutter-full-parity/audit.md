@@ -120,7 +120,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
 | Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
-| Page context | Local graph/TOC/activity/history/comments | No equivalent context column | Open |
+| Page context | Local graph/TOC/activity/history/comments | Native comments + lazy offline history/snapshot restore shipped; local graph/TOC/activity open | Partial |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
@@ -163,8 +163,8 @@ overlay/widget behavior still needs an Android device pass.
 4. **High-leverage editor parity:** global undo, real embeds, prose/condensed,
    displayTemplate/citekey chrome, page context. Acceptance: behavior tests and
    real editor flows, not placeholder surfaces.
-5. **Metadata and content:** complete property editors, tables, templates,
-   comments/history. Acceptance: every shipped web editor family has a native
+5. **Metadata and content:** complete property editors, tables, and templates;
+   comments/history shipped in this branch. Acceptance: every shipped web editor family has a native
    equivalent or a recorded platform-specific interaction.
 6. **Workspace depth:** Sources/Contacts/Assets, recurrence, advanced views,
    import/export, live/confidential/shared-space collaboration and presence.
@@ -189,6 +189,30 @@ overlay/widget behavior still needs an Android device pass.
 - Full visual capture of every web surface. Web behavior was inventoried from
   current code and normative shipped contracts; Flutter surfaces were captured
   directly. The final after-walk result and limitations are recorded below.
+
+## Page-context continuation
+
+- Native Comments now create the seeded comment class through ordinary local
+  operations, render replies and arbitrary nested children recursively, open
+  nodes, and confirm thread deletion. Comment-classed children are excluded
+  from the editor body at every recursion level. Empty threads open directly
+  into a composer; populated threads retain their lazy disclosure behavior.
+- Version history reads the current workspace's local `relay_operations`
+  archive only after expansion. It filters affected node ids, orders newest
+  first, summarizes content/structure/property/class/tag/asset operations,
+  previews create/update snapshots, and restores through ordinary content
+  updates after saving pending drafts. The previous content remains in the log.
+- Eleven focused SQLite/widget regressions cover offline comment/reply shape,
+  deletion, body filtering, nested interactions, history filtering/order,
+  lazy reads, previews, the draft guard, and restoration. `flutter analyze` is
+  clean and the full `flutter test` suite passes 1,620 tests.
+- Reviewed compositor evidence: `captures/after-page-context/02i1-comments.png`,
+  `02i2-comments-tablet.png`, `02i3-comments-desktop.png`, `02i4-history.png`,
+  and `02i5-history-snapshot.png`. The thread, actions, history entries,
+  snapshot, and restore control remain readable above the persistent shelve;
+  the editor reserves bottom scroll clearance for it. The strict editor walk
+  completes with `stepFailed=false`; its real Restore gesture appends exactly
+  one new operation before the editor reloads.
 
 ## Final verification
 

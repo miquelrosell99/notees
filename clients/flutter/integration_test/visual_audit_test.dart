@@ -409,6 +409,51 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
+        await tester.ensureVisible(find.text('Comments'));
+        await tester.tap(find.text('Comments'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text('Can we tighten the morning routine notes?'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Yes — I will group the route and distance together.'),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(find.text('Version history'));
+        await captureAt('02i1-comments', '390x844');
+        await captureAt('02i2-comments-tablet', '768x1024');
+        await captureAt('02i3-comments-desktop', '1440x900');
+
+        await tester.ensureVisible(find.text('Version history'));
+        await tester.tap(find.text('Version history'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Created'), findsWidgets);
+        await tester.ensureVisible(find.text('Created').first);
+        await captureAt('02i4-history', '390x844');
+        final createdEntry = find.text('Created').first;
+        await tester.ensureVisible(createdEntry);
+        await tester.tap(createdEntry);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Restore this version'), findsOneWidget);
+        await captureAt('02i5-history-snapshot', '390x844');
+        final historyBeforeRestore = (await auth.syncService!.nodeHistory(
+          dateToDayUuid(DateTime.now()),
+        )).length;
+        await tester.ensureVisible(find.text('Restore this version'));
+        await tester.tap(find.text('Restore this version'));
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(
+          (await auth.syncService!.nodeHistory(dateToDayUuid(DateTime.now()))),
+          hasLength(historyBeforeRestore + 1),
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(find.byTooltip('View: outline')),
+          waitingFor: 'the editor to reload after restoring a version',
+        );
+      }
+      if (!serverMode) {
         await tester.tap(find.byTooltip('View: outline'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text('Prose'));
@@ -421,7 +466,9 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byTooltip('View: condensed'), findsOneWidget);
         await captureAt('02q-editor-condensed', '390x844');
-        await tester.tap(find.byTooltip('Stretch block').first);
+        final stretchMark = find.byTooltip('Stretch block').first;
+        await tester.ensureVisible(stretchMark);
+        await tester.tap(stretchMark);
         await tester.pump(const Duration(milliseconds: 300));
         await captureAt('02r-editor-stretched', '390x844');
         await tester.tap(find.byTooltip('View: condensed'));
@@ -430,6 +477,7 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 400));
       }
       if (!serverMode) {
+        await tester.ensureVisible(blockText('Morning walk'));
         await tester.longPress(blockText('Morning walk'));
         await tester.pump(const Duration(milliseconds: 500));
         await captureAt('02c-editor-selection', '390x844');
@@ -1282,6 +1330,20 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     title: 'Classified reading note',
     parentId: todayUuid,
     classIds: [books, SystemClassUuids.meeting, SystemClassUuids.quote],
+  );
+
+  final reviewComment = Uuid7.generate();
+  await create(
+    uuid: reviewComment,
+    title: 'Can we tighten the morning routine notes?',
+    parentId: todayUuid,
+    classIds: [SystemClassUuids.comment],
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: 'Yes — I will group the route and distance together.',
+    parentId: reviewComment,
+    classIds: [SystemClassUuids.comment],
   );
 
   final actorId = sync.hasUserActor ? sync.actorId : null;
