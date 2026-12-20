@@ -448,6 +448,7 @@ class ClassPropertySetPayload(_Strict):
     # JSON null is rejected, not "absent"; StrictBool mirrors the zod
     # ``z.boolean() `` (a string/int does not coerce).
     show_in_node_rows: StrictBool | None = Field(default=None, alias="showInNodeRows")
+    pinned: StrictBool | None = Field(default=None)
 
     @model_validator(mode="after")
     def _check_active_not_null(self) -> ClassPropertySetPayload:
@@ -455,6 +456,8 @@ class ClassPropertySetPayload(_Strict):
             raise ValueError("class.property.set 'active' must be a boolean when present")
         if "show_in_node_rows" in self.model_fields_set and self.show_in_node_rows is None:
             raise ValueError("class.property.set 'showInNodeRows' must be a boolean when present")
+        if "pinned" in self.model_fields_set and self.pinned is None:
+            raise ValueError("class.property.set 'pinned' must be a boolean when present")
         return self
 
 
@@ -654,6 +657,11 @@ class PropertyUnsetPayload(_Strict):
         if "element_id" in self.model_fields_set and self.element_id is None:
             raise ValueError("property.unset 'elementId' must be a uuid when present")
         return self
+
+
+class PropertyAssignmentPayload(_Strict):
+    object_id: UUID = Field(alias="objectId")
+    property_schema_id: UUID = Field(alias="propertySchemaId")
 
 
 class AssetAttachPayload(_Strict):
@@ -864,6 +872,9 @@ PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "propertySchema.delete": PropertySchemaDeletePayload,
     "property.set": PropertySetPayload,
     "property.unset": PropertyUnsetPayload,
+    "property.assign": PropertyAssignmentPayload,
+    "property.unassign": PropertyAssignmentPayload,
+    "property.empty": PropertyAssignmentPayload,
     "asset.attach": AssetAttachPayload,
     "asset.detach": AssetDetachPayload,
     "collection.member.add": CollectionMemberAddPayload,

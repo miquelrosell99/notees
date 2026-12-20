@@ -1,0 +1,84 @@
+# GTK ↔ web feature parity register
+
+Current, code-verified capability inventory. **Partial** means some useful behavior ships but the web task contract is materially incomplete. **Missing** means no GTK product surface was found. **Shipped** requires behavioral regression coverage and a live flow; core-only support does not count as a shipped UI.
+
+Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md`.
+
+## Shell and navigation
+
+| Capability | GTK status | Next acceptance step |
+|---|---|---|
+| Workspace sign-in, E2EE unlock, workspace switching | Shipped | Keep auth failure/TOTP recovery coverage current |
+| Ordered page tree | Partial | Filter system classes/blocks, use child order and native icons |
+| Global search and query-language results | Shipped | Keep keyboard result opening and parser errors current |
+| Today, Journal, Calendar, Inbox | Missing | Add destinations and real date/capture flows |
+| Pages and Classes hubs | Missing | Add populated/empty/create/open surfaces |
+| Favorites and recents | Missing | Share prefs state and add row actions |
+| Back/forward, open-node stack, deep links | Missing | Add native history and restorable selection |
+| Command palette and quick add | Missing | Add creation/search/actions with keyboard parity |
+| Back/forward mouse/keyboard navigation | Missing | Add Alt+Left/Right and native history |
+| Settings, workspace management, feature toggles | Missing | Add native settings surfaces |
+| Import, export, Trash, Archived | Missing | Add real read/write/download flows |
+| Adaptive compact shell and 200% text | Partial | 390/768/desktop wrapped and live-verified; 200% text still needs a live pass |
+
+## Editor and content
+
+| Capability | GTK status | Next acceptance step |
+|---|---|---|
+| Selected-node token rendering | Shipped | Preserve existing marks/mentions/math/assets |
+| Recursive embedded-block rendering | Shipped | Ordered descendants render with query/asset contexts |
+| Plain-text editing | Shipped | Per-block writes, Enter split, Shift+Enter hard break, Add block, sync/readback |
+| Rich-text editing without token loss | Partial | Rich blocks render and refuse lossy saves; native rich editing remains open |
+| Create, split, join, indent/outdent, delete | Partial | Create/split shipped; join, indent/outdent, delete, reorder remain open |
+| Drag reorder, selection stack, multi-line paste | Missing | Add anchored structural batches |
+| Autosave and navigation flush | Missing | Prove offline read-your-writes and restart recovery |
+| Inline marks, mentions, tags, class capture | Missing | Add editing gestures and target resolution |
+| Prose, condensed, cards/table view transforms | Missing | Add native view switcher |
+| Global undo/redo | Missing | Add a journaled inverse-op path |
+| Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |
+| Comments, version history, activity | Missing | Add context sections |
+| Voice recording | Missing | Record, upload, and attach offline |
+| Assets attach/image/download | Shipped | Keep epoch-aware download and lightbox coverage |
+| Embeds and whiteboards | Missing | Replace placeholders with real surfaces |
+
+## Metadata and queries
+
+| Capability | GTK status | Next acceptance step |
+|---|---|---|
+| Tags and aliases | Shipped | Keep picker/repoint regression coverage |
+| Class pills and membership editing | Partial | Class pills open targets; add/remove/reorder remain open |
+| Typed property display and editing | Partial | Text/finite number/boolean/select edit and sync; remaining editors and assignment gestures open |
+| Pinned bindings and property assignment ops | Shipped | Canonical pinned/assign/unassign/empty fixtures converge; assigned/bound-empty rows render |
+| Class definitions, bindings, defaults, templates | Missing | Add Class View and management flows |
+| displayTemplate-aware names | Core read, UI missing | Consume contract in all name surfaces |
+| Live query execution and aggregation | Shipped | Preserve self-anchor and live re-run behavior |
+| Structured query editing | Partial | Add live preview/revert and full supported grammar |
+| Query tabs/custom views/view switching/export | Missing | Add hosted views and exports |
+| Backlinks/unlinked/system sections | Missing | Add lazy sections and hosted tabs |
+
+## Hubs and collections
+
+| Capability | GTK status | Next acceptance step |
+|---|---|---|
+| Tasks dates/projects/status/postpone/capture | Shipped | Add filters, grouping, views, undo, advanced recurrence UI |
+| Cards buckets/scheduler/review | Shipped | Add filters, grouping, collection views, undo |
+| Graph layout/colors/open | Partial | Filter platform classes; add local/focus modes and controls |
+| Sources library and metadata resolution | Missing | Add library facets, detail, add-source, exports |
+| Contacts and channel editing/vCard | Missing | Add hub and round-trip flows |
+| Assets hub | Missing | Add search/filter/open/download/delete |
+| Whiteboards hub/editor | Missing | Add native or shared-canvas surface |
+| Read later | Missing | Add collection destination and capture affordance |
+
+## Sharing, sync, and administration
+
+| Capability | GTK status | Next acceptance step |
+|---|---|---|
+| Offline outbox, snapshots, realtime sync | Shipped | Keep full lockstep gate green |
+| Cross-client checkpoint compatibility | Shipped | Complete semantic images restore into web with children/properties and zero errors; multi-workspace stores explicitly fall back to replay |
+| Member invites, rotation, remove-and-rotate | Shipped | Verify dialog flows live |
+| Static/confidential/live shares and shared spaces | Missing | Add publication and recipient management |
+| Presence | Core protocol, UI missing | Publish/render ephemeral carets |
+| Sync queue/history/diagnostics | Missing | Add queue, activity, errors, rebuild controls |
+| Account/security/session administration | Missing | Add native settings and custody flows |
+
+Features merely designed on the web are excluded from the shipped-parity target. The register is updated with every parity slice; unfinished rows remain open rather than being presented as full alignment.

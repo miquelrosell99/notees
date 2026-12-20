@@ -1,9 +1,8 @@
 """Sidebar for the main window: workspace switcher + flat-indented node list.
 
-``LocalStore.nodes()`` returns *all* nodes in a workspace (``parent_id=None``
-is no filter), so the tree is built client-side: rows are depth-first walked
-from the roots, indented by depth, with chevron buttons expanding/collapsing
-children. Archived nodes never reach this widget (the store excludes them).
+The navigator keeps document-role nodes only: class declarations and embedded
+blocks stay out, while parentless and standalone child pages form a depth-first
+walk with chevron expansion. Archived nodes never reach this widget.
 """
 
 from __future__ import annotations
@@ -18,7 +17,9 @@ from gi.repository import Gtk, Pango
 
 from notees_gtk.core.api import WorkspaceRef
 from notees_gtk.core.protocol.content import derive_display_name, parse_content_ast
+from notees_gtk.core.protocol.features import SYSTEM_PAGE_INBOX
 from notees_gtk.data.store import NodeRow
+from notees_gtk.ui.icons import native_icon_name
 
 __all__ = ["NodeTreeSidebar", "node_display_name"]
 
@@ -169,7 +170,7 @@ class NodeTreeSidebar(Gtk.Box):
     def set_nodes(self, rows: Sequence[NodeRow]) -> None:
         """Rebuild the flat-indented list from the mirrored node rows."""
         selected_before = self.selected_node()
-        self._rows = list(rows)
+        self._rows = [row for row in rows if not row.is_class and not row.is_embedded]
         while child := self._list.get_first_child():
             self._list.remove(child)
         selection_target: Gtk.ListBoxRow | None = None
@@ -178,6 +179,13 @@ class NodeTreeSidebar(Gtk.Box):
             self._list.append(list_row)
             if row.id == selected_before:
                 selection_target = list_row
+        if selection_target is None:
+            child = self._list.get_first_child()
+            while child is not None:
+                if isinstance(child, Gtk.ListBoxRow) and str(child.node_id) == SYSTEM_PAGE_INBOX:
+                    selection_target = child
+                    break
+                child = child.get_next_sibling()
         if selection_target is None:
             selection_target = self._list.get_row_at_index(0)
         if selection_target is not None:
@@ -365,9 +373,10 @@ class NodeTreeSidebar(Gtk.Box):
         else:
             box.append(Gtk.Box(width_request=28))
 
-        if row.icon:
-            icon_label = Gtk.Label(label=row.icon)
-            box.append(icon_label)
+        if row.icon and not row.icon.startswith("mdi"):
+            box.append(Gtk.Label(label=row.icon))
+        else:
+            box.append(Gtk.Image(icon_name=native_icon_name(row.icon, is_class=row.is_class)))
 
         name_label = Gtk.Label(label=node_display_name(row), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
         box.append(name_label)

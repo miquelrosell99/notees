@@ -320,7 +320,9 @@ _log = logging.getLogger(__name__)
 #: ``sync_watermark `` gains ``verified_seq `` (the server seq through which
 #: the store's CONTENT is verified by local apply — a snapshot restore pins
 #: it at 0) and ``rebuild_pending `` (a crash-safe verified-rebuild flag).
-SCHEMA_VERSION = 35
+#: v36: class_property.pinned + node_property presence declarations and the
+#: assigned/bound-empty effective rows (property.assign/unassign/empty).
+SCHEMA_VERSION = 36
 
 #: Strict pattern every interpolated snapshot identifier must match — closes
 #: the quote-breakout surface on names read from the attached snapshot.
@@ -369,20 +371,10 @@ _SNAPSHOT_VERBATIM_COLUMNS: dict[str, str] = {
     "parentless_role": "parentless_role",
     "content": "content",
     "created_at": "created_at",
+    "created_by": "created_by",
+    "updated_by": "updated_by",
     "is_active": "is_active",
 }
-
-#: Canonical server derived-schema node columns an UPLOAD image carries (the
-#: restore map's sources plus the row-LWW causality triple — the same set the
-#: server self-heal image and the web client's snapshot() produce).
-_SNAPSHOT_EXPORT_COLUMNS: tuple[str, ...] = (
-    *dict.fromkeys(_SNAPSHOT_VERBATIM_COLUMNS.values()),
-    "updated_at",
-    "hlc_physical",
-    "hlc_logical",
-    "actor_id",
-)
-
 
 def _quote_ident(name: str) -> str:
     """Quote ``name `` for SQL, rejecting anything outside the strict pattern."""
@@ -1376,6 +1368,9 @@ class LocalStore:
             "propertySchema.delete": self._apply_property_schema_delete,
             "property.set": self._apply_property_set,
             "property.unset": self._apply_property_unset,
+            "property.assign": self._apply_property_assign,
+            "property.unassign": self._apply_property_unassign,
+            "property.empty": self._apply_property_empty,
             "asset.attach": self._apply_asset_attach,
             "asset.detach": self._apply_asset_detach,
             "collection.member.add": lambda env: self._apply_collection_member(env, present=1, add_wins=True),
@@ -3873,6 +3868,7 @@ class LocalStore:
         # lives there too and sequence retired
         # outright.
         active = None if "active" not in payload else (1 if payload["active"] else 0)
+        pinned = None if "pinned" not in payload else (1 if payload["pinned"] else 0)
         show_in_node_rows = (
             None if "showInNodeRows" not in payload else (1 if payload["showInNodeRows"] else 0)
         )
@@ -3880,13 +3876,14 @@ class LocalStore:
             if existing is None:
                 self._conn.execute(
                     """INSERT INTO class_property
-                         (class_id, property_schema_id, active, show_in_node_rows,
+                         (class_id, property_schema_id, active, pinned, show_in_node_rows,
                           hlc_physical, hlc_logical, actor_id)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         class_id,
                         schema_id,
                         active if active is not None else 1,
+                        pinned if pinned is not None else 0,
                         show_in_node_rows if show_in_node_rows is not None else 0,
                         env.hlc.physical,
                         env.hlc.logical,
@@ -3897,11 +3894,13 @@ class LocalStore:
                 self._conn.execute(
                     """UPDATE class_property SET
                          active = COALESCE(?, active),
+                         pinned = COALESCE(?, pinned),
                          show_in_node_rows = COALESCE(?, show_in_node_rows),
                          hlc_physical = ?, hlc_logical = ?, actor_id = ?
                        WHERE class_id = ? AND property_schema_id = ?""",
                     (
                         active,
+                        pinned,
                         show_in_node_rows,
                         env.hlc.physical,
                         env.hlc.logical,
@@ -4498,6 +4497,58 @@ class LocalStore:
             )
             return False
         # A stale write (full tuple <= the live row) leaves the row untouched.
+        return True
+
+    def _apply_property_assign(self, env: RelayEnvelope) -> bool:
+        op_type = "property.assign"
+        node_id = str(env.payload["objectId"])
+        schema_id = str(env.payload["propertySchemaId"])
+        existing = self._conn.execute(
+            "SELECT hlc_physical, hlc_logical, actor_id FROM node_property"
+            " WHERE node_id = ? AND property_schema_id = ?",
+            (node_id, schema_id),
+        ).fetchone()
+        if existing is not None and not self._incoming_wins(env, existing[0], existing[1], existing[2]):
+            return False
+        schema_row = self._property_schema_row(schema_id)
+        if schema_row is not None and schema_row.get("scope_class_ids") is not None:
+            node = self._node_row(env.workspace_id, node_id)
+            if not self._node_eligible_for_schema(node[6] if node is not None else None, schema_row["scope_class_ids"]):
+                raise MoveGuardError(
+                    f"{op_type}: node {node_id} is not eligible for schema {schema_id}"
+                    " (its classes do not intersect the schema's scopeClassIds)",
+                    op_type,
+                )
+        with self._conn:
+            self._conn.execute(
+                "INSERT INTO node_property (node_id, property_schema_id, hlc_physical, hlc_logical, actor_id)"
+                " VALUES (?, ?, ?, ?, ?)"
+                " ON CONFLICT(node_id, property_schema_id) DO UPDATE SET"
+                " hlc_physical = excluded.hlc_physical, hlc_logical = excluded.hlc_logical,"
+                " actor_id = excluded.actor_id",
+                (node_id, schema_id, env.hlc.physical, env.hlc.logical, env.actor_id),
+            )
+        return True
+
+    def _apply_property_unassign(self, env: RelayEnvelope) -> bool:
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM node_property WHERE node_id = ? AND property_schema_id = ?",
+                (str(env.payload["objectId"]), str(env.payload["propertySchemaId"])),
+            )
+        return True
+
+    def _apply_property_empty(self, env: RelayEnvelope) -> bool:
+        node_id = str(env.payload["objectId"])
+        schema_id = str(env.payload["propertySchemaId"])
+        with self._conn:
+            for row in list(_visible_property_value_rows(self._conn, node_id)):
+                if str(row["property_schema_id"]) != schema_id:
+                    continue
+                self._property_element_remove(env, node_id, schema_id, str(row["id"]))
+                self._property_positional_unset(env, node_id, schema_id, int(row["idx"]))
+            self._rebuild_edges(env.workspace_id, node_id, _envelope_ts(env))
+            self._refresh_search_plain(env.workspace_id, node_id)
         return True
 
     def _apply_property_unset(self, env: RelayEnvelope) -> bool:
@@ -6127,6 +6178,9 @@ class LocalStore:
         deterministic on every replica, no writes, no clocks.
         """
         authored_rows = self._visible_property_value_rows(node_id)
+        assigned_rows = self._conn.execute(
+            "SELECT property_schema_id FROM node_property WHERE node_id = ?", (node_id,)
+        ).fetchall()
 
         # The node's classes in assignment order: OR-Set add HLC ascending
         # (earliest first), ties by class id.
@@ -6174,7 +6228,7 @@ class LocalStore:
             physical, logical = int(cls[1]), int(cls[2])
             for ancestor_id, distance in reach_of(class_id):
                 for binding in self._conn.execute(
-                    "SELECT property_schema_id"
+                    "SELECT property_schema_id, pinned"
                     " FROM class_property WHERE class_id = ? AND active = 1",
                     (ancestor_id,),
                 ).fetchall():
@@ -6197,7 +6251,7 @@ class LocalStore:
         def display_of(value: Any) -> str | None:
             # Sanitize the stored position (NULL/'panel'/unknown →
             # None, the properties-section default — the effective.ts parity).
-            return value if value in ("bullet", "inline") else None
+            return value if value in ("bullet", "inline", "pill") else None
 
         def parse_json(raw: Any) -> Any:
             if not isinstance(raw, str):
@@ -6213,7 +6267,11 @@ class LocalStore:
         # and the hide-when-empty flag (readonly retired outright — derived from the system list, not stored) —
         # and the ONE global default (the value
         # moved from the binding row to the schema).
-        schema_ids = {str(row["property_schema_id"]) for row in authored_rows} | set(winner_by_schema)
+        schema_ids = (
+            {str(row["property_schema_id"]) for row in authored_rows}
+            | set(winner_by_schema)
+            | {str(row[0]) for row in assigned_rows}
+        )
         schemas: dict[str, EffectivePropertySchema] = {}
         schema_default: dict[str, Any] = {}
         # The schema's options (parsed; the derived-default membership check).
@@ -6342,18 +6400,63 @@ class LocalStore:
                 eligible=True,
             )
 
-        # Deterministic presentation order: PURE ALPHABETICAL by property
-        # name (binding ``sequence `` retired; class
-        # panels have no configurable order), unbound authored rows last;
-        # (idx, element id) as the tiebreak (PG5: concurrent adds may share
-        # an idx — the element id orders them identically on every replica).
+        schemas_with_rows = {row.property_schema_id for row in rows_out.values()}
+        for assignment in assigned_rows:
+            schema_id = str(assignment[0])
+            if schema_id in schemas_with_rows:
+                continue
+            schema = schemas.get(schema_id)
+            if schema is None or schema.hide_when_empty is True:
+                continue
+            winner = winner_by_schema.get(schema_id)
+            rows_out[f"assigned:{schema_id}"] = EffectiveProperty(
+                property_schema_id=schema_id,
+                idx=0,
+                element_id=f"assigned:{schema_id}",
+                schema=schema,
+                value=None,
+                metadata=None,
+                source="assigned",
+                bound_by=winner[0] if winner else None,
+                hide_when_empty=schema.hide_when_empty,
+                display=schema.display,
+                eligible=eligible_of(schema_id, schema),
+            )
+            schemas_with_rows.add(schema_id)
+
+        for schema_id, (class_id, _binding) in winner_by_schema.items():
+            if schema_id in schemas_with_rows:
+                continue
+            schema = schemas.get(schema_id)
+            if schema is None or schema.hide_when_empty is True or not eligible_of(schema_id, schema):
+                continue
+            rows_out[f"bound:{schema_id}"] = EffectiveProperty(
+                property_schema_id=schema_id,
+                idx=0,
+                element_id=f"bound:{schema_id}",
+                schema=schema,
+                value=None,
+                metadata=None,
+                source="bound",
+                bound_by=class_id,
+                hide_when_empty=schema.hide_when_empty,
+                display=schema.display,
+                eligible=True,
+            )
+            schemas_with_rows.add(schema_id)
+
         def name_of(row: EffectiveProperty) -> str:
             return row.schema.name if row.schema is not None else row.property_schema_id
+
+        def pinned_of(row: EffectiveProperty) -> bool:
+            winner = winner_by_schema.get(row.property_schema_id)
+            return bool(winner and winner[1][1])
 
         return sorted(
             rows_out.values(),
             key=lambda row: (
-                row.bound_by is None,
+                row.bound_by is None and row.source == "authored",
+                not pinned_of(row),
                 name_of(row),
                 row.idx,
                 row.element_id,
@@ -6385,31 +6488,29 @@ class LocalStore:
 
     @_synchronized
     def snapshot_image(self, workspace_id: str) -> bytes:
-        """Serialize the derived mirror as a server-shape snapshot image.
+        """Serialize the complete semantic projection as a snapshot image.
 
-        The image carries ONE table — ``node `` (singular, the server's
-        derived-schema name: the restore allowlist recognizes only it) —
-        with the canonical node columns the mirror shares, filtered to the
-        workspace. Relay bookkeeping (outbox, dedupe log, watermarks) never
-        rides the wire: other clients restore by column intersection and
-        the server sanity gate counts node rows, so the image is exactly
-        the canonical derived shape the web client's ``store.snapshot() ``
-        uploads. Sealing (when keyed) is the engine's job — these are raw
-        plaintext bytes.
+        The web restores the whole derived database, so a node-only image
+        loses child order, class/property state, and every other semantic
+        table. Export the full projection with the canonical singular ``node``
+        name and without local outbox/dedupe/watermark bookkeeping. Auxiliary
+        tables have no workspace column, so multi-workspace stores refuse the
+        export and let the engine fall back to log replay rather than leak or
+        truncate another workspace's state.
         """
-        mirror_columns = {str(row[1]) for row in self._conn.execute("PRAGMA table_info(nodes)")}
-        export_columns = [column for column in _SNAPSHOT_EXPORT_COLUMNS if column in mirror_columns]
-        if not export_columns:
-            raise StoreError("snapshot export failed: the mirror carries no node columns")
-        columns = ", ".join(_quote_ident(name) for name in export_columns)
-        rows = self._conn.execute(f"SELECT {columns} FROM nodes WHERE workspace_id = ?", (workspace_id,)).fetchall()
-        column_defs = ", ".join(_quote_ident(name) for name in export_columns)
-        placeholders = ", ".join("?" for _ in export_columns)
+        workspace_ids = {
+            str(row[0]) for row in self._conn.execute("SELECT DISTINCT workspace_id FROM nodes").fetchall()
+        }
+        if workspace_ids != {workspace_id}:
+            raise StoreError("snapshot export requires a single-workspace store")
         dest = sqlite3.connect(":memory:")
         try:
+            self._conn.backup(dest)
             with dest:
-                dest.execute(f"CREATE TABLE node ({column_defs})")
-                dest.executemany(f"INSERT INTO node VALUES ({placeholders})", rows)
+                for table in ("relay_operations", "relay_outbox", "sync_watermark"):
+                    dest.execute(f"DROP TABLE IF EXISTS {_quote_ident(table)}")
+                dest.execute("ALTER TABLE nodes RENAME TO node")
+            dest.execute("VACUUM")
             return dest.serialize()
         finally:
             dest.close()
@@ -6466,6 +6567,18 @@ class LocalStore:
             if table is None:
                 _log.warning("Snapshot restore failed: no recognized node table in snapshot")
                 return False
+            remote_workspaces = {
+                str(row[0]) for row in self._conn.execute("SELECT DISTINCT workspace_id FROM snapshot_src.node").fetchall()
+            }
+            if remote_workspaces != {workspace_id}:
+                _log.warning("Snapshot restore failed: the image is not a single workspace")
+                return False
+            local_workspaces = {
+                str(row[0]) for row in self._conn.execute("SELECT DISTINCT workspace_id FROM nodes").fetchall()
+            }
+            if local_workspaces - {workspace_id}:
+                _log.warning("Snapshot restore refused: replacing one workspace would damage another")
+                return False
             remote_columns = {
                 str(row[1]) for row in self._conn.execute(f"PRAGMA snapshot_src.table_info({_quote_ident(table)})")
             }
@@ -6475,15 +6588,45 @@ class LocalStore:
                 return False
             columns = ", ".join(_quote_ident(name) for name in select_exprs)
             select = f"SELECT {', '.join(select_exprs.values())} FROM snapshot_src.{_quote_ident(table)}"
-            params: tuple[Any, ...] = ()
-            if "workspace_id" in select_exprs:
-                select += f" WHERE {_quote_ident('workspace_id')} = ?"
-                params = (workspace_id,)
+            remote_tables = {
+                str(row[0])
+                for row in self._conn.execute("SELECT name FROM snapshot_src.sqlite_master WHERE type = 'table'")
+                if _IDENT_RE.match(str(row[0]))
+            }
+            local_tables = [
+                str(row[0])
+                for row in self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+                if _IDENT_RE.match(str(row[0]))
+                and str(row[0]) not in {"relay_operations", "relay_outbox", "sync_watermark"}
+                and not str(row[0]).startswith("sqlite_")
+            ]
             with self._conn:
-                self._conn.execute(f"INSERT OR REPLACE INTO nodes ({columns}) {select}", params)
-                # The server snapshot has no plaintext cache column (the
-                # server derives FTS text); derive the client cache's excerpt
-                # AND the folded search row for the restored rows.
+                for local_table in local_tables:
+                    self._conn.execute(f"DELETE FROM {_quote_ident(local_table)}")
+                self._conn.execute(f"INSERT INTO nodes ({columns}) {select}")
+                if "node_child_order" not in remote_tables:
+                    self._conn.execute(
+                        "INSERT INTO node_child_order (parent_id, child_id, position) "
+                        "SELECT parent_id, id, COALESCE(created_at, '') || '~' || id FROM nodes WHERE parent_id IS NOT NULL"
+                    )
+                for local_table in local_tables:
+                    if local_table == "nodes" or local_table not in remote_tables:
+                        continue
+                    local_columns = [
+                        str(row[1]) for row in self._conn.execute(f"PRAGMA table_info({_quote_ident(local_table)})")
+                    ]
+                    source_columns = {
+                        str(row[1])
+                        for row in self._conn.execute(f"PRAGMA snapshot_src.table_info({_quote_ident(local_table)})")
+                    }
+                    shared = [name for name in local_columns if name in source_columns]
+                    if not shared:
+                        continue
+                    names = ", ".join(_quote_ident(name) for name in shared)
+                    self._conn.execute(
+                        f"INSERT INTO {_quote_ident(local_table)} ({names}) "
+                        f"SELECT {names} FROM snapshot_src.{_quote_ident(local_table)}"
+                    )
                 restored = self._conn.execute(
                     "SELECT id, content FROM nodes WHERE workspace_id = ?", (workspace_id,)
                 ).fetchall()
@@ -6989,6 +7132,7 @@ CREATE TABLE IF NOT EXISTS class_property (
     class_id TEXT NOT NULL,
     property_schema_id TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
+    pinned INTEGER NOT NULL DEFAULT 0,
     show_in_node_rows INTEGER NOT NULL DEFAULT 0,
     hlc_physical INTEGER NOT NULL DEFAULT 0,
     hlc_logical INTEGER NOT NULL DEFAULT 0,
@@ -7971,6 +8115,18 @@ def _migrate_v35(conn: sqlite3.Connection) -> None:
     LocalStore._add_column_if_missing(conn, "sync_watermark", "rebuild_pending", "INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_v36(conn: sqlite3.Connection) -> None:
+    """v36 — binding pin tiers and node-level property declarations."""
+    LocalStore._add_column_if_missing(conn, "class_property", "pinned", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS node_property ("
+        "node_id TEXT NOT NULL, property_schema_id TEXT NOT NULL, "
+        "hlc_physical INTEGER NOT NULL DEFAULT 0, hlc_logical INTEGER NOT NULL DEFAULT 0, "
+        "actor_id TEXT, PRIMARY KEY (node_id, property_schema_id))"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_node_property_node ON node_property (node_id)")
+
+
 _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -8007,4 +8163,5 @@ _MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (33, _migrate_v33),
     (34, _migrate_v34),
     (35, _migrate_v35),
+    (36, _migrate_v36),
 )

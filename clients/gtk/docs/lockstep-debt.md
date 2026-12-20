@@ -44,9 +44,16 @@ transport — every upload seals; E2EE is the only mode). Watermarks gate re-upl
 (server coverage + per-session upload seq); a quarantined projection never
 uploads (reported once); the never-heals 413/over-limit is reported once
 per session; no upload failure ever fails the round. `LocalStore` gained
-`snapshot_image` (one `node` table, canonical columns, workspace-filtered —
-relay bookkeeping never rides the wire), `compact` (VACUUM), and
-`quarantined_outbox_count`.
+`snapshot_image` (the complete semantic projection: canonical singular `node`
+plus child order, class/property state, and the other derived tables; relay
+bookkeeping never rides the wire), `compact` (VACUUM), and
+`quarantined_outbox_count`. Auxiliary tables have no workspace id, so
+multi-workspace stores refuse checkpoint export/restore and use log replay
+instead of risking another workspace's state. Restore preserves the pending
+outbox and reconstructs legacy child order when an old node-only image lacks
+it. `class_property.pinned` and the `property.assign` / `property.unassign` /
+`property.empty` family are in lockstep with the canonical fixtures, including
+assigned/bound-empty effective rows and pinned presentation tiers.
 
 Nothing recorded here today.
 

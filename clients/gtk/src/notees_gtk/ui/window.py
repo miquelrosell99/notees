@@ -2,8 +2,8 @@
 
 Layout: an :class:`Adw.NavigationSplitView` whose sidebar
 (:mod:`notees_gtk.ui.tree`) lists workspaces and nodes from the local store,
-and whose content area flips between the read-only page renderer
-(:mod:`notees_gtk.ui.page_view`) and the plain-text editor
+and whose content area flips between the recursive page renderer
+(:mod:`notees_gtk.ui.page_view`) and the per-block outliner editor
 (:mod:`notees_gtk.ui.editor`).
 
 Sync contract: the blocking client and engine only ever run on worker
@@ -62,8 +62,8 @@ from notees_gtk.core.tasks import (
     task_facts_of,
     task_members,
 )
-from notees_gtk.data.errors import CycleError, MoveGuardError
-from notees_gtk.data.store import LocalStore, NodeRow
+from notees_gtk.data.errors import CycleError, EnvelopeValidationError, MoveGuardError, PropertyValueShapeError
+from notees_gtk.data.store import EffectiveProperty, LocalStore, NodeRow
 from notees_gtk.ui import config_store
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
 from notees_gtk.ui.asset_view import AssetContext
@@ -71,9 +71,12 @@ from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view
 from notees_gtk.ui.brand import content_colors
 from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, review_property_envelopes
 from notees_gtk.ui.cards_hub import CardsHubView
+from notees_gtk.ui.context_model import property_set_envelope
+from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.editor import EditorView
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.login import LoginView
+from notees_gtk.ui.outline import embedded_outline
 from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
@@ -132,6 +135,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._workspace_id: str | None = None
         self._workspace_names: dict[str, str] = {}
         self._sync_source_id = 0
+        self._responsive_source_id = 0
         # The memorization-cards scheduler (Task-3 prefs seam): fetched once
         # per login from GET /api/me/prefs, cached device-locally, broadcast
         # to registered chrome listeners (the hub selector lands on top).
@@ -258,8 +262,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_tasks_selected=self._show_tasks_hub,
         )
         sidebar_view = Adw.ToolbarView()
-        sidebar_header = Adw.HeaderBar(show_title=False)
-        self._search_entry = Gtk.SearchEntry(placeholder_text="Search", hexpand=True, width_request=220)
+        sidebar_header = Adw.HeaderBar()
+        self._search_entry = Gtk.SearchEntry(placeholder_text="Search pages and content", hexpand=True)
         self._search_entry.connect("search-changed", self._on_search_changed)
         self._search_entry.connect("activate", self._on_search_activate)
         self._search_entry.connect("stop-search", self._on_search_stop)
@@ -286,8 +290,9 @@ class NoteesWindow(Adw.ApplicationWindow):
             actor_id,
             self._clock,
             on_saved=self._on_editor_saved,
+            on_structure_changed=self._on_editor_structure_changed,
         )
-        self._content_stack = Gtk.Stack()
+        self._content_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         self._content_stack.add_named(self._page_view, "view")
         self._content_stack.add_named(self._editor, "edit")
         self._cards_hub = CardsHubView(
@@ -316,6 +321,22 @@ class NoteesWindow(Adw.ApplicationWindow):
         # node selection switches back — the cards-hub pattern).
         self._graph_view = GraphViewWidget(on_open_node=self._open_node)
         self._content_stack.add_named(self._graph_view, "graph")
+        self._context_panel = NodeContextPanel(
+            on_open_node=self._open_node,
+            on_property_edit=self._on_property_edit,
+            on_error=self.show_toast,
+        )
+        context_scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self._context_panel)
+        context_page = Adw.NavigationPage(title="Context", child=context_scroller)
+        self._context_split = Adw.OverlaySplitView(
+            content=self._content_stack,
+            sidebar=context_page,
+            sidebar_position=Gtk.PositionType.RIGHT,
+            min_sidebar_width=280,
+            max_sidebar_width=340,
+            show_sidebar=False,
+            collapsed=False,
+        )
 
         self._edit_toggle = Gtk.ToggleButton(label="Edit")
         self._edit_toggle.connect("toggled", self._on_edit_toggled)
@@ -323,16 +344,37 @@ class NoteesWindow(Adw.ApplicationWindow):
         sharing_button.connect("clicked", self._on_sharing_clicked)
         attach_button = Gtk.Button(icon_name="mail-attachment-symbolic", tooltip_text="Attach a file to this page")
         attach_button.connect("clicked", self._on_attach_clicked)
+        self._attach_button = attach_button
+        self._context_toggle = Gtk.Button(label="Properties", tooltip_text="Properties and classes")
+        self._context_toggle.connect("clicked", self._on_context_toggled)
         content_bar = Adw.HeaderBar(show_title=False)
+        sidebar_toggle = Gtk.Button(icon_name="sidebar-show-symbolic", tooltip_text="Toggle navigation")
+        content_bar.pack_start(sidebar_toggle)
+        content_bar.pack_end(self._context_toggle)
         content_bar.pack_end(sharing_button)
         content_bar.pack_end(attach_button)
         content_bar.pack_end(self._edit_toggle)
         content_view = Adw.ToolbarView()
         content_view.add_top_bar(content_bar)
-        content_view.set_content(self._content_stack)
+        content_view.set_content(self._context_split)
         content_page = Adw.NavigationPage(title="", child=content_view)
 
-        split = Adw.NavigationSplitView(sidebar=sidebar_page, content=content_page, hexpand=True, vexpand=True)
+        split = Adw.NavigationSplitView(
+            sidebar=sidebar_page,
+            content=content_page,
+            hexpand=True,
+            vexpand=True,
+            min_sidebar_width=0,
+        )
+        self._navigation_split = split
+        self._sidebar_page = sidebar_page
+        self._compact_navigation = False
+        self._compact_context = False
+        sidebar_toggle.connect("clicked", self._on_sidebar_toggle)
+        if self._responsive_source_id:
+            GLib.source_remove(self._responsive_source_id)
+        self._responsive_source_id = GLib.timeout_add(250, self._sync_responsive_layout)
+        self._sync_responsive_layout()
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
         main_box.append(self._locked_banner)
         main_box.append(split)
@@ -402,10 +444,18 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     # ------------------------------------------------------------ cards hub
 
+    def _show_hub_chrome(self, title: str) -> None:
+        self.set_title(f"{title} — Notees")
+        self._edit_toggle.set_visible(False)
+        self._attach_button.set_visible(False)
+        self._context_toggle.set_visible(False)
+        self._context_split.set_show_sidebar(False)
+
     def _show_cards_hub(self) -> None:
         """The hub surface: a sibling of view/edit in the content stack,
         never a node — the pinned sidebar row selects it, a node selection
         switches back (``_show_node ``)."""
+        self._show_hub_chrome("Cards")
         self._refresh_hub()
         self._sidebar.select_cards()
         self._content_stack.set_visible_child_name("cards")
@@ -417,6 +467,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
+        self._show_hub_chrome("Graph")
         self._graph_view.show_graph(store=store, workspace_id=self._workspace_id)
         self._sidebar.select_graph()
         self._content_stack.set_visible_child_name("graph")
@@ -447,6 +498,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         """The tasks surface: a sibling of view/edit/cards in the content
         stack, never a node — the pinned sidebar row selects it, a node
         selection switches back (``_show_node ``)."""
+        self._show_hub_chrome("Tasks")
         self._refresh_tasks_hub()
         self._sidebar.select_tasks()
         self._content_stack.set_visible_child_name("tasks")
@@ -1043,6 +1095,17 @@ class NoteesWindow(Adw.ApplicationWindow):
             tasks_hub.set_offline(False)
         self._refresh_sidebar()
 
+    def _on_page_add_block(self) -> None:
+        self._editor.add_block()
+
+    def _on_editor_structure_changed(self, node_id: str, _focus_id: str) -> None:
+        self._refresh_sidebar()
+        self._show_node(node_id)
+        self._edit_toggle.set_active(True)
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)
+
     def _on_editor_saved(self, node_id: str) -> None:
         # The editor already applied the envelope to the local mirror before
         # this callback, so the toggle-off refresh below renders fresh content;
@@ -1172,8 +1235,16 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._sidebar.unselect_graph()
         self._sidebar.unselect_tasks()
         self._current_node_id = node_id
-        self._content_stack.set_visible_child_name("view")
+        if not self._edit_toggle.get_active():
+            self._content_stack.set_visible_child_name("view")
         title = node_display_name(row)
+        self.set_title(f"{title} — Notees")
+        self._edit_toggle.set_visible(True)
+        self._attach_button.set_visible(True)
+        self._context_toggle.set_visible(True)
+        self._refresh_context_panel(row)
+        outline = embedded_outline(lambda parent_id: store.children(self._workspace_id or "", parent_id), node_id)
+        standalone_children = [child for child in store.children(self._workspace_id, node_id) if not child.is_embedded]
         self._page_view.show_page(
             title,
             ast_to_view(row.content, resolve_name=self._resolve_name, self_node_id=node_id),
@@ -1187,8 +1258,13 @@ class NoteesWindow(Adw.ApplicationWindow):
             store=store,
             workspace_id=self._workspace_id,
             asset_context=self._asset_context,
+            outline=outline,
+            standalone_children=standalone_children,
+            on_add_block=self._on_page_add_block,
+            show_root_content=False,
+            resolve_name=self._resolve_name,
         )
-        self._editor.open_node(node_id, ast_to_plaintext(row.content))
+        self._editor.open_node(node_id, ast_to_plaintext(row.content), root_row=row, outline=outline)
 
     # ------------------------------------------------------------- query builder
 
@@ -1457,6 +1533,36 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     # ------------------------------------------------------------------ edit
 
+    def _sync_responsive_layout(self) -> bool:
+        width = self._navigation_split.get_width()
+        compact = 0 < width < 900
+        if compact != self._compact_navigation:
+            self._compact_navigation = compact
+            self._navigation_split.set_collapsed(compact)
+            self._sidebar_page.set_visible(not compact)
+            if compact:
+                self._navigation_split.set_show_content(True)
+            self._page_view.reset_scroll()
+            self._editor.reset_scroll()
+        compact_context = 0 < width < 1200
+        if compact_context != self._compact_context:
+            self._compact_context = compact_context
+            self._context_split.set_collapsed(compact_context)
+            if compact_context:
+                self._context_split.set_show_sidebar(False)
+        return True
+
+    def _on_sidebar_toggle(self, *_args: object) -> None:
+        split = self._navigation_split
+        if not split.get_collapsed():
+            split.set_collapsed(True)
+            split.set_show_content(False)
+            return
+        split.set_show_content(not split.get_show_content())
+
+    def _on_context_toggled(self, *_args: object) -> None:
+        self._context_split.set_show_sidebar(not self._context_split.get_show_sidebar())
+
     def _on_edit_toggled(self, toggle: Gtk.ToggleButton) -> None:
         if toggle.get_active():
             self._content_stack.set_visible_child_name("edit")
@@ -1469,6 +1575,51 @@ class NoteesWindow(Adw.ApplicationWindow):
                 self._show_node(node_id)
 
     # ----------------------------------------------------------------- misc
+
+    def _refresh_context_panel(self, row: NodeRow) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        class_names = {candidate.id: node_display_name(candidate) for candidate in store.nodes(self._workspace_id)}
+        option_labels = {
+            schema.id: dict(schema.options)
+            for schema in store.property_schema_summaries(self._workspace_id)
+        }
+        self._context_panel.show_node(
+            row,
+            store.get_effective_properties(row.id),
+            class_names=class_names,
+            option_labels=option_labels,
+            resolve_name=lambda target: class_names.get(target),
+        )
+
+    def _on_property_edit(self, prop: EffectiveProperty, value: Any) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None:
+            return
+        envelope = property_set_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            schema_id=prop.property_schema_id,
+            idx=prop.idx,
+            value=value,
+            clock=self._clock,
+        )
+        try:
+            store.enqueue(envelope)
+            store.apply_remote(envelope)
+        except (EnvelopeValidationError, PropertyValueShapeError, ValueError) as exc:
+            self.show_toast(str(exc))
+            self._show_node(node_id)
+            return
+        self.show_toast("Property updated — syncing…")
+        self._show_node(node_id)
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._after_alias_write(node_id), on_error=self._on_sync_error)
 
     def show_toast(self, message: str) -> None:
         """Display a transient toast over the window."""
