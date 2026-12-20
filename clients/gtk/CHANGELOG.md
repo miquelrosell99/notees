@@ -8,6 +8,12 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add native class/property lifecycle editing and all-type schema creation.** Class membership add/remove, accessible class/property pickers, and effective rows now write through ordinary envelopes. Editors cover text/email, finite number, boolean, select/multi-select with explicit Add/Remove actions, searchable object/asset references, and datetime points/open/closed ranges with deterministic date chains. Empty, unset, and unassign preserve their distinct contracts. Schema drafts cover all nine creation types, cardinality, options and defaults, scope/target classes, and date precision, with class-context binding. Sidebar refreshes no longer collapse active metadata drafts; composite local rows stay positional while native UUID element ids remain supported.
+  - Verification: full GTK gate 1,987 passed / 4 skipped, ruff and mypy clean across 93 source files; live Agent/Task membership, Location, assignment/empty/unassign, timed Event date, Checkbox and Select schemas/values, Object reference to Research notes, and clean Native+Web multi-select with outbox assertions and reviewed captures.
+  - Files: `src/notees_gtk/ui`, `tests/{test_context_model.py,test_metadata_ops.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(ui): add lossless rich editing, structural outliner gestures, autosave, and editor undo/redo.** Native text buffers preserve existing marks and atomic rich tokens through successive edits, selection formatting, Enter splits, Backspace/Delete joins, and multiline paste. Tab/Shift+Tab, Ctrl+Up/Down, and Ctrl+Shift+D move or delete real anchored nodes; bullet handles own drag reorder without intercepting text selection. Debounced writes stay in edit mode, navigation flushes pending changes, and a snapshot journal restores created, deleted, moved, and edited nodes through ordinary syncable envelopes.
   - Verification: full GTK gate 1,980 passed / 4 skipped, ruff and mypy clean across 91 source files; live Bold, typing, split/undo/redo, indent/outdent, keyboard reorder, join, delete, and Gamma/Delta multiline-paste flows with SQLite AST/outbox assertions and reviewed captures. Pointer drag remains partially verified.
   - Files: `src/notees_gtk/ui`, `tests/{test_editor_ops.py,test_rich_text.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

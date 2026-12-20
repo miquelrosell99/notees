@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -10,7 +11,7 @@ from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
 from notees_gtk.data.store import EffectiveProperty
 
-__all__ = ["format_property_value", "number_value", "property_set_envelope"]
+__all__ = ["format_property_value", "number_value", "property_set_envelope", "wire_element_id"]
 
 
 def format_property_value(
@@ -55,6 +56,17 @@ def number_value(text: str) -> float | int:
     return int(value) if value.is_integer() else value
 
 
+def wire_element_id(prop: EffectiveProperty) -> str | None:
+    """Use native UUID element ids; composite local rows stay positional."""
+    if prop.source != "authored" or not prop.element_id or ":" in prop.element_id:
+        return None
+    try:
+        uuid.UUID(prop.element_id)
+    except ValueError:
+        return None
+    return prop.element_id
+
+
 def property_set_envelope(
     *,
     workspace_id: str,
@@ -65,14 +77,26 @@ def property_set_envelope(
     idx: int,
     value: Any,
     clock: Clock,
+    element_id: str | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> RelayEnvelope:
     """Author one typed value into its effective ``(schema, idx)`` slot."""
+    payload: dict[str, Any] = {
+        "objectId": node_id,
+        "propertySchemaId": schema_id,
+        "idx": idx,
+        "value": value,
+    }
+    if metadata is not None:
+        payload["metadata"] = metadata
+    if element_id is not None:
+        payload["elementId"] = element_id
     return new_envelope(
         workspace_id=workspace_id,
         actor_id=actor_id,
         device_id=device_id,
         op_type="property.set",
-        payload={"objectId": node_id, "propertySchemaId": schema_id, "idx": idx, "value": value},
+        payload=payload,
         clock=clock,
         affected_node_ids=(node_id,),
     )

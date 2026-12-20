@@ -35,6 +35,15 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Corrected create/delete inverse journal direction, union-snapshot iteration, shifted redo/delete keyvals, and `ISO_Left_Tab` outdent.
 - Connected formatting to the same undoable save path as ordinary text edits.
 
+## Metadata and property evidence
+
+- Agent and Task class assignment/removal changed real `class_ids`; `node_property` assignment, Empty, and Unassign retained their separate contracts.
+- Location stored a typed string; Event date stored a deterministic day-node reference with `09:30`; Related review stored a Research notes `{nodeId}` reference selected through the searchable native picker.
+- Native schema creation produced a boolean `Reviewed` and a Select `Review state` with Todo/Doing/Done options and a Doing default. The boolean stored `true`; Done stored the correct option UUID.
+- A fresh Final channels multi-select produced one effective authored row containing both Native and Web option ids. Explicit Add/Remove buttons made the complete flow accessible without switch-coordinate ambiguity.
+- Sidebar duplicate-selection suppression keeps long metadata drafts open during background refresh.
+- Composite local property row ids remain on positional writes to avoid creating duplicate OR-set elements; native UUID identities keep stable element addressing. Full gate after this slice: **1,987 passed / 4 skipped**, ruff and mypy clean across 93 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
