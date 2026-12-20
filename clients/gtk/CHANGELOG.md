@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui,core): add threaded comments, sealed version history, and ephemeral presence.** Comment-class threads support nested replies, opening, and subtree deletion while remaining excluded from embedded and standalone document content. The history section pages and decrypts the relay log off the UI thread, filters exact payload targets, summarizes structural/property/asset operations, and restores snapshots with author-observed splices. Strict WS presence publishes focus-aware typing/caret state with UTF-16 offsets, marshals peer frames onto GTK's main loop, and clears state on blur/disconnect without persistence. Recreate the encryption banner on login rebuilds to avoid GTK reparenting failures.
+  - Verification: full GTK gate 2,001 passed / 4 skipped, ruff and mypy clean across 102 source files; live comment/reply/delete, sealed history restore, peer typing/caret display and disconnect, SQLite readback, and zero pending outbox.
+  - Files: `src/notees_gtk/{core,ui}`, `tests/{test_comments_ops.py,test_presence.py,test_ws_client.py,test_outline.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui,data): add Sources, Contacts, Assets, Read later, and saved-query collections.** Sources expose facets, creation, templated/citekey titles, and BibTeX export. Contacts create/open people, edit typed channels, and round-trip vCard with schema-name normalization. Assets provide accessible path-based sealed upload, search/facets, decrypted download, and permanent deletion. Read later lists web sources. Saved queries use the structured builder and run in table or cards with CSV export. All hubs use searchable native rows and accessible in-app path dialogs.
   - Verification: full GTK gate 1,992 passed / 4 skipped, ruff and mypy clean across 100 source files; live source creation/BibTeX, Grace Hopper vCard with typed channels, sealed asset upload/download/delete, saved-query run/table/cards/CSV, and Read later rows.
   - Files: `src/notees_gtk/{data,ui}`, `tests/test_export_ops.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

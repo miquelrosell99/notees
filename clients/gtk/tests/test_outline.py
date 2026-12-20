@@ -10,7 +10,7 @@ from notees_gtk.data.store import NodeRow
 from notees_gtk.ui.outline import embedded_outline, plaintext_tokens, split_plaintext
 
 
-def row(node_id: str, *, embedded: bool = True, content: object = None) -> NodeRow:
+def row(node_id: str, *, embedded: bool = True, content: object = None, class_ids: tuple[str, ...] = ()) -> NodeRow:
     return NodeRow(
         id=node_id,
         workspace_id="ws",
@@ -18,7 +18,7 @@ def row(node_id: str, *, embedded: bool = True, content: object = None) -> NodeR
         is_class=False,
         is_embedded=embedded,
         name=None,
-        class_ids=(),
+        class_ids=class_ids,
         tag_ids=(),
         icon=None,
         color=None,
@@ -43,6 +43,21 @@ def test_outline_walks_embedded_descendants_in_child_order() -> None:
     }
     entries = embedded_outline(lambda parent: children.get(parent, []), "root")
     assert [(entry.row.id, entry.depth) for entry in entries] == [("a", 0), ("a1", 1), ("a2", 2), ("b", 0)]
+
+
+def test_outline_excludes_comment_threads_at_every_level() -> None:
+    from notees_gtk.core.protocol.features import system_class_uuid
+
+    comment = system_class_uuid("comment")
+    children = {
+        "root": [row("body"), row("comment", class_ids=(comment,))],
+        "body": [row("nested-comment", class_ids=(comment,)), row("nested-body")],
+        "comment": [row("reply")],
+        "nested-comment": [row("nested-reply")],
+        "nested-body": [],
+    }
+    entries = embedded_outline(lambda parent: children.get(parent, []), "root")
+    assert [entry.row.id for entry in entries] == ["body", "nested-body"]
 
 
 def test_outline_cuts_cycles_instead_of_recursing_forever() -> None:

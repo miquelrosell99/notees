@@ -61,6 +61,7 @@ from notees_gtk.core.protocol.clock import Clock, Hlc
 from notees_gtk.core.protocol.crypto import EpochSealedAsset
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope, WireEnvelope
+from notees_gtk.core.protocol.presence import RemotePresence
 from notees_gtk.data.errors import StoreError
 from notees_gtk.data.store import LocalStore
 
@@ -221,6 +222,7 @@ class SyncEngine:
         snapshot_self_heal_behind_ops: int = SNAPSHOT_SELF_HEAL_BEHIND_OPS,
         on_key_epoch_rotate: Callable[[int, str], None] | None = None,
         on_diagnostic: Callable[[Exception], None] | None = None,
+        on_presence: Callable[[RemotePresence], None] | None = None,
     ) -> None:
         """Initialize the engine binding client, store, and workspace.
 
@@ -258,6 +260,7 @@ class SyncEngine:
         self._snapshot_self_heal_behind_ops = snapshot_self_heal_behind_ops
         self._on_key_epoch_rotate = on_key_epoch_rotate
         self._on_diagnostic = on_diagnostic
+        self._on_presence = on_presence
         # Content-verification upload gate (packages/sync ``verifiedSeq``
         # parity): the durable ``verified_seq`` watermark advances only as a
         # contiguous local replay; a snapshot restore pins it at 0. The
@@ -587,9 +590,28 @@ class SyncEngine:
             on_hello=self._on_rt_hello,
             on_ops=self._on_rt_ops,
             on_ack=lambda saved_ids: _log.info("Realtime batch acked (%d ids)", len(saved_ids)),
+            on_presence=self._on_rt_presence,
             on_error=lambda error: _log.warning("Realtime: %s", error),
         )
         self._realtime.start()
+
+    def send_presence(
+        self,
+        *,
+        node_id: str | None,
+        anchor: int | None = None,
+        head: int | None = None,
+        typing: bool | None = None,
+        device_id: str | None = None,
+    ) -> bool:
+        """Publish ephemeral caret state when realtime is connected."""
+        if self._realtime is None:
+            return False
+        return self._realtime.send_presence(node_id=node_id, anchor=anchor, head=head, typing=typing, device_id=device_id)
+
+    def _on_rt_presence(self, presence: RemotePresence) -> None:
+        if self._on_presence is not None:
+            self._on_presence(presence)
 
     def stop_realtime(self) -> None:
         """Unsubscribe and drain: clean close (code 1000), no reconnect."""

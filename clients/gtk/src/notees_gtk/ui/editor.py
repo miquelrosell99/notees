@@ -12,6 +12,7 @@ from gi.repository import Gdk, Gio, GObject, Gtk
 
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.presence import utf16_offsets
 from notees_gtk.data.store import LocalStore, NodeRow
 from notees_gtk.ui import config_store
 from notees_gtk.ui.editor_ops import (
@@ -60,6 +61,7 @@ class EditorView(Gtk.Box):
         on_structure_changed: Callable[[str, str], None] | None = None,
         on_autosaved: Callable[[str], None] | None = None,
         resolve_name: Callable[[str], str | None] | None = None,
+        on_caret: Callable[[str | None, int | None, int | None, bool], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._store = store
@@ -69,6 +71,7 @@ class EditorView(Gtk.Box):
         self._on_structure_changed = on_structure_changed
         self._on_autosaved = on_autosaved or (lambda _id: None)
         self._resolve_name = resolve_name or (lambda _id: None)
+        self._on_caret = on_caret
         self._workspace_id = ""
         self._root_id: str | None = None
         self._focus_node_id: str | None = None
@@ -79,6 +82,7 @@ class EditorView(Gtk.Box):
         self._initial: dict[str, str] = {}
         self._loading = False
         self._autosave_source = 0
+        self._typing_source = 0
         self._undo_entries: list[UndoEntry] = []
         self._redo_entries: list[UndoEntry] = []
         self._current_buffer: Gtk.TextBuffer | None = None
@@ -145,6 +149,8 @@ class EditorView(Gtk.Box):
         outline: Sequence[OutlineEntry] = (),
     ) -> None:
         self.flush_pending()
+        if self._on_caret is not None:
+            self._on_caret(None, None, None, False)
         self.reset_scroll()
         self._loading = True
         self._root_id = node_id
@@ -181,7 +187,8 @@ class EditorView(Gtk.Box):
             controller.connect("key-pressed", self._on_key_pressed, entry.row.id)
             view.add_controller(controller)
             focus_controller = Gtk.EventControllerFocus()
-            focus_controller.connect("enter", self._on_buffer_focus, buffer)
+            focus_controller.connect("enter", self._on_buffer_focus, buffer, entry.row.id)
+            focus_controller.connect("leave", self._on_buffer_blur, buffer)
             view.add_controller(focus_controller)
             container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_start=entry.depth * 18)
             bullet = Gtk.Label(label="•", valign=Gtk.Align.START)
@@ -256,6 +263,21 @@ class EditorView(Gtk.Box):
         if changed and self._root_id is not None:
             self._on_autosaved(self._root_id)
 
+    def _publish_caret(self, buffer: Gtk.TextBuffer, node_id: str, typing: bool) -> None:
+        if self._on_caret is None or self._loading:
+            return
+        selection = self._selection_offsets(buffer)
+        if selection is None:
+            offset = buffer.get_iter_at_mark(buffer.get_insert()).get_offset()
+            selection = (offset, offset)
+        anchor, head = utf16_offsets(self._text(buffer), *selection)
+        self._on_caret(node_id, anchor, head, typing)
+
+    def _on_cursor_position(self, buffer: Gtk.TextBuffer, node_id: str) -> None:
+        view = self._views.get(node_id)
+        if view is not None and view.has_focus():
+            self._publish_caret(buffer, node_id, False)
+
     def _on_buffer_changed(self, buffer: Gtk.TextBuffer, node_id: str) -> None:
         if self._loading:
             return
@@ -264,14 +286,31 @@ class EditorView(Gtk.Box):
         if self._autosave_source:
             GLib.source_remove(self._autosave_source)
         self._autosave_source = GLib.timeout_add(700, self._autosave_tick)
+        self._publish_caret(buffer, node_id, True)
+        if self._typing_source:
+            GLib.source_remove(self._typing_source)
+        self._typing_source = GLib.timeout_add(900, self._typing_tick, buffer, node_id)
 
-    def _autosave_tick(self) -> bool:
-        self._autosave_source = 0
-        self._save_changed()
+    def _typing_tick(self, buffer: Gtk.TextBuffer, node_id: str) -> bool:
+        self._typing_source = 0
+        self._publish_caret(buffer, node_id, False)
         return False
 
-    def _on_buffer_focus(self, _controller: Gtk.EventControllerFocus, buffer: Gtk.TextBuffer) -> None:
+    def _on_buffer_focus(self, _controller: Gtk.EventControllerFocus, buffer: Gtk.TextBuffer, node_id: str) -> None:
         self._current_buffer = buffer
+        self._publish_caret(buffer, node_id, False)
+
+    def _on_buffer_blur(self, _controller: Gtk.EventControllerFocus, buffer: Gtk.TextBuffer) -> None:
+        if self._current_buffer is not buffer:
+            return
+        self._current_buffer = None
+        if self._typing_source:
+            from gi.repository import GLib
+
+            GLib.source_remove(self._typing_source)
+            self._typing_source = 0
+        if self._on_caret is not None:
+            self._on_caret(None, None, None, False)
 
     def _on_mark_clicked(self, _button: object, mark: str) -> None:
         candidates = [self._current_buffer, *self._buffers.values()]
@@ -741,6 +780,7 @@ class EditorView(Gtk.Box):
             if span.source is not None:
                 buffer.apply_tag(tags["atomic"], start, end)
         buffer.connect("changed", self._on_buffer_changed, node_id)
+        buffer.connect("notify::cursor-position", self._on_cursor_position, node_id)
         return buffer
 
     def _replace_buffer(self, node_id: str, *, preserve_cursor: int) -> None:

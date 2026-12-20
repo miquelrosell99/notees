@@ -36,7 +36,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Prose, condensed, cards/table view transforms | Missing | Add native view switcher |
 | Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
 | Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |
-| Comments, version history, activity | Missing | Add context sections |
+| Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
 | Voice recording | Missing | Record, upload, and attach offline |
 | Assets attach/image/download | Shipped | Keep epoch-aware download and lightbox coverage |
 | Embeds and whiteboards | Missing | Replace placeholders with real surfaces |
@@ -77,7 +77,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Cross-client checkpoint compatibility | Shipped | Complete semantic images restore into web with children/properties and zero errors; multi-workspace stores explicitly fall back to replay |
 | Member invites, rotation, remove-and-rotate | Shipped | Verify dialog flows live |
 | Static/confidential/live shares and shared spaces | Missing | Add publication and recipient management |
-| Presence | Core protocol, UI missing | Publish/render ephemeral carets |
+| Presence | Shipped | Strict memory-only caret/typing frames, UTF-16 offsets, visible peer state, blur/disconnect clearing verified live |
 | Sync queue/history/diagnostics | Shipped | Cursor, pending/quarantine details, outbox records, sync now, and verified rebuild verified live |
 | Account/security/session administration | Missing | Add native settings and custody flows |
 

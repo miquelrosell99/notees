@@ -68,6 +68,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - The structured builder created a saved query. It returned table rows, switched to cards, and exported CSV. External DOI metadata resolution remains open.
 - Full gate after this slice: **1,992 passed / 4 skipped**, ruff and mypy clean across 100 source files.
 
+## Comments, version history, and presence evidence
+
+- Added `GTK live comment` under Research notes and `GTK nested reply` under that comment through the native composers. SQLite confirmed both carried the seeded Comment class, the reply named the top-level comment as parent, and neither appeared in the document outline.
+- Deleting the top-level comment trashed the whole test thread. The relay outbox drained to zero pending rows.
+- Sealed history loaded off the UI thread. Restoring Research notes appended a distinct `Edited content` operation above `Created`; exact payload-target filtering and HLC ordering are regression-tested.
+- A second authenticated realtime socket produced the visible header state `d398cee6 typing · 3`. Disconnect delivered `left: true` and hid the label. Presence never enters the store or outbox; strict frames preserve required nulls when clearing carets and convert Unicode code-point offsets to UTF-16 units.
+- The live walk caught and fixed encryption-banner reparenting on login, an unsupported entry accessibility method, and initially expanded comments not loading. Full gate: **2,001 passed / 4 skipped**, ruff and mypy clean across 102 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
