@@ -67,8 +67,8 @@ AGENTS.md
   No GTK imports.
 - `src/notees_gtk/core/graph/` — the graph surface's headless layers (the
   `packages/store/src/graph.ts` reduced topology projection, the
-  deterministic force-directed layout, the viewport math, and the
-  `colorGroups.ts` port with the at-load legacy migrations). No GTK imports.
+  deterministic force-directed layout, breadth-first local focus, the viewport
+  math, and the `colorGroups.ts` port with the at-load legacy migrations). No GTK imports.
 - `src/notees_gtk/data/` — the local SQLite store: outbox, dedupe log, seq
   cursor, mirrored node table, and the appliers (row-LWW, OR-Set membership,
   extends closure, property wire semantics). No GTK imports.

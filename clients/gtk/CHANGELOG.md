@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(core,data,ui): add local graph focus and incremental merge typing.** Graph scope controls select the workspace or a deterministic one-to-three-hop neighborhood around the current page, preserve isolated roots, reframe on scope changes, and render theme-readable labels and live counts. Ordinary editor typing now authors minimal `object.text.merge` edits against the live SQL RGA projection; class rows, no-ops, splits, joins, moves, and snapshot restoration retain their structural contracts.
+  - Verification: full GTK suite 2,045 passed; changed source/tests pass ruff and mypy covers 117 source files; live isolated/connected graph scopes and native merge typing with RGA readback; independent A/B edits converge in both delivery orders without duplication. Repository-wide ruff still reports the pre-existing import order in `tests/test_whiteboard_model.py`.
+  - Files: `src/notees_gtk/{core,data,ui}`, `tests/{test_graph_focus.py,test_text_crdt.py}`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui,core,server): add account and security administration with atomic password updates.** The native Account & Security surface edits profile fields, changes passwords with `newPassword` plus a same-master KDF record, generates recovery codes locally, and creates/revokes user API keys with local custody. Password change and recovery redemption now update the password hash and KDF wrap atomically on the server, so the new password logs in and unwraps the same master while the current session stays valid. Active-key lists filter revoked credentials.
   - Verification: full server gate 383 tests, full GTK gate 2,039 passed, ruff and mypy clean across 116 source files; server/web typechecks; live profile save, password change/revert with login+unwrap proof, eight recovery codes, API-key create/revoke, and API payload/crypto regressions.
   - Files: `src/notees_gtk/{core,ui}`, `tests/test_account_security.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

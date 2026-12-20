@@ -134,7 +134,9 @@ from notees_gtk.core.protocol.query_ast import QueryAst, parse_query_ast
 from notees_gtk.core.protocol.text_crdt import (
     SPLICE_LAMPORT_BASE,
     ContentAst,
+    TextCrdtState,
     TextElement,
+    build_text_merge_edits,
     content_ast_to_atoms,
     element_key,
     materialize_ordered_elements,
@@ -2373,6 +2375,24 @@ class LocalStore:
                 origin = eid
         self._write_text_crdt_header(node_id, max(header[0], batch_lamport), header[1], header[2])
         return self._materialize_node_text(node_id)
+
+    def build_text_merge_edits(self, node_id: str, next_ast: ContentAst) -> dict[str, Any] | None:
+        """Build minimal ``object.text.merge`` edits against the live SQL projection (pure read)."""
+        row = self._conn.execute("SELECT is_class, content FROM nodes WHERE id = ?", (node_id,)).fetchone()
+        if row is None or bool(row[0]):
+            return None
+        current_ast = self._parse_content_ast(str(row[1]))
+        header = self._read_text_crdt_header(node_id)
+        if header is None:
+            state = seed_text_state(current_ast)
+        else:
+            state = TextCrdtState(
+                lamport=header[0],
+                base_ast=header[1],
+                base_anchors=header[2],
+                elements=self._read_live_ordered_text_elements(node_id),
+            )
+        return build_text_merge_edits(state, next_ast)
 
     def build_text_splice(self, node_id: str, next_ast: ContentAst) -> dict[str, Any] | None:
         """Build the author-observed RGA splice from ``node_id``'s live text to ``next_ast`` (pure read)."""

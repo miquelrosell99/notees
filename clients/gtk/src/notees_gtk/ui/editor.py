@@ -23,6 +23,7 @@ from notees_gtk.ui.editor_ops import (
     delete_envelope,
     drop_before_target,
     inverse_envelopes,
+    merge_text_envelope,
     move_envelope,
     multiline_create_envelopes,
     snapshot_of,
@@ -930,9 +931,34 @@ class EditorView(Gtk.Box):
         text = self._text(buffer)
         row = self._row(node_id)
         assert row is not None
-        envelope = self._update_envelope(row, text)
+        model = self._models[row.id]
+        next_ast = tokens_from_rich_buffer(text, model.spans)
+        diff = self._store.build_text_merge_edits(row.id, next_ast)
+        if diff is not None and not diff["edits"]:
+            self._models[node_id] = build_rich_model(next_ast, resolve_name=self._resolve_name)
+            self._initial[node_id] = text
+            return
+        if diff is None:
+            envelope = update_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=self._actor_id,
+                device_id=config_store.ensure_device_id(),
+                node_id=row.id,
+                content_ast=next_ast,
+                clock=self._clock,
+            )
+        else:
+            envelope = merge_text_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=self._actor_id,
+                device_id=config_store.ensure_device_id(),
+                node_id=row.id,
+                lamport=diff["lamport"],
+                edits=diff["edits"],
+                clock=self._clock,
+            )
         self._perform([envelope], before_ids=[node_id], after_ids=[node_id])
-        self._models[node_id] = build_rich_model(envelope.payload["contentAst"], resolve_name=self._resolve_name)
+        self._models[node_id] = build_rich_model(next_ast, resolve_name=self._resolve_name)
         self._initial[node_id] = text
 
     def _update_envelope(self, row: NodeRow, text: str) -> RelayEnvelope:

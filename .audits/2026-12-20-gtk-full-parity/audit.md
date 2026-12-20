@@ -130,10 +130,17 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/account-profile.png`, `captures/account-security.png`, `captures/account-recovery-verified.png`, and `captures/account-api-key-created.png`.
 - Full server gate **383 tests**, full GTK gate **2,039 passed**, ruff/mypy clean across 116 source files, and server/web typechecks.
 
+## Graph focus and incremental merge evidence
+
+- Workspace, Focus 1/2/3, and Focus current page rebuild and reframe a deterministic undirected BFS neighborhood. Pure tests pin depth bounds, reverse edges, deterministic ordering, missing roots, and isolated roots.
+- A disposable connected fixture shows Graph root and Graph neighbor with one tag edge in both workspace and two-hop focus scopes. The isolated Graph root remains visible with zero edges. Node labels now follow the GTK foreground and are readable in the dark theme; counts use correct singular/plural forms.
+- Ordinary editor typing emits `object.text.merge` from the live SQL RGA projection. The native block materialized `Concurrent native text` at merge lamport 1. Independent A/B edits converge in both delivery orders with exactly one copy of each addition; replacement, no-op, missing-node, and class fallback cases are covered.
+- Reviewed captures include `captures/graph-focus-isolated.png`, `captures/graph-connected-workspace.png`, `captures/graph-connected-focus.png`, and `captures/graph-merge-typed.png`.
+- Full GTK suite: **2,045 passed**. Changed source/tests pass ruff and mypy covers 117 source files. The repository-wide ruff command remains blocked by the pre-existing import-order finding in `tests/test_whiteboard_model.py`, which this slice does not modify.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
-- Concurrent presence and the web's incremental merge typing path remain below full UI parity.
-- Richer import/export and DOI resolution, voice recording, and graph focus controls remain open.
+- Richer import/export and DOI resolution and voice recording remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

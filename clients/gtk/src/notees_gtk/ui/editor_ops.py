@@ -17,6 +17,7 @@ __all__ = [
     "delete_envelope",
     "drop_before_target",
     "inverse_envelopes",
+    "merge_text_envelope",
     "move_envelope",
     "multiline_create_envelopes",
     "restore_envelopes",
@@ -102,6 +103,28 @@ def update_envelope(
         device_id=device_id,
         op_type="object.update",
         payload=payload,
+        clock=clock,
+        affected_node_ids=(node_id,),
+    )
+
+
+def merge_text_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    node_id: str,
+    lamport: int,
+    edits: list[dict[str, Any]],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Author one incremental rich-text merge against the author's RGA state."""
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="object.text.merge",
+        payload={"objectId": node_id, "lamport": lamport, "edits": edits},
         clock=clock,
         affected_node_ids=(node_id,),
     )

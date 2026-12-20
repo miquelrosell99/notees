@@ -213,11 +213,7 @@ def apply_text_merge(state: TextCrdtState | None, current_ast: ContentAst, paylo
     )
 
 
-def build_text_splice(state: TextCrdtState, next_ast: ContentAst) -> dict[str, Any]:
-    """Build the author-observed RGA splice from ``state``'s live text to ``next_ast``."""
-    live = [el for el in order_text_elements(state.elements) if not el.deleted]
-    next_atoms = content_ast_to_atoms(next_ast)
-
+def _text_change_bounds(live: list[TextElement], next_atoms: list[Atom]) -> tuple[int, int]:
     prefix = 0
     while prefix < len(live) and prefix < len(next_atoms) and same_text_atom(live[prefix].atom, next_atoms[prefix]):
         prefix += 1
@@ -228,6 +224,35 @@ def build_text_splice(state: TextCrdtState, next_ast: ContentAst) -> dict[str, A
         and same_text_atom(live[len(live) - 1 - suffix].atom, next_atoms[len(next_atoms) - 1 - suffix])
     ):
         suffix += 1
+    return prefix, suffix
+
+
+def build_text_merge_edits(state: TextCrdtState, next_ast: ContentAst) -> dict[str, Any]:
+    """Build the minimal delete/insert script from live text to ``next_ast``."""
+    live = [el for el in order_text_elements(state.elements) if not el.deleted]
+    next_atoms = content_ast_to_atoms(next_ast)
+    prefix, suffix = _text_change_bounds(live, next_atoms)
+    edits: list[dict[str, Any]] = []
+    removed = live[prefix : len(live) - suffix]
+    if removed:
+        edits.append({"type": "delete", "targets": [list(el.id) for el in removed]})
+    inserted = next_atoms[prefix : len(next_atoms) - suffix]
+    if inserted:
+        edits.append(
+            {
+                "type": "insert",
+                "after": list(live[prefix - 1].id) if prefix > 0 else None,
+                "atoms": inserted,
+            }
+        )
+    return {"lamport": state.lamport + 1, "edits": edits}
+
+
+def build_text_splice(state: TextCrdtState, next_ast: ContentAst) -> dict[str, Any]:
+    """Build the author-observed RGA splice from ``state``'s live text to ``next_ast``."""
+    live = [el for el in order_text_elements(state.elements) if not el.deleted]
+    next_atoms = content_ast_to_atoms(next_ast)
+    prefix, suffix = _text_change_bounds(live, next_atoms)
     return {
         "prefixAnchors": [list(el.id) for el in live[:prefix]],
         "delete": [list(el.id) for el in live[prefix : len(live) - suffix]],
