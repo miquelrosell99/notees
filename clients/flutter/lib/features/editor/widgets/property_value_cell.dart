@@ -277,8 +277,10 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
 
   Widget _buildSelectionDropdown() {
     final options = widget.property.options;
+    final current = _currentSelectionOptionId;
+    final currentExists = options.any((option) => option.uuid == current);
     return DropdownButtonFormField<String>(
-      initialValue: _currentSelectionOptionId,
+      initialValue: current,
       isDense: true,
       decoration: const InputDecoration(
         isDense: true,
@@ -286,14 +288,20 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
         border: UnderlineInputBorder(),
       ),
       hint: const Text('Select…'),
-      items: options
-          .map(
-            (option) => DropdownMenuItem(
-              value: option.uuid,
-              child: Text(option.name),
-            ),
-          )
-          .toList(),
+      items: [
+        if (current != null && !currentExists)
+          DropdownMenuItem(
+            value: current,
+            enabled: false,
+            child: const Text('Unavailable option'),
+          ),
+        ...options.map(
+          (option) => DropdownMenuItem(
+            value: option.uuid,
+            child: Text(option.name),
+          ),
+        ),
+      ],
       onChanged: (id) {
         if (id != null) _onChanged(id);
       },

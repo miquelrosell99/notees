@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/add_property_row.dart';
 import 'package:notees/features/editor/widgets/property_create_sheet.dart';
+import 'package:notees/features/editor/widgets/property_settings_sheet.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
 
 Property _property(String uuid, String name) =>
@@ -136,6 +137,53 @@ void main() {
     expect(draft?.options.map((option) => option.label), ['First', 'Second']);
     expect(draft?.datePrecision, 'day');
     expect(draft?.dateQualified, isFalse);
+  });
+
+  testWidgets('property settings saves rename and option drafts', (
+    tester,
+  ) async {
+    PropertySettingsDraft? draft;
+    final property = Property(
+      id: 0,
+      uuid: 'schema',
+      name: 'Choice',
+      type: 'select',
+      options: const [SelectionOption(id: 0, uuid: 'alpha', name: 'Alpha')],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async => draft = await PropertySettingsSheet.show(
+                context,
+                property: property,
+                existingNames: const {'Choice'},
+              ),
+              child: const Text('Open settings'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open settings'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('property-settings-name')),
+      'Renamed',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('settings-new-option')),
+      'Second',
+    );
+    await tester.tap(find.byTooltip('Add option'));
+    await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+    await tester.pumpAndSettle();
+
+    expect(draft?.name, 'Renamed');
+    expect(draft?.options.map((option) => option.label), ['Alpha', 'Second']);
+    expect(draft?.options.first.id, 'alpha');
   });
 
   testWidgets('creation actions stay above the expanded open-node shelve', (

@@ -142,6 +142,39 @@ void main() {
     );
   });
 
+  test('schema updates rename and replace options with duplicate protection', () async {
+    final created = await repository.createPropertySchema(
+      name: 'Original choice',
+      type: 'select',
+      options: const [
+        {'id': '0192a000-0000-7000-8000-0000000000c1', 'label': 'Alpha'},
+      ],
+    );
+    final other = await repository.createPropertySchema(
+      name: 'Other choice',
+      type: 'text',
+    );
+
+    final updated = await repository.updatePropertySchema(
+      propertySchemaId: created.uuid,
+      name: 'Renamed choice',
+      options: const [
+        {'id': '0192a000-0000-7000-8000-0000000000c1', 'label': 'Alpha'},
+        {'id': '0192a000-0000-7000-8000-0000000000c2', 'label': 'Beta'},
+      ],
+    );
+    expect(updated.name, 'Renamed choice');
+    expect(updated.options.map((option) => option.name), ['Alpha', 'Beta']);
+
+    await expectLater(
+      repository.updatePropertySchema(
+        propertySchemaId: created.uuid,
+        name: other.name,
+      ),
+      throwsStateError,
+    );
+  });
+
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
     await sync.emitLocal(

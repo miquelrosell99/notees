@@ -864,6 +864,37 @@ class NodeRepository {
     return created;
   }
 
+  Future<Property> updatePropertySchema({
+    required String propertySchemaId,
+    String? name,
+    List<Map<String, dynamic>>? options,
+  }) async {
+    _requireCache();
+    final trimmed = name?.trim();
+    if (trimmed != null &&
+        await _cache!.propertySchemaNameExists(
+          trimmed,
+          excludingUuid: propertySchemaId,
+        )) {
+      throw StateError('A property named "$trimmed" already exists');
+    }
+    await syncService!.emitLocal(
+      opType: 'propertySchema.update',
+      payload: OperationPayloads.propertySchemaUpdate(
+        propertySchemaId: propertySchemaId,
+        name: trimmed,
+        options: options,
+      ),
+      affectedNodeIds: [propertySchemaId],
+    );
+    await syncService!.flush();
+    final updated = await _cache!.getPropertySchema(propertySchemaId);
+    if (updated == null) {
+      throw StateError('The property schema is unavailable after updating');
+    }
+    return updated;
+  }
+
   Future<void> setNodeProperty(
     String nodeUuid,
     String propertyUuid,
