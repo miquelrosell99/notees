@@ -44,6 +44,7 @@ class NodeCardView extends StatelessWidget {
         final node = nodes[index];
         final isFavorite = favoriteUuids?.contains(node.uuid) ?? false;
         return FleetCard(
+          key: ValueKey(node.uuid),
           onTap: () => onNodeTap(node),
           child: Padding(
             padding: const EdgeInsets.all(16),

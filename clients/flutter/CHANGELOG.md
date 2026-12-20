@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(collections): add multi-level sorting.** Search's shared list/card/table/calendar dispatcher now offers a native sort sheet with ordered levels, direction toggles, priority editing, removal/reset, and searchable structural/property fields. Comparisons use schema option order, typed values, referenced titles, natural case-folding, empty-last semantics, and stable ties; rows preserve node identity during reorders.
+  - Verification: full `flutter test` green (1,711 tests, including 6 collection-sort tests); `flutter analyze` clean; strict real Search sort walk with level editing and order assertions plus reviewed 390/768/1440 sheet/result captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data,domain/services,features/search,shared}`, `test/{collection_sort_test.dart,search_screen_local_test.dart,search_query_language_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add native table grid editing.** The Table command now scaffolds one row of 1–20 ordinary cell nodes through local-first operations, replacing Markdown-table text insertion. A responsive native grid reuses block identity, autosave, rich content, and keyboard handling, with blank ragged-row slots, full-width blank-cell focus targets, horizontal narrow-screen scrolling, and confirmed row/column structure controls.
   - Verification: full `flutter test` green (1,705 tests, including 12 table-grid tests); `flutter analyze` clean; strict real create/edit/add/delete walk with derived-tree assertions and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data,domain/services,features/editor}`, `test/{table_grid_test.dart,table_grid_editor_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/tables.md`, `.audits/2026-12-19-flutter-full-parity/`.

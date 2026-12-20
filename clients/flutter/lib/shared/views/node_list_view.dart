@@ -88,6 +88,7 @@ class NodeListView extends StatelessWidget {
     final isFavorite = favoriteUuids?.contains(node.uuid) ?? false;
     final styles = classStyles;
     return ListTile(
+      key: ValueKey(node.uuid),
       leading: styles != null
           ? EffectiveNodeIcon(
               node: node,
