@@ -7,8 +7,9 @@ projection, the deterministic layout, the viewport math, the color-group
 model and evaluation — lives in the headless ``core.graph`` layers, and the
 store seams (``graph_topology`` / ``run_query_ast`` /
 ``parse_query_language``) do the mirror reads. This module owns only draw
-and gesture chrome: nodes render as labeled circles, edges as family-colored
-lines, left-drag pans, the scroll wheel zooms at the pointer, and a click
+and gesture chrome: workspace or depth-limited neighborhoods render as labeled
+circles, edges as family-colored lines, left-drag pans, the scroll wheel zooms
+at the pointer, and a click
 under the click threshold opens the node through the window's navigate
 seam. The color-groups popover lists / adds / edits / removes groups (label
 + color + a query-DSL text, the slice-2 grammar — the condition-builder
@@ -34,6 +35,7 @@ from notees_gtk.core.graph.color_groups import (
     group_to_raw,
     load_color_groups,
 )
+from notees_gtk.core.graph.focus import focus_topology
 from notees_gtk.core.graph.layout import layout_topology
 from notees_gtk.core.graph.model import GraphTopology
 from notees_gtk.core.graph.viewport import CLICK_THRESHOLD_PX, GraphViewport
@@ -88,6 +90,8 @@ class GraphViewWidget(Gtk.Box):
         self._on_open_node = on_open_node
         self._store: LocalStore | None = None
         self._workspace_id: str | None = None
+        self._focus_root_id: str | None = None
+        self._focus_depth: int | None = None
         self._unsubscribe: Callable[[], None] | None = None
         self._topology: GraphTopology | None = None
         self._positions: dict[str, tuple[float, float]] = {}
@@ -101,9 +105,19 @@ class GraphViewWidget(Gtk.Box):
         self._groups_popover: Gtk.Popover | None = None
 
         bar = Gtk.Box(spacing=6, margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
+        self._scope_selector = Gtk.DropDown.new_from_strings(["Workspace", "Focus 1 hop", "Focus 2 hops", "Focus 3 hops"])
+        self._scope_selector.set_tooltip_text("Choose the whole workspace or a local neighborhood")
+        self._scope_selector.connect("notify::selected", self._on_scope_changed)
+        bar.append(self._scope_selector)
+        self._focus_button = Gtk.Button(label="Focus current page", sensitive=False)
+        self._focus_button.set_tooltip_text("Center the local graph on the page that was open")
+        self._focus_button.connect("clicked", self._on_focus_current)
+        bar.append(self._focus_button)
         groups_button = Gtk.Button(label="Color groups…")
         groups_button.connect("clicked", self._on_groups_clicked)
         bar.append(groups_button)
+        self._counts_label = Gtk.Label(xalign=0, hexpand=True, css_classes=["dim-label"])
+        bar.append(self._counts_label)
         self.append(bar)
 
         self._area = Gtk.DrawingArea(hexpand=True, vexpand=True)
@@ -124,7 +138,7 @@ class GraphViewWidget(Gtk.Box):
 
     # ------------------------------------------------------------------ public
 
-    def show_graph(self, *, store: LocalStore, workspace_id: str) -> None:
+    def show_graph(self, *, store: LocalStore, workspace_id: str, current_node_id: str | None = None) -> None:
         """Bind the surface to a workspace and render it live: the store's
         change notify rebuilds the projection, the layout, and the colors
         (the live-recolor contract — one rebuild per notify, cheap at this
@@ -132,6 +146,10 @@ class GraphViewWidget(Gtk.Box):
         self.stop()
         self._store = store
         self._workspace_id = workspace_id
+        self._focus_root_id = current_node_id
+        self._focus_depth = None
+        self._focus_button.set_sensitive(current_node_id is not None)
+        self._scope_selector.set_selected(0)
         self._framed = False
         self._unsubscribe = store.subscribe(self._rebuild)
         self._rebuild()
@@ -144,13 +162,36 @@ class GraphViewWidget(Gtk.Box):
 
     # --------------------------------------------------------------- internals
 
+    def _on_scope_changed(self, _selector: Gtk.DropDown, _parameter: Any) -> None:
+        selected = self._scope_selector.get_selected()
+        depth = None if selected == 0 else selected
+        if depth != self._focus_depth:
+            self._focus_depth = depth
+            self._framed = False
+            self._rebuild()
+
+    def _on_focus_current(self, _button: Gtk.Button) -> None:
+        if self._focus_root_id is None:
+            return
+        if self._focus_depth is None:
+            self._focus_depth = 2
+        self._scope_selector.set_selected(self._focus_depth)
+        self._framed = False
+        self._rebuild()
+
     def _rebuild(self) -> None:
         store = self._store
         workspace_id = self._workspace_id
         if store is None or workspace_id is None:
             return
-        topology = store.graph_topology(workspace_id)
+        workspace_topology = store.graph_topology(workspace_id)
+        topology = workspace_topology
+        if self._focus_depth is not None and self._focus_root_id is not None:
+            topology = focus_topology(workspace_topology, self._focus_root_id, self._focus_depth)
         self._topology = topology
+        node_word = "node" if len(topology.nodes) == 1 else "nodes"
+        edge_word = "edge" if len(topology.edges) == 1 else "edges"
+        self._counts_label.set_text(f"{len(topology.nodes)} {node_word} · {len(topology.edges)} {edge_word}")
         self._positions = layout_topology(topology)
         rows = {row.id: row for row in store.nodes(workspace_id)}
         self._labels = {
@@ -226,7 +267,8 @@ class GraphViewWidget(Gtk.Box):
             cr.set_line_width(1.0)
             cr.stroke()
             label = self._labels.get(node.id, node.id)
-            cr.set_source_rgb(0.16, 0.16, 0.20)
+            foreground = self.get_style_context().get_color()
+            cr.set_source_rgba(foreground.red, foreground.green, foreground.blue, foreground.alpha)
             cr.set_font_size(11.0)
             extents = cr.text_extents(label)
             cr.move_to(sx - extents.width / 2.0 - extents.x_bearing, sy + _NODE_RADIUS + extents.height + 2.0)

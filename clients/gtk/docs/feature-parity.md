@@ -35,7 +35,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Inline marks, mentions, tags, class capture | Shipped | Five marks plus typed/toolbar mention, tag-assignment, class-assignment, and class-link capture verified live |
 | Prose, condensed, cards/table view transforms | Shipped | Per-page Outline/Prose/Cards/Table plus independent Condensed and row expansion persist on device |
 | Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
-| Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |
+| Concurrent text merge | Shipped | Ordinary typing emits minimal RGA merge edits; independent edits converge without duplicated text; class rows keep structural updates |
 | Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
 | Voice recording | Missing | Record, upload, and attach offline |
 | Assets attach/image/download | Shipped | Keep epoch-aware download and lightbox coverage |
@@ -62,7 +62,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 |---|---|---|
 | Tasks dates/projects/status/postpone/capture | Shipped | Add filters, grouping, views, undo, advanced recurrence UI |
 | Cards buckets/scheduler/review | Shipped | Add filters, grouping, collection views, undo |
-| Graph layout/colors/open | Partial | Filter platform classes; add local/focus modes and controls |
+| Graph layout/colors/open | Shipped | Workspace and deterministic 1–3-hop focus modes, current-page anchoring, readable labels, and live counts verified with isolated and connected pages |
 | Sources library and metadata resolution | Partial | Library facets, detail, add-source, citekeys, and BibTeX export ship; external DOI/metadata resolution remains open |
 | Contacts and channel editing/vCard | Shipped | Search/create/open, typed channels, and vCard round-trip verified live |
 | Assets hub | Shipped | Search/filter/open/download/delete and accessible path-based upload verified live |

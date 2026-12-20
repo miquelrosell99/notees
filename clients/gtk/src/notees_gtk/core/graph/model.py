@@ -22,8 +22,9 @@ One derived, read-only projection over the mirror:
 Deviations from the TS reference (each deliberate — the deferred slice's
 minimal-surface ruling): the ``semantic`` / ``temporal`` co-occurrence
 families, the ``mass`` / ``contentSize`` metrics, the per-node ``color`` /
-``icon`` chrome fields' consumers, and the ``anchor``/``depth`` local scope
-are NOT ported; nodes carry their graph ``degree`` instead. The input is
+``icon`` chrome fields' consumers are NOT ported; the ``anchor``/``depth``
+local scope lives in ``focus.py``. Nodes carry their graph ``degree``
+instead of the reference's mass metrics. The input is
 never mutated; output ordering is deterministic (nodes by id, edges by
 kind/source/target) so every replica renders identically.
 """

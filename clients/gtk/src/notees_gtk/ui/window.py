@@ -1229,7 +1229,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         if store is None or self._workspace_id is None:
             return
         self._show_hub_chrome("Graph")
-        self._graph_view.show_graph(store=store, workspace_id=self._workspace_id)
+        self._graph_view.show_graph(
+            store=store, workspace_id=self._workspace_id, current_node_id=self._current_node_id
+        )
         self._sidebar.select_graph()
         self._content_stack.set_visible_child_name("graph")
 

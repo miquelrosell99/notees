@@ -11,6 +11,7 @@ from notees_gtk.core.graph.color_groups import (
     load_color_groups,
     migrate_color_group,
 )
+from notees_gtk.core.graph.focus import focus_topology
 from notees_gtk.core.graph.layout import layout_topology
 from notees_gtk.core.graph.model import (
     ALIAS_GRAPH_DEPTH_CAP,
@@ -36,6 +37,7 @@ __all__ = [
     "build_topology",
     "color_group_query_ast",
     "evaluate_color_groups",
+    "focus_topology",
     "is_legacy_color_group",
     "layout_topology",
     "load_color_groups",
