@@ -37,7 +37,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
 | Concurrent text merge | Shipped | Ordinary typing emits minimal RGA merge edits; independent edits converge without duplicated text; class rows keep structural updates |
 | Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
-| Voice recording | Missing | Record, upload, and attach offline |
+| Voice recording | Shipped | Pause/resume, background takes, editable flag markers, durable workspace-scoped offline queue, sealed upload, asset node, and embedded audio block verified end to end |
 | Assets attach/image/download | Shipped | Keep epoch-aware download and lightbox coverage |
 | Embeds and whiteboards | Shipped | Live Full/Card/Wide transclusion, navigation, recursion guards, all eleven canvas tools, geometry edits, and sealed readback verified |
 

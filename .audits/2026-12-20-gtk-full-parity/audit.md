@@ -138,9 +138,18 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/graph-focus-isolated.png`, `captures/graph-connected-workspace.png`, `captures/graph-connected-focus.png`, and `captures/graph-merge-typed.png`.
 - Full GTK suite: **2,045 passed**. Changed source/tests pass ruff and mypy covers 117 source files. The repository-wide ruff command remains blocked by the pre-existing import-order finding in `tests/test_whiteboard_model.py`, which this slice does not modify.
 
+## Voice recording evidence
+
+- Native header/palette recording supports pause/resume, labeled flags, cancel/save, and closing/reopening the dialog without stopping the take. Status text uses a stable two-line register and the header microphone icon restores after save.
+- Takes persist as workspace-scoped local audio plus metadata. Failed uploads retain the bytes and error; drains never process another workspace's take. Successful saves create an Asset-classed asset node, attach sealed CAS bytes, create an embedded `asset_ref` block under the destination, and create editable `⚑ m:ss label` bookmark blocks.
+- The headless host had no capturable PipeWire target. The real GTK dialog and complete save path were therefore exercised with constructor-injected GStreamer `audiotestsrc`; production capture uses `pw-record` and reports the actual recorder error when no microphone is available.
+- Live acceptance covered pause/resume, a background take, `Decision` flag, save, sealed upload, and restart. SQLite contains the embedded audio reference and `⚑ 1:06 Decision`, with zero pending or quarantined operations. Independent relay download/decryption returned a valid 48,185,388-byte RIFF/WAVE file.
+- Reviewed captures include `captures/voice-tone-recording.png`, `captures/voice-paused.png`, `captures/voice-flag-confirmed.png`, `captures/voice-save-final.png`, and `captures/voice-restart-verified.png`.
+- Full GTK suite: **2,049 passed**; changed source/tests pass ruff and mypy covers 119 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
-- Richer import/export and DOI resolution and voice recording remain open.
+- Richer import/export and DOI resolution remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

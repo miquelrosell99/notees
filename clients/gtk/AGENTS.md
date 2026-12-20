@@ -57,6 +57,8 @@ AGENTS.md
   all-epoch member invites, and key rotation / remove-and-rotate helpers.
 - `src/notees_gtk/core/sync/` — the two-way sync engine (outbox drain,
   catch-up pull, realtime WS acceleration, op-id dedupe).
+- `src/notees_gtk/core/recording.py` — durable workspace-scoped voice takes,
+  deferred sealed upload, and the asset-node/audio-block/bookmark projection.
 - `src/notees_gtk/core/query/` — the query-AST v2 surface (the
   `packages/query` port): compile-time placeholders, the SQLite compiler +
   executor over the mirror, the pure global-search AST builder, the text

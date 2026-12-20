@@ -64,6 +64,7 @@ from notees_gtk.core.protocol.presence import RemotePresence
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
+from notees_gtk.core.recording import RecordingLibrary, drain_recordings, save_recording
 from notees_gtk.core.shared_space_runtime import SharedSpaceRuntime
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
 from notees_gtk.core.sync.engine import EnvelopeCrypto, SyncEngine
@@ -153,6 +154,7 @@ from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
 from notees_gtk.ui.quick_capture import QuickCaptureDialog
+from notees_gtk.ui.recording_dialog import VoiceRecorderDialog
 from notees_gtk.ui.review_session import LoadedCard, ReviewSessionDialog
 from notees_gtk.ui.tag_ops import (
     renders_with_document_chrome,
@@ -227,6 +229,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._updating_favorite = False
         self._floating_windows: dict[str, FloatingNodeWindow] = {}
         self._pending_deep_node: str | None = None
+        self._recording_library = RecordingLibrary(self._config.data_dir / "recordings")
+        self._recorder: VoiceRecorderDialog | None = None
+        self._recording_drain_running = False
 
         self._toast_overlay = Adw.ToastOverlay(hexpand=True, vexpand=True)
         self.set_content(self._toast_overlay)
@@ -262,6 +267,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         controller = Gtk.EventControllerKey()
         controller.connect("key-pressed", self._on_key_pressed)
         self.add_controller(controller)
+        self.connect("close-request", self._on_window_close)
+
+    def _on_window_close(self, *_args: object) -> bool:
+        if self._recorder is not None and self._recorder.recording:
+            self._recorder.cancel()
+        return False
 
     def _on_key_pressed(self, _controller: object, keyval: int, _keycode: int, state: Gdk.ModifierType) -> bool:
         if state & Gdk.ModifierType.CONTROL_MASK and keyval == Gdk.KEY_k:
@@ -565,6 +576,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         attach_button = Gtk.Button(icon_name="mail-attachment-symbolic", tooltip_text="Attach a file to this page")
         attach_button.connect("clicked", self._on_attach_clicked)
         self._attach_button = attach_button
+        self._record_button = Gtk.Button(icon_name="audio-input-microphone-symbolic", tooltip_text="Record voice")
+        self._record_button.connect("clicked", self._on_record_clicked)
         self._context_toggle = Gtk.Button(label="Properties", tooltip_text="Properties and classes")
         self._context_toggle.connect("clicked", self._on_context_toggled)
         settings_button = Gtk.Button(icon_name="preferences-system-symbolic", tooltip_text="Workspace settings")
@@ -591,6 +604,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         content_bar.pack_end(settings_button)
         content_bar.pack_end(sharing_button)
         content_bar.pack_end(attach_button)
+        content_bar.pack_end(self._record_button)
         content_bar.pack_end(self._edit_toggle)
         self._update_history_buttons()
         content_view = Adw.ToolbarView()
@@ -1208,6 +1222,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self.set_title(f"{title} — Notees")
         self._edit_toggle.set_visible(False)
         self._attach_button.set_visible(False)
+        self._record_button.set_visible(False)
         self._context_toggle.set_visible(False)
         self._favorite_button.set_visible(False)
         self._context_split.set_show_sidebar(False)
@@ -1687,6 +1702,97 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         run_in_worker(resolve, on_done=proceed, on_error=self._on_sync_error)
 
+    def _on_record_clicked(self, *_args: object) -> None:
+        recorder = self._recorder
+        if recorder is not None and recorder.recording:
+            recorder.present(self)
+            return
+        if self._current_node_id is None or self._workspace_id is None:
+            self.show_toast("Open a page before recording")
+            return
+        if self._edit_toggle.get_active():
+            self.show_toast("Save or leave editing before recording")
+            return
+        try:
+            recorder = VoiceRecorderDialog(
+                library=self._recording_library,
+                workspace_id=self._workspace_id,
+                node_id=self._current_node_id,
+                on_saved=self._on_recording_saved,
+                on_state=self._on_recording_state,
+            )
+        except RuntimeError as exc:
+            self.show_toast(str(exc))
+            return
+        self._recorder = recorder
+        recorder.present(self)
+
+    def _on_recording_state(self, active: bool, seconds: int) -> None:
+        self._record_button.set_label(f"{seconds // 60}:{seconds % 60:02d}" if active else "")
+        if not active:
+            self._record_button.set_icon_name("audio-input-microphone-symbolic")
+        self._record_button.set_tooltip_text("Open active recording" if active else "Record voice")
+
+    def _on_recording_saved(self) -> None:
+        self.show_toast("Recording stored on this device — uploading…")
+        self._drain_recordings()
+
+    def _drain_recordings(self) -> None:
+        client = self._require_client()
+        store = self._require_store()
+        engine = self._engine
+        context = self._asset_context
+        workspace_id = self._workspace_id
+        if (
+            self._recording_drain_running
+            or client is None
+            or store is None
+            or engine is None
+            or context is None
+            or workspace_id is None
+            or not self._recording_library.pending()
+        ):
+            return
+        self._recording_drain_running = True
+
+        def work() -> list[tuple[str, str]]:
+            failures = drain_recordings(
+                self._recording_library,
+                lambda record, data: save_recording(
+                    client,
+                    store,
+                    context.crypto,
+                    workspace_id=workspace_id,
+                    actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                    device_id=config_store.ensure_device_id(),
+                    node_id=record.node_id,
+                    filename=record.filename,
+                    data=data,
+                    mime_type=record.mime_type,
+                    bookmarks=list(record.bookmarks),
+                    clock=self._clock,
+                ),
+                workspace_id=workspace_id,
+            )
+            if not failures:
+                engine.sync()
+            return failures
+
+        def done(failures: list[tuple[str, str]]) -> None:
+            self._recording_drain_running = False
+            if failures:
+                self.show_toast(f"{len(failures)} recording(s) pending — retry on the next sync")
+            else:
+                self.show_toast("Recording uploaded and attached")
+            if self._current_node_id is not None:
+                self._show_node(self._current_node_id)
+
+        def failed(exc: Exception) -> None:
+            self._recording_drain_running = False
+            self._on_sync_error(exc)
+
+        run_in_worker(work, on_done=done, on_error=failed)
+
     def _on_attach_clicked(self, *_args: object) -> None:
         """Pick a file, seal + upload + attach it on a worker, and refresh the page."""
         client = self._require_client()
@@ -1865,6 +1971,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._sync_offline = False
         self._refresh_sidebar()
         self._open_pending_deep_node()
+        self._drain_recordings()
         if restored:
             self.show_toast("Restored the latest workspace snapshot")
 
@@ -2025,6 +2132,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             PaletteCommand("undo", "Undo", "history"),
             PaletteCommand("redo", "Redo", "history"),
             PaletteCommand("attach", "Attach file", "asset upload"),
+            PaletteCommand("record", "Record voice", "audio microphone"),
             PaletteCommand("open-floating", "Open current node in floating window", "pin side by side"),
             PaletteCommand("copy-link", "Copy current node deep link", "url share"),
             PaletteCommand("open-link", "Open deep link", "url navigate"),
@@ -2067,6 +2175,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             "sharing": self._on_sharing_clicked,
             "sync": self._on_sync_now,
             "attach": self._on_attach_clicked,
+            "record": self._on_record_clicked,
             "open-floating": self._open_current_floating,
             "copy-link": self._copy_current_deep_link,
             "open-link": self._prompt_deep_link,
@@ -2291,6 +2400,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self.set_title(f"{title} — Notees")
         self._edit_toggle.set_visible(True)
         self._attach_button.set_visible(True)
+        self._record_button.set_visible(True)
         self._context_toggle.set_visible(True)
         self._favorite_button.set_visible(True)
         self._updating_favorite = True
