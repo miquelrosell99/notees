@@ -146,7 +146,7 @@ class LocalWorkspaceSeed {
   ///
   /// The card family joins (memorization-cards slice, TS
   /// manifest `SYSTEM_PROPERTY_SPECS` slice): the six SRS schedule schemas,
-  /// class-bound to`card` at the …0004- block, all UNPINNED (the 
+  /// class-bound to`card` at the …0004- block, all UNPINNED (the
   /// pinned roster is frozen). `cardDue` is the datetime-typed due date (day
   /// precision); the five numbers carry the SM-2 ease factor and the FSRS
   /// difficulty/stability alongside reps/interval. All scalar — multi is
@@ -223,7 +223,7 @@ class LocalWorkspaceSeed {
   /// Entries that already exist in the local store (e.g. a previously seeded
   /// or server-synced workspace) are skipped, so re-running emits nothing.
   /// Returns the number of seed operations emitted (0 when already seeded).
-  Future<int> ensureLocalWorkspace() async {
+  Future<int> ensureLocalWorkspace() => _sync.withoutUndoCapture(() async {
     var emitted = 0;
     final seededThisRun = <String>{};
 
@@ -273,8 +273,7 @@ class LocalWorkspaceSeed {
         payload: OperationPayloads.classSetExtends(
           classId: entry.value,
           parentClassIds: [
-            for (final parent in extendsNames)
-              systemClassNames[parent]!,
+            for (final parent in extendsNames) systemClassNames[parent]!,
           ],
         ),
         affectedNodeIds: [entry.value],
@@ -284,7 +283,8 @@ class LocalWorkspaceSeed {
 
     // Property schemas + their class bindings (citations revision).
     for (final spec in systemPropertySpecs) {
-      if (await _sync.cache.getPropertySchemaRow(spec.propertySchemaId) != null) {
+      if (await _sync.cache.getPropertySchemaRow(spec.propertySchemaId) !=
+          null) {
         continue;
       }
       await _sync.emitLocal(
@@ -313,9 +313,7 @@ class LocalWorkspaceSeed {
       emitted += 2;
     }
 
-    final pages = <String, String>{
-      'Inbox': SystemPageUuids.inbox,
-    };
+    final pages = <String, String>{'Inbox': SystemPageUuids.inbox};
     for (final entry in pages.entries) {
       final pageId = entry.value;
       if (await _sync.cache.getByUuid(pageId) != null) continue;
@@ -332,7 +330,7 @@ class LocalWorkspaceSeed {
     }
 
     return emitted;
-  }
+  });
 }
 
 /// One system property-schema spec entry (TS manifest

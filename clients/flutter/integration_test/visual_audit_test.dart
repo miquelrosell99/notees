@@ -56,6 +56,7 @@ import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
+import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
@@ -410,23 +411,75 @@ Future<void> main() async {
       if (!serverMode) {
         await waitUntil(
           tester,
-          () => blockText('Morning walk').evaluate().isNotEmpty,
+          () => blockText('Morning walk').first.evaluate().isNotEmpty,
           waitingFor: 'the populated editor body',
         );
       }
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
-        await tester.ensureVisible(find.text('Local graph'));
-        await tester.tap(find.text('Local graph'));
+        await tester.tap(blockText('Morning walk').first);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(
+          find.byType(TextField).first,
+          '**Morning walk:** changed for undo',
+        );
+        await tester.pump(const Duration(milliseconds: 1200));
+        await tester.tap(find.byTooltip('Undo edit text'));
+        await tester.pump(const Duration(milliseconds: 1000));
+        await captureAt('02h0-undo-after', '390x844');
+        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+        await tester.tap(find.byTooltip('Redo edit text'));
+        await tester.pump(const Duration(milliseconds: 1000));
+        await captureAt('02h0-redo-after', '390x844');
+        expect(blockText('changed for undo', skipOffstage: false).first, findsOneWidget);
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Undo history'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('History'), findsOneWidget);
+        await captureAt('02h0-undo-history', '390x844');
+        await captureAt('02h0a-undo-history-tablet', '768x1024');
+        await captureAt('02h0b-undo-history-desktop', '1440x900');
+        await tester.tap(find.text('Undo edit text').last);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.tap(find.byType(BackButton));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        await tester.tap(find.byTooltip('Undo edit text'));
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+
+        tester
+            .widget<KeyboardListener>(
+              find.byKey(const ValueKey('undo-shortcuts')),
+            )
+            .focusNode
+            .requestFocus();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(blockText('changed for undo', skipOffstage: false).first, findsOneWidget);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+
+        await revealBlock(find.text('Local graph', skipOffstage: false).last);
+        await tester.tap(find.text('Local graph').last);
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('No connected nodes within 2 levels'), findsOneWidget);
         await captureAt('02h5-local-graph-empty', '390x844');
         await tester.tap(find.text('Local graph'));
         await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.ensureVisible(find.text('Table of content'));
-        await tester.tap(find.text('Table of content'));
+        await revealBlock(find.text('Table of content', skipOffstage: false).last);
+        await tester.tap(find.text('Table of content', skipOffstage: false).last);
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Daily outline'), findsWidgets);
         expect(find.text('Capture and review'), findsWidgets);
@@ -521,8 +574,8 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 400));
       }
       if (!serverMode) {
-        await tester.ensureVisible(blockText('Morning walk'));
-        await tester.longPress(blockText('Morning walk'));
+        await tester.ensureVisible(blockText('Morning walk').first);
+        await tester.longPress(blockText('Morning walk').first);
         await tester.pump(const Duration(milliseconds: 500));
         await captureAt('02c-editor-selection', '390x844');
         if (tester.any(find.byTooltip('Clear selection'))) {
@@ -530,7 +583,7 @@ Future<void> main() async {
           await tester.pump(const Duration(milliseconds: 300));
         }
 
-        await tester.tap(blockText('Morning walk'));
+        await tester.tap(blockText('Morning walk').first);
         await tester.pump(const Duration(milliseconds: 500));
         await captureAt('02b-editor-focused', '390x844');
       }
@@ -614,10 +667,13 @@ Future<void> main() async {
         await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
         await tester.pump(const Duration(milliseconds: 1200));
         expect(blockText('second line'), findsNothing);
-        final morningAfterJoin = blockText(
-          'Morning walk',
-          skipOffstage: false,
-        ).first;
+        final morningAfterJoin = find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is RichText &&
+                  widget.text.toPlainText().startsWith('Morning walk'),
+            )
+            .first;
         await revealBlock(morningAfterJoin);
         await tester.tap(morningAfterJoin);
         await tester.pump(const Duration(milliseconds: 300));
@@ -677,13 +733,17 @@ Future<void> main() async {
       if (!serverMode) {
         final readingListLink = find.text('Reading list');
         expect(readingListLink, findsWidgets);
-        await tester.ensureVisible(readingListLink.first);
+        final openNodes = ctx.read<OpenNodesProvider>();
+        final expectedShelveCount = openNodes.entries.length + 1;
+        await revealBlock(readingListLink.first);
         await tester.tap(readingListLink.first);
         await tester.pump(const Duration(milliseconds: 900));
         await waitUntil(
           tester,
-          () => tester.any(find.textContaining('Shelve · 2')),
-          waitingFor: 'two opened nodes in the shelve',
+          () => tester.any(
+            find.textContaining('Shelve · $expectedShelveCount'),
+          ),
+          waitingFor: 'Reading list to join the existing shelve entries',
         );
         await waitUntil(
           tester,
@@ -1163,289 +1223,300 @@ Future<void> _seedAuditData(AuthProvider auth) async {
   if (workspaceId == null) {
     fail('local session has no workspace; cannot seed audit data');
   }
-  final today = DateTime.now();
-  String dayLabel(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
-      '${date.month.toString().padLeft(2, '0')}-'
-      '${date.day.toString().padLeft(2, '0')}';
+  return sync.withoutUndoCapture(() async {
+    final today = DateTime.now();
+    String dayLabel(DateTime date) =>
+        '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
 
-  Future<void> create({
-    required String uuid,
-    required String title,
-    List<String> classIds = const [],
-    String? parentId,
-    List<Map<String, dynamic>>? contentAst,
-  }) async {
+    Future<void> create({
+      required String uuid,
+      required String title,
+      List<String> classIds = const [],
+      String? parentId,
+      List<Map<String, dynamic>>? contentAst,
+    }) async {
+      await sync.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: uuid,
+          isEmbedded: parentId == null ? false : null,
+          name: contentAst == null ? title : null,
+          contentAst: contentAst,
+          classIds: classIds.isEmpty ? null : classIds,
+          parentId: parentId,
+        ),
+        affectedNodeIds: [uuid],
+      );
+    }
+
+    for (var i = 0; i < 5; i++) {
+      final day = today.subtract(Duration(days: i));
+      await create(
+        uuid: dateToDayUuid(day),
+        title: dayLabel(day),
+        classIds: [SystemClassUuids.day],
+      );
+    }
+    final todayUuid = dateToDayUuid(today);
+    await create(
+      uuid: Uuid7.generate(),
+      title: '',
+      parentId: todayUuid,
+      contentAst: AstBuilder.parseInline(
+        '**Morning walk:** 5km along the river before standup',
+      ),
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Ideas: screenshot harness for visual review',
+      parentId: todayUuid,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Call Sam about the Atlas backup schedule',
+      parentId: todayUuid,
+    );
+    final yesterdayUuid = dateToDayUuid(
+      today.subtract(const Duration(days: 1)),
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Read 20 pages of "The Design of Everyday Things"',
+      parentId: yesterdayUuid,
+    );
+
+    final readingList = Uuid7.generate();
+    final meetingNotes = Uuid7.generate();
+    final recipe = Uuid7.generate();
+    await create(uuid: readingList, title: 'Reading list');
+    await create(uuid: meetingNotes, title: 'Meeting notes');
+    await create(uuid: recipe, title: 'Recipe — tortilla de patatas');
+    await create(
+      uuid: Uuid7.generate(),
+      title: '',
+      parentId: readingList,
+      classIds: [SystemClassUuids.query],
+      contentAst: [
+        {'type': 'text', 'text': 'Deep Work reading query'},
+        {
+          'type': 'query',
+          'queryAst': {
+            'version': 2,
+            'scope': {'type': 'entire_workspace'},
+            'root': {
+              'type': 'group',
+              'logic': 'and',
+              'children': [
+                {'type': 'content', 'op': 'contains', 'value': 'Deep Work'},
+              ],
+            },
+          },
+        },
+      ],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Sourdough notes',
+      parentId: readingList,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Deep Work — notes',
+      parentId: readingList,
+    );
+    final connectedCompanion = Uuid7.generate();
     await sync.emitLocal(
       opType: 'object.create',
       payload: OperationPayloads.objectCreate(
-        objectId: uuid,
-        isEmbedded: parentId == null ? false : null,
-        name: contentAst == null ? title : null,
-        contentAst: contentAst,
-        classIds: classIds.isEmpty ? null : classIds,
-        parentId: parentId,
+        objectId: connectedCompanion,
+        parentId: readingList,
+        isEmbedded: false,
+        name: 'Connected companion',
       ),
-      affectedNodeIds: [uuid],
+      affectedNodeIds: [connectedCompanion, readingList],
     );
-  }
-
-  for (var i = 0; i < 5; i++) {
-    final day = today.subtract(Duration(days: i));
     await create(
-      uuid: dateToDayUuid(day),
-      title: dayLabel(day),
-      classIds: [SystemClassUuids.day],
+      uuid: Uuid7.generate(),
+      title: 'Align on Q1 roadmap',
+      parentId: meetingNotes,
     );
-  }
-  final todayUuid = dateToDayUuid(today);
-  await create(
-    uuid: Uuid7.generate(),
-    title: '',
-    parentId: todayUuid,
-    contentAst: AstBuilder.parseInline(
-      '**Morning walk:** 5km along the river before standup',
-    ),
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Ideas: screenshot harness for visual review',
-    parentId: todayUuid,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Call Sam about the Atlas backup schedule',
-    parentId: todayUuid,
-  );
-  final yesterdayUuid = dateToDayUuid(today.subtract(const Duration(days: 1)));
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Read 20 pages of "The Design of Everyday Things"',
-    parentId: yesterdayUuid,
-  );
+    await create(
+      uuid: Uuid7.generate(),
+      title: '3 eggs, 2 potatoes, 1 onion',
+      parentId: recipe,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Low heat, 8 minutes per side',
+      parentId: recipe,
+    );
+    await create(uuid: Uuid7.generate(), title: 'Project Atlas overview');
 
-  final readingList = Uuid7.generate();
-  final meetingNotes = Uuid7.generate();
-  final recipe = Uuid7.generate();
-  await create(uuid: readingList, title: 'Reading list');
-  await create(uuid: meetingNotes, title: 'Meeting notes');
-  await create(uuid: recipe, title: 'Recipe — tortilla de patatas');
-  await create(
-    uuid: Uuid7.generate(),
-    title: '',
-    parentId: readingList,
-    classIds: [SystemClassUuids.query],
-    contentAst: [
-      {'type': 'text', 'text': 'Deep Work reading query'},
-      {
-        'type': 'query',
-        'queryAst': {
-          'version': 2,
-          'scope': {'type': 'entire_workspace'},
-          'root': {
-            'type': 'group',
-            'logic': 'and',
-            'children': [
-              {'type': 'content', 'op': 'contains', 'value': 'Deep Work'},
-            ],
-          },
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Water the plants',
+      classIds: [SystemClassUuids.task],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Reply to Sam about the trip',
+      classIds: [SystemClassUuids.task],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Book dentist appointment',
+      classIds: [SystemClassUuids.task],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Renew Tailscale certs on the fleet',
+      classIds: [SystemClassUuids.task],
+    );
+    final todayDate = DateTime.now();
+    final todayMeeting = Uuid7.generate();
+    await create(
+      uuid: todayMeeting,
+      title: 'Weekly sync with Sam',
+      classIds: [SystemClassUuids.meeting],
+    );
+    await sync.emitLocal(
+      opType: 'property.set',
+      payload: OperationPayloads.propertySet(
+        objectId: todayMeeting,
+        propertySchemaId: SystemPropertyUuids.eventDate,
+        value: DateTime(
+          todayDate.year,
+          todayDate.month,
+          todayDate.day,
+          10,
+          30,
+        ).toIso8601String(),
+      ),
+      affectedNodeIds: [todayMeeting],
+    );
+    final todayTask = Uuid7.generate();
+    await create(
+      uuid: todayTask,
+      title: 'Submit the expense report',
+      classIds: [SystemClassUuids.task],
+    );
+    await sync.emitLocal(
+      opType: 'property.set',
+      payload: OperationPayloads.propertySet(
+        objectId: todayTask,
+        propertySchemaId: SystemPropertyUuids.taskDeadline,
+        value: DateTime(
+          todayDate.year,
+          todayDate.month,
+          todayDate.day,
+        ).toIso8601String(),
+      ),
+      affectedNodeIds: [todayTask],
+    );
+
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Buy oat milk',
+      parentId: SystemPageUuids.inbox,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Idea: quick-capture home screen tile',
+      parentId: SystemPageUuids.inbox,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Screenshot: calendar month polish',
+      parentId: SystemPageUuids.inbox,
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Link: github.com/flutter/flutter',
+      parentId: SystemPageUuids.inbox,
+    );
+
+    final books = Uuid7.generate();
+    final people = Uuid7.generate();
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(
+        classId: books,
+        name: 'Books',
+        icon: 'book',
+        color: 'blue',
+      ),
+      affectedNodeIds: [books],
+    );
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(
+        classId: people,
+        name: 'People',
+        icon: 'account',
+      ),
+      affectedNodeIds: [people],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'The Design of Everyday Things',
+      classIds: [books],
+    );
+    await create(uuid: Uuid7.generate(), title: 'Deep Work', classIds: [books]);
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Sam Rivera',
+      classIds: [people],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Classified reading note',
+      parentId: todayUuid,
+      classIds: [books, SystemClassUuids.meeting, SystemClassUuids.quote],
+    );
+
+    final dailyOutline = Uuid7.generate();
+    await create(
+      uuid: dailyOutline,
+      title: '',
+      parentId: todayUuid,
+      contentAst: [
+        {
+          'type': 'heading',
+          'children': AstBuilder.parseInline('Daily outline'),
         },
-      },
-    ],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Sourdough notes',
-    parentId: readingList,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Deep Work — notes',
-    parentId: readingList,
-  );
-  final connectedCompanion = Uuid7.generate();
-  await sync.emitLocal(
-    opType: 'object.create',
-    payload: OperationPayloads.objectCreate(
-      objectId: connectedCompanion,
-      parentId: readingList,
-      isEmbedded: false,
-      name: 'Connected companion',
-    ),
-    affectedNodeIds: [connectedCompanion, readingList],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Align on Q1 roadmap',
-    parentId: meetingNotes,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: '3 eggs, 2 potatoes, 1 onion',
-    parentId: recipe,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Low heat, 8 minutes per side',
-    parentId: recipe,
-  );
-  await create(uuid: Uuid7.generate(), title: 'Project Atlas overview');
+      ],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: '',
+      parentId: dailyOutline,
+      contentAst: [
+        {
+          'type': 'heading',
+          'children': AstBuilder.parseInline('Capture and review'),
+        },
+      ],
+    );
 
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Water the plants',
-    classIds: [SystemClassUuids.task],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Reply to Sam about the trip',
-    classIds: [SystemClassUuids.task],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Book dentist appointment',
-    classIds: [SystemClassUuids.task],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Renew Tailscale certs on the fleet',
-    classIds: [SystemClassUuids.task],
-  );
-  final todayDate = DateTime.now();
-  final todayMeeting = Uuid7.generate();
-  await create(
-    uuid: todayMeeting,
-    title: 'Weekly sync with Sam',
-    classIds: [SystemClassUuids.meeting],
-  );
-  await sync.emitLocal(
-    opType: 'property.set',
-    payload: OperationPayloads.propertySet(
-      objectId: todayMeeting,
-      propertySchemaId: SystemPropertyUuids.eventDate,
-      value: DateTime(
-        todayDate.year,
-        todayDate.month,
-        todayDate.day,
-        10,
-        30,
-      ).toIso8601String(),
-    ),
-    affectedNodeIds: [todayMeeting],
-  );
-  final todayTask = Uuid7.generate();
-  await create(
-    uuid: todayTask,
-    title: 'Submit the expense report',
-    classIds: [SystemClassUuids.task],
-  );
-  await sync.emitLocal(
-    opType: 'property.set',
-    payload: OperationPayloads.propertySet(
-      objectId: todayTask,
-      propertySchemaId: SystemPropertyUuids.taskDeadline,
-      value: DateTime(
-        todayDate.year,
-        todayDate.month,
-        todayDate.day,
-      ).toIso8601String(),
-    ),
-    affectedNodeIds: [todayTask],
-  );
+    final reviewComment = Uuid7.generate();
+    await create(
+      uuid: reviewComment,
+      title: 'Can we tighten the morning routine notes?',
+      parentId: todayUuid,
+      classIds: [SystemClassUuids.comment],
+    );
+    await create(
+      uuid: Uuid7.generate(),
+      title: 'Yes — I will group the route and distance together.',
+      parentId: reviewComment,
+      classIds: [SystemClassUuids.comment],
+    );
 
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Buy oat milk',
-    parentId: SystemPageUuids.inbox,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Idea: quick-capture home screen tile',
-    parentId: SystemPageUuids.inbox,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Screenshot: calendar month polish',
-    parentId: SystemPageUuids.inbox,
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Link: github.com/flutter/flutter',
-    parentId: SystemPageUuids.inbox,
-  );
-
-  final books = Uuid7.generate();
-  final people = Uuid7.generate();
-  await sync.emitLocal(
-    opType: 'class.create',
-    payload: OperationPayloads.classCreate(
-      classId: books,
-      name: 'Books',
-      icon: 'book',
-      color: 'blue',
-    ),
-    affectedNodeIds: [books],
-  );
-  await sync.emitLocal(
-    opType: 'class.create',
-    payload: OperationPayloads.classCreate(
-      classId: people,
-      name: 'People',
-      icon: 'account',
-    ),
-    affectedNodeIds: [people],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'The Design of Everyday Things',
-    classIds: [books],
-  );
-  await create(uuid: Uuid7.generate(), title: 'Deep Work', classIds: [books]);
-  await create(uuid: Uuid7.generate(), title: 'Sam Rivera', classIds: [people]);
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Classified reading note',
-    parentId: todayUuid,
-    classIds: [books, SystemClassUuids.meeting, SystemClassUuids.quote],
-  );
-
-  final dailyOutline = Uuid7.generate();
-  await create(
-    uuid: dailyOutline,
-    title: '',
-    parentId: todayUuid,
-    contentAst: [
-      {'type': 'heading', 'children': AstBuilder.parseInline('Daily outline')},
-    ],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: '',
-    parentId: dailyOutline,
-    contentAst: [
-      {
-        'type': 'heading',
-        'children': AstBuilder.parseInline('Capture and review'),
-      },
-    ],
-  );
-
-  final reviewComment = Uuid7.generate();
-  await create(
-    uuid: reviewComment,
-    title: 'Can we tighten the morning routine notes?',
-    parentId: todayUuid,
-    classIds: [SystemClassUuids.comment],
-  );
-  await create(
-    uuid: Uuid7.generate(),
-    title: 'Yes — I will group the route and distance together.',
-    parentId: reviewComment,
-    classIds: [SystemClassUuids.comment],
-  );
-
-  final actorId = sync.hasUserActor ? sync.actorId : null;
-  await sync.cache.addFavorite(workspaceId, readingList, actorId: actorId);
-  await sync.cache.addFavorite(workspaceId, meetingNotes, actorId: actorId);
-  await sync.cache.addFavorite(workspaceId, todayUuid, actorId: actorId);
+    final actorId = sync.hasUserActor ? sync.actorId : null;
+    await sync.cache.addFavorite(workspaceId, readingList, actorId: actorId);
+    await sync.cache.addFavorite(workspaceId, meetingNotes, actorId: actorId);
+    await sync.cache.addFavorite(workspaceId, todayUuid, actorId: actorId);
+  });
 }

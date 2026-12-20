@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add session undo/redo with live history.** A bounded operation-inverse journal coalesces typing and restores content, structure, class/tag membership, and property values through ordinary outbox writes. Replay recomputes text splices, fresh-create redo restores soft-trashed nodes, and permanent deletes stay excluded. App-bar availability, text-safe keyboard chords, and a live history sheet with node jumps are included.
+  - Verification: full `flutter test` green (1,640 tests, including 6 focused inverse/journal regressions); `flutter analyze` clean; strict real-app editor walk green with app-bar/keyboard undo-redo, History node navigation, and 390/768/1440 captures.
+  - Files: `lib/{data,domain,features/editor}`, `test/undo_journal_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/undo.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add a lazy interactive local graph.** Page context now resolves the open node's alias terminal and breadth-first searches one to three levels over mention, property, tag, and structural-parent edges. The disclosure performs no topology read while collapsed, reloads depth changes and store notifications only while expanded, and renders the deterministic interactive canvas with node opening plus isolated/error states.
   - Verification: 5 focused BFS/alias/lazy-refresh/resize regressions green; `flutter analyze` clean; full `flutter test` 1,634 green; real isolated and connected graph captures at 390/768/1440.
   - Files: `lib/{data/repositories/graph_repository.dart,features/editor,features/graph/widgets/graph_canvas.dart}`, `test/local_graph_section_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.

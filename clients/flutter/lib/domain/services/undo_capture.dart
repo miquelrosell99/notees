@@ -1,0 +1,256 @@
+import '../../core/utils/ast_stringifier.dart';
+import '../../core/utils/date_uuid.dart';
+import '../../data/models/node.dart';
+import '../../data/repositories/node_cache_repository.dart';
+import '../models/relay/operation_envelope.dart';
+import '../models/relay/operation_payloads.dart';
+import 'undo_journal.dart';
+
+UndoOpSpec _spec(
+  String opType,
+  Map<String, dynamic> payload, [
+  List<String>? affected,
+]) => UndoOpSpec(
+  opType: opType,
+  payload: payload,
+  affectedNodeIds: affected ?? [payload['objectId'] as String],
+);
+
+Future<UndoEntry?> invertEnvelope(
+  OperationEnvelope envelope,
+  NodeCacheRepository cache,
+) async {
+  final payload = envelope.payload;
+  final objectId = payload['objectId'] as String?;
+  if (objectId == null) return null;
+  final node = await cache.getByUuid(objectId);
+  final redo = _spec(envelope.opType, payload, envelope.affectedNodeIds);
+  final now = DateTime.now();
+
+  UndoEntry? entry(
+    String verb,
+    List<UndoOpSpec> undo, {
+    String? coalesceKey,
+    List<UndoOpSpec>? redoSpecs,
+  }) {
+    if (undo.isEmpty) return null;
+    return UndoEntry(
+      verb: verb,
+      at: now,
+      undo: undo,
+      redo: redoSpecs ?? [redo],
+      affectedNodeIds: envelope.affectedNodeIds,
+      coalesceKey: coalesceKey,
+    );
+  }
+
+  switch (envelope.opType) {
+    case 'object.create':
+      if (node == null) {
+        if (parseDateNodeId(objectId) != null) return null;
+        return entry(
+          'create node',
+          [
+            _spec(
+              'object.delete',
+              OperationPayloads.objectDelete(objectId: objectId),
+            ),
+          ],
+          redoSpecs: [
+            _spec(
+              'object.restore',
+              OperationPayloads.objectRestore(objectId: objectId),
+            ),
+          ],
+        );
+      }
+      final undo = <UndoOpSpec>[];
+      for (final id
+          in (payload['classIds'] as List? ?? const [])
+              .whereType<String>()
+              .where((id) => !node.classesUuid.contains(id))) {
+        undo.add(
+          _spec(
+            'class.unassign',
+            OperationPayloads.classUnassign(objectId: objectId, classId: id),
+          ),
+        );
+      }
+      for (final id
+          in (payload['tagIds'] as List? ?? const []).whereType<String>().where(
+            (id) => !node.tagsUuid.contains(id),
+          )) {
+        undo.add(
+          _spec(
+            'tag.unassign',
+            OperationPayloads.tagUnassign(objectId: objectId, tagId: id),
+          ),
+        );
+      }
+      return entry('change relations', undo);
+
+    case 'object.update':
+      if (node == null) return null;
+      final restore = <String, dynamic>{'objectId': objectId};
+      if (payload.containsKey('contentAst')) {
+        restore['contentAst'] = contentTokensFromSource(node.name);
+      }
+      if (payload.containsKey('icon')) {
+        if (node.icon == null) return null;
+        restore['icon'] = node.icon;
+      }
+      if (payload.containsKey('color')) restore['color'] = node.color;
+      if (payload.containsKey('isEmbedded')) {
+        if (node.isEmbedded == null) return null;
+        restore['isEmbedded'] = node.isEmbedded;
+      }
+      if (payload.containsKey('listStyle')) {
+        restore['listStyle'] = node.listStyle;
+      }
+      if (payload.containsKey('active')) {
+        restore['active'] = !node.isDeleted && !node.isArchived;
+      }
+      if (payload.containsKey('aliasedNodeId')) {
+        restore['aliasedNodeId'] = node.aliasedNodeId;
+      }
+      if (payload.containsKey('coverAssetId')) {
+        restore['coverAssetId'] = node.coverAssetId;
+      }
+      if (payload.containsKey('bannerAssetId')) {
+        restore['bannerAssetId'] = node.bannerAssetId;
+      }
+      if (payload.containsKey('description')) {
+        restore['description'] = node.description;
+      }
+      if (restore.length == 1) return null;
+      final contentOnly =
+          restore.length == 2 && restore.containsKey('contentAst');
+      return entry(contentOnly ? 'edit text' : 'edit node', [
+        _spec('object.update', restore),
+      ], coalesceKey: contentOnly ? 'text:$objectId' : null);
+
+    case 'object.delete':
+      if (payload['permanent'] == true ||
+          node == null ||
+          node.isDeleted ||
+          node.isArchived) {
+        return null;
+      }
+      return entry('delete node', [
+        _spec(
+          'object.restore',
+          OperationPayloads.objectRestore(objectId: objectId),
+        ),
+      ]);
+
+    case 'object.restore':
+      return entry('restore node', [
+        _spec(
+          'object.delete',
+          OperationPayloads.objectDelete(objectId: objectId),
+        ),
+      ]);
+
+    case 'object.move':
+      if (node == null) return null;
+      final siblings = node.parentUuid == null
+          ? const <Node>[]
+          : await cache.getChildren(node.parentUuid!);
+      final index = siblings.indexWhere((sibling) => sibling.uuid == objectId);
+      return entry('move node', [
+        _spec(
+          'object.move',
+          OperationPayloads.objectMove(
+            objectId: objectId,
+            parentId: node.parentUuid,
+            afterId: index > 0 ? siblings[index - 1].uuid : null,
+            beforeId: index >= 0 && index + 1 < siblings.length
+                ? siblings[index + 1].uuid
+                : null,
+          ),
+        ),
+      ]);
+
+    case 'class.unassign':
+      return entry('remove class', [
+        _spec(
+          'object.create',
+          OperationPayloads.objectCreate(
+            objectId: objectId,
+            classIds: [payload['classId'] as String],
+          ),
+        ),
+      ]);
+
+    case 'tag.unassign':
+      return entry('remove tag', [
+        _spec(
+          'object.create',
+          OperationPayloads.objectCreate(
+            objectId: objectId,
+            tagIds: [payload['tagId'] as String],
+          ),
+        ),
+      ]);
+
+    case 'property.set':
+    case 'property.unset':
+      final schemaId = payload['propertySchemaId'] as String;
+      final idx = (payload['idx'] as num?)?.toInt() ?? 0;
+      final rows = await cache.propertyValuesFor(objectId);
+      final matches = rows.where((row) {
+        if (row.schemaId != schemaId) return false;
+        return payload['elementId'] != null
+            ? row.elementId == payload['elementId']
+            : row.idx == idx;
+      }).toList();
+      final prior = matches.isEmpty ? null : matches.first;
+      if (envelope.opType == 'property.unset') {
+        if (prior == null) return null;
+        return entry('unset property', [
+          _spec(
+            'property.set',
+            OperationPayloads.propertySet(
+              objectId: objectId,
+              propertySchemaId: schemaId,
+              value: prior.value,
+              elementId: payload['elementId'] == null ? null : prior.elementId,
+              idx: prior.idx,
+              metadata: prior.metadata is Map<String, dynamic>
+                  ? prior.metadata as Map<String, dynamic>
+                  : null,
+            ),
+          ),
+        ]);
+      }
+      if (prior == null) {
+        return entry('set property', [
+          _spec(
+            'property.unset',
+            OperationPayloads.propertyUnset(
+              objectId: objectId,
+              propertySchemaId: schemaId,
+              elementId: payload['elementId'] as String?,
+              idx: idx,
+            ),
+          ),
+        ]);
+      }
+      return entry('set property', [
+        _spec(
+          'property.set',
+          OperationPayloads.propertySet(
+            objectId: objectId,
+            propertySchemaId: schemaId,
+            value: prior.value,
+            elementId: payload['elementId'] == null ? null : prior.elementId,
+            idx: prior.idx,
+            metadata: prior.metadata is Map<String, dynamic>
+                ? prior.metadata as Map<String, dynamic>
+                : null,
+          ),
+        ),
+      ]);
+  }
+  return null;
+}
