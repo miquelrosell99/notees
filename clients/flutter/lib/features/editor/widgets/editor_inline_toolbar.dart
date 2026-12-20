@@ -23,6 +23,7 @@ enum EditorAction {
   task,
   table,
   date,
+  template,
   slash,
   mention,
 }

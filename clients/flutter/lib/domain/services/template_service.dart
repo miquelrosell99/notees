@@ -49,7 +49,8 @@ class TemplateService {
         [SystemClassUuids.template],
       );
     }
-    if (await cache.getPropertySchema(SystemPropertyUuids.hasTemplate) == null) {
+    if (await cache.getPropertySchema(SystemPropertyUuids.hasTemplate) ==
+        null) {
       await _emit(
         'propertySchema.create',
         OperationPayloads.propertySchemaCreate(
@@ -176,6 +177,32 @@ class TemplateService {
 
     await visit(templateId, <String>{});
     return found;
+  }
+
+  Future<String> instantiateToNewPage(
+    String templateId, {
+    Map<String, String> variables = const {},
+    List<String> classIds = const [],
+    String Function()? newId,
+  }) async {
+    final mint = newId ?? Uuid7.generate;
+    final objectId = mint();
+    await _emit(
+      'object.create',
+      OperationPayloads.objectCreate(
+        objectId: objectId,
+        isEmbedded: false,
+        classIds: classIds,
+      ),
+      [objectId],
+    );
+    await applyToExisting(
+      templateId,
+      objectId,
+      variables: variables,
+      newId: newId,
+    );
+    return objectId;
   }
 
   Future<TemplateApplyOutcome> applyToExisting(

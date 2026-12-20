@@ -361,6 +361,33 @@ void main() {
     },
   );
 
+  test('fresh-page instantiation writes root content and provenance', () async {
+    final ids = [
+      '0192a000-0000-7000-8000-00000000d000',
+      '0192a000-0000-7000-8000-00000000d001',
+      '0192a000-0000-7000-8000-00000000d002',
+      '0192a000-0000-7000-8000-00000000d003',
+    ];
+    var next = 0;
+    final objectId = await service.instantiateToNewPage(
+      templateId,
+      variables: {'name': 'Fresh', 'today': '2026-12-20'},
+      classIds: [classId],
+      newId: () => ids[next++],
+    );
+    expect(objectId, ids[0]);
+    final root = await cache.getByUuid(objectId);
+    expect(root!.name, contains('Template Fresh'));
+    expect(root.classesUuid, containsAll([classId, customClass]));
+    expect(root.classesUuid, isNot(contains(SystemClassUuids.template)));
+    expect(root.tagsUuid, [tagId]);
+    expect(await service.generatedFromOf(objectId), templateId);
+    final children = await cache.getChildren(objectId);
+    expect(children.map((node) => node.uuid), [ids[1], ids[2]]);
+    expect(children.first.name, contains('First Fresh 2026-12-20'));
+    expect((await cache.getChildren(ids[2])).single.uuid, ids[3]);
+  });
+
   test(
     'variables extract once and dynamic values use local apply time',
     () async {

@@ -119,6 +119,11 @@ class SlashCommandPalette extends StatelessWidget {
                 label: 'Table',
                 action: EditorAction.table,
               ),
+              (
+                icon: MdiIcons.clipboardTextOutline,
+                label: 'Template',
+                action: EditorAction.template,
+              ),
             ],
           ),
           (

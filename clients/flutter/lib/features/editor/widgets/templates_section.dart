@@ -7,6 +7,7 @@ import '../../../data/models/node.dart';
 import '../../../domain/services/template_service.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/node_picker.dart';
+import '../../../shared/widgets/template_picker_sheet.dart';
 import 'page_context_section.dart';
 
 class TemplatesSection extends StatefulWidget {
@@ -51,14 +52,9 @@ class _TemplatesSectionState extends State<TemplatesSection> {
   }
 
   Future<void> _pickBinding() async {
-    final template = await showModalBottomSheet<Node>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.7,
-        child: _TemplatePickerSheet(onSearch: widget.onSearchTemplates),
-      ),
+    final template = await TemplatePickerSheet.show(
+      context,
+      onSearch: widget.onSearchTemplates,
     );
     if (template != null && mounted) {
       await _run(() => widget.onBind(template));
@@ -140,98 +136,6 @@ class _TemplatesSectionState extends State<TemplatesSection> {
               label: const Text('Bind template'),
               onPressed: _busy ? null : _pickBinding,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TemplatePickerSheet extends StatefulWidget {
-  const _TemplatePickerSheet({required this.onSearch});
-
-  final Future<List<Node>> Function(String query) onSearch;
-
-  @override
-  State<_TemplatePickerSheet> createState() => _TemplatePickerSheetState();
-}
-
-class _TemplatePickerSheetState extends State<_TemplatePickerSheet> {
-  final _controller = TextEditingController();
-  List<Node> _results = const [];
-  bool _loading = true;
-  int _request = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _search();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _search() async {
-    final request = ++_request;
-    setState(() => _loading = true);
-    final results = await widget.onSearch(_controller.text);
-    if (!mounted || request != _request) return;
-    setState(() {
-      _results = results;
-      _loading = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Bind template',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _controller,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    hintText: 'Search templates',
-                    prefixIcon: Icon(Icons.search),
-                  ),
-                  onChanged: (_) => _search(),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _results.isEmpty
-                ? const Center(child: Text('No templates found'))
-                : ListView.builder(
-                    itemCount: _results.length,
-                    itemBuilder: (context, index) {
-                      final template = _results[index];
-                      return ListTile(
-                        key: ValueKey('template-pick-${template.uuid}'),
-                        leading: NodeIcon(
-                          iconField: template.icon,
-                          fallbackIcon: MdiIcons.clipboardTextOutline,
-                        ),
-                        title: Text(template.displayName),
-                        onTap: () => Navigator.of(context).pop(template),
-                      );
-                    },
-                  ),
           ),
         ],
       ),

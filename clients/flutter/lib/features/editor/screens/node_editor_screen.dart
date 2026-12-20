@@ -64,13 +64,14 @@ import '../widgets/mention_picker.dart';
 import '../widgets/node_edit_modal.dart';
 import '../../../shared/widgets/node_picker.dart';
 import '../../../shared/widgets/templated_node_title.dart';
+import '../../../shared/widgets/template_flow.dart';
+import '../../../shared/widgets/template_picker_sheet.dart';
 import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/templates_section.dart';
-import '../widgets/template_variable_sheet.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/class_extends_field.dart';
 import '../widgets/class_bindings_section.dart';
@@ -1705,6 +1706,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           ..selection = TextSelection.collapsed(
             offset: cursor + replacement.length,
           );
+      case EditorAction.template:
+        await _instantiateTemplate(block);
+        if (!mounted) return;
       case EditorAction.slash:
       case EditorAction.mention:
         return;
@@ -2045,6 +2049,39 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
 
   Future<void> _startRecordingFromToolbar() =>
       startNodeRecording(context, widget.nodeUuid);
+
+  Future<void> _instantiateTemplate(BlockNode block) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final template = await TemplatePickerSheet.show(
+      context,
+      onSearch: repo.fetchTemplates,
+      title: 'Insert template',
+    );
+    if (template == null || !mounted) return;
+    final variables = await collectTemplateVariables(context, repo, template);
+    if (variables == null) return;
+    final objectId = await repo.instantiateTemplate(
+      template.uuid,
+      variables: variables,
+    );
+    final created = await repo.fetchNode(objectId);
+    if (!mounted) return;
+    final controller = block.controller;
+    final selection = editorSelectionOrEnd(controller.value);
+    final replacement = '[[$objectId|${created.displayName}]]';
+    final newText = controller.text.replaceRange(
+      selection.start,
+      selection.end,
+      replacement,
+    );
+    controller
+      ..text = newText
+      ..selection = TextSelection.collapsed(
+        offset: selection.start + replacement.length,
+      );
+  }
 
   Future<void> _insertNodeLink(BlockNode block, EditorAction action) async {
     final mode = action == EditorAction.classLink
@@ -3442,23 +3479,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     TemplateBinding binding,
     Node target,
   ) async {
-    final names = await repo.extractTemplateVariables(binding.node.uuid);
-    var values = <String, String>{};
-    if (names.isNotEmpty) {
-      final dynamicValues = computeDynamicTemplateVariables(
-        names,
-        currentPageName: _loadedPage?.displayName ?? '',
-      );
-      if (!mounted) return;
-      final entered = await TemplateVariableSheet.show(
-        context,
-        templateName: binding.node.displayName,
-        variableNames: names,
-        dynamicValues: dynamicValues,
-      );
-      if (entered == null) return;
-      values = entered;
-    }
+    final values = await collectTemplateVariables(
+      context,
+      repo,
+      binding.node,
+      currentPageName: _loadedPage?.displayName ?? '',
+    );
+    if (values == null) return;
     final outcome = await repo.applyTemplate(
       binding.node.uuid,
       target.uuid,
