@@ -25,6 +25,8 @@ A row's **Edit** action expands the inline channel editor: add an email or phone
 
 States, honestly: an empty workspace gets the empty state; a search with no hits says so; when the contact properties can't be authored in the current workspace the hub says channels are read-only instead of failing per keystroke; and the hub works fully offline — contacts are local-first like everything else, so adds and edits queue and sync when the server is back ([offline-and-sync.md](offline-and-sync.md)).
 
+Flutter's `/contacts` surface lists the same agent-family nodes with kind badges and channel previews. Native create sheets make people, organizations, or bare agents; channel editors add, relabel, and remove email/phone values while preserving custom metadata. Name/channel search and kind filters narrow the list, and Export writes the filtered list as one vCard 4.0 `contacts.vcf` with UTF-8-safe folding, organization relations, qualifiers, and stable UIDs, ready for native sharing or offline use.
+
 ## Import and export
 
 ### Importing vCards

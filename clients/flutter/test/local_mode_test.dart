@@ -219,18 +219,12 @@ void main() {
     test('seeds system classes and default pages, idempotently', () async {
       final seed = LocalWorkspaceSeed(syncService);
 
-      // 35 system classes (21 legacy + source + song/tv_series/conference
-      // from the citations revision + web_page joining the source family +
-      // meeting + event + birthday as the full events family + the #14
-      // follow-up five + the question/plan pair; the seeded `class` meta
-      // class retired —
-      // class.create carries the display-wording title) +
-      // 7 class.setExtends (the source family four + meeting/birthday/trip
-      // extending event) +
-      // 10 propertySchema.create + 11 class.property.set (the creator and
-      // card families plus Repeat's event/task bindings) + 1 page (Inbox).
+      // 38 system classes with the contact family added; class.create
+      // carries display-wording titles + 9 class.setExtends edges.
+      // 18 propertySchema.create + 19 class.property.set across the creator,
+      // card, recurrence, and contact families + 1 page (Inbox).
       final emitted = await seed.ensureLocalWorkspace();
-      expect(emitted, 64);
+      expect(emitted, 85);
 
       final taskClass =
           await syncService.cache.getClassByUuid(SystemClassUuids.task);
@@ -251,11 +245,11 @@ void main() {
 
       final db = await database.database;
       // Seed ops stay in the outbox for a later server attach.
-      expect(await db.query('relay_outbox'), hasLength(64));
+      expect(await db.query('relay_outbox'), hasLength(85));
 
       // Re-running emits nothing.
       expect(await seed.ensureLocalWorkspace(), 0);
-      expect(await db.query('relay_outbox'), hasLength(64));
+      expect(await db.query('relay_outbox'), hasLength(85));
     });
   });
 }

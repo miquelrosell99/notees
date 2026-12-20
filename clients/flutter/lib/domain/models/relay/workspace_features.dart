@@ -285,6 +285,9 @@ const Map<String, String> systemClassDisplayNames = {
   'song': 'Song',
   'tv_series': 'TV series',
   'conference': 'Conference',
+  'agent': 'Agent',
+  'person': 'Person',
+  'organization': 'Organization',
   // The full events family (the server seed keeps meeting + event +
   // birthday + trip — the local seed mirrors the family as a unit, not
   // event alone as trip's extends target).

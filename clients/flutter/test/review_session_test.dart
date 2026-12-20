@@ -167,6 +167,7 @@ class FakeReviewSyncService extends SyncV2Service {
     required String propertySchemaId,
     required dynamic value,
     int idx = 0,
+    String? elementId,
     Map<String, dynamic>? metadata,
   }) async {
     sets.add(<String, dynamic>{
@@ -174,6 +175,7 @@ class FakeReviewSyncService extends SyncV2Service {
       'propertySchemaId': propertySchemaId,
       'value': value,
       'idx': idx,
+      'elementId': ?elementId,
       'metadata': ?metadata,
     });
     return _dummyEnvelope('property.set', const <String, dynamic>{});

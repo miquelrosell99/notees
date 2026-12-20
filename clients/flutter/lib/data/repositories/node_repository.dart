@@ -1448,6 +1448,13 @@ class NodeRepository {
     return _cache!.getPropertySchemaRow(uuid);
   }
 
+  Future<List<String>> fetchExternalRefsOf(String nodeUuid) async {
+    _requireCache();
+    final workspaceId = await syncService!.getWorkspaceId();
+    if (workspaceId == null) return const [];
+    return _cache!.externalRefsOf(workspaceId, nodeUuid);
+  }
+
   Future<List<Node>> getChildren(String parentUuid) async {
     _requireCache();
     return _cache!.getChildren(parentUuid);

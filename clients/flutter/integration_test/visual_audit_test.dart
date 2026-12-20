@@ -54,11 +54,14 @@ import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/models/contact_entry.dart';
 import 'package:notees/domain/services/board_rank.dart';
+import 'package:notees/domain/services/contact_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/assets/screens/assets_screen.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
+import 'package:notees/features/contacts/screens/contacts_screen.dart';
 import 'package:notees/features/editor/screens/node_editor_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
@@ -389,6 +392,148 @@ Future<void> main() async {
       await pause('01-home', size: '390x844');
       await capture('01-home');
     });
+
+    await step('Contacts hub', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final contacts = ContactService(repo);
+      final sharePlatform = _AuditSharePlatform();
+      ContactsScreen.debugShareClient = share_plus.SharePlus.custom(sharePlatform);
+      addTearDown(() => ContactsScreen.debugShareClient = null);
+
+      Future<void> captureContacts(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      Future<void> createContact({
+        required String name,
+        required String email,
+        required String phone,
+        bool organization = false,
+      }) async {
+        await tester.tap(find.byKey(const ValueKey('contact-create')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.byKey(const ValueKey('contact-name-input')), name);
+        if (organization) {
+          await tester.tap(find.byType(DropdownButtonFormField<ContactKind>));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Organization').last);
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        await tester.enterText(find.byKey(const ValueKey('contact-email-input')), email);
+        await tester.enterText(find.byKey(const ValueKey('contact-phone-input')), phone);
+        await tester.tap(find.byKey(const ValueKey('contact-create-save')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(NodeEditorScreen)),
+          maxSteps: 100,
+          waitingFor: 'the new contact editor',
+        );
+        await popTop(tester);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('contact-search'))),
+        );
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.contacts);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('contact-search'))),
+        waitingFor: 'the Contacts hub',
+      );
+      expect(find.text('No contacts yet'), findsOneWidget);
+      await createContact(
+        name: 'Ada Lovelace',
+        email: 'ada@example.com',
+        phone: '+34 600 000 000',
+      );
+      await createContact(
+        name: 'Notees Lab',
+        email: 'hello@notees.org',
+        phone: '+34 611 111 111',
+        organization: true,
+      );
+      final created = await contacts.listContacts();
+      final ada = created.singleWhere((contact) => contact.title == 'Ada Lovelace');
+      final lab = created.singleWhere((contact) => contact.title == 'Notees Lab');
+      await auth.syncService!.setPropertyValue(
+        objectId: ada.id,
+        propertySchemaId: SystemPropertyUuids.worksAt,
+        value: {'nodeId': lab.id},
+      );
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.contacts);
+      await tester.pump(const Duration(milliseconds: 700));
+      await captureContacts('04a1-contacts', '390x844');
+      await captureContacts('04a2-contacts-tablet', '768x1024');
+      await captureContacts('04a3-contacts-desktop', '1440x900');
+
+      await tester.enterText(find.byKey(const ValueKey('contact-search')), 'example.com');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(ValueKey('contact-card-${ada.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('contact-card-${lab.id}')), findsNothing);
+      await tester.tap(find.byTooltip('Clear contact search'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('contact-filter-organization')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(ValueKey('contact-card-${lab.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('contact-card-${ada.id}')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('contact-export')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(sharePlatform.params, hasLength(1));
+      final exportParams = sharePlatform.params.single;
+      expect(exportParams.fileNameOverrides, ['contacts.vcf']);
+      final exported = await File(exportParams.files!.single.path).readAsString();
+      expect(exported, contains('FN:Notees Lab\r\n'));
+      expect(exported, contains('KIND:org\r\n'));
+      expect(exported, isNot(contains('FN:Ada Lovelace')));
+
+      await tester.tap(find.byKey(const ValueKey('contact-filter-all')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Edit channels for Ada Lovelace'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(ValueKey('add-email-${ada.id}')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(
+        find.byKey(const ValueKey('channel-text-input')),
+        'ada@example.org',
+      );
+      await tester.tap(find.byKey(const ValueKey('channel-kind-input')));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('Mobile').last);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byKey(const ValueKey('channel-save')));
+      await tester.pump(const Duration(milliseconds: 800));
+      final edited = (await contacts.listContacts()).singleWhere(
+        (contact) => contact.id == ada.id,
+      );
+      expect(edited.emails, hasLength(2));
+      expect(edited.emails.last.text, 'ada@example.org');
+      expect(edited.emails.last.kind, 'mobile');
+      await captureContacts('04a4-contact-channels', '390x844');
+
+      for (final id in [ada.id, lab.id]) {
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(objectId: id, permanent: true),
+          affectedNodeIds: [id],
+        );
+      }
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_CONTACTS_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the Contacts hub walk must complete every step',
+      );
+      return;
+    }
 
     await step('Assets hub', () async {
       if (serverMode) return;

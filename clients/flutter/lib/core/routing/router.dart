@@ -10,6 +10,7 @@ import '../../features/auth/providers/auth_provider.dart';
 import '../../features/cards/screens/cards_screen.dart';
 import '../../features/assets/screens/assets_screen.dart';
 import '../../features/cards/screens/review_session_screen.dart';
+import '../../features/contacts/screens/contacts_screen.dart';
 import '../../features/settings/screens/about_screen.dart';
 import '../../features/auth/screens/api_keys_screen.dart';
 import '../../features/library/screens/archived_screen.dart';
@@ -43,6 +44,7 @@ abstract class Routes {
   static const assets = '/assets';
   static const cards = '/cards';
   static const cardsReview = '/cards/review';
+  static const contacts = '/contacts';
   static const editor = '/editor';
   static const graph = '/graph';
   static const trash = '/trash';
@@ -281,6 +283,14 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const AssetsScreen(),
+          fullBleed: true,
+        ),
+      ),
+      GoRoute(
+        path: Routes.contacts,
+        pageBuilder: (context, state) => _pushTransitionPage(
+          key: state.pageKey,
+          child: const ContactsScreen(),
           fullBleed: true,
         ),
       ),
