@@ -92,6 +92,12 @@ predating this file.
 - **feat(flutter): add property scope and target-class controls.** Property settings now scopes eligibility to a required non-empty class set and its extends-ancestors, restores global access with null, and constrains object/asset/datetime targets through class multi-pickers. Scope narrowing changes future eligibility without deleting authored values.
   - Verification: full `flutter test` green (1,660 tests, including 12 focused scope/settings tests); `flutter analyze` clean; strict real scope-class walk with long-roster selection and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{data/repositories,features/editor}`, `clients/flutter/test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+- **feat(gtk): add workspace operations for features, Markdown transfer, trash, and sync.** General, Trash, and Sync pages cover feature toggles, Markdown import/export, archive/unarchive, restore/permanent delete, empty trash, outbox diagnostics, sync now, and verified rebuild.
+  - Verification: full GTK gate 1,991 passed / 4 skipped, ruff and mypy clean across 98 source files; live feature toggles, nested Markdown transfer, archive/unarchive, restore/delete, sync, and verified rebuild.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(gtk): ship class definitions, templated titles, and lazy page sections.** Class View edits class chrome, extends, binding flags, and schema definitions; class pills reorder natively. One cycle-safe displayTemplate resolver feeds navigation, collections, pickers, references, and backlinks. Lazy backlinks, unlinked mentions, and activity no longer reset open drafts during background refresh.
   - Verification: full GTK gate 1,989 passed / 4 skipped, ruff and mypy clean across 96 source files; live custom class extends/binding/template/reorder and Research notes backlink/activity flows.
   - Files: `clients/gtk/{src,tests,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.

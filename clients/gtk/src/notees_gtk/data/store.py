@@ -5599,6 +5599,61 @@ class LocalStore:
         return [str(row[0]) for row in rows]
 
     @_synchronized
+    def trashed_nodes(self, workspace_id: str) -> list[NodeRow]:
+        """List soft-trashed roots for the Trash surface."""
+        rows = self._conn.execute(
+            """SELECT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids, n.tag_ids,
+                      n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style, n.parentless_role
+               FROM nodes n JOIN trash t ON t.node_id = n.id
+               WHERE n.workspace_id = ? AND n.is_active = 0 AND t.is_permanent = 0
+               ORDER BY n.content_plain, n.id""",
+            (workspace_id,),
+        ).fetchall()
+        return [self._to_node_row(row) for row in rows]
+
+    def archived_nodes(self, workspace_id: str) -> list[NodeRow]:
+        """List archived nodes that are not in the trash."""
+        rows = self._conn.execute(
+            """SELECT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids, n.tag_ids,
+                      n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style, n.parentless_role
+               FROM nodes n
+               WHERE n.workspace_id = ? AND n.is_active = 0
+                 AND NOT EXISTS (SELECT 1 FROM trash t WHERE t.node_id = n.id)
+               ORDER BY n.content_plain, n.id""",
+            (workspace_id,),
+        ).fetchall()
+        return [self._to_node_row(row) for row in rows]
+
+    def outbox_records(self, workspace_id: str) -> list[dict[str, Any]]:
+        """Return pending and quarantined outbox envelopes with their state."""
+        rows = self._conn.execute(
+            "SELECT envelope_json, state, COALESCE(quarantine_reason, ''), attempts"
+            " FROM relay_outbox WHERE workspace_id = ? ORDER BY id",
+            (workspace_id,),
+        ).fetchall()
+        return [
+            {
+                "envelope": RelayEnvelope.model_validate(json.loads(raw)),
+                "state": str(state),
+                "reason": str(reason),
+                "attempts": int(attempts),
+            }
+            for raw, state, reason, attempts in rows
+        ]
+
+    def feature_states(self, workspace_id: str) -> dict[str, dict[str, Any]]:
+        """Return explicitly disabled/configured workspace feature rows."""
+        rows = self._conn.execute(
+            "SELECT feature, enabled, settings FROM workspace_feature WHERE workspace_id = ?",
+            (workspace_id,),
+        ).fetchall()
+        return {
+            str(feature): {"enabled": bool(enabled), "settings": json.loads(settings) if settings else None}
+            for feature, enabled, settings in rows
+        }
+
     def trashed_subtree_ids(self, workspace_id: str) -> list[str]:
         """Return the full pre-empty closure of every soft-trashed root."""
         root_ids = [

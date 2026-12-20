@@ -17,8 +17,8 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Back/forward, open-node stack, deep links | Partial | Back/forward shipped; durable deep links and open-node stack remain open |
 | Command palette and quick add | Partial | Quick add + Ctrl/Cmd shortcuts shipped; unified command palette remains open |
 | Back/forward mouse/keyboard navigation | Shipped | Alt+Left/Right and native history verified live |
-| Settings, workspace management, feature toggles | Missing | Add native settings surfaces |
-| Import, export, Trash, Archived | Missing | Add real read/write/download flows |
+| Settings, workspace management, feature toggles | Shipped | General/Trash/Sync pages and all seven feature toggles verified live |
+| Import, export, Trash, Archived | Partial | Markdown import/export, archive/unarchive, restore/permanent delete, and empty-trash controls ship; richer formats remain open |
 | Adaptive compact shell and 200% text | Partial | 390/768/desktop wrapped and live-verified; 200% text still needs a live pass |
 
 ## Editor and content
@@ -78,7 +78,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Member invites, rotation, remove-and-rotate | Shipped | Verify dialog flows live |
 | Static/confidential/live shares and shared spaces | Missing | Add publication and recipient management |
 | Presence | Core protocol, UI missing | Publish/render ephemeral carets |
-| Sync queue/history/diagnostics | Missing | Add queue, activity, errors, rebuild controls |
+| Sync queue/history/diagnostics | Shipped | Cursor, pending/quarantine details, outbox records, sync now, and verified rebuild verified live |
 | Account/security/session administration | Missing | Add native settings and custody flows |
 
 Features merely designed on the web are excluded from the shipped-parity target. The register is updated with every parity slice; unfinished rows remain open rather than being presented as full alignment.
