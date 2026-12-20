@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add heading navigation and node-scoped activity.** A native Table of content derives only explicit heading tokens, preserves child order and one-level heading ancestry, reveals collapsed ancestors, and scrolls the selected block into view. Activity shows the node's own Created stamp and conditionally its later Edited stamp. Heading tokens now round-trip through the editor's Markdown representation with their text and inline marks intact.
+  - Verification: 9 focused TOC/activity/heading regressions green; `flutter analyze` clean; full `flutter test` 1,629 green; strict real TOC-jump and Activity compositor walk.
+  - Files: `lib/{core/utils/ast_builder.dart,data,features/editor}`, `test/page_context_sections_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add native comment threads and offline version-history restore.** Comments now render in a dedicated disclosure section with direct-child threads, nested replies and non-comment children, composers, open-node actions, and confirmed deletion; comment-classed nodes no longer leak into the block body. Version history reads the current workspace's local operation archive only after expansion, summarizes edits and relations, previews content snapshots, and restores them through ordinary local-first updates after saving pending drafts. Both surfaces work offline.
   - Verification: 11 focused SQLite/widget regressions green; `flutter analyze` clean; full `flutter test` 1,620 green; real comments/history compositor captures at 390/768/1440.
   - Files: `lib/{data/repositories/node_repository.dart,domain/models/node_history_entry.dart,domain/services/sync_v2_service.dart,features/editor}`, `test/{comments_section_test.dart,version_history_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.

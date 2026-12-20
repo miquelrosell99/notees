@@ -193,6 +193,20 @@ class AstRichText extends StatelessWidget {
             style: _monospace(base, colors),
           ),
         ];
+      case 'heading':
+        final headingStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
+          color: base.color,
+          fontFamily: base.fontFamily,
+          fontWeight: FontWeight.w600,
+        ) ?? base;
+        final children = <InlineSpan>[];
+        for (final child
+            in (token['children'] as List<dynamic>? ?? const <dynamic>[])) {
+          if (child is Map<String, dynamic>) {
+            children.addAll(_buildTokenSpan(context, child, headingStyle));
+          }
+        }
+        return children;
       case 'quote':
         final children = <InlineSpan>[];
         for (final child

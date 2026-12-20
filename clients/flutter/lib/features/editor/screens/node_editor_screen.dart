@@ -43,6 +43,7 @@ import '../../settings/providers/settings_provider.dart';
 import '../../../shared/views/node_list_view.dart';
 import '../selection_utils.dart';
 import '../widgets/aliased_node_row.dart';
+import '../widgets/activity_section.dart';
 import '../widgets/aliases_sheet.dart';
 import '../widgets/alias_target_guard.dart';
 import '../widgets/block_tree_editor.dart';
@@ -60,6 +61,7 @@ import '../../../shared/widgets/templated_node_title.dart';
 import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
+import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/version_history_section.dart';
 
@@ -1291,6 +1293,21 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     setState(() => _focusedBlock = block);
   }
 
+  void _jumpToBlock(BlockNode block) {
+    var ancestor = block.parent;
+    while (ancestor != null) {
+      ancestor.collapsed = false;
+      ancestor = ancestor.parent;
+    }
+    setState(() {
+      _selectionMode = false;
+      _selectedBlocks.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _blockTreeKey.currentState?.scrollToBlock(block);
+    });
+  }
+
   void _onNodeLinkTap(String target) {
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
@@ -2332,6 +2349,28 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 _buildBlockTree(colors),
                 const SizedBox(height: 24),
                 if (auth.dio != null) ...[
+                  if (tocEntriesOf(_roots).isNotEmpty) ...[
+                    TableOfContentsSection(
+                      roots: _roots,
+                      onJumpToBlock: _jumpToBlock,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_loadedPage != null) ...[
+                    ActivitySection(node: _loadedPage!),
+                    const SizedBox(height: 12),
+                  ],
+                  VersionHistorySection(
+                    key: ValueKey('history-${widget.nodeUuid}'),
+                    nodeUuid: widget.nodeUuid,
+                    repository: NodeRepository(
+                      dio: auth.dio!,
+                      syncService: auth.syncService,
+                    ),
+                    onBeforeRestore: () async => !_dirty || await _save(),
+                    onRestored: _reloadPage,
+                  ),
+                  const SizedBox(height: 12),
                   CommentsSection(
                     key: ValueKey('comments-${widget.nodeUuid}'),
                     nodeUuid: widget.nodeUuid,
@@ -2342,17 +2381,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                     comments: _comments,
                     onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
                     onChanged: _refreshComments,
-                  ),
-                  const SizedBox(height: 12),
-                  VersionHistorySection(
-                    key: ValueKey('history-${widget.nodeUuid}'),
-                    nodeUuid: widget.nodeUuid,
-                    repository: NodeRepository(
-                      dio: auth.dio!,
-                      syncService: auth.syncService,
-                    ),
-                    onBeforeRestore: () async => !_dirty || await _save(),
-                    onRestored: _reloadPage,
                   ),
                   const SizedBox(height: 20),
                 ],

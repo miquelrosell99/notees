@@ -3562,13 +3562,54 @@ class NodeCacheRepository {
     return rows.map(_nodeFromRow).toList();
   }
 
+  Future<List<Node>> _getChildrenTree(
+    String parentUuid,
+    Set<String> ancestry,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'WITH RECURSIVE tree(uuid, payload, parent_uuid, position, sequence, '
+      'synced_at, depth, path) AS ('
+      'SELECT uuid, payload, parent_uuid, position, sequence, synced_at, 0, '
+      "'/' || uuid || '/' FROM node_cache "
+      'WHERE parent_uuid = ? AND is_deleted = 0 AND is_archived = 0 '
+      'UNION ALL '
+      'SELECT n.uuid, n.payload, n.parent_uuid, n.position, n.sequence, '
+      "n.synced_at, t.depth + 1, t.path || n.uuid || '/' "
+      'FROM node_cache n JOIN tree t ON n.parent_uuid = t.uuid '
+      'WHERE n.is_deleted = 0 AND n.is_archived = 0 '
+      "AND instr(t.path, '/' || n.uuid || '/') = 0) "
+      'SELECT uuid, payload, parent_uuid FROM tree '
+      'ORDER BY depth ASC, parent_uuid ASC, '
+      'CASE WHEN position IS NULL THEN 1 ELSE 0 END, position ASC, '
+      'sequence ASC, synced_at DESC',
+      [parentUuid],
+    );
+    final childrenByParent = <String, List<Node>>{};
+    for (final row in rows) {
+      final parent = row['parent_uuid'] as String;
+      childrenByParent.putIfAbsent(parent, () => []).add(_nodeFromRow(row));
+    }
+    ancestry.add(parentUuid);
+    List<Node> attach(String parent) {
+      return (childrenByParent[parent] ?? const <Node>[]).map((child) {
+        if (!ancestry.add(child.uuid)) return child.copyWithChildren(const []);
+        final copy = child.copyWithChildren(attach(child.uuid));
+        ancestry.remove(child.uuid);
+        return copy;
+      }).toList();
+    }
+
+    return attach(parentUuid);
+  }
+
   /// Best-effort page content: the page node plus its cached children.
   Future<PageContent> getPageContent(String uuid) async {
     final node = await getByUuid(uuid);
     if (node == null) {
       throw StateError('Node not found in local cache: $uuid');
     }
-    final children = await getChildren(uuid);
+    final children = await _getChildrenTree(uuid, <String>{});
     final pageNode = Node(
       id: node.id,
       uuid: node.uuid,

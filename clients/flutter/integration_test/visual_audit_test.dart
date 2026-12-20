@@ -387,9 +387,19 @@ Future<void> main() async {
         await capture(name);
       }
 
-      Finder blockText(String text) => find.byWidgetPredicate(
-        (w) => w is RichText && w.text.toPlainText().contains(text),
-      );
+      Finder blockText(String text, {bool skipOffstage = true}) =>
+          find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText().contains(text),
+            skipOffstage: skipOffstage,
+          );
+
+      Future<void> revealBlock(Finder finder) async {
+        await Scrollable.ensureVisible(
+          tester.element(finder),
+          alignment: 0.35,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
 
       if (tester.any(find.text(_todayLabel()))) {
         await openToday();
@@ -409,7 +419,36 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
+        await tester.ensureVisible(find.text('Table of content'));
+        await tester.tap(find.text('Table of content'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Daily outline'), findsWidgets);
+        expect(find.text('Capture and review'), findsWidgets);
+        await captureAt('02h6-toc', '390x844');
+        await tester.tap(find.text('Capture and review').last);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          tester.getCenter(blockText('Capture and review').first).dy,
+          inInclusiveRange(48, 700),
+        );
+        await tester.ensureVisible(find.text('Table of content'));
+        await captureAt('02h7-toc-tablet', '768x1024');
+        await captureAt('02h7b-toc-desktop', '1440x900');
+
+        await tester.ensureVisible(find.text('Activity'));
+        await tester.tap(find.text('Activity'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Created'), findsOneWidget);
+        await captureAt('02h8-activity', '390x844');
+
+        await tester.tap(find.text('Activity'));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.ensureVisible(find.text('Comments'));
+        await tester.drag(
+          find.byType(Scrollable).first,
+          const Offset(0, -160),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Comments'));
         await tester.pump(const Duration(milliseconds: 500));
         expect(
@@ -452,6 +491,11 @@ Future<void> main() async {
           () => tester.any(find.byTooltip('View: outline')),
           waitingFor: 'the editor to reload after restoring a version',
         );
+        await tester.drag(
+          find.byType(Scrollable).first,
+          const Offset(0, 1400),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
       }
       if (!serverMode) {
         await tester.tap(find.byTooltip('View: outline'));
@@ -537,6 +581,9 @@ Future<void> main() async {
         await tester.tapAt(const Offset(5, 5));
         await tester.pump(const Duration(milliseconds: 400));
 
+        await revealBlock(
+          blockText('Call Sam about the Atlas backup schedule'),
+        );
         await tester.tap(blockText('Call Sam about the Atlas backup schedule'));
         await tester.pump(const Duration(milliseconds: 300));
         messenger.setMockMethodCallHandler(SystemChannels.platform, (
@@ -557,6 +604,7 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 700));
         expect(find.text('second line'), findsOneWidget);
         await captureAt('02h3-multiline-paste', '390x844');
+        await revealBlock(find.text('second line'));
         await tester.tap(find.text('second line'));
         await tester.pump(const Duration(milliseconds: 300));
         final pastedField = tester.widget<TextField>(find.byType(TextField));
@@ -566,7 +614,12 @@ Future<void> main() async {
         await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
         await tester.pump(const Duration(milliseconds: 1200));
         expect(blockText('second line'), findsNothing);
-        await tester.tap(blockText('Morning walk'));
+        final morningAfterJoin = blockText(
+          'Morning walk',
+          skipOffstage: false,
+        ).first;
+        await revealBlock(morningAfterJoin);
+        await tester.tap(morningAfterJoin);
         await tester.pump(const Duration(milliseconds: 300));
         expect(
           tester.widget<TextField>(find.byType(TextField)).controller?.text,
@@ -1330,6 +1383,27 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     title: 'Classified reading note',
     parentId: todayUuid,
     classIds: [books, SystemClassUuids.meeting, SystemClassUuids.quote],
+  );
+
+  final dailyOutline = Uuid7.generate();
+  await create(
+    uuid: dailyOutline,
+    title: '',
+    parentId: todayUuid,
+    contentAst: [
+      {'type': 'heading', 'children': AstBuilder.parseInline('Daily outline')},
+    ],
+  );
+  await create(
+    uuid: Uuid7.generate(),
+    title: '',
+    parentId: dailyOutline,
+    contentAst: [
+      {
+        'type': 'heading',
+        'children': AstBuilder.parseInline('Capture and review'),
+      },
+    ],
   );
 
   final reviewComment = Uuid7.generate();
