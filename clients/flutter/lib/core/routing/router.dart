@@ -6,6 +6,7 @@ import '../api/error_reporter.dart';
 
 import '../../data/repositories/node_repository.dart';
 import '../../domain/models/search_filters.dart';
+import '../../domain/models/source_entry.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/cards/screens/cards_screen.dart';
 import '../../features/assets/screens/assets_screen.dart';
@@ -22,6 +23,7 @@ import '../../features/editor/screens/node_editor_screen.dart';
 import '../../features/graph/screens/graph_screen.dart';
 import '../../features/auth/screens/onboarding_screen.dart';
 import '../../features/search/screens/search_screen.dart';
+import '../../features/sources/screens/sources_screen.dart';
 import '../../features/auth/screens/server_management_screen.dart';
 import '../../features/auth/screens/server_setup_screen.dart';
 import '../../features/settings/screens/keyboard_shortcuts_screen.dart';
@@ -54,6 +56,7 @@ abstract class Routes {
   static const notifications = '/notifications';
   static const onboarding = '/onboarding';
   static const search = '/search';
+  static const sources = '/sources';
   static const tasks = '/tasks';
   static const workspaces = '/workspaces';
 }
@@ -291,6 +294,20 @@ GoRouter createRouter({required AuthProvider authProvider}) {
         pageBuilder: (context, state) => _pushTransitionPage(
           key: state.pageKey,
           child: const ContactsScreen(),
+          fullBleed: true,
+        ),
+      ),
+      GoRoute(
+        path: Routes.sources,
+        pageBuilder: (context, state) => _pushTransitionPage(
+          key: state.pageKey,
+          child: SourcesScreen(
+            initialQuery: state.uri.queryParameters['q'] ?? '',
+            initialType: state.uri.queryParameters['type'],
+            initialSort: SourceSort.parse(
+              state.uri.queryParameters['sort'],
+            ),
+          ),
           fullBleed: true,
         ),
       ),

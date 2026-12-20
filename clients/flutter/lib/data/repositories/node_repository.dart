@@ -616,6 +616,11 @@ class NodeRepository {
     return _cache!.getClassMembers(classUuid);
   }
 
+  Future<List<Node>> fetchClassMembersClosure(String classUuid) async {
+    _requireCache();
+    return _cache!.getClassMembersClosure(classUuid);
+  }
+
   Future<List<ClassExtender>> fetchClassExtenders(String classUuid) async {
     _requireCache();
     return _cache!.getClassExtenders(classUuid);

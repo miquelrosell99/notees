@@ -24,6 +24,7 @@ import '../../core/utils/date_uuid.dart';
 import '../../core/utils/uuid7.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../models/relay/operation_payloads.dart';
+import '../models/relay/workspace_features.dart';
 import 'citekey.dart';
 import 'sync_v2_service.dart';
 
@@ -67,7 +68,8 @@ class ResolvedSourceRecord {
     final rawFields = json['fields'];
     if (rawFields is Map) {
       for (final entry in rawFields.entries) {
-        if (entry.value is String && (entry.value as String).trim().isNotEmpty) {
+        if (entry.value is String &&
+            (entry.value as String).trim().isNotEmpty) {
           fields[entry.key as String] = entry.value as String;
         }
       }
@@ -251,12 +253,15 @@ class SourceResolverService implements SourceResolverApi {
         );
       }
       throw SourceResolveException(
-        message ?? 'Could not resolve the DOI (${error.message ?? 'network error'}).',
+        message ??
+            'Could not resolve the DOI (${error.message ?? 'network error'}).',
       );
     }
     final data = response.data;
     if (data == null) {
-      throw const SourceResolveException('The resolver answered an empty body.');
+      throw const SourceResolveException(
+        'The resolver answered an empty body.',
+      );
     }
     try {
       return ResolvedSourceRecord.fromJson(data);
@@ -279,19 +284,23 @@ class SourceResolverService implements SourceResolverApi {
     required ResolvedSourceRecord record,
     String? parentUuid,
   }) async {
+    final classId = _classKeyUuids[record.classKey] ?? SystemClassUuids.book;
+    await _ensureSourceClass(classId, record.classKey);
     final nodeUuid = Uuid7.generate();
     await sync.emitLocal(
       opType: 'object.create',
       payload: OperationPayloads.objectCreate(
         objectId: nodeUuid,
         isEmbedded: false,
-        classIds: [_classKeyUuids[record.classKey] ?? SystemClassUuids.book],
+        classIds: [classId],
         name: record.title,
         parentId: parentUuid,
       ),
       affectedNodeIds: [nodeUuid, ?parentUuid],
     );
-    final existingKeys = await _cache.allPropertyValues(SystemPropertyUuids.citekey);
+    final existingKeys = await _cache.allPropertyValues(
+      SystemPropertyUuids.citekey,
+    );
     final citekey = generateCitekey(
       null,
       CitekeyEntry(
@@ -312,6 +321,48 @@ class SourceResolverService implements SourceResolverApi {
     );
   }
 
+  Future<void> _ensureSourceClass(String classId, String classKey) async {
+    Future<void> declare(String id, String key) async {
+      await sync.emitLocal(
+        opType: 'class.create',
+        payload: OperationPayloads.classCreate(
+          classId: id,
+          name: systemClassDisplayNames[key] ?? key,
+          icon: systemClassIcons[key],
+        ),
+        affectedNodeIds: [id],
+      );
+    }
+
+    if (await sync.getCachedNode(SystemClassUuids.source) == null) {
+      await declare(SystemClassUuids.source, 'source');
+    }
+    final existing = await sync.getCachedNode(classId);
+    if (existing == null) {
+      await declare(
+        classId,
+        _classKeyUuids.containsKey(classKey) ? classKey : 'book',
+      );
+      await sync.emitLocal(
+        opType: 'class.setExtends',
+        payload: OperationPayloads.classSetExtends(
+          classId: classId,
+          parentClassIds: const [SystemClassUuids.source],
+        ),
+        affectedNodeIds: [classId, SystemClassUuids.source],
+      );
+    } else if (existing.isArchived) {
+      await sync.emitLocal(
+        opType: 'object.update',
+        payload: OperationPayloads.objectUpdate(
+          objectId: classId,
+          active: true,
+        ),
+        affectedNodeIds: [classId],
+      );
+    }
+  }
+
   /// Fill the EXISTING source with the record's metadata, Notees-wins: only
   /// the properties the node does not already hold a value for; the
   /// title/class never rewrite; the creators fill only when unheld. Returns
@@ -323,7 +374,10 @@ class SourceResolverService implements SourceResolverApi {
   ) async {
     final held = <String>{};
     for (final candidate in await _candidateSchemas(record)) {
-      final values = await _cache.propertyValuesOnSchema(nodeUuid, candidate.$2);
+      final values = await _cache.propertyValuesOnSchema(
+        nodeUuid,
+        candidate.$2,
+      );
       final heldValue = values.any(
         (value) =>
             value != null &&
@@ -361,23 +415,34 @@ class SourceResolverService implements SourceResolverApi {
       await _setProperty(nodeUuid, candidate.$2, candidate.$3);
       filled.add(candidate.$1);
     }
-    if (record.year != null && !held.contains(SystemPropertyUuids.publicationDate)) {
-      await _setProperty(
-        nodeUuid,
-        SystemPropertyUuids.publicationDate,
-        {'nodeId': await _ensureYearNode(record.year!)},
-      );
+    if (record.year != null &&
+        !held.contains(SystemPropertyUuids.publicationDate)) {
+      await _setProperty(nodeUuid, SystemPropertyUuids.publicationDate, {
+        'nodeId': await _ensureYearNode(record.year!),
+      });
       filled.add('publicationDate');
     }
-    if (record.authors.isNotEmpty && !held.contains(SystemPropertyUuids.authors)) {
+    if (record.authors.isNotEmpty &&
+        !held.contains(SystemPropertyUuids.authors)) {
       for (final (index, literal) in record.authors.indexed) {
-        await _setProperty(nodeUuid, SystemPropertyUuids.authors, literal, idx: index);
+        await _setProperty(
+          nodeUuid,
+          SystemPropertyUuids.authors,
+          literal,
+          idx: index,
+        );
       }
       filled.add('authors');
     }
-    if (record.editors.isNotEmpty && !held.contains(SystemPropertyUuids.editors)) {
+    if (record.editors.isNotEmpty &&
+        !held.contains(SystemPropertyUuids.editors)) {
       for (final (index, literal) in record.editors.indexed) {
-        await _setProperty(nodeUuid, SystemPropertyUuids.editors, literal, idx: index);
+        await _setProperty(
+          nodeUuid,
+          SystemPropertyUuids.editors,
+          literal,
+          idx: index,
+        );
       }
       filled.add('editors');
     }

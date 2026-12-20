@@ -84,6 +84,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
       selectedIcon: MdiIcons.accountGroup,
     ),
     _NavDestination(
+      label: 'Sources',
+      icon: MdiIcons.bookshelf,
+      selectedIcon: MdiIcons.bookshelf,
+    ),
+    _NavDestination(
       label: 'Assets',
       icon: MdiIcons.fileMultipleOutline,
       selectedIcon: MdiIcons.fileMultiple,
@@ -316,10 +321,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
       case 3:
         context.push(Routes.contacts);
       case 4:
-        context.push(Routes.assets);
+        context.push(Routes.sources);
       case 5:
-        context.push(Routes.notifications);
+        context.push(Routes.assets);
       case 6:
+        context.push(Routes.notifications);
+      case 7:
         context.push(Routes.settings);
     }
   }
