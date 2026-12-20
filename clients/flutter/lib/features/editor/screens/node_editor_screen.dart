@@ -68,6 +68,7 @@ import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/property_create_sheet.dart';
+import '../widgets/property_convert_sheet.dart';
 import '../widgets/property_history_sheet.dart';
 import '../widgets/property_settings_sheet.dart';
 import '../widgets/undo_history_sheet.dart';
@@ -3563,6 +3564,30 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     );
   }
 
+  Future<void> _openPropertyConvert(NodePropertyValue property) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final usageCount = await repo.countPropertyReferences(property.property.uuid);
+    if (!mounted) return;
+    final converted = await PropertyConvertSheet.show(
+      context,
+      property: property.property,
+      usageCount: usageCount,
+      onConvert: (targetType, carryOptions) => repo.convertPropertySchema(
+        propertySchemaId: property.property.uuid,
+        targetType: targetType,
+        carryOptions: carryOptions,
+      ),
+    );
+    if (converted == null || !mounted) return;
+    await _loadPage();
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Property converted')));
+  }
+
   void _showPropertyActions(NodePropertyValue property) {
     final canRemove = property.boundBy == null && !property.property.isReadOnly;
     showModalBottomSheet<void>(
@@ -3587,6 +3612,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 unawaited(_openPropertySettings(property));
+              },
+            ),
+            ListTile(
+              key: const ValueKey('property-convert'),
+              leading: Icon(MdiIcons.swapHorizontal),
+              title: const Text('Convert…'),
+              subtitle: const Text('Fresh id, rebind classes, delete old'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(_openPropertyConvert(property));
               },
             ),
             ListTile(

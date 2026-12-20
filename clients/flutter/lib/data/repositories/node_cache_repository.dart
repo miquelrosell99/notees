@@ -2680,24 +2680,30 @@ class NodeCacheRepository {
   /// invisible everywhere at once (payload projection, effective model,
   /// edge index).
   Future<List<Map<String, dynamic>>> visiblePropertyValueRows(
-    String nodeUuid,
-  ) async {
+    String? nodeUuid, [
+    String? schemaId,
+  ]) async {
     final db = await _database.database;
+    final where = [
+      if (nodeUuid != null) 'node_uuid = ?',
+      if (schemaId != null) 'property_schema_id = ?',
+    ];
+    final whereArgs = [?nodeUuid, ?schemaId];
     final rows = (await db.query(
       'property_value',
-      where: 'node_uuid = ?',
-      whereArgs: [nodeUuid],
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
     ))
         .toList();
     final slotTombstones = await db.query(
       'property_value_tombstone',
-      where: 'node_uuid = ?',
-      whereArgs: [nodeUuid],
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: whereArgs.isEmpty ? null : whereArgs,
     );
     final elementTombstones = await db.query(
       'property_value_element_tombstone',
-      where: 'node_uuid = ?',
-      whereArgs: [nodeUuid],
+      where: nodeUuid == null ? null : 'node_uuid = ?',
+      whereArgs: nodeUuid == null ? null : [nodeUuid],
     );
 
     LwwWinner winnerOf(Map<String, dynamic> row) => (
@@ -2769,6 +2775,18 @@ class NodeCacheRepository {
         metadata: metadata,
       );
     }).toList();
+  }
+
+  /// Active nodes carrying at least one visible authored value on [schemaId].
+  Future<int> propertyValueCarrierCount(String schemaId) async {
+    final rows = await visiblePropertyValueRows(null, schemaId);
+    final nodeIds = rows
+        .map((row) => row['node_uuid'] as String)
+        .toSet()
+        .toList();
+    if (nodeIds.isEmpty) return 0;
+    final nodes = await getByUuids(nodeIds);
+    return nodes.where((node) => !node.isDeleted).length;
   }
 
   /// The property schema's type, null when the schema row is unknown or
@@ -4720,6 +4738,29 @@ class NodeCacheRepository {
     );
     if (rows.isEmpty) return null;
     return ((rows.first['active'] as num?) ?? 1) == 1;
+  }
+
+  /// Every class binding of one schema, including its per-class flags.
+  Future<List<({String classId, bool active, bool pinned, bool showInNodeRows})>>
+  classPropertyBindingsForSchema(String schemaId) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'class_property',
+      columns: ['class_id', 'active', 'pinned', 'show_in_node_rows'],
+      where: 'property_schema_id = ?',
+      whereArgs: [schemaId],
+      orderBy: 'class_id',
+    );
+    return rows
+        .map(
+          (row) => (
+            classId: row['class_id'] as String,
+            active: (row['active'] as num? ?? 1) == 1,
+            pinned: (row['pinned'] as num? ?? 0) == 1,
+            showInNodeRows: (row['show_in_node_rows'] as num? ?? 0) == 1,
+          ),
+        )
+        .toList();
   }
 
   /// Upserts a binding row. Omitted fields KEEP their stored values (partial

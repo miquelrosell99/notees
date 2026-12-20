@@ -308,6 +308,96 @@ void main() {
     expect(await sync.cache.propertyValuesFor(_node), isEmpty);
   });
 
+  test('value-free conversion preserves options scope defaults and bindings', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _class, name: 'Project'),
+      affectedNodeIds: [_class],
+    );
+    const optionId = '0192a000-0000-7000-8000-0000000000c1';
+    final original = await repository.createPropertySchema(
+      name: 'State',
+      type: 'select',
+      multi: true,
+      options: const [
+        {'id': optionId, 'label': 'Alpha'},
+      ],
+      defaultValue: optionId,
+    );
+    await repository.updatePropertySchema(
+      propertySchemaId: original.uuid,
+      scopeClassIds: [_class],
+      updateScope: true,
+    );
+    await sync.emitLocal(
+      opType: 'class.property.set',
+      payload: OperationPayloads.classPropertySet(
+        classId: _class,
+        propertySchemaId: original.uuid,
+        active: false,
+        pinned: true,
+        showInNodeRows: true,
+      ),
+      affectedNodeIds: [_class],
+    );
+
+    final converted = await repository.convertPropertySchema(
+      propertySchemaId: original.uuid,
+      targetType: 'select',
+    );
+    expect(converted.uuid, isNot(original.uuid));
+    expect(converted.type, 'select');
+    expect(converted.multi, isTrue);
+    expect(converted.defaultValue, optionId);
+    expect(converted.scopeClassIds, [_class]);
+    expect(converted.options.single.uuid, optionId);
+    expect(await sync.cache.getPropertySchema(original.uuid), isNull);
+    expect(
+      await repository.fetchClassPropertyBindingActive(_class, original.uuid),
+      isNull,
+    );
+    expect(
+      await repository.fetchClassPropertyBindingActive(_class, converted.uuid),
+      isFalse,
+    );
+    final binding = (await sync.cache.classPropertyBindingsForSchema(
+      converted.uuid,
+    )).single;
+    expect(binding.pinned, isTrue);
+    expect(binding.showInNodeRows, isTrue);
+    expect(await repository.countPropertyReferences(converted.uuid), 0);
+  });
+
+  test('authored usage blocks conversion and incompatible defaults drop', () async {
+    await createNode(_node);
+    final original = await repository.createPropertySchema(
+      name: 'Measure',
+      type: 'number',
+      defaultValue: 4,
+    );
+    await repository.setNodeProperty(_node, original.uuid, 8);
+    expect(await repository.countPropertyReferences(original.uuid), 1);
+    await expectLater(
+      repository.convertPropertySchema(
+        propertySchemaId: original.uuid,
+        targetType: 'text',
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect((await sync.cache.getPropertySchema(original.uuid))?.type, 'number');
+
+    await repository.emptyNodeProperty(_node, original.uuid);
+    expect(await repository.countPropertyReferences(original.uuid), 0);
+    final converted = await repository.convertPropertySchema(
+      propertySchemaId: original.uuid,
+      targetType: 'text',
+    );
+    expect(converted.uuid, isNot(original.uuid));
+    expect(converted.type, 'text');
+    expect(converted.defaultValue, isNull);
+    expect(await sync.cache.getPropertySchema(original.uuid), isNull);
+  });
+
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
     await sync.emitLocal(

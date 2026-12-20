@@ -429,6 +429,27 @@ overlay/widget behavior still needs an Android device pass.
   `02h4u-property-default-desktop.png` show Third selected at all three
   widths. The complete strict editor walk passes with `stepFailed=false`.
 
+## Property conversion continuation
+
+- Property actions now open Convert for all eight web conversion targets.
+  Authored usage anywhere renders a locked state with manual-migration
+  guidance. Value-free schemas convert through a fresh id with compatible
+  options, scope, defaults, render metadata, and class-binding flags carried
+  before the old schema is deleted; incompatible defaults drop.
+- SQLite regressions cover fresh ids, option/default preservation, scope and
+  binding flags, the usage lock, and incompatible defaults. Widget regressions
+  cover blocked and successful states with zero copied values. All 20 focused
+  tests pass, `flutter analyze` is clean, and the full `flutter test` suite
+  passes 1,668 tests.
+- The real flow proves the valued schema is blocked, then converts a value-free
+  select schema to text with a fresh id and an active Quote binding. The old
+  schema is deleted, the compatible default survives, and no values materialize.
+  Reviewed `captures/after-property-convert/02h4v-property-convert.png`,
+  `02h4w-property-convert-tablet.png`, and
+  `02h4z-property-convert-desktop.png` show the full target register and zero-copy
+  explanation at all three widths. The complete strict editor walk passes with
+  `stepFailed=false`.
+
 ## Final verification
 
 - `flutter analyze`: clean; the title slice's post-rebase full `flutter test`

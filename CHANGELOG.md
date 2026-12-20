@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-20
 
+- **feat(flutter): add gated property type conversion.** Property actions now convert value-free schemas through a fresh id, preserving compatible options, scope, defaults, render metadata, and class-binding flags before deleting the old schema. Authored usage anywhere blocks conversion with guidance to create and migrate manually; incompatible defaults are dropped.
+  - Verification: full `flutter test` green (1,668 tests, including 20 focused conversion tests); `flutter analyze` clean; strict real blocked/successful conversion walk with fresh-id, binding, and zero-copy assertions plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `clients/flutter/lib/{data,features/editor}`, `clients/flutter/test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): add typed property schema defaults.** Property creation and settings now edit schema-global text, finite-number, boolean, and select defaults with explicit clearing. Select defaults use a native option sheet with large tap targets. Bound nodes derive defaults without materialized property writes, authored values shadow them, and emptying restores the derived value.
   - Verification: full `flutter test` green (1,664 tests, including 16 focused defaults tests); `flutter analyze` clean; strict real select-default walk proving derived reads with no materialized value and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{data,features/editor}`, `clients/flutter/test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
