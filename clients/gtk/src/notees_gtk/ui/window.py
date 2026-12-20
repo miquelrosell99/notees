@@ -26,7 +26,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from notees_gtk.config import ClientConfig
 from notees_gtk.core.api import ApiError, AuthenticationError, CardsAlgorithm, NoteesClient, UserPrefs
@@ -47,7 +47,8 @@ from notees_gtk.core.protocol.crypto import (
     unwrap_workspace_key,
     wrap_workspace_key,
 )
-from notees_gtk.core.protocol.features import card_property_uuid, task_property_uuid
+from notees_gtk.core.protocol.dates import day_node_id
+from notees_gtk.core.protocol.features import SYSTEM_PAGE_INBOX, card_property_uuid, task_property_uuid
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
@@ -69,17 +70,28 @@ from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envel
 from notees_gtk.ui.asset_view import AssetContext
 from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view
 from notees_gtk.ui.brand import content_colors
+from notees_gtk.ui.calendar_hub import CalendarHubView
 from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, review_property_envelopes
 from notees_gtk.ui.cards_hub import CardsHubView
+from notees_gtk.ui.collection_hub import CollectionHubView
+from notees_gtk.ui.collection_model import class_items, journal_items, page_items
 from notees_gtk.ui.context_model import property_set_envelope
 from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.editor import EditorView
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.login import LoginView
+from notees_gtk.ui.navigation_ops import (
+    NavigationHistory,
+    class_create_envelope,
+    object_create_envelope,
+    quick_capture_envelopes,
+    recently_opened,
+)
 from notees_gtk.ui.outline import embedded_outline
 from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
+from notees_gtk.ui.quick_capture import QuickCaptureDialog
 from notees_gtk.ui.review_session import LoadedCard, ReviewSessionDialog
 from notees_gtk.ui.tag_ops import (
     renders_with_document_chrome,
@@ -141,6 +153,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         # to registered chrome listeners (the hub selector lands on top).
         self._cards_algorithm: CardsAlgorithm | None = None
         self._cards_algorithm_listeners: list[Callable[[CardsAlgorithm], None]] = []
+        self._history = NavigationHistory()
+        self._favorites: tuple[str, ...] = config_store.load_favorites()
+        self._recents: tuple[str, ...] = config_store.load_recents()
+        self._prefs_loaded = False
+        self._updating_favorite = False
 
         self._toast_overlay = Adw.ToastOverlay(hexpand=True, vexpand=True)
         self.set_content(self._toast_overlay)
@@ -178,6 +195,26 @@ class NoteesWindow(Adw.ApplicationWindow):
             self._stack.set_visible_child_name("main")
         else:
             self._stack.set_visible_child_name("login")
+
+        controller = Gtk.EventControllerKey()
+        controller.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(controller)
+
+    def _on_key_pressed(self, _controller: object, keyval: int, _keycode: int, state: Gdk.ModifierType) -> bool:
+        if state & Gdk.ModifierType.CONTROL_MASK and keyval == Gdk.KEY_k:
+            if hasattr(self, "_search_entry"):
+                self._search_entry.grab_focus()
+            return True
+        if state & Gdk.ModifierType.CONTROL_MASK and state & Gdk.ModifierType.SHIFT_MASK and keyval == Gdk.KEY_n:
+            self._on_quick_capture()
+            return True
+        if state & Gdk.ModifierType.ALT_MASK and keyval == Gdk.KEY_Left:
+            self._on_back()
+            return True
+        if state & Gdk.ModifierType.ALT_MASK and keyval == Gdk.KEY_Right:
+            self._on_forward()
+            return True
+        return False
 
     # ----------------------------------------------------------------- login
 
@@ -256,10 +293,11 @@ class NoteesWindow(Adw.ApplicationWindow):
 
         self._sidebar = NodeTreeSidebar(
             on_workspace_selected=self._on_workspace_selected,
-            on_node_selected=self._show_node,
+            on_node_selected=self._open_node,
             on_cards_selected=self._show_cards_hub,
             on_graph_selected=self._show_graph,
             on_tasks_selected=self._show_tasks_hub,
+            on_hub_selected=self._on_hub_selected,
         )
         sidebar_view = Adw.ToolbarView()
         sidebar_header = Adw.HeaderBar()
@@ -321,6 +359,14 @@ class NoteesWindow(Adw.ApplicationWindow):
         # node selection switches back — the cards-hub pattern).
         self._graph_view = GraphViewWidget(on_open_node=self._open_node)
         self._content_stack.add_named(self._graph_view, "graph")
+        self._pages_hub = CollectionHubView("Pages", on_open=self._open_node, on_create=self._on_create_page, empty_text="No pages yet. Create your first page.")
+        self._classes_hub = CollectionHubView("Classes", on_open=self._open_node, on_create=self._on_create_class, empty_text="No classes yet. Create your first class.")
+        self._journal_hub = CollectionHubView("Journal", on_open=self._open_node, empty_text="No journal entries yet. Open Today to start one.")
+        self._calendar_hub = CalendarHubView(on_open_day=self._open_day)
+        self._content_stack.add_named(self._pages_hub, "pages")
+        self._content_stack.add_named(self._classes_hub, "classes")
+        self._content_stack.add_named(self._journal_hub, "journal")
+        self._content_stack.add_named(self._calendar_hub, "calendar")
         self._context_panel = NodeContextPanel(
             on_open_node=self._open_node,
             on_property_edit=self._on_property_edit,
@@ -350,10 +396,23 @@ class NoteesWindow(Adw.ApplicationWindow):
         content_bar = Adw.HeaderBar(show_title=False)
         sidebar_toggle = Gtk.Button(icon_name="sidebar-show-symbolic", tooltip_text="Toggle navigation")
         content_bar.pack_start(sidebar_toggle)
+        self._back_button = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back (Alt+Left)")
+        self._back_button.connect("clicked", self._on_back)
+        self._forward_button = Gtk.Button(icon_name="go-next-symbolic", tooltip_text="Forward (Alt+Right)")
+        self._forward_button.connect("clicked", self._on_forward)
+        content_bar.pack_start(self._back_button)
+        content_bar.pack_start(self._forward_button)
+        quick_button = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="Quick add (Ctrl+Shift+N)")
+        quick_button.connect("clicked", self._on_quick_capture)
+        content_bar.pack_start(quick_button)
+        self._favorite_button = Gtk.ToggleButton(icon_name="starred-symbolic", tooltip_text="Add to favorites")
+        self._favorite_button.connect("toggled", self._on_favorite_toggled)
+        content_bar.pack_end(self._favorite_button)
         content_bar.pack_end(self._context_toggle)
         content_bar.pack_end(sharing_button)
         content_bar.pack_end(attach_button)
         content_bar.pack_end(self._edit_toggle)
+        self._update_history_buttons()
         content_view = Adw.ToolbarView()
         content_view.add_top_bar(content_bar)
         content_view.set_content(self._context_split)
@@ -397,7 +456,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         """The GET /api/me/prefs answer: refresh the device cache and the
         in-memory value (the web's getPrefs write-through posture)."""
         config_store.save_cards_algorithm(prefs.cards_algorithm)
+        config_store.save_favorites(prefs.favorites)
+        config_store.save_recents(prefs.recents)
+        self._favorites = prefs.favorites
+        self._recents = prefs.recents
         self._cards_algorithm = prefs.cards_algorithm
+        self._prefs_loaded = True
         self._notify_cards_algorithm()
 
     def _on_prefs_unreachable(self, _exc: Exception) -> None:
@@ -442,6 +506,191 @@ class NoteesWindow(Adw.ApplicationWindow):
         for listener in self._cards_algorithm_listeners:
             listener(value)
 
+    # ------------------------------------------------------- daily navigation
+
+    def _on_hub_selected(self, key: str) -> None:
+        if key == "today":
+            self._open_day(datetime.now().date().isoformat())
+            return
+        if key in {"journal", "calendar", "pages", "classes"}:
+            self._show_collection_hub(key)
+
+    def _show_collection_hub(self, key: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        rows = store.nodes(self._workspace_id)
+        by_id = {row.id: row for row in rows}
+        extends = store.class_extends_edges()
+        titles = {"journal": "Journal", "calendar": "Calendar", "pages": "Pages", "classes": "Classes"}
+        self._show_hub_chrome(titles[key])
+        self._sidebar.select_hub(key)
+        if key == "pages":
+            self._pages_hub.show_items(page_items(rows, by_id, extends))
+        elif key == "classes":
+            self._classes_hub.show_items(class_items(rows))
+        elif key == "journal":
+            self._journal_hub.show_items(journal_items(rows))
+        self._content_stack.set_visible_child_name(key)
+
+    def _refresh_collection_hubs(self) -> None:
+        visible = self._content_stack.get_visible_child_name()
+        if visible in {"journal", "pages", "classes"}:
+            self._show_collection_hub(visible)
+
+    def _open_day(self, iso_day: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        envelopes = date_chain_envelopes(
+            workspace_id=self._workspace_id,
+            actor_id=actor_id,
+            device_id=config_store.ensure_device_id(),
+            iso_day=iso_day,
+            store_reads=lambda node_id: store.node(self._workspace_id or "", node_id),
+            clock=self._clock,
+        )
+        node_id = day_node_id(iso_day)
+        self._write_and_open(envelopes, node_id, "Day page ready — syncing…")
+
+    def _on_back(self, *_args: object) -> None:
+        node_id = self._history.back()
+        if node_id is not None:
+            self._open_node(node_id, record_history=False)
+        self._update_history_buttons()
+
+    def _on_forward(self, *_args: object) -> None:
+        node_id = self._history.forward()
+        if node_id is not None:
+            self._open_node(node_id, record_history=False)
+        self._update_history_buttons()
+
+    def _update_history_buttons(self) -> None:
+        self._back_button.set_sensitive(self._history.index > 0)
+        self._forward_button.set_sensitive(0 <= self._history.index < len(self._history.entries) - 1)
+
+    def _on_quick_capture(self, *_args: object) -> None:
+        QuickCaptureDialog(on_create=self._on_quick_capture_create).present(self)
+
+    def _on_quick_capture_create(self, destination: str, text: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        device_id = config_store.ensure_device_id()
+        if destination == "inbox":
+            parent_id = SYSTEM_PAGE_INBOX
+            envelopes = []
+        else:
+            iso_day = datetime.now().date().isoformat()
+            parent_id = day_node_id(iso_day)
+            envelopes = date_chain_envelopes(
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                iso_day=iso_day,
+                store_reads=lambda node_id: store.node(self._workspace_id or "", node_id),
+                clock=self._clock,
+            )
+        envelopes.extend(
+            quick_capture_envelopes(
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                parent_id=parent_id,
+                text=text,
+                clock=self._clock,
+            )
+        )
+        self._write_and_open(envelopes, parent_id, "Blocks added — syncing…")
+
+    def _on_create_page(self) -> None:
+        self._prompt_for_name("New page", "Untitled page", self._create_page_named)
+
+    def _create_page_named(self, title: str) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = object_create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            title=title,
+            clock=self._clock,
+        )
+        self._write_and_open([envelope], str(envelope.payload["objectId"]), "Page created — syncing…")
+
+    def _on_create_class(self) -> None:
+        self._prompt_for_name("New class", "Untitled class", self._create_class_named)
+
+    def _create_class_named(self, title: str) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = class_create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            title=title,
+            clock=self._clock,
+        )
+        self._write_and_open([envelope], str(envelope.payload["classId"]), "Class created — syncing…")
+
+    def _prompt_for_name(self, title: str, default: str, on_create: Callable[[str], None]) -> None:
+        dialog = Adw.Dialog(title=title, content_width=360, content_height=160)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=12, margin_start=18, margin_end=18)
+        entry = Adw.EntryRow(title="Title", text=default)
+        create = Gtk.Button(label="Create", halign=Gtk.Align.END)
+        create.add_css_class("suggested-action")
+        body.append(entry)
+        body.append(create)
+        dialog.set_child(body)
+
+        def submit(*_args: object) -> None:
+            on_create(entry.get_text())
+            dialog.close()
+
+        create.connect("clicked", submit)
+        entry.connect("activate", submit)
+        dialog.present(self)
+
+    def _write_and_open(self, envelopes: list[RelayEnvelope], node_id: str, message: str) -> None:
+        store = self._require_store()
+        if store is None:
+            return
+        try:
+            for envelope in envelopes:
+                store.enqueue(envelope)
+                store.apply_remote(envelope)
+        except (EnvelopeValidationError, MoveGuardError, ValueError) as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast(message)
+        self._open_node(node_id)
+        self._refresh_collection_hubs()
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)
+
+    def _on_favorite_toggled(self, button: Gtk.ToggleButton) -> None:
+        if self._updating_favorite:
+            return
+        node_id = self._current_node_id
+        if node_id is None:
+            return
+        if button.get_active():
+            self._favorites = (node_id, *(item for item in self._favorites if item != node_id))
+        else:
+            self._favorites = tuple(item for item in self._favorites if item != node_id)
+        config_store.save_favorites(self._favorites)
+        button.set_tooltip_text("Remove from favorites" if button.get_active() else "Add to favorites")
+        client = self._client
+        if client is not None and self._prefs_loaded:
+            run_in_worker(
+                partial(client.patch_prefs, favorites=self._favorites),
+                on_done=self._on_prefs_loaded,
+                on_error=self._on_prefs_unreachable,
+            )
+
     # ------------------------------------------------------------ cards hub
 
     def _show_hub_chrome(self, title: str) -> None:
@@ -449,6 +698,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._edit_toggle.set_visible(False)
         self._attach_button.set_visible(False)
         self._context_toggle.set_visible(False)
+        self._favorite_button.set_visible(False)
         self._context_split.set_show_sidebar(False)
 
     def _show_cards_hub(self) -> None:
@@ -1242,6 +1492,10 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._edit_toggle.set_visible(True)
         self._attach_button.set_visible(True)
         self._context_toggle.set_visible(True)
+        self._favorite_button.set_visible(True)
+        self._updating_favorite = True
+        self._favorite_button.set_active(node_id in self._favorites)
+        self._updating_favorite = False
         self._refresh_context_panel(row)
         outline = embedded_outline(lambda parent_id: store.children(self._workspace_id or "", parent_id), node_id)
         standalone_children = [child for child in store.children(self._workspace_id, node_id) if not child.is_embedded]
@@ -1411,7 +1665,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         entries.sort(key=lambda entry: (entry[1].lower(), entry[0]))
         return entries
 
-    def _open_node(self, node_id: str) -> None:
+    def _open_node(self, node_id: str, *, record_history: bool = True) -> None:
         """Navigate to ``node_id `` — the alias chrome's Open/Navigate seam.
 
         Selects the node in the sidebar (expanding ancestors as needed; the
@@ -1420,6 +1674,20 @@ class NoteesWindow(Adw.ApplicationWindow):
         """
         self._sidebar.select_node(node_id)
         self._show_node(node_id)
+        if self._current_node_id != node_id:
+            return
+        if record_history:
+            self._history.visit(node_id)
+            self._update_history_buttons()
+        self._favorites, self._recents = recently_opened(self._favorites, self._recents, node_id)
+        config_store.save_recents(self._recents)
+        client = self._client
+        if client is not None and self._prefs_loaded:
+            run_in_worker(
+                partial(client.patch_prefs, recents=self._recents),
+                on_done=self._on_prefs_loaded,
+                on_error=self._on_prefs_unreachable,
+            )
 
     def _on_alias_repoint(self, node_id: str, target_id: str | None) -> None:
         """Write the alias's OWN ``aliasedNodeId `` (re-point or present-null

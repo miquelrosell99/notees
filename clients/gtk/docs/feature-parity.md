@@ -11,12 +11,12 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md`.
 | Workspace sign-in, E2EE unlock, workspace switching | Shipped | Keep auth failure/TOTP recovery coverage current |
 | Ordered page tree | Partial | Filter system classes/blocks, use child order and native icons |
 | Global search and query-language results | Shipped | Keep keyboard result opening and parser errors current |
-| Today, Journal, Calendar, Inbox | Missing | Add destinations and real date/capture flows |
-| Pages and Classes hubs | Missing | Add populated/empty/create/open surfaces |
-| Favorites and recents | Missing | Share prefs state and add row actions |
-| Back/forward, open-node stack, deep links | Missing | Add native history and restorable selection |
-| Command palette and quick add | Missing | Add creation/search/actions with keyboard parity |
-| Back/forward mouse/keyboard navigation | Missing | Add Alt+Left/Right and native history |
+| Today, Journal, Calendar, Inbox | Shipped | Real date-chain opening, month navigation, and Inbox capture |
+| Pages and Classes hubs | Shipped | Populated/empty/filter/create/open flows verified live |
+| Favorites and recents | Shipped | Device cache + server prefs merge and favorite toggle |
+| Back/forward, open-node stack, deep links | Partial | Back/forward shipped; durable deep links and open-node stack remain open |
+| Command palette and quick add | Partial | Quick add + Ctrl/Cmd shortcuts shipped; unified command palette remains open |
+| Back/forward mouse/keyboard navigation | Shipped | Alt+Left/Right and native history verified live |
 | Settings, workspace management, feature toggles | Missing | Add native settings surfaces |
 | Import, export, Trash, Archived | Missing | Add real read/write/download flows |
 | Adaptive compact shell and 200% text | Partial | 390/768/desktop wrapped and live-verified; 200% text still needs a live pass |

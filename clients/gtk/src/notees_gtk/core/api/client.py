@@ -555,19 +555,29 @@ class NoteesClient:
         """
         return normalize_user_prefs(self._get_json("/api/me/prefs"))
 
-    def patch_prefs(self, *, cards_algorithm: CardsAlgorithm) -> UserPrefs:
-        """Merge-patch the account's prefs (``PUT /api/me/prefs ``, the
-        ``client-server.ts `` ``patchPrefs `` port); this slice carries the
-        ``cardsAlgorithm `` scalar the hub selector writes. The server's
-        normalized answer is returned.
+    def patch_prefs(
+        self,
+        *,
+        cards_algorithm: CardsAlgorithm | None = None,
+        favorites: tuple[str, ...] | None = None,
+        recents: tuple[str, ...] | None = None,
+    ) -> UserPrefs:
+        """Merge-patch UI prefs, preserving every field not supplied.
 
         Raises:
             ValueError: ``cards_algorithm `` is not ``"sm2" ``/ ``"fsrs" ``.
             ApiError: The request failed.
         """
-        if cards_algorithm not in ("sm2", "fsrs"):
+        if cards_algorithm is not None and cards_algorithm not in ("sm2", "fsrs"):
             raise ValueError(f"cards_algorithm must be 'sm2' or 'fsrs', got {cards_algorithm!r}")
-        data = self._send("PUT", "/api/me/prefs", json={"cardsAlgorithm": cards_algorithm}).json()
+        body: dict[str, Any] = {}
+        if cards_algorithm is not None:
+            body["cardsAlgorithm"] = cards_algorithm
+        if favorites is not None:
+            body["favorites"] = list(favorites)
+        if recents is not None:
+            body["recents"] = list(recents)
+        data = self._send("PUT", "/api/me/prefs", json=body).json()
         return normalize_user_prefs(data)
 
     # ------------------------------------------------------------------- relay

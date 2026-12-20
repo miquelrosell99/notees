@@ -30,6 +30,8 @@ __all__ = [
     "load_config",
     "load_graph_color_groups",
     "load_tasks_section",
+    "load_favorites",
+    "load_recents",
     "is_workspace_fingerprint_verified",
     "save_actor_id",
     "save_api_key",
@@ -37,6 +39,8 @@ __all__ = [
     "save_config",
     "save_graph_color_groups",
     "save_tasks_section",
+    "save_favorites",
+    "save_recents",
     "set_workspace_fingerprint_verified",
 ]
 
@@ -246,6 +250,32 @@ def save_tasks_section(value: str) -> None:
     """Persist the Tasks-hub scope selection (device state, never an op)."""
     raw = _read_raw()
     raw["tasks_section"] = value
+    _write_raw(raw)
+
+
+def load_favorites() -> tuple[str, ...]:
+    """Read device-cached favorite node ids for the honest offline answer."""
+    value = _read_raw().get("favorites")
+    return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
+
+
+def save_favorites(value: tuple[str, ...]) -> None:
+    """Persist favorite node ids as device-local UI state."""
+    raw = _read_raw()
+    raw["favorites"] = list(value)
+    _write_raw(raw)
+
+
+def load_recents() -> tuple[str, ...]:
+    """Read device-cached recent node ids, most recently opened first."""
+    value = _read_raw().get("recents")
+    return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
+
+
+def save_recents(value: tuple[str, ...]) -> None:
+    """Persist recent node ids as device-local UI state."""
+    raw = _read_raw()
+    raw["recents"] = list(value)
     _write_raw(raw)
 
 

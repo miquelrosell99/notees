@@ -949,6 +949,19 @@ class TestPrefs:
         assert prefs.cards_algorithm == "sm2"
         assert requests[0].method == "PUT"
 
+    def test_patch_prefs_writes_favorites_and_recents_without_scheduler(self) -> None:
+        seen: dict[str, object] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["body"] = _json_body(request)
+            return httpx.Response(200, json={"favorites": ["fav"], "recents": ["recent"], "cardsAlgorithm": "fsrs"})
+
+        client, _ = _make_client(_router({("PUT", "/api/me/prefs"): handler}))
+        prefs = client.patch_prefs(favorites=("fav",), recents=("recent",))
+        assert seen["body"] == {"favorites": ["fav"], "recents": ["recent"]}
+        assert prefs.favorites == ("fav",)
+        assert prefs.recents == ("recent",)
+
     def test_patch_prefs_rejects_a_non_grammar_value_before_any_request(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             raise AssertionError("no request expected")
