@@ -1,29 +1,40 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart' as share_plus;
 
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/source_entry.dart';
 import '../../../domain/services/node_merge_service.dart';
 import '../../../domain/services/source_duplicates.dart';
+import '../../../domain/services/source_matrix.dart';
 import '../../../domain/services/source_service.dart';
+import '../../../domain/services/workflow_service.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/skeletons.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../library/widgets/add_source_sheet.dart';
 import '../widgets/source_duplicates_view.dart';
+import '../widgets/source_matrix_view.dart';
 
 typedef SourcesLoader = Future<SourceLibrary> Function();
 typedef SourceOpener = Future<void> Function(SourceEntry source);
 typedef SourceAdder = Future<void> Function();
 typedef SourceTypeEnabler = Future<void> Function(String classKey);
 typedef SourcesQueryChanged = void Function(Uri uri);
+typedef SourceMatrixLoader =
+    Future<SourceMatrixData> Function(List<String> ids);
+typedef MatrixShareHandler = Future<void> Function(String csv);
+typedef ComparisonLauncher = Future<void> Function();
 
 class SourcesScreen extends StatefulWidget {
   const SourcesScreen({
@@ -31,23 +42,34 @@ class SourcesScreen extends StatefulWidget {
     this.initialQuery = '',
     this.initialType,
     this.initialSort,
+    this.initialMatrixIds,
     this.loader,
     this.opener,
     this.adder,
     this.typeEnabler,
     this.onQueryChanged,
     this.mergeLauncher,
+    this.matrixLoader,
+    this.matrixShareHandler,
+    this.comparisonLauncher,
   });
+
+  @visibleForTesting
+  static share_plus.SharePlus? debugShareClient;
 
   final String initialQuery;
   final String? initialType;
   final SourceSort? initialSort;
+  final List<String>? initialMatrixIds;
   final SourcesLoader? loader;
   final SourceOpener? opener;
   final SourceAdder? adder;
   final SourceTypeEnabler? typeEnabler;
   final SourcesQueryChanged? onQueryChanged;
   final SourceMergeLauncher? mergeLauncher;
+  final SourceMatrixLoader? matrixLoader;
+  final MatrixShareHandler? matrixShareHandler;
+  final ComparisonLauncher? comparisonLauncher;
 
   @override
   State<SourcesScreen> createState() => _SourcesScreenState();
@@ -64,6 +86,12 @@ class _SourcesScreenState extends State<SourcesScreen> {
       ? null
       : widget.initialType;
   late SourceSort? _sort = widget.initialSort;
+  late List<String>? _matrixIds = widget.initialMatrixIds;
+  SourceMatrixData _matrix = const SourceMatrixData([], []);
+  final _selectedMatrixFields = <String>{};
+  bool _matrixLoading = false;
+  bool _comparisonBusy = false;
+  WorkflowState _workflowState = WorkflowState.available;
   bool _loading = true;
   bool _hiddenOpen = false;
   bool _duplicates = false;
@@ -96,6 +124,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
         }
         _error = null;
       });
+      if (_matrixIds != null) await _loadMatrix();
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } finally {
@@ -110,6 +139,37 @@ class _SourcesScreenState extends State<SourcesScreen> {
     ).load();
   }
 
+  Future<void> _loadMatrix() async {
+    final ids = _matrixIds;
+    if (ids == null) return;
+    if (mounted) setState(() => _matrixLoading = true);
+    try {
+      final loader = widget.matrixLoader ?? _loadProductionMatrix;
+      final matrix = await loader(ids);
+      if (widget.comparisonLauncher == null && mounted) {
+        final auth = context.read<AuthProvider>();
+        final state = await WorkflowService(auth.syncService!).state();
+        if (mounted) {
+          setState(() {
+            _matrix = matrix;
+            _workflowState = state;
+          });
+        }
+      } else if (mounted) {
+        setState(() => _matrix = matrix);
+      }
+    } finally {
+      if (mounted) setState(() => _matrixLoading = false);
+    }
+  }
+
+  Future<SourceMatrixData> _loadProductionMatrix(List<String> ids) {
+    final auth = context.read<AuthProvider>();
+    return SourceMatrixService(
+      NodeRepository(dio: auth.dio!, syncService: auth.syncService),
+    ).load(ids);
+  }
+
   List<SourceEntry> get _visible => sortSourceEntries([
     for (final source in _library.entries)
       if (source.matches(_query, _type)) source,
@@ -122,6 +182,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
         'type': ?_type,
         if (_query.isNotEmpty) 'q': _query,
         if (_sort != null) 'sort': _sort!.queryValue,
+        if (_matrixIds != null) 'mode': 'matrix',
+        if (_matrixIds?.isNotEmpty == true) 'ids': _matrixIds!.join(','),
       },
     );
     final callback = widget.onQueryChanged;
@@ -206,6 +268,91 @@ class _SourcesScreenState extends State<SourcesScreen> {
     ).enableType(classKey);
   }
 
+  Future<void> _addMatrixSource() async {
+    final picked = await showModalBottomSheet<SourceEntry>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.7,
+        child: SourcePickerSheet(
+          sources: [
+            for (final source in _library.entries)
+              if (_matrixIds?.contains(source.id) != true) source,
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _matrixIds = [...?_matrixIds, picked.id]);
+    _syncQuery();
+    await _loadMatrix();
+  }
+
+  Future<void> _removeMatrixSource(String id) async {
+    setState(
+      () => _matrixIds = [
+        for (final current in _matrixIds ?? const <String>[])
+          if (current != id) current,
+      ],
+    );
+    _syncQuery();
+    await _loadMatrix();
+  }
+
+  Future<void> _newComparison() async {
+    if (_comparisonBusy) return;
+    setState(() => _comparisonBusy = true);
+    try {
+      final launcher = widget.comparisonLauncher;
+      if (launcher != null) {
+        await launcher();
+        return;
+      }
+      final auth = context.read<AuthProvider>();
+      final workflows = WorkflowService(auth.syncService!);
+      if (_workflowState != WorkflowState.installed) {
+        await workflows.materialize('enabled');
+      }
+      final id = await workflows.createComparison(_matrixIds ?? const []);
+      if (mounted) await context.push('${Routes.editor}/$id');
+      if (mounted) await _loadMatrix();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not create comparison: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _comparisonBusy = false);
+    }
+  }
+
+  Future<void> _exportMatrix() async {
+    final fields = [
+      for (final field in _matrix.fields)
+        if (_selectedMatrixFields.contains(field.schemaId)) field,
+    ];
+    final csv = matrixCsv(fields, _matrix.rows);
+    final handler = widget.matrixShareHandler ?? _shareProductionMatrix;
+    await handler(csv);
+  }
+
+  Future<void> _shareProductionMatrix(String csv) async {
+    final directory = await getTemporaryDirectory();
+    final file = await File(
+      p.join(directory.path, 'sources-matrix.csv'),
+    ).writeAsString(csv, flush: true);
+    await (SourcesScreen.debugShareClient ?? share_plus.SharePlus.instance)
+        .share(
+          share_plus.ShareParams(
+            files: [share_plus.XFile(file.path, mimeType: 'text/csv')],
+            subject: 'Notees literature matrix',
+            fileNameOverrides: const ['sources-matrix.csv'],
+          ),
+        );
+  }
+
   Future<void> _merge(SourceDuplicateGroup group) async {
     final launcher = widget.mergeLauncher;
     if (launcher != null) {
@@ -228,9 +375,19 @@ class _SourcesScreenState extends State<SourcesScreen> {
     if (merged == true && mounted) await _load();
   }
 
+  void _toggleMatrixView() {
+    setState(() => _matrixIds = _matrixIds == null ? [] : null);
+    _syncQuery();
+  }
+
+  void _toggleDuplicatesView() {
+    setState(() => _duplicates = !_duplicates);
+  }
+
   @override
   Widget build(BuildContext context) {
     final visible = _visible;
+    final compact = MediaQuery.of(context).size.width < 600;
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -242,13 +399,52 @@ class _SourcesScreenState extends State<SourcesScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            key: const ValueKey('source-duplicates'),
-            tooltip: _duplicates ? 'Show source library' : 'Show duplicates',
-            isSelected: _duplicates,
-            onPressed: () => setState(() => _duplicates = !_duplicates),
-            icon: Icon(MdiIcons.contentDuplicate),
-          ),
+          if (compact)
+            PopupMenuButton<String>(
+              key: const ValueKey('source-view-options'),
+              tooltip: 'Source views',
+              icon: Icon(MdiIcons.dotsVertical),
+              onSelected: (value) {
+                if (value == 'matrix') _toggleMatrixView();
+                if (value == 'duplicates') _toggleDuplicatesView();
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  key: const ValueKey('source-matrix'),
+                  value: 'matrix',
+                  child: Text(
+                    _matrixIds == null
+                        ? 'Show comparison matrix'
+                        : 'Show source library',
+                  ),
+                ),
+                PopupMenuItem(
+                  key: const ValueKey('source-duplicates'),
+                  value: 'duplicates',
+                  child: Text(
+                    _duplicates ? 'Show source library' : 'Show duplicates',
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            IconButton(
+              key: const ValueKey('source-matrix'),
+              tooltip: _matrixIds == null
+                  ? 'Show comparison matrix'
+                  : 'Show source library',
+              isSelected: _matrixIds != null,
+              onPressed: _toggleMatrixView,
+              icon: Icon(MdiIcons.compare),
+            ),
+            IconButton(
+              key: const ValueKey('source-duplicates'),
+              tooltip: _duplicates ? 'Show source library' : 'Show duplicates',
+              isSelected: _duplicates,
+              onPressed: _toggleDuplicatesView,
+              icon: Icon(MdiIcons.contentDuplicate),
+            ),
+          ],
           IconButton(
             key: const ValueKey('source-add'),
             tooltip: 'Add source',
@@ -397,7 +593,26 @@ class _SourcesScreenState extends State<SourcesScreen> {
               ),
           ],
         ),
-        if (_duplicates)
+        if (_matrixIds != null)
+          _matrixLoading
+              ? const Center(child: CircularProgressIndicator())
+              : SourceMatrixView(
+                  fields: _matrix.fields,
+                  rows: _matrix.rows,
+                  selectedFields: _selectedMatrixFields,
+                  onAdd: _addMatrixSource,
+                  onRemove: _removeMatrixSource,
+                  onToggleField: (schemaId) => setState(() {
+                    if (!_selectedMatrixFields.add(schemaId)) {
+                      _selectedMatrixFields.remove(schemaId);
+                    }
+                  }),
+                  onExport: _exportMatrix,
+                  onNewComparison: _newComparison,
+                  researchInstalled: _workflowState == WorkflowState.installed,
+                  comparisonBusy: _comparisonBusy,
+                )
+        else if (_duplicates)
           SourceDuplicatesView(
             groups: groupSourceDuplicates(visible),
             onMerge: _merge,
@@ -415,6 +630,29 @@ class _SourcesScreenState extends State<SourcesScreen> {
   }
 
   Widget _buildTable(List<SourceEntry> visible) {
+    if (_matrixIds != null) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: _matrixLoading
+            ? const Center(child: CircularProgressIndicator())
+            : SourceMatrixView(
+                fields: _matrix.fields,
+                rows: _matrix.rows,
+                selectedFields: _selectedMatrixFields,
+                onAdd: _addMatrixSource,
+                onRemove: _removeMatrixSource,
+                onToggleField: (schemaId) => setState(() {
+                  if (!_selectedMatrixFields.add(schemaId)) {
+                    _selectedMatrixFields.remove(schemaId);
+                  }
+                }),
+                onExport: _exportMatrix,
+                onNewComparison: _newComparison,
+                researchInstalled: _workflowState == WorkflowState.installed,
+                comparisonBusy: _comparisonBusy,
+              ),
+      );
+    }
     if (_duplicates) {
       return ListView(
         padding: const EdgeInsets.all(16),

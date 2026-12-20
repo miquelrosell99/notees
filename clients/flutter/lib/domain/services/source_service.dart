@@ -7,7 +7,7 @@ import '../models/source_entry.dart';
 import 'citekey.dart';
 import 'citekey_derive.dart';
 
-final Map<String, String> _sourceTypeClassUuids = Map.unmodifiable({
+final Map<String, String> sourceTypeClassUuids = Map.unmodifiable({
   for (final entry in systemClassExtends.entries)
     if (entry.value.contains('source'))
       entry.key: systemClassSeedUuids[entry.key]!,
@@ -23,7 +23,7 @@ class SourceService {
     final labels = <String, String>{'source': 'Source'};
     final active = <String, bool>{};
     final idToKey = <String, String>{};
-    for (final entry in _sourceTypeClassUuids.entries) {
+    for (final entry in sourceTypeClassUuids.entries) {
       idToKey[entry.value] = entry.key;
       final classNode = await _repo.getCachedNode(entry.value);
       labels[entry.key] = classNode?.displayName.isNotEmpty == true
@@ -46,7 +46,7 @@ class SourceService {
         for (final classId in {...node.classesUuid, ...closure})
           ?idToKey[classId],
       };
-      final orderedKeys = _sourceTypeClassUuids.keys
+      final orderedKeys = sourceTypeClassUuids.keys
           .where(typeKeys.contains)
           .toList();
       final classKey = orderedKeys.isEmpty
@@ -124,7 +124,7 @@ class SourceService {
       }
     }
     final facets = [
-      for (final key in _sourceTypeClassUuids.keys)
+      for (final key in sourceTypeClassUuids.keys)
         SourceFacet(
           classKey: key,
           label: labels[key] ?? key,
@@ -136,7 +136,7 @@ class SourceService {
   }
 
   Future<void> enableType(String classKey) async {
-    final classId = _sourceTypeClassUuids[classKey];
+    final classId = sourceTypeClassUuids[classKey];
     if (classId == null) throw ArgumentError.value(classKey, 'classKey');
     await _repo.syncService!.emitLocal(
       opType: 'object.update',

@@ -282,6 +282,9 @@ void main() {
     testWidgets('Duplicates mode launches the matching cluster', (
       tester,
     ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final rows = [
         _source('a', doi: '10.1/same'),
         _source('b', doi: '10.1/same'),
@@ -296,6 +299,8 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('source-view-options')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('source-duplicates')));
       await tester.pumpAndSettle();

@@ -59,12 +59,14 @@ import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/contact_service.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
+import 'package:notees/domain/services/workflow_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/assets/screens/assets_screen.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/contacts/screens/contacts_screen.dart';
 import 'package:notees/features/editor/screens/node_editor_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
+import 'package:notees/features/editor/widgets/embed_ref_view.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
 import 'package:notees/features/editor/widgets/table_grid_editor.dart';
@@ -74,6 +76,7 @@ import 'package:notees/features/graph/widgets/graph_canvas.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
+import 'package:notees/features/sources/screens/sources_screen.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
 import 'package:notees/shared/views/collection_grouped_view.dart';
 import 'package:notees/shared/views/node_list_view.dart';
@@ -890,6 +893,8 @@ Future<void> main() async {
       );
       await pause('04d-sources-compact', size: '390x844');
       await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const ValueKey('source-view-options')));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('source-duplicates')));
       await waitUntil(
         tester,
@@ -929,7 +934,74 @@ Future<void> main() async {
       final restored = await repo.getCachedNode(discardedId);
       expect(restored!.isArchived || restored.isDeleted, isFalse);
 
-      for (final id in [article.nodeUuid, duplicate.nodeUuid, book.nodeUuid]) {
+      final matrixSharePlatform = _AuditSharePlatform();
+      SourcesScreen.debugShareClient = share_plus.SharePlus.custom(
+        matrixSharePlatform,
+      );
+      addTearDown(() => SourcesScreen.debugShareClient = null);
+      GoRouter.of(shellContext(tester)).pushReplacement(
+        '/sources?mode=matrix&ids=${article.nodeUuid},${book.nodeUuid}',
+      );
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('matrix-grid'))),
+        waitingFor: 'the literature matrix',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('matrix-field-${SystemPropertyUuids.authors}')),
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey('matrix-field-${SystemPropertyUuids.publicationTitle}'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await captureSources('04e1-source-matrix', '390x844');
+      await captureSources('04e2-source-matrix-tablet', '768x1024');
+      await captureSources('04e3-source-matrix-desktop', '1440x900');
+      await tester.tap(find.byKey(const ValueKey('matrix-export')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(matrixSharePlatform.params, hasLength(1));
+      final matrixParams = matrixSharePlatform.params.single;
+      expect(matrixParams.fileNameOverrides, ['sources-matrix.csv']);
+      final matrixCsv = await File(
+        matrixParams.files!.single.path,
+      ).readAsString();
+      expect(matrixCsv, contains('The Test Article'));
+      expect(matrixCsv, contains('Curie, Marie'));
+      await tester.tap(find.byKey(const ValueKey('matrix-new-comparison')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeEditorScreen)),
+        maxSteps: 160,
+        waitingFor: 'the Research workflow and comparison editor',
+      );
+      final comparison = (await auth.syncService!.cache
+          .getClassMembersClosure(comparisonClassId)).singleWhere(
+        (node) =>
+            node.displayName ==
+            'Comparison — The Test Article vs Notes on the Analytical Engine',
+      );
+      expect(comparison.classesUuid, contains(comparisonClassId));
+      expect(await auth.syncService!.cache.getChildren(comparison.uuid), hasLength(2));
+      final editorTree = tester.widget<BlockTreeEditor>(
+        find.byType(BlockTreeEditor),
+      );
+      debugPrint(
+        'COMPARISON-EMBEDS sync=${editorTree.syncService != null} '
+        'views=${find.byType(EmbedRefView).evaluate().length} '
+        'names=${editorTree.roots.map((root) => root.node.name).toList()}',
+      );
+      expect(find.byType(EmbedRefView), findsNWidgets(2));
+      await captureSources('04e4-source-comparison', '390x844');
+      await popTop(tester);
+
+      for (final id in [
+        comparison.uuid,
+        article.nodeUuid,
+        duplicate.nodeUuid,
+        book.nodeUuid,
+      ]) {
         await auth.syncService!.emitLocal(
           opType: 'object.delete',
           payload: OperationPayloads.objectDelete(

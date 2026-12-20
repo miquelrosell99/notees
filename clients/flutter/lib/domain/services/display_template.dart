@@ -175,6 +175,9 @@ class DisplayTemplateResolver {
     ).firstMatch(resolveNodeDisplayName(target))?.group(0);
   }
 
+  Future<String> displayPropertyValue(EffectiveProperty property) =>
+      _displayValue(property);
+
   Future<String> _displayValue(EffectiveProperty property) async {
     final value = property.value;
     if (value == null || value == '' || (value is List && value.isEmpty)) {
