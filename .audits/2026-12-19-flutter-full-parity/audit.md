@@ -120,7 +120,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
 | Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
-| Page context | Local graph/TOC/activity/history/comments | Native TOC/activity/comments + lazy offline history/snapshot restore shipped; local graph open | Partial |
+| Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
@@ -235,6 +235,26 @@ overlay/widget behavior still needs an Android device pass.
   no blank heading rows remain. The post-rebase strict editor walk completes
   with `stepFailed=false`, covering the real TOC jump, Activity, comments,
   snapshot restore, reading modes, selection, paste/join, and query/shelve flows.
+
+## Local graph continuation
+
+- Local graph resolves alias anchors to their terminal and BFS-truncates the
+  existing typed topology at depth 1–3. The disclosure runs no topology read
+  while collapsed; depth changes and store notifications refresh only while
+  expanded. The deterministic GraphCanvas opens nodes, with explicit empty
+  and error states.
+- Five focused tests pin BFS node/edge truncation, alias neighborhoods,
+  collapsed read avoidance, expanded-only depth/store refresh, viewport refit,
+  and isolated guidance. `flutter analyze` is clean and the full `flutter test`
+  suite passes 1,634 tests. The canvas refits whenever
+  its constraints change, so tablet-mounted graphs also fit after phone resizes.
+- The isolated capture `captures/after-local-graph/02h5-local-graph-empty.png`
+  shows the depth control, zero counts, and expansion guidance above the
+  persistent shelve. Connected evidence in
+  `captures/after-local-graph-phone-first/02i2a-local-graph.png`,
+  `02i2b-local-graph-tablet.png`, and `02i2c-local-graph-desktop.png` shows
+  both nodes, their labels, and the structural edge at all three widths. The
+  strict editor walk completes with `stepFailed=false`.
 
 ## Final verification
 

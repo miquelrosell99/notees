@@ -31,6 +31,7 @@ not mean a feature is complete.
 | Assets and voice recording | Asset pipeline | Shipped |
 | Embeds (live read-only transclusion + cards) | `EmbedView` / `EmbedCardView` | Shipped — lone-block full subtree, small/wide cards, cycle/unavailable guards, offline reads |
 | Templates and tables | Page surfaces | Partial/in progress |
+| Local graph | `LocalGraphCard` | Shipped — lazy depth 1–3 BFS, alias-terminal anchors, live expanded-only refresh, interactive canvas, node opening, empty/error states |
 | Table of content and Activity | `sidebarToc.ts` / `ActivityLogSection` | Shipped — heading-only one-level TOC with scroll jumps, node-scoped Created/Edited stamps, recursive loading, visible heading rendering and Markdown round-trip |
 | Comments and version history | `CommentsSection` / `VersionHistorySection` | Shipped — recursive threads, replies/delete/open, body exclusion, lazy local-archive history, snapshot previews and offline restore |
 | Full property and class editing | Metadata surfaces | Partial |
