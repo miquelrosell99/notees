@@ -904,6 +904,20 @@ class NoteesClient:
         data = self._get_json(f"{RELAY_V2_BASE}/stats", params={"workspaceId": workspace_id})
         return RelayStats.model_validate(data)
 
+    # ---------------------------------------------------------- source metadata
+
+    def resolve_source(self, kind: str, value: str) -> dict[str, Any]:
+        """Resolve one classified source input through the server's provider boundary."""
+        if kind not in {"doi", "isbn", "arxiv", "pmid", "ads", "url"}:
+            raise ValueError(f"unsupported source identifier kind: {kind}")
+        if kind == "url":
+            data = self._send("POST", "/api/resolve/pdf", params={"url": value}).json()
+        else:
+            data = self._get_json("/api/resolve", params={kind: value})
+        if not isinstance(data, dict):
+            raise ValueError("malformed source resolver response")
+        return data
+
     # ----------------------------------------------------------------- assets
 
     def post_asset(

@@ -66,6 +66,7 @@ from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_langu
 from notees_gtk.core.query.search import search_wire
 from notees_gtk.core.recording import RecordingLibrary, drain_recordings, save_recording
 from notees_gtk.core.shared_space_runtime import SharedSpaceRuntime
+from notees_gtk.core.source_resolver import ResolvedSource, resolve_source_input
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
 from notees_gtk.core.sync.engine import EnvelopeCrypto, SyncEngine
 from notees_gtk.core.tasks import (
@@ -156,6 +157,8 @@ from notees_gtk.ui.query_tokens import content_update_envelope, update_query_tok
 from notees_gtk.ui.quick_capture import QuickCaptureDialog
 from notees_gtk.ui.recording_dialog import VoiceRecorderDialog
 from notees_gtk.ui.review_session import LoadedCard, ReviewSessionDialog
+from notees_gtk.ui.source_dialog import SourceDialog
+from notees_gtk.ui.source_ops import find_source_duplicate, resolved_source_envelopes
 from notees_gtk.ui.tag_ops import (
     renders_with_document_chrome,
     tag_assign_candidates,
@@ -1070,7 +1073,32 @@ class NoteesWindow(Adw.ApplicationWindow):
         ]
 
     def _on_create_source(self) -> None:
-        self._prompt_for_name("New source", "Untitled source", self._create_source_named)
+        client = self._require_client()
+        store = self._require_store()
+        if client is None or store is None or self._workspace_id is None:
+            return
+        workspace_id = self._workspace_id
+        SourceDialog(
+            resolve=lambda raw: resolve_source_input(client, raw),
+            find_duplicate=lambda record: find_source_duplicate(store, workspace_id, record),
+            on_create=self._create_resolved_source,
+            on_manual=lambda: self._prompt_for_name("New source", "Untitled source", self._create_source_named),
+            on_open=self._open_node,
+        ).present(self)
+
+    def _create_resolved_source(self, record: ResolvedSource) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelopes = resolved_source_envelopes(
+            record,
+            store=store,
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            clock=self._clock,
+        )
+        self._write_and_open(envelopes, str(envelopes[0].payload["objectId"]), "Source created — syncing…")
 
     def _create_source_named(self, title: str) -> None:
         self._create_library_node(title, system_class_uuid("web_page"), "Source created — syncing…")

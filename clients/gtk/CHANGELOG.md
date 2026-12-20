@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(core,ui): add resolver-backed source creation.** Add source classifies DOI, ISBN, arXiv, PMID, ADS, and PDF URL inputs, fetches through the relay's provider boundary, previews the unified record, and keeps manual creation available. Resolved creates self-heal missing schemas and class bindings, write typed year-node publication dates and bibliographic fields, and offer Open existing or Create anyway for duplicate identifiers.
+  - Verification: full GTK suite 2,075 passed; changed source/tests pass ruff and mypy covers 122 source files; all 23 canonical classifier vectors, real DOI creation with ten persisted properties, zero pending/quarantined operations, and live duplicate choices/navigation.
+  - Files: `src/notees_gtk/{core,ui}`, `tests/test_source_resolver.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(core,ui): add durable native voice recording.** The header microphone and command palette record PipeWire audio with pause/resume, labeled flags, and takes that continue while the dialog is closed. A workspace-scoped local library preserves audio and metadata across offline failure and retries on workspace open. Successful drains seal/upload CAS bytes and author an asset node, embedded audio block, and editable bookmark blocks. Recorder failures stay visible, status controls keep a stable layout, and the microphone icon restores after save.
   - Verification: full GTK suite 2,049 passed; changed source/tests pass ruff and mypy covers 119 source files; real-dialog GStreamer test-tone acceptance with pause/flag/background/save/restart, zero pending/quarantined operations, and independent decrypted RIFF/WAVE readback. The headless host had no capturable microphone target.
   - Files: `src/notees_gtk/{core,ui}`, `tests/test_recording.py`, `README.md`, `AGENTS.md`, `PKGBUILD`, `docs/feature-parity.md`, `CHANGELOG.md`.
