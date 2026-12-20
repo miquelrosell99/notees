@@ -8,11 +8,13 @@ from typing import Any
 
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.content import parse_content_ast, plaintext_excerpt
+from notees_gtk.core.protocol.features import system_class_uuid
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.data.store import NodeRow
+from notees_gtk.ui.context_model import property_set_envelope
 from notees_gtk.ui.editor_ops import create_envelope
 
-__all__ = ["markdown_for_node", "markdown_import_envelopes", "serialize_inline"]
+__all__ = ["bibtex_for_sources", "markdown_for_node", "markdown_import_envelopes", "serialize_inline", "vcard_for_contacts", "vcard_import_envelopes"]
 
 
 def serialize_inline(content: str | Sequence[Any] | None) -> str:
@@ -123,3 +125,127 @@ def markdown_import_envelopes(
         for deeper in [key for key in previous if key > depth]:
             previous[deeper] = None
     return envelopes
+
+
+def vcard_for_contacts(rows: Sequence[NodeRow], properties: dict[str, dict[str, Any]]) -> str:
+    """Export contacts as vCard 3.0 with names and communication channels."""
+    cards: list[str] = []
+    for row in rows:
+        props = properties.get(row.id, {})
+        cards.extend(
+            [
+                "BEGIN:VCARD",
+                "VERSION:3.0",
+                f"FN:{row.content_plain or 'Untitled'}",
+                f"N:{props.get('familyName', '')};{props.get('givenName', '')};;;",
+                *(f"EMAIL:{value}" for value in _values(props.get("email"))),
+                *(f"TEL:{value}" for value in _values(props.get("phone"))),
+                "END:VCARD",
+            ]
+        )
+    return "\n".join(cards) + "\n"
+
+
+def vcard_import_envelopes(
+    text: str,
+    *,
+    schema_ids: dict[str, str],
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    clock: Clock,
+) -> list[RelayEnvelope]:
+    """Create one person and typed channel properties per vCard."""
+    envelopes: list[RelayEnvelope] = []
+    for raw_card in text.replace("\r\n", "\n").split("BEGIN:VCARD"):
+        if "END:VCARD" not in raw_card:
+            continue
+        fields: dict[str, list[str]] = {}
+        for line in raw_card.splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            fields.setdefault(key.upper(), []).append(value)
+        full_name = fields.get("FN", [""])[0].strip()
+        if not full_name:
+            continue
+        created = create_envelope(
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            device_id=device_id,
+            parent_id=None,
+            content_ast=[{"type": "text", "text": full_name}],
+            class_ids=[schema_ids["personClassId"]],
+            clock=clock,
+            embedded=False,
+        )
+        node_id = str(created.payload["objectId"])
+        envelopes.append(created)
+        given = full_name.split(" ", 1)[0]
+        family = full_name.split(" ")[-1] if " " in full_name else ""
+        for key, value in (("givenName", given), ("familyName", family)):
+            if value and key in schema_ids:
+                envelopes.append(
+                    property_set_envelope(
+                        workspace_id=workspace_id,
+                        actor_id=actor_id,
+                        device_id=device_id,
+                        node_id=node_id,
+                        schema_id=schema_ids[key],
+                        idx=0,
+                        value=value,
+                        clock=clock,
+                    )
+                )
+        for key, schema_key in (("EMAIL", "email"), ("TEL", "phone")):
+            for index, value in enumerate(fields.get(key, [])):
+                if schema_key in schema_ids:
+                    envelopes.append(
+                        property_set_envelope(
+                            workspace_id=workspace_id,
+                            actor_id=actor_id,
+                            device_id=device_id,
+                            node_id=node_id,
+                            schema_id=schema_ids[schema_key],
+                            idx=index,
+                            value=value,
+                            clock=clock,
+                        )
+                    )
+    return envelopes
+
+
+def bibtex_for_sources(rows: Sequence[NodeRow], properties: dict[str, dict[str, Any]], citekeys: dict[str, str]) -> str:
+    """Export sources as BibTeX entries with citekeys and common fields."""
+    entries: list[str] = []
+    for row in rows:
+        props = properties.get(row.id, {})
+        key = citekeys.get(row.id) or row.id.replace("-", "")
+        entry_type = "book" if system_class_uuid("book") in row.class_ids else "article"
+        fields = [f"title = {{{row.content_plain}}}"]
+        for field, name in (("authors", "author"), ("publicationDate", "year"), ("url", "url"), ("doi", "doi")):
+            value = _scalar(props.get(field))
+            if value:
+                fields.append(f"{name} = {{{value}}}")
+        entries.append(f"@{entry_type}{{{key},\n  " + ",\n  ".join(fields) + "\n}")
+    return "\n\n".join(entries) + "\n"
+
+
+def _values(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    if value is None or isinstance(value, dict):
+        return []
+    return [str(value)] if str(value) else []
+
+
+def _scalar(value: Any) -> str:
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value)
+    if isinstance(value, dict):
+        if "nodeId" in value:
+            return str(value["nodeId"])
+        if "start" in value:
+            return _scalar(value["start"])
+        return ""
+    return "" if value is None else str(value)

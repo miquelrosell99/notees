@@ -60,6 +60,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Sync now completed; verified rebuild replayed 90 nodes with `rebuild_pending = 0` and zero pending outbox. Sync exposes cursor, pending/quarantine counts, outbox records, and rebuild controls.
 - Full gate after this slice: **1,991 passed / 4 skipped**, ruff and mypy clean across 98 source files.
 
+## Library and collection evidence
+
+- Sources created Native client research and exported BibTeX with the correct title. Read later exposed the same web source.
+- Grace Hopper exported to vCard; importing a channel-bearing vCard created a second person with Given name, Family name, Email, and Phone through normalized schema lookup.
+- A sealed text asset uploaded through the accessible path picker, appeared in Assets with Open/Download/Delete, decrypted to the original bytes, and was deleted with its metadata removed.
+- The structured builder created a saved query. It returned table rows, switched to cards, and exported CSV. External DOI metadata resolution remains open.
+- Full gate after this slice: **1,992 passed / 4 skipped**, ruff and mypy clean across 100 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.

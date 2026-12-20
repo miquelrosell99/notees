@@ -260,7 +260,7 @@ class QueryBuilderDialog(Adw.Dialog):
         scrolled.set_child(self._body)
         root.append(scrolled)
         toolbar.set_content(root)
-        self.set_content(toolbar)
+        self.set_child(toolbar)
 
         # The aggregation JSON hatch (the documented slice-4 escape hatch).
         self._aggregation_buffer = Gtk.TextBuffer()
