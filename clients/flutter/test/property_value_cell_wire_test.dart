@@ -68,6 +68,19 @@ void main() {
     expect(find.text('Beta'), findsOneWidget);
   });
 
+  testWidgets('retired option ids stay readable without breaking the dropdown', (
+    tester,
+  ) async {
+    await _pumpCell(
+      tester,
+      _property('select', options: _options),
+      const ['0192a000-0000-7000-8000-0000000000ff'],
+    );
+
+    expect(find.text('Unavailable option'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('multi_select edits the complete option UUID array', (
     tester,
   ) async {

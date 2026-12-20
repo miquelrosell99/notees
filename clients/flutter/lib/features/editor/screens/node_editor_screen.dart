@@ -69,6 +69,7 @@ import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/property_create_sheet.dart';
 import '../widgets/property_history_sheet.dart';
+import '../widgets/property_settings_sheet.dart';
 import '../widgets/undo_history_sheet.dart';
 import '../widgets/version_history_section.dart';
 
@@ -3524,20 +3525,60 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     });
   }
 
+  Future<void> _openPropertySettings(NodePropertyValue property) async {
+    final draft = await PropertySettingsSheet.show(
+      context,
+      property: property.property,
+      existingNames: {
+        for (final candidate in _assignableProperties) candidate.name,
+        for (final candidate in _properties) candidate.property.name,
+      },
+    );
+    if (draft == null || !mounted) return;
+    await _mutateProperty(
+      Property(
+        id: property.property.id,
+        uuid: property.property.uuid,
+        name: draft.name,
+        type: property.property.type,
+      ),
+      (repo) => repo.updatePropertySchema(
+        propertySchemaId: property.property.uuid,
+        name: draft.name,
+        options: property.property.type == 'select' ||
+                property.property.type == 'multi_select' ||
+                property.property.type == 'selection'
+            ? [for (final option in draft.options) option.toJson()]
+            : null,
+      ),
+    );
+  }
+
   void _showPropertyActions(NodePropertyValue property) {
     final canRemove = property.boundBy == null && !property.property.isReadOnly;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(property.property.name),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(property.property.name),
               subtitle: Text(
                 property.boundBy == null ? 'Node property' : 'From a class',
               ),
+            ),
+            ListTile(
+              key: const ValueKey('property-settings'),
+              leading: Icon(MdiIcons.cogOutline),
+              title: const Text('Property settings'),
+              subtitle: const Text('Rename and edit options'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(_openPropertySettings(property));
+              },
             ),
             ListTile(
               key: const ValueKey('property-history'),
@@ -3601,6 +3642,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                   : null,
             ),
           ],
+        ),
         ),
       ),
     );

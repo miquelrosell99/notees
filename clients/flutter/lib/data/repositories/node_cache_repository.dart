@@ -1668,13 +1668,16 @@ class NodeCacheRepository {
     return (count is int ? count : int.tryParse(count.toString()) ?? 0);
   }
 
-  Future<bool> propertySchemaNameExists(String name) async {
+  Future<bool> propertySchemaNameExists(
+    String name, {
+    String? excludingUuid,
+  }) async {
     final db = await _database.database;
     final rows = await db.query(
       'property_schema',
       columns: ['uuid'],
-      where: 'active = 1 AND lower(name) = lower(?)',
-      whereArgs: [name.trim()],
+      where: 'active = 1 AND lower(name) = lower(?) AND uuid != ?',
+      whereArgs: [name.trim(), excludingUuid ?? ''],
       limit: 1,
     );
     return rows.isNotEmpty;

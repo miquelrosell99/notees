@@ -640,7 +640,35 @@ Future<void> main() async {
         await captureAt('02h4l-property-history-desktop', '1440x900');
         await tester.tap(find.byTooltip('Close history'));
         await tester.pump(const Duration(milliseconds: 300));
-        await removeAuditProperty('Audit created');
+        await tester.tap(find.byTooltip('Audit created actions'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Property settings'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+          find.byKey(const ValueKey('property-settings-name')),
+          'Audit renamed',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('settings-new-option')),
+          'Third',
+        );
+        await tester.tap(find.byTooltip('Add option'));
+        await captureAt('02h4m-property-settings', '390x844');
+        await captureAt('02h4n-property-settings-tablet', '768x1024');
+        await captureAt('02h4o-property-settings-desktop', '1440x900');
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('save-property-settings')),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(find.text('Audit renamed'), findsWidgets);
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Third').last);
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(await typedValue('Audit renamed'), isA<String>());
+        await removeAuditProperty('Audit renamed');
 
         await tester.tap(find.text('Add property'));
         await tester.pump(const Duration(milliseconds: 300));

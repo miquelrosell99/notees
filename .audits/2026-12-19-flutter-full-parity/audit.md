@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/empty/remove + offline value history; schema editing/target scopes/defaults and remaining advanced editors open | Partial lifecycle shipped |
+| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/empty/remove + offline value history; advanced schema editing/target scopes/defaults/conversion and remaining advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -371,6 +371,25 @@ overlay/widget behavior still needs an Android device pass.
   `02h4l-property-history-desktop.png` keep the title, lifecycle labels,
   previews, timestamps, and close action readable at all three widths. The
   complete strict editor walk finishes with `stepFailed=false`.
+
+## Property settings continuation
+
+- Every custom property row now opens a native settings sheet. Rename writes
+  `propertySchema.update` with duplicate-name protection; select/multi-select
+  options preserve existing ids, add new UUID options, and remove options.
+  Retired ids render as disabled Unavailable option entries instead of
+  crashing the dropdown or erasing the stored value.
+- One SQLite regression covers rename/options and duplicate protection, one
+  widget regression covers the settings draft, and one cell regression covers
+  retired-option rendering. All pass, `flutter analyze` is clean, and the full
+  `flutter test` suite passes 1,659 tests.
+- The real settings flow renames the schema, adds and selects Third, and
+  removes the probe. The actions sheet scrolls when its five rows exceed the
+  default height. Reviewed `captures/after-property-settings/02h4m-property-settings.png`,
+  `02h4n-property-settings-tablet.png`, and
+  `02h4o-property-settings-desktop.png` show the rename and all options at the
+  three widths. The complete strict walk finishes with `stepFailed=false` and
+  no layout exceptions.
 
 ## Final verification
 
