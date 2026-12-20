@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | Typed cells + scope-filtered assign/realize/empty/remove; schema/settings/history and advanced editors open | Partial lifecycle shipped |
+| Properties | Full typed editors + assignment/history | Canonical object/datetime/select/multi-select cells + assign/realize/empty/remove; schema/settings/history and remaining advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -307,6 +307,30 @@ overlay/widget behavior still needs an Android device pass.
   fleet widths. The complete strict editor walk finishes with
   `stepFailed=false`, including the older undo, page-context, query, graph, and
   shelve journeys.
+
+## Canonical typed-property continuation
+
+- The native cells now recognize the shipped `object`, `datetime`, `select`,
+  and `multi_select` types alongside legacy aliases. Object/date picks emit
+  canonical `{nodeId}` references, select emits option UUID strings, and
+  multi-select emits the complete UUID array instead of local integer ids.
+- Canonical refs resolve through the existing display-name map. Datetime
+  ranges render canonical start/end slots and write ensured day-node refs;
+  legacy scalar/range encodings remain readable.
+- Five focused widget regressions pin select UUID round-trips, multi-select
+  arrays, object display resolution, datetime commits, and canonical range
+  rendering; a SQLite regression pins wire `{id, label}` option decoding.
+  Together with the four lifecycle/picker regressions, ten focused tests pass,
+  `flutter analyze` is clean, and the full `flutter test` suite passes 1,650
+  tests.
+- The real object/select/multi-select journey verifies the normalized values in
+  the effective SQLite read before removing every probe property. Reviewed
+  `captures/after-typed-properties/02h4c-typed-properties.png`,
+  `02h4d-typed-properties-tablet.png`, and
+  `02h4e-typed-properties-desktop.png` show Beta, two selected options, and the
+  Reading list link with row actions and Add property at all three widths. The
+  complete strict editor walk finishes with `stepFailed=false` after cleanup,
+  including the older undo, page-context, query, graph, and shelve journeys.
 
 ## Final verification
 

@@ -6062,7 +6062,7 @@ class NodeCacheRepository {
     return SelectionOption(
       id: id is int ? id : int.tryParse(id?.toString() ?? '0') ?? 0,
       uuid: uuid,
-      name: (json['name'] as String?) ?? '',
+      name: (json['name'] as String?) ?? (json['label'] as String?) ?? '',
       icon: json['icon'] as String?,
       color: json['color'] as String?,
       sequence: (json['sequence'] as int?) ?? (json['order'] as int?) ?? 0,

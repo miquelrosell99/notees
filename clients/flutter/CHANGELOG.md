@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): write canonical values from typed property cells.** Object and datetime editors now emit `{nodeId}` references, select emits option UUID strings, and multi-select edits the complete UUID array. The cells recognize current wire types alongside legacy aliases, resolve canonical refs to readable names, and render/write datetime range slots. Wire `{id, label}` options now decode their labels correctly.
+  - Verification: full `flutter test` green (1,650 tests, including 6 typed-cell/wire and 4 lifecycle/picker regressions); `flutter analyze` clean; strict real object/select/multi-select walk with SQLite value assertions and 390/768/1440 captures.
+  - Files: `lib/{data/repositories,features/editor}`, `test/{property_value_cell_wire_test.dart,property_lifecycle_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add the native property assignment lifecycle.** Page properties now read assigned, bound-empty, default, and authored rows through the normative effective projection. A searchable scope-filtered picker assigns global schemas and realizes class-bound virtual rows with from-class context. Row actions empty values while preserving the declaration or remove every authored value before unassigning; class-bound and read-only removal stays disabled. Both positional and UUID element addressing are preserved.
   - Verification: full `flutter test` green (1,644 tests, including 4 focused lifecycle/picker regressions); `flutter analyze` clean; strict real-app assign/edit/empty/remove walk green with 390/768/1440 captures.
   - Files: `lib/{data,domain,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
