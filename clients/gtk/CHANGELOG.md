@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): complete adaptive shell and offline acceptance.** Initial compact navigation opens the selected page after the refresh guard, repeated node changes rebuild hosted sections without interrupting creation, and compact/restored chrome works at exact phone, tablet, and desktop widths. Primary controls keep accessible icon-only states, hosted expanders use valid ListBox parents, narrow sections use a drop-down, and offline writes drain after reconnect.
+  - Verification: full GTK gate 2,100 passed; repository-wide ruff and mypy clean across 132 source files; keyboard-only creation with visible focus, 200% native scaling, exact 390/768/1440 layouts, offline/restart readback, and independent fresh-store replay with zero pending/quarantined outbox rows. Malformed historical input rejects loudly. Post-rebase monorepo typecheck/build and all package/server/web/CLI suites passed.
+  - Files: `src/notees_gtk/ui`, `tests/{test_navigation_ops.py,test_page_sections_model.py,test_whiteboard_model.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): complete task/card controls and RR5 recurrence editing.** Tasks adds search, open/closed filters, due/project/status grouping, list/card views, and shared undo. Memorization cards adds search, bucket/title grouping, list/card views, shared undo, and row opening. RR5 editing covers intervals, weekdays, month days, count/until, excluded dates, and completion preservation.
   - Verification: full GTK suite 2,090 passed; changed source/tests pass ruff and mypy covers 132 source files; live four-occurrence weekly rule with an excluded date and zero pending/quarantined operations, plus fresh-card navigation.
   - Files: `src/notees_gtk/{core,ui}`, `tests/test_recurrence_editor.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

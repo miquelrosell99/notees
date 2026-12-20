@@ -19,7 +19,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Back/forward mouse/keyboard navigation | Shipped | Alt+Left/Right and native history verified live |
 | Settings, workspace management, feature toggles | Shipped | General/Trash/Sync pages and all seven feature toggles verified live |
 | Import, export, Trash, Archived | Shipped | Markdown/HTML/DOCX/LaTeX/PDF/CSV/JSON export, Markdown/HTML/DOCX/LaTeX/JSON import, archive/unarchive, restore/permanent delete, and empty-trash controls verified |
-| Adaptive compact shell and 200% text | Partial | 390/768/desktop wrapped and live-verified; 200% text still needs a live pass |
+| Adaptive compact shell and 200% text | Shipped | Exact 390/768/1440 widths, compact/restored chrome, 200% native scaling, and keyboard-only creation verified live |
 
 ## Editor and content
 
