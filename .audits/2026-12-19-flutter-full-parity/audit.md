@@ -128,7 +128,7 @@ overlay/widget behavior still needs an Android device pass.
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
-| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level native sorting shipped for list/cards/table/calendar; ranked board and generic group-by open | Partial |
+| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting and generic date-zoomed group-by shipped for list/cards/table; ranked board open | Partial |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
@@ -627,6 +627,32 @@ overlay/widget behavior still needs an Android device pass.
   `09s2-sorted-list.png`, `09s2-sorted-list-tablet.png`, and
   `09s2-sorted-list-desktop.png` show complete controls and correct ordering
   at all three widths. The final sort-only walk finishes with
+  `stepFailed=false`.
+
+## Collection grouping continuation
+
+- Search's list/card/table collections now share a generic Group by picker
+  with Page, Parent, Tag, Class, Created, Edited, and carried non-text
+  properties. Date axes expose year/month/week/day zoom. Groups render as
+  collapsible sections with counts and preserve multi-sort within each group.
+- Selects follow option order and multi-membership, booleans use True/False,
+  numbers sort numerically, email and referenced nodes sort by text, and date
+  groups follow ISO chronology with correct year-boundary week labels. Empty
+  options drop; no-value groups trail. Structural groups resolve titles from
+  the derived store, and tag/class membership places nodes in every matching
+  group.
+- Five model tests cover select options, multi-membership, booleans, numbers,
+  date zoom, structural titles, and available fields. Two widget tests cover
+  date-zoom selection, collapse, and shrink-wrapped grouped card/table
+  layouts. All 13 focused grouping/sorting tests pass; full `flutter test`
+  passes 1,718 tests and `flutter analyze` is clean.
+- The strict real `/search` walk groups Deep results by Class and verifies
+  Books, Query, and the trailing No class group. Reviewed
+  `captures/after-collection-group/09g1-group-picker.png`,
+  `09g2-grouped-list.png`, `09g2-grouped-list-tablet.png`,
+  `09g2-grouped-list-desktop.png`, `09g3-grouped-cards.png`, and
+  `09g4-grouped-table.png` show readable groups and intact shrink-wrapped
+  bodies at all three widths. The final group-only walk finishes with
   `stepFailed=false`.
 
 ## Final verification

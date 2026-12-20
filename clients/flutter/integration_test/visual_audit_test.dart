@@ -66,7 +66,9 @@ import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
+import 'package:notees/shared/views/collection_grouped_view.dart';
 import 'package:notees/shared/views/node_list_view.dart';
+import 'package:notees/shared/views/node_table_view.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
 import 'package:notees/shared/widgets/sync_status.dart';
 
@@ -450,6 +452,73 @@ Future<void> main() async {
         stepFailed,
         isFalse,
         reason: 'the collection sort walk must complete every step',
+      );
+      return;
+    }
+
+    await step('collection grouping', () async {
+      if (serverMode) return;
+      Future<void> captureGroup(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.search);
+      await waitUntil(tester, () => tester.any(find.byTooltip('Change view')));
+      await tester.enterText(find.byType(TextField).first, 'Deep');
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('collection-group'))),
+        maxSteps: 80,
+        waitingFor: 'the grouping result collection',
+      );
+      await tester.tap(find.byKey(const ValueKey('collection-group')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('group-add-Class')),
+        100,
+        scrollable: find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(Scrollable),
+        ).last,
+      );
+      await tester.tap(find.byKey(const ValueKey('group-add-Class')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await captureGroup('09g1-group-picker', '390x844');
+      await tester.tap(find.byKey(const ValueKey('group-done')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(CollectionGroupedView), findsOneWidget);
+      expect(find.text('Books'), findsOneWidget);
+      expect(find.text('Query'), findsOneWidget);
+      expect(find.text('Class'), findsOneWidget);
+      await captureGroup('09g2-grouped-list', '390x844');
+      await captureGroup('09g2-grouped-list-tablet', '768x1024');
+      await captureGroup('09g2-grouped-list-desktop', '1440x900');
+
+      await tester.tap(find.byTooltip('Change view'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Cards'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(CollectionGroupedView), findsOneWidget);
+      await captureGroup('09g3-grouped-cards', '390x844');
+      await tester.tap(find.byTooltip('Change view'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Table'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(CollectionGroupedView), findsOneWidget);
+      expect(find.byType(NodeTableView), findsAtLeastNWidgets(2));
+      await captureGroup('09g4-grouped-table', '768x1024');
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_GROUP_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the collection grouping walk must complete every step',
       );
       return;
     }
