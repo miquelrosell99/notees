@@ -16,6 +16,7 @@ import '../../domain/services/srs.dart';
 import '../../domain/services/sync_v2_service.dart';
 import './node_cache_repository.dart';
 import '../models/breadcrumb_item.dart';
+import '../models/class_extender.dart';
 import '../models/linked_reference.dart';
 import '../models/node.dart';
 import '../models/page_content.dart';
@@ -604,6 +605,11 @@ class NodeRepository {
       affectedNodeIds: [classUuid],
     );
     await syncService!.flush();
+  }
+
+  Future<List<ClassExtender>> fetchClassExtenders(String classUuid) async {
+    _requireCache();
+    return _cache!.getClassExtenders(classUuid);
   }
 
   Future<({List<ClassBinding> direct, List<ClassBinding> inherited})>

@@ -35,7 +35,7 @@ not mean a feature is complete.
 | Local graph | `LocalGraphCard` | Shipped — lazy depth 1–3 BFS, alias-terminal anchors, live expanded-only refresh, interactive canvas, node opening, empty/error states |
 | Table of content and Activity | `sidebarToc.ts` / `ActivityLogSection` | Shipped — heading-only one-level TOC with scroll jumps, node-scoped Created/Edited stamps, recursive loading, visible heading rendering and Markdown round-trip |
 | Comments and version history | `CommentsSection` / `VersionHistorySection` | Shipped — recursive threads, replies/delete/open, body exclusion, lazy local-archive history, snapshot previews and offline restore |
-| Full property and class editing | Metadata surfaces | Partial — all nine creation types, canonical cells, assign/realize/settings/scopes/defaults/conversion/empty/remove, full parent-set inheritance editing, direct/inherited class binding management with active/pin/preview flags, offline value history; extended-by and remaining advanced editors open |
+| Full property and class editing | Metadata surfaces | Partial — all nine creation types, canonical cells, assign/realize/settings/scopes/defaults/conversion/empty/remove, full parent-set inheritance editing, direct/inherited class binding management with active/pin/preview flags, direct-edge Extended by navigation, offline value history; remaining advanced editors open |
 | displayTemplate and derived-citekey reference titles | `displayTemplateTitle.ts` + sources authority | Shipped — list/card/table/search/picker/breadcrumb chrome, dual-key placeholders, effective properties, refs, deterministic collision handling, content-title/offline fallbacks |
 
 ## Workspace surfaces

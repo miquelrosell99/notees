@@ -884,9 +884,11 @@ Future<void> main() async {
         await removeAuditProperty('Audit renamed');
         final parentClassId = Uuid7.generate();
         final childClassId = Uuid7.generate();
+        final grandchildClassId = Uuid7.generate();
         for (final entry in [
           (parentClassId, 'Audit parent'),
           (childClassId, 'Audit child'),
+          (grandchildClassId, 'Audit grandchild'),
         ]) {
           await auth.syncService!.emitLocal(
             opType: 'class.create',
@@ -1049,7 +1051,45 @@ Future<void> main() async {
             affectedNodeIds: [property.uuid],
           );
         }
-        for (final classId in [childClassId, parentClassId]) {
+        await scopeRepo.setClassExtends(grandchildClassId, [childClassId]);
+        final extenderRoots = await scopeRepo.fetchClassExtenders(parentClassId);
+        expect(extenderRoots.map((row) => row.node.uuid), [childClassId]);
+        expect(
+          extenderRoots.single.children.map((row) => row.node.uuid),
+          [grandchildClassId],
+        );
+        GoRouter.of(
+          shellContext(tester),
+        ).pushReplacement('${Routes.editor}/$parentClassId');
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Extended by')),
+          waitingFor: 'the parent class Extended by section',
+        );
+        await revealBlock(find.text('Extended by'));
+        expect(find.text('Audit child'), findsWidgets);
+        expect(find.text('Audit grandchild'), findsOneWidget);
+        expect(find.byKey(ValueKey('extended-by-$childClassId')), findsOneWidget);
+        expect(
+          find.byKey(ValueKey('extended-by-$grandchildClassId')),
+          findsOneWidget,
+        );
+        await captureAt('02h5h-extended-by', '390x844');
+        await captureAt('02h5i-extended-by-tablet', '768x1024');
+        await captureAt('02h5j-extended-by-desktop', '1440x900');
+        await tester.tap(
+          find.byKey(ValueKey('extended-by-$grandchildClassId')),
+        );
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(find.text('Audit grandchild'), findsWidgets);
+        expect(find.byTooltip('Edit class'), findsOneWidget);
+        GoRouter.of(shellContext(tester)).pop();
+        await tester.pump(const Duration(milliseconds: 700));
+        for (final classId in [
+          grandchildClassId,
+          childClassId,
+          parentClassId,
+        ]) {
           await auth.syncService!.emitLocal(
             opType: 'object.delete',
             payload: OperationPayloads.objectDelete(

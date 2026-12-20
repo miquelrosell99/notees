@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add the Extended by class tree.** Class pages now nest direct extenders beneath their own parents with alphabetical siblings, collapsible branches, and read-only class navigation. The section hides when empty, retains archived identities and diamond branches, and guards against malformed cycles.
+  - Verification: full `flutter test` green (1,685 tests, including 13 focused hierarchy/binding tests); `flutter analyze` clean; strict real three-level hierarchy and grandchild-navigation walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data,features/editor}`, `test/{class_extender_test.dart,extended_by_section_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/classes.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add class binding management.** Class pages now bind scope-eligible schemas or create-and-bind new ones, with direct active/pinned/node-row preview controls, shared schema settings, and confirmed user-schema removal. Inherited rows identify the nearest supplying ancestor without binding toggles. Both groups derive pinned-first alphabetical order; phones use a shelve-safe options sheet and wider layouts expose inline actions.
   - Verification: full `flutter test` green (1,680 tests, including 21 focused binding/property tests); `flutter analyze` clean; strict real bind/toggle/inheritance/removal walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data,features/editor}`, `test/{class_binding_definitions_test.dart,class_bindings_section_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/classes.md`, `.audits/2026-12-19-flutter-full-parity/`.
