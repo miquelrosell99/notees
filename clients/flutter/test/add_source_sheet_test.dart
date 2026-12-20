@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/data/repositories/asset_repository.dart';
 import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/features/library/widgets/add_source_sheet.dart';
 
@@ -39,7 +42,12 @@ void main() {
     opened = [];
   });
 
-  Future<void> pumpSheet(WidgetTester tester, {SourceResolverApi? useResolver}) async {
+  Future<void> pumpSheet(
+    WidgetTester tester, {
+    SourceResolverApi? useResolver,
+    SourcePdfPicker? pickPdf,
+    SourcePdfUploader? uploadPdf,
+  }) async {
     final active = useResolver ?? resolver;
     await tester.pumpWidget(
       MaterialApp(
@@ -52,6 +60,8 @@ void main() {
                     body: AddSourceSheet(
                       dio: Dio(),
                       service: active,
+                      pickPdf: pickPdf,
+                      uploadPdf: uploadPdf,
                       onOpenNode: opened.add,
                     ),
                   )
@@ -167,6 +177,57 @@ void main() {
     expect(resolver.created, 0);
   });
 
+  testWidgets('PDF selection auto-resolves and Create uploads before attaching', (tester) async {
+    final uploads = <File>[];
+    await pumpSheet(
+      tester,
+      pickPdf: () async => XFile('/tmp/paper.pdf'),
+      uploadPdf: (_, file) async {
+        uploads.add(file);
+        return Asset(
+          assetId: 'pdf-asset',
+          hash: 'a' * 64,
+          filename: 'paper.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 100,
+        );
+      },
+    );
+    await tester.tap(find.byKey(const ValueKey('source-pdf-pick')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(resolver.resolvedPdfs, ['/tmp/paper.pdf']);
+    expect(find.text('paper.pdf'), findsWidgets);
+    expect(find.text('The Sheet Article'), findsOneWidget);
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(uploads.single.path, '/tmp/paper.pdf');
+    expect(resolver.lastAttachment?.assetId, 'pdf-asset');
+    expect(resolver.created, 1);
+    expect(opened, ['new-node']);
+  });
+
+  testWidgets('a failed PDF upload creates no source', (tester) async {
+    await pumpSheet(
+      tester,
+      pickPdf: () async => XFile('/tmp/paper.pdf'),
+      uploadPdf: (_, file) async => throw StateError('upload refused'),
+    );
+    await tester.tap(find.byKey(const ValueKey('source-pdf-pick')));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+
+    expect(resolver.created, 0);
+    expect(resolver.lastAttachment, isNull);
+    expect(opened, isEmpty);
+    expect(find.textContaining('Failed to write the source'), findsOneWidget);
+  });
+
 testWidgets('Create blocks and shows an in-button spinner while the write runs (the loading contract: never a silent disable)',
     (tester) async {
   final gate = Completer<SourceCreateResult>();
@@ -209,6 +270,7 @@ class _GatedResolver extends _FakeResolver {
   Future<SourceCreateResult> create({
     required ResolvedSourceRecord record,
     String? parentUuid,
+    Asset? attachment,
   }) {
     created += 1;
     return gate.future;
@@ -222,8 +284,10 @@ class _FakeResolver implements SourceResolverApi {
   String? existingUuid;
   SourceResolveException? failure;
   final List<String> resolvedInputs = [];
+  final List<String> resolvedPdfs = [];
   final List<String> queriedDois = [];
   final List<String> updated = [];
+  Asset? lastAttachment;
   int created = 0;
 
   @override
@@ -231,6 +295,12 @@ class _FakeResolver implements SourceResolverApi {
     resolvedInputs.add(SourceResolverService.normalizeDoi(rawInput));
     final failure = this.failure;
     if (failure != null) throw failure;
+    return record;
+  }
+
+  @override
+  Future<ResolvedSourceRecord> resolvePdf(Dio dio, File file) async {
+    resolvedPdfs.add(file.path);
     return record;
   }
 
@@ -244,8 +314,10 @@ class _FakeResolver implements SourceResolverApi {
   Future<SourceCreateResult> create({
     required ResolvedSourceRecord record,
     String? parentUuid,
+    Asset? attachment,
   }) async {
     created += 1;
+    lastAttachment = attachment;
     return const SourceCreateResult(
       nodeUuid: 'new-node',
       citekey: 'curie2023the',

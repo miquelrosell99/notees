@@ -9,11 +9,15 @@
 /// the deterministic collision suffix against every live citekey.
 library;
 
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/constants/system.dart';
 import '../../core/utils/date_uuid.dart';
 import '../../core/utils/uuid7.dart';
+import '../../data/repositories/asset_repository.dart';
 import '../../data/repositories/node_cache_repository.dart';
 import '../models/relay/operation_payloads.dart';
 import '../models/relay/workspace_features.dart';
@@ -144,10 +148,12 @@ class SourceCreateResult {
 /// `test/source_resolver_service_test.dart`, the real zone).
 abstract class SourceResolverApi {
   Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput);
+  Future<ResolvedSourceRecord> resolvePdf(Dio dio, File file);
   Future<String?> findExisting(ResolvedSourceRecord record);
   Future<SourceCreateResult> create({
     required ResolvedSourceRecord record,
     String? parentUuid,
+    Asset? attachment,
   });
   Future<List<String>> updateExisting(
     String nodeUuid,
@@ -264,12 +270,32 @@ class SourceResolverService implements SourceResolverApi {
     return _resolve(dio, {kind: input.value}, '$kind ${input.value}');
   }
 
+  @override
+  Future<ResolvedSourceRecord> resolvePdf(Dio dio, File file) async {
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(
+        file.path,
+        filename: p.basename(file.path),
+        contentType: DioMediaType.parse('application/pdf'),
+      ),
+    });
+    return _resolve(
+      dio,
+      const {},
+      p.basename(file.path),
+      path: '/resolve/pdf',
+      post: true,
+      requestBody: form,
+    );
+  }
+
   Future<ResolvedSourceRecord> _resolve(
     Dio dio,
     Map<String, String> query,
     String identifier, {
     String path = '/resolve',
     bool post = false,
+    Object? requestBody,
   }) async {
     final Response<Map<String, dynamic>> response;
     try {
@@ -277,6 +303,7 @@ class SourceResolverService implements SourceResolverApi {
           ? await dio.post<Map<String, dynamic>>(
               path,
               queryParameters: query,
+              data: requestBody,
             )
           : await dio.get<Map<String, dynamic>>(
               path,
@@ -306,7 +333,7 @@ class SourceResolverService implements SourceResolverApi {
       }
       throw SourceResolveException(
         message ??
-            'Could not resolve $identifier (${error.message ?? 'network error'}).',
+            'Could not resolve $identifier (${error.message ?? error.error ?? 'network error'}).',
       );
     }
     final data = response.data;
@@ -360,6 +387,7 @@ class SourceResolverService implements SourceResolverApi {
   Future<SourceCreateResult> create({
     required ResolvedSourceRecord record,
     String? parentUuid,
+    Asset? attachment,
   }) async {
     final classId = _classKeyUuids[record.classKey] ?? SystemClassUuids.book;
     await _ensureSourceClass(classId, record.classKey);
@@ -396,6 +424,20 @@ class SourceResolverService implements SourceResolverApi {
       await _setProperty(nodeUuid, SystemPropertyUuids.citekey, citekey);
     }
     final filled = await _fill(nodeUuid, record, held: const <String>{});
+    if (attachment != null) {
+      await sync.emitLocal(
+        opType: 'asset.attach',
+        payload: OperationPayloads.assetAttach(
+          objectId: nodeUuid,
+          assetId: attachment.assetId,
+          hash: attachment.hash!,
+          mimeType: attachment.mimeType,
+          size: attachment.sizeBytes,
+          originalName: attachment.filename,
+        ),
+        affectedNodeIds: [nodeUuid, attachment.assetId],
+      );
+    }
     return SourceCreateResult(
       nodeUuid: nodeUuid,
       citekey: citekey.isEmpty ? null : citekey,

@@ -1,6 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/constants/system.dart';
+import 'package:notees/data/repositories/asset_repository.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
@@ -160,6 +164,31 @@ void main() {
       expect(() => service.resolve(dio, 'not an identifier'), throwsFormatException);
     });
 
+    test('uploads a PDF as multipart resolver input', () async {
+      final dir = await Directory.systemTemp.createTemp('notees-source-pdf');
+      try {
+        final file = await File('${dir.path}/paper.pdf').writeAsBytes(
+          [37, 80, 68, 70],
+        );
+        final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              expect(options.method, 'POST');
+              expect(options.path, '/resolve/pdf');
+              final form = options.data as FormData;
+              expect(form.files.single.key, 'file');
+              expect(form.files.single.value.filename, 'paper.pdf');
+              handler.resolve(Response(requestOptions: options, data: recordJson));
+            },
+          ),
+        );
+        expect((await service.resolvePdf(dio, file)).title, 'The Test Article');
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    });
+
     test('a 404 phrases the not-found case', () async {
       expect(
         () => service.resolve(
@@ -257,6 +286,36 @@ void main() {
       );
       final result = await service.create(record: record());
       expect(result.citekey, 'curie2023');
+    });
+
+    test('creation attaches uploaded PDF metadata to the source node', () async {
+      final asset = Asset(
+        assetId: '50000000-0000-4000-8000-000000000001',
+        hash: 'a' * 64,
+        filename: 'paper.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 100,
+      );
+      final result = await service.create(
+        record: record(),
+        attachment: asset,
+      );
+      final db = await database.database;
+      final rows = await db.query(
+        'relay_operations',
+        where: 'op_type = ?',
+        whereArgs: ['asset.attach'],
+      );
+      final payload = jsonDecode(rows.single['payload'] as String)
+          as Map<String, dynamic>;
+      expect(payload, {
+        'objectId': result.nodeUuid,
+        'assetId': '50000000-0000-4000-8000-000000000001',
+        'hash': 'a' * 64,
+        'mimeType': 'application/pdf',
+        'size': 100,
+        'originalName': 'paper.pdf',
+      });
     });
 
     test('a resolved direct PDF link wins over the landing-page URL', () async {
