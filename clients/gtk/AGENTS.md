@@ -59,6 +59,9 @@ AGENTS.md
   catch-up pull, realtime WS acceleration, op-id dedupe).
 - `src/notees_gtk/core/recording.py` — durable workspace-scoped voice takes,
   deferred sealed upload, and the asset-node/audio-block/bookmark projection.
+- `src/notees_gtk/core/source_resolver.py` — the shared source-input grammar
+  and resolver-response normalization; `ui/source_ops.py` self-heals schemas
+  and writes typed bibliographic fields.
 - `src/notees_gtk/core/query/` — the query-AST v2 surface (the
   `packages/query` port): compile-time placeholders, the SQLite compiler +
   executor over the mirror, the pure global-search AST builder, the text

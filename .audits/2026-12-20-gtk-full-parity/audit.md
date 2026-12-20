@@ -147,9 +147,18 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/voice-tone-recording.png`, `captures/voice-paused.png`, `captures/voice-flag-confirmed.png`, `captures/voice-save-final.png`, and `captures/voice-restart-verified.png`.
 - Full GTK suite: **2,049 passed**; changed source/tests pass ruff and mypy covers 119 source files.
 
+## Source metadata resolver evidence
+
+- The shared classifier passes all 23 canonical vectors. Resolver calls route DOI/ISBN/arXiv/PMID/ADS through `GET /api/resolve` and URLs through `POST /api/resolve/pdf?url=`; the dialog fetches off the UI thread and invalidates stale previews on edits.
+- Real `10.1038/nature12373` resolution previewed Nanometre-scale thermometry in a living cell with journal-article type, eight authors, 2013, DOI, and an open-access PDF link. Create persisted ten bibliographic properties, including authors, journal fields, publisher, URL, and a deterministic 2013 year-node reference, with zero pending or quarantined operations.
+- The first live pass exposed a fresh-workspace schema gap. Creation now self-heals missing property schemas and class bindings before values; regression coverage proves no metadata is dropped and publication dates stay typed.
+- Duplicate lookup covers property-bearing subclassed nodes independently of hierarchy seed rows. A repeated fetch shows the library warning plus Open existing and Create anyway; Open existing navigates to the persisted source.
+- Reviewed captures include `captures/source-dialog-resolved.png`, `captures/source-created-complete.png`, `captures/source-duplicate-verified.png`, and `captures/source-open-existing-verified.png`.
+- Full GTK suite: **2,075 passed**; changed source/tests pass ruff and mypy covers 122 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
-- Richer import/export and DOI resolution remain open.
+- Richer import/export remains open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

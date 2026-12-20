@@ -63,7 +63,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Tasks dates/projects/status/postpone/capture | Shipped | Add filters, grouping, views, undo, advanced recurrence UI |
 | Cards buckets/scheduler/review | Shipped | Add filters, grouping, collection views, undo |
 | Graph layout/colors/open | Shipped | Workspace and deterministic 1–3-hop focus modes, current-page anchoring, readable labels, and live counts verified with isolated and connected pages |
-| Sources library and metadata resolution | Partial | Library facets, detail, add-source, citekeys, and BibTeX export ship; external DOI/metadata resolution remains open |
+| Sources library and metadata resolution | Shipped | DOI/ISBN/arXiv/PMID/ADS/URL resolution, preview, schema/binding self-heal, typed year dates, duplicate choices, citekeys, and BibTeX export verified live |
 | Contacts and channel editing/vCard | Shipped | Search/create/open, typed channels, and vCard round-trip verified live |
 | Assets hub | Shipped | Search/filter/open/download/delete and accessible path-based upload verified live |
 | Whiteboards hub/editor | Shipped | Class-filtered creation plus cards, sticky notes, shapes, strokes, connectors, text, selection, alignment, appearance, zoom/pan, and deletion |
