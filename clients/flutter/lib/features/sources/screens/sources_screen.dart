@@ -11,12 +11,16 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share_plus;
 
 import '../../../core/routing/router.dart';
+import '../../../core/utils/uuid7.dart';
 import '../../../data/repositories/node_repository.dart';
+import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/models/source_entry.dart';
 import '../../../domain/services/node_merge_service.dart';
 import '../../../domain/services/source_duplicates.dart';
 import '../../../domain/services/source_matrix.dart';
+import '../../../domain/services/source_resolver_service.dart';
 import '../../../domain/services/source_service.dart';
+import '../../../domain/services/source_settings_service.dart';
 import '../../../domain/services/workflow_service.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
@@ -24,10 +28,12 @@ import '../../../shared/widgets/skeletons.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../library/widgets/add_source_sheet.dart';
 import '../widgets/source_duplicates_view.dart';
+import '../widgets/source_detail_sheet.dart';
 import '../widgets/source_matrix_view.dart';
 
 typedef SourcesLoader = Future<SourceLibrary> Function();
 typedef SourceOpener = Future<void> Function(SourceEntry source);
+typedef SourceDetailLauncher = Future<void> Function(SourceEntry source);
 typedef SourceAdder = Future<void> Function();
 typedef SourceTypeEnabler = Future<void> Function(String classKey);
 typedef SourcesQueryChanged = void Function(Uri uri);
@@ -45,6 +51,7 @@ class SourcesScreen extends StatefulWidget {
     this.initialMatrixIds,
     this.loader,
     this.opener,
+    this.detailLauncher,
     this.adder,
     this.typeEnabler,
     this.onQueryChanged,
@@ -63,6 +70,7 @@ class SourcesScreen extends StatefulWidget {
   final List<String>? initialMatrixIds;
   final SourcesLoader? loader;
   final SourceOpener? opener;
+  final SourceDetailLauncher? detailLauncher;
   final SourceAdder? adder;
   final SourceTypeEnabler? typeEnabler;
   final SourcesQueryChanged? onQueryChanged;
@@ -220,6 +228,64 @@ class _SourcesScreenState extends State<SourcesScreen> {
   }
 
   Future<void> _open(SourceEntry source) async {
+    final detailLauncher = widget.detailLauncher;
+    if (detailLauncher != null) {
+      await detailLauncher(source);
+      return;
+    }
+    final auth = context.read<AuthProvider>();
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final resolver = SourceResolverService(sync: auth.syncService!);
+    final sourceSettings = SourceSettingsService(auth.syncService!);
+    final readingEnabled =
+        (await sourceSettings.read())['readingTracker'] == true;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: SourceDetailSheet(
+          source: source,
+          loader: repo.fetchNodeProperties,
+          onTitle: (source, title) => repo.updateNode(source.id, name: title),
+          onProperty: (source, schemaId, value) =>
+              repo.setNodeProperty(source.id, schemaId, value),
+          onFetch: (source) async {
+            final record = await resolver.resolveIdentifier(
+              repo.dio,
+              source.doi.isNotEmpty ? source.doi : source.pmid,
+            );
+            return resolver.updateExisting(source.id, record);
+          },
+          onDelete: (source) => repo.deleteNode(source.id),
+          readingEnabled: readingEnabled,
+          onReadingState: (source, state) =>
+              sourceSettings.setReadingState(source, state),
+          onAbandonReason: (source, reason) => auth.syncService!.emitLocal(
+            opType: 'object.create',
+            payload: OperationPayloads.objectCreate(
+              objectId: Uuid7.generate(),
+              parentId: source.id,
+              isEmbedded: true,
+              contentAst: [
+                {'type': 'text', 'text': 'Abandonado: $reason'},
+              ],
+            ),
+            affectedNodeIds: [source.id],
+          ),
+          onOpen: (source) async {
+            Navigator.of(sheetContext).pop();
+            await _openPage(source);
+          },
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _openPage(SourceEntry source) async {
     final opener = widget.opener;
     if (opener != null) {
       await opener(source);
