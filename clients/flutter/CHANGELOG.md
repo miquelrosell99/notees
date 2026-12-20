@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add template creation and slash instantiation.** Library's New page now offers From template with variables and immediate navigation. The editor's Template command creates a fresh instance and inserts its mention at the caret. Both share the class-page picker, variable handling, ordered clone engine, and generated-from provenance.
+  - Verification: full `flutter test` green (1,693 tests, including 8 focused template tests); `flutter analyze` clean; strict real Library creation and caret-link walk with provenance/source restoration plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data,domain/services,features/editor,features/library,shared/widgets}`, `test/template_service_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/templates.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add class template binding and application.** Class pages now bind/open/unbind templates and apply them to existing nodes with static and local dynamic variables. The clone engine preserves target content, copies authored metadata and ordered subtrees with fresh identities, strips the template marker, re-keys whiteboard cards, and writes generated-from provenance. An idempotent family ensure supports fresh offline workspaces.
   - Verification: full `flutter test` green (1,692 tests, including 7 focused template tests); `flutter analyze` clean; strict real bind/apply/unbind walk with cloned-content and provenance assertions plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{core/constants,data,domain/services,features/editor}`, `test/{template_service_test.dart,template_widgets_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/templates.md`, `.audits/2026-12-19-flutter-full-parity/`.

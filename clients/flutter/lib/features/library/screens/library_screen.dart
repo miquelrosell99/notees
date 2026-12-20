@@ -20,6 +20,8 @@ import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/motion.dart';
 import '../../../shared/widgets/node_actions.dart';
 import '../../../shared/widgets/skeletons.dart';
+import '../../../shared/widgets/template_flow.dart';
+import '../../../shared/widgets/template_picker_sheet.dart';
 import '../widgets/add_source_sheet.dart';
 
 /// The Library tab: the browse-everything hub. Organization lives here
@@ -123,6 +125,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _createPage(BuildContext context) async {
     HapticFeedback.lightImpact();
+    const fromTemplate = '__from_template__';
     final auth = context.read<AuthProvider>();
     final router = GoRouter.of(context);
     final name = await showDialog<String>(
@@ -143,6 +146,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Cancel'),
             ),
+            TextButton(
+              key: const ValueKey('new-page-from-template'),
+              onPressed: () => Navigator.of(ctx).pop(fromTemplate),
+              child: const Text('From template'),
+            ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
               child: const Text('Create'),
@@ -159,9 +167,30 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() => _loading = true);
     try {
       final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
-      final page = await repo.createQuickNote(name: name);
+      late final String pageId;
+      if (name == fromTemplate) {
+        if (!context.mounted) return;
+        final template = await TemplatePickerSheet.show(
+          context,
+          onSearch: repo.fetchTemplates,
+          title: 'New from template',
+        );
+        if (template == null || !context.mounted) return;
+        final variables = await collectTemplateVariables(
+          context,
+          repo,
+          template,
+        );
+        if (variables == null) return;
+        pageId = await repo.instantiateTemplate(
+          template.uuid,
+          variables: variables,
+        );
+      } else {
+        pageId = (await repo.createQuickNote(name: name)).uuid;
+      }
       if (mounted) {
-        await router.push('${Routes.editor}/${page.uuid}');
+        await router.push('${Routes.editor}/$pageId');
         // Reload so the new page (and any renames made in the editor) show
         // up with their titles.
         if (mounted) await _loadLibrary();

@@ -118,12 +118,12 @@ overlay/widget behavior still needs an Android device pass.
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
 | Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
-| Templates | Bind/instantiate/apply/variables | Class bind/open/unbind/apply with variables, ordered clone, and generatedFrom provenance | Create-with-template and slash instantiation open |
+| Templates | Bind/instantiate/apply/variables | Class bind/open/unbind/apply with variables, ordered clone, and generatedFrom provenance | Library create-with-template and slash instantiation shipped |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/defaults/conversion/empty/remove + offline value history; remaining advanced editors open | Broad lifecycle shipped |
-| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree + class template bind/apply with variables and provenance | Create-with-template and slash instantiation open |
+| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree + class template bind/apply with variables and provenance | Library create-with-template and slash instantiation shipped |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
@@ -547,6 +547,28 @@ overlay/widget behavior still needs an Android device pass.
   `02h5l-templates-tablet.png`, `02h5m-templates-desktop.png`, and
   `02h5n-template-variables.png` show readable cards and a shelve-safe variable
   sheet. The final walk finishes with `stepFailed=false`.
+
+## Template creation and slash continuation
+
+- The clone service now creates a fresh root page before applying the template
+  graft. A shared picker and variable helper serve class apply, Library's New
+  page → From template, and the editor's Template command. Library creation
+  opens the instance; the editor command inserts its resolved mention at the
+  caret. Both preserve `generatedFrom`.
+- A new applier-backed regression proves root identity, content, classes,
+  tags, properties, provenance, and cloned children. All eight focused template
+  tests pass, and `flutter analyze` is clean. The full `flutter test` suite
+  passes 1,693 tests.
+- The real Library flow creates Create Library with Library body and verified
+  provenance. The slash flow creates Create Slash and verifies its UUID and
+  title in the source block before restoring that block and deleting the probe
+  nodes. Exact editor-route identity prevents offstage taps, while the
+  `Scrollable` finder mounts the lazy Template command. Reviewed
+  `captures/after-template-create/02t1-template-create-variables.png`,
+  `02t2-template-created.png`, `02t2-template-created-tablet.png`,
+  `02t2-template-created-desktop.png`, and `02t3-template-slash.png` show the
+  variable sheet, instantiated root at all three widths, and caret-linked
+  instance. The final strict walk finishes with `stepFailed=false`.
 
 ## Final verification
 

@@ -17,6 +17,7 @@
 // (empty = keep); the loop writes captures and moves the file to done/.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
@@ -53,6 +54,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
+import 'package:notees/features/editor/screens/node_editor_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
@@ -1639,6 +1641,189 @@ Future<void> main() async {
         await ensureNav(tester);
         expect(find.textContaining('Shelve ·'), findsNothing);
       }
+    });
+
+    await step('template creation and slash', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      Future<void> captureTemplate(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      final templateId = Uuid7.generate();
+      final templateChildId = Uuid7.generate();
+      await auth.syncService!.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: templateId,
+          contentAst: [
+            {'type': 'text', 'text': 'Create {{name}}'},
+          ],
+          classIds: [SystemClassUuids.template],
+        ),
+        affectedNodeIds: [templateId],
+      );
+      await auth.syncService!.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: templateChildId,
+          parentId: templateId,
+          contentAst: [
+            {'type': 'text', 'text': '{{name}} body'},
+          ],
+          classIds: [SystemClassUuids.template],
+        ),
+        affectedNodeIds: [templateChildId, templateId],
+      );
+
+      GoRouter.of(shellContext(tester)).go(Routes.library);
+      await waitUntil(tester, () => tester.any(find.text('All pages')));
+      await tester.tap(find.byTooltip('New page'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('new-page-from-template')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Create',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(ValueKey('template-pick-$templateId')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(
+        find.byKey(const ValueKey('template-variable-name')),
+        'Library',
+      );
+      await captureTemplate('02t1-template-create-variables', '390x844');
+      await tester.tap(find.byKey(const ValueKey('apply-template-variables')));
+      await tester.pump(const Duration(milliseconds: 1500));
+      final createdPages = (await repo.searchNodes('Create Library'))
+          .where(
+            (node) =>
+                node.parentUuid == null &&
+                node.name.contains('Create Library'),
+          )
+          .toList();
+      expect(createdPages, hasLength(1));
+      final libraryPage = createdPages.single;
+      expect(libraryPage.name, contains('Create Library'));
+      expect((await repo.fetchEffectiveProperties(libraryPage.uuid)).any(
+        (row) =>
+            row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
+            row.source == 'authored' &&
+            (row.value as Map)['nodeId'] == templateId,
+      ), isTrue);
+      expect(
+        (await auth.syncService!.cache.getChildren(libraryPage.uuid))
+            .map((node) => node.name),
+        [contains('Library body')],
+      );
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('Create Library')),
+        waitingFor: 'the instantiated page to finish rendering',
+      );
+      await captureTemplate('02t2-template-created', '390x844');
+      await captureTemplate('02t2-template-created-tablet', '768x1024');
+      await captureTemplate('02t2-template-created-desktop', '1440x900');
+
+      final readingList = (await repo.searchNodes('Reading list')).singleWhere(
+        (node) => node.displayName == 'Reading list',
+      );
+      final originalChildren = {
+        for (final child in await auth.syncService!.cache.getChildren(
+          readingList.uuid,
+        ))
+          child.uuid: child.name,
+      };
+      GoRouter.of(
+        shellContext(tester),
+      ).go('${Routes.editor}/${readingList.uuid}');
+      await waitUntil(
+        tester,
+        () => tester
+            .widgetList<NodeEditorScreen>(find.byType(NodeEditorScreen))
+            .any((screen) => screen.nodeUuid == readingList.uuid),
+        waitingFor: 'the Reading list editor route',
+      );
+      final block = find.descendant(
+        of: find.byType(BlockTreeEditor).last,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText().trim().isNotEmpty,
+        ),
+      );
+      await tester.ensureVisible(block.first);
+      await tester.tap(block.first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('More commands'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await pause('02t2-slash-palette', size: '390x844');
+      await capture('02t2-slash-palette');
+      await tester.scrollUntilVisible(
+        find.text('Template'),
+        300,
+        scrollable: find.descendant(
+          of: find.byType(DraggableScrollableSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Template'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(find.byType(TextField).last, 'Create');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(ValueKey('template-pick-$templateId')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(
+        find.byKey(const ValueKey('template-variable-name')),
+        'Slash',
+      );
+      await tester.tap(find.byKey(const ValueKey('apply-template-variables')));
+      await tester.pump(const Duration(milliseconds: 1500));
+      final slashPages = (await repo.searchNodes('Create Slash'))
+          .where(
+            (node) =>
+                node.parentUuid == null && node.name.contains('Create Slash'),
+          )
+          .toList();
+      expect(slashPages, hasLength(1));
+      final slashPage = slashPages.single;
+      final linkedChildren = await auth.syncService!.cache.getChildren(
+        readingList.uuid,
+      );
+      final changedChild = linkedChildren.singleWhere(
+        (node) => node.name.contains(slashPage.uuid),
+      );
+      expect(changedChild.name, contains('Create Slash'));
+      await captureTemplate('02t3-template-slash', '390x844');
+      await auth.syncService!.emitLocal(
+        opType: 'object.update',
+        payload: OperationPayloads.objectUpdate(
+          objectId: changedChild.uuid,
+          contentAst: (jsonDecode(originalChildren[changedChild.uuid]!)
+                  as List<dynamic>)
+              .cast<Map<String, dynamic>>(),
+        ),
+        affectedNodeIds: [changedChild.uuid],
+      );
+      for (final pageId in [libraryPage.uuid, slashPage.uuid, templateId]) {
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: pageId,
+            permanent: true,
+          ),
+          affectedNodeIds: [pageId],
+        );
+      }
+      GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+      await tester.pump(const Duration(milliseconds: 500));
+      await ensureNav(tester);
     });
 
     if (env['NOTEES_AUDIT_EDITOR_ONLY'] == '1') {

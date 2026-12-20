@@ -671,6 +671,21 @@ class NodeRepository {
     await syncService!.flush();
   }
 
+  Future<String> instantiateTemplate(
+    String templateId, {
+    Map<String, String> variables = const {},
+    List<String> classIds = const [],
+  }) async {
+    await _ensureTemplateFamily();
+    final objectId = await _templates.instantiateToNewPage(
+      templateId,
+      variables: variables,
+      classIds: classIds,
+    );
+    await syncService!.flush();
+    return objectId;
+  }
+
   Future<TemplateApplyOutcome> applyTemplate(
     String templateId,
     String targetId, {
