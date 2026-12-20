@@ -6,6 +6,12 @@ is where history goes; those stay static guidance. Before implementing a
 change, skim this file for recent related work. Anything before 2026-10-06
 lives in git history.
 
+## 2026-12-21
+
+- **feat(sources): export BibTeX and CSL-JSON bibliographies.** The filtered native library now shares one BibTeX or CSL-JSON document through a phone menu or wide app-bar action. The projection covers all 39 canonical type mappings, dual-track authors, editors, years, identifiers, publishers, and class-bound venue/volume/issue/page fields, with stable BibTeX ordering and escaping.
+  - Verification: full `flutter test` green (1,817 tests, including 3 bibliography regressions); `flutter analyze` clean; 200%-text compact layout; strict real BibTeX and filtered one-source CSL-JSON exports with reviewed phone format-sheet capture, finishing with `stepFailed=false`.
+  - Files: `lib/{domain/{models,services},features/sources}`, `test/{source_bibliography_test.dart,sources_screen_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 ## 2026-12-20
 
 - **feat(sources): resolve and attach PDF files.** Add source now offers native PDF selection with automatic multipart metadata resolution, selected-file review/removal, and sealed CAS upload before any source write. Create and Create-anyway emit the canonical `asset.attach` onto the new source; duplicate Update-existing stays metadata-only, and failed uploads create no half-source.

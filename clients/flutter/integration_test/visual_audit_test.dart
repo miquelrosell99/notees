@@ -1313,6 +1313,53 @@ Future<void> main() async {
       await captureSources('04e4-source-comparison', '390x844');
       await popTop(tester);
 
+      await tester.tap(find.byKey(const ValueKey('source-view-options')));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byKey(const ValueKey('source-export')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-export-bibtex'))),
+        waitingFor: 'the bibliography format sheet',
+      );
+      await captureSources('04g1-source-export', '390x844');
+      await tester.tap(find.byKey(const ValueKey('source-export-bibtex')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(matrixSharePlatform.params, hasLength(2));
+      final bibParams = matrixSharePlatform.params[1];
+      expect(bibParams.fileNameOverrides, ['sources.bib']);
+      final bib = await File(bibParams.files!.single.path).readAsString();
+      expect(bib, contains('@article{curie2023thetestarticle,'));
+      expect(bib, contains('author = {Curie, Marie}'));
+      expect(bib, contains('@book{lovelace1843notesonthe,'));
+      await tester.enterText(
+        find.byKey(const ValueKey('source-search')),
+        'curie2023thetestarticle',
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('source-view-options')));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byKey(const ValueKey('source-export')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-export-csl'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('source-export-csl')));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(matrixSharePlatform.params, hasLength(3));
+      final cslParams = matrixSharePlatform.params[2];
+      expect(cslParams.fileNameOverrides, ['sources.json']);
+      final csl = jsonDecode(
+        await File(cslParams.files!.single.path).readAsString(),
+      ) as List<dynamic>;
+      expect(csl, hasLength(1));
+      expect(csl.single['title'], 'The Test Article');
+      expect(csl.single['type'], 'article-journal');
+      expect(csl.single['author'], [
+        {'family': 'Curie', 'given': 'Marie'},
+      ]);
+      await tester.tap(find.byTooltip('Clear source search'));
+      await tester.pump(const Duration(milliseconds: 300));
+
       GoRouter.of(shellContext(tester)).push(Routes.settings);
       Future<void> revealSetting(Finder finder) async {
         for (var attempt = 0; attempt < 10; attempt++) {

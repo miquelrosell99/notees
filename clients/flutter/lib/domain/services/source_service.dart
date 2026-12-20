@@ -68,6 +68,20 @@ class SourceService {
       final year = _publicationYear(rows);
       final citekey =
           _texts(rows, SystemPropertyUuids.citekey).firstOrNull ?? '';
+      final fields = <String, List<String>>{};
+      final fieldNames = <String, List<String>>{};
+      for (final row in rows) {
+        if (!row.eligible ||
+            row.value is! String ||
+            (row.value as String).trim().isEmpty) {
+          continue;
+        }
+        (fields[row.propertySchemaId] ??= []).add(row.value as String);
+        final name = row.schema?.name.toLowerCase();
+        if (name != null && name.isNotEmpty) {
+          (fieldNames[name] ??= []).add(row.value as String);
+        }
+      }
       final entry = SourceEntry(
         node: node,
         classKey: classKey,
@@ -89,6 +103,8 @@ class SourceService {
                   row.value != '',
             )
             .length,
+        fields: fields,
+        fieldNames: fieldNames,
       );
       entries.add(entry);
       derivedInputs.add(
