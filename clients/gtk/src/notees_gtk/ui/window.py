@@ -75,11 +75,20 @@ from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, r
 from notees_gtk.ui.cards_hub import CardsHubView
 from notees_gtk.ui.collection_hub import CollectionHubView
 from notees_gtk.ui.collection_model import class_items, journal_items, page_items
-from notees_gtk.ui.context_model import property_set_envelope
+from notees_gtk.ui.context_model import property_set_envelope, wire_element_id
 from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.editor import EditorView
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.login import LoginView
+from notees_gtk.ui.metadata_ops import (
+    SchemaDraft,
+    class_assign_envelope,
+    class_unassign_envelope,
+    datetime_property_envelopes,
+    property_lifecycle_envelope,
+    property_unset_envelope,
+    schema_draft_envelopes,
+)
 from notees_gtk.ui.navigation_ops import (
     NavigationHistory,
     class_create_envelope,
@@ -136,6 +145,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._asset_cache = AssetByteCache()
         self._asset_context: AssetContext | None = None
         self._current_node_id: str | None = None
+        self._refreshing_sidebar = False
         # The session's master key, derived from the login password against
         # the server's kdf record — memory-only, NEVER persisted (no keyring
         # on this client; same threat model as the web's memory-only key).
@@ -372,6 +382,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._context_panel = NodeContextPanel(
             on_open_node=self._open_node,
             on_property_edit=self._on_property_edit,
+            on_property_action=self._on_property_action,
+            on_property_assign=self._on_property_assign,
+            on_schema_create=self._on_schema_create,
+            on_datetime_edit=self._on_datetime_edit,
+            on_class_edit=self._on_class_edit,
             on_error=self.show_toast,
         )
         context_scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self._context_panel)
@@ -1479,7 +1494,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
-        self._sidebar.set_nodes(store.nodes(self._workspace_id))
+        self._refreshing_sidebar = True
+        try:
+            self._sidebar.set_nodes(store.nodes(self._workspace_id))
+        finally:
+            self._refreshing_sidebar = False
         self._refresh_hub()
         self._refresh_tasks_hub()
 
@@ -1681,6 +1700,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         selection signal drives the show) and shows it here too, which covers
         the already-selected case where no selection signal fires.
         """
+        if self._refreshing_sidebar and self._current_node_id == node_id:
+            return
         self._sidebar.select_node(node_id)
         self._show_node(node_id)
         if self._current_node_id != node_id:
@@ -1857,23 +1878,42 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return
-        class_names = {candidate.id: node_display_name(candidate) for candidate in store.nodes(self._workspace_id)}
-        option_labels = {
-            schema.id: dict(schema.options)
-            for schema in store.property_schema_summaries(self._workspace_id)
-        }
+        all_nodes = store.nodes(self._workspace_id)
+        class_names = {candidate.id: node_display_name(candidate) for candidate in all_nodes}
+        schemas = store.property_schema_summaries(self._workspace_id)
+        option_labels = {schema.id: dict(schema.options) for schema in schemas}
+        properties = store.get_effective_properties(row.id)
+        realized = {prop.property_schema_id for prop in properties if prop.source != "bound"}
+        available_classes = sorted(
+            (
+                (candidate.id, class_names[candidate.id])
+                for candidate in all_nodes
+                if candidate.is_class and candidate.id != row.id and candidate.id not in row.class_ids
+            ),
+            key=lambda item: item[1].casefold(),
+        )
+        reference_candidates = sorted(
+            ((candidate.id, class_names[candidate.id]) for candidate in all_nodes if not candidate.is_class and candidate.id != row.id),
+            key=lambda item: item[1].casefold(),
+        )
         self._context_panel.show_node(
             row,
-            store.get_effective_properties(row.id),
+            properties,
             class_names=class_names,
             option_labels=option_labels,
             resolve_name=lambda target: class_names.get(target),
+            available_classes=available_classes,
+            available_properties=[schema for schema in schemas if schema.id not in realized],
+            reference_candidates=reference_candidates,
+            class_candidates=sorted(
+                ((candidate.id, class_names[candidate.id]) for candidate in all_nodes if candidate.is_class),
+                key=lambda item: item[1].casefold(),
+            ),
         )
 
     def _on_property_edit(self, prop: EffectiveProperty, value: Any) -> None:
-        store = self._require_store()
         node_id = self._current_node_id
-        if store is None or self._workspace_id is None or node_id is None:
+        if self._workspace_id is None or node_id is None:
             return
         envelope = property_set_envelope(
             workspace_id=self._workspace_id,
@@ -1884,15 +1924,157 @@ class NoteesWindow(Adw.ApplicationWindow):
             idx=prop.idx,
             value=value,
             clock=self._clock,
+            element_id=wire_element_id(prop),
+            metadata=prop.metadata,
         )
+        self._commit_metadata_envelopes([envelope], node_id, "Property updated — syncing…")
+
+    def _on_property_action(self, action: str, prop: EffectiveProperty) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        device_id = config_store.ensure_device_id()
+        if action == "unset":
+            envelope = property_unset_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                node_id=node_id,
+                schema_id=prop.property_schema_id,
+                idx=prop.idx,
+                element_id=wire_element_id(prop),
+                clock=self._clock,
+            )
+        elif action in {"empty", "unassign"}:
+            envelope = property_lifecycle_envelope(
+                f"property.{action}",  # type: ignore[arg-type]
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                node_id=node_id,
+                schema_id=prop.property_schema_id,
+                clock=self._clock,
+            )
+        else:
+            return
+        self._commit_metadata_envelopes([envelope], node_id, "Property updated — syncing…")
+
+    def _on_property_assign(self, schema_id: str) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = property_lifecycle_envelope(
+            "property.assign",
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            schema_id=schema_id,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Property assigned — syncing…")
+
+    def _on_schema_create(self, draft: SchemaDraft) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None:
+            return
+        if any(schema.name.casefold() == draft.name.strip().casefold() for schema in store.property_schema_summaries(self._workspace_id)):
+            self.show_toast("A property with this name already exists")
+            return
+        row = store.node(self._workspace_id, node_id)
         try:
-            store.enqueue(envelope)
-            store.apply_remote(envelope)
-        except (EnvelopeValidationError, PropertyValueShapeError, ValueError) as exc:
+            envelopes = schema_draft_envelopes(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                draft=draft,
+                clock=self._clock,
+                context_class_id=node_id if row is not None and row.is_class else None,
+            )
+        except ValueError as exc:
+            self.show_toast(str(exc))
+            return
+        self._commit_metadata_envelopes(envelopes, node_id, "Property schema created — syncing…")
+
+    def _on_datetime_edit(
+        self,
+        prop: EffectiveProperty,
+        start_day: str,
+        start_time: str,
+        end_day: str,
+        end_time: str,
+        is_range: bool,
+    ) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None:
+            return
+        try:
+            envelopes = datetime_property_envelopes(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                schema_id=prop.property_schema_id,
+                idx=prop.idx,
+                element_id=wire_element_id(prop),
+                metadata=prop.metadata,
+                start_day=start_day,
+                start_time=start_time,
+                end_day=end_day,
+                end_time=end_time,
+                is_range=is_range,
+                store_reads=lambda target_id: store.node(self._workspace_id or "", target_id),
+                clock=self._clock,
+            )
+        except ValueError as exc:
+            self.show_toast(str(exc))
+            return
+        self._commit_metadata_envelopes(envelopes, node_id, "Date updated — syncing…")
+
+    def _on_class_edit(self, class_id: str, assign: bool) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None:
+            return
+        row = store.node(self._workspace_id, node_id)
+        if row is None:
+            return
+        if assign:
+            envelope = class_assign_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node=row,
+                class_id=class_id,
+                clock=self._clock,
+            )
+        else:
+            envelope = class_unassign_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                class_id=class_id,
+                clock=self._clock,
+            )
+        self._commit_metadata_envelopes([envelope], node_id, "Classes updated — syncing…")
+
+    def _commit_metadata_envelopes(self, envelopes: list[RelayEnvelope], node_id: str, message: str) -> None:
+        store = self._require_store()
+        if store is None:
+            return
+        try:
+            for envelope in envelopes:
+                store.enqueue(envelope)
+                store.apply_remote(envelope)
+        except (EnvelopeValidationError, PropertyValueShapeError, MoveGuardError, ValueError) as exc:
             self.show_toast(str(exc))
             self._show_node(node_id)
             return
-        self.show_toast("Property updated — syncing…")
+        self.show_toast(message)
         self._show_node(node_id)
         engine = self._engine
         if engine is not None:

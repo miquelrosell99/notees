@@ -46,10 +46,10 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Capability | GTK status | Next acceptance step |
 |---|---|---|
 | Tags and aliases | Shipped | Keep picker/repoint regression coverage |
-| Class pills and membership editing | Partial | Class pills open targets; add/remove/reorder remain open |
-| Typed property display and editing | Partial | Text/finite number/boolean/select edit and sync; remaining editors and assignment gestures open |
+| Class pills and membership editing | Partial | Add/remove and target opening shipped live; class reorder remains open |
+| Typed property display and editing | Shipped | All nine creation types, multi values, references, date ranges, assignment, empty, and unset use real writes |
 | Pinned bindings and property assignment ops | Shipped | Canonical pinned/assign/unassign/empty fixtures converge; assigned/bound-empty rows render |
-| Class definitions, bindings, defaults, templates | Missing | Add Class View and management flows |
+| Class definitions, bindings, defaults, templates | Partial | All-type schema creation, defaults, scope/target filters, and class-context binding ship; extends/templates/schema editing remain open |
 | displayTemplate-aware names | Core read, UI missing | Consume contract in all name surfaces |
 | Live query execution and aggregation | Shipped | Preserve self-anchor and live re-run behavior |
 | Structured query editing | Partial | Add live preview/revert and full supported grammar |

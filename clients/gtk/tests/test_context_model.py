@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.data.store import EffectiveProperty, EffectivePropertySchema
-from notees_gtk.ui.context_model import format_property_value, number_value, property_set_envelope
+from notees_gtk.ui.context_model import format_property_value, number_value, property_set_envelope, wire_element_id
 
 
 def prop(kind: str, value: object) -> EffectiveProperty:
@@ -60,3 +61,12 @@ def test_property_set_envelope_addresses_the_effective_slot() -> None:
         "value": "value",
     }
     assert envelope.affected_node_ids == ["019c0000-0000-7000-8000-000000001001"]
+
+
+def test_wire_element_id_accepts_only_native_uuid_identities() -> None:
+    node = "019c0000-0000-7000-8000-000000001001"
+    element = "01a292a7-d304-72e9-8b9e-d320fd318eb1"
+    assert wire_element_id(replace(prop("text", "value"), element_id=f"{node}:{element}:0")) is None
+    assert wire_element_id(replace(prop("text", "value"), element_id=element)) == element
+    assert wire_element_id(replace(prop("text", "value"), source="default", element_id="default:schema:0")) is None
+    assert wire_element_id(replace(prop("text", "value"), element_id="legacy-row")) is None

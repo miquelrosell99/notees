@@ -92,6 +92,12 @@ predating this file.
 - **feat(flutter): add property scope and target-class controls.** Property settings now scopes eligibility to a required non-empty class set and its extends-ancestors, restores global access with null, and constrains object/asset/datetime targets through class multi-pickers. Scope narrowing changes future eligibility without deleting authored values.
   - Verification: full `flutter test` green (1,660 tests, including 12 focused scope/settings tests); `flutter analyze` clean; strict real scope-class walk with long-roster selection and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{data/repositories,features/editor}`, `clients/flutter/test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+- **feat(gtk): add native class/property lifecycle editing and all-type schema creation.** Class membership, accessible pickers, all nine property types, searchable references, date-chain-backed ranges, assignment/empty/unset, and schema defaults/scope/target filters now use real local-first writes. Multi-select options expose explicit Add/Remove actions, and sidebar refreshes preserve active metadata drafts.
+  - Verification: full GTK gate 1,987 passed / 4 skipped, ruff and mypy clean across 93 source files; live membership, typed values, lifecycle, schema, reference, datetime, and multi-select flows with outbox assertions and reviewed captures.
+  - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(gtk): add lossless rich editing, structural outliner gestures, autosave, and editor undo/redo.** Native text buffers preserve rich tokens through selection formatting, splits, joins, and multiline paste. Anchored create/move/delete gestures, debounced writes, and a snapshot journal use ordinary syncable envelopes; bullet handles isolate drag reorder from text selection.
   - Verification: full GTK gate 1,980 passed / 4 skipped, ruff and mypy clean across 91 source files; live formatting, structural, history, and multiline-paste flows with AST/outbox assertions and reviewed captures. Pointer drag remains partially verified.
   - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-20-gtk-full-parity/`, `CHANGELOG.md`.
