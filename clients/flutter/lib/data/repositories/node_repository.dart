@@ -829,6 +829,41 @@ class NodeRepository {
     return _cache!.getClassProperties(classNodeUuid);
   }
 
+  Future<Property> createPropertySchema({
+    required String name,
+    required String type,
+    bool? multi,
+    List<Map<String, dynamic>>? options,
+    String? datePrecision,
+    bool? dateQualified,
+  }) async {
+    _requireCache();
+    final trimmed = name.trim();
+    if (await _cache!.propertySchemaNameExists(trimmed)) {
+      throw StateError('A property named "$trimmed" already exists');
+    }
+    final uuid = Uuid7.generate();
+    await syncService!.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: uuid,
+        name: trimmed,
+        type: type,
+        multi: multi,
+        options: options,
+        datePrecision: datePrecision,
+        dateQualified: dateQualified,
+      ),
+      affectedNodeIds: [uuid],
+    );
+    await syncService!.flush();
+    final created = await _cache!.getPropertySchema(uuid);
+    if (created == null) {
+      throw StateError('The new property schema is unavailable after writing');
+    }
+    return created;
+  }
+
   Future<void> setNodeProperty(
     String nodeUuid,
     String propertyUuid,

@@ -67,6 +67,7 @@ import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
+import '../widgets/property_create_sheet.dart';
 import '../widgets/undo_history_sheet.dart';
 import '../widgets/version_history_section.dart';
 
@@ -3481,7 +3482,45 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           (repo) => repo.assignNodeProperty(widget.nodeUuid, property.uuid),
         ),
       ),
+      existingNames: {
+        for (final property in _assignableProperties) property.name,
+        for (final property in _properties) property.property.name,
+      },
+      onCreate: (name) => unawaited(_createAndAssignProperty(name)),
     );
+  }
+
+  Future<void> _createAndAssignProperty(String initialName) async {
+    final draft = await PropertyCreateSheet.show(
+      context,
+      initialName: initialName,
+      existingNames: {
+        for (final property in _assignableProperties) property.name,
+        for (final property in _properties) property.property.name,
+      },
+    );
+    if (draft == null || !mounted) return;
+    final property = Property(
+      id: 0,
+      uuid: '',
+      name: draft.name,
+      type: draft.type,
+    );
+    await _mutateProperty(property, (repo) async {
+      final created = await repo.createPropertySchema(
+        name: draft.name,
+        type: draft.type,
+        multi: draft.multi,
+        options: draft.options.isEmpty
+            ? null
+            : [for (final option in draft.options) option.toJson()],
+        datePrecision: draft.datePrecision == 'day'
+            ? null
+            : draft.datePrecision,
+        dateQualified: draft.dateQualified ? true : null,
+      );
+      await repo.assignNodeProperty(widget.nodeUuid, created.uuid);
+    });
   }
 
   void _showPropertyActions(NodePropertyValue property) {
@@ -3588,6 +3627,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     try {
       await mutation(repo);
       final refreshed = await repo.fetchNodeProperties(widget.nodeUuid);
+      final refreshedAssignable = await repo.fetchAssignableProperties(
+        widget.nodeUuid,
+      );
       final refreshedNames = await _buildPropertyValueNameMap(
         repo,
         refreshed,
@@ -3601,6 +3643,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           _availableProperties,
         );
         _propertyValueNames = refreshedNames;
+        _assignableProperties = refreshedAssignable;
       });
     } catch (error) {
       if (!mounted) return;

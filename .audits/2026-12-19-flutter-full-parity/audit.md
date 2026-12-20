@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | Canonical object/datetime/select/multi-select cells + assign/realize/empty/remove; schema/settings/history and remaining advanced editors open | Partial lifecycle shipped |
+| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/empty/remove; schema editing/target scopes/defaults/history and remaining advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -331,6 +331,27 @@ overlay/widget behavior still needs an Android device pass.
   Reading list link with row actions and Add property at all three widths. The
   complete strict editor walk finishes with `stepFailed=false` after cleanup,
   including the older undo, page-context, query, graph, and shelve journeys.
+
+## Property schema creation continuation
+
+- Unknown Add property searches now offer Create property with the typed name.
+  The native sheet covers all nine creation types, legal cardinality,
+  option add/remove, and datetime precision/qualifiers. New schemas default
+  to global scope and assign immediately after one duplicate-checked create.
+- Target-class filters, local scopes, defaults, icons, option styling/order,
+  schema editing, per-property history, and scope remedies remain open.
+- Four focused picker/create-sheet regressions and a SQLite create/assign /
+  duplicate-name regression join the existing typed/lifecycle coverage,
+  including a phone-size check that keeps creation actions above the expanded
+  shelve. Nine focused tests pass, `flutter analyze` is clean, and the full
+  `flutter test` suite passes 1,654 tests.
+- The real flow creates a select schema with First/Second, assigns it, writes a
+  UUID option value, and removes the probe property. Reviewed
+  `captures/after-property-create/02h4g-property-create-tablet.png` and
+  `02h4h-property-create-desktop.png` cover the full type register and option
+  editing; the settled `02h4i-property-create-phone.png` proves the adaptive
+  footer stays above the expanded shelve. The complete strict editor walk
+  finishes with `stepFailed=false`.
 
 ## Final verification
 
