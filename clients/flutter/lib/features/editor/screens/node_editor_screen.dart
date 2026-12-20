@@ -66,6 +66,7 @@ import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
+import '../widgets/undo_history_sheet.dart';
 import '../widgets/version_history_section.dart';
 
 /// Native page editor with a web-app-like bullet tree and breadcrumbs.
@@ -87,6 +88,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     with WidgetsBindingObserver {
   final _titleController = TextEditingController();
   final _scrollController = ScrollController();
+  final _shortcutFocusNode = FocusNode();
   final _blockTreeKey = GlobalKey<BlockTreeEditorState>();
   final List<BlockNode> _roots = [];
   List<Node> _comments = [];
@@ -161,6 +163,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   final _saveVisual = ValueNotifier<_SaveVisual>(_SaveVisual.idle);
   bool _poppingAfterSave = false;
   bool _allowPop = false;
+  bool _applyingUndo = false;
 
   @override
   void initState() {
@@ -188,6 +191,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     _saveVisual.dispose();
     _titleController.dispose();
     _scrollController.dispose();
+    _shortcutFocusNode.dispose();
     for (final block in _allBlocks()) {
       block.controller.dispose();
     }
@@ -657,6 +661,79 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     if (mounted) setState(() {});
   }
 
+  bool get _textInputHasFocus {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+        null;
+  }
+
+  Future<void> _runUndo(bool redo) async {
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null || _applyingUndo) return;
+    if (_dirty && !await _save()) return;
+    setState(() => _applyingUndo = true);
+    try {
+      final applied = redo
+          ? await service.undoJournal.redo()
+          : await service.undoJournal.undo();
+      if (applied && mounted) {
+        HapticFeedback.lightImpact();
+        await _reloadPage();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not apply the history step: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _applyingUndo = false);
+    }
+  }
+
+  void _undoFromKeyboard() {
+    if (!_textInputHasFocus) unawaited(_runUndo(false));
+  }
+
+  void _redoFromKeyboard() {
+    if (!_textInputHasFocus) unawaited(_runUndo(true));
+  }
+
+  void _showUndoHistory() {
+    final service = context.read<AuthProvider>().syncService;
+    if (service == null) return;
+    UndoHistorySheet.show(
+      context,
+      sync: service,
+      onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+    );
+  }
+
+  void _historyFromKeyboard() {
+    if (!_textInputHasFocus) _showUndoHistory();
+  }
+
+  void _onUndoShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent) return;
+    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    final command =
+        keys.contains(LogicalKeyboardKey.controlLeft) ||
+        keys.contains(LogicalKeyboardKey.controlRight) ||
+        keys.contains(LogicalKeyboardKey.metaLeft) ||
+        keys.contains(LogicalKeyboardKey.metaRight);
+    if (!command) return;
+    final shift =
+        keys.contains(LogicalKeyboardKey.shiftLeft) ||
+        keys.contains(LogicalKeyboardKey.shiftRight);
+    if (event.logicalKey == LogicalKeyboardKey.keyZ) {
+      shift ? _redoFromKeyboard() : _undoFromKeyboard();
+    } else if (event.logicalKey == LogicalKeyboardKey.keyY) {
+      _redoFromKeyboard();
+    } else if (event.logicalKey == LogicalKeyboardKey.keyH && shift) {
+      _historyFromKeyboard();
+    }
+  }
+
   void _showPageOptionsMenu() {
     HapticFeedback.lightImpact();
     showModalBottomSheet<void>(
@@ -669,6 +746,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: Icon(MdiIcons.history),
+              title: const Text('Undo history'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _showUndoHistory();
+              },
+            ),
             ListTile(
               leading: Icon(_isFavorite ? MdiIcons.star : MdiIcons.starOutline),
               title: Text(_isFavorite ? 'Remove favorite' : 'Add favorite'),
@@ -2217,7 +2302,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     final colors = Theme.of(context).colorScheme;
     final settings = context.watch<SettingsProvider>();
 
-    return ValueListenableBuilder<_SaveVisual>(
+    final sync = context.read<AuthProvider>().syncService;
+    final editor = ValueListenableBuilder<_SaveVisual>(
       valueListenable: _saveVisual,
       builder: (context, _, child) => PopScope<void>(
         canPop: _allowPop,
@@ -2258,6 +2344,29 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 );
               },
             ),
+            if (sync != null)
+              AnimatedBuilder(
+                animation: sync.undoJournal,
+                builder: (context, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: sync.undoJournal.canUndo && !_applyingUndo
+                          ? () => _runUndo(false)
+                          : null,
+                      tooltip: sync.undoJournal.undoLabel ?? 'Undo',
+                      icon: Icon(MdiIcons.undoVariant),
+                    ),
+                    IconButton(
+                      onPressed: sync.undoJournal.canRedo && !_applyingUndo
+                          ? () => _runUndo(true)
+                          : null,
+                      tooltip: sync.undoJournal.redoLabel ?? 'Redo',
+                      icon: Icon(MdiIcons.redoVariant),
+                    ),
+                  ],
+                ),
+              ),
             IconButton(
               icon: Icon(switch (_bodyMode) {
                 EditorBodyMode.outline => MdiIcons.viewListOutline,
@@ -2291,6 +2400,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
               : _buildLoadedBody(colors, settings),
         ),
       ),
+    );
+    return KeyboardListener(
+      key: const ValueKey('undo-shortcuts'),
+      focusNode: _shortcutFocusNode,
+      autofocus: true,
+      onKeyEvent: _onUndoShortcut,
+      child: editor,
     );
   }
 

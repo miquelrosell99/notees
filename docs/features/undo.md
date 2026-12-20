@@ -17,3 +17,9 @@ Two honesty limits: a **permanent** delete is data loss and is not undoable, and
 **The keystroke rule:** while a text field — including the outliner editor — owns the focus, the keystroke stays **text-scoped**: the editor keeps its native text behavior and the global journal stays out of the way. Everything outside text editing — structural gestures, property edits, deletes, moves, renames — is one journal step, reachable the moment focus leaves the editor. There is deliberately no cross-buffer guessing: the editor's local text undo is text-scoped, the journal is gesture-scoped, and the two never fight over a keystroke.
 
 The trash is recoverable independently of the journal: soft-trashed subtrees sit in the Trash hub (restore is the same first-class `object.restore` op the journal and the CLI use — [pages.md](pages.md#the-app-shell--sidebar-top-bar-and-popups), [cli.md](../cli.md#a-real-session)).
+
+## Flutter session journal
+
+The Flutter editor applies the same operation-inverse model in a session-local, 200-entry journal. Contiguous text edits coalesce into one step, while creates, soft deletes, moves, class/tag membership changes, and property-value writes remain separate. Undo and redo are ordinary outbox writes with fresh text splices computed at replay time. Fresh-create redo restores the soft-trashed node; permanent deletes are excluded.
+
+App-bar buttons reflect availability, **Undo history** opens a live sheet with timestamps and node jumps, and **Ctrl/Cmd+Z**, **Ctrl/Cmd+Shift+Z** (or Ctrl+Y), and **Ctrl/Cmd+Shift+H** mirror the web chords. Global chords run only when no text input owns focus. Bootstrap seed writes do not enter the journal. Class/schema/admin/asset inverse families remain separate work.

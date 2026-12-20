@@ -1,0 +1,223 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:notees/core/constants/system.dart';
+import 'package:notees/core/utils/ast_builder.dart';
+import 'package:notees/core/utils/ast_stringifier.dart';
+import 'package:notees/data/local/app_database.dart';
+import 'package:notees/data/repositories/node_repository.dart';
+import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/services/sync_v2_service.dart';
+import 'package:notees/domain/services/undo_journal.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const _a = '0192a000-0000-7000-8000-0000000000a1';
+const _b = '0192a000-0000-7000-8000-0000000000a2';
+const _child = '0192a000-0000-7000-8000-0000000000a3';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+
+  late AppDatabase database;
+  late SyncV2Service sync;
+  late NodeRepository repository;
+
+  setUp(() async {
+    final ffiDb = await databaseFactoryFfi.openDatabase(
+      ':memory:',
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    database = AppDatabase.fromDatabase(ffiDb);
+    await database.initializeSchema();
+    sync = SyncV2Service(
+      database: database,
+      dio: Dio(),
+      clientId: '40000000-0000-4000-8000-000000000001',
+      serverless: true,
+    );
+    await sync.setWorkspaceId('10000000-0000-4000-8000-000000000001');
+    repository = NodeRepository(dio: Dio(), syncService: sync);
+  });
+
+  tearDown(() async {
+    await database.close();
+    AppDatabase.reset();
+  });
+
+  Future<void> create(String uuid, String text, {String? parentId}) =>
+      sync.emitLocal(
+        opType: 'object.create',
+        payload: OperationPayloads.objectCreate(
+          objectId: uuid,
+          parentId: parentId,
+          isEmbedded: parentId == null ? false : null,
+          contentAst: AstBuilder.parseInline(text),
+        ),
+        affectedNodeIds: [uuid],
+      );
+
+  test(
+    'contiguous text updates coalesce and undo/redo through ordinary ops',
+    () async {
+      await create(_a, 'Original');
+      sync.undoJournal.clear();
+
+      await repository.updateNode(
+        _a,
+        name: AstBuilder.serialize(AstBuilder.parseInline('First')),
+      );
+      await repository.updateNode(
+        _a,
+        name: AstBuilder.serialize(AstBuilder.parseInline('Second')),
+      );
+      expect(sync.undoJournal.history, hasLength(1));
+      expect(sync.undoJournal.undoLabel, 'Undo edit text');
+      expect(
+        sync.undoJournal.history.single.undo.single.payload['contentAst'],
+        AstBuilder.parseInline('Original'),
+      );
+
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(
+        astToPlainText((await sync.cache.getByUuid(_a))!.name),
+        'Original',
+      );
+      expect(sync.undoJournal.canRedo, isTrue);
+
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect(astToPlainText((await sync.cache.getByUuid(_a))!.name), 'Second');
+      expect(sync.undoJournal.history, hasLength(1));
+    },
+  );
+
+  test(
+    'fresh create and soft delete both round-trip without losing the node',
+    () async {
+      sync.undoJournal.clear();
+      final created = await repository.createQuickNote(name: 'Created');
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect((await sync.cache.getByUuid(created.uuid))!.isArchived, isTrue);
+
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect((await sync.cache.getByUuid(created.uuid))!.isArchived, isFalse);
+
+      sync.undoJournal.clear();
+      await repository.archiveNode(created.uuid);
+      expect((await sync.cache.getByUuid(created.uuid))!.isArchived, isTrue);
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect((await sync.cache.getByUuid(created.uuid))!.isArchived, isFalse);
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect((await sync.cache.getByUuid(created.uuid))!.isArchived, isTrue);
+    },
+  );
+
+  test('move restores the prior parent in both directions', () async {
+    await create(_a, 'Parent A');
+    await create(_b, 'Parent B');
+    await create(_child, 'Child', parentId: _a);
+    sync.undoJournal.clear();
+
+    await repository.moveNode(nodeUuid: _child, parentUuid: _b);
+    expect((await sync.cache.getByUuid(_child))!.parentUuid, _b);
+    expect(await sync.undoJournal.undo(), isTrue);
+    expect((await sync.cache.getByUuid(_child))!.parentUuid, _a);
+    expect(await sync.undoJournal.redo(), isTrue);
+    expect((await sync.cache.getByUuid(_child))!.parentUuid, _b);
+  });
+
+  test(
+    'class membership and property values restore their captured state',
+    () async {
+      await create(_a, 'Carrier');
+      sync.undoJournal.clear();
+
+      await sync.enqueue(
+        type: 'add_class',
+        nodeUuid: _a,
+        classUuid: SystemClassUuids.quote,
+      );
+      expect(
+        (await sync.cache.getByUuid(_a))!.classesUuid,
+        contains(SystemClassUuids.quote),
+      );
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(
+        (await sync.cache.getByUuid(_a))!.classesUuid,
+        isNot(contains(SystemClassUuids.quote)),
+      );
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect(
+        (await sync.cache.getByUuid(_a))!.classesUuid,
+        contains(SystemClassUuids.quote),
+      );
+
+      sync.undoJournal.clear();
+      await sync.setPropertyValue(
+        objectId: _a,
+        propertySchemaId: SystemPropertyUuids.taskPriority,
+        value: 'High',
+      );
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(await sync.cache.propertyValuesFor(_a), isEmpty);
+      expect(await sync.undoJournal.redo(), isTrue);
+      final rows = await sync.cache.propertyValuesFor(_a);
+      expect(rows.single.value, 'High');
+
+      await sync.setPropertyValue(
+        objectId: _a,
+        propertySchemaId: SystemPropertyUuids.taskPriority,
+        value: 'Urgent',
+      );
+      expect(await sync.undoJournal.undo(), isTrue);
+      expect(
+        (await sync.cache.propertyValuesFor(_a)).single.value,
+        'High',
+      );
+      expect(await sync.undoJournal.redo(), isTrue);
+      expect(
+        (await sync.cache.propertyValuesFor(_a)).single.value,
+        'Urgent',
+      );
+    },
+  );
+
+  test('permanent deletes are excluded from the journal', () async {
+    await create(_a, 'Disposable');
+    sync.undoJournal.clear();
+    await repository.deleteNode(_a);
+    expect(sync.undoJournal.canUndo, isFalse);
+    expect(await sync.cache.getByUuid(_a), isNull);
+  });
+
+  test('the journal is bounded and redo clears on a new write', () async {
+    final applied = <List<UndoOpSpec>>[];
+    final journal = UndoJournal(apply: (specs) async => applied.add(specs));
+    for (var i = 0; i < 205; i++) {
+      journal.record(
+        UndoEntry(
+          verb: 'edit $i',
+          at: DateTime.now().add(Duration(milliseconds: i * 1500)),
+          undo: const [],
+          redo: const [],
+          affectedNodeIds: [_a],
+        ),
+      );
+    }
+    expect(journal.history, hasLength(200));
+    expect(journal.history.first.verb, 'edit 5');
+
+    await journal.undo();
+    expect(journal.canRedo, isTrue);
+    journal.record(
+      UndoEntry(
+        verb: 'new write',
+        at: DateTime.now(),
+        undo: const [],
+        redo: const [],
+        affectedNodeIds: [_a],
+      ),
+    );
+    expect(journal.canRedo, isFalse);
+    expect(applied, hasLength(1));
+  });
+}

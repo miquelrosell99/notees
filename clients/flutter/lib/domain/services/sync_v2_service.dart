@@ -32,6 +32,8 @@ import './hlc_clock.dart';
 import './keyring_crypto.dart';
 import './relay_appliers.dart';
 import './store_change_bus.dart';
+import './undo_capture.dart';
+import './undo_journal.dart';
 
 /// Exception thrown when the sync protocol encounters an unrecoverable error.
 class SyncV2Exception implements Exception {
@@ -88,6 +90,8 @@ class SyncV2Service {
   final SyncWatermarkRepository _watermarks;
   final NodeCacheRepository _cache;
   final HlcClock _clock;
+  late final UndoJournal undoJournal = UndoJournal(apply: _applyUndoSpecs);
+  bool _captureUndo = true;
   final RelayClient _relay;
   final Dio dio;
   final String _clientId;
@@ -392,10 +396,12 @@ class SyncV2Service {
       await _sweepDefaultMirrors(nodeUuid: nodeUuid, classId: classUuid!);
     }
     final envelope = await _intentToEnvelope(op, workspaceId);
+    final undoEntry = await _captureUndoEntry(envelope);
     // The durable outbox row lands first: an apply-time crash can never lose
     // the write. The local echo rides right behind it.
     await _outbox.enqueue(envelope);
     await _applyAndRecordLocal([envelope]);
+    if (undoEntry != null) undoJournal.record(undoEntry);
     return op;
   }
 
@@ -1809,6 +1815,48 @@ class SyncV2Service {
     );
   }
 
+  Future<T> withoutUndoCapture<T>(Future<T> Function() body) async {
+    final previous = _captureUndo;
+    _captureUndo = false;
+    try {
+      return await body();
+    } finally {
+      _captureUndo = previous;
+    }
+  }
+
+  Future<UndoEntry?> _captureUndoEntry(OperationEnvelope envelope) {
+    return _captureUndo
+        ? invertEnvelope(envelope, _cache)
+        : Future.value(null);
+  }
+
+  Future<void> _applyUndoSpecs(List<UndoOpSpec> specs) async {
+    for (final spec in specs) {
+      var payload = spec.payload;
+      if (spec.opType == 'object.update' && payload['contentAst'] is List) {
+        final nextAst = (payload['contentAst'] as List)
+            .map((token) => (token as Map).cast<String, dynamic>())
+            .toList();
+        payload = {
+          ...payload,
+          'textSplice': await _cache.buildTextSplice(
+            payload['objectId'] as String,
+            nextAst,
+          ),
+        };
+      }
+      final envelope = await _buildEnvelope(
+        opType: spec.opType,
+        payload: payload,
+        affectedNodeIds: spec.affectedNodeIds,
+      );
+      await _outbox.enqueue(envelope);
+      await _applyAndRecordLocal([envelope]);
+    }
+    await flush();
+  }
+
   /// Builds a relay envelope for a raw [opType]/[payload], enqueues it in the
   /// outbox, applies it to the local cache and records it as locally applied.
   ///
@@ -1831,9 +1879,11 @@ class SyncV2Service {
       payload: payload,
       affectedNodeIds: affectedNodeIds,
     );
+    final undoEntry = await _captureUndoEntry(envelope);
     await _outbox.enqueue(envelope);
     await RelayAppliers(_cache).apply(envelope);
     await _recordOperations([envelope], isLocal: true);
+    if (undoEntry != null) undoJournal.record(undoEntry);
     _notifyStoreChanged();
     return envelope;
   }

@@ -712,10 +712,6 @@ class NodeRepository {
 
   Future<void> archiveNode(String uuid) async {
     _requireCache();
-    final node = await _cache?.getByUuid(uuid);
-    if (node != null) {
-      await _cache!.upsert(node.copyWithIsArchived(true));
-    }
     await syncService!.enqueue(type: 'archive', nodeUuid: uuid);
     await syncService!.flush();
   }

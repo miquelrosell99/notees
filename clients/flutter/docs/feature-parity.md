@@ -23,7 +23,8 @@ not mean a feature is complete.
 | Enter split/join, Tab indentation, caret chords | Outliner text core | Shipped — split, Backspace/Delete joins, hard breaks, indentation, one-tap focus |
 | Inline marks, links, mentions, class pills | Block editor | Shipped — shared page/block pills, add/remove/reorder, inline-link dedup + dissolution, overflow management, locks, open/edit/shelve |
 | List styles (numbered/alpha/roman) | Block context menu | Shipped |
-| Multi-line paste and global undo/redo | Block editor + undo journal | Multi-line block paste shipped; global undo/redo in progress |
+| Multi-line paste | Block editor | Shipped |
+| Session undo/redo | Operation-inverse journal | Shipped for text/structure, class/tag membership, and property values; class/schema/admin/asset inverse families in progress |
 | Drag/drop with previews and selection stacks | Outliner DnD | Partial — single-block reorder works |
 | Prose and condensed layers | View transforms | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page mode/stretch persistence |
 | Query result execution and aggregation | QueryNodeSection | Shipped |

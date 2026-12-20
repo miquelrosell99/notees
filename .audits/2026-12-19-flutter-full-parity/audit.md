@@ -112,7 +112,7 @@ overlay/widget behavior still needs an Android device pass.
 | Open-node stack | Right rail cards | Persistent bottom shelve | Shipped |
 | Editor saves | Local-first op log | Diffed structural/content saves | Shipped |
 | Text structure | Split/join/indent/paste | Native equivalents | Shipped |
-| Undo/redo | Global undo journal | No global journal | Open |
+| Undo/redo | Global undo journal | Session operation-inverse journal for text/structure, class/tag membership, and property values; other inverse families open | Partial |
 | Selection/DnD | Multi-block selection + previews | Single-block DnD; selection exists | Partial |
 | Prose/condensed | Page triad + condensed layer | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page persistence | Resolved in this branch |
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
@@ -255,6 +255,32 @@ overlay/widget behavior still needs an Android device pass.
   `02i2b-local-graph-tablet.png`, and `02i2c-local-graph-desktop.png` shows
   both nodes, their labels, and the structural edge at all three widths. The
   strict editor walk completes with `stepFailed=false`.
+
+## Session undo continuation
+
+- A session-local, 200-entry operation-inverse journal coalesces contiguous
+  text edits for 1.2 seconds. Undo and redo cover content and structural
+  writes, class/tag membership, and property values through the normal outbox;
+  replay derives a fresh text splice from current state. Fresh-create redo
+  restores the soft-trashed node, while permanent deletes stay excluded.
+- Availability-aware app-bar controls, text-input-safe Ctrl/Cmd chords, and a
+  live newest-first History sheet expose the journal. History rows carry exact
+  times, disable unavailable nodes, and open the affected node. Seed/bootstrap
+  writes stay out of history. Class/schema/admin/asset inverses remain open.
+- Six focused SQLite/journal regressions cover text coalescing and replay,
+  create/delete round-trips, moves, class membership, property values,
+  permanent-delete exclusion, idx-addressed property replacement, the capacity
+  bound, and redo invalidation. Property inverses preserve the original write's
+  UUID-element or positional addressing mode. `flutter analyze` is clean and
+  the full `flutter test` suite passes 1,640 tests.
+- Reviewed captures under `captures/after-undo-journal/` show the original text
+  restored in `02h0-undo-after.png`, the changed text reapplied in
+  `02h0-redo-after.png`, and the populated sheet in `02h0-undo-history.png`,
+  `02h0a-undo-history-tablet.png`, and `02h0b-undo-history-desktop.png`. The
+  sheet keeps a readable bounded measure at 390, 768, and 1440 pixels. The
+  strict real walk completes with `stepFailed=false`, driving toolbar undo and
+  redo, keyboard redo-then-undo, the History node jump, save/reopen, live query
+  editing, connected local graph, and final shelve cleanup.
 
 ## Final verification
 
