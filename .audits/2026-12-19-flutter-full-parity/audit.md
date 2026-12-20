@@ -128,7 +128,7 @@ overlay/widget behavior still needs an Android device pass.
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
-| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, and ranked board ordering/moves shipped; WIP limits and schema-option column reorder open | Partial |
+| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, ranked board ordering/moves, synced column reorder, and non-blocking WIP limits shipped | Resolved in this branch |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
@@ -681,6 +681,24 @@ overlay/widget behavior still needs an Android device pass.
   `09b2-ranked-move-desktop.png` show the canonical select columns and the
   card landing in Doing at every width. The final board-only walk finishes
   with `stepFailed=false`.
+
+## Board column chrome continuation
+
+- Column actions now move select options left/right through the synced
+  `updatePropertySchema` path. Per-surface WIP limits persist independently
+  of rank order. Count/limit badges use the error container only on excess
+  and never block card movement. The limit editor clears through a
+  frame-safe controller lifecycle.
+- Two widget regressions cover actual schema reorder and WIP persistence,
+  warning badges, and moves beyond the limit. All 13 ranked-board tests
+  pass; full `flutter test` passes 1,731 tests and `flutter analyze` is clean.
+- The strict real walk sets a 2/1 Doing limit, moves a card to Reviewing,
+  moves Pending right in the schema, and restores every value. Reviewed
+  `captures/after-board-chrome/09b3-wip-warning.png`,
+  `09b3-wip-warning-tablet.png`, `09b3-wip-warning-desktop.png`, and
+  `09b4-column-reorder.png` show the warning and the reordered columns at
+  all three widths. The final board-only walk finishes with
+  `stepFailed=false`.
 
 ## Final verification
 

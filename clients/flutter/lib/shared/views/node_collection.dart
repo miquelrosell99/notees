@@ -36,6 +36,7 @@ class NodeCollection extends StatefulWidget {
     this.onMoveCard,
     this.onBoardChanged,
     this.carriedPropertyKeys,
+    this.onReorderOptions,
   });
 
   final NodeViewMode mode;
@@ -59,6 +60,7 @@ class NodeCollection extends StatefulWidget {
   final BoardCardMove? onMoveCard;
   final Future<void> Function()? onBoardChanged;
   final Set<String>? carriedPropertyKeys;
+  final BoardOptionReorder? onReorderOptions;
 
   @override
   State<NodeCollection> createState() => _NodeCollectionState();
@@ -220,6 +222,7 @@ class _NodeCollectionState extends State<NodeCollection> {
         onMoveCard: widget.onMoveCard,
         onBoardChanged: widget.onBoardChanged,
         carriedPropertyKeys: widget.carriedPropertyKeys,
+        onReorderOptions: widget.onReorderOptions,
       ),
       NodeViewMode.calendar => NodeCalendarView(
         nodes: nodes,

@@ -20,7 +20,7 @@ Property status() => Property(
   uuid: 'status',
   name: 'Status',
   type: 'select',
-  options: const [
+  options: [
     SelectionOption(id: 0, uuid: 'low', name: 'Low'),
     SelectionOption(id: 1, uuid: 'high', name: 'High'),
   ],
@@ -100,6 +100,80 @@ void main() {
     expect(writes.map((write) => write.schemaId), ['status', 'rank']);
     expect(writes.first.value, 'high');
     expect(writes.last.value, 1024);
+  });
+
+  testWidgets('column actions reorder schema options through the writer', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final schema = status();
+    var reordered = <SelectionOption>[];
+    var reloads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NodeKanbanView(
+            nodes: [node('alpha', 'Alpha', 'low')],
+            onNodeTap: (_) {},
+            propertySchemas: {'status': schema},
+            onReorderOptions: (schema, options) async {
+              reordered = options;
+              schema.options
+                ..clear()
+                ..addAll(options);
+              reloads++;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Column actions Low'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move column right'));
+    await tester.pumpAndSettle();
+    expect(reordered.map((option) => option.uuid), ['high', 'low']);
+    expect(schema.options.map((option) => option.uuid), ['high', 'low']);
+    expect(reloads, 1);
+  });
+
+  testWidgets('WIP limits persist and warn without blocking card moves', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final writes = <BoardPropertyWrite>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: NodeKanbanView(
+            nodes: [node('alpha', 'Alpha', 'low'), node('beta', 'Beta', 'low')],
+            onNodeTap: (_) {},
+            propertySchemas: {'status': status()},
+            onReorderOptions: (_, _) async {},
+            onMoveCard: (next) async => writes.addAll(next),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Column actions Low'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set WIP limit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('board-wip-input')), '1');
+    await tester.tap(find.byKey(const ValueKey('board-wip-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('2/1'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('board.wip.collection.prop:status:low'), 1);
+    final keyboard = tester.widget<KeyboardListener>(
+      find.byType(KeyboardListener).first,
+    );
+    keyboard.focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(writes, isNotEmpty);
   });
 
   testWidgets('collapsed columns persist per surface', (tester) async {

@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(collections): add board column chrome and WIP limits.** Column actions now move select options left/right through the synced schema editor and set per-surface WIP limits. Count/limit badges warn on excess without blocking moves, and the limit editor clears cleanly after the dialog closes.
+  - Verification: full `flutter test` green (1,731 tests, including 13 ranked-board tests); `flutter analyze` clean; strict real 2/1 warning, non-blocking move, and select-column reorder with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{features/search,shared}`, `test/node_kanban_view_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(collections): add ranked boards and batched card moves.** Kanban now supports device-local Ranked order through an ordinary Board rank schema, deterministic rank/created/UUID ordering, midpoint and full-column rebalancing, drag and Alt-arrow moves, multi-select merges, None clearing, and one-entry undo. Effective/default select membership and persistent collapsed columns complete the flow.
   - Verification: full `flutter test` green (1,729 tests, including 11 ranked-board tests); `flutter analyze` clean; strict real expense move to Doing with status/rank/one-entry-history assertions and reviewed 390/768/1440 before/after captures, finishing with `stepFailed=false`.
   - Files: `lib/{data,domain,features/search,shared}`, `test/{board_rank_test.dart,node_kanban_view_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`.
