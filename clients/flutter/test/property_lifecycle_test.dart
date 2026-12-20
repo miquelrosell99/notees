@@ -258,6 +258,56 @@ void main() {
     },
   );
 
+  test('schema defaults derive, shadow, and clear without materializing', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _class, name: 'Project'),
+      affectedNodeIds: [_class],
+    );
+    await createSchema(_globalSchema, 'Summary');
+    await sync.emitLocal(
+      opType: 'class.property.set',
+      payload: OperationPayloads.classPropertySet(
+        classId: _class,
+        propertySchemaId: _globalSchema,
+      ),
+      affectedNodeIds: [_class],
+    );
+    await createNode(_node, classIds: [_class]);
+
+    final withDefault = await repository.updatePropertySchema(
+      propertySchemaId: _globalSchema,
+      defaultValue: 'Draft',
+      updateDefault: true,
+    );
+    expect(withDefault.defaultValue, 'Draft');
+    expect(await sync.cache.propertyValuesFor(_node), isEmpty);
+    var row = (await repository.fetchNodeProperties(_node)).single;
+    expect(row.source, 'default');
+    expect(row.values, ['Draft']);
+
+    await repository.setNodeProperty(_node, _globalSchema, 'Authored');
+    row = (await repository.fetchNodeProperties(_node)).single;
+    expect(row.source, 'authored');
+    expect(row.values, ['Authored']);
+
+    await repository.emptyNodeProperty(_node, _globalSchema);
+    row = (await repository.fetchNodeProperties(_node)).single;
+    expect(row.source, 'default');
+    expect(row.values, ['Draft']);
+
+    final cleared = await repository.updatePropertySchema(
+      propertySchemaId: _globalSchema,
+      defaultValue: null,
+      updateDefault: true,
+    );
+    expect(cleared.defaultValue, isNull);
+    row = (await repository.fetchNodeProperties(_node)).single;
+    expect(row.source, 'bound');
+    expect(row.values, isEmpty);
+    expect(await sync.cache.propertyValuesFor(_node), isEmpty);
+  });
+
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
     await sync.emitLocal(

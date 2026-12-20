@@ -128,6 +128,26 @@ void main() {
       'Second',
     );
     await tester.tap(find.byTooltip('Add option'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('property-default-value')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('property-default-value')));
+    await tester.pumpAndSettle();
+    final secondDefault = find.byWidgetPredicate(
+      (widget) =>
+          widget is ListTile &&
+          widget.key is ValueKey<String> &&
+          (widget.key as ValueKey<String>).value.startsWith(
+            'default-option-',
+          ) &&
+          widget.title is Text &&
+          (widget.title as Text).data == 'Second',
+    );
+    await tester.ensureVisible(secondDefault);
+    await tester.pumpAndSettle();
+    await tester.tap(secondDefault);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('create-property')));
     await tester.tap(find.byKey(const ValueKey('create-property')));
     await tester.pumpAndSettle();
@@ -136,6 +156,7 @@ void main() {
     expect(draft?.type, 'select');
     expect(draft?.multi, isFalse);
     expect(draft?.options.map((option) => option.label), ['First', 'Second']);
+    expect(draft?.defaultValue, draft?.options.last.id);
     expect(draft?.datePrecision, 'day');
     expect(draft?.dateQualified, isFalse);
   });
@@ -149,6 +170,7 @@ void main() {
       uuid: 'schema',
       name: 'Choice',
       type: 'select',
+      defaultValue: 'alpha',
       options: const [SelectionOption(id: 0, uuid: 'alpha', name: 'Alpha')],
     );
     await tester.pumpWidget(
@@ -202,6 +224,29 @@ void main() {
       'Second',
     );
     await tester.tap(find.byTooltip('Add option'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('property-default-value')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('property-default-value')));
+    await tester.pumpAndSettle();
+    final secondDefault = find.byWidgetPredicate(
+      (widget) =>
+          widget is ListTile &&
+          widget.key is ValueKey<String> &&
+          (widget.key as ValueKey<String>).value.startsWith(
+            'default-option-',
+          ) &&
+          widget.title is Text &&
+          (widget.title as Text).data == 'Second',
+    );
+    await tester.ensureVisible(secondDefault);
+    await tester.pumpAndSettle();
+    await tester.tap(secondDefault);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('property-scope-local')),
+    );
     await tester.tap(find.byKey(const ValueKey('property-scope-local')));
     await tester.pump();
     await tester.ensureVisible(find.text('Add scope class'));
@@ -230,7 +275,105 @@ void main() {
     expect(draft?.options.first.id, 'alpha');
     expect(draft?.scopeClassIds, ['quote']);
     expect(draft?.targetClassFilter, isEmpty);
+    expect(draft?.defaultValue, draft?.options.last.id);
   });
+
+  for (final testCase in [
+    (type: 'text', initial: 'Before', next: 'After'),
+    (type: 'number', initial: 2, next: 12.5),
+    (type: 'boolean', initial: false, next: true),
+  ]) {
+    testWidgets('${testCase.type} defaults write typed values and clear', (
+      tester,
+    ) async {
+      var property = Property(
+        id: 0,
+        uuid: 'schema',
+        name: 'Default',
+        type: testCase.type,
+        defaultValue: testCase.initial,
+      );
+      PropertySettingsDraft? draft;
+
+      Widget buildApp() => MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async => draft = await PropertySettingsSheet.show(
+                context,
+                property: property,
+                existingNames: const {'Default'},
+                classes: const [],
+              ),
+              child: const Text('Open settings'),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> saveSettings() async {
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('save-property-settings')),
+        );
+        await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(buildApp());
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      if (testCase.type == 'boolean') {
+        await tester.tap(find.byKey(const ValueKey('property-default-value')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('True').last);
+        await tester.tap(find.text('True').last);
+        await tester.pumpAndSettle();
+      } else {
+        if (testCase.type == 'number') {
+          await tester.enterText(
+            find.byKey(const ValueKey('property-default-value')),
+            'not-a-number',
+          );
+          await saveSettings();
+          expect(find.text('Enter a finite number'), findsOneWidget);
+          expect(draft, isNull);
+        }
+        await tester.enterText(
+          find.byKey(const ValueKey('property-default-value')),
+          testCase.next.toString(),
+        );
+      }
+      await saveSettings();
+      expect(draft?.defaultValue, testCase.next);
+
+      property = Property(
+        id: 0,
+        uuid: 'schema',
+        name: 'Default',
+        type: testCase.type,
+        defaultValue: draft?.defaultValue,
+      );
+      draft = null;
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open settings'));
+      await tester.pumpAndSettle();
+      if (testCase.type == 'boolean') {
+        await tester.tap(find.byKey(const ValueKey('property-default-value')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('None').last);
+        await tester.tap(find.text('None').last);
+        await tester.pumpAndSettle();
+      } else {
+        await tester.enterText(
+          find.byKey(const ValueKey('property-default-value')),
+          '',
+        );
+      }
+      await saveSettings();
+      expect(draft?.defaultValue, isNull);
+    });
+  }
 
   testWidgets('creation actions stay above the expanded open-node shelve', (
     tester,

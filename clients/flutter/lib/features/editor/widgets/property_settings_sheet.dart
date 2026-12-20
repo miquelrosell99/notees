@@ -6,6 +6,7 @@ import '../../../data/models/node.dart';
 import '../../../data/models/property.dart';
 import '../../home/providers/open_nodes_provider.dart';
 import 'class_multi_pick_field.dart';
+import 'default_value_field.dart';
 import 'property_create_sheet.dart';
 
 class PropertySettingsDraft {
@@ -14,12 +15,14 @@ class PropertySettingsDraft {
     required this.options,
     required this.scopeClassIds,
     required this.targetClassFilter,
+    required this.defaultValue,
   });
 
   final String name;
   final List<PropertyOptionDraft> options;
   final List<String>? scopeClassIds;
   final List<String>? targetClassFilter;
+  final dynamic defaultValue;
 }
 
 class PropertySettingsSheet extends StatefulWidget {
@@ -55,6 +58,7 @@ class PropertySettingsSheet extends StatefulWidget {
 }
 
 class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
+  final _formKey = GlobalKey<FormState>();
   late final _nameController = TextEditingController(
     text: widget.property.name,
   );
@@ -68,6 +72,7 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
     widget.property.scopeClassIds ?? const [],
   );
   late List<String> _targetClassIds = List.of(widget.property.classFilters);
+  late dynamic _defaultValue = widget.property.defaultValue;
 
   @override
   void dispose() {
@@ -104,13 +109,14 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
   }
 
   void _save() {
-    if (!_canSave) return;
+    if (!_canSave || _formKey.currentState?.validate() != true) return;
     Navigator.of(context).pop(
       PropertySettingsDraft(
         name: _nameController.text.trim(),
         options: List.unmodifiable(_options),
         scopeClassIds: _scopeLocal ? List.unmodifiable(_scopeClassIds) : null,
         targetClassFilter: List.unmodifiable(_targetClassIds),
+        defaultValue: _defaultValue,
       ),
     );
   }
@@ -132,7 +138,9 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
         padding: EdgeInsets.only(bottom: clearance),
         child: FractionallySizedBox(
           heightFactor: 0.75,
-          child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(
               16,
@@ -249,6 +257,23 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
                       ),
                     ),
                 ],
+                if (DefaultValueField.supports(widget.property.type)) ...[
+                  const SizedBox(height: 12),
+                  DefaultValueField(
+                    type: widget.property.type,
+                    value: _defaultValue,
+                    options: [
+                      for (final option in _options)
+                        SelectionOption(
+                          id: 0,
+                          uuid: option.id,
+                          name: option.label,
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _defaultValue = value),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Wrap(
                   alignment: WrapAlignment.end,
@@ -271,6 +296,7 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -2,7 +2,9 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/uuid7.dart';
+import '../../../data/models/property.dart';
 import '../../home/providers/open_nodes_provider.dart';
+import 'default_value_field.dart';
 
 class PropertyTypeOption {
   const PropertyTypeOption({
@@ -87,6 +89,7 @@ class PropertySchemaDraft {
     required this.options,
     required this.datePrecision,
     required this.dateQualified,
+    required this.defaultValue,
   });
 
   final String name;
@@ -95,6 +98,7 @@ class PropertySchemaDraft {
   final List<PropertyOptionDraft> options;
   final String datePrecision;
   final bool dateQualified;
+  final dynamic defaultValue;
 }
 
 class PropertyCreateSheet extends StatefulWidget {
@@ -126,6 +130,7 @@ class PropertyCreateSheet extends StatefulWidget {
 }
 
 class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
+  final _formKey = GlobalKey<FormState>();
   late final _nameController = TextEditingController(
     text: widget.initialName,
   );
@@ -134,6 +139,7 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
   bool _multi = false;
   String _datePrecision = 'day';
   bool _dateQualified = false;
+  dynamic _defaultValue;
   final List<PropertyOptionDraft> _options = [];
 
   @override
@@ -168,7 +174,7 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
   }
 
   void _create() {
-    if (!_canCreate) return;
+    if (!_canCreate || _formKey.currentState?.validate() != true) return;
     Navigator.of(context).pop(
       PropertySchemaDraft(
         name: _nameController.text.trim(),
@@ -177,6 +183,7 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
         options: List.unmodifiable(_options),
         datePrecision: _datePrecision,
         dateQualified: _dateQualified,
+        defaultValue: _defaultValue,
       ),
     );
   }
@@ -197,7 +204,9 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
         padding: EdgeInsets.only(bottom: shelveClearance),
         child: FractionallySizedBox(
           heightFactor: 0.9,
-          child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(
             16,
@@ -242,6 +251,7 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
                       onSelected: (_) => setState(() {
                         _type = option.type;
                         _multi = false;
+                        _defaultValue = null;
                       }),
                     ),
                 ],
@@ -291,6 +301,23 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
                     ),
                   ),
               ],
+              if (DefaultValueField.supports(_type)) ...[
+                const SizedBox(height: 12),
+                DefaultValueField(
+                  type: _type,
+                  value: _defaultValue,
+                  options: [
+                    for (final option in _options)
+                      SelectionOption(
+                        id: 0,
+                        uuid: option.id,
+                        name: option.label,
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _defaultValue = value),
+                ),
+              ],
               if (_type == 'datetime') ...[
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -337,6 +364,7 @@ class _PropertyCreateSheetState extends State<PropertyCreateSheet> {
             ],
           ),
         ),
+      ),
       ),
       ),
     );

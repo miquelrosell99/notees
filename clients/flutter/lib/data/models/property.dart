@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class Property {
   const Property({
     required this.id,
@@ -13,6 +15,7 @@ class Property {
     this.validationRules,
     this.classFilters = const [],
     this.scopeClassIds,
+    this.defaultValue,
     this.createDate,
     this.writeDate,
     this.options = const [],
@@ -31,6 +34,7 @@ class Property {
   final Map<String, dynamic>? validationRules;
   final List<String> classFilters;
   final List<String>? scopeClassIds;
+  final dynamic defaultValue;
   final String? createDate;
   final String? writeDate;
   final List<SelectionOption> options;
@@ -63,6 +67,9 @@ class Property {
       scopeClassIds: (json['scope_class_ids'] as List<dynamic>?)
           ?.map((id) => id.toString())
           .toList(),
+      defaultValue: json['default_value'] == null
+          ? null
+          : jsonDecode(json['default_value'] as String),
       createDate: json['create_date'] as String?,
       writeDate: json['write_date'] as String?,
       options: optionsJson?.map((e) => SelectionOption.fromJson(e as Map<String, dynamic>)).toList() ?? const [],

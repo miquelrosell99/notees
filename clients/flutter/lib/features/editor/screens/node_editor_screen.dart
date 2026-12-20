@@ -3520,6 +3520,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
             ? null
             : draft.datePrecision,
         dateQualified: draft.dateQualified ? true : null,
+        defaultValue: draft.defaultValue,
       );
       await repo.assignNodeProperty(widget.nodeUuid, created.uuid);
     });
@@ -3542,6 +3543,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         uuid: property.property.uuid,
         name: draft.name,
         type: property.property.type,
+        defaultValue: draft.defaultValue,
       ),
       (repo) => repo.updatePropertySchema(
         propertySchemaId: property.property.uuid,
@@ -3555,6 +3557,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         targetClassFilter: draft.targetClassFilter,
         updateScope: true,
         updateTarget: true,
+        defaultValue: draft.defaultValue,
+        updateDefault: true,
       ),
     );
   }
