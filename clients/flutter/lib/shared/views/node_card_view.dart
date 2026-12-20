@@ -19,6 +19,7 @@ class NodeCardView extends StatelessWidget {
     this.onFavoriteToggle,
     this.classIndex,
     this.dateFormat,
+    this.shrinkWrap = false,
   });
 
   final List<Node> nodes;
@@ -31,12 +32,15 @@ class NodeCardView extends StatelessWidget {
 
   /// Optional user date-format preference; used to format journal dates.
   final String? dateFormat;
+  final bool shrinkWrap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
     return GridView.builder(
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.all(16),
       gridDelegate: responsiveCardGridDelegate(context),
       itemCount: nodes.length,

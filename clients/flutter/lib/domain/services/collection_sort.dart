@@ -35,7 +35,9 @@ List<CollectionSortField> availableCollectionSortFields(
 ) {
   final properties = propertySchemas.values.where((schema) {
     if (schema.type == 'text') return false;
-    return nodes.any((node) => _hasValue(node.properties[schema.uuid]));
+    return nodes.any(
+      (node) => collectionHasValue(node.properties[schema.uuid]),
+    );
   }).toList()..sort((a, b) => compareNaturalText(a.name, b.name));
   return [
     ...structuralSortFields,
@@ -135,17 +137,17 @@ Object? _sortValue(
       return resolveNodeDisplayName(node, dateFormat: dateFormat);
     case CollectionSortFieldKind.page:
       final pageId = node.pageUuid ?? (node.isPage ? node.uuid : null);
-      return _referenceTitle(pageId, nodeIndex, dateFormat);
+      return collectionReferenceTitle(pageId, nodeIndex, dateFormat);
     case CollectionSortFieldKind.parent:
-      return _referenceTitle(node.parentUuid, nodeIndex, dateFormat);
+      return collectionReferenceTitle(node.parentUuid, nodeIndex, dateFormat);
     case CollectionSortFieldKind.created:
-      return _dayOf(node.createDate);
+      return collectionDay(node.createDate);
     case CollectionSortFieldKind.edited:
-      return _dayOf(node.updatedDate ?? node.writeDate);
+      return collectionDay(node.updatedDate ?? node.writeDate);
     case CollectionSortFieldKind.property:
       final schema = propertySchemas[field.schemaId];
       if (schema == null || schema.type == 'text') return null;
-      final values = _flattenValues(node.properties[schema.uuid]);
+      final values = collectionValues(node.properties[schema.uuid]);
       if (values.isEmpty) return null;
       if (schema.type == 'select' || schema.type == 'multi_select') {
         final options = schema.options.toList()
@@ -173,7 +175,7 @@ Object? _sortValue(
       }
       if (schema.type == 'datetime') {
         for (final value in values) {
-          final day = _dayOf(value);
+          final day = collectionDay(value);
           if (day != null) return day;
         }
         return null;
@@ -185,9 +187,9 @@ Object? _sortValue(
         return null;
       }
       for (final value in values) {
-        final reference = _nodeReference(value);
+        final reference = collectionNodeReference(value);
         if (reference != null) {
-          return _referenceTitle(reference, nodeIndex, dateFormat);
+          return collectionReferenceTitle(reference, nodeIndex, dateFormat);
         }
       }
       return null;
@@ -199,14 +201,14 @@ int _compareValues(Object a, Object b) {
   return compareNaturalText(a.toString(), b.toString());
 }
 
-List<dynamic> _flattenValues(dynamic value) {
+List<dynamic> collectionValues(dynamic value) {
   if (value is List) {
-    return [for (final entry in value) ..._flattenValues(entry)];
+    return [for (final entry in value) ...collectionValues(entry)];
   }
-  return _hasValue(value) ? [value] : const [];
+  return collectionHasValue(value) ? [value] : const [];
 }
 
-bool _hasValue(dynamic value) {
+bool collectionHasValue(dynamic value) {
   if (value == null) return false;
   if (value is String) return value.isNotEmpty;
   if (value is List || value is Map) return value.isNotEmpty;
@@ -215,7 +217,7 @@ bool _hasValue(dynamic value) {
 
 bool _isEmpty(Object? value) => value == null || value == '';
 
-String? _nodeReference(dynamic value) {
+String? collectionNodeReference(dynamic value) {
   if (value is String) return value;
   if (value is Map) {
     final nodeId = value['nodeId'];
@@ -224,7 +226,7 @@ String? _nodeReference(dynamic value) {
   return null;
 }
 
-String? _referenceTitle(
+String? collectionReferenceTitle(
   String? uuid,
   Map<String, Node> nodeIndex,
   String? dateFormat,
@@ -236,8 +238,8 @@ String? _referenceTitle(
       : resolveNodeDisplayName(target, dateFormat: dateFormat);
 }
 
-String? _dayOf(dynamic value) {
-  if (value is Map) return _dayOf(value['nodeId']);
+String? collectionDay(dynamic value) {
+  if (value is Map) return collectionDay(value['nodeId']);
   if (value is DateTime) return _isoDay(value);
   if (value is! String || value.isEmpty) return null;
   final compact = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(value);

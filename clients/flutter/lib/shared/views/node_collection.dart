@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/node.dart';
 import '../../data/models/property.dart';
+import '../../domain/services/collection_group.dart';
 import '../../domain/services/collection_sort.dart';
+import '../widgets/collection_group_sheet.dart';
 import '../widgets/collection_sort_sheet.dart';
+import 'collection_grouped_view.dart';
 import './node_calendar_view.dart';
 import './node_card_view.dart';
 import './node_kanban_view.dart';
@@ -53,6 +56,7 @@ class NodeCollection extends StatefulWidget {
 
 class _NodeCollectionState extends State<NodeCollection> {
   List<CollectionSortSpec> _sortSpecs = const [];
+  CollectionGroupSpec? _groupSpec;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +94,25 @@ class _NodeCollectionState extends State<NodeCollection> {
               ),
               const Spacer(),
               TextButton.icon(
+                key: const ValueKey('collection-group'),
+                onPressed: () => CollectionGroupSheet.show(
+                  context,
+                  initialSpec: _groupSpec,
+                  fields: availableCollectionGroupFields(
+                    widget.nodes,
+                    widget.propertySchemas,
+                  ),
+                  propertySchemas: widget.propertySchemas,
+                  onChanged: (spec) => setState(() => _groupSpec = spec),
+                ),
+                icon: Icon(MdiIcons.folderMultipleOutline, size: 18),
+                label: Text(_groupLabel),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+              ),
+              TextButton.icon(
                 key: const ValueKey('collection-sort'),
                 onPressed: () => CollectionSortSheet.show(
                   context,
@@ -114,8 +137,36 @@ class _NodeCollectionState extends State<NodeCollection> {
             ],
           ),
         ),
-        Expanded(child: _buildView(sorted)),
+        Expanded(child: _buildBody(sorted, nodeIndex)),
       ],
+    );
+  }
+
+  String get _groupLabel {
+    final spec = _groupSpec;
+    if (spec == null) return 'Group';
+    final label = collectionGroupFieldLabel(spec, widget.propertySchemas);
+    final zoom = spec.zoom;
+    return zoom == null ? label : '$label · ${collectionDateZoomLabel(zoom)}';
+  }
+
+  Widget _buildBody(List<Node> nodes, Map<String, Node> nodeIndex) {
+    final spec = _groupSpec;
+    if (spec == null) return _buildView(nodes);
+    return CollectionGroupedView(
+      mode: widget.mode,
+      groups: groupCollectionNodes(
+        nodes,
+        spec,
+        propertySchemas: widget.propertySchemas,
+        nodeIndex: nodeIndex,
+        dateFormat: widget.dateFormat,
+      ),
+      onNodeTap: widget.onNodeTap,
+      favoriteUuids: widget.favoriteUuids,
+      onFavoriteToggle: widget.onFavoriteToggle,
+      classIndex: widget.classIndex,
+      dateFormat: widget.dateFormat,
     );
   }
 

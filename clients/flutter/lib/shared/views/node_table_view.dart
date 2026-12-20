@@ -18,6 +18,7 @@ class NodeTableView extends StatefulWidget {
     this.favoriteUuids,
     this.onFavoriteToggle,
     this.dateFormat,
+    this.shrinkWrap = false,
   });
 
   final List<Node> nodes;
@@ -27,6 +28,7 @@ class NodeTableView extends StatefulWidget {
 
   /// Optional user date-format preference; used to format journal dates.
   final String? dateFormat;
+  final bool shrinkWrap;
 
   @override
   State<NodeTableView> createState() => _NodeTableViewState();
@@ -100,6 +102,77 @@ class _NodeTableViewState extends State<NodeTableView> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
+    final table = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: MediaQuery.of(context).size.width,
+        ),
+        child: DataTable(
+          columns: [
+            const DataColumn(label: Text('Name')),
+            ..._selectedColumns.map(
+              (key) => DataColumn(label: Text(propertyDisplayName(key))),
+            ),
+          ],
+          rows: widget.nodes.map((node) {
+            final isFavorite =
+                widget.favoriteUuids?.contains(node.uuid) ?? false;
+            return DataRow(
+              key: ValueKey(node.uuid),
+              cells: [
+                DataCell(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NodeIcon(
+                        iconField: node.icon,
+                        fallbackIcon: iconForNode(node),
+                        size: 18,
+                        fallbackColor: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: TemplatedNodeTitle(
+                          node: node,
+                          dateFormat: widget.dateFormat,
+                        ),
+                      ),
+                      if (widget.onFavoriteToggle != null) ...[
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: Icon(
+                            isFavorite ? MdiIcons.star : MdiIcons.starOutline,
+                            size: 18,
+                            color: isFavorite
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                          tooltip: isFavorite
+                              ? 'Remove favorite'
+                              : 'Add favorite',
+                          onPressed: () {
+                            HapticFeedback.lightImpact();
+                            widget.onFavoriteToggle!(node);
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                  onTap: () => widget.onNodeTap(node),
+                ),
+                ..._selectedColumns.map(
+                  (key) => DataCell(
+                    Text(formatPropertyValue(node.properties[key])),
+                    onTap: () => widget.onNodeTap(node),
+                  ),
+                ),
+              ],
+            );
+          }).toList(),
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -122,81 +195,7 @@ class _NodeTableViewState extends State<NodeTableView> {
             ],
           ),
         ),
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: MediaQuery.of(context).size.width,
-              ),
-              child: DataTable(
-                columns: [
-                  const DataColumn(label: Text('Name')),
-                  ..._selectedColumns.map(
-                    (key) => DataColumn(label: Text(propertyDisplayName(key))),
-                  ),
-                ],
-                rows: widget.nodes.map((node) {
-                  final isFavorite =
-                      widget.favoriteUuids?.contains(node.uuid) ?? false;
-                  return DataRow(
-                    key: ValueKey(node.uuid),
-                    cells: [
-                      DataCell(
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            NodeIcon(
-                              iconField: node.icon,
-                              fallbackIcon: iconForNode(node),
-                              size: 18,
-                              fallbackColor: colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: TemplatedNodeTitle(
-                                node: node,
-                                dateFormat: widget.dateFormat,
-                              ),
-                            ),
-                            if (widget.onFavoriteToggle != null) ...[
-                              const SizedBox(width: 8),
-                              IconButton(
-                                icon: Icon(
-                                  isFavorite
-                                      ? MdiIcons.star
-                                      : MdiIcons.starOutline,
-                                  size: 18,
-                                  color: isFavorite
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
-                                ),
-                                tooltip: isFavorite
-                                    ? 'Remove favorite'
-                                    : 'Add favorite',
-                                onPressed: () {
-                                  HapticFeedback.lightImpact();
-                                  widget.onFavoriteToggle!(node);
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                        onTap: () => widget.onNodeTap(node),
-                      ),
-                      ..._selectedColumns.map(
-                        (key) => DataCell(
-                          Text(formatPropertyValue(node.properties[key])),
-                          onTap: () => widget.onNodeTap(node),
-                        ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-              ),
-            ),
-          ),
-        ),
+        if (widget.shrinkWrap) table else Expanded(child: table),
       ],
     );
   }
