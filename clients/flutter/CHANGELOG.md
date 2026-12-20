@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(tasks): add RR5 recurring tasks and events.** The seeded Repeat property now has a native every-N daily/weekly/monthly/yearly editor with weekday/month-day and end controls, strict canonical RRULE reads/writes, live summaries, and a driving-date guard. Occurrence expansion honors COUNT, UNTIL, and exdates; rule edits preserve completion and exception metadata, carrier text resolves through its target node, and task reminders schedule upcoming occurrences without materializing nodes.
+  - Verification: full `flutter test` green (1,744 tests, including 9 RR5 domain tests); `flutter analyze` clean; strict real weekly bounded-rule edit, metadata-preservation, and clear walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{core/constants,data/repositories,domain/services,features/editor,shared/widgets}`, `test/{recurrence_rr5_test.dart,property_value_cell_wire_test.dart,property_lifecycle_test.dart,review_session_test.dart,seed_parity_test.dart,local_mode_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/{tasks.md,properties.md}`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(collections): add board column chrome and WIP limits.** Column actions now move select options left/right through the synced schema editor and set per-surface WIP limits. Count/limit badges warn on excess without blocking moves, and the limit editor clears cleanly after the dialog closes.
   - Verification: full `flutter test` green (1,731 tests, including 13 ranked-board tests); `flutter analyze` clean; strict real 2/1 warning, non-blocking move, and select-column reorder with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{features/search,shared}`, `test/node_kanban_view_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/views.md`, `.audits/2026-12-19-flutter-full-parity/`.

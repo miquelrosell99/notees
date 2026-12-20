@@ -6,6 +6,7 @@ import '../../data/models/property.dart';
 import '../../data/repositories/node_repository.dart';
 import '../../native/reminder_service.dart';
 import './recurrence_expansion.dart';
+import './recurrence_rr5.dart' as rr5;
 import './task_dates.dart';
 
 /// The failure surfaces the toggle can hit — callers render the message.
@@ -174,6 +175,29 @@ class TaskCompletionService {
       }
     }
 
+    final repeat = await _repeatSeries(repo, taskUuid, task);
+    if (repeat != null) {
+      final now = DateTime.now();
+      final from = DateTime(now.year, now.month, now.day);
+      final isos = rr5.occurrenceIsosOf(
+        repeat,
+        rr5.recurrenceIsoDate(from),
+        rr5.recurrenceIsoDate(from.add(const Duration(days: 3660))),
+        cap: ReminderService.maxOccurrenceReminders,
+      );
+      final occurrences = [for (final iso in isos) DateTime.parse(iso)];
+      if (occurrences.isEmpty) {
+        await ReminderService.instance.cancelTaskReminder(taskUuid);
+      } else {
+        await ReminderService.instance.scheduleRecurringTaskReminders(
+          taskUuid,
+          displayName,
+          occurrences,
+        );
+      }
+      return;
+    }
+
     final ruleJson = await repo.getTaskRecurrence(taskUuid);
     final rule = ruleJson == null ? null : RecurrenceRule.fromJson(ruleJson);
     if (rule == null || !rule.active) {
@@ -196,6 +220,34 @@ class TaskCompletionService {
       taskUuid,
       displayName,
       occurrences,
+    );
+  }
+
+  Future<rr5.RRuleSeries?> _repeatSeries(
+    NodeRepository repo,
+    String taskUuid,
+    Node task,
+  ) async {
+    final rows = await repo.fetchEffectiveProperties(taskUuid);
+    final row = rows
+        .where(
+          (entry) =>
+              entry.propertySchemaId == SystemPropertyUuids.repeat &&
+              entry.source == 'authored',
+        )
+        .firstOrNull;
+    if (row == null) return null;
+    final text = await repo.resolveRepeatText(row.value);
+    if (text == null) return null;
+    final scheduled = extractTaskDate(
+      task.properties[SystemPropertyUuids.taskScheduled],
+    );
+    if (scheduled == null) return null;
+    return rr5.RRuleSeries(
+      rule: rr5.RRule.parse(text),
+      anchorIso: rr5.recurrenceIsoDate(scheduled),
+      exdates: rr5.exdatesOf(row.metadata),
+      until: rr5.recurrenceUntilOf(row.metadata),
     );
   }
 

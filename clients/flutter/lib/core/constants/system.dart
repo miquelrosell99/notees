@@ -207,6 +207,7 @@ class SystemPropertyUuids {
   static const String taskPriority = '00000000-0000-0000-0003-000000000004';
   static const String taskClosedDate = '00000000-0000-0000-0003-000000000005';
   static const String taskRecurrence = '00000000-0000-0000-0003-000000000006';
+  static const String repeat = '00000000-0000-0000-0003-000000000013';
 
   // The card family (memorization cards slice, lockstep with the
   // TS seed manifest `SYSTEM_PROPERTY_UUIDS`): the six SRS schedule schemas,

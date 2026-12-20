@@ -386,6 +386,153 @@ Future<void> main() async {
       await capture('01-home');
     });
 
+    await step('RR5 repeat editor', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final task = (await repo.searchNodes('Submit the expense report'))
+          .singleWhere((node) => node.displayName == 'Submit the expense report');
+      final originalRows = await repo.fetchEffectiveProperties(task.uuid);
+      final originalRepeat = originalRows
+          .where(
+            (row) =>
+                row.propertySchemaId == SystemPropertyUuids.repeat &&
+                row.source == 'authored',
+          )
+          .firstOrNull;
+      final originalScheduled = originalRows
+          .where(
+            (row) =>
+                row.propertySchemaId == SystemPropertyUuids.taskScheduled &&
+                row.source == 'authored',
+          )
+          .firstOrNull;
+      final today = DateTime.now();
+      final todayNode = await repo.getOrCreateDailyJournal(today);
+      await auth.syncService!.setPropertyValue(
+        objectId: task.uuid,
+        propertySchemaId: SystemPropertyUuids.taskScheduled,
+        value: {'nodeId': todayNode.uuid},
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: task.uuid,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        value: 'RRULE:FREQ=DAILY',
+        metadata: {
+          'exdates': [DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1)))],
+          'completedOccurrences': [DateFormat('yyyy-MM-dd').format(today)],
+        },
+      );
+
+      Future<void> revealRepeat() async {
+        final cell = find.byWidgetPredicate(
+          (widget) =>
+              widget is PropertyValueCell &&
+              widget.property.uuid == SystemPropertyUuids.repeat,
+        );
+        await Scrollable.ensureVisible(
+          tester.element(cell),
+          alignment: 0.25,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      Future<void> captureRepeat(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 500));
+        await revealRepeat();
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push('${Routes.editor}/${task.uuid}');
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('Properties')),
+        maxSteps: 80,
+        waitingFor: 'the task editor',
+      );
+      final properties = find.text('Properties');
+      await Scrollable.ensureVisible(tester.element(properties));
+      await tester.tap(properties);
+      await tester.pump(const Duration(milliseconds: 500));
+      await revealRepeat();
+      expect(find.text('Daily'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('repeat-frequency')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('weeks').last);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.tap(find.byKey(const ValueKey('repeat-end')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('After occurrences').last);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.enterText(find.byKey(const ValueKey('repeat-count')), '4');
+      await tester.pump(const Duration(milliseconds: 1000));
+      final todayCode = const ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][today.weekday - 1];
+      final expectedRule = 'RRULE:FREQ=WEEKLY;BYDAY=$todayCode;COUNT=4';
+      final editedRows = await repo.fetchEffectiveProperties(task.uuid);
+      final edited = editedRows.singleWhere(
+        (row) => row.propertySchemaId == SystemPropertyUuids.repeat,
+      );
+      expect(edited.value, expectedRule);
+      expect(edited.metadata, {
+        'exdates': [DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1)))],
+        'completedOccurrences': [DateFormat('yyyy-MM-dd').format(today)],
+      });
+      expect(find.textContaining('ends after 4 occurrences'), findsOneWidget);
+      await captureRepeat('02r1-repeat-editor', '390x844');
+      await captureRepeat('02r2-repeat-editor-tablet', '768x1024');
+      await captureRepeat('02r3-repeat-editor-desktop', '1440x900');
+
+      await tester.tap(find.byKey(const ValueKey('repeat-clear')));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(
+        (await repo.fetchEffectiveProperties(task.uuid)).where(
+          (row) =>
+              row.propertySchemaId == SystemPropertyUuids.repeat &&
+              row.source == 'authored',
+        ),
+        isEmpty,
+      );
+      if (originalRepeat != null) {
+        await auth.syncService!.setPropertyValue(
+          objectId: task.uuid,
+          propertySchemaId: SystemPropertyUuids.repeat,
+          value: originalRepeat.value,
+          idx: originalRepeat.idx,
+          metadata: originalRepeat.metadata is Map<String, dynamic>
+              ? originalRepeat.metadata as Map<String, dynamic>
+              : null,
+        );
+      }
+      if (originalScheduled == null) {
+        await auth.syncService!.unsetPropertyValue(
+          objectId: task.uuid,
+          propertySchemaId: SystemPropertyUuids.taskScheduled,
+        );
+      } else {
+        await auth.syncService!.setPropertyValue(
+          objectId: task.uuid,
+          propertySchemaId: SystemPropertyUuids.taskScheduled,
+          value: originalScheduled.value,
+          idx: originalScheduled.idx,
+          metadata: originalScheduled.metadata is Map<String, dynamic>
+              ? originalScheduled.metadata as Map<String, dynamic>
+              : null,
+        );
+      }
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_RECURRENCE_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the recurrence walk must complete every step',
+      );
+      return;
+    }
+
     await step('collection sorting', () async {
       if (serverMode) return;
       Future<void> captureSort(String name, String size) async {

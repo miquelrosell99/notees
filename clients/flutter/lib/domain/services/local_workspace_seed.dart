@@ -22,11 +22,9 @@ import './sync_v2_service.dart';
 /// rows instead of no-opping over absent ones.
 ///
 /// The property-SCHEMA axis seeds the source family's CREATOR slice
-/// (authors + linkedAuthors + editors, source-library lockstep)
-/// and the card family's six SRS schedule schemas (/// memorization-cards lockstep, class-bound to `card`, all unpinned): the
-/// meeting/event/birthday bindings and the rest of the bibliography pool
-/// are not locally seeded — a server attach converges them through the
-/// shared log (the mobile app reads no event/meeting property surfaces).
+/// (authors + linkedAuthors + editors), the card family's six SRS schedule
+/// schemas, and Repeat with its event/task scope and binding rows. The rest
+/// of the bibliography pool converges through the shared log on server attach.
 ///
 /// Ops go through the normal outbox/applier path ([SyncV2Service.emitLocal]),
 /// so the local derived state matches what a server-seeded workspace would
@@ -144,13 +142,9 @@ class LocalWorkspaceSeed {
   /// server-seeded (the documented divergence — a server attach converges
   /// it through the shared log).
   ///
-  /// The card family joins (memorization-cards slice, TS
-  /// manifest `SYSTEM_PROPERTY_SPECS` slice): the six SRS schedule schemas,
-  /// class-bound to`card` at the …0004- block, all UNPINNED (the
-  /// pinned roster is frozen). `cardDue` is the datetime-typed due date (day
-  /// precision); the five numbers carry the SM-2 ease factor and the FSRS
-  /// difficulty/stability alongside reps/interval. All scalar — multi is
-  /// false on every entry.
+  /// The card family contributes six scalar SRS schedule schemas. Repeat is
+  /// scalar text scoped and bound to both event and task; every other entry
+  /// keeps one binding.
   static const List<SeedPropertySpec> systemPropertySpecs = [
     SeedPropertySpec(
       name: 'authors',
@@ -215,6 +209,14 @@ class LocalWorkspaceSeed {
       type: 'number',
       multi: false,
       bindTo: 'card',
+    ),
+    SeedPropertySpec(
+      name: 'Repeat',
+      propertySchemaId: SystemPropertyUuids.repeat,
+      type: 'text',
+      multi: false,
+      bindTo: 'event',
+      additionalBindTo: ['task'],
     ),
   ];
 
@@ -294,23 +296,26 @@ class LocalWorkspaceSeed {
           name: spec.name,
           type: spec.type,
           multi: spec.multi,
-          // A bound spec seeds its schema LOCAL to bindTo (scopeClassIds [bindClass] — the binding row still
-          // lands on bindTo; bindings are per-class config, zero
-          // availability semantics). TS `seedSystemProperties` parity.
-          scopeClassIds: [systemClassNames[spec.bindTo]!],
+          // Scope and binding rows cover every target class; bindings are
+          // per-class config, zero availability semantics.
+          scopeClassIds: [
+            for (final target in spec.bindTargets) systemClassNames[target]!,
+          ],
           targetClassFilter: spec.targetClassFilter,
         ),
         affectedNodeIds: [spec.propertySchemaId],
       );
-      await _sync.emitLocal(
-        opType: 'class.property.set',
-        payload: OperationPayloads.classPropertySet(
-          classId: systemClassNames[spec.bindTo]!,
-          propertySchemaId: spec.propertySchemaId,
-        ),
-        affectedNodeIds: [systemClassNames[spec.bindTo]!],
-      );
-      emitted += 2;
+      for (final target in spec.bindTargets) {
+        await _sync.emitLocal(
+          opType: 'class.property.set',
+          payload: OperationPayloads.classPropertySet(
+            classId: systemClassNames[target]!,
+            propertySchemaId: spec.propertySchemaId,
+          ),
+          affectedNodeIds: [systemClassNames[target]!],
+        );
+      }
+      emitted += 1 + spec.bindTargets.length;
     }
 
     final pages = <String, String>{'Inbox': SystemPageUuids.inbox};
@@ -342,6 +347,7 @@ class SeedPropertySpec {
     required this.type,
     required this.multi,
     required this.bindTo,
+    this.additionalBindTo = const [],
     this.targetClassFilter,
   });
 
@@ -352,5 +358,8 @@ class SeedPropertySpec {
 
   /// Class name the schema binds to (key of [LocalWorkspaceSeed.systemClassNames]).
   final String bindTo;
+  final List<String> additionalBindTo;
   final List<String>? targetClassFilter;
+
+  List<String> get bindTargets => [bindTo, ...additionalBindTo];
 }

@@ -97,6 +97,7 @@ void main() {
         SystemPropertyUuids.taskPriority,
         SystemPropertyUuids.taskClosedDate,
         SystemPropertyUuids.taskRecurrence,
+        SystemPropertyUuids.repeat,
         // The task→project membership relation (the weblink-extends
         // plain-seed follow-up): the constant joins the block;
         // the row itself converges through the shared log (the local seed
@@ -166,6 +167,7 @@ void main() {
         'Card ease',
         'Card difficulty',
         'Card stability',
+        'Repeat',
       ]);
 
       // authors: object → text, multi (owner retype ruling) —
@@ -211,6 +213,18 @@ void main() {
         referenced.contains('00000000-0000-0000-0000-000000000025'),
         isFalse,
       );
+    });
+
+    test('repeat uses its fixed schema id and event/task seed bindings', () {
+      final repeat = LocalWorkspaceSeed.systemPropertySpecs.singleWhere(
+        (spec) => spec.propertySchemaId == SystemPropertyUuids.repeat,
+      );
+      expect(SystemPropertyUuids.repeat,
+          '00000000-0000-0000-0003-000000000013');
+      expect(repeat.name, 'Repeat');
+      expect(repeat.type, 'text');
+      expect(repeat.multi, isFalse);
+      expect(repeat.bindTargets, ['event', 'task']);
     });
 
     test('new classes extend source with the TS manifest icons', () {
@@ -843,6 +857,7 @@ void main() {
           'Card ease',
           'Card difficulty',
           'Card stability',
+          'Repeat',
         ],
       );
     });
@@ -915,14 +930,9 @@ void main() {
       // the full events family,; the #14 follow-up five join,
       //; the question/plan pair join) + 7 class.setExtends (song, tv_series, conference,
       // web_page — all extend source; meeting, birthday, trip extend event) +
-      // 9 propertySchema.create + 9 class.property.set (the creator-family
-      // slice — authors retyped text-multi, linkedEditors node-typed to
-      // agent, editors text-multi; source-library slice 1 task 4,
-      // plus the card family's six SRS schedule schemas,
-      // card-bound + all unpinned, memorization-cards slice) +
-      // 1 object.create (Inbox; the scratchpad seed was
-      // withdrawn).
-      expect(emitted, 61);
+      // 10 propertySchema.create + 11 class.property.set (the creator and
+      // card families plus Repeat's event/task bindings) + 1 Inbox page.
+      expect(emitted, 64);
 
       final db = await database.database;
 
@@ -1121,6 +1131,15 @@ void main() {
         );
         expect(binding.single['class_id'], SystemClassUuids.card);
       }
+
+      final repeatBindings = await db.rawQuery(
+        'SELECT class_id FROM class_property WHERE property_schema_id = ?',
+        [SystemPropertyUuids.repeat],
+      );
+      expect(
+        repeatBindings.map((row) => row['class_id']),
+        containsAll([SystemClassUuids.event, SystemClassUuids.task]),
+      );
 
       // The renamed card class carries the playing-cards icon (the
       // seeds.ts SYSTEM_CLASS_ICONS record).
