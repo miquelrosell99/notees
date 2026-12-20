@@ -1360,6 +1360,93 @@ Future<void> main() async {
       await tester.tap(find.byTooltip('Clear source search'));
       await tester.pump(const Duration(milliseconds: 300));
 
+      final importDir = await Directory.systemTemp.createTemp(
+        'notees-source-import',
+      );
+      final bibFile = await File('${importDir.path}/library.bib').writeAsString(
+        '@book{importedbook2024,\n'
+        '  title = {The Imported Book},\n'
+        '  author = {Doe, Jane and Lovelace, Ada},\n'
+        '  year = {2024},\n'
+        '  publisher = {Test Press},\n'
+        '  isbn = {9780134685991}\n'
+        '}\n',
+        flush: true,
+      );
+      final cslFile = await File('${importDir.path}/library.json').writeAsString(
+        '[{"id":"importedbook2024","type":"book",'
+        '"title":"The Imported Book, revised",'
+        '"author":[{"family":"Doe","given":"Jane"}],'
+        '"issued":{"date-parts":[[2024]]},'
+        '"publisher":"Test Press","ISBN":"9780134685991"}]',
+        flush: true,
+      );
+      final previousImportPicker = FileSelectorPlatform.instance;
+      addTearDown(() {
+        FileSelectorPlatform.instance = previousImportPicker;
+        importDir.deleteSync(recursive: true);
+      });
+      final appDb = await auth.syncService!.database.database;
+      Future<int> importOperationCount() async =>
+          (await appDb.query('relay_operations')).length;
+      Future<void> openImport(String path) async {
+        FileSelectorPlatform.instance = _AuditFileSelectorPlatform([path]);
+        await tester.tap(find.byKey(const ValueKey('source-view-options')));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.byKey(const ValueKey('source-import')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('source-import-apply'))),
+          maxSteps: 100,
+          waitingFor: 'the bibliography dry-run plan',
+        );
+      }
+
+      final beforeImport = await importOperationCount();
+      await openImport(bibFile.path);
+      expect(find.textContaining('1 create'), findsOneWidget);
+      expect(find.text('The Imported Book'), findsOneWidget);
+      expect(await importOperationCount(), beforeImport);
+      await captureSources('04g2-source-import', '390x844');
+      await tester.tap(find.byKey(const ValueKey('source-import-apply')));
+      await waitUntil(
+        tester,
+        () => find.byKey(const ValueKey('source-import-apply')).evaluate().isEmpty,
+        maxSteps: 100,
+        waitingFor: 'the applied BibTeX import',
+      );
+      var imported = (await repo.searchNodes(
+        'The Imported Book',
+      )).singleWhere((node) => node.displayName == 'The Imported Book');
+      expect(imported.classesUuid, contains(SystemClassUuids.book));
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          imported.uuid,
+          SystemPropertyUuids.authors,
+        ),
+        ['Doe, Jane', 'Lovelace, Ada'],
+      );
+      await openImport(cslFile.path);
+      expect(find.textContaining('1 update'), findsOneWidget);
+      expect(find.text('The Imported Book, revised'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('source-import-apply')));
+      await waitUntil(
+        tester,
+        () => find.byKey(const ValueKey('source-import-apply')).evaluate().isEmpty,
+        maxSteps: 100,
+        waitingFor: 'the reconciled CSL import',
+      );
+      imported = (await repo.searchNodes(
+        'The Imported Book, revised',
+      )).singleWhere((node) => node.displayName == 'The Imported Book, revised');
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          imported.uuid,
+          SystemPropertyUuids.authors,
+        ),
+        ['Doe, Jane'],
+      );
+
       GoRouter.of(shellContext(tester)).push(Routes.settings);
       Future<void> revealSetting(Finder finder) async {
         for (var attempt = 0; attempt < 10; attempt++) {

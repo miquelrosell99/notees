@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | Native library + filtered BibTeX/CSL-JSON export + shared identifier/PDF-link/PDF-file creation + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, universal creation, merging, matrix, details, and settings shipped |
+| Sources | Full Zotero-style hub/resolver/settings | Native library + BibTeX/CSL-JSON import/export + shared identifier/PDF-link/PDF-file creation + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, universal creation, merging, matrix, details, and settings shipped |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -808,7 +808,7 @@ overlay/widget behavior still needs an Android device pass.
   matrix fields/rows/CSV/deep links, complete Research installation, ordered
   comparison embeds, live prose rendering, autosave preservation, detail
   editing, metadata refresh, settings, reading dates, and universal creation.
-  Full `flutter test` passes 1,817 tests and `flutter analyze` is
+  Full `flutter test` passes 1,823 tests and `flutter analyze` is
   clean. The strict real walk exercises deep links, filtering, search,
   title/fetch/open, hidden types, duplicate preview/merge/trash/undo,
   matrix/CSV/Research/comparison, and settings/reading, finishing with
@@ -854,6 +854,14 @@ overlay/widget behavior still needs an Android device pass.
   strict walk validates complete BibTeX output and a filtered one-source CSL
   document. Reviewed `captures/after-source-export/04g1-source-export.png`
   shows the format choices and source count without clipping.
+- BibTeX and CSL-JSON import parses tolerant LaTeX text and CSL item envelopes,
+  then previews create/update/adopt actions and fills without writing. Stored
+  citekeys match first; exact `@citekey` titles adopt with source-class repair.
+  Entry-authoritative scalars and author lists replace stale values and tails,
+  same-file keys converge, and repeated imports write nothing. The real walk
+  proves zero dry-run writes, BibTeX creation, and CSL reconciliation.
+  Reviewed `captures/after-source-import/04g2-source-import.png` shows the
+  action, citekey, title, and Apply control without clipping.
 
 ## Assets hub continuation
 

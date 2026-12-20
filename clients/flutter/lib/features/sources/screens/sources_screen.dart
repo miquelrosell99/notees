@@ -30,6 +30,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../library/widgets/add_source_sheet.dart';
 import '../widgets/source_duplicates_view.dart';
 import '../widgets/source_detail_sheet.dart';
+import '../widgets/source_import_sheet.dart';
 import '../widgets/source_matrix_view.dart';
 
 typedef SourcesLoader = Future<SourceLibrary> Function();
@@ -451,6 +452,17 @@ class _SourcesScreenState extends State<SourcesScreen> {
     setState(() => _duplicates = !_duplicates);
   }
 
+  Future<void> _importBibliography() async {
+    final applied = await showSourceImportSheet(context);
+    if (!mounted || !applied) return;
+    await _load();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bibliography imported.')),
+      );
+    }
+  }
+
   Future<void> _exportBibliography() async {
     final entries = _visible;
     if (entries.isEmpty) {
@@ -538,11 +550,17 @@ class _SourcesScreenState extends State<SourcesScreen> {
               tooltip: 'Source views',
               icon: Icon(MdiIcons.dotsVertical),
               onSelected: (value) {
+                if (value == 'import') _importBibliography();
                 if (value == 'export') _exportBibliography();
                 if (value == 'matrix') _toggleMatrixView();
                 if (value == 'duplicates') _toggleDuplicatesView();
               },
               itemBuilder: (_) => [
+                const PopupMenuItem(
+                  key: ValueKey('source-import'),
+                  value: 'import',
+                  child: Text('Import bibliography'),
+                ),
                 const PopupMenuItem(
                   key: ValueKey('source-export'),
                   value: 'export',
@@ -584,13 +602,20 @@ class _SourcesScreenState extends State<SourcesScreen> {
               icon: Icon(MdiIcons.contentDuplicate),
             ),
           ],
-          if (!compact)
+          if (!compact) ...[
+            IconButton(
+              key: const ValueKey('source-import'),
+              tooltip: 'Import bibliography',
+              onPressed: _importBibliography,
+              icon: Icon(MdiIcons.fileUploadOutline),
+            ),
             IconButton(
               key: const ValueKey('source-export'),
               tooltip: 'Export bibliography',
               onPressed: _exportBibliography,
               icon: Icon(MdiIcons.exportVariant),
             ),
+          ],
           IconButton(
             key: const ValueKey('source-add'),
             tooltip: 'Add source',
