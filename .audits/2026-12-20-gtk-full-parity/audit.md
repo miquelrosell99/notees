@@ -52,6 +52,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - The same resolver now feeds the tree, Pages, cards/tasks, pickers, references, and backlink rows. Sidebar refreshes preserve the current class/page and open drafts.
 - Full gate after this slice: **1,989 passed / 4 skipped**, ruff and mypy clean across 96 source files.
 
+## Workspace operations evidence
+
+- General exposed all seven feature toggles; Tasks disabled and re-enabled through real `workspace.feature.set` rows.
+- Markdown export wrote `# Inbox`. Nested Markdown import created Imported review with Parent block and Sibling block under the root and Child block under Parent block.
+- Imported review archived and unarchived successfully. A trashed block restored, and another was permanently removed. Empty-trash has an explicit confirmation path.
+- Sync now completed; verified rebuild replayed 90 nodes with `rebuild_pending = 0` and zero pending outbox. Sync exposes cursor, pending/quarantine counts, outbox records, and rebuild controls.
+- Full gate after this slice: **1,991 passed / 4 skipped**, ruff and mypy clean across 98 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.

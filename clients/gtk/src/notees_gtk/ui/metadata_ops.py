@@ -29,7 +29,10 @@ __all__ = [
     "property_schema_delete_envelope",
     "property_schema_update_envelope",
     "property_unset_envelope",
+    "object_restore_envelope",
+    "object_update_fields_envelope",
     "schema_draft_envelopes",
+    "workspace_feature_set_envelope",
 ]
 
 PropertyLifecycle = Literal["property.assign", "property.unassign", "property.empty"]
@@ -137,6 +140,75 @@ def property_unset_envelope(
         device_id=device_id,
         op_type="property.unset",
         payload=payload,
+        clock=clock,
+        affected_node_ids=(node_id,),
+    )
+
+
+def workspace_feature_set_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    feature: str,
+    enabled: bool,
+    clock: Clock,
+    settings: dict[str, Any] | None = None,
+) -> RelayEnvelope:
+    """Set one workspace feature toggle and optional feature settings."""
+    payload: dict[str, Any] = {"feature": feature, "enabled": enabled}
+    if settings is not None:
+        payload["settings"] = settings
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="workspace.feature.set",
+        payload=payload,
+        clock=clock,
+        affected_node_ids=(),
+    )
+
+
+def object_update_fields_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    node_id: str,
+    fields: dict[str, Any],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Patch non-content node fields such as archive state or page chrome."""
+    allowed = {"active", "isEmbedded", "icon", "color", "coverAssetId", "bannerAssetId", "aliasedNodeId", "description", "listStyle"}
+    if unknown := set(fields) - allowed:
+        raise ValueError(f"Unsupported object fields: {sorted(unknown)}")
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="object.update",
+        payload={"objectId": node_id, **fields},
+        clock=clock,
+        affected_node_ids=(node_id,),
+    )
+
+
+def object_restore_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    node_id: str,
+    clock: Clock,
+) -> RelayEnvelope:
+    """Restore one trashed subtree."""
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="object.restore",
+        payload={"objectId": node_id},
         clock=clock,
         affected_node_ids=(node_id,),
     )

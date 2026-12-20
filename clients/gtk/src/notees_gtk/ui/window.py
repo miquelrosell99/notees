@@ -84,8 +84,10 @@ from notees_gtk.ui.collection_hub import CollectionHubView
 from notees_gtk.ui.collection_model import class_items, journal_items, page_items
 from notees_gtk.ui.context_model import property_set_envelope, wire_element_id
 from notees_gtk.ui.context_panel import NodeContextPanel
+from notees_gtk.ui.delete_ops import object_delete_envelope, trash_empty_envelope
 from notees_gtk.ui.display_template import templated_title_of
 from notees_gtk.ui.editor import EditorView
+from notees_gtk.ui.export_ops import markdown_for_node, markdown_import_envelopes
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.login import LoginView
 from notees_gtk.ui.metadata_ops import (
@@ -97,10 +99,13 @@ from notees_gtk.ui.metadata_ops import (
     class_unassign_envelope,
     class_update_envelope,
     datetime_property_envelopes,
+    object_restore_envelope,
+    object_update_fields_envelope,
     property_lifecycle_envelope,
     property_schema_update_envelope,
     property_unset_envelope,
     schema_draft_envelopes,
+    workspace_feature_set_envelope,
 )
 from notees_gtk.ui.navigation_ops import (
     NavigationHistory,
@@ -109,6 +114,7 @@ from notees_gtk.ui.navigation_ops import (
     quick_capture_envelopes,
     recently_opened,
 )
+from notees_gtk.ui.operations_view import OperationsView
 from notees_gtk.ui.outline import embedded_outline
 from notees_gtk.ui.page_sections import PageSections
 from notees_gtk.ui.page_view import PageViewWidget
@@ -394,6 +400,17 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._content_stack.add_named(self._classes_hub, "classes")
         self._content_stack.add_named(self._journal_hub, "journal")
         self._content_stack.add_named(self._calendar_hub, "calendar")
+        self._operations_view = OperationsView(
+            on_back=self._close_operations,
+            on_import=self._on_import_markdown,
+            on_export=self._on_export_markdown,
+            on_feature=self._on_feature_changed,
+            on_trash_action=self._on_trash_action,
+            on_empty_trash=self._on_empty_trash,
+            on_sync=self._on_sync_now,
+            on_rebuild=self._on_rebuild_from_server,
+        )
+        self._content_stack.add_named(self._operations_view, "operations")
         class_definition = ClassDefinitionPanel(
             on_class_update=self._on_class_definition_update,
             on_extends=self._on_class_extends,
@@ -436,6 +453,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._attach_button = attach_button
         self._context_toggle = Gtk.Button(label="Properties", tooltip_text="Properties and classes")
         self._context_toggle.connect("clicked", self._on_context_toggled)
+        settings_button = Gtk.Button(icon_name="preferences-system-symbolic", tooltip_text="Workspace settings")
+        settings_button.connect("clicked", self._show_operations)
         content_bar = Adw.HeaderBar(show_title=False)
         sidebar_toggle = Gtk.Button(icon_name="sidebar-show-symbolic", tooltip_text="Toggle navigation")
         content_bar.pack_start(sidebar_toggle)
@@ -452,6 +471,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._favorite_button.connect("toggled", self._on_favorite_toggled)
         content_bar.pack_end(self._favorite_button)
         content_bar.pack_end(self._context_toggle)
+        content_bar.pack_end(settings_button)
         content_bar.pack_end(sharing_button)
         content_bar.pack_end(attach_button)
         content_bar.pack_end(self._edit_toggle)
@@ -1888,6 +1908,202 @@ class NoteesWindow(Adw.ApplicationWindow):
             split.set_show_content(False)
             return
         split.set_show_content(not split.get_show_content())
+
+    def _show_operations(self, *_args: object) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        self._show_hub_chrome("Workspace settings")
+        self._operations_view.show_features(store.feature_states(self._workspace_id))
+        names = {row.id: self._node_title(row) for row in store.nodes(self._workspace_id, include_inactive=True)}
+        self._operations_view.show_trash(
+            store.trashed_nodes(self._workspace_id),
+            store.archived_nodes(self._workspace_id),
+            names,
+        )
+        self._operations_view.show_sync(
+            cursor=store.cursor(self._workspace_id),
+            pending=store.pending_outbox_count(self._workspace_id),
+            quarantined=store.quarantined_outbox_count(),
+            rebuild_pending=store.rebuild_pending(self._workspace_id),
+            records=store.outbox_records(self._workspace_id),
+        )
+        self._content_stack.set_visible_child_name("operations")
+
+    def _close_operations(self) -> None:
+        if self._current_node_id is not None:
+            self._show_node(self._current_node_id)
+
+    def _prompt_for_path(self, title: str, default: str, on_submit: Callable[[str], None]) -> None:
+        dialog = Adw.Dialog(title=title, content_width=460, content_height=170)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=12, margin_start=18, margin_end=18)
+        entry = Adw.EntryRow(title="File path", text=default)
+        submit = Gtk.Button(label="Continue", halign=Gtk.Align.END)
+        submit.add_css_class("suggested-action")
+        body.append(entry)
+        body.append(submit)
+        dialog.set_child(body)
+
+        def run(*_args: object) -> None:
+            on_submit(entry.get_text())
+            dialog.close()
+
+        submit.connect("clicked", run)
+        entry.connect("activate", run)
+        dialog.present(self)
+
+    def _on_import_markdown(self, *_args: object) -> None:
+        self._prompt_for_path("Import Markdown", "", self._import_markdown_path)
+
+    def _import_markdown_path(self, path: str) -> None:
+        if self._workspace_id is None:
+            return
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+            envelopes = markdown_import_envelopes(
+                text,
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                clock=self._clock,
+            )
+        except (OSError, UnicodeError, ValueError) as exc:
+            self.show_toast(str(exc))
+            return
+        self._commit_metadata_envelopes(envelopes, str(envelopes[0].payload["objectId"]), "Markdown imported — syncing…")
+
+    def _on_export_markdown(self, *_args: object) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id or SYSTEM_PAGE_INBOX
+        if store is None or self._workspace_id is None:
+            return
+        root = store.node(self._workspace_id, node_id)
+        if root is None:
+            return
+        children: list[NodeRow] = []
+
+        def collect(parent_id: str) -> None:
+            for child in store.children(self._workspace_id or "", parent_id):
+                children.append(child)
+                collect(child.id)
+
+        collect(node_id)
+        self._prompt_for_path(
+            "Export current page as Markdown",
+            f"{self._node_title(root).replace('/', '-')}.md",
+            partial(self._export_markdown_path, root, children),
+        )
+
+    def _export_markdown_path(self, root: NodeRow, children: list[NodeRow], path: str) -> None:
+        try:
+            Path(path).write_text(markdown_for_node(root, children), encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast("Markdown exported")
+
+    def _on_feature_changed(self, feature: str, enabled: bool) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = workspace_feature_set_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            feature=feature,
+            enabled=enabled,
+            clock=self._clock,
+        )
+        self._apply_operations_envelopes([envelope], "Feature updated — syncing…")
+
+    def _on_trash_action(self, action: str, node_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        node_id = node_id or self._current_node_id or SYSTEM_PAGE_INBOX
+        if action == "archive":
+            envelope = object_update_fields_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                fields={"active": False},
+                clock=self._clock,
+            )
+        elif action == "restore":
+            envelope = object_restore_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                clock=self._clock,
+            )
+        elif action == "unarchive":
+            envelope = object_update_fields_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                fields={"active": True},
+                clock=self._clock,
+            )
+        elif action == "delete":
+            envelope = object_delete_envelope(
+                store=store,
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                object_id=node_id,
+                clock=self._clock,
+                permanent=True,
+            )
+        else:
+            return
+        self._apply_operations_envelopes([envelope], "Trash updated — syncing…")
+
+    def _on_empty_trash(self, *_args: object) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelope = trash_empty_envelope(
+            store=store,
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            clock=self._clock,
+        )
+        self._apply_operations_envelopes([envelope], "Trash emptied — syncing…")
+
+    def _apply_operations_envelopes(self, envelopes: list[RelayEnvelope], message: str) -> None:
+        store = self._require_store()
+        if store is None:
+            return
+        try:
+            for envelope in envelopes:
+                store.enqueue(envelope)
+                store.apply_remote(envelope)
+        except (EnvelopeValidationError, PropertyValueShapeError, MoveGuardError, ValueError) as exc:
+            self.show_toast(str(exc))
+            self._show_operations()
+            return
+        self.show_toast(message)
+        self._show_operations()
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._show_operations(), on_error=self._on_sync_error)
+
+    def _on_sync_now(self, *_args: object) -> None:
+        if self._engine is None:
+            self.show_toast("Workspace is offline")
+            return
+        self.show_toast("Syncing…")
+        run_in_worker(self._engine.sync, on_done=lambda _result: self._show_operations(), on_error=self._on_sync_error)
+
+    def _on_rebuild_from_server(self, *_args: object) -> None:
+        if self._engine is None:
+            self.show_toast("Workspace is offline")
+            return
+        self.show_toast("Rebuilding from the relay…")
+        run_in_worker(self._engine.rebuild_from_server, on_done=lambda _result: self._show_operations(), on_error=self._on_sync_error)
 
     def _on_context_toggled(self, *_args: object) -> None:
         self._context_split.set_show_sidebar(not self._context_split.get_show_sidebar())

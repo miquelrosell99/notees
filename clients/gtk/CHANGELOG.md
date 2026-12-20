@@ -8,6 +8,12 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui,data): add workspace operations for features, Markdown transfer, trash, and sync.** General, Trash, and Sync pages now expose all seven feature toggles, rich-token Markdown export, anchored nested Markdown import, archive/unarchive, restore/permanent delete, empty-trash confirmation, outbox records, cursor/quarantine status, sync now, and verified rebuild from the relay. File transfer uses accessible in-app path dialogs and defaults export to Inbox when no page is selected.
+  - Verification: full GTK gate 1,991 passed / 4 skipped, ruff and mypy clean across 98 source files; live Tasks off/on, Markdown export/import with nested children, archive/unarchive, restore/permanent delete, sync now, and verified rebuild with zero pending outbox and 90 replayed nodes.
+  - Files: `src/notees_gtk/{data,ui}`, `tests/test_export_ops.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(ui,data): ship class definitions, templated titles, and lazy page sections.** Class View edits displayTemplate, parentless roles, icons/colors/descriptions, direct extends, binding active/pinned/node-row flags, and schema names/options/defaults/cardinality. Class pills reorder through `class.reorder`. A cycle-safe displayTemplate resolver now feeds the tree, Pages, cards/tasks, pickers, references, and backlinks with display-name/system-wire aliases and content-title fallback. Backlinks, unlinked mentions, and Created/Edited activity load only when opened; background sidebar refreshes no longer navigate away or collapse active class/property drafts.
   - Verification: full GTK gate 1,989 passed / 4 skipped, ruff and mypy clean across 96 source files; live custom Review class with Meeting extends, Review state binding and Pinned flag, `{{Review state}}` resolving to Done, class reorder, Research notes backlink to that templated source, empty unlinked mentions, and activity rows.
   - Files: `src/notees_gtk/{data,ui}`, `tests/{test_metadata_ops.py,test_page_sections_model.py}`, `docs/feature-parity.md`, `CHANGELOG.md`.
