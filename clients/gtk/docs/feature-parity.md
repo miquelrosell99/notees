@@ -39,7 +39,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
 | Voice recording | Missing | Record, upload, and attach offline |
 | Assets attach/image/download | Shipped | Keep epoch-aware download and lightbox coverage |
-| Embeds and whiteboards | Missing | Replace placeholders with real surfaces |
+| Embeds and whiteboards | Shipped | Live Full/Card/Wide transclusion, navigation, recursion guards, all eleven canvas tools, geometry edits, and sealed readback verified |
 
 ## Metadata and queries
 
@@ -66,7 +66,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Sources library and metadata resolution | Partial | Library facets, detail, add-source, citekeys, and BibTeX export ship; external DOI/metadata resolution remains open |
 | Contacts and channel editing/vCard | Shipped | Search/create/open, typed channels, and vCard round-trip verified live |
 | Assets hub | Shipped | Search/filter/open/download/delete and accessible path-based upload verified live |
-| Whiteboards hub/editor | Missing | Add native or shared-canvas surface |
+| Whiteboards hub/editor | Shipped | Class-filtered creation plus cards, sticky notes, shapes, strokes, connectors, text, selection, alignment, appearance, zoom/pan, and deletion |
 | Read later | Shipped | Web-page collection destination and Read later hub verified live |
 
 ## Sharing, sync, and administration

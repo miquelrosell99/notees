@@ -23,8 +23,9 @@ presentation. Resolution rules implemented here:
   a LIVE-SECTION run request (the token's own ``queryAst`` + the hosting
   page's node id as the ``self`` anchor), executed and re-run by the chrome
   (the ``apps/web/src/ui/queryRun.ts`` port, :mod:`notees_gtk.ui.query_run`);
-  the remaining block-scale tokens (``asset_ref``/``embed_ref``/``whiteboard``)
-  render as labeled placeholders until the GTK client grows real views.
+  ``embed_ref`` renders a live transclusion or identity card, and
+  ``whiteboard`` renders the native spatial canvas; unsupported tokens remain
+  labeled placeholders.
 
 Plaintext (editor seed, sidebar names) is the excerpt derivation
 (:func:`notees_gtk.core.protocol.content.plaintext_excerpt`) — derived, never
@@ -43,6 +44,7 @@ from notees_gtk.core.protocol.content import parse_content_ast, plaintext_excerp
 __all__ = [
     "AssetRefView",
     "ClassChipRun",
+    "EmbedRefView",
     "HardBreakRun",
     "InlineView",
     "MarkdownLinkRun",
@@ -55,8 +57,10 @@ __all__ = [
     "QuoteView",
     "TextRun",
     "TypedLinkRun",
+    "WhiteboardRefView",
     "ast_to_plaintext",
     "ast_to_view",
+    "has_root_block_token",
 ]
 
 #: Node-name resolver supplied by the UI layer: maps a target node id (mention
@@ -66,10 +70,6 @@ type NameResolver = Callable[[str], str | None]
 
 #: Mark names (content-mark.ts MARKS): attributes on text runs, not nodes.
 _VALID_MARKS: frozenset[str] = frozenset({"bold", "italic", "strike", "highlight", "code"})
-
-#: Block-scale tokens rendered as labeled placeholders (no GTK views yet).
-_PLACEHOLDER_TOKENS: frozenset[str] = frozenset({"embed_ref", "whiteboard"})
-
 
 @dataclass(frozen=True)
 class TextRun:
@@ -146,6 +146,23 @@ class AssetRefView:
 
 
 @dataclass(frozen=True)
+class EmbedRefView:
+    """A live transclusion or identity-card reference and its write address."""
+
+    node_id: str
+    view: str
+    token_index: int
+    host_node_id: str = ""
+
+@dataclass(frozen=True)
+class WhiteboardRefView:
+    """A whiteboard token and its layout-write address."""
+
+    token_index: int
+    host_node_id: str = ""
+
+
+@dataclass(frozen=True)
 class PlaceholderView:
     """Block-scale token the GTK client renders as a labeled placeholder."""
 
@@ -176,7 +193,7 @@ class QuerySectionView:
 
 
 #: Anything :class:`PageView` can hold at top level.
-type PageItem = InlineView | QuoteView | PlaceholderView | QuerySectionView | AssetRefView
+type PageItem = InlineView | QuoteView | PlaceholderView | QuerySectionView | AssetRefView | EmbedRefView | WhiteboardRefView
 
 
 @dataclass(frozen=True)
@@ -321,8 +338,20 @@ def _page_items(token: Any, resolver: NameResolver | None, self_node_id: str | N
             for child in children:
                 inner.extend(_inline_views(child, resolver))
         return (QuoteView(children=tuple(inner)),)
-    if ttype in _PLACEHOLDER_TOKENS:
-        return (PlaceholderView(kind=str(ttype)),)
+    if ttype == "embed_ref":
+        node_id = token.get("nodeId")
+        if isinstance(node_id, str) and node_id:
+            view = token.get("view", "embed")
+            return (
+                EmbedRefView(
+                    node_id=node_id,
+                    view=view if view in {"embed", "small_card", "wide_card"} else "embed",
+                    token_index=token_index,
+                    host_node_id=self_node_id or "",
+                ),
+            )
+    if ttype == "whiteboard":
+        return (WhiteboardRefView(token_index=token_index, host_node_id=self_node_id or ""),)
     inline = _inline_views(token, resolver)
     if not inline:
         return (PlaceholderView(kind="unsupported"),)
@@ -330,6 +359,14 @@ def _page_items(token: Any, resolver: NameResolver | None, self_node_id: str | N
 
 
 # ------------------------------------------------------------------ public API
+
+
+def has_root_block_token(content_ast: Sequence[Any]) -> bool:
+    """Whether root content carries a block surface hidden from the outline."""
+    return any(
+        isinstance(token, Mapping) and token.get("type") in {"embed_ref", "whiteboard"}
+        for token in content_ast
+    )
 
 
 def ast_to_view(

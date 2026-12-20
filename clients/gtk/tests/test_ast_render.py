@@ -240,16 +240,23 @@ def test_view_quote_splits_markdown_links_too() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "token",
-    [
-        {"type": "embed_ref", "nodeId": "n-1"},
-        {"type": "whiteboard", "layout": {}},
-    ],
-)
-def test_view_block_tokens_are_labeled_placeholders(token: object) -> None:
-    view = ast_render.ast_to_view(doc_json([token]))
-    assert view == PageView(items=(PlaceholderView(kind=str(token["type"])),))
+def test_view_embed_ref_maps_live_reference_and_host_address() -> None:
+    view = ast_render.ast_to_view(doc_json([{"type": "embed_ref", "nodeId": "n-1", "view": "wide_card"}]), self_node_id="host")
+    assert view == PageView(
+        items=(ast_render.EmbedRefView(node_id="n-1", view="wide_card", token_index=0, host_node_id="host"),)
+    )
+
+
+def test_view_whiteboard_maps_canvas_and_host_address() -> None:
+    view = ast_render.ast_to_view(doc_json([{"type": "whiteboard", "layout": {}}]), self_node_id="host")
+    assert view == PageView(items=(ast_render.WhiteboardRefView(token_index=0, host_node_id="host"),))
+
+
+def test_root_block_tokens_remain_visible_outside_the_structural_outline() -> None:
+    """Root embeds and boards must not disappear when their body has no outline."""
+    assert ast_render.has_root_block_token([{"type": "text", "text": "body"}, {"type": "embed_ref", "nodeId": "n-1"}])
+    assert ast_render.has_root_block_token([{"type": "whiteboard", "layout": {}}])
+    assert not ast_render.has_root_block_token([{"type": "text", "text": "ordinary body"}])
 
 
 def test_view_asset_ref_maps_full_bleed_only_when_lone() -> None:

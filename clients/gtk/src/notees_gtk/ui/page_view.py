@@ -30,6 +30,7 @@ from notees_gtk.ui.asset_view import AssetContext, AssetRefWidget
 from notees_gtk.ui.ast_render import (
     AssetRefView,
     ClassChipRun,
+    EmbedRefView,
     HardBreakRun,
     MarkdownLinkRun,
     MathRun,
@@ -40,11 +41,14 @@ from notees_gtk.ui.ast_render import (
     QuoteView,
     TextRun,
     TypedLinkRun,
+    WhiteboardRefView,
     ast_to_view,
 )
 from notees_gtk.ui.brand import ContentColors, content_colors
+from notees_gtk.ui.embed_view import EmbedWidget
 from notees_gtk.ui.outline import OutlineEntry
 from notees_gtk.ui.query_section import EditRequest, QuerySectionWidget
+from notees_gtk.ui.whiteboard_canvas import WhiteboardCallbacks, WhiteboardCanvas
 
 __all__ = ["PageViewWidget", "run_markup", "runs_to_markup"]
 
@@ -117,6 +121,7 @@ class PageViewWidget(Gtk.Box):
         # The live query sections of the currently rendered page — stopped
         # on every ``show_page`` (the subscription's lifetime is the page's).
         self._query_sections: list[QuerySectionWidget] = []
+        self._embed_widgets: list[EmbedWidget] = []
         self._scrolled = scrolled
         scrolled.set_child(self._content)
 
@@ -138,6 +143,8 @@ class PageViewWidget(Gtk.Box):
         on_open_node: Callable[[str], None] | None = None,
         on_repoint: Callable[[str | None], None] | None = None,
         on_edit_query: EditRequest | None = None,
+        on_edit_embed: Callable[[str, int, str | None], None] | None = None,
+        whiteboard_callbacks: WhiteboardCallbacks | None = None,
         store: LocalStore | None = None,
         workspace_id: str | None = None,
         asset_context: AssetContext | None = None,
@@ -170,6 +177,9 @@ class PageViewWidget(Gtk.Box):
         for section in self._query_sections:
             section.close()
         self._query_sections = []
+        for widget in self._embed_widgets:
+            widget.close()
+        self._embed_widgets = []
         while child := self._content.get_first_child():
             self._content.remove(child)
 
@@ -199,7 +209,16 @@ class PageViewWidget(Gtk.Box):
             self._content.append(build_aliases_section(aliases, on_open_node))
 
         if show_root_content:
-            self._append_view(view, on_open_node, on_edit_query, store, workspace_id, asset_context)
+            self._append_view(
+                view,
+                on_open_node,
+                on_edit_query,
+                store,
+                workspace_id,
+                asset_context,
+                on_edit_embed=on_edit_embed,
+                whiteboard_callbacks=whiteboard_callbacks,
+            )
 
         for entry in outline:
             self._content.append(
@@ -239,6 +258,8 @@ class PageViewWidget(Gtk.Box):
         workspace_id: str | None,
         asset_context: AssetContext | None,
         resolve_name: Callable[[str], str | None] | None,
+        on_edit_embed: Callable[[str, int, str | None], None] | None = None,
+        whiteboard_callbacks: WhiteboardCallbacks | None = None,
     ) -> Gtk.Widget:
         container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_start=entry.depth * 18)
         bullet = Gtk.Label(label="↳" if entry.cycle else "•", xalign=0, valign=Gtk.Align.START)
@@ -257,7 +278,17 @@ class PageViewWidget(Gtk.Box):
             empty.add_css_class("dim-label")
             body.append(empty)
         else:
-            self._append_view(view, on_open_node, on_edit_query, store, workspace_id, asset_context, parent=body)
+            self._append_view(
+                view,
+                on_open_node,
+                on_edit_query,
+                store,
+                workspace_id,
+                asset_context,
+                parent=body,
+                on_edit_embed=on_edit_embed,
+                whiteboard_callbacks=whiteboard_callbacks,
+            )
         return container
 
     def _append_view(
@@ -270,6 +301,8 @@ class PageViewWidget(Gtk.Box):
         asset_context: AssetContext | None,
         *,
         parent: Gtk.Box | None = None,
+        on_edit_embed: Callable[[str, int, str | None], None] | None = None,
+        whiteboard_callbacks: WhiteboardCallbacks | None = None,
     ) -> None:
         target = parent if parent is not None else self._content
         line: list[object] = []
@@ -299,6 +332,34 @@ class PageViewWidget(Gtk.Box):
                     )
                 else:
                     target.append(self._placeholder_widget(PlaceholderView(kind="asset_ref")))
+            elif isinstance(item, EmbedRefView):
+                self._flush_line(line, target)
+                if store is not None and workspace_id is not None and on_open_node is not None:
+                    widget = EmbedWidget(
+                        store=store,
+                        workspace_id=workspace_id,
+                        reference=item,
+                        on_open_node=on_open_node,
+                        on_view=on_edit_embed,
+                        visited=frozenset({item.host_node_id} if item.host_node_id else ()),
+                    )
+                    self._embed_widgets.append(widget)
+                    target.append(widget)
+                else:
+                    target.append(self._placeholder_widget(PlaceholderView(kind="embed_ref")))
+            elif isinstance(item, WhiteboardRefView):
+                self._flush_line(line, target)
+                if store is not None and workspace_id is not None and whiteboard_callbacks is not None:
+                    target.append(
+                        WhiteboardCanvas(
+                            store=store,
+                            workspace_id=workspace_id,
+                            reference=item,
+                            callbacks=whiteboard_callbacks,
+                        )
+                    )
+                else:
+                    target.append(self._placeholder_widget(PlaceholderView(kind="whiteboard")))
             elif isinstance(item, PlaceholderView):
                 self._flush_line(line, target)
                 target.append(self._placeholder_widget(item))
