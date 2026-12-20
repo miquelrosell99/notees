@@ -1641,15 +1641,25 @@ class NoteesWindow(Adw.ApplicationWindow):
         client = self._require_client()
         master_key = self._master_key
         workspace_id = self._workspace_id
-        if client is None or master_key is None or workspace_id is None:
+        store = self._store
+        engine = self._engine
+        if client is None or master_key is None or workspace_id is None or store is None or engine is None:
             self.show_toast("Sign in with your password to manage workspace sharing and keys")
             return
         from notees_gtk.ui.sharing_dialog import SharingDialog
 
+        current_row = store.node(workspace_id, self._current_node_id) if self._current_node_id is not None else None
         SharingDialog(
             client=client,
+            store=store,
+            engine=engine,
             master_key=master_key,
             workspace_id=workspace_id,
+            node_id=self._current_node_id,
+            node_title=self._node_title(current_row) if current_row is not None else "Shared page",
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            clock=self._clock,
             on_changed=self._load_workspaces,
         ).present(self)
 
@@ -1668,7 +1678,10 @@ class NoteesWindow(Adw.ApplicationWindow):
                 if keypair is not None
                 else None
             )
-            return keyring_from_wraps(master_key, int(keyring["activeEpoch"]), keyring["keys"], private_seed=seed)
+            crypto = keyring_from_wraps(master_key, int(keyring["activeEpoch"]), keyring["keys"], private_seed=seed)
+            from notees_gtk.core.sharing import load_subtree_keyring
+
+            return load_subtree_keyring(client, master_key, workspace_id, crypto)
         except (ApiError, ValueError) as exc:
             _log.warning("Workspace keyring unwrap failed for %s (%s); refusing content sync", workspace_id, exc)
             return None

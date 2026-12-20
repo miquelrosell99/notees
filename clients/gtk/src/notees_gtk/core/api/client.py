@@ -541,6 +541,124 @@ class NoteesClient:
         result: dict[str, Any] = response.json()
         return result
 
+    # -------------------------------------------------------- sharing and grants
+
+    def list_shares(self, *, node_id: str | None = None, kind: str | None = None) -> dict[str, Any]:
+        """List digest-only share lifecycle rows, never live tokens or artifacts."""
+        params: dict[str, Any] = {}
+        if node_id is not None:
+            params["nodeId"] = node_id
+        if kind is not None:
+            params["kind"] = kind
+        result: dict[str, Any] = self._get_json("/api/sharing/shares", params=params)
+        return result
+
+    def create_share(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Mint one public snapshot or live link from a client-sealed artifact."""
+        result: dict[str, Any] = self._post_json("/api/shares", body)
+        return result
+
+    def reseal_share(self, share_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Replace a link's sealed artifact and rotate its one-time token."""
+        result: dict[str, Any] = self._post_json(f"/api/sharing/shares/{share_id}/reseal", body)
+        return result
+
+    def revoke_share(self, share_id: str) -> dict[str, Any]:
+        """Revoke any unified share row by its digest-only id."""
+        result: dict[str, Any] = self._send("DELETE", f"/api/sharing/shares/{share_id}").json()
+        return result
+
+    def purge_share_artifact(self, share_id: str) -> None:
+        """Revoke a share and delete its stored ciphertext, retaining its audit tombstone."""
+        self._send("DELETE", f"/api/sharing/shares/{share_id}/artifact")
+
+    def create_confidential_share(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Publish password-sealed HTML and KDF metadata for one recipient."""
+        result: dict[str, Any] = self._post_json("/api/confidential-shares", body)
+        return result
+
+    def sharing_inbox(self) -> dict[str, Any]:
+        """Read grants and confidential shares addressed to the authenticated user."""
+        result: dict[str, Any] = self._get_json("/api/sharing/inbox")
+        return result
+
+    def confidential_artifact(self, share_id: str) -> dict[str, Any]:
+        """Fetch one recipient's ciphertext and KDF record for local decryption."""
+        result: dict[str, Any] = self._get_json(f"/api/confidential-shares/{share_id}/artifact")
+        return result
+
+    def create_grant(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Grant read or edit access to one node's subtree."""
+        result: dict[str, Any] = self._post_json("/api/grants", body)
+        return result
+
+    def list_grants(self, node_id: str) -> dict[str, Any]:
+        """List a node's live read/edit grants."""
+        result: dict[str, Any] = self._get_json("/api/grants", params={"nodeId": node_id})
+        return result
+
+    def revoke_grant(self, grant_id: str) -> dict[str, Any]:
+        """Revoke a per-node grant immediately."""
+        result: dict[str, Any] = self._send("DELETE", f"/api/grants/{grant_id}").json()
+        return result
+
+    def list_subtree_keys(self, workspace_id: str) -> dict[str, Any]:
+        """List subtree key wraps available to this member."""
+        result: dict[str, Any] = self._get_json(f"/api/workspaces/{workspace_id}/subtree-keys")
+        return result
+
+    def put_subtree_key(self, workspace_id: str, key_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Register a subtree key sealed independently for every workspace member."""
+        result: dict[str, Any] = self._send("PUT", f"/api/workspaces/{workspace_id}/subtree-keys/{key_id}", json=body).json()
+        return result
+
+    def create_shared_space(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Link a source subtree to an independently keyed target workspace."""
+        result: dict[str, Any] = self._post_json("/api/shared-spaces", body)
+        return result
+
+    def list_shared_spaces(self, workspace_id: str, *, target: bool = False) -> dict[str, Any]:
+        """List source or target shared-space links for a managed workspace."""
+        key = "sharedWorkspaceId" if target else "sourceWorkspaceId"
+        result: dict[str, Any] = self._get_json("/api/shared-spaces", params={key: workspace_id})
+        return result
+
+    def shared_space_state(self, shared_space_id: str) -> dict[str, Any]:
+        """Read a shared-space link and its current source-owner leader lease."""
+        result: dict[str, Any] = self._get_json(f"/api/shared-spaces/{shared_space_id}/state")
+        return result
+
+    def shared_space_history(self, shared_space_id: str) -> dict[str, Any]:
+        """Read lifecycle and leader-transition history without content payloads."""
+        result: dict[str, Any] = self._get_json(f"/api/shared-spaces/{shared_space_id}/history")
+        return result
+
+    def revoke_shared_space(self, shared_space_id: str) -> dict[str, Any]:
+        """Revoke a shared-space link without deleting either workspace's log."""
+        result: dict[str, Any] = self._send("DELETE", f"/api/shared-spaces/{shared_space_id}").json()
+        return result
+
+    def acquire_shared_space_leader(self, shared_space_id: str, leader_id: str) -> dict[str, Any]:
+        """Acquire the single source-owner mirror lease."""
+        result: dict[str, Any] = self._post_json(
+            f"/api/shared-spaces/{shared_space_id}/leader/acquire", {"leaderId": leader_id}
+        )
+        return result
+
+    def renew_shared_space_leader(self, shared_space_id: str, leader_id: str) -> dict[str, Any]:
+        """Renew the current source-owner mirror lease."""
+        result: dict[str, Any] = self._post_json(
+            f"/api/shared-spaces/{shared_space_id}/leader/renew", {"leaderId": leader_id}
+        )
+        return result
+
+    def release_shared_space_leader(self, shared_space_id: str, leader_id: str) -> dict[str, Any]:
+        """Release the current source-owner mirror lease."""
+        result: dict[str, Any] = self._send(
+            "DELETE", f"/api/shared-spaces/{shared_space_id}/leader", json={"leaderId": leader_id}
+        ).json()
+        return result
+
     # ------------------------------------------------------------------ prefs
 
     def get_prefs(self) -> UserPrefs:

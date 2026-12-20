@@ -273,7 +273,7 @@ class EditorView(Gtk.Box):
         anchor, head = utf16_offsets(self._text(buffer), *selection)
         self._on_caret(node_id, anchor, head, typing)
 
-    def _on_cursor_position(self, buffer: Gtk.TextBuffer, node_id: str) -> None:
+    def _on_cursor_position(self, buffer: Gtk.TextBuffer, _param: object, node_id: str) -> None:
         view = self._views.get(node_id)
         if view is not None and view.has_focus():
             self._publish_caret(buffer, node_id, False)
@@ -294,6 +294,11 @@ class EditorView(Gtk.Box):
     def _typing_tick(self, buffer: Gtk.TextBuffer, node_id: str) -> bool:
         self._typing_source = 0
         self._publish_caret(buffer, node_id, False)
+        return False
+
+    def _autosave_tick(self) -> bool:
+        self._autosave_source = 0
+        self._save_changed()
         return False
 
     def _on_buffer_focus(self, _controller: Gtk.EventControllerFocus, buffer: Gtk.TextBuffer, node_id: str) -> None:

@@ -76,6 +76,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - A second authenticated realtime socket produced the visible header state `d398cee6 typing · 3`. Disconnect delivered `left: true` and hid the label. Presence never enters the store or outbox; strict frames preserve required nulls when clearing carets and convert Unicode code-point offsets to UTF-16 units.
 - The live walk caught and fixed encryption-banner reparenting on login, an unsupported entry accessibility method, and initially expanded comments not loading. Full gate: **2,001 passed / 4 skipped**, ruff and mypy clean across 102 source files.
 
+## Sealed publication evidence
+
+- Published Research notes as a static snapshot. Chromium decrypted its sandboxed iframe and rendered the page title and nested body with no error surface. Reseal minted a new fragment URL, returned 404 for the predecessor, and rendered the replacement.
+- Published a subtree-keyed live link and verified its connected bootstrap viewer. The outbox now resolves the deepest device-held edit capability for every write, including create destinations, so GTK edits carry the live `keyId` and write capability.
+- Published and received a confidential share using an out-of-band password. Native recipient decryption rendered the content locally; the relay carried only ciphertext and KDF metadata. Created and revoked a read grant with its unified lifecycle row.
+- Browser diagnosis found the shared live viewer could not repaint because its sandbox made `contentDocument` null. Replaced document writes with `srcdoc` painting, asserted the path in `apps/server/test/live-shares.test.ts`, and verified on an isolated relay: a restored GTK session published a subtree-keyed edit and the open viewer changed from `Viewer live page` to `Viewer live page Repainted update` with `Live · updated` badge.
+- Verification: full GTK gate **2,006 passed / 4 skipped**, ruff/mypy clean across 103 source files; focused live-share server tests **2 passed**, dependency builds and server typecheck clean; browser static/live/reseal/update evidence reviewed. Isolated shared-space mirroring remains open.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.

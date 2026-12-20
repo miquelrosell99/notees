@@ -179,15 +179,9 @@ export function renderLiveShareViewer(input: LiveShareViewerInput): string {
   var LIVE_CSS = "body{font:400 15px/1.65 system-ui,-apple-system,sans-serif;color:#1c1a16;max-width:46rem;margin:0 auto;padding:2rem 1.25rem;}code{background:#f4f2ee;padding:0.08em 0.3em;border-radius:4px;font-size:0.9em;}a{color:#2e5e46;}";
 
   function paint() {
-    var doc = view.contentDocument;
-    if (!doc) return;
-    var scrollY = view.contentWindow ? view.contentWindow.scrollY : 0;
     var root = nodes.get(rootNodeId);
     var bodyHtml = renderBlocks(root ? [root] : childrenOf(null));
-    doc.open();
-    doc.write("<!doctype html><html><head><meta charset=\\"utf-8\\"><style>" + LIVE_CSS + "</style></head><body>" + bodyHtml + "</body></html>");
-    doc.close();
-    if (view.contentWindow) view.contentWindow.scrollTo(0, scrollY);
+    view.srcdoc = "<!doctype html><html><head><meta charset=\\"utf-8\\"><style>" + LIVE_CSS + "</style></head><body>" + bodyHtml + "</body></html>";
   }
 
   function applyEnvelope(env, plain) {

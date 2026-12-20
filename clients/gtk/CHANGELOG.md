@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(core,ui): add sealed publications, confidential recipients, and live links.** Publish full-subtree static HTML or subtree-keyed live bundles with lifecycle policies, one-time fragment URLs, reseal/revoke/purge, and per-node grants. Confidential shares use scrypt password custody and native recipient decryption. Subtree wraps restore on unlock, and outgoing writes select the deepest device-held capability so live viewers receive edits and new children. The shared live viewer now repaints through sandbox-compatible `srcdoc` updates.
+  - Verification: full GTK gate 2,006 passed / 4 skipped, ruff and mypy clean across 103 source files; live-share server tests 2 passed plus server typecheck; native publish/receive/grant/revoke flows and browser static/live/reseal/restored-session live-update verification.
+  - Files: `src/notees_gtk/{core,data,ui}`, `tests/test_publications.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui,core): add threaded comments, sealed version history, and ephemeral presence.** Comment-class threads support nested replies, opening, and subtree deletion while remaining excluded from embedded and standalone document content. The history section pages and decrypts the relay log off the UI thread, filters exact payload targets, summarizes structural/property/asset operations, and restores snapshots with author-observed splices. Strict WS presence publishes focus-aware typing/caret state with UTF-16 offsets, marshals peer frames onto GTK's main loop, and clears state on blur/disconnect without persistence. Recreate the encryption banner on login rebuilds to avoid GTK reparenting failures.
   - Verification: full GTK gate 2,001 passed / 4 skipped, ruff and mypy clean across 102 source files; live comment/reply/delete, sealed history restore, peer typing/caret display and disconnect, SQLite readback, and zero pending outbox.
   - Files: `src/notees_gtk/{core,ui}`, `tests/{test_comments_ops.py,test_presence.py,test_ws_client.py,test_outline.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
