@@ -108,10 +108,17 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/editor-mention-dialog.png`, `captures/editor-tag-dialog.png`, `captures/editor-class-dialog-ready.png`, and `captures/editor-capture-drag-final.png`.
 - Full GTK gate: **2,032 passed**, ruff and mypy clean across 111 source files.
 
+## Editor view-transform evidence
+
+- Outline, Prose, Cards, and Table all render and edit the same Alpha/Beta/Gamma nodes. Prose removes the bullet gutter, Cards uses real frames, and Table shows a Content/Details grid with resolved Audit class and Block roles.
+- Condensed shows the long Gamma excerpt with an accessible expand control; expanding changes it to Collapse without changing the stored paragraph. Cards and Condensed both survived an application restart.
+- Reviewed captures include `captures/editor-view-prose-fixed.png`, `captures/editor-view-cards-final.png`, `captures/editor-view-table-fixed.png`, `captures/editor-view-condensed-final.png`, and `captures/editor-view-condensed-expanded.png`.
+- Full GTK gate: **2,033 passed**, ruff and mypy clean across 111 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
-- Prose/condensed/cards/table transforms and a cross-surface undo journal remain open; inline mention/tag/class capture is verified.
+- A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
 - Concurrent presence and the web's incremental merge typing path remain below full UI parity.
 - Deep links/open-node stack, unified command palette, richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

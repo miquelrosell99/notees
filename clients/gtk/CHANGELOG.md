@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add persistent editor view transforms.** Outline, Prose, Cards, and Table modes reuse the same editable buffers and rich-token writes. Prose removes bullets and indentation, Cards adds native frames, and Table resolves class/role details in a dedicated column. The independent Condensed layer clips long rows and expands/collapses them without changing content. Per-page mode and condensed preferences persist on the device, and every transform re-renders from fresh store state.
+  - Verification: full GTK gate 2,033 passed, ruff and mypy clean across 111 source files; live mode switching, framed cards, table details, long-block expand/collapse, and restart persistence reviewed in captures.
+  - Files: `src/notees_gtk/ui/{config_store.py,editor.py}`, `tests/test_config_store.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add inline captures, pointer reorder, and atomic editor history.** Typed sigils and toolbar buttons open native searchable pickers: `@` inserts link-identified mentions, `#` assigns page tags, and `+` assigns classes or inserts class links with membership. Bullet gestures move blocks before or after siblings through ordinary anchored writes without changing their embedded role. Undo/redo now reverses content, class/tag membership, parent, and embedding together, and alternating history controls stay enabled correctly.
   - Verification: full GTK gate 2,032 passed, ruff and mypy clean across 111 source files; live typed capture for every kind, class creation and link insertion, before/after pointer drag, class-link undo/redo, zero workspace outbox, and reviewed captures.
   - Files: `src/notees_gtk/ui`, `tests/{test_editor_ops.py,test_inline_capture.py,test_rich_text.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

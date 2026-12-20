@@ -95,6 +95,20 @@ def test_fingerprint_verification_is_explicit_and_exact(config_home: Path) -> No
     assert not config_store.is_workspace_fingerprint_verified(server, "other-user", "fingerprint")
 
 
+def test_view_preferences_round_trip_and_sanitize(config_home: Path) -> None:
+    """Per-page view state persists without entering the operation log."""
+    config_store.save_view_preferences("page-a", "prose", True)
+    config_store.save_view_preferences("page-b", "cards", False)
+    assert config_store.load_view_preferences("page-a") == ("prose", True)
+    assert config_store.load_view_preferences("page-b") == ("cards", False)
+    assert config_store.load_view_preferences("missing") == ("outline", False)
+    path = config_home / config_store.APP_DIR_NAME / "config.json"
+    path.write_text('{"view_preferences": {"page-a": {"mode": "kanban", "condensed": true}}}', encoding="utf-8")
+    assert config_store.load_view_preferences("page-a") == ("outline", True)
+    with pytest.raises(ValueError, match="unknown editor view mode"):
+        config_store.save_view_preferences("page-a", "kanban", False)
+
+
 def test_cards_algorithm_round_trip(config_home: Path) -> None:
     config_store.save_cards_algorithm("sm2")
     assert config_store.load_cards_algorithm() == "sm2"
