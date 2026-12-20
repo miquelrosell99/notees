@@ -83,7 +83,9 @@ AGENTS.md
   decryption, and isolated shared spaces); `outline.py` is the headless recursive
   outliner model and `context_panel.py` the on-demand class/property editor;
   `ast_render.py` is the pure token-stream → view-record
-  renderer and stays headless-testable; the query-token section
+  renderer and stays headless-testable; `selection_model.py` and
+  `undo_journal.py` own ordered block selection and cross-surface inverses;
+  the query-token section
   (`query_section.py` + the headless `query_run.py` controller) renders the
   token's AST as a live section and opens the condition builder
   (`query_builder.py`), whose commits rewrite the token's `queryAst`

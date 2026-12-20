@@ -13,6 +13,7 @@ from notees_gtk.data.store import NodeRow
 
 __all__ = [
     "NodeSnapshot",
+    "PropertySnapshot",
     "create_envelope",
     "delete_envelope",
     "drop_before_target",
@@ -27,6 +28,16 @@ __all__ = [
 
 
 @dataclass(frozen=True)
+class PropertySnapshot:
+    """One authored property slot and its raw wire value."""
+
+    schema_id: str
+    idx: int
+    value: Any
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
 class NodeSnapshot:
     """The editor-owned portion of a node's structural state."""
 
@@ -36,9 +47,27 @@ class NodeSnapshot:
     content_ast: list[Any]
     class_ids: tuple[str, ...]
     tag_ids: tuple[str, ...]
+    properties: tuple[PropertySnapshot, ...] = ()
+    aliased_node_id: str | None = None
+    cover_asset_id: str | None = None
+    banner_asset_id: str | None = None
+    icon: str | None = None
+    color: str | None = None
+    description: str | None = None
+    list_style: str | None = None
+    parentless_role: str | None = None
+    before_sibling_id: str | None = None
+    after_sibling_id: str | None = None
+    is_active: bool = True
 
 
-def snapshot_of(row: NodeRow) -> NodeSnapshot:
+def snapshot_of(
+    row: NodeRow,
+    properties: Sequence[PropertySnapshot] = (),
+    *,
+    before_sibling_id: str | None = None,
+    after_sibling_id: str | None = None,
+) -> NodeSnapshot:
     """Capture one node's undo-relevant state without borrowing its AST."""
     from notees_gtk.core.protocol.content import parse_content_ast
 
@@ -49,6 +78,18 @@ def snapshot_of(row: NodeRow) -> NodeSnapshot:
         content_ast=list(parse_content_ast(row.content)),
         class_ids=tuple(row.class_ids),
         tag_ids=tuple(row.tag_ids),
+        properties=tuple(properties),
+        aliased_node_id=row.aliased_node_id,
+        cover_asset_id=row.cover_asset_id,
+        banner_asset_id=row.banner_asset_id,
+        icon=row.icon,
+        color=row.color,
+        description=row.description,
+        list_style=row.list_style,
+        parentless_role=row.parentless_role,
+        before_sibling_id=before_sibling_id,
+        after_sibling_id=after_sibling_id,
+        is_active=row.is_active,
     )
 
 
@@ -284,7 +325,35 @@ def restore_envelopes(
     if before.id != after.id:
         raise ValueError("undo snapshots must describe the same node")
     envelopes: list[RelayEnvelope] = []
-    if before.parent_id != after.parent_id:
+    if before.is_active != after.is_active:
+        if after.is_active:
+            envelopes.append(
+                new_envelope(
+                    workspace_id=workspace_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                    op_type="object.restore",
+                    payload={"objectId": before.id},
+                    clock=clock,
+                    affected_node_ids=(before.id,),
+                )
+            )
+        else:
+            envelopes.append(
+                delete_envelope(
+                    workspace_id=workspace_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                    node_id=before.id,
+                    descendant_ids=(),
+                    clock=clock,
+                )
+            )
+    if (
+        before.parent_id != after.parent_id
+        or before.before_sibling_id != after.before_sibling_id
+        or before.after_sibling_id != after.after_sibling_id
+    ) and after.is_active:
         envelopes.append(
             move_envelope(
                 workspace_id=workspace_id,
@@ -292,6 +361,8 @@ def restore_envelopes(
                 device_id=device_id,
                 node_id=before.id,
                 parent_id=after.parent_id,
+                before_id=after.before_sibling_id,
+                after_id=after.after_sibling_id,
                 clock=clock,
             )
         )
@@ -363,4 +434,70 @@ def restore_envelopes(
                     affected_node_ids=(before.id,),
                 )
             )
+    field_updates: dict[str, Any] = {}
+    for attribute, wire_key in (
+        ("aliased_node_id", "aliasedNodeId"),
+        ("cover_asset_id", "coverAssetId"),
+        ("banner_asset_id", "bannerAssetId"),
+        ("icon", "icon"),
+        ("color", "color"),
+        ("description", "description"),
+        ("list_style", "listStyle"),
+        ("parentless_role", "parentlessRole"),
+    ):
+        before_value = getattr(before, attribute)
+        after_value = getattr(after, attribute)
+        if before_value != after_value:
+            field_updates[wire_key] = after_value
+    if field_updates:
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="object.update",
+                payload={"objectId": before.id, **field_updates},
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
+    before_props = {(prop.schema_id, prop.idx): prop for prop in before.properties}
+    after_props = {(prop.schema_id, prop.idx): prop for prop in after.properties}
+    for key in sorted(before_props.keys() - after_props.keys()):
+        schema_id, idx = key
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="property.unset",
+                payload={"objectId": before.id, "propertySchemaId": schema_id, "idx": idx},
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
+    for key, target in after_props.items():
+        current = before_props.get(key)
+        if current is not None and current.value == target.value and current.metadata == target.metadata:
+            continue
+        schema_id, idx = key
+        payload: dict[str, Any] = {
+            "objectId": before.id,
+            "propertySchemaId": schema_id,
+            "idx": idx,
+            "value": target.value,
+        }
+        if target.metadata is not None:
+            payload["metadata"] = target.metadata
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="property.set",
+                payload=payload,
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
     return envelopes

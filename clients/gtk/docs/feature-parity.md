@@ -30,11 +30,11 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Plain-text editing | Shipped | Per-block writes, Enter split, Shift+Enter hard break, Add block, sync/readback |
 | Rich-text editing without token loss | Shipped | Successive edits, selection marks, splits, joins, and multiline paste preserve atomic tokens |
 | Create, split, join, indent/outdent, delete | Shipped | Live anchored writes and SQLite readback cover every gesture |
-| Drag reorder, selection stack, multi-line paste | Partial | Multiline paste, keyboard reorder, and before/after pointer drag shipped; selection stack remains open |
+| Drag reorder, selection stack, multi-line paste | Shipped | Ordered multi-block selection, same-parent moves, atomic subtree deletion, multiline paste, keyboard reorder, and pointer drag verified |
 | Autosave and navigation flush | Shipped | Debounced read-your-writes, navigation flush, restart readback, and drained outbox verified |
 | Inline marks, mentions, tags, class capture | Shipped | Five marks plus typed/toolbar mention, tag-assignment, class-assignment, and class-link capture verified live |
 | Prose, condensed, cards/table view transforms | Shipped | Per-page Outline/Prose/Cards/Table plus independent Condensed and row expansion persist on device |
-| Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
+| Global undo/redo | Shipped | One bounded journal spans editor, creation, metadata, queries, tags, collections, tasks, cards, and operations with property, sibling-anchor, node-field, and active-state inverses |
 | Concurrent text merge | Shipped | Ordinary typing emits minimal RGA merge edits; independent edits converge without duplicated text; class rows keep structural updates |
 | Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
 | Voice recording | Shipped | Pause/resume, background takes, editable flag markers, durable workspace-scoped offline queue, sealed upload, asset node, and embedded audio block verified end to end |

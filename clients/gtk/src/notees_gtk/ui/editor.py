@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 
 import gi
 
@@ -42,19 +41,13 @@ from notees_gtk.ui.rich_text import (
     toggle_marks,
     tokens_from_rich_buffer,
 )
+from notees_gtk.ui.selection_model import SelectionStack, selection_move_anchors
 from notees_gtk.ui.tag_ops import tag_assign_candidates, tag_assign_envelope
+from notees_gtk.ui.undo_journal import UndoEntry, UndoJournal
 
 __all__ = ["EditorView"]
 
 _MARKS = ("bold", "italic", "strike", "highlight", "code")
-
-
-@dataclass(frozen=True)
-class UndoEntry:
-    """One structural operation's before and after snapshots."""
-
-    before: dict[str, NodeSnapshot | None]
-    after: dict[str, NodeSnapshot | None]
 
 
 class EditorView(Gtk.Box):
@@ -70,6 +63,7 @@ class EditorView(Gtk.Box):
         on_autosaved: Callable[[str], None] | None = None,
         resolve_name: Callable[[str], str | None] | None = None,
         on_caret: Callable[[str | None, int | None, int | None, bool], None] | None = None,
+        journal: UndoJournal | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._store = store
@@ -80,6 +74,7 @@ class EditorView(Gtk.Box):
         self._on_autosaved = on_autosaved or (lambda _id: None)
         self._resolve_name = resolve_name or (lambda _id: None)
         self._on_caret = on_caret
+        self._journal = journal or UndoJournal()
         self._workspace_id = ""
         self._root_id: str | None = None
         self._focus_node_id: str | None = None
@@ -94,13 +89,12 @@ class EditorView(Gtk.Box):
         self._loading = False
         self._autosave_source = 0
         self._typing_source = 0
-        self._undo_entries: list[UndoEntry] = []
-        self._redo_entries: list[UndoEntry] = []
         self._current_buffer: Gtk.TextBuffer | None = None
         self._capture_dialog: NodeCaptureDialog | None = None
         self._view_mode = "outline"
         self._condensed = False
         self._expanded_rows: set[str] = set()
+        self._selection = SelectionStack()
 
         header = Gtk.Box(spacing=4, margin_start=6, margin_end=6, margin_top=6)
         self.append(header)
@@ -141,6 +135,23 @@ class EditorView(Gtk.Box):
         save_button.add_css_class("suggested-action")
         save_button.connect("clicked", self._on_save_clicked)
         header.append(save_button)
+
+        self._selection_bar = Gtk.Box(spacing=4, margin_start=6, margin_end=6, margin_top=4, visible=False)
+        self._selection_label = Gtk.Label(xalign=0, hexpand=True)
+        self._selection_bar.append(self._selection_label)
+        self._selection_up = Gtk.Button(label="Move up")
+        self._selection_up.connect("clicked", lambda _button: self._move_selection(above=True))
+        self._selection_bar.append(self._selection_up)
+        self._selection_down = Gtk.Button(label="Move down")
+        self._selection_down.connect("clicked", lambda _button: self._move_selection(above=False))
+        self._selection_bar.append(self._selection_down)
+        delete_button = Gtk.Button(label="Delete", css_classes=["destructive-action"])
+        delete_button.connect("clicked", self._delete_selection)
+        self._selection_bar.append(delete_button)
+        clear_button = Gtk.Button(label="Clear")
+        clear_button.connect("clicked", self._clear_selection)
+        self._selection_bar.append(clear_button)
+        self.append(self._selection_bar)
 
         scrolled = Gtk.ScrolledWindow(hexpand=True, vexpand=True)
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -192,6 +203,8 @@ class EditorView(Gtk.Box):
             self._view_mode, self._condensed = config_store.load_view_preferences(node_id)
             self._expanded_rows = set()
         self._root_id = node_id
+        self._selection.clear()
+        self._selection_bar.set_visible(False)
         self._view_dropdown.set_selected(("outline", "prose", "cards", "table").index(self._view_mode))
         self._condensed_button.set_active(self._condensed)
         rows = list(outline)
@@ -242,6 +255,14 @@ class EditorView(Gtk.Box):
             view.add_controller(focus_controller)
             depth = entry.depth if self._view_mode == "outline" else 0
             container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_start=depth * 18)
+            if entry.row.id != self._root_id:
+                selector = Gtk.CheckButton(
+                    active=entry.row.id in self._selection.ids,
+                    tooltip_text="Select block",
+                    valign=Gtk.Align.CENTER,
+                )
+                selector.connect("toggled", self._on_selection_toggled, entry.row.id)
+                container.append(selector)
             if self._view_mode == "cards":
                 container.add_css_class("card")
             if self._view_mode == "outline":
@@ -357,19 +378,15 @@ class EditorView(Gtk.Box):
         self._save_changed()
 
     def undo(self, *_args: object) -> None:
-        if not self._undo_entries:
-            return
-        entry = self._undo_entries.pop()
-        self._restore_undo_entry(entry)
-        self._redo_entries.append(entry)
+        entry = self._journal.undo()
+        if entry is not None:
+            self._restore_undo_entry(entry)
         self._update_undo_buttons()
 
     def redo(self, *_args: object) -> None:
-        if not self._redo_entries:
-            return
-        entry = self._redo_entries.pop()
-        self._restore_undo_entry(entry, redo=True)
-        self._undo_entries.append(entry)
+        entry = self._journal.redo()
+        if entry is not None:
+            self._restore_undo_entry(entry, redo=True)
         self._update_undo_buttons()
 
     def _on_save_clicked(self, *_args: object) -> None:
@@ -442,6 +459,95 @@ class EditorView(Gtk.Box):
             self._typing_source = 0
         if self._on_caret is not None:
             self._on_caret(None, None, None, False)
+
+    def _on_selection_toggled(self, button: Gtk.CheckButton, node_id: str) -> None:
+        self._selection.toggle(node_id, button.get_active())
+        self._update_selection_chrome()
+
+    def _clear_selection(self, *_args: object) -> None:
+        self._selection.clear()
+        self._selection_bar.set_visible(False)
+        self._notify_structure_changed(self._root_id or "")
+
+    def _selected_parent(self) -> str | None:
+        ids = self._selection.ids
+        if not ids:
+            return None
+        parents = set()
+        for node_id in ids:
+            row = self._row(node_id)
+            if row is None:
+                return None
+            parents.add(row.parent_id)
+        return parents.pop() if len(parents) == 1 else None
+
+    def _update_selection_chrome(self) -> None:
+        ids = self._selection.ids
+        self._selection_bar.set_visible(bool(ids))
+        self._selection_label.set_text(f"{len(ids)} selected")
+        parent = self._selected_parent()
+        siblings = self._store.children(self._workspace_id, parent) if parent is not None else []
+        sibling_ids = [row.id for row in siblings]
+        self._selection_up.set_sensitive(bool(selection_move_anchors(sibling_ids, ids, above=True)))
+        self._selection_down.set_sensitive(bool(selection_move_anchors(sibling_ids, ids, above=False)))
+
+    def _move_selection(self, *, above: bool) -> None:
+        parent = self._selected_parent()
+        if parent is None:
+            return
+        siblings = self._store.children(self._workspace_id, parent)
+        moves = selection_move_anchors([row.id for row in siblings], self._selection.ids, above=above)
+        envelopes = [
+            move_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=self._actor_id,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                parent_id=parent,
+                before_id=before_id,
+                after_id=after_id,
+                clock=self._clock,
+            )
+            for node_id, before_id, after_id in moves
+        ]
+        ids = self._selection.ids
+        self._perform(envelopes, before_ids=ids, after_ids=ids)
+        self._selection.clear()
+        self._notify_structure_changed(self._root_id or parent)
+
+    def _delete_selection(self, *_args: object) -> None:
+        selected = set(self._selection.ids)
+        root_ids = []
+        for node_id in self._selection.ids:
+            current = self._row(node_id)
+            parent = current.parent_id if current is not None else None
+            while parent is not None:
+                if parent in selected:
+                    break
+                parent_row = self._row(parent)
+                parent = parent_row.parent_id if parent_row is not None else None
+            else:
+                root_ids.append(node_id)
+        envelopes = []
+        affected: list[str] = []
+        for node_id in root_ids:
+            ids = self._store.subtree_ids(self._workspace_id, [node_id])
+            affected.extend(ids)
+            envelopes.append(
+                delete_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=self._actor_id,
+                    device_id=config_store.ensure_device_id(),
+                    node_id=node_id,
+                    descendant_ids=tuple(ids[1:]),
+                    clock=self._clock,
+                )
+            )
+        if not envelopes:
+            return
+        self._perform(envelopes, before_ids=affected, after_ids=affected)
+        self._selection.clear()
+        self._notify_structure_changed(self._root_id or "")
 
     def _on_capture_clicked(self, _button: Gtk.Button, kind: str) -> None:
         buffer = self._current_buffer or next(iter(self._buffers.values()), None)
@@ -980,11 +1086,16 @@ class EditorView(Gtk.Box):
             self._store.enqueue(envelope)
             self._store.apply_remote(envelope)
         after = self._snapshots(after_ids)
-        self._undo_entries.append(UndoEntry(before=before, after=after))
-        self._redo_entries.clear()
+        self._journal.push(UndoEntry(before=before, after=after))
         self._update_undo_buttons()
         if self._root_id is not None:
             self._on_autosaved(self._root_id)
+
+    def refresh_history_buttons(self) -> None:
+        self._update_undo_buttons()
+
+    def restore_history_entry(self, entry: UndoEntry, *, redo: bool = False) -> None:
+        self._restore_undo_entry(entry, redo=redo)
 
     def _restore_undo_entry(self, entry: UndoEntry, *, redo: bool = False) -> None:
         for node_id in dict.fromkeys((*entry.before, *entry.after)):
@@ -1005,12 +1116,22 @@ class EditorView(Gtk.Box):
         snapshots: dict[str, NodeSnapshot | None] = {}
         for node_id in ids:
             row = self._store.node(self._workspace_id, node_id)
-            snapshots[node_id] = snapshot_of(row) if row is not None else None
+            if row is None:
+                snapshots[node_id] = None
+                continue
+            siblings = self._store.children(self._workspace_id, row.parent_id) if row.parent_id is not None else []
+            sibling_ids = [sibling.id for sibling in siblings]
+            index = sibling_ids.index(node_id) if node_id in sibling_ids else -1
+            snapshots[node_id] = snapshot_of(
+                row,
+                before_sibling_id=sibling_ids[index - 1] if index > 0 else None,
+                after_sibling_id=sibling_ids[index + 1] if index >= 0 and index + 1 < len(sibling_ids) else None,
+            )
         return snapshots
 
     def _update_undo_buttons(self) -> None:
-        self._undo_button.set_sensitive(bool(self._undo_entries))
-        self._redo_button.set_sensitive(bool(self._redo_entries))
+        self._undo_button.set_sensitive(self._journal.can_undo)
+        self._redo_button.set_sensitive(self._journal.can_redo)
 
     def _notify_structure_changed(self, focus_id: str) -> None:
         if self._root_id is None:
