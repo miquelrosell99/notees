@@ -152,6 +152,7 @@ from notees_gtk.ui.outline import embedded_outline
 from notees_gtk.ui.page_sections import PageSections
 from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
+from notees_gtk.ui.query_preview import query_preview_text
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
 from notees_gtk.ui.quick_capture import QuickCaptureDialog
 from notees_gtk.ui.recording_dialog import VoiceRecorderDialog
@@ -1018,6 +1019,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             self_node_id=None,
             pick_candidates=lambda family: self._query_pick_candidates(store, self._workspace_id or "", family),
             on_apply=self._create_query_ast,
+            preview=lambda raw: self._preview_query_ast(store, self._workspace_id or "", raw, None),
         )
         dialog.present(self)
 
@@ -2725,6 +2727,18 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
         )
 
+    def _preview_query_ast(self, store: LocalStore, workspace_id: str, raw_ast: object, self_node_id: str | None) -> str:
+        return query_preview_text(
+            raw_ast,
+            run_query=lambda raw: store.run_query_ast(workspace_id, raw, self_node_id=self_node_id),
+            run_aggregate=lambda raw: store.run_aggregate_ast(workspace_id, raw, self_node_id=self_node_id),
+            title_for=lambda node_id: self._query_result_title(store, workspace_id, node_id),
+        )
+
+    def _query_result_title(self, store: LocalStore, workspace_id: str, node_id: str) -> str:
+        row = store.node(workspace_id, node_id)
+        return self._node_title(row) if row is not None else node_id
+
     def _query_pick_candidates(self, store: LocalStore, workspace_id: str, family: str) -> list[tuple[str, str]]:
         """The Manual-mode picker source per member family (label-sorted):
         classes for the class family, pages for tags (a tag IS a page —
@@ -2757,6 +2771,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             self_node_id=node_id,
             pick_candidates=lambda family: self._query_pick_candidates(store, self._workspace_id or "", family),
             on_apply=lambda wire: self._on_query_ast_commit(node_id, token_index, wire),
+            preview=lambda raw: self._preview_query_ast(store, self._workspace_id or "", raw, node_id),
         )
         dialog.present(self)
 
