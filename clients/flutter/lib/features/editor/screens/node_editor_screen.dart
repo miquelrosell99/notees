@@ -66,6 +66,7 @@ import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
+import '../widgets/add_property_row.dart';
 import '../widgets/undo_history_sheet.dart';
 import '../widgets/version_history_section.dart';
 
@@ -98,6 +99,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   List<NodePropertyValue> _properties = [];
   Map<String, ClassProperty> _classProperties = {};
   List<Property> _availableProperties = [];
+  List<Property> _assignableProperties = [];
   List<Node> _classes = [];
   Map<String, String> _classNames = {};
   Map<String, Color> _linkColors = {};
@@ -340,6 +342,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         } catch (_) {}
       }
 
+      final assignable = await repo.fetchAssignableProperties(widget.nodeUuid);
       final propertyValueNames = await _buildPropertyValueNameMap(
         repo,
         properties,
@@ -412,6 +415,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           _titleController.text = resolveNodeDisplayName(page);
           _classProperties = classProps;
           _availableProperties = available;
+          _assignableProperties = assignable;
           _properties = _buildDisplayProperties(
             properties,
             classProps,
@@ -3353,8 +3357,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     // document-chrome restriction).
     final showAliasRow =
         _aliasedTargetId != null && (_loadedPage?.isPage ?? false);
-    if (_properties.isEmpty && !showAliasRow) return const SizedBox.shrink();
-
     final visible = <NodePropertyValue>[];
     final hidden = <NodePropertyValue>[];
     for (final p in _properties) {
@@ -3426,6 +3428,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                   ),
                   children: hidden.map(_buildPropertyCell).toList(),
                 ),
+              const SizedBox(height: 4),
+              _buildAddPropertyRow(),
             ],
           ],
         ),
@@ -3441,9 +3445,105 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         values: p.values,
         readOnly: p.property.isReadOnly,
         required: _classProperties[p.property.uuid]?.required ?? false,
+        fromClass: p.boundBy != null,
+        onMenu: p.property.isReadOnly
+            ? null
+            : () => _showPropertyActions(p),
         onChanged: (value) => _setPropertyValue(p.property, value),
         onPickDate: _pickDateNode,
         displayNameResolver: (value) => _propertyValueNames[value],
+      ),
+    );
+  }
+
+  Widget _buildAddPropertyRow() {
+    final existing = {
+      for (final property in _properties) property.property.uuid: property,
+    };
+    final candidates = _assignableProperties.where((property) {
+      if (property.isHiddenSystem) return false;
+      final current = existing[property.uuid];
+      return current == null || current.source == 'bound';
+    }).toList();
+    final classNamesByUuid = {
+      for (final cls in _classes) cls.uuid: cls.displayName,
+    };
+    return AddPropertyRow(
+      properties: candidates,
+      boundClassNames: {
+        for (final property in candidates)
+          if (existing[property.uuid]?.boundBy case final classId?)
+            property.uuid: classNamesByUuid[classId] ?? classId,
+      },
+      onSelected: (property) => unawaited(
+        _mutateProperty(
+          property,
+          (repo) => repo.assignNodeProperty(widget.nodeUuid, property.uuid),
+        ),
+      ),
+    );
+  }
+
+  void _showPropertyActions(NodePropertyValue property) {
+    final canRemove = property.boundBy == null && !property.property.isReadOnly;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(property.property.name),
+              subtitle: Text(
+                property.boundBy == null ? 'Node property' : 'From a class',
+              ),
+            ),
+            ListTile(
+              key: const ValueKey('empty-property'),
+              leading: Icon(MdiIcons.eraser),
+              title: const Text('Empty property'),
+              subtitle: const Text('Clear every value and keep the property'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                unawaited(
+                  _mutateProperty(
+                    property.property,
+                    (repo) => repo.emptyNodeProperty(
+                      widget.nodeUuid,
+                      property.property.uuid,
+                    ),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              key: const ValueKey('remove-property'),
+              enabled: canRemove,
+              leading: Icon(MdiIcons.closeCircleOutline),
+              title: const Text('Remove from node'),
+              subtitle: Text(
+                canRemove
+                    ? 'Remove the declaration and authored values'
+                    : 'Class-bound properties stay with the class',
+              ),
+              onTap: canRemove
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(
+                        _mutateProperty(
+                          property.property,
+                          (repo) => repo.removeNodeProperty(
+                            widget.nodeUuid,
+                            property.property.uuid,
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3469,14 +3569,24 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     return display;
   }
 
-  Future<void> _setPropertyValue(Property property, dynamic value) async {
+  Future<void> _setPropertyValue(Property property, dynamic value) {
+    return _mutateProperty(
+      property,
+      (repo) => repo.setNodeProperty(widget.nodeUuid, property.uuid, value),
+    );
+  }
+
+  Future<void> _mutateProperty(
+    Property property,
+    Future<void> Function(NodeRepository repo) mutation,
+  ) async {
     if (!mounted) return;
     final auth = context.read<AuthProvider>();
     if (auth.dio == null) return;
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
     final dateFormat = context.read<SettingsProvider>().dateFormat;
     try {
-      await repo.setNodeProperty(widget.nodeUuid, property.uuid, value);
+      await mutation(repo);
       final refreshed = await repo.fetchNodeProperties(widget.nodeUuid);
       final refreshedNames = await _buildPropertyValueNameMap(
         repo,
@@ -3492,14 +3602,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         );
         _propertyValueNames = refreshedNames;
       });
-    } on DioException catch (e) {
+    } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Failed to save ${property.name}: ${e.message ?? 'error'}',
-          ),
-        ),
+        SnackBar(content: Text('Failed to save ${property.name}: $error')),
       );
     }
   }

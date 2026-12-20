@@ -1955,6 +1955,7 @@ class SyncV2Service {
   Future<OperationEnvelope> unsetPropertyValue({
     required String objectId,
     required String propertySchemaId,
+    String? elementId,
     int idx = 0,
   }) =>
       emitLocal(
@@ -1962,6 +1963,7 @@ class SyncV2Service {
         payload: OperationPayloads.propertyUnset(
           objectId: objectId,
           propertySchemaId: propertySchemaId,
+          elementId: elementId,
           idx: idx,
         ),
         affectedNodeIds: [objectId],

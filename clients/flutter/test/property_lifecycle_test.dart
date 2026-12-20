@@ -1,0 +1,166 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:notees/core/utils/ast_builder.dart';
+import 'package:notees/data/local/app_database.dart';
+import 'package:notees/data/repositories/node_repository.dart';
+import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/services/sync_v2_service.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const _node = '0192a000-0000-7000-8000-0000000000b1';
+const _otherNode = '0192a000-0000-7000-8000-0000000000b2';
+const _class = '0192a000-0000-7000-8000-0000000000b3';
+const _globalSchema = '0192a000-0000-7000-8000-0000000000b4';
+const _scopedSchema = '0192a000-0000-7000-8000-0000000000b5';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+
+  late AppDatabase database;
+  late SyncV2Service sync;
+  late NodeRepository repository;
+
+  setUp(() async {
+    final ffiDb = await databaseFactoryFfi.openDatabase(
+      ':memory:',
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    database = AppDatabase.fromDatabase(ffiDb);
+    await database.initializeSchema();
+    sync = SyncV2Service(
+      database: database,
+      dio: Dio(),
+      clientId: '40000000-0000-4000-8000-000000000001',
+      serverless: true,
+    );
+    await sync.setWorkspaceId('10000000-0000-4000-8000-000000000001');
+    repository = NodeRepository(dio: Dio(), syncService: sync);
+  });
+
+  tearDown(() async {
+    await database.close();
+    AppDatabase.reset();
+  });
+
+  Future<void> createNode(
+    String uuid, {
+    List<String> classIds = const [],
+  }) => sync.emitLocal(
+    opType: 'object.create',
+    payload: OperationPayloads.objectCreate(
+      objectId: uuid,
+      isEmbedded: false,
+      classIds: classIds,
+      contentAst: AstBuilder.parseInline(uuid),
+    ),
+    affectedNodeIds: [uuid],
+  );
+
+  Future<void> createSchema(
+    String uuid,
+    String name, {
+    bool multi = false,
+    List<String>? scopeClassIds,
+  }) => sync.emitLocal(
+    opType: 'propertySchema.create',
+    payload: OperationPayloads.propertySchemaCreate(
+      propertySchemaId: uuid,
+      name: name,
+      type: 'text',
+      multi: multi,
+      scopeClassIds: scopeClassIds,
+    ),
+    affectedNodeIds: [uuid],
+  );
+
+  test('assignment, values, empty, and removal compose through ordinary ops', () async {
+    await createNode(_node);
+    await createSchema(_globalSchema, 'Labels', multi: true);
+
+    await repository.assignNodeProperty(_node, _globalSchema);
+    var rows = await repository.fetchNodeProperties(_node);
+    expect(rows.single.source, 'assigned');
+    expect(rows.single.values, isEmpty);
+    expect(rows.single.boundBy, isNull);
+
+    await repository.setNodeProperty(_node, _globalSchema, 'first');
+    rows = await repository.fetchNodeProperties(_node);
+    expect(rows.single.source, 'authored');
+    expect(rows.single.values, ['first']);
+
+    await repository.emptyNodeProperty(_node, _globalSchema);
+    rows = await repository.fetchNodeProperties(_node);
+    expect(rows.single.source, 'assigned');
+    expect(rows.single.values, isEmpty);
+    expect(await sync.cache.propertyValuesFor(_node), isEmpty);
+    expect(
+      await sync.cache.nodePropertyWinner(_node, _globalSchema),
+      isNotNull,
+    );
+
+    await sync.setPropertyValue(
+      objectId: _node,
+      propertySchemaId: _globalSchema,
+      value: 'first',
+    );
+    await sync.setPropertyValue(
+      objectId: _node,
+      propertySchemaId: _globalSchema,
+      value: 'second',
+      idx: 1,
+    );
+    await repository.removeNodeProperty(_node, _globalSchema);
+    expect(await repository.fetchNodeProperties(_node), isEmpty);
+    expect(await sync.cache.propertyValuesFor(_node), isEmpty);
+    expect(await sync.cache.nodePropertyWinner(_node, _globalSchema), isNull);
+  });
+
+  test('scoped candidates follow class eligibility and bound rows realize', () async {
+    await sync.emitLocal(
+      opType: 'class.create',
+      payload: OperationPayloads.classCreate(classId: _class, name: 'Project'),
+      affectedNodeIds: [_class],
+    );
+    await createSchema(_globalSchema, 'Global note');
+    await createSchema(_scopedSchema, 'Project note', scopeClassIds: [_class]);
+    await sync.emitLocal(
+      opType: 'class.property.set',
+      payload: OperationPayloads.classPropertySet(
+        classId: _class,
+        propertySchemaId: _scopedSchema,
+      ),
+      affectedNodeIds: [_class],
+    );
+    await createNode(_node, classIds: [_class]);
+    await createNode(_otherNode);
+
+    expect(
+      (await repository.fetchAssignableProperties(_node))
+          .map((property) => property.uuid),
+      containsAll([_globalSchema, _scopedSchema]),
+    );
+    expect(
+      (await repository.fetchAssignableProperties(_otherNode))
+          .map((property) => property.uuid),
+      [_globalSchema],
+    );
+
+    var rows = await repository.fetchNodeProperties(_node);
+    final bound = rows.singleWhere(
+      (row) => row.property.uuid == _scopedSchema,
+    );
+    expect(bound.source, 'bound');
+    expect(bound.boundBy, _class);
+    expect(bound.values, isEmpty);
+
+    await repository.assignNodeProperty(_node, _scopedSchema);
+    rows = await repository.fetchNodeProperties(_node);
+    final realized = rows.singleWhere(
+      (row) => row.property.uuid == _scopedSchema,
+    );
+    expect(realized.source, 'assigned');
+    expect(realized.boundBy, _class);
+    expect(realized.values, isEmpty);
+  });
+}

@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add the native property assignment lifecycle.** Page properties now read assigned, bound-empty, default, and authored rows through the normative effective projection. A searchable scope-filtered picker assigns global schemas and realizes class-bound virtual rows with from-class context. Row actions empty values while preserving the declaration or remove every authored value before unassigning; class-bound and read-only removal stays disabled. Both positional and UUID element addressing are preserved.
+  - Verification: full `flutter test` green (1,644 tests, including 4 focused lifecycle/picker regressions); `flutter analyze` clean; strict real-app assign/edit/empty/remove walk green with 390/768/1440 captures.
+  - Files: `lib/{data,domain,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add session undo/redo with live history.** A bounded operation-inverse journal coalesces typing and restores content, structure, class/tag membership, and property values through ordinary outbox writes. Replay recomputes text splices, fresh-create redo restores soft-trashed nodes, and permanent deletes stay excluded. App-bar availability, text-safe keyboard chords, and a live history sheet with node jumps are included.
   - Verification: full `flutter test` green (1,640 tests, including 6 focused inverse/journal regressions); `flutter analyze` clean; strict real-app editor walk green with app-bar/keyboard undo-redo, History node navigation, and 390/768/1440 captures.
   - Files: `lib/{data,domain,features/editor}`, `test/undo_journal_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/undo.md`, `.audits/2026-12-19-flutter-full-parity/`.

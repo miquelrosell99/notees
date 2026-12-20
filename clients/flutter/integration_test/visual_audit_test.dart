@@ -54,6 +54,7 @@ import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
+import 'package:notees/features/editor/widgets/property_value_cell.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
@@ -469,6 +470,49 @@ Future<void> main() async {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump(const Duration(milliseconds: 1000));
         expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+
+        await revealBlock(find.text('Properties'));
+        await tester.tap(find.text('Properties'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Add property'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.byType(TextField), 'Audit note');
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.widgetWithText(ListTile, 'Audit note'));
+        await tester.pump(const Duration(milliseconds: 900));
+        final auditPropertyCell = find.byWidgetPredicate(
+          (widget) =>
+              widget is PropertyValueCell &&
+              widget.property.name == 'Audit note',
+        );
+        expect(auditPropertyCell, findsOneWidget);
+        final auditPropertyField = find.descendant(
+          of: auditPropertyCell,
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(auditPropertyField, 'Native lifecycle');
+        await tester.pump(const Duration(milliseconds: 1200));
+        await revealBlock(auditPropertyCell);
+        await captureAt('02h4-properties-value', '390x844');
+        await captureAt('02h4a-properties-tablet', '768x1024');
+        await captureAt('02h4b-properties-desktop', '1440x900');
+        await tester.tap(find.byTooltip('Audit note actions'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Empty property'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          tester.widget<TextField>(auditPropertyField).controller?.text,
+          isEmpty,
+        );
+        expect(auditPropertyCell, findsOneWidget);
+        await tester.enterText(auditPropertyField, 'Remove me');
+        await tester.pump(const Duration(milliseconds: 1200));
+        await tester.tap(find.byTooltip('Audit note actions'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Remove from node'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(auditPropertyCell, findsNothing);
+        expect(find.text('Add property'), findsOneWidget);
 
         await revealBlock(find.text('Local graph', skipOffstage: false).last);
         await tester.tap(find.text('Local graph').last);
@@ -1250,6 +1294,16 @@ Future<void> _seedAuditData(AuthProvider auth) async {
         affectedNodeIds: [uuid],
       );
     }
+
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: Uuid7.generate(),
+        name: 'Audit note',
+        type: 'text',
+      ),
+      affectedNodeIds: const [],
+    );
 
     for (var i = 0; i < 5; i++) {
       final day = today.subtract(Duration(days: i));
