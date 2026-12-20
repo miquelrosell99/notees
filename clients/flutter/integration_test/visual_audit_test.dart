@@ -872,7 +872,64 @@ Future<void> main() async {
       );
       await captureSources('04c5-sources-enabled-type', '1440x900');
 
-      for (final id in [article.nodeUuid, book.nodeUuid]) {
+      final duplicate = await resolver.create(
+        record: ResolvedSourceRecord.fromJson(const {
+          'classKey': 'journal_article',
+          'title': 'The Test Article — duplicate',
+          'authors': ['Curie, Marie'],
+          'editors': <String>[],
+          'fields': {'publicationTitle': 'Journal of Testing'},
+          'doi': '10.5555/flutter-audit',
+          'year': 2023,
+        }),
+      );
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.sources);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+      );
+      await pause('04d-sources-compact', size: '390x844');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const ValueKey('source-duplicates')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('Matching DOI')),
+        waitingFor: 'the duplicate cluster',
+      );
+      await captureSources('04d1-source-duplicates', '390x844');
+      await captureSources('04d2-source-duplicates-tablet', '768x1024');
+      await captureSources('04d3-source-duplicates-desktop', '1440x900');
+      final mergeIds = [article.nodeUuid, duplicate.nodeUuid]..sort();
+      final keptId = mergeIds.first;
+      final discardedId = mergeIds.last;
+      await tester.tap(find.byKey(ValueKey('merge-group-$keptId')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('merge-summary'))),
+        waitingFor: 'the merge preview',
+      );
+      await captureSources('04d4-source-merge-preview', '390x844');
+      await tester.tap(find.byKey(const ValueKey('merge-preview-confirm')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(const ValueKey('merge-confirm')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('No duplicates')),
+        maxSteps: 100,
+        waitingFor: 'the applied merge',
+      );
+      final discarded = await repo.getCachedNode(discardedId);
+      expect(discarded!.isArchived || discarded.isDeleted, isTrue);
+      final keptAuthors = await auth.syncService!.cache.propertyValuesOnSchema(
+        keptId,
+        SystemPropertyUuids.authors,
+      );
+      expect(keptAuthors, hasLength(2));
+      await auth.syncService!.undoJournal.undo();
+      final restored = await repo.getCachedNode(discardedId);
+      expect(restored!.isArchived || restored.isDeleted, isFalse);
+
+      for (final id in [article.nodeUuid, duplicate.nodeUuid, book.nodeUuid]) {
         await auth.syncService!.emitLocal(
           opType: 'object.delete',
           payload: OperationPayloads.objectDelete(

@@ -9,12 +9,15 @@ import 'package:provider/provider.dart';
 import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/source_entry.dart';
+import '../../../domain/services/node_merge_service.dart';
+import '../../../domain/services/source_duplicates.dart';
 import '../../../domain/services/source_service.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/skeletons.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../library/widgets/add_source_sheet.dart';
+import '../widgets/source_duplicates_view.dart';
 
 typedef SourcesLoader = Future<SourceLibrary> Function();
 typedef SourceOpener = Future<void> Function(SourceEntry source);
@@ -33,6 +36,7 @@ class SourcesScreen extends StatefulWidget {
     this.adder,
     this.typeEnabler,
     this.onQueryChanged,
+    this.mergeLauncher,
   });
 
   final String initialQuery;
@@ -43,6 +47,7 @@ class SourcesScreen extends StatefulWidget {
   final SourceAdder? adder;
   final SourceTypeEnabler? typeEnabler;
   final SourcesQueryChanged? onQueryChanged;
+  final SourceMergeLauncher? mergeLauncher;
 
   @override
   State<SourcesScreen> createState() => _SourcesScreenState();
@@ -61,6 +66,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
   late SourceSort? _sort = widget.initialSort;
   bool _loading = true;
   bool _hiddenOpen = false;
+  bool _duplicates = false;
   String? _error;
 
   @override
@@ -200,6 +206,28 @@ class _SourcesScreenState extends State<SourcesScreen> {
     ).enableType(classKey);
   }
 
+  Future<void> _merge(SourceDuplicateGroup group) async {
+    final launcher = widget.mergeLauncher;
+    if (launcher != null) {
+      await launcher(group);
+      await _load();
+      return;
+    }
+    final auth = context.read<AuthProvider>();
+    final merges = NodeMergeService(auth.syncService!);
+    final merged = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => SourceMergeSheet(
+        group: group,
+        preview: merges.preview,
+        apply: merges.apply,
+      ),
+    );
+    if (merged == true && mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final visible = _visible;
@@ -214,6 +242,13 @@ class _SourcesScreenState extends State<SourcesScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const ValueKey('source-duplicates'),
+            tooltip: _duplicates ? 'Show source library' : 'Show duplicates',
+            isSelected: _duplicates,
+            onPressed: () => setState(() => _duplicates = !_duplicates),
+            icon: Icon(MdiIcons.contentDuplicate),
+          ),
           IconButton(
             key: const ValueKey('source-add'),
             tooltip: 'Add source',
@@ -335,33 +370,39 @@ class _SourcesScreenState extends State<SourcesScreen> {
                 style: Theme.of(context).textTheme.labelMedium,
               ),
             ),
-            PopupMenuButton<SourceSortField>(
-              key: const ValueKey('source-sort'),
-              tooltip: 'Sort sources',
-              icon: Icon(MdiIcons.sort),
-              onSelected: _sortBy,
-              itemBuilder: (_) => [
-                for (final field in SourceSortField.values)
-                  PopupMenuItem(
-                    value: field,
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(_sortLabel(field))),
-                        if (_sort?.field == field)
-                          Icon(
-                            _sort?.direction == SourceSortDirection.asc
-                                ? MdiIcons.arrowUp
-                                : MdiIcons.arrowDown,
-                            size: 18,
-                          ),
-                      ],
+            if (!_duplicates)
+              PopupMenuButton<SourceSortField>(
+                key: const ValueKey('source-sort'),
+                tooltip: 'Sort sources',
+                icon: Icon(MdiIcons.sort),
+                onSelected: _sortBy,
+                itemBuilder: (_) => [
+                  for (final field in SourceSortField.values)
+                    PopupMenuItem(
+                      value: field,
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(_sortLabel(field))),
+                          if (_sort?.field == field)
+                            Icon(
+                              _sort?.direction == SourceSortDirection.asc
+                                  ? MdiIcons.arrowUp
+                                  : MdiIcons.arrowDown,
+                              size: 18,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
-        if (visible.isEmpty)
+        if (_duplicates)
+          SourceDuplicatesView(
+            groups: groupSourceDuplicates(visible),
+            onMerge: _merge,
+          )
+        else if (visible.isEmpty)
           _emptyState()
         else
           for (final source in visible)
@@ -374,6 +415,19 @@ class _SourcesScreenState extends State<SourcesScreen> {
   }
 
   Widget _buildTable(List<SourceEntry> visible) {
+    if (_duplicates) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _searchField(),
+          const SizedBox(height: 16),
+          SourceDuplicatesView(
+            groups: groupSourceDuplicates(visible),
+            onMerge: _merge,
+          ),
+        ],
+      );
+    }
     if (_library.entries.isEmpty || visible.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(16),
