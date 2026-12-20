@@ -19,6 +19,7 @@ import '../../../core/utils/ast_stringifier.dart';
 import '../../../core/utils/class_icon_resolver.dart';
 import '../../../core/utils/class_links.dart';
 import '../../../core/utils/color_presets.dart';
+import '../../../core/utils/date_uuid.dart';
 import '../../../core/utils/node_display_name.dart';
 import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
@@ -3755,14 +3756,19 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       child: PropertyValueCell(
         property: p.property,
         values: p.values,
-        readOnly: p.property.isReadOnly,
+        readOnly:
+            p.property.isReadOnly &&
+            p.property.uuid != SystemPropertyUuids.repeat,
         required: _classProperties[p.property.uuid]?.required ?? false,
         fromClass: p.boundBy != null,
         onMenu: p.property.isReadOnly
             ? null
             : () => _showPropertyActions(p),
-        onChanged: (value) => _setPropertyValue(p.property, value),
+        onChanged: (value) => p.property.uuid == SystemPropertyUuids.repeat
+            ? _setRepeatRule(p.property, value as String?)
+            : _setPropertyValue(p.property, value),
         onPickDate: _pickDateNode,
+        anchorDate: _repeatAnchorDate(),
         displayNameResolver: (value) => _propertyValueNames[value],
       ),
     );
@@ -4029,6 +4035,57 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       property,
       (repo) => repo.setNodeProperty(widget.nodeUuid, property.uuid, value),
     );
+  }
+
+  Future<void> _setRepeatRule(Property property, String? value) {
+    return _mutateProperty(
+      property,
+      (repo) => repo.setNodeRepeatRule(widget.nodeUuid, value),
+    );
+  }
+
+  DateTime? _repeatAnchorDate() {
+    DateTime? readValue(dynamic value) {
+      if (value is String) {
+        return journalDateFromUuid(value) ?? DateTime.tryParse(value);
+      }
+      if (value is Map) {
+        final nodeId = value['nodeId'];
+        if (nodeId is String) {
+          return journalDateFromUuid(nodeId) ?? DateTime.tryParse(nodeId);
+        }
+        final nested = value['value'];
+        if (nested != null && nested != value) return readValue(nested);
+      }
+      return null;
+    }
+
+    DateTime? readProperty(String schemaId) {
+      for (final property in _properties) {
+        if (property.property.uuid != schemaId) continue;
+        for (final value in property.values) {
+          final date = readValue(value);
+          if (date != null) return date;
+        }
+      }
+      return null;
+    }
+
+    final preferred =
+        readProperty(SystemPropertyUuids.taskScheduled) ??
+        readProperty(SystemPropertyUuids.eventDate);
+    if (preferred != null) return preferred;
+    for (final property in _properties) {
+      if (property.property.type != 'datetime' &&
+          property.property.type != 'date') {
+        continue;
+      }
+      for (final value in property.values) {
+        final date = readValue(value);
+        if (date != null) return date;
+      }
+    }
+    return null;
   }
 
   Future<void> _mutateProperty(

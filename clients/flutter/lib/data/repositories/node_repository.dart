@@ -1325,6 +1325,44 @@ class NodeRepository {
     await syncService!.flush();
   }
 
+  Future<String?> resolveRepeatText(dynamic value) async {
+    if (value is String) return value;
+    if (value is! Map || value['nodeId'] is! String) return null;
+    final target = await getCachedNode(value['nodeId'] as String);
+    final text = target?.displayName.trim();
+    return text == null || text.isEmpty ? null : text;
+  }
+
+  Future<void> setNodeRepeatRule(String nodeUuid, String? value) async {
+    _requireCache();
+    final rows = await _cache!.getEffectiveProperties(nodeUuid);
+    final existing = rows
+        .where(
+          (row) =>
+              row.propertySchemaId == SystemPropertyUuids.repeat &&
+              row.source == 'authored',
+        )
+        .firstOrNull;
+    if (value == null) {
+      await syncService!.unsetPropertyValue(
+        objectId: nodeUuid,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        idx: existing?.idx ?? 0,
+      );
+    } else {
+      await syncService!.setPropertyValue(
+        objectId: nodeUuid,
+        propertySchemaId: SystemPropertyUuids.repeat,
+        value: value,
+        idx: existing?.idx ?? 0,
+        metadata: existing?.metadata is Map<String, dynamic>
+            ? existing!.metadata as Map<String, dynamic>
+            : null,
+      );
+    }
+    await syncService!.flush();
+  }
+
   Future<void> assignNodeProperty(String nodeUuid, String propertyUuid) async {
     _requireCache();
     await syncService!.emitLocal(

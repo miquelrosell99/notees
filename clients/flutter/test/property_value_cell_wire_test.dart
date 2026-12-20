@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/constants/system.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
 
@@ -32,6 +33,7 @@ Future<void> _pumpCell(
   Future<String> Function(DateTime date)? onPickDate,
   String? Function(dynamic value)? displayNameResolver,
   bool readOnly = false,
+  DateTime? anchorDate,
 }) => tester.pumpWidget(
   MaterialApp(
     home: Scaffold(
@@ -42,12 +44,21 @@ Future<void> _pumpCell(
         onPickDate: onPickDate,
         displayNameResolver: displayNameResolver,
         readOnly: readOnly,
+        anchorDate: anchorDate,
       ),
     ),
   ),
 );
 
 void main() {
+  const repeatProperty = Property(
+    id: 0,
+    uuid: SystemPropertyUuids.repeat,
+    name: 'Repeat',
+    type: 'text',
+    isSystem: true,
+  );
+
   testWidgets('select edits by option UUID and preserves the selected label', (
     tester,
   ) async {
@@ -153,5 +164,63 @@ void main() {
 
     expect(find.textContaining('2026-01-02'), findsOneWidget);
     expect(find.textContaining('2026-01-05'), findsOneWidget);
+  });
+
+  testWidgets('repeat requires a driving date before it can be enabled', (
+    tester,
+  ) async {
+    dynamic changed = 'unchanged';
+    await _pumpCell(
+      tester,
+      repeatProperty,
+      const [],
+      onChanged: (value) => changed = value,
+    );
+
+    expect(find.text('Set a date first'), findsOneWidget);
+    final toggle = tester.widget<Switch>(find.byKey(const ValueKey('repeat-enabled')));
+    expect(toggle.onChanged, isNull);
+    expect(changed, 'unchanged');
+  });
+
+  testWidgets('repeat writes canonical weekly RRULE and occurrence bounds', (
+    tester,
+  ) async {
+    final changes = <String?>[];
+    await _pumpCell(
+      tester,
+      repeatProperty,
+      const [],
+      anchorDate: DateTime.utc(2026, 12, 20),
+      onChanged: (value) => changes.add(value as String?),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('repeat-enabled')));
+    await tester.pumpAndSettle();
+    expect(changes.last, 'RRULE:FREQ=DAILY');
+    await tester.tap(find.byKey(const ValueKey('repeat-frequency')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('weeks').last);
+    await tester.pumpAndSettle();
+    expect(changes.last, 'RRULE:FREQ=WEEKLY;BYDAY=SU');
+
+    await tester.tap(find.byKey(const ValueKey('repeat-end')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('After occurrences').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('repeat-count')), '12');
+    await tester.pumpAndSettle();
+    expect(
+      changes.last,
+      'RRULE:FREQ=WEEKLY;BYDAY=SU;COUNT=12',
+    );
+    expect(
+      find.text('Weekly on Sun · ends after 12 occurrences'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('repeat-clear')));
+    await tester.pumpAndSettle();
+    expect(changes.last, isNull);
   });
 }

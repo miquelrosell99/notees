@@ -2017,6 +2017,7 @@ class SyncV2Service {
     required String propertySchemaId,
     required dynamic value,
     int idx = 0,
+    Map<String, dynamic>? metadata,
   }) => emitLocal(
     opType: 'property.set',
     payload: OperationPayloads.propertySet(
@@ -2024,6 +2025,7 @@ class SyncV2Service {
       propertySchemaId: propertySchemaId,
       value: value,
       idx: idx,
+      metadata: metadata,
     ),
     affectedNodeIds: [objectId],
   );

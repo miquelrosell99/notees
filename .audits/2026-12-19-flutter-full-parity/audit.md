@@ -129,7 +129,7 @@ overlay/widget behavior still needs an Android device pass.
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
 | Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, ranked board ordering/moves, synced column reorder, and non-blocking WIP limits shipped | Resolved in this branch |
-| Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
+| Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
@@ -166,8 +166,9 @@ overlay/widget behavior still needs an Android device pass.
 5. **Metadata and content:** complete property editors, tables, and templates;
    comments/history shipped in this branch. Acceptance: every shipped web editor family has a native
    equivalent or a recorded platform-specific interaction.
-6. **Workspace depth:** Sources/Contacts/Assets, recurrence, advanced views,
-   import/export, live/confidential/shared-space collaboration and presence.
+6. **Workspace depth:** Sources/Contacts/Assets, advanced views and
+   day-context occurrence controls, import/export,
+   live/confidential/shared-space collaboration and presence.
 
 ## Verified good
 
@@ -699,6 +700,28 @@ overlay/widget behavior still needs an Android device pass.
   `09b4-column-reorder.png` show the warning and the reordered columns at
   all three widths. The final board-only walk finishes with
   `stepFailed=false`.
+
+## RR5 recurrence continuation
+
+- The seeded Repeat schema now has its canonical fixed UUID and event/task
+  scope and binding rows in offline workspaces. A native property editor
+  covers every-N daily/weekly/monthly/yearly rules, weekday and month-day
+  selection, Never/count/date endings, live summaries, and a no-date guard.
+- The RR5 port parses and formats canonical RRULE strings fail-loud, expands
+  daily/weekly/monthly/yearly occurrences with COUNT/UNTIL/exdate semantics,
+  and preserves completed occurrence metadata. Rule edits re-commit the
+  existing slot with its metadata; clearing unsets the value. Task reminders
+  expand upcoming occurrences from the same series.
+- Nine RR5 domain regressions, two repeat-cell regressions, repository
+  metadata and carrier-text lifecycle coverage, and seed parity/emission
+  coverage pass. Full `flutter test` passes 1,744 tests and `flutter analyze`
+  is clean. The strict real walk writes a weekly four-occurrence rule,
+  verifies its exdate and completedOccurrences metadata, clears it through
+  the control, and restores the task. Reviewed
+  `captures/after-recurrence/02r1-repeat-editor.png`,
+  `02r2-repeat-editor-tablet.png`, and `02r3-repeat-editor-desktop.png` show
+  the full editor at all three widths with no clipping or wide-mode bars.
+  The walk finishes with `stepFailed=false`.
 
 ## Final verification
 

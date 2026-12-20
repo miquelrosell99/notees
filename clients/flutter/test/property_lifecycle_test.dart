@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_repository.dart';
@@ -500,5 +501,47 @@ void main() {
     expect(realized.source, 'assigned');
     expect(realized.boundBy, _class);
     expect(realized.values, isEmpty);
+  });
+
+  test('repeat edits preserve occurrence metadata and clearing unsets the value', () async {
+    await createNode(_node);
+    await createNode(_otherNode);
+    expect(
+      await repository.resolveRepeatText({'nodeId': _otherNode}),
+      _otherNode,
+    );
+    await createSchema(SystemPropertyUuids.repeat, 'Repeat');
+    await sync.setPropertyValue(
+      objectId: _node,
+      propertySchemaId: SystemPropertyUuids.repeat,
+      value: 'RRULE:FREQ=DAILY',
+      metadata: const {
+        'exdates': ['2026-12-21'],
+        'completedOccurrences': ['2026-12-20'],
+      },
+    );
+
+    await repository.setNodeRepeatRule(
+      _node,
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,FR',
+    );
+    var row = (await repository.fetchEffectiveProperties(_node)).singleWhere(
+      (entry) => entry.propertySchemaId == SystemPropertyUuids.repeat,
+    );
+    expect(row.value, 'RRULE:FREQ=WEEKLY;BYDAY=MO,FR');
+    expect(row.metadata, {
+      'exdates': ['2026-12-21'],
+      'completedOccurrences': ['2026-12-20'],
+    });
+
+    await repository.setNodeRepeatRule(_node, null);
+    expect(
+      (await repository.fetchEffectiveProperties(_node)).where(
+        (entry) =>
+            entry.propertySchemaId == SystemPropertyUuids.repeat &&
+            entry.source == 'authored',
+      ),
+      isEmpty,
+    );
   });
 }

@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/constants/system.dart';
 import '../../../core/utils/date_uuid.dart';
 import '../../../data/models/property.dart';
 import '../../../shared/widgets/node_picker.dart';
+import '../../../shared/widgets/repeat_editor.dart';
 
 /// Displays and edits a property value.
 class PropertyValueCell extends StatefulWidget {
@@ -22,12 +24,14 @@ class PropertyValueCell extends StatefulWidget {
     this.displayNameResolver,
     this.fromClass = false,
     this.onMenu,
+    this.anchorDate,
   });
 
   final Property property;
   final List<dynamic> values;
   final ValueChanged<dynamic>? onChanged;
   final Future<String> Function(DateTime date)? onPickDate;
+  final DateTime? anchorDate;
 
   /// Forces the cell into a non-editable, display-only state.
   final bool readOnly;
@@ -149,8 +153,11 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     widget.onChanged?.call(value);
   }
 
-  /// Read-only when explicitly requested or when the property is a system property.
-  bool get _isReadOnly => widget.readOnly || widget.property.isReadOnly;
+  /// System schemas are read-only except Repeat, whose value is user-authored.
+  bool get _isReadOnly =>
+      widget.readOnly ||
+      (widget.property.isReadOnly &&
+          widget.property.uuid != SystemPropertyUuids.repeat);
 
   void _onTextChanged(String value) {
     _debounce?.cancel();
@@ -213,6 +220,20 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
   }
 
   Widget _buildEditor(BuildContext context) {
+    if (widget.property.uuid == SystemPropertyUuids.repeat) {
+      final raw = widget.values.isEmpty ? null : widget.values.first;
+      final value = raw is String
+          ? raw
+          : raw is Map<String, dynamic>
+          ? widget.displayNameResolver?.call(raw['nodeId'])
+          : null;
+      return RepeatEditor(
+        value: value,
+        anchorDate: widget.anchorDate,
+        readOnly: _isReadOnly,
+        onChanged: _onChanged,
+      );
+    }
     if (_isReadOnly) return _buildReadOnly(context);
     switch (widget.property.type) {
       case 'boolean':
