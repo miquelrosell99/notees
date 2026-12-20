@@ -9,7 +9,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Capability | GTK status | Next acceptance step |
 |---|---|---|
 | Workspace sign-in, E2EE unlock, workspace switching | Shipped | Keep auth failure/TOTP recovery coverage current |
-| Ordered page tree | Partial | Filter system classes/blocks, use child order and native icons |
+| Ordered page tree | Shipped | Document-chrome filtering excludes classes, embedded blocks, parentless block roles, and inert standalone children; authored child positions and native icons drive navigation |
 | Global search and query-language results | Shipped | Keep keyboard result opening and parser errors current |
 | Today, Journal, Calendar, Inbox | Shipped | Real date-chain opening, month navigation, and Inbox capture |
 | Pages and Classes hubs | Shipped | Populated/empty/filter/create/open flows verified live |

@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(data,ui): align page-tree roles and authored ordering.** Navigation filters through `rendersWithDocumentChrome` and orders siblings from the store's child positions, excluding embedded blocks, parentless block-role members, and inert standalone children while preserving native icons and readable fallback order.
+  - Verification: full GTK suite 2,081 passed; changed source/tests pass ruff and mypy covers 126 source files; live role-filtered journal/source navigation.
+  - Files: `src/notees_gtk/{data,ui}`, `tests/test_navigation_tree.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add rich document transfer and JSON archive re-import.** Format pickers export Markdown, HTML, Unicode Pango/Cairo PDF, DOCX with rich runs, LaTeX, CSV, and version-2 Notees JSON archives. Imports cover Markdown, HTML, DOCX, LaTeX, and JSON with fresh identities, ordered children, remapped references, forward-safe node creation, and per-schema property slots.
   - Verification: full GTK suite 2,079 passed; changed source/tests pass ruff and mypy covers 125 source files; live ten-property JSON export/import, DOCX title readback, PDF text extraction, and zero pending/quarantined operations.
   - Files: `src/notees_gtk/ui`, `tests/test_transfer_ops.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

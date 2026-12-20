@@ -5735,6 +5735,14 @@ class LocalStore:
         return self.subtree_ids(workspace_id, root_ids)
 
     @_synchronized
+    def child_positions(self, workspace_id: str) -> dict[str, str]:
+        """Child id → stored fractional position for authored tree ordering."""
+        rows = self._conn.execute(
+            "SELECT o.child_id, o.position FROM node_child_order o JOIN nodes n ON n.id = o.child_id WHERE n.workspace_id = ?",
+            (workspace_id,),
+        ).fetchall()
+        return {str(row[0]): str(row[1]) for row in rows}
+
     def children(self, workspace_id: str, parent_id: str) -> list[NodeRow]:
         """Direct children in child-order position order (the outliner read).
 

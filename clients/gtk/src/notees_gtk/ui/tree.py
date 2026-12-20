@@ -20,6 +20,8 @@ from notees_gtk.core.protocol.content import derive_display_name, parse_content_
 from notees_gtk.core.protocol.features import SYSTEM_PAGE_INBOX
 from notees_gtk.data.store import NodeRow
 from notees_gtk.ui.icons import native_icon_name
+from notees_gtk.ui.navigation_tree import navigation_rows, ordered_navigation_siblings
+from notees_gtk.ui.tag_ops import ExtendsMap
 
 __all__ = ["NodeTreeSidebar", "node_display_name"]
 
@@ -67,6 +69,8 @@ class NodeTreeSidebar(Gtk.Box):
         self._workspaces: list[WorkspaceRef] = []
         self._workspace_locked_ids: frozenset[str] = frozenset()
         self._rows: list[NodeRow] = []
+        self._extends: ExtendsMap = {}
+        self._positions: dict[str, str] = {}
         self._expanded: set[str] = set()
         self._updating_dropdown = False
         self._selecting_cards = False
@@ -196,10 +200,20 @@ class NodeTreeSidebar(Gtk.Box):
             return self._workspaces[index].id
         return None
 
-    def set_nodes(self, rows: Sequence[NodeRow]) -> None:
+    def set_nodes(
+        self,
+        rows: Sequence[NodeRow],
+        *,
+        extends: ExtendsMap | None = None,
+        positions: dict[str, str] | None = None,
+    ) -> None:
         """Rebuild the flat-indented list from the mirrored node rows."""
         selected_before = self.selected_node()
-        self._rows = [row for row in rows if not row.is_class and not row.is_embedded]
+        if extends is not None:
+            self._extends = extends
+        if positions is not None:
+            self._positions = positions
+        self._rows = navigation_rows(rows, self._extends)
         while child := self._list.get_first_child():
             self._list.remove(child)
         selection_target: Gtk.ListBoxRow | None = None
@@ -399,7 +413,7 @@ class NodeTreeSidebar(Gtk.Box):
         parent chains are cut off so corrupt data cannot hang the UI.
         """
         children: dict[str | None, list[NodeRow]] = {}
-        for row in sorted(self._rows, key=lambda r: r.id):
+        for row in ordered_navigation_siblings(self._rows, self._positions):
             children.setdefault(row.parent_id, []).append(row)
 
         visible: list[tuple[NodeRow, int, bool]] = []

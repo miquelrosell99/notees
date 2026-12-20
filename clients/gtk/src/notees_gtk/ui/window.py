@@ -2414,7 +2414,11 @@ class NoteesWindow(Adw.ApplicationWindow):
             return
         self._refreshing_sidebar = True
         try:
-            self._sidebar.set_nodes(store.nodes(self._workspace_id))
+            self._sidebar.set_nodes(
+                store.nodes(self._workspace_id),
+                extends=store.class_extends_edges(),
+                positions=store.child_positions(self._workspace_id),
+            )
         finally:
             self._refreshing_sidebar = False
         self._refresh_hub()
