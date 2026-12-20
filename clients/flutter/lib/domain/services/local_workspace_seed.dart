@@ -23,8 +23,9 @@ import './sync_v2_service.dart';
 ///
 /// The property-SCHEMA axis seeds the source family's CREATOR slice
 /// (authors + linkedAuthors + editors), the card family's six SRS schedule
-/// schemas, and Repeat with its event/task scope and binding rows. The rest
-/// of the bibliography pool converges through the shared log on server attach.
+/// schemas, Repeat with its event/task bindings, and the contact family's
+/// agent/person properties with pinned email/phone previews. The rest of the
+/// bibliography pool converges through the shared log on server attach.
 ///
 /// Ops go through the normal outbox/applier path ([SyncV2Service.emitLocal]),
 /// so the local derived state matches what a server-seeded workspace would
@@ -67,6 +68,9 @@ class LocalWorkspaceSeed {
     'song': SystemClassUuids.song,
     'tv_series': SystemClassUuids.tvSeries,
     'conference': SystemClassUuids.conference,
+    'agent': SystemClassUuids.agent,
+    'person': SystemClassUuids.person,
+    'organization': SystemClassUuids.organization,
     // The full events family (follow-up): the server seed keeps
     // meeting + event + birthday (+ trip below), so the local subset mirrors
     // the family as a unit — the workspace-feature cascade flips real rows.
@@ -105,6 +109,9 @@ class LocalWorkspaceSeed {
     'tv_series': 'mdiTelevisionClassic',
     'conference': 'mdiPresentation',
     'web_page': 'mdiLinkVariant',
+    'agent': 'mdiAccountGroupOutline',
+    'person': 'mdiAccountOutline',
+    'organization': 'mdiDomain',
     'definition': 'mdiBookOpenPageVariant',
     'idea': 'mdiThoughtBubbleOutline',
     'place': 'mdiMapMarkerOutline',
@@ -127,6 +134,8 @@ class LocalWorkspaceSeed {
     'tv_series': ['source'],
     'conference': ['source'],
     'web_page': ['source'],
+    'person': ['agent'],
+    'organization': ['agent'],
     'meeting': ['event'],
     'birthday': ['event'],
     'trip': ['event'],
@@ -217,6 +226,67 @@ class LocalWorkspaceSeed {
       multi: false,
       bindTo: 'event',
       additionalBindTo: ['task'],
+    ),
+    SeedPropertySpec(
+      name: 'Given name',
+      propertySchemaId: SystemPropertyUuids.givenName,
+      type: 'text',
+      multi: false,
+      bindTo: 'person',
+    ),
+    SeedPropertySpec(
+      name: 'Family name',
+      propertySchemaId: SystemPropertyUuids.familyName,
+      type: 'text',
+      multi: false,
+      bindTo: 'person',
+    ),
+    SeedPropertySpec(
+      name: 'Email',
+      propertySchemaId: SystemPropertyUuids.email,
+      type: 'text',
+      multi: true,
+      bindTo: 'agent',
+      pinned: true,
+      showInNodeRows: true,
+    ),
+    SeedPropertySpec(
+      name: 'Phone',
+      propertySchemaId: SystemPropertyUuids.phone,
+      type: 'text',
+      multi: true,
+      bindTo: 'agent',
+      pinned: true,
+      showInNodeRows: true,
+    ),
+    SeedPropertySpec(
+      name: 'Address',
+      propertySchemaId: SystemPropertyUuids.address,
+      type: 'text',
+      multi: true,
+      bindTo: 'agent',
+    ),
+    SeedPropertySpec(
+      name: 'Website',
+      propertySchemaId: SystemPropertyUuids.website,
+      type: 'text',
+      multi: false,
+      bindTo: 'agent',
+    ),
+    SeedPropertySpec(
+      name: 'Job title',
+      propertySchemaId: SystemPropertyUuids.jobTitle,
+      type: 'text',
+      multi: false,
+      bindTo: 'person',
+    ),
+    SeedPropertySpec(
+      name: 'Works at',
+      propertySchemaId: SystemPropertyUuids.worksAt,
+      type: 'object',
+      multi: true,
+      bindTo: 'person',
+      targetClassFilter: <String>[SystemClassUuids.organization],
     ),
   ];
 
@@ -311,6 +381,8 @@ class LocalWorkspaceSeed {
           payload: OperationPayloads.classPropertySet(
             classId: systemClassNames[target]!,
             propertySchemaId: spec.propertySchemaId,
+            pinned: spec.pinned,
+            showInNodeRows: spec.showInNodeRows,
           ),
           affectedNodeIds: [systemClassNames[target]!],
         );
@@ -349,6 +421,8 @@ class SeedPropertySpec {
     required this.bindTo,
     this.additionalBindTo = const [],
     this.targetClassFilter,
+    this.pinned,
+    this.showInNodeRows,
   });
 
   final String name;
@@ -360,6 +434,8 @@ class SeedPropertySpec {
   final String bindTo;
   final List<String> additionalBindTo;
   final List<String>? targetClassFilter;
+  final bool? pinned;
+  final bool? showInNodeRows;
 
   List<String> get bindTargets => [bindTo, ...additionalBindTo];
 }

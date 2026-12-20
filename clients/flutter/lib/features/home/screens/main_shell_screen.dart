@@ -79,6 +79,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
       selectedIcon: MdiIcons.graph,
     ),
     _NavDestination(
+      label: 'Contacts',
+      icon: MdiIcons.accountGroupOutline,
+      selectedIcon: MdiIcons.accountGroup,
+    ),
+    _NavDestination(
       label: 'Assets',
       icon: MdiIcons.fileMultipleOutline,
       selectedIcon: MdiIcons.fileMultiple,
@@ -174,6 +179,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
     final theme = Theme.of(context);
     final width = MediaQuery.of(context).size.width;
     final useRail = width >= 600;
+    final railMinHeight =
+        (_destinations.length + _moreDestinations.length + 1) * 72.0;
 
     return Scaffold(
       body: Row(
@@ -182,8 +189,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
             LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(
                 child: SizedBox(
-                  height: constraints.maxHeight < 720
-                      ? 720
+                  height: constraints.maxHeight < railMinHeight
+                      ? railMinHeight
                       : constraints.maxHeight,
                   child: NavigationRail(
                     selectedIndex: _currentIndex,
@@ -307,10 +314,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
       case 2:
         context.push(Routes.graph);
       case 3:
-        context.push(Routes.assets);
+        context.push(Routes.contacts);
       case 4:
-        context.push(Routes.notifications);
+        context.push(Routes.assets);
       case 5:
+        context.push(Routes.notifications);
+      case 6:
         context.push(Routes.settings);
     }
   }

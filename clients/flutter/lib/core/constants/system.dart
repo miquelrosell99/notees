@@ -181,6 +181,8 @@ class SystemPropertyUuids {
   static const String publicationDate =
       '00000000-0000-0000-0000-000000000015';
   static const String publisher = '00000000-0000-0000-0000-000000000016';
+  static const String givenName = '00000000-0000-0000-0000-000000000021';
+  static const String familyName = '00000000-0000-0000-0000-000000000022';
   static const String citekey = '00000000-0000-0000-0000-000000000023';
   static const String url = '00000000-0000-0000-0000-000000000024';
 
@@ -208,6 +210,12 @@ class SystemPropertyUuids {
   static const String taskClosedDate = '00000000-0000-0000-0003-000000000005';
   static const String taskRecurrence = '00000000-0000-0000-0003-000000000006';
   static const String repeat = '00000000-0000-0000-0003-000000000013';
+  static const String email = '00000000-0000-0000-0005-000000000001';
+  static const String phone = '00000000-0000-0000-0005-000000000002';
+  static const String address = '00000000-0000-0000-0005-000000000003';
+  static const String website = '00000000-0000-0000-0005-000000000004';
+  static const String jobTitle = '00000000-0000-0000-0005-000000000005';
+  static const String worksAt = '00000000-0000-0000-0005-000000000006';
 
   // The card family (memorization cards slice, lockstep with the
   // TS seed manifest `SYSTEM_PROPERTY_UUIDS`): the six SRS schedule schemas,

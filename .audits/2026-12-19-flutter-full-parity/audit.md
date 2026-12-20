@@ -133,7 +133,7 @@ overlay/widget behavior still needs an Android device pass.
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
-| Contacts | Agent hub + inline channels + vCard | Generic nodes only | Open |
+| Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard export | Shipped; dry-run identity import open |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Not implemented | Open |
@@ -166,7 +166,7 @@ overlay/widget behavior still needs an Android device pass.
 5. **Metadata and content:** complete property editors, tables, and templates;
    comments/history shipped in this branch. Acceptance: every shipped web editor family has a native
    equivalent or a recorded platform-specific interaction.
-6. **Workspace depth:** Sources/Contacts, advanced views and
+6. **Workspace depth:** Sources, advanced views and
    day-context occurrence controls, import/export,
    live/confidential/shared-space collaboration and presence.
 
@@ -722,6 +722,26 @@ overlay/widget behavior still needs an Android device pass.
   `02r2-repeat-editor-tablet.png`, and `02r3-repeat-editor-desktop.png` show
   the full editor at all three widths with no clipping or wide-mode bars.
   The walk finishes with `stepFailed=false`.
+
+## Contacts hub continuation
+
+- The canonical agent/person/organization classes and contact schemas now
+  seed locally, including pinned email/phone previews. A deep-linked Contacts
+  surface lists every agent-family member with kind badges and channels.
+- Native creation, search/kind filters, and channel editors write ordinary
+  properties with stable element ids and preserved custom metadata. Filtered
+  vCard 4.0 export carries organization relations, qualifiers, external or
+  native UUIDs, CRLF, and UTF-8-safe folding. Dry-run identity-preserving
+  import remains the next contact slice.
+- Four contact regressions cover service writes, metadata, organization and
+  UID mapping, RFC output, search/filter/export, and create/edit drafts. Full
+  `flutter test` passes 1,755 tests and `flutter analyze` is clean. The real
+  walk creates Ada and Notees Lab, links employment, adds a mobile email,
+  exports only the filtered organization, and cleans up. Reviewed
+  `captures/after-contacts/04a1-contacts.png`,
+  `04a2-contacts-tablet.png`, `04a3-contacts-desktop.png`, and
+  `04a4-contact-channels.png` show complete layouts at all widths with no
+  clipping or wide-mode bars. The walk finishes with `stepFailed=false`.
 
 ## Assets hub continuation
 

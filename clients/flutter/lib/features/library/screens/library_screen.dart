@@ -367,6 +367,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 const Divider(height: 1),
                 _menuTile(
+                  icon: MdiIcons.accountGroupOutline,
+                  label: 'Contacts',
+                  onTap: () => context.push(Routes.contacts),
+                ),
+                const Divider(height: 1),
+                _menuTile(
                   icon: MdiIcons.fileMultipleOutline,
                   label: 'Assets',
                   onTap: () => context.push(Routes.assets),

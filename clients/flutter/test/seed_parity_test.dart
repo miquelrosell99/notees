@@ -168,6 +168,14 @@ void main() {
         'Card difficulty',
         'Card stability',
         'Repeat',
+        'Given name',
+        'Family name',
+        'Email',
+        'Phone',
+        'Address',
+        'Website',
+        'Job title',
+        'Works at',
       ]);
 
       // authors: object → text, multi (owner retype ruling) —
@@ -858,6 +866,14 @@ void main() {
           'Card difficulty',
           'Card stability',
           'Repeat',
+          'Given name',
+          'Family name',
+          'Email',
+          'Phone',
+          'Address',
+          'Website',
+          'Job title',
+          'Works at',
         ],
       );
     });
@@ -925,14 +941,11 @@ void main() {
         () async {
       final emitted =
           await LocalWorkspaceSeed(syncService).ensureLocalWorkspace();
-      // 35 class.create (the seeded`class` meta class retired;
-      // web_page joins the source family; meeting + event + birthday join as
-      // the full events family,; the #14 follow-up five join,
-      //; the question/plan pair join) + 7 class.setExtends (song, tv_series, conference,
-      // web_page — all extend source; meeting, birthday, trip extend event) +
-      // 10 propertySchema.create + 11 class.property.set (the creator and
-      // card families plus Repeat's event/task bindings) + 1 Inbox page.
-      expect(emitted, 64);
+      // 38 class.create with the contact family added + 9 class.setExtends
+      // (source, event, and agent edges) +
+      // 18 propertySchema.create + 19 class.property.set across the creator,
+      // card, recurrence, and contact families + 1 Inbox page.
+      expect(emitted, 85);
 
       final db = await database.database;
 
