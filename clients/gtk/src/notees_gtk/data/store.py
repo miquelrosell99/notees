@@ -400,6 +400,17 @@ def _snapshot_select_exprs(remote_columns: set[str]) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class ClassPropertyBinding:
+    """One class/schema binding's presentation configuration."""
+
+    class_id: str
+    property_schema_id: str
+    active: bool
+    pinned: bool
+    show_in_node_rows: bool
+
+
+@dataclass(frozen=True)
 class PropertySchemaSummary:
     """One active property schema row, the query-builder facts' read shape
     (the ``BuilderFacts.boundProperties `` record — id/name/type plus the
@@ -409,6 +420,11 @@ class PropertySchemaSummary:
     name: str
     type: str
     options: tuple[tuple[str, str], ...]  # (option id, label) pairs, select schemas only
+    multi: bool = False
+    default_value: Any = None
+    scope_class_ids: tuple[str, ...] | None = None
+    target_class_filter: tuple[str, ...] = ()
+    date_precision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -5324,13 +5340,76 @@ class LocalStore:
         return {str(row[0]): str(row[1]) for row in rows}
 
     @_synchronized
+    def class_property_bindings(self, class_id: str) -> tuple[ClassPropertyBinding, ...]:
+        """Return every direct class binding, including inactive rows."""
+        rows = self._conn.execute(
+            "SELECT class_id, property_schema_id, active, pinned, show_in_node_rows"
+            " FROM class_property WHERE class_id = ? ORDER BY property_schema_id",
+            (class_id,),
+        ).fetchall()
+        return tuple(
+            ClassPropertyBinding(
+                class_id=str(row[0]),
+                property_schema_id=str(row[1]),
+                active=bool(row[2]),
+                pinned=bool(row[3]),
+                show_in_node_rows=bool(row[4]),
+            )
+            for row in rows
+        )
+
+    def backlinks(self, workspace_id: str, node_id: str) -> list[NodeRow]:
+        """List active nodes carrying an edge to the open node."""
+        rows = self._conn.execute(
+            """SELECT DISTINCT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids, n.tag_ids,
+                      n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style, n.parentless_role
+               FROM nodes n JOIN edge e ON e.source_id = n.id
+               WHERE n.workspace_id = ? AND e.target_id = ? AND n.is_active = 1
+               ORDER BY n.content_plain, n.id""",
+            (workspace_id, node_id),
+        ).fetchall()
+        return [self._to_node_row(row) for row in rows]
+
+    def unlinked_mentions(self, workspace_id: str, node_id: str, title: str) -> list[NodeRow]:
+        """List textual title mentions without an edge to the open node."""
+        escaped = title.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = self._conn.execute(
+            """SELECT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids, n.tag_ids,
+                      n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style, n.parentless_role
+               FROM nodes n
+               WHERE n.workspace_id = ? AND n.id != ? AND n.is_active = 1 AND n.is_class = 0
+                 AND lower(n.content_plain) LIKE lower(?) ESCAPE char(92)
+                 AND NOT EXISTS (SELECT 1 FROM edge e WHERE e.source_id = n.id AND e.target_id = ?)
+               ORDER BY n.content_plain, n.id""",
+            (workspace_id, node_id, f"%{escaped}%", node_id),
+        ).fetchall()
+        return [self._to_node_row(row) for row in rows]
+
+    def node_activity(self, workspace_id: str, node_id: str) -> dict[str, str]:
+        """Return the open node's creation/edit timestamps and actors."""
+        row = self._conn.execute(
+            "SELECT created_at, updated_at, created_by, updated_by FROM nodes WHERE workspace_id = ? AND id = ?",
+            (workspace_id, node_id),
+        ).fetchone()
+        if row is None:
+            return {}
+        return {
+            "created_at": str(row[0] or ""),
+            "updated_at": str(row[1] or ""),
+            "created_by": str(row[2] or ""),
+            "updated_by": str(row[3] or ""),
+        }
+
     def property_schema_summaries(self, workspace_id: str) -> tuple[PropertySchemaSummary, ...]:
         """Active property schemas' id/name/type (+ select options) — the
         query builder's ``BuilderFacts.boundProperties `` read (the
         ``listPropertySchemas() `` picker-source seam the web's
         ``useBuilderFacts `` derives from)."""
         rows = self._conn.execute(
-            "SELECT id, name, type, options FROM property_schema WHERE workspace_id = ? AND active = 1 ORDER BY id",
+            "SELECT id, name, type, options, multi, default_value, scope_class_ids, target_class_filter, date_precision"
+            " FROM property_schema WHERE workspace_id = ? AND active = 1 ORDER BY id",
             (workspace_id,),
         ).fetchall()
         summaries: list[PropertySchemaSummary] = []
@@ -5345,7 +5424,17 @@ class LocalStore:
                     if isinstance(option, dict) and "id" in option and "label" in option:
                         options.append((str(option["id"]), str(option["label"])))
             summaries.append(
-                PropertySchemaSummary(id=str(row[0]), name=str(row[1]), type=str(row[2]), options=tuple(options))
+                PropertySchemaSummary(
+                    id=str(row[0]),
+                    name=str(row[1]),
+                    type=str(row[2]),
+                    options=tuple(options),
+                    multi=bool(row[4]),
+                    default_value=json.loads(row[5]) if row[5] is not None else None,
+                    scope_class_ids=tuple(json.loads(row[6])) if row[6] else None,
+                    target_class_filter=tuple(json.loads(row[7])) if row[7] else (),
+                    date_precision=str(row[8]) if row[8] else None,
+                )
             )
         return tuple(summaries)
 

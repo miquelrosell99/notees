@@ -63,7 +63,13 @@ from notees_gtk.core.tasks import (
     task_facts_of,
     task_members,
 )
-from notees_gtk.data.errors import CycleError, EnvelopeValidationError, MoveGuardError, PropertyValueShapeError
+from notees_gtk.data.errors import (
+    CycleError,
+    EnvelopeValidationError,
+    MoveGuardError,
+    PropertyValueShapeError,
+    SystemExtendsLockError,
+)
 from notees_gtk.data.store import EffectiveProperty, LocalStore, NodeRow
 from notees_gtk.ui import config_store
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
@@ -73,19 +79,26 @@ from notees_gtk.ui.brand import content_colors
 from notees_gtk.ui.calendar_hub import CalendarHubView
 from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, review_property_envelopes
 from notees_gtk.ui.cards_hub import CardsHubView
+from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.collection_hub import CollectionHubView
 from notees_gtk.ui.collection_model import class_items, journal_items, page_items
 from notees_gtk.ui.context_model import property_set_envelope, wire_element_id
 from notees_gtk.ui.context_panel import NodeContextPanel
+from notees_gtk.ui.display_template import templated_title_of
 from notees_gtk.ui.editor import EditorView
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.login import LoginView
 from notees_gtk.ui.metadata_ops import (
     SchemaDraft,
     class_assign_envelope,
+    class_property_set_envelope,
+    class_reorder_envelope,
+    class_set_extends_envelope,
     class_unassign_envelope,
+    class_update_envelope,
     datetime_property_envelopes,
     property_lifecycle_envelope,
+    property_schema_update_envelope,
     property_unset_envelope,
     schema_draft_envelopes,
 )
@@ -97,6 +110,7 @@ from notees_gtk.ui.navigation_ops import (
     recently_opened,
 )
 from notees_gtk.ui.outline import embedded_outline
+from notees_gtk.ui.page_sections import PageSections
 from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
@@ -308,6 +322,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_graph_selected=self._show_graph,
             on_tasks_selected=self._show_tasks_hub,
             on_hub_selected=self._on_hub_selected,
+            label_for=self._node_title,
         )
         sidebar_view = Adw.ToolbarView()
         sidebar_header = Adw.HeaderBar()
@@ -379,6 +394,14 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._content_stack.add_named(self._classes_hub, "classes")
         self._content_stack.add_named(self._journal_hub, "journal")
         self._content_stack.add_named(self._calendar_hub, "calendar")
+        class_definition = ClassDefinitionPanel(
+            on_class_update=self._on_class_definition_update,
+            on_extends=self._on_class_extends,
+            on_binding=self._on_class_binding,
+            on_schema_update=self._on_property_schema_update,
+            on_bind_schema=self._on_class_bind_schema,
+            on_error=self.show_toast,
+        )
         self._context_panel = NodeContextPanel(
             on_open_node=self._open_node,
             on_property_edit=self._on_property_edit,
@@ -387,6 +410,9 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_schema_create=self._on_schema_create,
             on_datetime_edit=self._on_datetime_edit,
             on_class_edit=self._on_class_edit,
+            on_class_reorder=self._on_class_reorder,
+            definition_panel=class_definition,
+            page_sections=PageSections(on_open_node=self._open_node),
             on_error=self.show_toast,
         )
         context_scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self._context_panel)
@@ -543,7 +569,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._show_hub_chrome(titles[key])
         self._sidebar.select_hub(key)
         if key == "pages":
-            self._pages_hub.show_items(page_items(rows, by_id, extends))
+            self._pages_hub.show_items(page_items(rows, by_id, extends, self._node_title))
         elif key == "classes":
             self._classes_hub.show_items(class_items(rows))
         elif key == "journal":
@@ -756,7 +782,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         ]
         today = datetime.now().date().isoformat()
         buckets = partition_cards_into_buckets(bucket_rows, today)
-        names = {member.id: node_display_name(member) for member in members}
+        names = {member.id: self._node_title(member) for member in members}
         self._cards_hub.show_hub(buckets=buckets, names=names, algorithm=self.cards_algorithm())
 
     # ------------------------------------------------------------- tasks hub
@@ -807,9 +833,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         selected = config_store.load_tasks_section()
         today = datetime.now().date().isoformat()
         model = hub_model(facts, selected=selected, today_iso=today)
-        titles = {task.id: node_display_name(by_id[task.id]) for task in facts if task.id in by_id}
+        titles = {task.id: self._node_title(by_id[task.id]) for task in facts if task.id in by_id}
         project_names = {
-            project_id: node_display_name(by_id[project_id])
+            project_id: self._node_title(by_id[project_id])
             for project_id, _count in model.project_buckets
             if project_id in by_id
         }
@@ -1022,7 +1048,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             return None
         children = [child for child in store.children(self._workspace_id, card_id) if child.is_embedded]
         return LoadedCard(
-            title=node_display_name(row),
+            title=self._node_title(row),
             front=ast_to_view(row.content, resolve_name=self._resolve_name),
             back_children=tuple(ast_to_view(child.content, resolve_name=self._resolve_name) for child in children),
             state=card_srs_state(store.list_card_reviews(card_id)),
@@ -1515,7 +1541,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._current_node_id = node_id
         if not self._edit_toggle.get_active():
             self._content_stack.set_visible_child_name("view")
-        title = node_display_name(row)
+        title = self._node_title(row)
         self.set_title(f"{title} — Notees")
         self._edit_toggle.set_visible(True)
         self._attach_button.set_visible(True)
@@ -1574,7 +1600,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             candidates = [row for row in rows if renders_with_document_chrome(row, by_id, extends)]
         else:
             candidates = [row for row in rows if not row.is_class]
-        entries = [(row.id, node_display_name(row)) for row in candidates]
+        entries = [(row.id, self._node_title(row)) for row in candidates]
         entries.sort(key=lambda entry: (entry[1].casefold(), entry[0]))
         return entries
 
@@ -1646,12 +1672,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         by_id = {node_row.id: node_row for node_row in rows}
         extends = store.class_extends_edges()
         candidates = [
-            (candidate.id, node_display_name(candidate))
+            (candidate.id, self._node_title(candidate))
             for candidate in tag_assign_candidates(rows, row.id, by_id, extends)
         ]
         candidates.sort(key=lambda entry: (entry[1].lower(), entry[0]))
         return build_tags_row(
-            pills=tag_pills(row.tag_ids, by_id, extends, node_display_name),
+            pills=tag_pills(row.tag_ids, by_id, extends, self._node_title),
             candidates=candidates,
             colors=content_colors(dark=Adw.StyleManager.get_default().get_dark()),
             on_open_tag=self._open_node,
@@ -1669,7 +1695,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         for alias_id in store.alias_nodes_of(self._workspace_id, row.id):
             alias_row = store.node(self._workspace_id, alias_id)
             if alias_row is not None:
-                entries.append((alias_id, node_display_name(alias_row)))
+                entries.append((alias_id, self._node_title(alias_row)))
         return entries
 
     def _aliased_main_entry(self, row: NodeRow) -> tuple[str, str] | None:
@@ -1680,7 +1706,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         if store is None or self._workspace_id is None:
             return None
         main_row = store.node(self._workspace_id, row.aliased_node_id)
-        label = node_display_name(main_row) if main_row is not None else row.aliased_node_id
+        label = self._node_title(main_row) if main_row is not None else row.aliased_node_id
         return (row.aliased_node_id, label)
 
     def _repoint_candidates(self, node_id: str) -> list[tuple[str, str]]:
@@ -1689,7 +1715,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return []
-        entries = [(r.id, node_display_name(r)) for r in alias_repoint_candidates(store.nodes(self._workspace_id), node_id)]
+        entries = [(r.id, self._node_title(r)) for r in alias_repoint_candidates(store.nodes(self._workspace_id), node_id)]
         entries.sort(key=lambda entry: (entry[1].lower(), entry[0]))
         return entries
 
@@ -1700,7 +1726,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         selection signal drives the show) and shows it here too, which covers
         the already-selected case where no selection signal fires.
         """
-        if self._refreshing_sidebar and self._current_node_id == node_id:
+        if self._refreshing_sidebar:
             return
         self._sidebar.select_node(node_id)
         self._show_node(node_id)
@@ -1818,16 +1844,21 @@ class NoteesWindow(Adw.ApplicationWindow):
         else:
             self._show_node(node_id)
 
+    def _node_title(self, row: NodeRow) -> str:
+        store = self._store
+        if store is None:
+            return node_display_name(row)
+        return templated_title_of(row, store, self._resolve_name) or node_display_name(row)
+
     def _resolve_name(self, target_id: str) -> str | None:
-        """Store-backed node-link resolution: first line of the target's content."""
+        """Store-backed node-link resolution through the templated title seam."""
         store = self._require_store()
         if store is None or self._workspace_id is None:
             return None
         row: NodeRow | None = store.node(self._workspace_id, target_id)
         if row is None or not row.content:
             return None
-        first_line = ast_to_plaintext(row.content).split("\n", 1)[0].strip()
-        return first_line or None
+        return self._node_title(row)
 
     # ------------------------------------------------------------------ edit
 
@@ -1879,7 +1910,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         if store is None or self._workspace_id is None:
             return
         all_nodes = store.nodes(self._workspace_id)
-        class_names = {candidate.id: node_display_name(candidate) for candidate in all_nodes}
+        class_names = {candidate.id: self._node_title(candidate) for candidate in all_nodes}
         schemas = store.property_schema_summaries(self._workspace_id)
         option_labels = {schema.id: dict(schema.options) for schema in schemas}
         properties = store.get_effective_properties(row.id)
@@ -1909,6 +1940,19 @@ class NoteesWindow(Adw.ApplicationWindow):
                 ((candidate.id, class_names[candidate.id]) for candidate in all_nodes if candidate.is_class),
                 key=lambda item: item[1].casefold(),
             ),
+            display_template=store.get_class_display_template(row.id) if row.is_class else None,
+            bindings=store.class_property_bindings(row.id) if row.is_class else (),
+            extends=store.class_extends_edges().get(row.id, ()) if row.is_class else (),
+            schema_definitions=schemas,
+            backlinks=lambda: [
+                (candidate.id, self._node_title(candidate))
+                for candidate in store.backlinks(self._workspace_id or "", row.id)
+            ],
+            unlinked=lambda: [
+                (candidate.id, self._node_title(candidate))
+                for candidate in store.unlinked_mentions(self._workspace_id or "", row.id, self._node_title(row))
+            ],
+            activity=store.node_activity(self._workspace_id, row.id),
         )
 
     def _on_property_edit(self, prop: EffectiveProperty, value: Any) -> None:
@@ -2062,6 +2106,100 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
         self._commit_metadata_envelopes([envelope], node_id, "Classes updated — syncing…")
 
+    def _on_class_reorder(self, class_ids: tuple[str, ...]) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = class_reorder_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            class_ids=class_ids,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Class order updated — syncing…")
+
+    def _on_class_definition_update(self, fields: dict[str, Any]) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = class_update_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            class_id=node_id,
+            fields=fields,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Class updated — syncing…")
+
+    def _on_class_extends(self, parent_class_ids: tuple[str, ...]) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = class_set_extends_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            class_id=node_id,
+            parent_class_ids=parent_class_ids,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Extends updated — syncing…")
+
+    def _on_class_binding(self, schema_id: str, field: str, value: bool) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = class_property_set_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            class_id=node_id,
+            schema_id=schema_id,
+            clock=self._clock,
+            **{field: value},
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Binding updated — syncing…")
+
+    def _on_class_bind_schema(self, schema_id: str) -> None:
+        node_id = self._current_node_id
+        if self._workspace_id is None or node_id is None:
+            return
+        envelope = class_property_set_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            class_id=node_id,
+            schema_id=schema_id,
+            clock=self._clock,
+            active=True,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Property bound — syncing…")
+
+    def _on_property_schema_update(self, schema_id: str, fields: dict[str, Any]) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None:
+            return
+        name = fields.get("name")
+        if isinstance(name, str) and any(
+            schema.id != schema_id and schema.name.casefold() == name.casefold()
+            for schema in store.property_schema_summaries(self._workspace_id)
+        ):
+            self.show_toast("A property with this name already exists")
+            return
+        envelope = property_schema_update_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            schema_id=schema_id,
+            fields=fields,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Property schema updated — syncing…")
+
     def _commit_metadata_envelopes(self, envelopes: list[RelayEnvelope], node_id: str, message: str) -> None:
         store = self._require_store()
         if store is None:
@@ -2070,7 +2208,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             for envelope in envelopes:
                 store.enqueue(envelope)
                 store.apply_remote(envelope)
-        except (EnvelopeValidationError, PropertyValueShapeError, MoveGuardError, ValueError) as exc:
+        except (EnvelopeValidationError, PropertyValueShapeError, MoveGuardError, CycleError, SystemExtendsLockError, ValueError) as exc:
             self.show_toast(str(exc))
             self._show_node(node_id)
             return

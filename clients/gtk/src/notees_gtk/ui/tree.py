@@ -53,6 +53,7 @@ class NodeTreeSidebar(Gtk.Box):
         on_graph_selected: Callable[[], None],
         on_tasks_selected: Callable[[], None],
         on_hub_selected: Callable[[str], None],
+        label_for: Callable[[NodeRow], str] = node_display_name,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._on_workspace_selected = on_workspace_selected
@@ -61,6 +62,7 @@ class NodeTreeSidebar(Gtk.Box):
         self._on_graph_selected = on_graph_selected
         self._on_tasks_selected = on_tasks_selected
         self._on_hub_selected = on_hub_selected
+        self._label_for = label_for
         self._hub_lists: dict[str, Gtk.ListBox] = {}
         self._workspaces: list[WorkspaceRef] = []
         self._workspace_locked_ids: frozenset[str] = frozenset()
@@ -432,7 +434,7 @@ class NodeTreeSidebar(Gtk.Box):
         else:
             box.append(Gtk.Image(icon_name=native_icon_name(row.icon, is_class=row.is_class)))
 
-        name_label = Gtk.Label(label=node_display_name(row), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
+        name_label = Gtk.Label(label=self._label_for(row), xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
         box.append(name_label)
         return list_row
 

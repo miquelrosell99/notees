@@ -19,10 +19,15 @@ __all__ = [
     "SchemaDraft",
     "class_assign_envelope",
     "class_property_set_envelope",
+    "class_reorder_envelope",
+    "class_set_extends_envelope",
     "class_unassign_envelope",
+    "class_update_envelope",
     "datetime_property_envelopes",
     "property_lifecycle_envelope",
     "property_schema_create_envelope",
+    "property_schema_delete_envelope",
+    "property_schema_update_envelope",
     "property_unset_envelope",
     "schema_draft_envelopes",
 ]
@@ -134,6 +139,132 @@ def property_unset_envelope(
         payload=payload,
         clock=clock,
         affected_node_ids=(node_id,),
+    )
+
+
+def class_update_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    class_id: str,
+    fields: dict[str, Any],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Patch class chrome and display behavior."""
+    allowed = {"contentAst", "icon", "color", "description", "parentlessRole", "displayTemplate"}
+    if unknown := set(fields) - allowed:
+        raise ValueError(f"Unsupported class fields: {sorted(unknown)}")
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="class.update",
+        payload={"classId": class_id, **fields},
+        clock=clock,
+        affected_node_ids=(class_id,),
+    )
+
+
+def class_set_extends_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    class_id: str,
+    parent_class_ids: Sequence[str],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Replace a class's direct extends parents."""
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="class.setExtends",
+        payload={"classId": class_id, "parentClassIds": list(parent_class_ids)},
+        clock=clock,
+        affected_node_ids=(class_id,),
+    )
+
+
+def class_reorder_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    node_id: str,
+    class_ids: Sequence[str],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Set the node's explicit class-pill order."""
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="class.reorder",
+        payload={"objectId": node_id, "classIds": list(class_ids)},
+        clock=clock,
+        affected_node_ids=(node_id,),
+    )
+
+
+def property_schema_update_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    schema_id: str,
+    fields: dict[str, Any],
+    clock: Clock,
+) -> RelayEnvelope:
+    """Patch one property schema without changing its type."""
+    allowed = {
+        "name",
+        "icon",
+        "scopeClassIds",
+        "targetClassFilter",
+        "multi",
+        "validationRules",
+        "options",
+        "datePrecision",
+        "dateQualified",
+        "numberPad",
+        "numberDecimals",
+        "numberRounding",
+        "defaultValue",
+        "display",
+        "hideWhenEmpty",
+    }
+    if unknown := set(fields) - allowed:
+        raise ValueError(f"Unsupported property schema fields: {sorted(unknown)}")
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="propertySchema.update",
+        payload={"propertySchemaId": schema_id, **fields},
+        clock=clock,
+        affected_node_ids=(),
+    )
+
+
+def property_schema_delete_envelope(
+    *,
+    workspace_id: str,
+    actor_id: str,
+    device_id: str,
+    schema_id: str,
+    clock: Clock,
+) -> RelayEnvelope:
+    """Deactivate one property schema."""
+    return new_envelope(
+        workspace_id=workspace_id,
+        actor_id=actor_id,
+        device_id=device_id,
+        op_type="propertySchema.delete",
+        payload={"propertySchemaId": schema_id},
+        clock=clock,
+        affected_node_ids=(),
     )
 
 

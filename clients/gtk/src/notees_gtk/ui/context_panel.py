@@ -14,9 +14,11 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
 
-from notees_gtk.data.store import EffectiveProperty, NodeRow, PropertySchemaSummary
+from notees_gtk.data.store import ClassPropertyBinding, EffectiveProperty, NodeRow, PropertySchemaSummary
+from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.context_model import format_property_value, number_value
 from notees_gtk.ui.metadata_ops import SchemaDraft
+from notees_gtk.ui.page_sections import PageSections, SectionLoader
 from notees_gtk.ui.schema_editor import SchemaCreateRow
 
 __all__ = ["NodeContextPanel"]
@@ -35,6 +37,9 @@ class NodeContextPanel(Gtk.Box):
         on_schema_create: Callable[[SchemaDraft], None],
         on_datetime_edit: Callable[[EffectiveProperty, str, str, str, str, bool], None],
         on_class_edit: Callable[[str, bool], None],
+        on_class_reorder: Callable[[tuple[str, ...]], None],
+        definition_panel: ClassDefinitionPanel,
+        page_sections: PageSections,
         on_error: Callable[[str], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
@@ -45,6 +50,9 @@ class NodeContextPanel(Gtk.Box):
         self._on_schema_create = on_schema_create
         self._on_datetime_edit = on_datetime_edit
         self._on_class_edit = on_class_edit
+        self._on_class_reorder = on_class_reorder
+        self._definition_panel = definition_panel
+        self._page_sections = page_sections
         self._on_error = on_error
         self._updating = False
 
@@ -60,18 +68,42 @@ class NodeContextPanel(Gtk.Box):
         available_properties: Sequence[PropertySchemaSummary] = (),
         reference_candidates: Sequence[tuple[str, str]] = (),
         class_candidates: Sequence[tuple[str, str]] = (),
+        display_template: str | None = None,
+        bindings: Sequence[ClassPropertyBinding] = (),
+        extends: Sequence[str] = (),
+        schema_definitions: Sequence[PropertySchemaSummary] = (),
+        backlinks: SectionLoader | None = None,
+        unlinked: SectionLoader | None = None,
+        activity: Mapping[str, str] | None = None,
     ) -> None:
         """Rebuild the panel from the effective read model."""
         self._updating = True
         while child := self.get_first_child():
             self.remove(child)
 
+        if row.is_class:
+            self._definition_panel.show_class(
+                row,
+                display_template=display_template,
+                schemas=schema_definitions,
+                bindings=bindings,
+                extends=extends,
+                class_candidates=class_candidates,
+            )
+            self.append(self._definition_panel)
+
         classes = Adw.PreferencesGroup(title="Classes")
         self.append(classes)
         if not row.class_ids:
             classes.add(Gtk.Label(label="No classes assigned.", xalign=0, wrap=True))
-        for class_id in row.class_ids:
+        for index, class_id in enumerate(row.class_ids):
             class_row = Adw.ActionRow(title=class_names.get(class_id, class_id))
+            for delta, icon, tooltip in ((-1, "go-up-symbolic", "Move class up"), (1, "go-down-symbolic", "Move class down")):
+                target_index = index + delta
+                button = Gtk.Button(icon_name=icon, tooltip_text=tooltip, valign=Gtk.Align.CENTER)
+                button.set_sensitive(0 <= target_index < len(row.class_ids))
+                button.connect("clicked", self._on_class_move, index, target_index, row.class_ids)
+                class_row.add_suffix(button)
             open_button = Gtk.Button(label="Open", valign=Gtk.Align.CENTER)
             open_button.connect("clicked", lambda _button, node_id=class_id: self._on_open_node(node_id))
             class_row.add_suffix(open_button)
@@ -97,6 +129,12 @@ class NodeContextPanel(Gtk.Box):
             picker = [(schema.id, schema.name) for schema in available_properties]
             group.add(self._picker_row("Add property", picker, self._on_property_selected))
         group.add(SchemaCreateRow(class_candidates=class_candidates, on_create=self._on_schema_create, on_error=self._on_error))
+        self._page_sections.show_node(
+            backlinks=backlinks or (lambda: ()),
+            unlinked=unlinked or (lambda: ()),
+            activity=activity or {},
+        )
+        self.append(self._page_sections)
         self._updating = False
 
     def _picker_row(
@@ -259,6 +297,13 @@ class NodeContextPanel(Gtk.Box):
     def _on_lifecycle_clicked(self, _button: Gtk.Button, action: str, prop: EffectiveProperty, popover: Gtk.Popover) -> None:
         popover.popdown()
         self._on_property_action(action, prop)
+
+    def _on_class_move(self, _button: Gtk.Button, index: int, target_index: int, class_ids: Sequence[str]) -> None:
+        if not 0 <= target_index < len(class_ids):
+            return
+        reordered = list(class_ids)
+        reordered.insert(target_index, reordered.pop(index))
+        self._on_class_reorder(tuple(reordered))
 
     def _on_class_selected(self, class_id: str) -> None:
         self._on_class_edit(class_id, True)

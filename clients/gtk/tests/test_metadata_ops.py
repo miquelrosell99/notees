@@ -12,9 +12,13 @@ from notees_gtk.data.store import NodeRow
 from notees_gtk.ui.metadata_ops import (
     SchemaDraft,
     class_assign_envelope,
+    class_reorder_envelope,
+    class_set_extends_envelope,
     class_unassign_envelope,
+    class_update_envelope,
     datetime_property_envelopes,
     property_lifecycle_envelope,
+    property_schema_update_envelope,
     property_unset_envelope,
     schema_draft_envelopes,
 )
@@ -195,5 +199,43 @@ def test_schema_draft_rejects_invalid_boolean_and_unknown_select_defaults() -> N
             actor_id="actor",
             device_id="device",
             draft=SchemaDraft(name="State", property_type="select", option_labels=("One",), default_text="Two"),
+            clock=Clock("device"),
+        )
+
+
+def test_class_and_schema_update_builders_validate_fields() -> None:
+    updated = class_update_envelope(
+        workspace_id="ws",
+        actor_id="actor",
+        device_id="device",
+        class_id=CLASS,
+        fields={"displayTemplate": "{{title}}", "parentlessRole": "page"},
+        clock=Clock("device"),
+    )
+    assert updated.payload["displayTemplate"] == "{{title}}"
+    extends = class_set_extends_envelope(
+        workspace_id="ws", actor_id="actor", device_id="device", class_id=CLASS, parent_class_ids=(CLASS,), clock=Clock("device")
+    )
+    assert extends.payload["parentClassIds"] == [CLASS]
+    reordered = class_reorder_envelope(
+        workspace_id="ws", actor_id="actor", device_id="device", node_id=NODE, class_ids=(CLASS,), clock=Clock("device")
+    )
+    assert reordered.payload == {"objectId": NODE, "classIds": [CLASS]}
+    schema = property_schema_update_envelope(
+        workspace_id="ws",
+        actor_id="actor",
+        device_id="device",
+        schema_id=SCHEMA,
+        fields={"name": "Renamed", "defaultValue": "x"},
+        clock=Clock("device"),
+    )
+    assert schema.payload == {"propertySchemaId": SCHEMA, "name": "Renamed", "defaultValue": "x"}
+    with pytest.raises(ValueError, match="Unsupported class fields"):
+        class_update_envelope(
+            workspace_id="ws",
+            actor_id="actor",
+            device_id="device",
+            class_id=CLASS,
+            fields={"classIds": []},
             clock=Clock("device"),
         )

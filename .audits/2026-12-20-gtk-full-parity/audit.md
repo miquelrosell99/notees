@@ -44,6 +44,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Sidebar duplicate-selection suppression keeps long metadata drafts open during background refresh.
 - Composite local property row ids remain on positional writes to avoid creating duplicate OR-set elements; native UUID identities keep stable element addressing. Full gate after this slice: **1,987 passed / 4 skipped**, ruff and mypy clean across 93 source files.
 
+## Class definitions and page-section evidence
+
+- Created `Review class`, saved `{{Review state}}`, assigned Meeting as its direct extends parent, bound Review state, and enabled Pinned. Show-in-node-rows remained off after one missed pointer toggle and is covered by the binding read/write implementation rather than claimed as live evidence.
+- Assigning the class to Weekly product review resolved its title to `Done`; moving it up persisted the order Task, Agent, Review class, Meeting.
+- Research notes exposed its backlink to that source under the templated title `Done`; Unlinked mentions was correctly empty and Created/Edited activity rendered with timestamps and actors.
+- The same resolver now feeds the tree, Pages, cards/tasks, pickers, references, and backlink rows. Sidebar refreshes preserve the current class/page and open drafts.
+- Full gate after this slice: **1,989 passed / 4 skipped**, ruff and mypy clean across 96 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
