@@ -1455,6 +1455,22 @@ class NodeRepository {
     return _cache!.externalRefsOf(workspaceId, nodeUuid);
   }
 
+  Future<String?> resolveExternalRef(String ref) async {
+    _requireCache();
+    final workspaceId = await syncService!.getWorkspaceId();
+    if (workspaceId == null) return null;
+    return _cache!.resolveExternalRef(workspaceId, ref);
+  }
+
+  Future<List<({String ref, String nodeId})>> fetchExternalRefsByPrefix(
+    String prefix,
+  ) async {
+    _requireCache();
+    final workspaceId = await syncService!.getWorkspaceId();
+    if (workspaceId == null) return const [];
+    return _cache!.externalRefsByPrefix(workspaceId, prefix);
+  }
+
   Future<List<Node>> getChildren(String parentUuid) async {
     _requireCache();
     return _cache!.getChildren(parentUuid);

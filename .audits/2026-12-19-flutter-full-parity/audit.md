@@ -133,7 +133,7 @@ overlay/widget behavior still needs an Android device pass.
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
-| Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard export | Shipped; dry-run identity import open |
+| Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Not implemented | Open |
@@ -742,6 +742,28 @@ overlay/widget behavior still needs an Android device pass.
   `04a2-contacts-tablet.png`, `04a3-contacts-desktop.png`, and
   `04a4-contact-channels.png` show complete layouts at all widths with no
   clipping or wide-mode bars. The walk finishes with `stepFailed=false`.
+
+## vCard import continuation
+
+- vCard 3.x/4.0 parsing unfolds lines, handles quoted and bare parameters,
+  Apple groups, escapes, and quoted-printable values, maps channels and
+  organization relations, and reports unsupported fields and malformed cards.
+- The dry-run planner reconciles external UIDs, native `urn:uuid` ids, and
+  stable fingerprints. Notees-wins fills empty fields; source-wins recomputes
+  the same replacement plan shown before one undo batch. Possible duplicates
+  and vanished cards report without merging or deleting. A second identical
+  import plans zero writes.
+- Five planner regressions and two preview regressions cover parsing,
+  create/apply idempotence, native UUID reconciliation, kept/replaced
+  conflicts, duplicates, and the no-change action. Full `flutter test` passes
+  1,762 tests and `flutter analyze` is clean. The strict real walk imports
+  both contacts, proves a no-op second import, applies source-wins, and keeps
+  a vanished contact. Reviewed
+  `captures/after-vcard-import/04b1-vcard-preview.png`,
+  `captures/after-vcard-import/04b2-vcard-preview-tablet.png`,
+  `04b3-vcard-preview-desktop.png`, and `04b4-vcard-source-wins.png` show
+  the complete dry run at all widths with no clipping or wide-mode bars.
+  The walk finishes with `stepFailed=false`.
 
 ## Assets hub continuation
 

@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(contacts): add dry-run vCard import.** Contacts now imports vCard 3.x/4.0 with folded parameters, quoted-printable values, and reported losses. A native preview lists creates, fills, conflicts, duplicates, vanished cards, and malformed input before one undo batch. UID/fingerprint and native-UUID reconciliation make repeat imports idempotent, while source-wins explicitly replaces displayed conflicts.
+  - Verification: full `flutter test` green (1,762 tests, including 5 planner and 2 preview tests); `flutter analyze` clean; strict real create/no-op/source-wins/vanished walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data/repositories,domain/services,features/contacts}`, `test/{vcard_import_test.dart,vcard_import_sheet_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/contacts.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(contacts): add the Contacts hub and vCard export.** Agent, person, and organization classes and contact schemas now seed locally. A deep-linked native hub adds kind badges, name/channel search, kind filters, native creation, and stable email/phone editing with preserved metadata. Filtered exports produce vCard 4.0 with organization relations, qualifiers, stable UIDs, CRLF, and UTF-8-safe folding.
   - Verification: full `flutter test` green (1,755 tests, including 4 contact tests); `flutter analyze` clean; strict real person/organization creation, employment link, mobile channel edit, and filtered export with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{core/constants,core/routing,data/repositories,domain/{models,services},features/{contacts,home,library}}`, `test/{contacts_screen_test.dart,cards_navigation_test.dart,seed_parity_test.dart,local_mode_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/contacts.md`, `.audits/2026-12-19-flutter-full-parity/`.

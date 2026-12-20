@@ -395,10 +395,15 @@ Future<void> main() async {
 
     await step('Contacts hub', () async {
       if (serverMode) return;
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final contacts = ContactService(repo);
       final sharePlatform = _AuditSharePlatform();
-      ContactsScreen.debugShareClient = share_plus.SharePlus.custom(sharePlatform);
+      ContactsScreen.debugShareClient = share_plus.SharePlus.custom(
+        sharePlatform,
+      );
       addTearDown(() => ContactsScreen.debugShareClient = null);
 
       Future<void> captureContacts(String name, String size) async {
@@ -416,15 +421,24 @@ Future<void> main() async {
       }) async {
         await tester.tap(find.byKey(const ValueKey('contact-create')));
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.enterText(find.byKey(const ValueKey('contact-name-input')), name);
+        await tester.enterText(
+          find.byKey(const ValueKey('contact-name-input')),
+          name,
+        );
         if (organization) {
           await tester.tap(find.byType(DropdownButtonFormField<ContactKind>));
           await tester.pump(const Duration(milliseconds: 250));
           await tester.tap(find.text('Organization').last);
           await tester.pump(const Duration(milliseconds: 250));
         }
-        await tester.enterText(find.byKey(const ValueKey('contact-email-input')), email);
-        await tester.enterText(find.byKey(const ValueKey('contact-phone-input')), phone);
+        await tester.enterText(
+          find.byKey(const ValueKey('contact-email-input')),
+          email,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('contact-phone-input')),
+          phone,
+        );
         await tester.tap(find.byKey(const ValueKey('contact-create-save')));
         await waitUntil(
           tester,
@@ -459,8 +473,12 @@ Future<void> main() async {
         organization: true,
       );
       final created = await contacts.listContacts();
-      final ada = created.singleWhere((contact) => contact.title == 'Ada Lovelace');
-      final lab = created.singleWhere((contact) => contact.title == 'Notees Lab');
+      final ada = created.singleWhere(
+        (contact) => contact.title == 'Ada Lovelace',
+      );
+      final lab = created.singleWhere(
+        (contact) => contact.title == 'Notees Lab',
+      );
       await auth.syncService!.setPropertyValue(
         objectId: ada.id,
         propertySchemaId: SystemPropertyUuids.worksAt,
@@ -472,13 +490,18 @@ Future<void> main() async {
       await captureContacts('04a2-contacts-tablet', '768x1024');
       await captureContacts('04a3-contacts-desktop', '1440x900');
 
-      await tester.enterText(find.byKey(const ValueKey('contact-search')), 'example.com');
+      await tester.enterText(
+        find.byKey(const ValueKey('contact-search')),
+        'example.com',
+      );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(ValueKey('contact-card-${ada.id}')), findsOneWidget);
       expect(find.byKey(ValueKey('contact-card-${lab.id}')), findsNothing);
       await tester.tap(find.byTooltip('Clear contact search'));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.byKey(const ValueKey('contact-filter-organization')));
+      await tester.tap(
+        find.byKey(const ValueKey('contact-filter-organization')),
+      );
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(ValueKey('contact-card-${lab.id}')), findsOneWidget);
       expect(find.byKey(ValueKey('contact-card-${ada.id}')), findsNothing);
@@ -487,7 +510,9 @@ Future<void> main() async {
       expect(sharePlatform.params, hasLength(1));
       final exportParams = sharePlatform.params.single;
       expect(exportParams.fileNameOverrides, ['contacts.vcf']);
-      final exported = await File(exportParams.files!.single.path).readAsString();
+      final exported = await File(
+        exportParams.files!.single.path,
+      ).readAsString();
       expect(exported, contains('FN:Notees Lab\r\n'));
       expect(exported, contains('KIND:org\r\n'));
       expect(exported, isNot(contains('FN:Ada Lovelace')));
@@ -519,7 +544,10 @@ Future<void> main() async {
       for (final id in [ada.id, lab.id]) {
         await auth.syncService!.emitLocal(
           opType: 'object.delete',
-          payload: OperationPayloads.objectDelete(objectId: id, permanent: true),
+          payload: OperationPayloads.objectDelete(
+            objectId: id,
+            permanent: true,
+          ),
           affectedNodeIds: [id],
         );
       }
@@ -535,9 +563,191 @@ Future<void> main() async {
       return;
     }
 
+    await step('vCard import', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final contacts = ContactService(repo);
+      final importDir = Directory.systemTemp.createTempSync(
+        'notees_vcard_import',
+      );
+      final source = File('${importDir.path}/address-book.vcf');
+      const cards = [
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'UID:ada-1',
+        'FN:Ada Lovelace',
+        'N:Lovelace;Ada;;;',
+        'ORG:Notees Lab',
+        'TITLE:Mathematician',
+        'EMAIL;TYPE=work:ada@example.com',
+        'TEL;TYPE=cell:+34 600 000 000',
+        'URL:https://example.com',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:4.0',
+        'UID:lab-1',
+        'FN:Notees Lab',
+        'KIND:org',
+        'EMAIL;TYPE=work:hello@notees.org',
+        'END:VCARD',
+      ];
+      source.writeAsStringSync('${cards.join('\r\n')}\r\n', flush: true);
+      final previousPicker = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _AuditFileSelectorPlatform([source.path]);
+      addTearDown(() {
+        FileSelectorPlatform.instance = previousPicker;
+        importDir.deleteSync(recursive: true);
+      });
+
+      Future<void> captureImport(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      Future<void> importSource() async {
+        await tester.tap(find.byKey(const ValueKey('contact-import')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text('Import contacts')),
+          maxSteps: 100,
+          waitingFor: 'the vCard dry run',
+        );
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.contacts);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('contact-search'))),
+        waitingFor: 'the Contacts hub',
+      );
+      await importSource();
+      expect(find.text('New contacts (2)'), findsOneWidget);
+      await captureImport('04b1-vcard-preview', '390x844');
+      await captureImport('04b2-vcard-preview-tablet', '768x1024');
+      await captureImport('04b3-vcard-preview-desktop', '1440x900');
+      await tester.tap(find.byKey(const ValueKey('import-apply')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.textContaining('vCard writes applied')),
+        maxSteps: 100,
+        waitingFor: 'the completed import',
+      );
+      final created = await contacts.listContacts();
+      expect(created, hasLength(2));
+      final ada = created.singleWhere(
+        (contact) => contact.title == 'Ada Lovelace',
+      );
+      final lab = created.singleWhere(
+        (contact) => contact.title == 'Notees Lab',
+      );
+      expect(ada.organizations, ['Notees Lab']);
+
+      await importSource();
+      expect(find.text('No changes'), findsOneWidget);
+      final noChanges = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('import-apply')),
+      );
+      expect(noChanges.onPressed, isNull);
+      Navigator.of(tester.element(find.text('Cancel'))).pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      await contacts.setChannel(
+        ada.id,
+        SystemPropertyUuids.email,
+        ContactChannel(
+          elementId: ada.emails.single.elementId,
+          idx: ada.emails.single.idx,
+          text: 'local@example.com',
+          kind: 'home',
+          metadata: ada.emails.single.metadata,
+        ),
+      );
+      final conflicted = File('${importDir.path}/conflicts.vcf');
+      conflicted.writeAsStringSync(
+        source.readAsStringSync().replaceAll('Ada Lovelace', 'Ada Changed'),
+        flush: true,
+      );
+      FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+        conflicted.path,
+      ]);
+      await importSource();
+      expect(
+        find.textContaining('title: Ada Lovelace → Ada Changed · kept'),
+        findsOneWidget,
+      );
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey('import-source-wins')),
+          )
+          .onChanged!(true);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('title: Ada Lovelace → Ada Changed · replaced'),
+        findsOneWidget,
+      );
+      await captureImport('04b4-vcard-source-wins', '390x844');
+      await tester.tap(find.byKey(const ValueKey('import-apply')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.textContaining('vCard writes applied')),
+        maxSteps: 100,
+        waitingFor: 'the completed source-wins import',
+      );
+      final changed = (await contacts.listContacts()).singleWhere(
+        (contact) => contact.id == ada.id,
+      );
+      expect(changed.title, 'Ada Changed');
+      expect(changed.emails.single.text, 'ada@example.com');
+
+      final labOnly = File('${importDir.path}/lab-only.vcf');
+      labOnly.writeAsStringSync(
+        '${cards.sublist(11).join('\r\n')}\r\n',
+        flush: true,
+      );
+      FileSelectorPlatform.instance = _AuditFileSelectorPlatform([
+        labOnly.path,
+      ]);
+      await importSource();
+      expect(find.textContaining('Vanished from file — kept'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Cancel'))).pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        (await contacts.listContacts()).map((contact) => contact.id),
+        containsAll([ada.id, lab.id]),
+      );
+      for (final id in [ada.id, lab.id]) {
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: id,
+            permanent: true,
+          ),
+          affectedNodeIds: [id],
+        );
+      }
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_IMPORT_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the vCard import walk must complete every step',
+      );
+      return;
+    }
+
     await step('Assets hub', () async {
       if (serverMode) return;
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       final assetDir = Directory.systemTemp.createTempSync('notees_asset_hub');
       final png = File('${assetDir.path}/audit-gallery.png')
         ..writeAsBytesSync(
@@ -546,16 +756,23 @@ Future<void> main() async {
           ),
           flush: true,
         );
-      final audio = File('${assetDir.path}/audit-voice.m4a')
-        ..writeAsBytesSync(const [0, 0, 0, 24, 102, 116, 121, 112], flush: true);
+      final audio = File(
+        '${assetDir.path}/audit-voice.m4a',
+      )..writeAsBytesSync(const [0, 0, 0, 24, 102, 116, 121, 112], flush: true);
       final pdf = File('${assetDir.path}/audit-paper.pdf')
         ..writeAsBytesSync(const [37, 80, 68, 70, 45, 49, 46, 52], flush: true);
       final previousPicker = FileSelectorPlatform.instance;
-      final picker = _AuditFileSelectorPlatform([png.path, audio.path, pdf.path]);
+      final picker = _AuditFileSelectorPlatform([
+        png.path,
+        audio.path,
+        pdf.path,
+      ]);
       FileSelectorPlatform.instance = picker;
       addTearDown(() => FileSelectorPlatform.instance = previousPicker);
       final sharePlatform = _AuditSharePlatform();
-      AssetsScreen.debugShareClient = share_plus.SharePlus.custom(sharePlatform);
+      AssetsScreen.debugShareClient = share_plus.SharePlus.custom(
+        sharePlatform,
+      );
       addTearDown(() {
         AssetsScreen.debugShareClient = null;
         assetDir.deleteSync(recursive: true);
@@ -585,13 +802,18 @@ Future<void> main() async {
       );
       expect(picker.multiple, isTrue);
       expect(find.text('3 assets'), findsOneWidget);
-      final uploadedNodes = await repo.fetchClassMembers(SystemClassUuids.asset);
+      final uploadedNodes = await repo.fetchClassMembers(
+        SystemClassUuids.asset,
+      );
       expect(uploadedNodes, hasLength(3));
       await captureAssets('03a1-assets-gallery', '390x844');
       await captureAssets('03a2-assets-gallery-tablet', '768x1024');
       await captureAssets('03a3-assets-gallery-desktop', '1440x900');
 
-      await tester.enterText(find.byKey(const ValueKey('asset-search')), 'voice');
+      await tester.enterText(
+        find.byKey(const ValueKey('asset-search')),
+        'voice',
+      );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('1 asset'), findsOneWidget);
       expect(find.text('audit-voice.m4a'), findsOneWidget);
@@ -625,9 +847,15 @@ Future<void> main() async {
       expect(sharedParams.files, hasLength(1));
       expect(sharedParams.files!.single.mimeType, 'image/png');
       expect(File(sharedParams.files!.single.path).existsSync(), isTrue);
-      expect(sharedParams.files!.single.path.endsWith('/audit-gallery.png'), isTrue);
+      expect(
+        sharedParams.files!.single.path.endsWith('/audit-gallery.png'),
+        isTrue,
+      );
 
-      await tester.enterText(find.byKey(const ValueKey('asset-search')), 'voice');
+      await tester.enterText(
+        find.byKey(const ValueKey('asset-search')),
+        'voice',
+      );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byTooltip('Actions for audit-voice.m4a'));
       await tester.pump(const Duration(milliseconds: 300));
@@ -666,9 +894,13 @@ Future<void> main() async {
 
     await step('RR5 repeat editor', () async {
       if (serverMode) return;
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
-      final task = (await repo.searchNodes('Submit the expense report'))
-          .singleWhere((node) => node.displayName == 'Submit the expense report');
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final task = (await repo.searchNodes(
+        'Submit the expense report',
+      )).singleWhere((node) => node.displayName == 'Submit the expense report');
       final originalRows = await repo.fetchEffectiveProperties(task.uuid);
       final originalRepeat = originalRows
           .where(
@@ -696,7 +928,9 @@ Future<void> main() async {
         propertySchemaId: SystemPropertyUuids.repeat,
         value: 'RRULE:FREQ=DAILY',
         metadata: {
-          'exdates': [DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1)))],
+          'exdates': [
+            DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1))),
+          ],
           'completedOccurrences': [DateFormat('yyyy-MM-dd').format(today)],
         },
       );
@@ -707,10 +941,7 @@ Future<void> main() async {
               widget is PropertyValueCell &&
               widget.property.uuid == SystemPropertyUuids.repeat,
         );
-        await Scrollable.ensureVisible(
-          tester.element(cell),
-          alignment: 0.25,
-        );
+        await Scrollable.ensureVisible(tester.element(cell), alignment: 0.25);
         await tester.pump(const Duration(milliseconds: 300));
       }
 
@@ -746,7 +977,15 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.enterText(find.byKey(const ValueKey('repeat-count')), '4');
       await tester.pump(const Duration(milliseconds: 1000));
-      final todayCode = const ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][today.weekday - 1];
+      final todayCode = const [
+        'MO',
+        'TU',
+        'WE',
+        'TH',
+        'FR',
+        'SA',
+        'SU',
+      ][today.weekday - 1];
       final expectedRule = 'RRULE:FREQ=WEEKLY;BYDAY=$todayCode;COUNT=4';
       final editedRows = await repo.fetchEffectiveProperties(task.uuid);
       final edited = editedRows.singleWhere(
@@ -754,7 +993,9 @@ Future<void> main() async {
       );
       expect(edited.value, expectedRule);
       expect(edited.metadata, {
-        'exdates': [DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1)))],
+        'exdates': [
+          DateFormat('yyyy-MM-dd').format(today.add(const Duration(days: 1))),
+        ],
         'completedOccurrences': [DateFormat('yyyy-MM-dd').format(today)],
       });
       expect(find.textContaining('ends after 4 occurrences'), findsOneWidget);
@@ -906,10 +1147,12 @@ Future<void> main() async {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('group-add-Class')),
         100,
-        scrollable: find.descendant(
+        scrollable: find
+            .descendant(
           of: find.byType(BottomSheet),
           matching: find.byType(Scrollable),
-        ).last,
+            )
+            .last,
       );
       await tester.tap(find.byKey(const ValueKey('group-add-Class')));
       await tester.pump(const Duration(milliseconds: 300));
@@ -951,7 +1194,10 @@ Future<void> main() async {
 
     await step('ranked board', () async {
       if (serverMode) return;
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       Future<void> captureBoard(String name, String size) async {
         await pause('$name-resize', size: size);
         await tester.pump(const Duration(milliseconds: 600));
@@ -959,8 +1205,9 @@ Future<void> main() async {
         await capture(name);
       }
 
-      final expense = (await repo.searchNodes('Submit the expense report'))
-          .singleWhere((node) => node.displayName == 'Submit the expense report');
+      final expense = (await repo.searchNodes(
+        'Submit the expense report',
+      )).singleWhere((node) => node.displayName == 'Submit the expense report');
       await auth.syncService!.emitLocal(
         opType: 'workspace.feature.set',
         payload: OperationPayloads.workspaceFeatureSet(
@@ -982,10 +1229,7 @@ Future<void> main() async {
         find.byType(TextField).first,
         'Submit the expense report',
       );
-      await waitUntil(
-        tester,
-        () => tester.any(find.byTooltip('Change view')),
-      );
+      await waitUntil(tester, () => tester.any(find.byTooltip('Change view')));
       await tester.tap(find.byTooltip('Change view'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Kanban'));
@@ -1008,23 +1252,20 @@ Future<void> main() async {
           'board-column-prop:${SystemPropertyUuids.taskStatus}:${doingOption.uuid}',
         ),
       );
-      await Scrollable.ensureVisible(
-        tester.element(card),
-        alignment: 0.35,
-      );
+      await Scrollable.ensureVisible(tester.element(card), alignment: 0.35);
       await tester.pump(const Duration(milliseconds: 300));
       final gesture = await tester.startGesture(tester.getCenter(card));
       await tester.pump(const Duration(milliseconds: 400));
-      await Scrollable.ensureVisible(
-        tester.element(column),
-        alignment: 0.35,
-      );
+      await Scrollable.ensureVisible(tester.element(column), alignment: 0.35);
       await tester.pump(const Duration(milliseconds: 300));
       await gesture.moveTo(tester.getCenter(column));
       await gesture.up();
       await tester.pump(const Duration(milliseconds: 1200));
       final moved = await repo.fetchNode(expense.uuid);
-      expect(moved.properties[SystemPropertyUuids.taskStatus], doingOption.uuid);
+      expect(
+        moved.properties[SystemPropertyUuids.taskStatus],
+        doingOption.uuid,
+      );
       final rankId = auth.syncService!.undoJournal.history.isEmpty
           ? null
           : (await repo.fetchPropertySchemas())
@@ -1038,10 +1279,11 @@ Future<void> main() async {
       await captureBoard('09b2-ranked-move-tablet', '768x1024');
       await captureBoard('09b2-ranked-move-desktop', '1440x900');
 
-      final weekly = (await repo.searchNodes('Weekly sync with Sam')).singleWhere(
-        (node) => node.displayName == 'Weekly sync with Sam',
-      );
-      final weeklyOriginalStatus = weekly.properties[SystemPropertyUuids.taskStatus];
+      final weekly = (await repo.searchNodes(
+        'Weekly sync with Sam',
+      )).singleWhere((node) => node.displayName == 'Weekly sync with Sam');
+      final weeklyOriginalStatus =
+          weekly.properties[SystemPropertyUuids.taskStatus];
       await auth.syncService!.setPropertyValue(
         objectId: weekly.uuid,
         propertySchemaId: SystemPropertyUuids.taskStatus,
@@ -1053,7 +1295,10 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Set WIP limit'));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.enterText(find.byKey(const ValueKey('board-wip-input')), '1');
+      await tester.enterText(
+        find.byKey(const ValueKey('board-wip-input')),
+        '1',
+      );
       await tester.tap(find.byKey(const ValueKey('board-wip-save')));
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('2/1'), findsOneWidget);
@@ -1074,7 +1319,9 @@ Future<void> main() async {
       );
       await repo.moveBoardCard(reviewPlan.writes);
       expect(
-        (await repo.fetchNode(expense.uuid)).properties[SystemPropertyUuids.taskStatus],
+        (await repo.fetchNode(
+          expense.uuid,
+        )).properties[SystemPropertyUuids.taskStatus],
         reviewingOption.uuid,
       );
       await tester.tap(find.byTooltip('Column actions Pending'));
@@ -1174,7 +1421,10 @@ Future<void> main() async {
           );
 
       Future<void> revealBlock(Finder finder) async {
-        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.35);
+          await Scrollable.ensureVisible(
+            tester.element(finder),
+            alignment: 0.35,
+          );
         await tester.pump(const Duration(milliseconds: 300));
       }
 
@@ -1451,7 +1701,9 @@ Future<void> main() async {
           find.byKey(const ValueKey('save-property-settings')),
         );
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+          await tester.tap(
+            find.byKey(const ValueKey('save-property-settings')),
+          );
         await tester.pump(const Duration(milliseconds: 900));
         expect(find.text('Audit renamed'), findsWidgets);
         await tester.tap(find.byType(DropdownButtonFormField<String>));
@@ -1517,7 +1769,9 @@ Future<void> main() async {
           find.byKey(const ValueKey('property-default-value')),
         );
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.byKey(const ValueKey('property-default-value')));
+          await tester.tap(
+            find.byKey(const ValueKey('property-default-value')),
+          );
         await tester.pump(const Duration(milliseconds: 300));
         final thirdDefaultOption = find.byKey(
           ValueKey('default-option-$thirdOptionId'),
@@ -1536,7 +1790,9 @@ Future<void> main() async {
           find.byKey(const ValueKey('save-property-settings')),
         );
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+          await tester.tap(
+            find.byKey(const ValueKey('save-property-settings')),
+          );
         await tester.pump(const Duration(milliseconds: 900));
         final withDefault = (await scopeRepo.fetchAssignableProperties(
           readingList.uuid,
@@ -1625,7 +1881,9 @@ Future<void> main() async {
           find.byKey(const ValueKey('property-convert-submit')),
         );
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.tap(find.byKey(const ValueKey('property-convert-submit')));
+          await tester.tap(
+            find.byKey(const ValueKey('property-convert-submit')),
+          );
         await tester.pump(const Duration(milliseconds: 1200));
         expect(find.textContaining('0 values copied'), findsOneWidget);
         await captureAt('02h4y-property-convert-result', '390x844');
@@ -1712,7 +1970,9 @@ Future<void> main() async {
           parentClassPick,
           240,
           scrollable: find.descendant(
-            of: find.byKey(const ValueKey('class-pick-list-Add parent class')),
+              of: find.byKey(
+                const ValueKey('class-pick-list-Add parent class'),
+              ),
             matching: find.byType(Scrollable),
           ),
         );
@@ -1738,7 +1998,10 @@ Future<void> main() async {
           name: 'Audit inherited binding',
           type: 'text',
         );
-        await scopeRepo.setClassProperty(parentClassId, inheritedProperty.uuid);
+          await scopeRepo.setClassProperty(
+            parentClassId,
+            inheritedProperty.uuid,
+          );
         final bindingProperty = await scopeRepo.createPropertySchema(
           name: 'Audit binding candidate',
           type: 'text',
@@ -1815,7 +2078,9 @@ Future<void> main() async {
           find.byTooltip('Remove Audit binding candidate from class'),
         );
         await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.byKey(const ValueKey('confirm-remove-binding')));
+          await tester.tap(
+            find.byKey(const ValueKey('confirm-remove-binding')),
+          );
         await tester.pump(const Duration(milliseconds: 700));
         expect(
           (await scopeRepo.fetchClassBindingDefinitions(childClassId)).direct,
@@ -1919,7 +2184,8 @@ Future<void> main() async {
         await captureAt('02h5k-templates', '390x844');
         await captureAt('02h5l-templates-tablet', '768x1024');
         await captureAt('02h5m-templates-desktop', '1440x900');
-        final targetChildrenBefore = (await auth.syncService!.cache.getChildren(
+          final targetChildrenBefore =
+              (await auth.syncService!.cache.getChildren(
           readingList.uuid,
         )).map((node) => node.uuid).toSet();
         await revealBlock(find.byKey(ValueKey('apply-template-$templateId')));
@@ -1978,8 +2244,9 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 300));
         await waitUntil(
           tester,
-          () =>
-              tester.any(find.byKey(const ValueKey('template-variable-name'))),
+            () => tester.any(
+              find.byKey(const ValueKey('template-variable-name')),
+            ),
           waitingFor: 'the template variable sheet',
         );
         await tester.enterText(
@@ -1992,7 +2259,9 @@ Future<void> main() async {
         );
         await tester.pump(const Duration(milliseconds: 1500));
         final generatedRows =
-            (await scopeRepo.fetchEffectiveProperties(readingList.uuid)).where(
+              (await scopeRepo.fetchEffectiveProperties(
+                readingList.uuid,
+              )).where(
               (row) =>
                   row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
                   row.source == 'authored',
@@ -2002,16 +2271,19 @@ Future<void> main() async {
           (generatedRows.single.value as Map<String, dynamic>)['nodeId'],
           templateId,
         );
-        final clonedChildren = (await auth.syncService!.cache.getChildren(
-          readingList.uuid,
-        )).where((node) => !targetChildrenBefore.contains(node.uuid)).toList();
+          final clonedChildren =
+              (await auth.syncService!.cache.getChildren(readingList.uuid))
+                  .where((node) => !targetChildrenBefore.contains(node.uuid))
+                  .toList();
         expect(clonedChildren, hasLength(1));
         expect(clonedChildren.single.name, contains('Captured World'));
         expect(
           (await scopeRepo.fetchNode(readingList.uuid)).displayName,
           'Reading list',
         );
-        await revealBlock(find.byKey(ValueKey('unbind-template-$templateId')));
+          await revealBlock(
+            find.byKey(ValueKey('unbind-template-$templateId')),
+          );
         await tester.tap(find.byKey(ValueKey('unbind-template-$templateId')));
         await tester.pump(const Duration(milliseconds: 700));
         expect(await scopeRepo.fetchTemplateBindings(parentClassId), isEmpty);
@@ -2091,7 +2363,10 @@ Future<void> main() async {
         await revealBlock(find.text('Local graph', skipOffstage: false).last);
         await tester.tap(find.text('Local graph').last);
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('No connected nodes within 2 levels'), findsOneWidget);
+          expect(
+            find.text('No connected nodes within 2 levels'),
+            findsOneWidget,
+          );
         await captureAt('02h5-local-graph-empty', '390x844');
         await tester.tap(find.text('Local graph'));
         await tester.pump(const Duration(milliseconds: 300));
@@ -2125,7 +2400,10 @@ Future<void> main() async {
         await tester.tap(find.text('Activity'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.ensureVisible(find.text('Comments'));
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, -160),
+          );
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Comments'));
         await tester.pump(const Duration(milliseconds: 500));
@@ -2161,7 +2439,9 @@ Future<void> main() async {
         await tester.tap(find.text('Restore this version'));
         await tester.pump(const Duration(milliseconds: 1000));
         expect(
-          (await auth.syncService!.nodeHistory(dateToDayUuid(DateTime.now()))),
+            (await auth.syncService!.nodeHistory(
+              dateToDayUuid(DateTime.now()),
+            )),
           hasLength(historyBeforeRestore + 1),
         );
         await waitUntil(
@@ -2169,7 +2449,10 @@ Future<void> main() async {
           () => tester.any(find.byTooltip('View: outline')),
           waitingFor: 'the editor to reload after restoring a version',
         );
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, 1400));
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, 1400),
+          );
         await tester.pump(const Duration(milliseconds: 300));
       }
       if (!serverMode) {
@@ -2263,7 +2546,9 @@ Future<void> main() async {
         await revealBlock(
           blockText('Call Sam about the Atlas backup schedule'),
         );
-        await tester.tap(blockText('Call Sam about the Atlas backup schedule'));
+          await tester.tap(
+            blockText('Call Sam about the Atlas backup schedule'),
+          );
         await tester.pump(const Duration(milliseconds: 300));
         messenger.setMockMethodCallHandler(SystemChannels.platform, (
           call,
@@ -2370,8 +2655,9 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 900));
         await waitUntil(
           tester,
-          () =>
-              tester.any(find.textContaining('Shelve · $expectedShelveCount')),
+            () => tester.any(
+              find.textContaining('Shelve · $expectedShelveCount'),
+            ),
           waitingFor: 'Reading list to join the existing shelve entries',
         );
         await waitUntil(
@@ -2426,7 +2712,6 @@ Future<void> main() async {
         expect(find.textContaining('Shelve ·'), findsNothing);
       }
     });
-
     }
 
     if (env['NOTEES_AUDIT_TABLE_ONLY'] != '1') {
@@ -2484,12 +2769,15 @@ Future<void> main() async {
         'Library',
       );
       await captureTemplate('02t1-template-create-variables', '390x844');
-      await tester.tap(find.byKey(const ValueKey('apply-template-variables')));
+        await tester.tap(
+          find.byKey(const ValueKey('apply-template-variables')),
+        );
       await tester.pump(const Duration(milliseconds: 1500));
       final createdPages = (await repo.searchNodes('Create Library'))
           .where(
             (node) =>
-                node.parentUuid == null && node.name.contains('Create Library'),
+                  node.parentUuid == null &&
+                  node.name.contains('Create Library'),
           )
           .toList();
       expect(createdPages, hasLength(1));
@@ -2542,7 +2830,8 @@ Future<void> main() async {
         of: find.byType(BlockTreeEditor).last,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is RichText && widget.text.toPlainText().trim().isNotEmpty,
+                widget is RichText &&
+                widget.text.toPlainText().trim().isNotEmpty,
         ),
       );
       await tester.ensureVisible(block.first);
@@ -2572,7 +2861,9 @@ Future<void> main() async {
         find.byKey(const ValueKey('template-variable-name')),
         'Slash',
       );
-      await tester.tap(find.byKey(const ValueKey('apply-template-variables')));
+        await tester.tap(
+          find.byKey(const ValueKey('apply-template-variables')),
+        );
       await tester.pump(const Duration(milliseconds: 1500));
       final slashPages = (await repo.searchNodes('Create Slash'))
           .where(
@@ -2615,7 +2906,6 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 500));
       await ensureNav(tester);
     });
-
     }
 
     await step('native table grid', () async {
@@ -2632,10 +2922,7 @@ Future<void> main() async {
       }
 
       Future<void> revealTableTarget(Finder finder) async {
-        await Scrollable.ensureVisible(
-          tester.element(finder),
-          alignment: 0.35,
-        );
+        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.35);
         await tester.pump(const Duration(milliseconds: 300));
       }
 
@@ -2697,10 +2984,7 @@ Future<void> main() async {
       debugPrint(
         'TABLE-MESSAGES: ${tester.widgetList<SnackBar>(find.byType(SnackBar)).map((bar) => bar.content).toList()}',
       );
-      expect(
-        find.byType(TableGridEditor, skipOffstage: false),
-        findsOneWidget,
-      );
+      expect(find.byType(TableGridEditor, skipOffstage: false), findsOneWidget);
 
       final createdContainer = createdChildren.singleWhere(
         (node) => node.classesUuid.contains(SystemClassUuids.table),

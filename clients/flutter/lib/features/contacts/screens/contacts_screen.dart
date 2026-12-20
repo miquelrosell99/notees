@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import '../../../core/routing/router.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/contact_entry.dart';
 import '../../../domain/services/contact_service.dart';
+import '../../../domain/services/vcard_import.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../../../shared/widgets/skeletons.dart';
@@ -42,6 +44,9 @@ typedef ContactChannelRemover =
 typedef ContactOpener = Future<void> Function(ContactEntry contact);
 typedef ContactShareHandler =
     Future<void> Function(String text, List<String> losses);
+typedef ContactImportPlanner =
+    Future<VCardImportPlan> Function(String text, {bool sourceWins});
+typedef ContactImportApplier = Future<void> Function(VCardImportPlan plan);
 
 class ContactsScreen extends StatefulWidget {
   const ContactsScreen({
@@ -52,6 +57,8 @@ class ContactsScreen extends StatefulWidget {
     this.channelRemover,
     this.opener,
     this.shareHandler,
+    this.importPlanner,
+    this.importApplier,
   });
 
   @visibleForTesting
@@ -63,6 +70,8 @@ class ContactsScreen extends StatefulWidget {
   final ContactChannelRemover? channelRemover;
   final ContactOpener? opener;
   final ContactShareHandler? shareHandler;
+  final ContactImportPlanner? importPlanner;
+  final ContactImportApplier? importApplier;
 
   @override
   State<ContactsScreen> createState() => _ContactsScreenState();
@@ -328,6 +337,62 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
   }
 
+  Future<void> _import() async {
+    final files = await openFiles(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'vCard', extensions: ['vcf', 'vcard']),
+      ],
+    );
+    if (files.isEmpty || !mounted) return;
+    try {
+      final text = await files.first.readAsString();
+      final planner = widget.importPlanner ?? _planProductionImport;
+      final initial = await planner(text, sourceWins: false);
+      if (!mounted) return;
+      final plan = await showModalBottomSheet<VCardImportPlan>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => VCardImportSheet(
+          initialPlan: initial,
+          sourceText: text,
+          planner: planner,
+        ),
+      );
+      if (plan == null || !mounted) return;
+      final applier = widget.importApplier ?? _applyProductionImport;
+      await applier(plan);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${plan.ops.length} vCard writes applied')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not import vCard: $error')),
+        );
+      }
+    }
+  }
+
+  Future<VCardImportPlan> _planProductionImport(
+    String text, {
+    bool sourceWins = false,
+  }) {
+    final auth = context.read<AuthProvider>();
+    return VCardImportService(
+      NodeRepository(dio: auth.dio!, syncService: auth.syncService),
+    ).plan(text, sourceWins: sourceWins);
+  }
+
+  Future<void> _applyProductionImport(VCardImportPlan plan) {
+    final auth = context.read<AuthProvider>();
+    return VCardImportService(
+      NodeRepository(dio: auth.dio!, syncService: auth.syncService),
+    ).apply(plan);
+  }
+
   Future<void> _export() async {
     final result = serializeContactsVCard(
       _visible,
@@ -364,6 +429,12 @@ class _ContactsScreenState extends State<ContactsScreen> {
       appBar: AppBar(
         title: const Text('Contacts'),
         actions: [
+          IconButton(
+            key: const ValueKey('contact-import'),
+            tooltip: 'Import vCard',
+            onPressed: _import,
+            icon: Icon(MdiIcons.import),
+          ),
           IconButton(
             key: const ValueKey('contact-export'),
             tooltip: 'Export vCard',
@@ -841,6 +912,194 @@ class _ContactChannelSheetState extends State<_ContactChannelSheet> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class VCardImportSheet extends StatefulWidget {
+  const VCardImportSheet({
+    super.key,
+    required this.initialPlan,
+    required this.sourceText,
+    required this.planner,
+  });
+
+  final VCardImportPlan initialPlan;
+  final String sourceText;
+  final ContactImportPlanner planner;
+
+  @override
+  State<VCardImportSheet> createState() => _VCardImportSheetState();
+}
+
+class _VCardImportSheetState extends State<VCardImportSheet> {
+  late VCardImportPlan _plan = widget.initialPlan;
+  bool _sourceWins = false;
+  bool _planning = false;
+
+  Future<void> _replan(bool sourceWins) async {
+    setState(() {
+      _sourceWins = sourceWins;
+      _planning = true;
+    });
+    final next = await widget.planner(
+      widget.sourceText,
+      sourceWins: sourceWins,
+    );
+    if (!mounted) return;
+    setState(() {
+      _plan = next;
+      _planning = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = _plan;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Import contacts',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${plan.ops.length} planned writes · review before applying',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              SwitchListTile(
+                key: const ValueKey('import-source-wins'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Source wins on conflicts'),
+                subtitle: const Text(
+                  'Replace differing local values only where shown',
+                ),
+                value: _sourceWins,
+                onChanged: _planning ? null : _replan,
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    if (_planning) const LinearProgressIndicator(),
+                    if (plan.creates.isNotEmpty)
+                      _ImportSection(
+                        title: 'New contacts (${plan.creates.length})',
+                        entries: [
+                          for (final create in plan.creates)
+                            '${create.title} · ${create.kind.name}',
+                        ],
+                      ),
+                    if (plan.fills.isNotEmpty)
+                      _ImportSection(
+                        title: 'Filled fields (${plan.fills.length})',
+                        entries: [
+                          for (final fill in plan.fills)
+                            '${fill.title} · ${fill.fields.join(', ')}',
+                        ],
+                      ),
+                    if (plan.conflicts.isNotEmpty)
+                      _ImportSection(
+                        title: 'Conflicts (${plan.conflicts.length})',
+                        entries: [
+                          for (final conflict in plan.conflicts)
+                            '${conflict.title} · ${conflict.field}: ${conflict.current} → ${conflict.incoming} · ${conflict.resolution}',
+                        ],
+                      ),
+                    if (plan.duplicates.isNotEmpty)
+                      _ImportSection(
+                        title:
+                            'Possible duplicates (${plan.duplicates.length})',
+                        entries: [
+                          for (final duplicate in plan.duplicates)
+                            '${duplicate.incomingTitle} ↔ ${duplicate.existingTitle} · ${duplicate.reason}',
+                        ],
+                      ),
+                    if (plan.vanished.isNotEmpty)
+                      _ImportSection(
+                        title:
+                            'Vanished from file — kept (${plan.vanished.length})',
+                        entries: [
+                          for (final entry in plan.vanished) entry.title,
+                        ],
+                      ),
+                    if (plan.malformed.isNotEmpty)
+                      _ImportSection(
+                        title: 'Malformed cards (${plan.malformed.length})',
+                        entries: [
+                          for (final issue in plan.malformed)
+                            'Card ${issue.index}: ${issue.message}',
+                        ],
+                      ),
+                    if (plan.losses.isNotEmpty)
+                      _ImportSection(
+                        title: 'Reported losses (${plan.losses.length})',
+                        entries: [
+                          for (final loss in plan.losses)
+                            '${loss.title} · ${loss.entries.join(', ')}',
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const ValueKey('import-apply'),
+                    onPressed: plan.hasChanges && !_planning
+                        ? () => Navigator.of(context).pop(plan)
+                        : null,
+                    icon: Icon(MdiIcons.import),
+                    label: Text(plan.hasChanges ? 'Import' : 'No changes'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ImportSection extends StatelessWidget {
+  const _ImportSection({required this.title, required this.entries});
+
+  final String title;
+  final List<String> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 4),
+          for (final entry in entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(entry, style: Theme.of(context).textTheme.bodySmall),
+            ),
         ],
       ),
     );
