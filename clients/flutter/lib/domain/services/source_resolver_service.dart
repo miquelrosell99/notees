@@ -222,13 +222,34 @@ class SourceResolverService implements SourceResolverApi {
   /// app's authenticated client (baseUrl `<server>/api`, the workspace +
   /// credential ride the interceptors).
   @override
-  Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput) async {
+  Future<ResolvedSourceRecord> resolve(Dio dio, String rawInput) {
     final doi = normalizeDoi(rawInput);
+    return _resolve(dio, {'doi': doi}, 'DOI $doi');
+  }
+
+  Future<ResolvedSourceRecord> resolveIdentifier(Dio dio, String rawInput) {
+    try {
+      final doi = normalizeDoi(rawInput);
+      return _resolve(dio, {'doi': doi}, 'DOI $doi');
+    } on FormatException {
+      final pmid = rawInput.trim();
+      if (!RegExp(r'^\d{1,20}$').hasMatch(pmid)) {
+        throw const FormatException('not a DOI or PMID');
+      }
+      return _resolve(dio, {'pmid': pmid}, 'PMID $pmid');
+    }
+  }
+
+  Future<ResolvedSourceRecord> _resolve(
+    Dio dio,
+    Map<String, String> query,
+    String identifier,
+  ) async {
     final Response<Map<String, dynamic>> response;
     try {
       response = await dio.get<Map<String, dynamic>>(
         '/resolve',
-        queryParameters: {'doi': doi},
+        queryParameters: query,
       );
     } on DioException catch (error) {
       final status = error.response?.statusCode;
@@ -238,7 +259,7 @@ class SourceResolverService implements SourceResolverApi {
           : null;
       if (status == 404) {
         throw SourceResolveException(
-          'No metadata found for DOI $doi',
+          'No metadata found for $identifier',
           isNotFound: true,
         );
       }
@@ -254,7 +275,7 @@ class SourceResolverService implements SourceResolverApi {
       }
       throw SourceResolveException(
         message ??
-            'Could not resolve the DOI (${error.message ?? 'network error'}).',
+            'Could not resolve $identifier (${error.message ?? 'network error'}).',
       );
     }
     final data = response.data;
@@ -475,17 +496,17 @@ class SourceResolverService implements SourceResolverApi {
   }
 
   static String? _schemaUuidOf(String name) => switch (name) {
-        'doi' => SystemPropertyUuids.doi,
-        'isbn' => SystemPropertyUuids.isbn,
-        'pmid' => SystemPropertyUuids.pmid,
-        'pmcid' => SystemPropertyUuids.pmcid,
-        'url' => SystemPropertyUuids.url,
-        'publisher' => SystemPropertyUuids.publisher,
-        'authors' => SystemPropertyUuids.authors,
-        'editors' => SystemPropertyUuids.editors,
-        'publicationDate' => SystemPropertyUuids.publicationDate,
-        _ => null,
-      };
+    'doi' => SystemPropertyUuids.doi,
+    'isbn' => SystemPropertyUuids.isbn,
+    'pmid' => SystemPropertyUuids.pmid,
+    'pmcid' => SystemPropertyUuids.pmcid,
+    'url' => SystemPropertyUuids.url,
+    'publisher' => SystemPropertyUuids.publisher,
+    'authors' => SystemPropertyUuids.authors,
+    'editors' => SystemPropertyUuids.editors,
+    'publicationDate' => SystemPropertyUuids.publicationDate,
+    _ => null,
+  };
 
   Future<void> _setProperty(
     String nodeUuid,

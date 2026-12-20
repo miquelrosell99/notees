@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | Native library + duplicate merge + Literature Matrix + Research comparisons | Hub, merging, and matrix shipped; metadata/settings remain |
+| Sources | Full Zotero-style hub/resolver/settings | Native library + duplicate merge + Literature Matrix + detail editing + settings + reading tracker | Hub, merging, matrix, details, and settings shipped |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -791,14 +791,21 @@ overlay/widget behavior still needs an Android device pass.
   materializes the complete Research vocabulary (classes, 15 schemas, seven
   bindings, both templates) with convergence on re-run, then opens a classed
   comparison with one live embed per picked source.
-- Sixteen Sources regressions cover the real projection, hidden types,
+- Detail sheets edit titles and typed properties, resolve DOI/PMID through
+  the shared transport, and fill only empty fields before confirmed trash.
+  Sources settings merge pattern/resolver/reading settings without key
+  clobbering, expose all 39 type switches, and install the four reading
+  schemas once. Completion, resume, and abandon reasons preserve canonical
+  first/last/abandon date semantics.
+- Twenty Sources regressions cover the real projection, hidden types,
   responsive library behavior, detection, every merge leg, stale refusal,
   one-batch undo, matrix fields/rows/CSV/deep links, complete Research
-  installation, ordered comparison embeds, live prose rendering, and
-  autosave preservation. Full
-  `flutter test` passes 1,778 tests and `flutter analyze` is clean. The strict real walk exercises
-  deep links, filtering, search, source opening, hidden types, duplicate
-  preview/merge/trash/undo, matrix/CSV/Research/comparison, finishing with
+  installation, ordered comparison embeds, live prose rendering, autosave
+  preservation, detail editing, metadata refresh, settings, and reading
+  dates. Full `flutter test` passes 1,782 tests and `flutter analyze` is
+  clean. The strict real walk exercises deep links, filtering, search,
+  title/fetch/open, hidden types, duplicate preview/merge/trash/undo,
+  matrix/CSV/Research/comparison, and settings/reading, finishing with
   `stepFailed=false`. Reviewed
   `captures/after-sources/04c1-sources.png`,
   `captures/after-sources/04c2-sources-tablet.png`,
@@ -814,8 +821,13 @@ overlay/widget behavior still needs an Android device pass.
   `captures/after-source-matrix/04e2-source-matrix-tablet.png`,
   `captures/after-source-matrix/04e3-source-matrix-desktop.png`, and
   `captures/after-source-matrix/04e4-source-comparison.png` show the matrix
-  and comparison editor without clipping or wide-mode bars. Detail/settings
-  metadata workflows remain open.
+  and comparison editor without clipping or wide-mode bars. Reviewed
+  `captures/after-source-detail/04f1-source-detail.png`,
+  `captures/after-source-detail/04f2-sources-settings.png`,
+  `captures/after-source-detail/04f3-sources-settings-tablet.png`,
+  `captures/after-source-detail/04f4-sources-settings-desktop.png`, and
+  `captures/after-source-detail/04f5-source-reading.png` show the detail,
+  settings, and reading workflows without clipping.
 
 ## Assets hub continuation
 

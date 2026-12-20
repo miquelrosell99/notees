@@ -12,6 +12,8 @@ class SourceEntry {
     this.citekey = '',
     this.doi = '',
     this.isbn = '',
+    this.pmid = '',
+    this.readingState,
     this.attachmentCount = 0,
   });
 
@@ -25,6 +27,8 @@ class SourceEntry {
   final String citekey;
   final String doi;
   final String isbn;
+  final String pmid;
+  final String? readingState;
   final int attachmentCount;
 
   String get id => node.uuid;
@@ -42,6 +46,8 @@ class SourceEntry {
     citekey: citekey ?? this.citekey,
     doi: doi,
     isbn: isbn,
+    pmid: pmid,
+    readingState: readingState,
     attachmentCount: attachmentCount,
   );
 

@@ -102,7 +102,8 @@ class SystemClassUuids {
   static const String dataset = '00000000-0000-0000-0001-00000000004f';
   static const String dictionaryEntry = '00000000-0000-0000-0001-000000000050';
   static const String email = '00000000-0000-0000-0001-000000000051';
-  static const String encyclopediaArticle = '00000000-0000-0000-0001-000000000052';
+  static const String encyclopediaArticle =
+      '00000000-0000-0000-0001-000000000052';
   static const String forumPost = '00000000-0000-0000-0001-000000000053';
   static const String hearing = '00000000-0000-0000-0001-000000000054';
   static const String instantMessage = '00000000-0000-0000-0001-000000000055';
@@ -164,7 +165,7 @@ class SystemPropertyUuids {
 
   // …0025 withdrawn (was `linkedAuthors` in the reverted text-authors
   // revision) — never reuse (fixed-UUID manifest rule). REINSTATED
-  // at a NEW uuid (…0006-…0001) after the 
+  // at a NEW uuid (…0006-…0001) after the
   // withdrawal: the node-typed authorship experiment returns as its own
   // property, coexisting with the free-text `authors` (source-library
   // lockstep with the TS seed manifest).
@@ -179,8 +180,7 @@ class SystemPropertyUuids {
   // platform-fixed seeds — this manifest only catches the constants up.
   static const String isbn = '00000000-0000-0000-0000-000000000013';
   static const String doi = '00000000-0000-0000-0000-000000000014';
-  static const String publicationDate =
-      '00000000-0000-0000-0000-000000000015';
+  static const String publicationDate = '00000000-0000-0000-0000-000000000015';
   static const String publisher = '00000000-0000-0000-0000-000000000016';
   static const String givenName = '00000000-0000-0000-0000-000000000021';
   static const String familyName = '00000000-0000-0000-0000-000000000022';
@@ -198,10 +198,8 @@ class SystemPropertyUuids {
   static const String forumTitle = '00000000-0000-0000-0006-00000000001d';
   static const String programTitle = '00000000-0000-0000-0006-00000000003a';
   static const String seriesTitle = '00000000-0000-0000-0006-000000000049';
-  static const String proceedingsTitle =
-      '00000000-0000-0000-0006-000000000039';
-  static const String publicationTitle =
-      '00000000-0000-0000-0006-00000000003d';
+  static const String proceedingsTitle = '00000000-0000-0000-0006-000000000039';
+  static const String publicationTitle = '00000000-0000-0000-0006-00000000003d';
   static const String volume = '00000000-0000-0000-0006-000000000052';
   static const String websiteTitle = '00000000-0000-0000-0006-000000000053';
   static const String pmid = '00000000-0000-0000-0006-000000000056';
@@ -293,6 +291,19 @@ class TaskStatuses {
   ];
 
   static const Set<String> closed = {'Done', 'Cancelled'};
+}
+
+class ReadingTrackerUuids {
+  ReadingTrackerUuids._();
+
+  static const String estado = '0bedf00d-0000-4000-8000-000000000001';
+  static const String pendiente = '0bedf00d-0000-4000-8000-000000000010';
+  static const String leyendo = '0bedf00d-0000-4000-8000-000000000011';
+  static const String consumido = '0bedf00d-0000-4000-8000-000000000012';
+  static const String abandonado = '0bedf00d-0000-4000-8000-000000000013';
+  static const String primeraLectura = '0bedf00d-0000-4000-8000-000000000002';
+  static const String ultimaLectura = '0bedf00d-0000-4000-8000-000000000003';
+  static const String abandonadoEl = '0bedf00d-0000-4000-8000-000000000004';
 }
 
 class SystemPageUuids {

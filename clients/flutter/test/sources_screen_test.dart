@@ -259,7 +259,7 @@ void main() {
         MaterialApp(
           home: SourcesScreen(
             loader: () async => _library(entries),
-            opener: (source) async => opened = source.id,
+            detailLauncher: (source) async => opened = source.id,
             adder: () async => added++,
             onQueryChanged: uris.add,
           ),
@@ -312,7 +312,7 @@ void main() {
           home: SourcesScreen(
             loader: () async => _library(entries, hidden: true),
             typeEnabler: (type) async => enabled = type,
-            opener: (source) async => opened = source.id,
+            detailLauncher: (source) async => opened = source.id,
           ),
         ),
       );

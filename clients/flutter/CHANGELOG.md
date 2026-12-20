@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(sources): add detail editing and settings.** Source rows now open a type-aware detail sheet with title and typed-property editing, DOI/PMID Notees-wins metadata refresh, and confirmed trash. Sources settings add live citekey-pattern preview, resolver and reading-tracker toggles, and all 39 type switches. Reading completion, resume, and abandon reasons share the canonical first/last/abandon date semantics.
+  - Verification: full `flutter test` green (1,782 tests, including 4 detail/settings tests); `flutter analyze` clean; strict real title/fetch/settings/reading walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{core/constants,domain/{models,services},features/{sources,settings}}`, `test/source_detail_settings_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(sources): add Literature Matrix and comparison nodes.** Sources now deep-links picked matrix rows, compares live bound/authored fields with shared display values, and exports RFC-4180 CSV through native sharing. New comparison enables the complete Research vocabulary (classes, 15 schemas, bindings, and both templates) in one convergent undo batch, then opens a classed comparison with ordered live source embeds. Editor autosave now preserves unchanged structural tokens instead of flattening them to text.
   - Verification: full `flutter test` green (1,778 tests, including 2 matrix and 3 Research tests); `flutter analyze` clean; strict real matrix/CSV/Research-enable/comparison walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/domain/services/{source_matrix,workflow,display_template}.dart`, `lib/features/sources/`, `lib/core/routing/router.dart`, `test/{source_matrix_test.dart,research_workflow_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.

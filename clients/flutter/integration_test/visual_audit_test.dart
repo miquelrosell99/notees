@@ -830,7 +830,71 @@ Future<void> main() async {
       );
       await tester.tap(find.byTooltip('Clear source search'));
       await tester.pump(const Duration(milliseconds: 350));
+      auth.dio!.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            if (options.path == '/resolve') {
+              return handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: const {
+                    'classKey': 'journal_article',
+                    'title': 'The Test Article',
+                    'authors': ['Curie, Marie'],
+                    'editors': <String>[],
+                    'fields': {'publicationTitle': 'Journal of Testing'},
+                    'doi': '10.5555/flutter-audit',
+                    'publisher': 'Test Press',
+                    'year': 2023,
+                  },
+                ),
+              );
+            }
+            return handler.next(options);
+          },
+        ),
+      );
       await tester.tap(find.byKey(ValueKey('source-card-${article.nodeUuid}')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-title'))),
+        waitingFor: 'the source detail sheet',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('source-title')),
+        'Edited source title',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        (await repo.getCachedNode(article.nodeUuid))!.displayName,
+        'Edited source title',
+      );
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('source-title')))
+          .controller!
+          .text = 'The Test Article';
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('source-title-save')),
+          )
+          .onPressed!();
+      await tester.pump(const Duration(milliseconds: 500));
+      debugPrint(
+        'SOURCE-TITLE-AFTER-REVERT ${(await repo.getCachedNode(article.nodeUuid))!.displayName}',
+      );
+      expect(
+        (await repo.getCachedNode(article.nodeUuid))!.displayName,
+        'The Test Article',
+      );
+      await tester.tap(find.byKey(const ValueKey('source-fetch')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('Filled 1 (publisher).')),
+        waitingFor: 'the metadata fill',
+      );
+      await captureSources('04f1-source-detail', '390x844');
+      await tester.tap(find.byKey(const ValueKey('source-open')));
       await waitUntil(
         tester,
         () => tester.any(find.byType(NodeEditorScreen)),
@@ -995,6 +1059,122 @@ Future<void> main() async {
       expect(find.byType(EmbedRefView), findsNWidgets(2));
       await captureSources('04e4-source-comparison', '390x844');
       await popTop(tester);
+
+      GoRouter.of(shellContext(tester)).push(Routes.settings);
+      Future<void> revealSetting(Finder finder) async {
+        for (var attempt = 0; attempt < 10; attempt++) {
+          if (tester.any(finder)) return;
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, -300),
+          );
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+        throw StateError('setting did not become visible: $finder');
+      }
+      await revealSetting(
+        find.byKey(const ValueKey('sources-citekey-pattern')),
+      );
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('sources-pattern-preview'))),
+        waitingFor: 'Sources settings',
+      );
+      await captureSources('04f2-sources-settings', '390x844');
+      await captureSources('04f3-sources-settings-tablet', '768x1024');
+      await captureSources('04f4-sources-settings-desktop', '1440x900');
+      await pause('04f-settings-compact', size: '390x844');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.bySemanticsLabel('Collapse shelve'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(
+        find.byKey(const ValueKey('sources-citekey-pattern')),
+        '[auth:lower][year]',
+      );
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('sources-pattern-save')),
+          )
+          .onPressed!();
+      await tester.pump(const Duration(milliseconds: 500));
+      await revealSetting(
+        find.byKey(const ValueKey('sources-resolver-enabled')),
+      );
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey('sources-resolver-enabled')),
+          )
+          .onChanged!(false);
+      await tester.pump(const Duration(milliseconds: 500));
+      await revealSetting(
+        find.byKey(const ValueKey('sources-reading-tracker')),
+      );
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey('sources-reading-tracker')),
+          )
+          .onChanged!(true);
+      await tester.pump(const Duration(milliseconds: 700));
+      final settingsRow = await auth.syncService!.cache.workspaceFeatureRow(
+        (await auth.syncService!.getWorkspaceId())!,
+        'sources',
+      );
+      expect(settingsRow?.settings?['citekeyPattern'], '[auth:lower][year]');
+      expect(settingsRow?.settings?['resolverEnabled'], isFalse);
+      expect(settingsRow?.settings?['readingTracker'], isTrue);
+      expect(
+        await auth.syncService!.cache.getPropertySchema(
+          ReadingTrackerUuids.estado,
+        ),
+        isNotNull,
+      );
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.sources);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+      );
+      await tester.tap(find.byKey(ValueKey('source-card-${article.nodeUuid}')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('reading-consumido'))),
+        waitingFor: 'the reading actions',
+      );
+      await tester.tap(find.byKey(const ValueKey('reading-consumido')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('consumido')),
+        waitingFor: 'the completed reading state',
+      );
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          article.nodeUuid,
+          ReadingTrackerUuids.primeraLectura,
+        ),
+        hasLength(1),
+      );
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          article.nodeUuid,
+          ReadingTrackerUuids.ultimaLectura,
+        ),
+        hasLength(1),
+      );
+      await captureSources('04f5-source-reading', '390x844');
+      await tester.tap(find.byKey(const ValueKey('reading-abandonado')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(
+        find.byKey(const ValueKey('source-abandon-reason')),
+        'Audit reason',
+      );
+      await tester.tap(find.byKey(const ValueKey('source-abandon-confirm')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          article.nodeUuid,
+          ReadingTrackerUuids.abandonadoEl,
+        ),
+        hasLength(1),
+      );
 
       for (final id in [
         comparison.uuid,

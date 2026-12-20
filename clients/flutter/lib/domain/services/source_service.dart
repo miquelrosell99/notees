@@ -79,6 +79,8 @@ class SourceService {
         citekey: citekey,
         doi: _texts(rows, SystemPropertyUuids.doi).firstOrNull ?? '',
         isbn: _texts(rows, SystemPropertyUuids.isbn).firstOrNull ?? '',
+        pmid: _texts(rows, SystemPropertyUuids.pmid).firstOrNull ?? '',
+        readingState: _texts(rows, ReadingTrackerUuids.estado).firstOrNull,
         attachmentCount: rows
             .where(
               (row) =>
