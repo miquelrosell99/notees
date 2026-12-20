@@ -169,6 +169,7 @@ __all__ = [
 ]
 
 _log = logging.getLogger(__name__)
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.IGNORECASE)
 
 #: Latest schema version applied to the database (see ``_MIGRATIONS ``).
 #: v5 adds the tag OR-Set (web schema v5→v6 parity); v6 adds the per-node
@@ -6702,6 +6703,97 @@ class LocalStore:
             size=int(row[3]),
             original_name=str(row[4]),
         )
+
+    # ------------------------------------------------------- shared-space reads
+
+    @_synchronized
+    def all_node_ids(self, workspace_id: str) -> list[str]:
+        """Return every known node id, including private and deleted source nodes."""
+        return [str(row[0]) for row in self._conn.execute("SELECT id FROM nodes WHERE workspace_id = ? ORDER BY id", (workspace_id,))]
+
+    @_synchronized
+    def shared_space_schema_payloads(self, workspace_id: str) -> list[dict[str, Any]]:
+        """Project complete authored schema definitions for shared-space bootstrap."""
+        names = [str(row[1]) for row in self._conn.execute("PRAGMA table_info(property_schema)").fetchall()]
+        rows = self._conn.execute("SELECT * FROM property_schema WHERE workspace_id = ? ORDER BY id", (workspace_id,)).fetchall()
+        output: list[dict[str, Any]] = []
+        for values in rows:
+            row = dict(zip(names, values, strict=True))
+            item: dict[str, Any] = {
+                "propertySchemaId": str(row["id"]),
+                "name": str(row["name"]),
+                "type": str(row["type"]),
+                "multi": bool(row["multi"]),
+            }
+            for column, key in (("icon", "icon"), ("date_precision", "datePrecision"), ("number_rounding", "numberRounding"), ("display", "display")):
+                if row[column] is not None:
+                    item[key] = row[column]
+            for column, key in (
+                ("scope_class_ids", "scopeClassIds"),
+                ("validation_rules", "validationRules"),
+                ("options", "options"),
+                ("target_class_filter", "targetClassFilter"),
+                ("default_value", "defaultValue"),
+            ):
+                if column in row and row[column] is not None:
+                    item[key] = json.loads(str(row[column]))
+            for column, key in (("date_qualified", "dateQualified"), ("number_pad", "numberPad"), ("number_decimals", "numberDecimals"), ("hide_when_empty", "hideWhenEmpty")):
+                if row[column] is not None:
+                    item[key] = bool(row[column]) if column in {"date_qualified", "number_pad", "hide_when_empty"} else int(row[column])
+            output.append(item)
+        return output
+
+    @_synchronized
+    def shared_space_assignments(self, node_id: str) -> list[str]:
+        """Return explicit node-level property assignments in stable order."""
+        return [str(row[0]) for row in self._conn.execute("SELECT property_schema_id FROM node_property WHERE node_id = ? ORDER BY property_schema_id", (node_id,))]
+
+    @_synchronized
+    def shared_space_property_values(self, node_id: str) -> list[dict[str, Any]]:
+        """Return visible authored values with stable element identity and metadata."""
+        output: list[dict[str, Any]] = []
+        for row in _visible_property_value_rows(self._conn, node_id):
+            value = row["value"]
+            if not isinstance(value, str):
+                continue
+            item: dict[str, Any] = {
+                "propertySchemaId": str(row["property_schema_id"]),
+                "value": json.loads(value),
+                "idx": int(row["idx"]),
+            }
+            element_id = str(row["id"])
+            if _UUID_RE.fullmatch(element_id):
+                item["elementId"] = element_id
+            if row["metadata"] is not None:
+                item["metadata"] = json.loads(str(row["metadata"]))
+            output.append(item)
+        output.sort(key=lambda item: (item["idx"], item.get("elementId", "")))
+        return output
+
+    @_synchronized
+    def shared_space_node_assets(self, node_id: str) -> list[NodeAssetRow]:
+        """Return every asset attached directly to a node in stable order."""
+        rows = self._conn.execute(
+            "SELECT asset_id, hash, mime_type, size, original_name FROM node_asset WHERE node_id = ? ORDER BY uploaded_at, asset_id",
+            (node_id,),
+        ).fetchall()
+        return [NodeAssetRow(str(row[0]), str(row[1]), str(row[2]), int(row[3]), str(row[4])) for row in rows]
+
+    @_synchronized
+    def shared_space_collections(self, object_ids: Sequence[str]) -> dict[str, list[str]]:
+        """Return present collection members for the supplied subtree ids."""
+        if not object_ids:
+            return {}
+        placeholders = ",".join("?" for _ in object_ids)
+        rows = self._conn.execute(
+            f"SELECT collection_id, object_id FROM collection_member WHERE present = 1 AND object_id IN ({placeholders}) "
+            "ORDER BY collection_id, object_id",
+            list(object_ids),
+        ).fetchall()
+        output: dict[str, list[str]] = {}
+        for collection_id, object_id in rows:
+            output.setdefault(str(collection_id), []).append(str(object_id))
+        return output
 
     # ---------------------------------------------------------------- snapshots
 

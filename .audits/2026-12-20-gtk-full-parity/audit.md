@@ -84,6 +84,13 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Browser diagnosis found the shared live viewer could not repaint because its sandbox made `contentDocument` null. Replaced document writes with `srcdoc` painting, asserted the path in `apps/server/test/live-shares.test.ts`, and verified on an isolated relay: a restored GTK session published a subtree-keyed edit and the open viewer changed from `Viewer live page` to `Viewer live page Repainted update` with `Live · updated` badge.
 - Verification: full GTK gate **2,006 passed / 4 skipped**, ruff/mypy clean across 103 source files; focused live-share server tests **2 passed**, dependency builds and server typecheck clean; browser static/live/reseal/update evidence reviewed. Isolated shared-space mirroring remains open.
 
+## Isolated shared-space evidence
+
+- An asset-bearing source page bootstrapped into a separately keyed target with different raw workspace keys. The target retained the rich asset token, decrypted copied bytes under its own key, and preserved the authored property value. Source-to-target and target-to-source edits both converged; resume produced no duplicates, lease-expiry recovery reacquired leadership, and revocation succeeded.
+- Rich page content needs a lossless update after create-as-main flattening. The projection now emits it, with regression coverage. Pre-bootstrap content operations register read-only mappings so later RGA splices resolve without replaying old content.
+- The real workspace exposed migrated property-schema column order and a missing additive column. Schema reads now use column names instead of positions; a `display = bullet` regression test proves correct fresh/migrated payloads.
+- Native dialog verification created a reader link, showed Leader after refresh, opened the independently keyed target and its mirrored page, refreshed workspace metadata, and revoked the link. Full GTK gate and mirror/lease acceptance evidence cover 2,017 tests plus ruff/mypy across 106 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.

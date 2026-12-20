@@ -74,8 +74,8 @@ AGENTS.md
   extends closure, property wire semantics). No GTK imports.
 - `src/notees_gtk/ui/` — GTK4/libadwaita chrome (window, tree, editor,
   page view, worker, `sharing_dialog.py` for X25519 member custody, sealed
-  static/live/confidential publications, per-node grants, and recipient
-  decryption); `outline.py` is the headless recursive
+  static/live/confidential publications, per-node grants, recipient
+  decryption, and isolated shared spaces); `outline.py` is the headless recursive
   outliner model and `context_panel.py` the on-demand class/property editor;
   `ast_render.py` is the pure token-stream → view-record
   renderer and stays headless-testable; the query-token section

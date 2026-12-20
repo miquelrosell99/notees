@@ -91,6 +91,8 @@ class WorkspaceRef(BaseModel):
     id: str
     name: str | None = None
     encrypted: bool = False
+    latest_seq: int = 0
+    envelope_count: int = 0
 
 
 class SnapshotMeta(BaseModel):
@@ -167,6 +169,7 @@ class RelayStats(BaseModel):
     compacted_operation_count: int
     latest_seq: int
     restore_epoch: int
+    legacy_envelope_count: int = 0
     latest_snapshot_seq: int | None = None
     latest_snapshot_key_epoch: int | None = None
     oldest_seq: int | None = None
@@ -383,6 +386,14 @@ class NoteesClient:
         """
         data = self._get_json("/api/workspaces")
         return [WorkspaceRef.model_validate(item) for item in data["workspaces"]]
+
+    def create_workspace(self, *, name: str, wrapped_key: str, workspace_id: str | None = None) -> dict[str, Any]:
+        """Create an independently keyed target workspace."""
+        body: dict[str, Any] = {"name": name, "wrappedKey": wrapped_key}
+        if workspace_id is not None:
+            body["id"] = workspace_id
+        result: dict[str, Any] = self._post_json("/api/workspaces", body)
+        return result
 
     # -------------------------------------------------------- workspace key
 
