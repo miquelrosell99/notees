@@ -18,6 +18,7 @@ class GraphCanvas extends StatefulWidget {
     required this.layout,
     required this.colorFor,
     required this.onNodeTap,
+    this.fitScale = 0.85,
   });
 
   final GraphTopology topology;
@@ -27,6 +28,9 @@ class GraphCanvas extends StatefulWidget {
   final String? Function(String nodeId) colorFor;
 
   final void Function(String nodeId) onNodeTap;
+
+  /// Multiplier applied to the automatic fit, leaving room for node labels.
+  final double fitScale;
 
   @override
   State<GraphCanvas> createState() => _GraphCanvasState();
@@ -39,6 +43,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
   double _scale = 1;
   Offset _offset = Offset.zero;
   bool _fitted = false;
+  Size? _fittedSize;
 
   double _startScale = 1;
   Offset _startFocalWorld = Offset.zero;
@@ -68,7 +73,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
     final scale = min(
       size.width / worldWidth,
       size.height / worldHeight,
-    ).clamp(_minScale, _maxScale) * 0.85;
+    ).clamp(_minScale, _maxScale) * widget.fitScale;
     final worldCenter = Offset(
       (minX + maxX) / 2,
       (minY + maxY) / 2,
@@ -78,6 +83,7 @@ class _GraphCanvasState extends State<GraphCanvas> {
       _offset = Offset(size.width / 2, size.height / 2) -
           worldCenter * scale;
       _fitted = true;
+      _fittedSize = size;
     });
   }
 
@@ -123,9 +129,9 @@ class _GraphCanvasState extends State<GraphCanvas> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
-        if (!_fitted && widget.layout.isNotEmpty) {
+        if ((!_fitted || _fittedSize != size) && widget.layout.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _fitToView(size);
+            if (mounted && _fittedSize != size) _fitToView(size);
           });
         }
         return GestureDetector(

@@ -55,6 +55,7 @@ import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
+import 'package:notees/features/graph/widgets/graph_canvas.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
@@ -394,10 +395,7 @@ Future<void> main() async {
           );
 
       Future<void> revealBlock(Finder finder) async {
-        await Scrollable.ensureVisible(
-          tester.element(finder),
-          alignment: 0.35,
-        );
+        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.35);
         await tester.pump(const Duration(milliseconds: 300));
       }
 
@@ -419,6 +417,14 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 800));
       await captureAt('02-editor', '390x844');
       if (!serverMode) {
+        await tester.ensureVisible(find.text('Local graph'));
+        await tester.tap(find.text('Local graph'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('No connected nodes within 2 levels'), findsOneWidget);
+        await captureAt('02h5-local-graph-empty', '390x844');
+        await tester.tap(find.text('Local graph'));
+        await tester.pump(const Duration(milliseconds: 300));
+
         await tester.ensureVisible(find.text('Table of content'));
         await tester.tap(find.text('Table of content'));
         await tester.pump(const Duration(milliseconds: 400));
@@ -444,10 +450,7 @@ Future<void> main() async {
         await tester.tap(find.text('Activity'));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.ensureVisible(find.text('Comments'));
-        await tester.drag(
-          find.byType(Scrollable).first,
-          const Offset(0, -160),
-        );
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -160));
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Comments'));
         await tester.pump(const Duration(milliseconds: 500));
@@ -491,10 +494,7 @@ Future<void> main() async {
           () => tester.any(find.byTooltip('View: outline')),
           waitingFor: 'the editor to reload after restoring a version',
         );
-        await tester.drag(
-          find.byType(Scrollable).first,
-          const Offset(0, 1400),
-        );
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 1400));
         await tester.pump(const Duration(milliseconds: 300));
       }
       if (!serverMode) {
@@ -704,6 +704,19 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 500));
         await tester.tapAt(const Offset(5, 5));
         await tester.pump(const Duration(milliseconds: 400));
+        await pause('02i2-local-graph-mount-resize', size: '390x844');
+        await tester.pump(const Duration(milliseconds: 600));
+        await revealBlock(find.text('Local graph', skipOffstage: false));
+        await tester.tap(find.text('Local graph'));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('2 nodes · 1 edges'), findsOneWidget);
+        expect(find.byType(GraphCanvas), findsOneWidget);
+        await captureAt('02i2a-local-graph', '390x844');
+        await captureAt('02i2b-local-graph-tablet', '768x1024');
+        await captureAt('02i2c-local-graph-desktop', '1440x900');
+        await revealBlock(find.text('Local graph', skipOffstage: false));
+        await tester.tap(find.text('Local graph'));
+        await tester.pump(const Duration(milliseconds: 300));
         await captureAt('02i-shelve', '390x844');
         await captureAt('02j-shelve-tablet', '768x1024');
         expect(find.text('Reading list'), findsWidgets);
@@ -1249,6 +1262,17 @@ Future<void> _seedAuditData(AuthProvider auth) async {
     uuid: Uuid7.generate(),
     title: 'Deep Work — notes',
     parentId: readingList,
+  );
+  final connectedCompanion = Uuid7.generate();
+  await sync.emitLocal(
+    opType: 'object.create',
+    payload: OperationPayloads.objectCreate(
+      objectId: connectedCompanion,
+      parentId: readingList,
+      isEmbedded: false,
+      name: 'Connected companion',
+    ),
+    affectedNodeIds: [connectedCompanion, readingList],
   );
   await create(
     uuid: Uuid7.generate(),

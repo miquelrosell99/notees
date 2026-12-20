@@ -82,6 +82,51 @@ class GraphRepository {
     return GraphTopology.build(nodes, edges);
   }
 
+  Future<GraphTopology> loadLocalTopology(
+    String anchorId, {
+    int depth = 2,
+  }) async {
+    if (depth < 1 || depth > 3) {
+      throw ArgumentError.value(depth, 'depth', 'Must be between 1 and 3');
+    }
+    final topology = await loadTopology();
+    var anchor = anchorId;
+    final aliases = <String>{};
+    for (var hop = 0; hop < _rollupDepthCap; hop++) {
+      if (!aliases.add(anchor)) break;
+      final node = await _cache.getByUuid(anchor);
+      final target = node?.aliasedNodeId;
+      if (target == null) break;
+      anchor = target;
+    }
+    if (!topology.contains(anchor)) {
+      return GraphTopology.build(const [], const []);
+    }
+
+    final adjacency = <String, Set<String>>{};
+    for (final edge in topology.edges) {
+      adjacency.putIfAbsent(edge.source, () => {}).add(edge.target);
+      adjacency.putIfAbsent(edge.target, () => {}).add(edge.source);
+    }
+    final reached = <String>{anchor};
+    var frontier = <String>[anchor];
+    for (var hop = 0; hop < depth && frontier.isNotEmpty; hop++) {
+      final next = <String>[];
+      for (final id in frontier) {
+        for (final neighbor in adjacency[id] ?? const <String>{}) {
+          if (reached.add(neighbor)) next.add(neighbor);
+        }
+      }
+      frontier = next;
+    }
+    return GraphTopology.build(
+      topology.nodes.where((node) => reached.contains(node.id)),
+      topology.edges.where(
+        (edge) => reached.contains(edge.source) && reached.contains(edge.target),
+      ),
+    );
+  }
+
   GraphNode _nodeFromPage(Node node) => GraphNode(
         id: node.uuid,
         label: node.displayName.isEmpty ? _untitled : node.displayName,

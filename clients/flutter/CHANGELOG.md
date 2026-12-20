@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add a lazy interactive local graph.** Page context now resolves the open node's alias terminal and breadth-first searches one to three levels over mention, property, tag, and structural-parent edges. The disclosure performs no topology read while collapsed, reloads depth changes and store notifications only while expanded, and renders the deterministic interactive canvas with node opening plus isolated/error states.
+  - Verification: 5 focused BFS/alias/lazy-refresh/resize regressions green; `flutter analyze` clean; full `flutter test` 1,634 green; real isolated and connected graph captures at 390/768/1440.
+  - Files: `lib/{data/repositories/graph_repository.dart,features/editor,features/graph/widgets/graph_canvas.dart}`, `test/local_graph_section_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add heading navigation and node-scoped activity.** A native Table of content derives only explicit heading tokens, preserves child order and one-level heading ancestry, reveals collapsed ancestors, and scrolls the selected block into view. Activity shows the node's own Created stamp and conditionally its later Edited stamp. Heading tokens now round-trip through the editor's Markdown representation with their text and inline marks intact.
   - Verification: 9 focused TOC/activity/heading regressions green; `flutter analyze` clean; full `flutter test` 1,629 green; strict real TOC-jump and Activity compositor walk.
   - Files: `lib/{core/utils/ast_builder.dart,data,features/editor}`, `test/page_context_sections_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.

@@ -23,6 +23,7 @@ import '../../../core/utils/node_display_name.dart';
 import '../../../core/utils/node_icon.dart';
 import '../../../core/utils/query_tokens.dart';
 import '../../../core/utils/sync_error_message.dart';
+import '../../../data/local/app_database.dart';
 import '../../../data/models/breadcrumb_item.dart';
 import '../../../data/models/linked_reference.dart';
 import '../../../data/models/node.dart';
@@ -33,6 +34,7 @@ import '../../../domain/services/editor_save_service.dart';
 import '../../../domain/services/pending_asset_service.dart';
 import '../../../domain/services/quick_capture.dart';
 import '../../../data/models/property.dart';
+import '../../../data/repositories/graph_repository.dart';
 import '../../../data/repositories/node_cache_repository.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../data/repositories/section_views_repository.dart';
@@ -54,6 +56,7 @@ import '../../record/recording_button.dart';
 import '../editor_text_actions.dart';
 import '../widgets/editor_inline_toolbar.dart';
 import '../../../shared/widgets/fleet_card.dart';
+import '../widgets/local_graph_section.dart';
 import '../widgets/mention_picker.dart';
 import '../widgets/node_edit_modal.dart';
 import '../../../shared/widgets/node_picker.dart';
@@ -2349,6 +2352,16 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 _buildBlockTree(colors),
                 const SizedBox(height: 24),
                 if (auth.dio != null) ...[
+                  LocalGraphSection(
+                    key: ValueKey('local-graph-${widget.nodeUuid}'),
+                    nodeUuid: widget.nodeUuid,
+                    repository: GraphRepository(
+                      AppDatabase(),
+                      cache: auth.syncService?.cache,
+                    ),
+                    onOpenNode: (uuid) => unawaited(_pushEditor(uuid)),
+                  ),
+                  const SizedBox(height: 12),
                   if (tocEntriesOf(_roots).isNotEmpty) ...[
                     TableOfContentsSection(
                       roots: _roots,
