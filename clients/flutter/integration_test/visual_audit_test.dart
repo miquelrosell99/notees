@@ -623,7 +623,23 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.text('Second').last);
         await tester.pump(const Duration(milliseconds: 700));
-        expect(await typedValue('Audit created'), isA<String>());
+        final createdOptionId = await typedValue('Audit created') as String;
+        expect(createdOptionId, isNotEmpty);
+        await tester.tap(find.byTooltip('Audit created actions'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Value history…'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text('Value history — Audit created'),
+          findsOneWidget,
+        );
+        expect(find.text('set'), findsOneWidget);
+        expect(find.textContaining(createdOptionId), findsOneWidget);
+        await captureAt('02h4j-property-history', '390x844');
+        await captureAt('02h4k-property-history-tablet', '768x1024');
+        await captureAt('02h4l-property-history-desktop', '1440x900');
+        await tester.tap(find.byTooltip('Close history'));
+        await tester.pump(const Duration(milliseconds: 300));
         await removeAuditProperty('Audit created');
 
         await tester.tap(find.text('Add property'));

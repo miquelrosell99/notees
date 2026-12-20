@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-20
 
+- **feat(flutter): add offline per-property value history.** Property actions now open a lazy native sheet over the current workspace's operation archive. Newest-first set/unset/empty/assign/unassign rows carry timestamps, JSON value previews, nonzero slots, and short actor ids; local writes remain readable offline, with explicit empty/error states and retry.
+  - Verification: full `flutter test` green (1,656 tests, including 2 property-history regressions); `flutter analyze` clean; strict real history-sheet walk with exact UUID preview and reviewed 390/768/1440 captures.
+  - Files: `clients/flutter/lib/{domain/services,features/editor}`, `clients/flutter/test/property_history_test.dart`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): create and assign property schemas natively.** Unknown Add property searches open a typed-name creation sheet covering all nine wire types, legal cardinality, option add/remove, and datetime precision/qualifiers. New schemas default to global scope, reject duplicate names case-insensitively, and assign immediately to the open node. Target-class filters, local scopes, defaults, icons, option styling/order, and schema editing remain separate work.
   - Verification: full `flutter test` green (1,654 tests, including 4 picker/creation and 4 SQLite lifecycle regressions); `flutter analyze` clean; strict real create/assign/value/remove walk with reviewed 390/768/1440 captures.
   - Files: `clients/flutter/lib/{data/repositories,features/editor}`, `clients/flutter/test/{add_property_row_test.dart,property_lifecycle_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
