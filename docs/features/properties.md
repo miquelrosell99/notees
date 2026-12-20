@@ -33,7 +33,7 @@ Click a property's label for its settings (rename, date precision, select option
 
 The Flutter page editor reads assigned, bound-empty, default, and authored rows from the same effective projection as the other clients. **Add property** opens a searchable sheet of active schemas eligible for the node's class closure. Bound virtual rows show **Realize · from \<class\>**; assigning preserves the class context while declaring the property on the node. The first edit authors an ordinary value.
 
-Each editable row has an actions menu. **Empty property** clears every authored value while preserving the declaration, so an assigned empty row remains. **Remove from node** clears all authored values and then unassigns the property; it is disabled for class-bound and read-only rows. Schema creation/settings, per-property history, scope-remedy flows, and advanced value editors remain separate work.
+Each editable row has an actions menu. **Empty property** clears every authored value while preserving the declaration, so an assigned empty row remains. **Remove from node** clears all authored values and then unassigns the property; it is disabled for class-bound and read-only rows. Object and datetime editors write canonical `{nodeId}` references, select writes option UUID strings, and multi-select writes the complete option UUID array; canonical ranges render their start/end slots, and legacy value aliases remain readable. Schema creation/settings, per-property history, scope-remedy flows, and the remaining advanced value editors remain separate work.
 
 ## Inline property buttons
 

@@ -3639,6 +3639,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     if (value is String && _looksLikeUuid(value)) return value;
     if (value is Map<String, dynamic>) {
       final candidate =
+          value['nodeId'] ??
           value['target_node_id'] ??
           value['target_id'] ??
           value['node_id'] ??
@@ -3649,13 +3650,13 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   }
 
   /// Resolves a date to its journal (day-page) node id for date-typed properties.
-  Future<int> _pickDateNode(DateTime date) async {
-    if (!mounted) return 0;
+  Future<String> _pickDateNode(DateTime date) async {
+    if (!mounted) return '';
     final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return 0;
+    if (auth.dio == null) return '';
     final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
     final node = await repo.getOrCreateDailyJournal(date);
-    return node.id;
+    return node.uuid;
   }
 
   Widget _buildLinkedReferencesSection(ColorScheme colors) {

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/utils/date_uuid.dart';
 import '../../../data/models/property.dart';
 import '../../../shared/widgets/node_picker.dart';
 
@@ -26,7 +27,7 @@ class PropertyValueCell extends StatefulWidget {
   final Property property;
   final List<dynamic> values;
   final ValueChanged<dynamic>? onChanged;
-  final Future<int> Function(DateTime date)? onPickDate;
+  final Future<String> Function(DateTime date)? onPickDate;
 
   /// Forces the cell into a non-editable, display-only state.
   final bool readOnly;
@@ -89,24 +90,50 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     return v;
   }
 
-  dynamic _relationTargetId() {
+  String? _relationTargetId() {
     if (widget.values.isEmpty) return null;
-    final v = widget.values.first;
-    if (v is int || v is String) return v;
-    if (v is Map<String, dynamic>) {
-      return v['target_node_id'] ?? v['target_id'] ?? v['node_id'] ?? v['uuid'];
+    final value = widget.values.first;
+    if (value is String || value is int) return value.toString();
+    if (value is Map<String, dynamic>) {
+      return value['nodeId'] ??
+          value['target_node_id'] ??
+          value['target_id'] ??
+          value['node_id'] ??
+          value['uuid'];
     }
     return null;
   }
 
-  int? _selectionLineId() {
-    if (widget.values.isEmpty) return null;
-    final v = widget.values.first;
-    if (v is int) return v;
-    if (v is Map<String, dynamic>) {
-      return v['selection_line_id'] as int? ?? v['id'] as int?;
+  String? _selectionOptionId(dynamic value) {
+    if (value is String || value is int) return value.toString();
+    if (value is Map<String, dynamic>) {
+      final id =
+          value['selection_line_uuid'] ??
+          value['optionId'] ??
+          value['selection_line_id'] ??
+          value['id'];
+      return id?.toString();
     }
     return null;
+  }
+
+  String? get _currentSelectionOptionId {
+    if (widget.values.isEmpty) return null;
+    final current = _selectionOptionId(widget.values.first);
+    if (current == null) return null;
+    for (final option in widget.property.options) {
+      if (option.uuid == current || option.id.toString() == current) {
+        return option.uuid;
+      }
+    }
+    return current;
+  }
+
+  List<String> get _currentSelectionOptionIds {
+    if (widget.values.isEmpty) return const [];
+    final value = widget.values.first;
+    final raw = value is List ? value : [value];
+    return [for (final item in raw) ?_selectionOptionId(item)];
   }
 
   bool _boolValue() {
@@ -193,14 +220,21 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
           value: _boolValue(),
           onChanged: (value) => _onChanged(value),
         );
+      case 'select':
       case 'selection':
         return _buildSelectionDropdown();
+      case 'multi_select':
+        return _buildMultiSelection();
+      case 'object':
+      case 'asset':
       case 'node':
       case 'image':
         return _buildNodePicker();
       case 'date':
       case 'datetime':
-        return _buildDatePicker();
+        return _dateRangeMap().isEmpty
+            ? _buildDatePicker()
+            : _buildDateRange();
       case 'date_range':
         return _buildDateRange();
       case 'integer':
@@ -242,10 +276,9 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
   }
 
   Widget _buildSelectionDropdown() {
-    final currentId = _selectionLineId();
     final options = widget.property.options;
-    return DropdownButtonFormField<int>(
-      initialValue: currentId,
+    return DropdownButtonFormField<String>(
+      initialValue: _currentSelectionOptionId,
       isDense: true,
       decoration: const InputDecoration(
         isDense: true,
@@ -255,15 +288,78 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
       hint: const Text('Select…'),
       items: options
           .map(
-            (o) => DropdownMenuItem(
-              value: o.id,
-              child: Text(o.name),
+            (option) => DropdownMenuItem(
+              value: option.uuid,
+              child: Text(option.name),
             ),
           )
           .toList(),
       onChanged: (id) {
         if (id != null) _onChanged(id);
       },
+    );
+  }
+
+  Widget _buildMultiSelection() {
+    final selected = _currentSelectionOptionIds;
+    return TextButton.icon(
+      onPressed: () async {
+        final next = await showModalBottomSheet<List<String>>(
+          context: context,
+          showDragHandle: true,
+          builder: (sheetContext) {
+            final current = selected.toSet();
+            return StatefulBuilder(
+              builder: (context, setSheetState) => SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      title: Text(widget.property.name),
+                      trailing: FilledButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(
+                          current.toList()..sort(),
+                        ),
+                        child: const Text('Done'),
+                      ),
+                    ),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final option in widget.property.options)
+                            CheckboxListTile(
+                              value: current.contains(option.uuid),
+                              title: Text(option.name),
+                              onChanged: (checked) => setSheetState(() {
+                                if (checked ?? false) {
+                                  current.add(option.uuid);
+                                } else {
+                                  current.remove(option.uuid);
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+        if (next != null) _onChanged(next);
+      },
+      icon: Icon(MdiIcons.formatListChecks, size: 18),
+      label: Text(
+        selected.isEmpty
+            ? 'Select options'
+            : '${selected.length} selected',
+      ),
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        alignment: Alignment.centerLeft,
+      ),
     );
   }
 
@@ -278,7 +374,7 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     return TextButton.icon(
       onPressed: () async {
         final node = await NodePicker.show(context, mode: NodePickerMode.any);
-        if (node != null) _onChanged(node.id);
+        if (node != null) _onChanged({'nodeId': node.uuid});
       },
       icon: Icon(MdiIcons.link, size: 18),
       label: Text(
@@ -308,7 +404,7 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
         );
         if (date == null) return;
         final nodeId = await widget.onPickDate?.call(date);
-        if (nodeId != null) _onChanged(nodeId);
+        if (nodeId != null) _onChanged({'nodeId': nodeId});
       },
       icon: Icon(MdiIcons.calendar, size: 18),
       label: Text(
@@ -342,17 +438,29 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     switch (widget.property.type) {
       case 'boolean':
         return _boolValue() ? 'Yes' : 'No';
+      case 'select':
       case 'selection':
-        final id = _selectionLineId();
+        final id = _currentSelectionOptionId;
         if (id == null) return '';
-        final match = widget.property.options.where((o) => o.id == id);
-        return match.isNotEmpty ? match.first.name : '';
+        final match = widget.property.options.where(
+          (option) => option.uuid == id,
+        );
+        return match.isNotEmpty ? match.first.name : id;
+      case 'multi_select':
+        final selected = _currentSelectionOptionIds.toSet();
+        return widget.property.options
+            .where((option) => selected.contains(option.uuid))
+            .map((option) => option.name)
+            .join(', ');
+      case 'object':
+      case 'asset':
       case 'node':
       case 'image':
         final id = _relationTargetId();
         return id == null ? '' : _resolveDisplayName(id);
       case 'date':
       case 'datetime':
+        if (_dateRangeMap().isNotEmpty) return _formatDateRange();
         final id = _relationTargetId();
         return id == null ? '' : _resolveDisplayName(id);
       case 'date_range':
@@ -375,7 +483,9 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     final v = widget.values.first;
     dynamic raw;
     if (v is Map<String, dynamic>) {
-      raw = v['value'] ?? v['value_text'];
+      raw = v.containsKey('start') || v.containsKey('end')
+          ? v
+          : v['value'] ?? v['value_text'];
     } else {
       raw = v;
     }
@@ -391,9 +501,15 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
       parsed = raw;
     }
     if (parsed == null) return {};
+    DateTime? dateOf(dynamic value) {
+      final ref = value is Map<String, dynamic> ? value['nodeId'] : value;
+      if (ref is! String) return null;
+      return journalDateFromUuid(ref) ?? DateTime.tryParse(ref);
+    }
+
     return {
-      'start': DateTime.tryParse(parsed['start']?.toString() ?? ''),
-      'end': DateTime.tryParse(parsed['end']?.toString() ?? ''),
+      'start': dateOf(parsed['start']),
+      'end': dateOf(parsed['end']),
       'granularity': parsed['granularity']?.toString(),
     };
   }
@@ -416,12 +532,18 @@ class _PropertyValueCellState extends State<PropertyValueCell> {
     _rangeGranularity = (m['granularity'] as String?) ?? 'day';
   }
 
-  void _emitRange() {
-    if (_rangeStart == null || _rangeEnd == null) return;
+  Future<void> _emitRange() async {
+    final start = _rangeStart;
+    final end = _rangeEnd;
+    if (start == null || end == null) return;
+    final pickDate = widget.onPickDate;
+    if (pickDate == null) return;
+    final startId = await pickDate(start);
+    final endId = await pickDate(end);
+    if (startId.isEmpty || endId.isEmpty) return;
     _onChanged({
-      'start': _fmtDate(_rangeStart),
-      'end': _fmtDate(_rangeEnd),
-      'granularity': _rangeGranularity,
+      'start': {'nodeId': startId},
+      'end': {'nodeId': endId},
     });
   }
 

@@ -116,6 +116,29 @@ void main() {
     expect(await sync.cache.nodePropertyWinner(_node, _globalSchema), isNull);
   });
 
+  test('wire option labels decode for typed editors', () async {
+    await createNode(_node);
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: _globalSchema,
+        name: 'Choice',
+        type: 'select',
+        options: const [
+          {'id': '0192a000-0000-7000-8000-0000000000c1', 'label': 'Alpha'},
+        ],
+      ),
+      affectedNodeIds: const [],
+    );
+
+    final properties = await repository.fetchAssignableProperties(_node);
+    expect(properties.single.options.single.name, 'Alpha');
+    expect(
+      properties.single.options.single.uuid,
+      '0192a000-0000-7000-8000-0000000000c1',
+    );
+  });
+
   test('scoped candidates follow class eligibility and bound rows realize', () async {
     await sync.emitLocal(
       opType: 'class.create',

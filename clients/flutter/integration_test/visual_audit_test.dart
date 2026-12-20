@@ -514,6 +514,79 @@ Future<void> main() async {
         expect(auditPropertyCell, findsNothing);
         expect(find.text('Add property'), findsOneWidget);
 
+        Future<void> assignAuditProperty(String name) async {
+          await tester.tap(find.text('Add property'));
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.enterText(find.byType(TextField), name);
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.tap(find.widgetWithText(ListTile, name));
+          await tester.pump(const Duration(milliseconds: 700));
+        }
+
+        Future<void> removeAuditProperty(String name) async {
+          await tester.tap(find.byTooltip('$name actions'));
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('Remove from node'));
+          await tester.pump(const Duration(milliseconds: 700));
+        }
+
+        await assignAuditProperty('Audit link');
+        await tester.tap(find.text('Select node'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(find.byType(TextField).last, 'Reading list');
+        await waitUntil(
+          tester,
+          () => tester.any(find.widgetWithText(ListTile, 'Reading list')),
+          waitingFor: 'the object picker result',
+        );
+        await tester.tap(find.widgetWithText(ListTile, 'Reading list'));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(find.text('Reading list'), findsWidgets);
+
+        await assignAuditProperty('Audit choice');
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Beta').last);
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('Beta'), findsWidgets);
+
+        await assignAuditProperty('Audit labels');
+        await tester.tap(find.text('Select options'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Alpha'));
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Beta'));
+        await tester.tap(find.text('Done'));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.text('2 selected'), findsOneWidget);
+
+        final typedRows = await auth.syncService!.cache.getEffectiveProperties(
+          dateToDayUuid(DateTime.now()),
+        );
+        Future<dynamic> typedValue(String name) async {
+          for (final row in typedRows) {
+            final schema = await auth.syncService!.cache.getPropertySchema(
+              row.propertySchemaId,
+            );
+            if (schema?.name == name) return row.value;
+          }
+          return null;
+        }
+
+        final linkValue = await typedValue('Audit link');
+        expect(linkValue, isMap);
+        expect(linkValue['nodeId'], isA<String>());
+        expect(await typedValue('Audit choice'), isA<String>());
+        final labelValue = await typedValue('Audit labels');
+        expect(labelValue, hasLength(2));
+        expect(labelValue.every((value) => value is String), isTrue);
+        await revealBlock(find.text('Properties'));
+        await captureAt('02h4c-typed-properties', '390x844');
+        await captureAt('02h4d-typed-properties-tablet', '768x1024');
+        await captureAt('02h4e-typed-properties-desktop', '1440x900');
+        await removeAuditProperty('Audit link');
+        await removeAuditProperty('Audit choice');
+        await removeAuditProperty('Audit labels');
+
         await revealBlock(find.text('Local graph', skipOffstage: false).last);
         await tester.tap(find.text('Local graph').last);
         await tester.pump(const Duration(milliseconds: 500));
@@ -1301,6 +1374,42 @@ Future<void> _seedAuditData(AuthProvider auth) async {
         propertySchemaId: Uuid7.generate(),
         name: 'Audit note',
         type: 'text',
+      ),
+      affectedNodeIds: const [],
+    );
+
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: Uuid7.generate(),
+        name: 'Audit link',
+        type: 'object',
+      ),
+      affectedNodeIds: const [],
+    );
+    final auditAlpha = Uuid7.generate();
+    final auditBeta = Uuid7.generate();
+    final auditOptions = [
+      {'id': auditAlpha, 'label': 'Alpha'},
+      {'id': auditBeta, 'label': 'Beta'},
+    ];
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: Uuid7.generate(),
+        name: 'Audit choice',
+        type: 'select',
+        options: auditOptions,
+      ),
+      affectedNodeIds: const [],
+    );
+    await sync.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: Uuid7.generate(),
+        name: 'Audit labels',
+        type: 'multi_select',
+        options: auditOptions,
       ),
       affectedNodeIds: const [],
     );
