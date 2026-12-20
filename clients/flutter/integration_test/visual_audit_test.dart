@@ -510,6 +510,8 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 1200));
         await tester.tap(find.byTooltip('Audit note actions'));
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.ensureVisible(find.text('Remove from node'));
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.tap(find.text('Remove from node'));
         await tester.pump(const Duration(milliseconds: 900));
         expect(auditPropertyCell, findsNothing);
@@ -527,6 +529,8 @@ Future<void> main() async {
         Future<void> removeAuditProperty(String name) async {
           await tester.tap(find.byTooltip('$name actions'));
           await tester.pump(const Duration(milliseconds: 250));
+          await tester.ensureVisible(find.text('Remove from node'));
+          await tester.pump(const Duration(milliseconds: 200));
           await tester.tap(find.text('Remove from node'));
           await tester.pump(const Duration(milliseconds: 700));
         }
@@ -777,6 +781,105 @@ Future<void> main() async {
             propertySchemaId: scopedProperty.uuid,
           ),
           affectedNodeIds: [SystemClassUuids.quote],
+        );
+        await tester.tap(find.byTooltip('Audit renamed actions'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Convert…'));
+        await tester.tap(find.text('Convert…'));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('has values on 1 node'), findsOneWidget);
+        await captureAt('02h4x-property-convert-blocked', '390x844');
+        await tester.tap(find.text('Close'));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        final conversionProperty = await scopeRepo.createPropertySchema(
+          name: 'Audit conversion',
+          type: 'select',
+          options: [
+            {'id': thirdOptionId, 'label': 'Third'},
+          ],
+          defaultValue: thirdOptionId,
+        );
+        await scopeRepo.assignNodeProperty(
+          readingList.uuid,
+          conversionProperty.uuid,
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'class.property.set',
+          payload: OperationPayloads.classPropertySet(
+            classId: SystemClassUuids.quote,
+            propertySchemaId: conversionProperty.uuid,
+          ),
+          affectedNodeIds: [SystemClassUuids.quote],
+        );
+        await tester.tap(find.byType(BackButton));
+        await tester.pump(const Duration(milliseconds: 900));
+        GoRouter.of(
+          shellContext(tester),
+        ).push('${Routes.editor}/${readingList.uuid}');
+        await tester.pump(const Duration(milliseconds: 900));
+        await revealBlock(find.text('Properties'));
+        if (!tester.any(find.text('Add property'))) {
+          await tester.tap(find.text('Properties'));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        await revealBlock(find.byTooltip('Audit conversion actions'));
+        await tester.tap(find.byTooltip('Audit conversion actions'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Convert…'));
+        await tester.tap(find.text('Convert…'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const ValueKey('convert-type-text')));
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02h4v-property-convert', '390x844');
+        await captureAt('02h4w-property-convert-tablet', '768x1024');
+        await captureAt('02h4z-property-convert-desktop', '1440x900');
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('property-convert-submit')),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const ValueKey('property-convert-submit')));
+        await tester.pump(const Duration(milliseconds: 1200));
+        expect(find.textContaining('0 values copied'), findsOneWidget);
+        await captureAt('02h4y-property-convert-result', '390x844');
+        final convertedProperty = (await scopeRepo.fetchAssignableProperties(
+          readingList.uuid,
+        )).singleWhere((property) => property.name == 'Audit conversion');
+        expect(convertedProperty.uuid, isNot(conversionProperty.uuid));
+        expect(convertedProperty.type, 'text');
+        expect(convertedProperty.defaultValue, thirdOptionId);
+        expect(await scopeRepo.countPropertyReferences(convertedProperty.uuid), 0);
+        expect(
+          await auth.syncService!.cache.getPropertySchema(
+            conversionProperty.uuid,
+          ),
+          isNull,
+        );
+        expect(
+          await scopeRepo.fetchClassPropertyBindingActive(
+            SystemClassUuids.quote,
+            convertedProperty.uuid,
+          ),
+          isTrue,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('property-convert-done')),
+        );
+        await tester.pump(const Duration(milliseconds: 900));
+        await auth.syncService!.emitLocal(
+          opType: 'class.property.unset',
+          payload: OperationPayloads.classPropertyUnset(
+            classId: SystemClassUuids.quote,
+            propertySchemaId: convertedProperty.uuid,
+          ),
+          affectedNodeIds: [SystemClassUuids.quote],
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'propertySchema.delete',
+          payload: OperationPayloads.propertySchemaDelete(
+            propertySchemaId: convertedProperty.uuid,
+          ),
+          affectedNodeIds: [convertedProperty.uuid],
         );
         await removeAuditProperty('Audit renamed');
         await auth.syncService!.enqueue(

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/add_property_row.dart';
+import 'package:notees/features/editor/widgets/property_convert_sheet.dart';
 import 'package:notees/features/editor/widgets/property_create_sheet.dart';
 import 'package:notees/features/editor/widgets/property_settings_sheet.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
@@ -374,6 +375,97 @@ void main() {
       expect(draft?.defaultValue, isNull);
     });
   }
+
+  testWidgets('conversion locks a property with authored values', (tester) async {
+    final property = Property(
+      id: 0,
+      uuid: 'schema',
+      name: 'State',
+      type: 'select',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () => PropertyConvertSheet.show(
+                context,
+                property: property,
+                usageCount: 1,
+                onConvert: (_, _) => throw StateError('must not convert'),
+              ),
+              child: const Text('Open conversion'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open conversion'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('has values on 1 node'), findsOneWidget);
+    expect(find.text('New type'), findsNothing);
+    expect(find.byKey(const ValueKey('property-convert-submit')), findsNothing);
+    expect(find.text('Close'), findsOneWidget);
+  });
+
+  testWidgets('value-free conversion returns a fresh schema and zero copies', (
+    tester,
+  ) async {
+    final property = Property(
+      id: 0,
+      uuid: 'schema',
+      name: 'State',
+      type: 'select',
+      options: const [SelectionOption(id: 0, uuid: 'alpha', name: 'Alpha')],
+    );
+    Property? result;
+    String? requestedType;
+    bool? requestedCarry;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async => result = await PropertyConvertSheet.show(
+                context,
+                property: property,
+                usageCount: 0,
+                onConvert: (type, carry) async {
+                  requestedType = type;
+                  requestedCarry = carry;
+                  return Property(
+                    id: 0,
+                    uuid: 'fresh',
+                    name: 'State',
+                    type: type,
+                  );
+                },
+              ),
+              child: const Text('Open conversion'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open conversion'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('convert-type-multi_select')));
+    await tester.pumpAndSettle();
+    expect(find.text('Carry 1 options over'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('property-convert-submit')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('property-convert-submit')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0 values copied'), findsOneWidget);
+    expect(find.text('fresh'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('property-convert-done')));
+    await tester.pumpAndSettle();
+    expect(result?.uuid, 'fresh');
+    expect(requestedType, 'multi_select');
+    expect(requestedCarry, isTrue);
+  });
 
   testWidgets('creation actions stay above the expanded open-node shelve', (
     tester,

@@ -9,6 +9,7 @@ import '../../core/utils/ast_builder.dart';
 import '../../core/utils/date_uuid.dart';
 import '../../core/utils/uuid7.dart';
 import '../../domain/models/relay/operation_payloads.dart';
+import '../../domain/models/relay/property_value_shapes.dart';
 import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/srs.dart';
@@ -942,6 +943,123 @@ class NodeRepository {
       throw StateError('The property schema is unavailable after updating');
     }
     return updated;
+  }
+
+  Future<int> countPropertyReferences(String propertySchemaId) async {
+    _requireCache();
+    return _cache!.propertyValueCarrierCount(propertySchemaId);
+  }
+
+  Future<Property> convertPropertySchema({
+    required String propertySchemaId,
+    required String targetType,
+    bool carryOptions = true,
+  }) async {
+    const targetTypes = {
+      'text',
+      'number',
+      'boolean',
+      'datetime',
+      'email',
+      'select',
+      'multi_select',
+      'object',
+    };
+    if (!targetTypes.contains(targetType)) {
+      throw ArgumentError('Unsupported property type: $targetType');
+    }
+    _requireCache();
+    if (await countPropertyReferences(propertySchemaId) > 0) {
+      throw StateError('A property with values cannot change type');
+    }
+    final schema = await _cache!.getPropertySchemaRow(propertySchemaId);
+    if (schema == null) throw StateError('Property schema not found');
+    final createdId = Uuid7.generate();
+    final sameOptionFamily =
+        (schema.type == 'select' || schema.type == 'multi_select') &&
+        (targetType == 'select' || targetType == 'multi_select');
+    final carriesDefault =
+        schema.defaultValue != null &&
+        isValidDefaultForType(targetType, schema.defaultValue);
+    await syncService!.emitLocal(
+      opType: 'propertySchema.create',
+      payload: OperationPayloads.propertySchemaCreate(
+        propertySchemaId: createdId,
+        name: schema.name,
+        type: targetType,
+        multi: targetType == 'multi_select' ? true : schema.multi,
+        icon: schema.icon,
+        scopeClassIds: schema.scopeClassIds,
+        options: sameOptionFamily && carryOptions ? schema.options : null,
+        targetClassFilter: targetType == 'object' || targetType == 'datetime'
+            ? schema.classFilterUuids
+            : null,
+        datePrecision: targetType == 'datetime' ? schema.datePrecision : null,
+        dateQualified: targetType == 'datetime' || targetType == 'object'
+            ? schema.dateQualified
+            : null,
+        numberPad: targetType == 'number' ? schema.numberPad : null,
+        numberDecimals: targetType == 'number' ? schema.numberDecimals : null,
+        numberRounding: targetType == 'number' ? schema.numberRounding : null,
+        display: targetType == 'select' ||
+                targetType == 'multi_select' ||
+                targetType == 'boolean'
+            ? schema.display
+            : null,
+        hideWhenEmpty: schema.hideWhenEmpty ? true : null,
+        defaultValue: carriesDefault ? schema.defaultValue : null,
+      ),
+      affectedNodeIds: [createdId],
+    );
+    if (schema.validationRules != null &&
+        (targetType == 'number' ||
+            targetType == 'text' ||
+            targetType == 'email')) {
+      await syncService!.emitLocal(
+        opType: 'propertySchema.update',
+        payload: OperationPayloads.propertySchemaUpdate(
+          propertySchemaId: createdId,
+          validationRules: schema.validationRules,
+        ),
+        affectedNodeIds: [createdId],
+      );
+    }
+    for (final binding in await _cache!.classPropertyBindingsForSchema(
+      propertySchemaId,
+    )) {
+      await syncService!.emitLocal(
+        opType: 'class.property.set',
+        payload: OperationPayloads.classPropertySet(
+          classId: binding.classId,
+          propertySchemaId: createdId,
+          active: binding.active,
+          pinned: binding.pinned,
+          showInNodeRows: binding.showInNodeRows,
+        ),
+        affectedNodeIds: [binding.classId],
+      );
+      await syncService!.emitLocal(
+        opType: 'class.property.unset',
+        payload: OperationPayloads.classPropertyUnset(
+          classId: binding.classId,
+          propertySchemaId: propertySchemaId,
+        ),
+        affectedNodeIds: [binding.classId],
+      );
+    }
+    await syncService!.emitLocal(
+      opType: 'propertySchema.delete',
+      payload: OperationPayloads.propertySchemaDelete(
+        propertySchemaId: propertySchemaId,
+      ),
+      affectedNodeIds: [propertySchemaId],
+    );
+    await syncService!.flush();
+    final created = await _cache!.getPropertySchema(createdId);
+    if (created == null) {
+      throw StateError('The converted property schema is unavailable');
+    }
+    return created;
   }
 
   Future<void> setNodeProperty(
