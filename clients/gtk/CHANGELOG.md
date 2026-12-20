@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): complete task/card controls and RR5 recurrence editing.** Tasks adds search, open/closed filters, due/project/status grouping, list/card views, and shared undo. Memorization cards adds search, bucket/title grouping, list/card views, shared undo, and row opening. RR5 editing covers intervals, weekdays, month days, count/until, excluded dates, and completion preservation.
+  - Verification: full GTK suite 2,090 passed; changed source/tests pass ruff and mypy covers 132 source files; live four-occurrence weekly rule with an excluded date and zero pending/quarantined operations, plus fresh-card navigation.
+  - Files: `src/notees_gtk/{core,ui}`, `tests/test_recurrence_editor.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add hosted page sections and heading navigation.** Comments, History, Backlinks, Unlinked mentions, Activity, and Contents share a lazy hosted tab stack below the page. Contents derives outline headings and focuses the real editor block; heading tokens render inline with title styling.
   - Verification: full GTK suite 2,088 passed; changed source/tests pass ruff and mypy covers 130 source files; live backlink and Go to heading flows.
   - Files: `src/notees_gtk/ui`, `tests/test_page_toc.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

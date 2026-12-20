@@ -118,6 +118,9 @@ class TaskRowRecord:
     deadline_day: str | None
     deadline_time: str | None
     postpone: bool
+    repeat: RecurrenceRule | None = None
+    project_ids: tuple[str, ...] = ()
+    root_page_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,9 @@ def _row_record(facts: TaskFacts) -> TaskRowRecord:
         deadline_day=facts.deadline.day if facts.deadline is not None else None,
         deadline_time=facts.deadline.time if facts.deadline is not None else None,
         postpone=not facts.closed and postpone_target_of(facts) is not None,
+        repeat=facts.repeat,
+        project_ids=facts.project_ids,
+        root_page_id=facts.root_page_id,
     )
 
 

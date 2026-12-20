@@ -61,6 +61,7 @@ from notees_gtk.core.protocol.features import (
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.protocol.presence import RemotePresence
+from notees_gtk.core.protocol.recurrence import parse_recurrence_rule
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
@@ -157,6 +158,7 @@ from notees_gtk.ui.query_preview import query_preview_text
 from notees_gtk.ui.query_tokens import content_update_envelope, update_query_token_ast
 from notees_gtk.ui.quick_capture import QuickCaptureDialog
 from notees_gtk.ui.recording_dialog import VoiceRecorderDialog
+from notees_gtk.ui.recurrence_dialog import RecurrenceDialog
 from notees_gtk.ui.review_session import LoadedCard, ReviewSessionDialog
 from notees_gtk.ui.source_dialog import SourceDialog
 from notees_gtk.ui.source_ops import find_source_duplicate, resolved_source_envelopes
@@ -468,6 +470,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._cards_hub = CardsHubView(
             on_review=self._start_review,
             on_algorithm_selected=self.set_cards_algorithm,
+            on_open=self._open_node,
+            on_undo=self._undo_shared,
         )
         self._content_stack.add_named(self._cards_hub, "cards")
         # The Tasks hub: a fifth content-stack sibling (the cards-hub
@@ -481,6 +485,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_postpone=self._on_task_postpone,
             on_open=self._open_node,
             on_capture=self._on_task_capture,
+            on_undo=self._undo_shared,
+            on_repeat=self._on_task_repeat,
         )
         self._content_stack.add_named(self._tasks_hub, "tasks")
         # The login-time prefs fetch may resolve after the hub was built —
@@ -1526,6 +1532,57 @@ class NoteesWindow(Adw.ApplicationWindow):
             today_iso=datetime.now().date().isoformat(),
         )
         self._enqueue_task_write(envelopes, "Pushed to tomorrow")
+
+    def _on_task_repeat(self, task_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        repeat = next(
+            (prop for prop in store.get_effective_properties(task_id) if prop.property_schema_id == task_property_uuid("repeat")),
+            None,
+        )
+        try:
+            rule = parse_recurrence_rule(repeat.value) if repeat is not None and repeat.value is not None else None
+        except ValueError as exc:
+            self.show_toast(str(exc))
+            return
+        RecurrenceDialog(
+            rule=rule,
+            metadata=repeat.metadata if repeat is not None else None,
+            on_save=lambda text, metadata: self._save_task_repeat(task_id, text, metadata),
+            on_clear=lambda: self._clear_task_repeat(task_id),
+        ).present(self)
+
+    def _save_task_repeat(self, task_id: str, text: str, metadata: dict[str, Any]) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = property_set_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=task_id,
+            schema_id=task_property_uuid("repeat"),
+            idx=0,
+            value=text,
+            metadata=metadata,
+            clock=self._clock,
+        )
+        self._enqueue_task_write([envelope], "Recurrence updated")
+
+    def _clear_task_repeat(self, task_id: str) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = property_unset_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=task_id,
+            schema_id=task_property_uuid("repeat"),
+            idx=0,
+            element_id=None,
+            clock=self._clock,
+        )
+        self._enqueue_task_write([envelope], "Recurrence removed")
 
     def _enqueue_task_write(self, envelopes: list[RelayEnvelope], message: str) -> None:
         """The task-write outbox seam — the ``_enqueue_tag_write `` flow: one

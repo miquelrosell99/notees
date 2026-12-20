@@ -32,6 +32,7 @@ from notees_gtk.core.tasks import (
     TaskRowRecord,
     TasksHubModel,
 )
+from notees_gtk.ui.recurrence_editor import recurrence_summary
 
 __all__ = ["TasksHubView"]
 
@@ -55,6 +56,8 @@ class TasksHubView(Gtk.Box):
         on_postpone: Callable[[str], None],
         on_open: Callable[[str], None],
         on_capture: Callable[[], None],
+        on_undo: Callable[[], None],
+        on_repeat: Callable[[str], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
         self._on_scope_selected = on_scope_selected
@@ -62,7 +65,15 @@ class TasksHubView(Gtk.Box):
         self._on_status_selected = on_status_selected
         self._on_postpone = on_postpone
         self._on_open = on_open
+        self._on_repeat = on_repeat
         self._updating = False
+        self._filter_text = ""
+        self._status_filter = "all"
+        self._group_mode = "due"
+        self._view_mode = "list"
+        self._model: TasksHubModel | None = None
+        self._titles: Mapping[str, str] = {}
+        self._project_names: Mapping[str, str] = {}
         self._status_options: tuple[tuple[str, str], ...] = ()
         self._rows_by_list_row: dict[Gtk.ListBoxRow, TaskRowRecord] = {}
 
@@ -70,12 +81,30 @@ class TasksHubView(Gtk.Box):
         title = Gtk.Label(label="Tasks", xalign=0, hexpand=True)
         title.add_css_class("title-2")
         header.append(title)
+        undo_button = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="Undo")
+        undo_button.connect("clicked", lambda _button: on_undo())
+        header.append(undo_button)
         new_button = Gtk.Button(label="New task")
         new_button.add_css_class("suggested-action")
         new_button.update_property([Gtk.AccessibleProperty.LABEL], ["New task"])
         new_button.connect("clicked", lambda *_args: on_capture())
         header.append(new_button)
         self.append(header)
+
+        filters = Gtk.Box(spacing=6)
+        self._search = Gtk.SearchEntry(placeholder_text="Filter tasks", hexpand=True)
+        self._search.connect("search-changed", self._on_search_changed)
+        filters.append(self._search)
+        self._status_dropdown = Gtk.DropDown.new_from_strings(["All tasks", "Open", "Closed"])
+        self._status_dropdown.connect("notify::selected", self._on_status_filter_changed)
+        filters.append(self._status_dropdown)
+        self._group_dropdown = Gtk.DropDown.new_from_strings(["Due date", "Project", "Status"])
+        self._group_dropdown.connect("notify::selected", self._on_group_changed)
+        filters.append(self._group_dropdown)
+        self._view_dropdown = Gtk.DropDown.new_from_strings(["List", "Cards"])
+        self._view_dropdown.connect("notify::selected", self._on_view_changed)
+        filters.append(self._view_dropdown)
+        self.append(filters)
 
         # The offline state: the hub keeps reading the local mirror (the
         # offline-first contract) — the banner only says writes queue.
@@ -161,15 +190,63 @@ class TasksHubView(Gtk.Box):
         self._projects_empty.set_visible(not model.project_buckets)
         self._select_scope_row(selected)
         self._updating = False
+        self._model = model
+        self._titles = titles
+        self._project_names = project_names
+        self._render_rows()
 
+    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self._filter_text = entry.get_text().strip().casefold()
+        self._render_rows()
+
+    def _on_status_filter_changed(self, dropdown: Gtk.DropDown, _param: object) -> None:
+        self._status_filter = ("all", "open", "closed")[dropdown.get_selected()]
+        self._render_rows()
+
+    def _on_group_changed(self, dropdown: Gtk.DropDown, _param: object) -> None:
+        self._group_mode = ("due", "project", "status")[dropdown.get_selected()]
+        self._render_rows()
+
+    def _on_view_changed(self, dropdown: Gtk.DropDown, _param: object) -> None:
+        self._view_mode = ("list", "cards")[dropdown.get_selected()]
+        self._render_rows()
+
+    def _render_rows(self) -> None:
+        model = self._model
+        if model is None:
+            return
         while child := self._tasks_list.get_first_child():
             self._tasks_list.remove(child)
         self._rows_by_list_row = {}
-        for record in model.rows:
-            row = self._task_row(record, titles.get(record.id, record.id))
+        records = [
+            record
+            for record in model.rows
+            if (self._status_filter == "all" or (self._status_filter == "closed") == record.closed)
+            and (
+                not self._filter_text
+                or self._filter_text in self._titles.get(record.id, record.id).casefold()
+                or self._filter_text in (record.status_label or "").casefold()
+            )
+        ]
+        last_group: str | None = None
+        for record in records:
+            if self._group_mode == "project":
+                group = record.project_ids[0] if record.project_ids else record.root_page_id or PROJECT_NONE_ID
+            elif self._group_mode == "status":
+                group = "closed" if record.closed else "open"
+            else:
+                group = ""
+            if self._group_mode != "due" and group != last_group:
+                if self._group_mode == "project":
+                    label = "No project" if group == PROJECT_NONE_ID else self._project_names.get(group, group)
+                else:
+                    label = "Closed" if group == "closed" else "Open"
+                self._tasks_list.append(Adw.ActionRow(title=label, css_classes=["dim-label"]))
+                last_group = group
+            row = self._task_row(record, self._titles.get(record.id, record.id))
             self._rows_by_list_row[row] = record
             self._tasks_list.append(row)
-        has_rows = bool(model.rows)
+        has_rows = bool(records)
         self._empty_label.set_visible(not has_rows)
         self._tasks_list.set_visible(has_rows)
 
@@ -219,6 +296,8 @@ class TasksHubView(Gtk.Box):
 
     def _task_row(self, record: TaskRowRecord, title: str) -> Gtk.ListBoxRow:
         row = Gtk.ListBoxRow()
+        if self._view_mode == "cards":
+            row.add_css_class("card")
         box = Gtk.Box(spacing=12, margin_start=6, margin_end=6, margin_top=3, margin_bottom=3)
         row.set_child(box)
 
@@ -258,6 +337,13 @@ class TasksHubView(Gtk.Box):
             pill.update_property([Gtk.AccessibleProperty.LABEL], [f"{prefix} {text}"])
             box.append(pill)
 
+        repeat = Gtk.Button(label=recurrence_summary(record.repeat) if record.repeat else "Repeat")
+        repeat.add_css_class("flat")
+        repeat.set_tooltip_text("Edit recurrence")
+        repeat.update_property([Gtk.AccessibleProperty.LABEL], ["Edit recurrence"])
+        repeat.connect("clicked", self._on_repeat_clicked, record.id)
+        box.append(repeat)
+
         if record.postpone:
             postpone = Gtk.Button(label="Tomorrow")
             postpone.add_css_class("flat")
@@ -278,6 +364,9 @@ class TasksHubView(Gtk.Box):
         index = int(dropdown.get_selected())
         if 0 <= index < len(self._status_options):
             self._on_status_selected(task_id, self._status_options[index][0])
+
+    def _on_repeat_clicked(self, _button: Gtk.Button, task_id: str) -> None:
+        self._on_repeat(task_id)
 
     def _on_postpone_clicked(self, _button: Gtk.Button, task_id: str) -> None:
         self._on_postpone(task_id)
