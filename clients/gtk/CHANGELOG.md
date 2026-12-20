@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui,core,server): add account and security administration with atomic password updates.** The native Account & Security surface edits profile fields, changes passwords with `newPassword` plus a same-master KDF record, generates recovery codes locally, and creates/revokes user API keys with local custody. Password change and recovery redemption now update the password hash and KDF wrap atomically on the server, so the new password logs in and unwraps the same master while the current session stays valid. Active-key lists filter revoked credentials.
+  - Verification: full server gate 383 tests, full GTK gate 2,039 passed, ruff and mypy clean across 116 source files; server/web typechecks; live profile save, password change/revert with login+unwrap proof, eight recovery codes, API-key create/revoke, and API payload/crypto regressions.
+  - Files: `src/notees_gtk/{core,ui}`, `tests/test_account_security.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add unified commands, native deep links, and floating editors.** Ctrl/Cmd+K ranks commands and node results across navigation, creation, editing, sharing, and sync. `notees://workspace/<id>/node/<id>` and `notees://node/<id>` links validate UUIDs, open through Gio.Application, and wait for workspace sync when necessary. Unique non-modal floating windows reuse the shared editor/store for side-by-side writes and Open in main.
   - Verification: full GTK gate 2,036 passed, ruff and mypy clean across 114 source files; live palette commands, floating text persistence, deep-link copy/open, and process-level URI navigation with reviewed captures.
   - Files: `src/notees_gtk/{main.py,ui}`, `tests/{test_navigation_ops.py,test_command_palette_model.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

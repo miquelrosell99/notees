@@ -1390,6 +1390,14 @@ export class AuthStorage {
       );
   }
 
+  /** Replace password authentication and its KDF wrap atomically. */
+  replacePassword(userId: string, passwordHash: string, record: KdfRecord): void {
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE "user" SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
+      this.replaceKdfRecord(userId, record);
+    })();
+  }
+
   // --- recovery codes (opaque wraps; the plaintext code never reaches storage) ----
 
   /** Replace the user's recovery set (generating a new set revokes the old). */

@@ -29,6 +29,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from notees_gtk.config import ClientConfig
+from notees_gtk.core.account_security import build_recovery_records, machine_key_custody
 from notees_gtk.core.api import ApiError, AuthenticationError, CardsAlgorithm, NoteesClient, UserPrefs
 from notees_gtk.core.assets import AssetByteCache, download_asset_bytes, format_bytes, upload_and_attach_asset
 from notees_gtk.core.cards import (
@@ -44,6 +45,7 @@ from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.content import parse_content_ast
 from notees_gtk.core.protocol.crypto import (
     WorkspaceKeyCrypto,
+    create_kdf_record,
     generate_workspace_key,
     keyring_from_wraps,
     unwrap_workspace_key,
@@ -81,6 +83,7 @@ from notees_gtk.data.errors import (
 )
 from notees_gtk.data.store import EffectiveProperty, LocalStore, NodeRow
 from notees_gtk.ui import config_store
+from notees_gtk.ui.account_view import AccountView
 from notees_gtk.ui.advanced_collection import AdvancedCollectionView, QueryTab
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
 from notees_gtk.ui.asset_view import AssetContext
@@ -507,6 +510,15 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_rebuild=self._on_rebuild_from_server,
         )
         self._content_stack.add_named(self._operations_view, "operations")
+        self._account_view = AccountView(
+            on_back=self._close_operations,
+            on_profile=self._on_profile_save,
+            on_password=self._on_password_change,
+            on_recovery=self._on_generate_recovery,
+            on_create_key=self._on_create_api_key,
+            on_revoke_key=self._on_revoke_api_key,
+        )
+        self._content_stack.add_named(self._account_view, "account")
         class_definition = ClassDefinitionPanel(
             on_class_update=self._on_class_definition_update,
             on_extends=self._on_class_extends,
@@ -1999,6 +2011,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             PaletteCommand("tasks", "Tasks", "todo"),
             PaletteCommand("graph", "Graph", "links"),
             PaletteCommand("operations", "Workspace operations", "settings trash sync"),
+            PaletteCommand("account", "Account and security", "profile password recovery api keys"),
             PaletteCommand("sharing", "Sharing and shared spaces", "members publish"),
             PaletteCommand("sync", "Sync now", "relay outbox"),
             PaletteCommand("toggle-edit", "Toggle edit mode", "view editor"),
@@ -2035,6 +2048,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             "tasks": self._show_tasks_hub,
             "graph": self._show_graph,
             "operations": self._show_operations,
+            "account": self._show_account,
         }
         if command_id in hubs:
             hubs[command_id]()
@@ -2797,6 +2811,96 @@ class NoteesWindow(Adw.ApplicationWindow):
             split.set_show_content(False)
             return
         split.set_show_content(not split.get_show_content())
+
+    # -------------------------------------------------------- account security
+
+    def _show_account(self) -> None:
+        client = self._require_client()
+        if client is None:
+            return
+        self._show_hub_chrome("Account and security")
+        self._content_stack.set_visible_child_name("account")
+        run_in_worker(client.fetch_me, on_done=self._account_view.show_profile, on_error=self._on_sync_error)
+        self._load_recovery_codes()
+        self._load_api_keys()
+
+    def _load_recovery_codes(self) -> None:
+        client = self._require_client()
+        if client is not None:
+            run_in_worker(client.list_recovery_codes, on_done=self._account_view.show_recovery, on_error=self._on_sync_error)
+
+    def _load_api_keys(self) -> None:
+        client = self._require_client()
+        if client is not None:
+            run_in_worker(client.list_api_keys, on_done=self._account_view.show_api_keys, on_error=self._on_sync_error)
+
+    def _on_profile_save(self, fields: dict[str, Any]) -> None:
+        client = self._require_client()
+        if client is None:
+            return
+        def done(user: dict[str, Any]) -> None:
+            self._account_view.show_profile(user)
+            self.show_toast("Profile updated")
+
+        run_in_worker(lambda: client.update_profile(fields), on_done=done, on_error=self._on_sync_error)
+
+    def _on_password_change(self, _current: str, _new: str) -> None:
+        client = self._require_client()
+        current, new, confirmation = self._account_view.password_values()
+        if client is None or self._master_key is None:
+            self.show_toast("Unlock the workspace before changing the password")
+            return
+        if new != confirmation:
+            self.show_toast("New passwords do not match")
+            return
+        if len(new) < 8:
+            self.show_toast("New password must be at least 8 characters")
+            return
+        record = create_kdf_record(self._master_key, new).to_dict()
+        run_in_worker(
+            lambda: client.change_password(current, new, record),
+            on_done=lambda _result: self.show_toast("Password changed — other devices will use it at next unlock"),
+            on_error=self._on_sync_error,
+        )
+
+    def _on_generate_recovery(self) -> None:
+        client = self._require_client()
+        if client is None or self._master_key is None:
+            self.show_toast("Unlock the workspace before generating recovery codes")
+            return
+        generated = build_recovery_records(self._master_key)
+        records = [record for _code, record in generated]
+        def done(_count: int) -> None:
+            self._account_view.show_once("Recovery codes — shown once", "\n".join(code for code, _record in generated))
+            self._load_recovery_codes()
+
+        run_in_worker(lambda: client.install_recovery_codes(records), on_done=done, on_error=self._on_sync_error)
+
+    def _on_create_api_key(self, name: str) -> None:
+        client = self._require_client()
+        if client is None or self._master_key is None:
+            self.show_toast("Unlock the workspace before creating an API key")
+            return
+        if not name:
+            self.show_toast("Enter a key name")
+            return
+
+        def work() -> dict[str, Any]:
+            created = client.create_api_key(name)
+            custody = machine_key_custody(self._master_key or b"", created["token"])
+            client.install_api_key_custody(str(created["apiKey"]["id"]), custody)
+            return created
+
+        def done(created: dict[str, Any]) -> None:
+            self._account_view.show_once("API key — shown once", created["token"])
+            self._load_api_keys()
+
+        run_in_worker(work, on_done=done, on_error=self._on_sync_error)
+
+    def _on_revoke_api_key(self, key_id: str) -> None:
+        client = self._require_client()
+        if client is not None:
+            run_in_worker(lambda: client.revoke_api_key(key_id), on_done=lambda _result: self._load_api_keys(), on_error=self._on_sync_error)
 
     def _show_operations(self, *_args: object) -> None:
         store = self._require_store()

@@ -115,6 +115,7 @@ export async function redeemRecoveryCode(
   await redeemRecovery(serverUrl, {
     id,
     verifier: b64uEncode(recoveryKeyVerifierOf(recoveryKeyBytes)),
+    newPassword,
     newKdfRecord,
   });
 }

@@ -79,6 +79,6 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Static/confidential/live shares and shared spaces | Shipped | Sealed publications, recipients, live updates, isolated target key custody, durable bidirectional mirroring, leases, resume, and revocation verified live |
 | Presence | Shipped | Strict memory-only caret/typing frames, UTF-16 offsets, visible peer state, blur/disconnect clearing verified live |
 | Sync queue/history/diagnostics | Shipped | Cursor, pending/quarantine details, outbox records, sync now, and verified rebuild verified live |
-| Account/security/session administration | Missing | Add native settings and custody flows |
+| Account/security/session administration | Shipped | Profile, atomic password/KDF change, local recovery codes, and active user API keys verified live |
 
 Features merely designed on the web are excluded from the shipped-parity target. The register is updated with every parity slice; unfinished rows remain open rather than being presented as full alignment.
