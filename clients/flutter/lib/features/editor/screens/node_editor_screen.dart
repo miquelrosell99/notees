@@ -69,6 +69,8 @@ import '../../../shared/widgets/template_picker_sheet.dart';
 import '../widgets/property_value_cell.dart';
 import '../../shares/widgets/shares_bottom_sheet.dart';
 import '../widgets/slash_command_palette.dart';
+import '../widgets/table_column_count_sheet.dart';
+import '../widgets/table_grid_editor.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/templates_section.dart';
@@ -1650,8 +1652,6 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
 
   Future<void> _applyEditorAction(BlockNode block, EditorAction action) async {
     final controller = block.controller;
-    final text = controller.text;
-    final selection = editorSelectionOrEnd(controller.value);
 
     void wrap(String marker) {
       controller.value = wrapEditorText(controller.value, marker);
@@ -1697,15 +1697,8 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         await _convertToTask(block);
         if (!mounted) return;
       case EditorAction.table:
-        final cursor = selection.isValid ? selection.start : 0;
-        const replacement =
-            '| Header | Header |\n| --- | --- |\n| Cell | Cell |';
-        final newText = text.replaceRange(cursor, cursor, replacement);
-        controller
-          ..text = newText
-          ..selection = TextSelection.collapsed(
-            offset: cursor + replacement.length,
-          );
+        await _insertTable(block);
+        return;
       case EditorAction.template:
         await _instantiateTemplate(block);
         if (!mounted) return;
@@ -1772,6 +1765,70 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       ..selection = TextSelection.collapsed(
         offset: (cursor + replacement.length).clamp(0, newText.length),
       );
+  }
+
+  Future<void> _insertTable(BlockNode block) async {
+    final columnCount = await TableColumnCountSheet.show(context);
+    if (!mounted || columnCount == null) return;
+    final auth = context.read<AuthProvider>();
+    if (_dirty && !await _save()) return;
+    if (block.node.uuid.isEmpty) return;
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    try {
+      final created = await repo.createTable(
+        block.node.uuid,
+        columnCount: columnCount,
+      );
+      if (!mounted) return;
+      await _loadPage();
+      if (!mounted) return;
+      final firstCell = _allBlocks()
+          .where((candidate) => candidate.node.uuid == created.firstCellId)
+          .firstOrNull;
+      if (firstCell == null) return;
+      _onFocus(firstCell);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _blockTreeKey.currentState?.requestFocusFor(firstCell);
+        _blockTreeKey.currentState?.scrollToBlock(firstCell);
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not create table: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _onTableStructure(
+    BlockNode table,
+    TableStructureAction action,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    if (_dirty && !await _save()) return;
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    try {
+      switch (action) {
+        case TableStructureAction.addRow:
+          await repo.addTableRow(table.node.uuid);
+        case TableStructureAction.addColumn:
+          await repo.addTableColumn(table.node.uuid);
+        case TableStructureAction.deleteRow:
+          await repo.deleteLastTableRow(table.node.uuid);
+        case TableStructureAction.deleteColumn:
+          await repo.deleteLastTableColumn(table.node.uuid);
+      }
+      if (mounted) await _loadPage();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update table: $error')),
+        );
+      }
+    }
   }
 
   Future<void> _convertToTask(BlockNode block) async {
@@ -3421,6 +3478,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         serverless: auth.syncService?.serverless ?? false,
       ),
       onCommitCustomQuery: _commitCustomQueryAst,
+      onTableStructure: _onTableStructure,
     );
   }
 
@@ -3853,93 +3911,93 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
             children: [
               ListTile(
                 title: Text(property.property.name),
-              subtitle: Text(
-                property.boundBy == null ? 'Node property' : 'From a class',
+                subtitle: Text(
+                  property.boundBy == null ? 'Node property' : 'From a class',
+                ),
               ),
-            ),
-            ListTile(
-              key: const ValueKey('property-settings'),
-              leading: Icon(MdiIcons.cogOutline),
-              title: const Text('Property settings'),
-              subtitle: const Text('Rename and edit options'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(_openPropertySettings(property));
-              },
-            ),
-            ListTile(
-              key: const ValueKey('property-convert'),
-              leading: Icon(MdiIcons.swapHorizontal),
-              title: const Text('Convert…'),
-              subtitle: const Text('Fresh id, rebind classes, delete old'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(_openPropertyConvert(property));
-              },
-            ),
-            ListTile(
-              key: const ValueKey('property-history'),
-              leading: Icon(MdiIcons.history),
-              title: const Text('Value history…'),
-              subtitle: const Text('Reads this device’s operation archive'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                final auth = context.read<AuthProvider>();
-                final sync = auth.syncService;
-                if (sync == null) return;
-                PropertyHistorySheet.show(
-                  context,
-                  nodeUuid: widget.nodeUuid,
-                  property: property.property,
-                  sync: sync,
-                );
-              },
-            ),
-            ListTile(
-              key: const ValueKey('empty-property'),
-              leading: Icon(MdiIcons.eraser),
-              title: const Text('Empty property'),
-              subtitle: const Text('Clear every value and keep the property'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                unawaited(
-                  _mutateProperty(
-                    property.property,
-                    (repo) => repo.emptyNodeProperty(
-                      widget.nodeUuid,
-                      property.property.uuid,
+              ListTile(
+                key: const ValueKey('property-settings'),
+                leading: Icon(MdiIcons.cogOutline),
+                title: const Text('Property settings'),
+                subtitle: const Text('Rename and edit options'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_openPropertySettings(property));
+                },
+              ),
+              ListTile(
+                key: const ValueKey('property-convert'),
+                leading: Icon(MdiIcons.swapHorizontal),
+                title: const Text('Convert…'),
+                subtitle: const Text('Fresh id, rebind classes, delete old'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_openPropertyConvert(property));
+                },
+              ),
+              ListTile(
+                key: const ValueKey('property-history'),
+                leading: Icon(MdiIcons.history),
+                title: const Text('Value history…'),
+                subtitle: const Text('Reads this device’s operation archive'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  final auth = context.read<AuthProvider>();
+                  final sync = auth.syncService;
+                  if (sync == null) return;
+                  PropertyHistorySheet.show(
+                    context,
+                    nodeUuid: widget.nodeUuid,
+                    property: property.property,
+                    sync: sync,
+                  );
+                },
+              ),
+              ListTile(
+                key: const ValueKey('empty-property'),
+                leading: Icon(MdiIcons.eraser),
+                title: const Text('Empty property'),
+                subtitle: const Text('Clear every value and keep the property'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    _mutateProperty(
+                      property.property,
+                      (repo) => repo.emptyNodeProperty(
+                        widget.nodeUuid,
+                        property.property.uuid,
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              key: const ValueKey('remove-property'),
-              enabled: canRemove,
-              leading: Icon(MdiIcons.closeCircleOutline),
-              title: const Text('Remove from node'),
-              subtitle: Text(
-                canRemove
-                    ? 'Remove the declaration and authored values'
-                    : 'Class-bound properties stay with the class',
+                  );
+                },
               ),
-              onTap: canRemove
-                  ? () {
-                      Navigator.of(sheetContext).pop();
-                      unawaited(
-                        _mutateProperty(
-                          property.property,
-                          (repo) => repo.removeNodeProperty(
-                            widget.nodeUuid,
-                            property.property.uuid,
+              ListTile(
+                key: const ValueKey('remove-property'),
+                enabled: canRemove,
+                leading: Icon(MdiIcons.closeCircleOutline),
+                title: const Text('Remove from node'),
+                subtitle: Text(
+                  canRemove
+                      ? 'Remove the declaration and authored values'
+                      : 'Class-bound properties stay with the class',
+                ),
+                onTap: canRemove
+                    ? () {
+                        Navigator.of(sheetContext).pop();
+                        unawaited(
+                          _mutateProperty(
+                            property.property,
+                            (repo) => repo.removeNodeProperty(
+                              widget.nodeUuid,
+                              property.property.uuid,
+                            ),
                           ),
-                        ),
-                      );
-                    }
-                  : null,
-            ),
-          ],
-        ),
+                        );
+                      }
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );

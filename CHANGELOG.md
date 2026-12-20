@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-20
 
+- **feat(flutter): add native table grid editing.** The editor's Table command now scaffolds one row of 1–20 ordinary cell nodes through local-first operations, replacing Markdown-table text insertion. A responsive native grid reuses block identity, autosave, rich content, and keyboard handling, with blank ragged-row slots, full-width blank-cell focus targets, horizontal narrow-screen scrolling, and confirmed row/column structure controls.
+  - Verification: full `flutter test` green (1,705 tests, including 12 table-grid tests); `flutter analyze` clean; strict real create/edit/add/delete walk with derived-tree assertions and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `clients/flutter/lib/{data,domain/services,features/editor}`, `clients/flutter/test/{table_grid_test.dart,table_grid_editor_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/tables.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): add template creation and slash instantiation.** Library's New page now offers From template with variables and immediate navigation. The editor's Template command creates a fresh instance and inserts its mention at the caret. Both share the class-page picker, variable handling, ordered clone engine, and generated-from provenance.
   - Verification: full `flutter test` green (1,693 tests, including 8 focused template tests); `flutter analyze` clean; strict real Library creation and caret-link walk with provenance/source restoration plus reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `clients/flutter/lib/{data,domain/services,features/editor,features/library,shared/widgets}`, `clients/flutter/test/template_service_test.dart`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/templates.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.

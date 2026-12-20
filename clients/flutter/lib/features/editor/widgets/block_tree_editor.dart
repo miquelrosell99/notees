@@ -29,6 +29,7 @@ import './class_pills.dart';
 import './query_builder_sheet.dart';
 import './query_node_section.dart';
 import './tag_pills.dart';
+import './table_grid_editor.dart';
 
 /// One select option of a display-positioned property. [icon] is a
 /// camelCase MDI name (absent = the tinted dot fallback); [color] is a
@@ -239,6 +240,7 @@ class BlockTreeEditor extends StatefulWidget {
     this.sectionViews,
     this.onEditCustomQuery,
     this.onCommitCustomQuery,
+    this.onTableStructure,
   });
 
   final List<BlockNode> roots;
@@ -389,6 +391,9 @@ class BlockTreeEditor extends StatefulWidget {
   final Future<void> Function(BlockNode block, String viewId, QueryAst ast)?
   onCommitCustomQuery;
 
+  final Future<void> Function(BlockNode table, TableStructureAction action)?
+  onTableStructure;
+
   @override
   BlockTreeEditorState createState() => BlockTreeEditorState();
 }
@@ -485,9 +490,22 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       // Skip already-visited nodes: corrupt server data can contain cycles.
       if (!visited.add(node)) continue;
       rows.add(_VisibleRow(node: node));
-      if (!node.collapsed) {
+      if (!node.collapsed && !node.node.isTable) {
         _flatten(node.children, rows, visited);
       }
+    }
+  }
+
+  void _flattenEditingOrder(
+    List<BlockNode> nodes,
+    List<_VisibleRow> rows, [
+    Set<BlockNode>? visited,
+  ]) {
+    visited ??= <BlockNode>{};
+    for (final node in nodes) {
+      if (!visited.add(node)) continue;
+      rows.add(_VisibleRow(node: node));
+      _flattenEditingOrder(node.children, rows, visited);
     }
   }
 
@@ -843,6 +861,31 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
       );
     }
 
+    if (node.node.isTable && !node.collapsed) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          content,
+          Padding(
+            padding: EdgeInsets.only(left: indent + 48),
+            child: TableGridEditor(
+              table: node,
+              focusedNode: widget.focusedNode,
+              onFocus: widget.onFocus,
+              onContentChanged: () => widget.onContentChanged?.call(),
+              focusNodeFor: _focusFor,
+              keyFor: _rowKeyFor,
+              onEditorKey: _handleEditorKey,
+              readOnlyContentBuilder: _buildTableCellContent,
+              onEnterSelection: widget.onEnterSelection,
+              onStructureAction: selectionMode ? null : widget.onTableStructure,
+            ),
+          ),
+        ],
+      );
+    }
+
     if (isFocused) {
       content = Container(
         decoration: BoxDecoration(
@@ -978,7 +1021,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     if (event.logicalKey == LogicalKeyboardKey.backspace &&
         _collapsedAt(node, 0)) {
       final rows = <_VisibleRow>[];
-      _flatten(widget.roots, rows);
+      _flattenEditingOrder(widget.roots, rows);
       final index = rows.indexWhere((row) => row.node == node);
       if (index > 0) {
         widget.onJoinBlock?.call(node, rows[index - 1].node, true);
@@ -988,7 +1031,7 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     if (event.logicalKey == LogicalKeyboardKey.delete &&
         _collapsedAt(node, node.controller.text.length)) {
       final rows = <_VisibleRow>[];
-      _flatten(widget.roots, rows);
+      _flattenEditingOrder(widget.roots, rows);
       final index = rows.indexWhere((row) => row.node == node);
       if (index >= 0 && index + 1 < rows.length) {
         widget.onJoinBlock?.call(node, rows[index + 1].node, false);
@@ -1108,7 +1151,9 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
     } catch (_) {
       tokens = const [];
     }
-    if (tokens.isEmpty && node.node.name.trim().isNotEmpty) {
+    if (tokens.isEmpty &&
+        node.node.name.trim().isNotEmpty &&
+        node.node.name.trim() != '[]') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Text(
@@ -1155,6 +1200,18 @@ class BlockTreeEditorState extends State<BlockTreeEditor> {
           : 100,
       overflow: TextOverflow.ellipsis,
     );
+  }
+
+  Widget _buildTableCellContent(BlockNode node) {
+    if (node.node.isAsset) {
+      return AssetBlockWidget(
+        dio: widget.dio,
+        syncService: widget.syncService,
+        uuid: node.node.uuid,
+        filename: node.controller.text.isNotEmpty ? node.controller.text : null,
+      );
+    }
+    return _buildReadOnlyContent(node, Theme.of(context).colorScheme);
   }
 
   bool _isDescendant(BlockNode ancestor, BlockNode candidate) {
