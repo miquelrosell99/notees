@@ -44,7 +44,7 @@ not mean a feature is complete.
 | Capability | Flutter status |
 |---|---|
 | Journal, tasks, library, graph, search, cards, shares | Native surfaces shipped; deeper per-surface gaps remain |
-| Sources hub | Shipped — deep-linked extends-aware library, type facets/counts, title/author/citekey search, linkable filter/sort state, responsive cards/table, attachment counts, hidden-type enablement, and DOI create/open; duplicates, Literature Matrix, and metadata/settings workflows in progress |
+| Sources hub | Shipped — deep-linked extends-aware library, type facets/counts, title/author/citekey search, linkable filter/sort state, responsive cards/table, attachment counts, hidden-type enablement, DOI create/open, duplicate clustering, binding merge previews, full reference consolidation, trash, and one-batch undo; Literature Matrix and metadata/settings workflows in progress |
 | Contacts hub and channel editing | Shipped — agent/person/organization browsing, search/kind filters, native creation, channel metadata editing, and offline vCard 4.0 export |
 | Dry-run identity-preserving vCard import | Shipped — vCard 3.x/4.0 parsing, UID/fingerprint reconciliation, conflicts/source-wins, duplicates/vanished/losses, one-batch apply, and second-import no-op |
 | Assets hub | Shipped — deep-linked responsive gallery/list, search/type filters/sort, arbitrary multi-file upload through the sealed/local queue, local previews, native file sharing, and trash/restore; secondary pivot/Gantt modes remain with advanced collections |

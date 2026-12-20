@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | Native extends-aware library + facets/search/sort/deep links + DOI create + hidden-type enablement | Hub shipped; duplicates, matrix, metadata/settings remain |
+| Sources | Full Zotero-style hub/resolver/settings | Native library + facets/search/sort/deep links + DOI create + hidden types + full duplicate merge | Hub and duplicate merging shipped; matrix, metadata/settings remain |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -779,18 +779,30 @@ overlay/widget behavior still needs an Android device pass.
   inheritance before writing scoped metadata, and re-enables an archived
   resolved type. This fixes the locally seeded journal-article create failure
   found by the new op-log regression.
-- Five Sources regressions cover the real projection, derived citekeys,
-  hidden-type writes, compact search/filter/sort/deep links, desktop
-  sorting/opening/enablement, and 200% text. Full `flutter test` passes 1,767
-  tests and `flutter analyze` is clean. The strict real walk exercises deep
-  links, filtering, search, source opening, and hidden-type enablement,
-  finishing with `stepFailed=false`. Reviewed
+- Duplicates mode unions exact identifiers and fuzzy title/year/author edges
+  deterministically over the same filtered rows. The merge sheet previews a
+  target-selected plan and refuses stale fingerprints before any write. The
+  generic planner moves children, classes/tags, properties, content links,
+  aliases, property references, collections, and wire fields, then trashes
+  the discarded source last. Each discarded source is one undo batch.
+- Eleven Sources regressions cover the real projection, hidden types,
+  responsive library behavior, detection, every merge leg, stale refusal,
+  one-batch undo, duplicate launching, and preview confirmation. Full
+  `flutter test` passes 1,773 tests and `flutter analyze` is clean. The strict
+  real walk exercises deep links, filtering, search, source opening,
+  hidden-type enablement, duplicate preview/merge/trash/undo, finishing with
+  `stepFailed=false`. Reviewed
   `captures/after-sources/04c1-sources.png`,
   `captures/after-sources/04c2-sources-tablet.png`,
   `captures/after-sources/04c3-sources-desktop.png`, and
   `captures/after-sources/04c5-sources-enabled-type.png` show readable
-  layouts at all widths with no clipping or wide-mode bars. Duplicates,
-  Literature Matrix, and detail/settings metadata workflows remain open.
+  library layouts. Reviewed
+  `captures/after-source-duplicates/04d1-source-duplicates.png`,
+  `captures/after-source-duplicates/04d2-source-duplicates-tablet.png`,
+  `captures/after-source-duplicates/04d3-source-duplicates-desktop.png`, and
+  `captures/after-source-duplicates/04d4-source-merge-preview.png` show the
+  duplicate cluster and binding preview without clipping or wide-mode bars.
+  Literature Matrix and detail/settings metadata workflows remain open.
 
 ## Assets hub continuation
 

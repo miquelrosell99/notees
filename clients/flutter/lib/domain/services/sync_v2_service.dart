@@ -84,6 +84,7 @@ class SyncV2Service {
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
   final AppDatabase _database;
+  AppDatabase get database => _database;
   final RelayOutboxRepository _outbox;
   final SyncWatermarkRepository _watermarks;
   final NodeCacheRepository _cache;
