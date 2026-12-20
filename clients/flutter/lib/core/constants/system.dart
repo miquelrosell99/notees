@@ -150,6 +150,7 @@ class SystemPropertyUuids {
   static const String description = '00000000-0000-0000-0000-000000000009';
   static const String extends_ = '00000000-0000-0000-0000-000000000008';
   static const String whiteboardData = '00000000-0000-0000-0000-000000000010';
+  static const String attachments = '00000000-0000-0000-0000-000000000011';
   static const String hasTemplate = '00000000-0000-0000-0000-000000000026';
   static const String generatedFrom = '00000000-0000-0000-0000-000000000027';
 
@@ -192,7 +193,11 @@ class SystemPropertyUuids {
   static const String issue = '00000000-0000-0000-0006-000000000024';
   static const String numPages = '00000000-0000-0000-0006-000000000030';
   static const String pages = '00000000-0000-0000-0006-000000000033';
+  static const String blogTitle = '00000000-0000-0000-0006-00000000000b';
   static const String bookTitle = '00000000-0000-0000-0006-00000000000c';
+  static const String forumTitle = '00000000-0000-0000-0006-00000000001d';
+  static const String programTitle = '00000000-0000-0000-0006-00000000003a';
+  static const String seriesTitle = '00000000-0000-0000-0006-000000000049';
   static const String proceedingsTitle =
       '00000000-0000-0000-0006-000000000039';
   static const String publicationTitle =

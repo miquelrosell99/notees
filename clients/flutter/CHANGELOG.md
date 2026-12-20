@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(sources): add the Sources library hub.** The deep-linked `/sources` surface now reads the extends-aware family with live type facets/counts, title/author/citekey search, linkable type/sort state, responsive cards and sortable desktop columns, dual-track authors, derived citekeys, year/venue projection, attachment counts, and hidden-type enablement. DOI creation now declares missing offline source classes and inheritance before metadata writes and re-enables archived resolved types.
+  - Verification: full `flutter test` green (1,767 tests, including 5 Sources tests); `flutter analyze` clean; strict real deep-link/filter/search/open/hidden-type walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{core,data/repositories,domain/{models,services},features/{sources,home,library}}`, `test/{sources_screen_test.dart,cards_navigation_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(contacts): add dry-run vCard import.** Contacts now imports vCard 3.x/4.0 with folded parameters, quoted-printable values, and reported losses. A native preview lists creates, fills, conflicts, duplicates, vanished cards, and malformed input before one undo batch. UID/fingerprint and native-UUID reconciliation make repeat imports idempotent, while source-wins explicitly replaces displayed conflicts.
   - Verification: full `flutter test` green (1,762 tests, including 5 planner and 2 preview tests); `flutter analyze` clean; strict real create/no-op/source-wins/vanished walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{data/repositories,domain/services,features/contacts}`, `test/{vcard_import_test.dart,vcard_import_sheet_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/contacts.md`, `.audits/2026-12-19-flutter-full-parity/`.

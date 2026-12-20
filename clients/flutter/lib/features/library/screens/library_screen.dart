@@ -22,7 +22,6 @@ import '../../../shared/widgets/node_actions.dart';
 import '../../../shared/widgets/skeletons.dart';
 import '../../../shared/widgets/template_flow.dart';
 import '../../../shared/widgets/template_picker_sheet.dart';
-import '../widgets/add_source_sheet.dart';
 
 /// The Library tab: the browse-everything hub. Organization lives here
 /// (pages, classes, journals, archive, trash); personal glanceables
@@ -241,18 +240,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
     context.push(Routes.journals);
   }
 
-  Future<void> _addSourceByDoi() async {
-    HapticFeedback.lightImpact();
-    final router = GoRouter.of(context);
-    await showAddSourceSheet(
-      context,
-      onOpenNode: (nodeUuid) async {
-        await router.push('${Routes.editor}/$nodeUuid');
-        if (mounted) await _loadLibrary();
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -361,9 +348,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: Column(
               children: [
                 _menuTile(
-                  icon: MdiIcons.bookPlusOutline,
-                  label: 'Add source by DOI',
-                  onTap: () => _addSourceByDoi(),
+                  icon: MdiIcons.bookshelf,
+                  label: 'Sources',
+                  onTap: () => context.push(Routes.sources),
                 ),
                 const Divider(height: 1),
                 _menuTile(

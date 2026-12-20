@@ -57,6 +57,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/models/contact_entry.dart';
 import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/contact_service.dart';
+import 'package:notees/domain/services/source_resolver_service.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/assets/screens/assets_screen.dart';
@@ -393,7 +394,8 @@ Future<void> main() async {
       await capture('01-home');
     });
 
-    await step('Contacts hub', () async {
+    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1') {
+      await step('Contacts hub', () async {
       if (serverMode) return;
       final repo = NodeRepository(
         dio: auth.dio!,
@@ -553,6 +555,7 @@ Future<void> main() async {
       }
       await popTop(tester);
     });
+    }
 
     if (env['NOTEES_AUDIT_CONTACTS_ONLY'] == '1') {
       expect(
@@ -563,7 +566,8 @@ Future<void> main() async {
       return;
     }
 
-    await step('vCard import', () async {
+    if (env['NOTEES_AUDIT_SOURCES_ONLY'] != '1') {
+      await step('vCard import', () async {
       if (serverMode) return;
       final repo = NodeRepository(
         dio: auth.dio!,
@@ -732,12 +736,160 @@ Future<void> main() async {
       }
       await popTop(tester);
     });
+    }
 
     if (env['NOTEES_AUDIT_IMPORT_ONLY'] == '1') {
       expect(
         stepFailed,
         isFalse,
         reason: 'the vCard import walk must complete every step',
+      );
+      return;
+    }
+
+    await step('Sources hub', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      final resolver = SourceResolverService(sync: auth.syncService!);
+      final article = await resolver.create(
+        record: ResolvedSourceRecord.fromJson(const {
+          'classKey': 'journal_article',
+          'title': 'The Test Article',
+          'authors': ['Curie, Marie'],
+          'editors': <String>[],
+          'fields': {'publicationTitle': 'Journal of Testing'},
+          'doi': '10.5555/flutter-audit',
+          'year': 2023,
+        }),
+      );
+      final book = await resolver.create(
+        record: ResolvedSourceRecord.fromJson(const {
+          'classKey': 'book',
+          'title': 'Notes on the Analytical Engine',
+          'authors': ['Lovelace, Ada'],
+          'editors': <String>[],
+          'fields': <String, String>{},
+          'year': 1843,
+        }),
+      );
+
+      Future<void> captureSources(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(
+        shellContext(tester),
+      ).push('/sources?type=journal_article&q=Curie&sort=year%3Adesc');
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(ValueKey('source-card-${article.nodeUuid}'))),
+        waitingFor: 'the deep-linked Sources hub',
+      );
+      expect(
+        find.byKey(ValueKey('source-card-${book.nodeUuid}')),
+        findsNothing,
+      );
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.sources);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(ValueKey('source-card-${book.nodeUuid}'))),
+      );
+      await captureSources('04c1-sources', '390x844');
+      await captureSources('04c2-sources-tablet', '768x1024');
+      await captureSources('04c3-sources-desktop', '1440x900');
+
+      await pause('04c-sources-compact', size: '390x844');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.byKey(const ValueKey('source-type-book')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        find.byKey(ValueKey('source-card-${article.nodeUuid}')),
+        findsNothing,
+      );
+      expect(find.byKey(ValueKey('source-card-${book.nodeUuid}')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('source-type-book')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(
+        find.byKey(const ValueKey('source-search')),
+        'Lovelace',
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(
+        find.byKey(ValueKey('source-card-${article.nodeUuid}')),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('Clear source search'));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byKey(ValueKey('source-card-${article.nodeUuid}')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeEditorScreen)),
+        waitingFor: 'the source editor',
+      );
+      await popTop(tester);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+      );
+
+      await repo.archiveNode(SystemClassUuids.journalArticle);
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.sources);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+        waitingFor: 'the Sources hub after archiving a type',
+      );
+      await captureSources('04c4-sources-hidden-type', '1440x900');
+      await tester.tap(find.text('Hidden types'));
+      await tester.pump(const Duration(milliseconds: 350));
+      final enableJournal = find.byKey(
+        const ValueKey('source-enable-journal_article'),
+      );
+      await tester.scrollUntilVisible(
+        enableJournal,
+        180,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('source-facet-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(enableJournal);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-table'))),
+        waitingFor: 'the re-enabled source type',
+      );
+      expect(
+        (await repo.getCachedNode(SystemClassUuids.journalArticle))!.isArchived,
+        isFalse,
+      );
+      await captureSources('04c5-sources-enabled-type', '1440x900');
+
+      for (final id in [article.nodeUuid, book.nodeUuid]) {
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: id,
+            permanent: true,
+          ),
+          affectedNodeIds: [id],
+        );
+      }
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_SOURCES_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the Sources hub walk must complete every step',
       );
       return;
     }

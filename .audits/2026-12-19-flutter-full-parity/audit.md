@@ -132,7 +132,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders plus canonical RR5 Repeat editing and occurrence-based reminders | Recurrence shipped; day-context occurrence controls remain with advanced calendar |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
-| Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
+| Sources | Full Zotero-style hub/resolver/settings | Native extends-aware library + facets/search/sort/deep links + DOI create + hidden-type enablement | Hub shipped; duplicates, matrix, metadata/settings remain |
 | Contacts | Agent hub + inline channels + vCard | Native agent hub + create/channel editor + vCard import/export | Resolved in this branch |
 | Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
@@ -764,6 +764,33 @@ overlay/widget behavior still needs an Android device pass.
   `04b3-vcard-preview-desktop.png`, and `04b4-vcard-source-wins.png` show
   the complete dry run at all widths with no clipping or wide-mode bars.
   The walk finishes with `stepFailed=false`.
+
+## Sources hub continuation
+
+- The deep-linked `/sources` hub lists the extends-aware family through one
+  deduplicated closure-membership read. Every roster type carries a live facet
+  count; hidden types expand and re-enable through `object.update {active:
+  true}`. Type, query, and sort state round-trip through the route.
+- Source rows project the primary enabled type, dual-track text/linked-agent
+  authors, publication-chain years, canonical per-type venues, derived or
+  stored citekeys, and attachment counts. Phone/tablet cards and the desktop
+  sortable table share title/author/citekey search and empty-last sorting.
+- Offline DOI creation now declares a missing source base/type and its
+  inheritance before writing scoped metadata, and re-enables an archived
+  resolved type. This fixes the locally seeded journal-article create failure
+  found by the new op-log regression.
+- Five Sources regressions cover the real projection, derived citekeys,
+  hidden-type writes, compact search/filter/sort/deep links, desktop
+  sorting/opening/enablement, and 200% text. Full `flutter test` passes 1,767
+  tests and `flutter analyze` is clean. The strict real walk exercises deep
+  links, filtering, search, source opening, and hidden-type enablement,
+  finishing with `stepFailed=false`. Reviewed
+  `captures/after-sources/04c1-sources.png`,
+  `captures/after-sources/04c2-sources-tablet.png`,
+  `captures/after-sources/04c3-sources-desktop.png`, and
+  `captures/after-sources/04c5-sources-enabled-type.png` show readable
+  layouts at all widths with no clipping or wide-mode bars. Duplicates,
+  Literature Matrix, and detail/settings metadata workflows remain open.
 
 ## Assets hub continuation
 

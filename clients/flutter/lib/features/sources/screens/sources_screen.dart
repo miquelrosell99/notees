@@ -1,0 +1,678 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../../core/routing/router.dart';
+import '../../../data/repositories/node_repository.dart';
+import '../../../domain/models/source_entry.dart';
+import '../../../domain/services/source_service.dart';
+import '../../../shared/widgets/empty_state.dart';
+import '../../../shared/widgets/fleet_card.dart';
+import '../../../shared/widgets/skeletons.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../library/widgets/add_source_sheet.dart';
+
+typedef SourcesLoader = Future<SourceLibrary> Function();
+typedef SourceOpener = Future<void> Function(SourceEntry source);
+typedef SourceAdder = Future<void> Function();
+typedef SourceTypeEnabler = Future<void> Function(String classKey);
+typedef SourcesQueryChanged = void Function(Uri uri);
+
+class SourcesScreen extends StatefulWidget {
+  const SourcesScreen({
+    super.key,
+    this.initialQuery = '',
+    this.initialType,
+    this.initialSort,
+    this.loader,
+    this.opener,
+    this.adder,
+    this.typeEnabler,
+    this.onQueryChanged,
+  });
+
+  final String initialQuery;
+  final String? initialType;
+  final SourceSort? initialSort;
+  final SourcesLoader? loader;
+  final SourceOpener? opener;
+  final SourceAdder? adder;
+  final SourceTypeEnabler? typeEnabler;
+  final SourcesQueryChanged? onQueryChanged;
+
+  @override
+  State<SourcesScreen> createState() => _SourcesScreenState();
+}
+
+class _SourcesScreenState extends State<SourcesScreen> {
+  late final _searchController = TextEditingController(
+    text: widget.initialQuery,
+  );
+  Timer? _queryDebounce;
+  SourceLibrary _library = const SourceLibrary(entries: [], facets: []);
+  late String _query = widget.initialQuery;
+  late String? _type = widget.initialType?.isEmpty == true
+      ? null
+      : widget.initialType;
+  late SourceSort? _sort = widget.initialSort;
+  bool _loading = true;
+  bool _hiddenOpen = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _queryDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (mounted) setState(() => _loading = true);
+    try {
+      final loader = widget.loader ?? _loadProduction;
+      final library = await loader();
+      if (!mounted) return;
+      setState(() {
+        _library = library;
+        if (_type != null &&
+            library.facets.every((facet) => facet.classKey != _type)) {
+          _type = null;
+        }
+        _error = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<SourceLibrary> _loadProduction() {
+    final auth = context.read<AuthProvider>();
+    return SourceService(
+      NodeRepository(dio: auth.dio!, syncService: auth.syncService),
+    ).load();
+  }
+
+  List<SourceEntry> get _visible => sortSourceEntries([
+    for (final source in _library.entries)
+      if (source.matches(_query, _type)) source,
+  ], _sort);
+
+  void _syncQuery() {
+    final uri = Uri(
+      path: Routes.sources,
+      queryParameters: <String, String>{
+        'type': ?_type,
+        if (_query.isNotEmpty) 'q': _query,
+        if (_sort != null) 'sort': _sort!.queryValue,
+      },
+    );
+    final callback = widget.onQueryChanged;
+    if (callback != null) {
+      callback(uri);
+    } else {
+      unawaited(SystemNavigator.routeInformationUpdated(uri: uri));
+    }
+  }
+
+  void _search(String value) {
+    setState(() => _query = value);
+    _queryDebounce?.cancel();
+    _queryDebounce = Timer(const Duration(milliseconds: 250), _syncQuery);
+  }
+
+  void _pickType(String? type) {
+    HapticFeedback.lightImpact();
+    setState(() => _type = _type == type ? null : type);
+    _syncQuery();
+  }
+
+  void _sortBy(SourceSortField field) {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _sort = SourceSort(
+        field,
+        _sort?.field == field && _sort?.direction == SourceSortDirection.asc
+            ? SourceSortDirection.desc
+            : SourceSortDirection.asc,
+      );
+    });
+    _syncQuery();
+  }
+
+  Future<void> _open(SourceEntry source) async {
+    final opener = widget.opener;
+    if (opener != null) {
+      await opener(source);
+      return;
+    }
+    await context.push('${Routes.editor}/${source.id}');
+    if (mounted) await _load();
+  }
+
+  Future<void> _addSource() async {
+    final adder = widget.adder;
+    if (adder != null) {
+      await adder();
+      await _load();
+      return;
+    }
+    if (!mounted) return;
+    await showAddSourceSheet(
+      context,
+      onOpenNode: (nodeId) async {
+        await context.push('${Routes.editor}/$nodeId');
+        if (mounted) await _load();
+      },
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _enableType(String classKey) async {
+    try {
+      final enabler = widget.typeEnabler ?? _enableProductionType;
+      await enabler(classKey);
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not enable source type: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _enableProductionType(String classKey) {
+    final auth = context.read<AuthProvider>();
+    return SourceService(
+      NodeRepository(dio: auth.dio!, syncService: auth.syncService),
+    ).enableType(classKey);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Sources'),
+            const SizedBox(width: 8),
+            _CountBadge(count: visible.length),
+          ],
+        ),
+        actions: [
+          IconButton(
+            key: const ValueKey('source-add'),
+            tooltip: 'Add source',
+            onPressed: _addSource,
+            icon: Icon(MdiIcons.bookPlusOutline),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: _loading
+            ? const CardListSkeleton(key: ValueKey('sources-loading'))
+            : _error != null
+            ? ListView(
+                children: [
+                  EmptyState(
+                    icon: MdiIcons.alertCircleOutline,
+                    title: 'Could not load sources',
+                    subtitle: _error,
+                  ),
+                  Center(
+                    child: FilledButton.tonalIcon(
+                      onPressed: _load,
+                      icon: Icon(MdiIcons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ),
+                ],
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 900;
+                  if (!wide) return _buildCompact(visible);
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: 264,
+                        child: _FacetPanel(
+                          facets: _library.facets,
+                          total: _library.entries.length,
+                          selected: _type,
+                          hiddenOpen: _hiddenOpen,
+                          onHiddenToggle: () =>
+                              setState(() => _hiddenOpen = !_hiddenOpen),
+                          onPick: _pickType,
+                          onEnable: _enableType,
+                        ),
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: _buildTable(visible)),
+                    ],
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _searchField() => TextField(
+    key: const ValueKey('source-search'),
+    controller: _searchController,
+    onChanged: _search,
+    decoration: InputDecoration(
+      hintText: 'Search titles, authors, or citekeys',
+      prefixIcon: Icon(MdiIcons.magnify),
+      suffixIcon: _query.isEmpty
+          ? null
+          : IconButton(
+              tooltip: 'Clear source search',
+              onPressed: () {
+                _searchController.clear();
+                _search('');
+              },
+              icon: const Icon(Icons.close),
+            ),
+    ),
+  );
+
+  Widget _buildCompact(List<SourceEntry> visible) {
+    final enabled = _library.facets.where((facet) => !facet.archived).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        _searchField(),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilterChip(
+                  key: const ValueKey('source-type-all'),
+                  selected: _type == null,
+                  label: Text('All · ${_library.entries.length}'),
+                  onSelected: (_) => _pickType(null),
+                ),
+              ),
+              for (final facet in enabled)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    key: ValueKey('source-type-${facet.classKey}'),
+                    selected: _type == facet.classKey,
+                    label: Text('${facet.label} · ${facet.count}'),
+                    onSelected: (_) => _pickType(facet.classKey),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${visible.length} of ${_library.entries.length}',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
+            PopupMenuButton<SourceSortField>(
+              key: const ValueKey('source-sort'),
+              tooltip: 'Sort sources',
+              icon: Icon(MdiIcons.sort),
+              onSelected: _sortBy,
+              itemBuilder: (_) => [
+                for (final field in SourceSortField.values)
+                  PopupMenuItem(
+                    value: field,
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(_sortLabel(field))),
+                        if (_sort?.field == field)
+                          Icon(
+                            _sort?.direction == SourceSortDirection.asc
+                                ? MdiIcons.arrowUp
+                                : MdiIcons.arrowDown,
+                            size: 18,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        if (visible.isEmpty)
+          _emptyState()
+        else
+          for (final source in visible)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _SourceCard(source: source, onOpen: () => _open(source)),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildTable(List<SourceEntry> visible) {
+    if (_library.entries.isEmpty || visible.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [_searchField(), const SizedBox(height: 16), _emptyState()],
+      );
+    }
+    final sortIndex = _sort == null
+        ? null
+        : SourceSortField.values.indexOf(_sort!.field) + 1;
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            _searchField(),
+            const SizedBox(height: 16),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: constraints.maxWidth < 932
+                    ? 900
+                    : constraints.maxWidth - 32,
+                child: DataTable(
+                  key: const ValueKey('source-table'),
+                  showCheckboxColumn: false,
+                  sortColumnIndex: sortIndex,
+                  sortAscending: _sort?.direction != SourceSortDirection.desc,
+                  columns: [
+                    const DataColumn(label: Text('Type')),
+                    DataColumn(
+                      label: const Text('Title'),
+                      onSort: (_, _) => _sortBy(SourceSortField.title),
+                    ),
+                    DataColumn(
+                      label: const Text('Authors'),
+                      onSort: (_, _) => _sortBy(SourceSortField.authors),
+                    ),
+                    DataColumn(
+                      label: const Text('Year'),
+                      numeric: true,
+                      onSort: (_, _) => _sortBy(SourceSortField.year),
+                    ),
+                    DataColumn(
+                      label: const Text('Venue'),
+                      onSort: (_, _) => _sortBy(SourceSortField.venue),
+                    ),
+                    DataColumn(
+                      label: const Text('Citekey'),
+                      onSort: (_, _) => _sortBy(SourceSortField.citekey),
+                    ),
+                    const DataColumn(label: Text('Attachments')),
+                  ],
+                  rows: [
+                    for (final source in visible)
+                      DataRow(
+                        key: ValueKey('source-row-${source.id}'),
+                        onSelectChanged: (_) => _open(source),
+                        cells: [
+                          DataCell(Text(source.typeLabel)),
+                          DataCell(Text(source.title)),
+                          DataCell(Text(source.authorsText)),
+                          DataCell(Text(source.year?.toString() ?? '')),
+                          DataCell(Text(source.venue)),
+                          DataCell(Text(source.citekey)),
+                          DataCell(
+                            source.attachmentCount == 0
+                                ? const SizedBox.shrink()
+                                : _AttachmentBadge(
+                                    count: source.attachmentCount,
+                                  ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() => EmptyState(
+    icon: _library.entries.isEmpty
+        ? MdiIcons.bookshelf
+        : MdiIcons.textBoxSearchOutline,
+    title: _library.entries.isEmpty ? 'No sources yet' : 'No sources match',
+    subtitle: _library.entries.isEmpty
+        ? 'Add a source by DOI to start your bibliography.'
+        : 'Try another type, title, author, or citekey.',
+  );
+
+  static String _sortLabel(SourceSortField field) => switch (field) {
+    SourceSortField.title => 'Title',
+    SourceSortField.authors => 'Authors',
+    SourceSortField.year => 'Year',
+    SourceSortField.venue => 'Venue',
+    SourceSortField.citekey => 'Citekey',
+  };
+}
+
+class _FacetPanel extends StatelessWidget {
+  const _FacetPanel({
+    required this.facets,
+    required this.total,
+    required this.selected,
+    required this.hiddenOpen,
+    required this.onHiddenToggle,
+    required this.onPick,
+    required this.onEnable,
+  });
+
+  final List<SourceFacet> facets;
+  final int total;
+  final String? selected;
+  final bool hiddenOpen;
+  final VoidCallback onHiddenToggle;
+  final void Function(String? type) onPick;
+  final void Function(String type) onEnable;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = facets.where((facet) => !facet.archived).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    final hidden = facets.where((facet) => facet.archived).toList()
+      ..sort((a, b) => a.label.compareTo(b.label));
+    return ListView(
+      key: const ValueKey('source-facet-list'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      children: [
+        ListTile(
+          key: const ValueKey('source-facet-all'),
+          selected: selected == null,
+          title: const Text('All sources'),
+          trailing: Text('$total'),
+          onTap: () => onPick(null),
+        ),
+        for (final facet in enabled)
+          ListTile(
+            key: ValueKey('source-facet-${facet.classKey}'),
+            selected: selected == facet.classKey,
+            title: Text(facet.label),
+            trailing: Text('${facet.count}'),
+            onTap: () => onPick(facet.classKey),
+          ),
+        if (hidden.isNotEmpty) ...[
+          const Divider(),
+          ListTile(
+            title: const Text('Hidden types'),
+            trailing: Icon(
+              hiddenOpen ? MdiIcons.chevronDown : MdiIcons.chevronRight,
+            ),
+            onTap: onHiddenToggle,
+          ),
+          if (hiddenOpen)
+            for (final facet in hidden)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                horizontalTitleGap: 8,
+                title: Text('${facet.label} · ${facet.count}'),
+                trailing: OutlinedButton(
+                  key: ValueKey('source-enable-${facet.classKey}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(64, 48),
+                  ),
+                  onPressed: () => onEnable(facet.classKey),
+                  child: const Text('Enable'),
+                ),
+              ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SourceCard extends StatelessWidget {
+  const _SourceCard({required this.source, required this.onOpen});
+
+  final SourceEntry source;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final metadata = [
+      if (source.year != null) '${source.year}',
+      if (source.venue.isNotEmpty) source.venue,
+    ];
+    return FleetCard(
+      key: ValueKey('source-card-${source.id}'),
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _TypeBadge(label: source.typeLabel),
+                if (source.citekey.isNotEmpty)
+                  Text(
+                    source.citekey,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                if (source.attachmentCount > 0)
+                  _AttachmentBadge(count: source.attachmentCount),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(source.title, style: Theme.of(context).textTheme.titleMedium),
+            if (source.authorsText.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                source.authorsText,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (metadata.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                metadata.join(' · '),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TypeBadge extends StatelessWidget {
+  const _TypeBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+    );
+  }
+}
+
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      label: '$count sources',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Text('$count', style: Theme.of(context).textTheme.labelSmall),
+      ),
+    );
+  }
+}
+
+class _AttachmentBadge extends StatelessWidget {
+  const _AttachmentBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '$count attachments',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(MdiIcons.paperclip, size: 16),
+          const SizedBox(width: 2),
+          Text('$count', style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
+}

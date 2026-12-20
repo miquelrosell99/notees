@@ -1655,6 +1655,21 @@ class NodeCacheRepository {
     return rows.map(_nodeFromRow).toList();
   }
 
+  /// Active members whose carried classes descend from [classId], deduped.
+  Future<List<Node>> getClassMembersClosure(String classId) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT DISTINCT nc.payload FROM node_cache nc '
+      'JOIN class_member_set cm ON cm.node_uuid = nc.uuid '
+      'JOIN class_hierarchy ch ON ch.class_id = cm.class_id '
+      'WHERE cm.present = 1 AND ch.ancestor_id = ? '
+      'AND nc.is_deleted = 0 AND nc.is_archived = 0 '
+      'ORDER BY nc.name COLLATE NOCASE ASC, nc.uuid ASC',
+      [classId],
+    );
+    return rows.map(_nodeFromRow).toList();
+  }
+
   /// Classes from the dedicated `class_cache` table.
   /// Filters out system/structural classes (e.g. the retired `class` meta
   /// class …0001 and the obsolete `page` class) that are not meaningful as
