@@ -87,7 +87,8 @@ AGENTS.md
   `undo_journal.py` own ordered block selection and cross-surface inverses;
   the query-token section
   (`query_section.py` + the headless `query_run.py` controller) renders the
-  token's AST as a live section and opens the condition builder
+  token's AST as a live section and opens the condition builder with coalesced
+  plain/aggregate preview and original-state revert (`query_preview.py`)
   (`query_builder.py`), whose commits rewrite the token's `queryAst`
   through the content-update op path (`query_tokens.py`, headless);
   `transfer_ops.py`/`transfer_pdf.py` implement rich document formats and

@@ -52,7 +52,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Class definitions, bindings, defaults, templates | Shipped | Class chrome, extends, binding flags, schema edits, and displayTemplate use real writes |
 | displayTemplate-aware names | Shipped | Tree, Pages, cards/tasks, pickers, references, and backlinks consume one cycle-safe resolver |
 | Live query execution and aggregation | Shipped | Preserve self-anchor and live re-run behavior |
-| Structured query editing | Partial | Add live preview/revert and full supported grammar |
+| Structured query editing | Shipped | Full condition register, coalesced live plain/aggregate preview, original-state revert, and focus-preserving value edits verified |
 | Query tabs/custom views/view switching/export | Shipped | Saved query create/run/edit, table/cards switching, and CSV export verified live |
 | Backlinks/unlinked/system sections | Partial | Lazy backlinks, unlinked mentions, and activity ship; hosted tabs and TOC remain open |
 

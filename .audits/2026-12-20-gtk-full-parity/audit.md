@@ -179,6 +179,14 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/selection-real-move.png`, `captures/selection-undo-final-verified.png`, `captures/selection-active-deleted.png`, `captures/selection-active-restored.png`, and `captures/history-redo-verified.png`.
 - Full GTK suite: **2,084 passed**; changed source/tests pass ruff and mypy covers 128 source files.
 
+## Structured query preview and revert evidence
+
+- QueryBuilderDialog shares one AST builder for preview and Apply. Draft and aggregation changes coalesce a real store compile/run at 250 ms, reporting aggregate groups or matching nodes with example titles. Revert restores the original root, scope, and aggregation without writing.
+- Live `Nature` content filtering narrowed 16 nodes to the two source pages; Revert restored all 16. The full condition register remains available, including groups and NOT.
+- The walk exposed focus loss after one character because value edits rebuilt the body. Value edits now preserve row focus while structural changes still rebuild correctly.
+- Reviewed captures include `captures/query-preview-nature-complete.png` and `captures/query-revert-complete.png`.
+- Full GTK suite: **2,086 passed**; changed source/tests pass ruff and mypy covers 129 source files.
+
 ## Open acceptance items
 
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

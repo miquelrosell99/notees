@@ -39,7 +39,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GLib, Gtk
 
 from notees_gtk.core.protocol.query_ast import (
     Aggregation,
@@ -91,6 +91,7 @@ type PickCandidates = Callable[[MemberFamily], Sequence[NodeEntry]]
 
 #: The dialog's apply seam — the committed wire AST (pruned, dump-shaped).
 type ApplyCallback = Callable[[dict[str, Any]], None]
+type PreviewCallback = Callable[[dict[str, Any]], str]
 
 #: The value-axis boolean labels (the single-selector ruling's two values).
 _TYPE_VALUES: tuple[tuple[str, str], ...] = (("true", "A class"), ("false", "Not a class"))
@@ -214,12 +215,16 @@ class QueryBuilderDialog(Adw.Dialog):
         self_node_id: str | None,
         pick_candidates: PickCandidates,
         on_apply: ApplyCallback,
+        preview: PreviewCallback | None = None,
     ) -> None:
         super().__init__(title="Edit query", content_width=760, content_height=600)
         self._facts = facts
         self._self_node_id = self_node_id
         self._pick_candidates = pick_candidates
         self._on_apply = on_apply
+        self._preview = preview
+        self._preview_source = 0
+        self._preserve_row_focus = False
 
         parsed = _try_parse(raw_ast)
         self._scope: Scope
@@ -235,6 +240,9 @@ class QueryBuilderDialog(Adw.Dialog):
                 if parsed.aggregation is not None
                 else ""
             )
+        self._original_draft = self._draft
+        self._original_scope = self._scope
+        self._original_aggregation = aggregation_prefill
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
@@ -245,6 +253,13 @@ class QueryBuilderDialog(Adw.Dialog):
         cancel_button = Gtk.Button(label="Cancel")
         cancel_button.connect("clicked", lambda _btn: self.close())
         header.pack_start(cancel_button)
+        if preview is not None:
+            revert_button = Gtk.Button(label="Revert")
+            revert_button.connect("clicked", self._on_revert)
+            header.pack_start(revert_button)
+            preview_button = Gtk.Button(label="Preview")
+            preview_button.connect("clicked", self._on_preview_clicked)
+            header.pack_start(preview_button)
         toolbar.add_top_bar(header)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -266,8 +281,11 @@ class QueryBuilderDialog(Adw.Dialog):
         self._aggregation_buffer = Gtk.TextBuffer()
         if aggregation_prefill:
             self._aggregation_buffer.set_text(aggregation_prefill, -1)
+        self._aggregation_buffer.connect("changed", self._schedule_preview)
         self._error_label = Gtk.Label(xalign=0, wrap=True)
         self._error_label.add_css_class("error")
+        self._preview_label = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        self.connect("closed", self._on_closed)
 
         self._render()
 
@@ -282,10 +300,16 @@ class QueryBuilderDialog(Adw.Dialog):
         self._body.append(self._aggregation_box())
         self._error_label.set_visible(False)
         self._body.append(self._error_label)
+        if self._preview is not None:
+            self._body.append(self._preview_label)
+        self._schedule_preview()
 
     def _set_root_draft(self, group: Group) -> None:
         self._draft = group
-        self._render()
+        if not self._preserve_row_focus:
+            self._render()
+        else:
+            self._schedule_preview()
 
     # --------------------------------------------------------------------- groups
 
@@ -466,8 +490,15 @@ class QueryBuilderDialog(Adw.Dialog):
                 )
             )
 
+        def write_value(next_condition: Condition) -> None:
+            self._preserve_row_focus = True
+            try:
+                write(next_condition)
+            finally:
+                self._preserve_row_focus = False
+
         # The VALUE column.
-        value_widget = self._value_box(condition, write, depth=depth)
+        value_widget = self._value_box(condition, write_value, depth=depth)
         if value_widget is not None:
             row.append(value_widget)
 
@@ -699,18 +730,65 @@ class QueryBuilderDialog(Adw.Dialog):
         expander.set_child(box)
         return expander
 
+    # --------------------------------------------------------------------- preview
+
+    def _schedule_preview(self, *_args: object) -> None:
+        if self._preview is None:
+            return
+        if self._preview_source:
+            GLib.source_remove(self._preview_source)
+        self._preview_source = GLib.timeout_add(250, self._preview_tick)
+
+    def _preview_tick(self) -> bool:
+        self._preview_source = 0
+        if self._preview is None:
+            return False
+        raw_ast = self._wire_ast()
+        if raw_ast is None:
+            return False
+        try:
+            self._preview_label.set_text(self._preview(raw_ast))
+            self._preview_label.remove_css_class("error")
+            self._preview_label.add_css_class("dim-label")
+        except Exception as exc:
+            self._preview_label.set_text(str(exc))
+            self._preview_label.remove_css_class("dim-label")
+            self._preview_label.add_css_class("error")
+        return False
+
+    def _on_preview_clicked(self, *_args: object) -> None:
+        if self._preview_source:
+            GLib.source_remove(self._preview_source)
+            self._preview_source = 0
+        self._preview_tick()
+
+    def _on_revert(self, *_args: object) -> None:
+        self._draft = self._original_draft
+        self._scope = self._original_scope
+        self._aggregation_buffer.set_text(self._original_aggregation, -1)
+        self._render()
+
+    def _on_closed(self, *_args: object) -> None:
+        if self._preview_source:
+            GLib.source_remove(self._preview_source)
+            self._preview_source = 0
+
+    def _wire_ast(self) -> dict[str, Any] | None:
+        aggregation = self._parse_aggregation_hatch()
+        if aggregation == "ERROR":
+            return None
+        ast = draft_or_factory_ast(self._draft, self._scope)
+        return cast(dict[str, Any], dump_query_ast(replace(ast, aggregation=cast(Any, aggregation))))
+
     # ----------------------------------------------------------------------- apply
 
     def _on_apply_clicked(self, *_args: object) -> None:
         """The commit: prune the draft (the draft → wire boundary), validate
         the aggregation hatch, dump, hand the wire AST to the caller."""
-        aggregation = self._parse_aggregation_hatch()
-        if aggregation == "ERROR":
-            return
-        ast = draft_or_factory_ast(self._draft, self._scope)
-        final = replace(ast, aggregation=cast(Any, aggregation))
-        self._on_apply(dump_query_ast(final))
-        self.close()
+        raw_ast = self._wire_ast()
+        if raw_ast is not None:
+            self._on_apply(raw_ast)
+            self.close()
 
     def _parse_aggregation_hatch(self) -> Aggregation | Literal["ERROR"] | None:
         """The hatch's strict validation: empty → None; a JSON doc that
