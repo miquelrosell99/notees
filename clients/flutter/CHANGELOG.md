@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add native comment threads and offline version-history restore.** Comments now render in a dedicated disclosure section with direct-child threads, nested replies and non-comment children, composers, open-node actions, and confirmed deletion; comment-classed nodes no longer leak into the block body. Version history reads the current workspace's local operation archive only after expansion, summarizes edits and relations, previews content snapshots, and restores them through ordinary local-first updates after saving pending drafts. Both surfaces work offline.
+  - Verification: 11 focused SQLite/widget regressions green; `flutter analyze` clean; full `flutter test` 1,620 green; real comments/history compositor captures at 390/768/1440.
+  - Files: `lib/{data/repositories/node_repository.dart,domain/models/node_history_entry.dart,domain/services/sync_v2_service.dart,features/editor}`, `test/{comments_section_test.dart,version_history_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add prose and condensed reading modes with persistent stretch state.** The page app bar now switches among outline, flattened prose with live editing, and one-line condensed excerpts. A dedicated 48dp ellipsis stretches/re-condenses in place with a filled active state; text keeps normal full editing, collapse retains an explicit chevron, and per-page view/stretch state persists locally without entering the operation log.
   - Verification: 16 focused embed/editor tests green including prose, excerpt stretch, and collapsed expansion; `flutter analyze` clean; full `flutter test` 1,609 green; real prose/condensed/stretched compositor captures.
   - Files: `lib/features/editor/{screens/node_editor_screen.dart,widgets/block_tree_editor.dart}`, `test/editor_block_tree_regression_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,docs/feature-parity.md,CHANGELOG.md}`, `docs/features/outliner.md`, `.audits/2026-12-19-flutter-full-parity/`.

@@ -316,6 +316,39 @@ class NodeRepository {
     );
   }
 
+  Future<Node> createComment({
+    required String parentUuid,
+    required String text,
+  }) async {
+    _requireCache();
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError.value(text, 'text', 'Comment text is required');
+    }
+    final nodeUuid = const Uuid().v7();
+    await syncService!.enqueue(
+      type: 'create',
+      nodeUuid: nodeUuid,
+      contentAst: AstBuilder.parseInline(trimmed),
+      parentUuid: parentUuid,
+      isPage: false,
+      classUuids: const [SystemClassUuids.comment],
+    );
+    await syncService!.flush();
+    return Node(
+      id: 0,
+      uuid: nodeUuid,
+      name: AstBuilder.serialize(AstBuilder.parseInline(trimmed)),
+      displayName: trimmed,
+      parentUuid: parentUuid,
+      isPage: false,
+      isComment: true,
+      classesUuid: const [SystemClassUuids.comment],
+    );
+  }
+
+  Future<void> deleteComment(String uuid) => archiveNode(uuid);
+
   Future<Node> createTask(String name) async {
     _requireCache();
     final nodeUuid = const Uuid().v7();

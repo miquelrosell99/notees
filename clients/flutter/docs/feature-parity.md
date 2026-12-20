@@ -30,7 +30,8 @@ not mean a feature is complete.
 | Query tabs, views, live-preview editing, export | QueryNodeSection | Shipped — hosted tabs, view switcher, export, live draft preview, Revert, close-to-discard, invalid-query states |
 | Assets and voice recording | Asset pipeline | Shipped |
 | Embeds (live read-only transclusion + cards) | `EmbedView` / `EmbedCardView` | Shipped — lone-block full subtree, small/wide cards, cycle/unavailable guards, offline reads |
-| Templates, tables, comments/history | Page surfaces | Partial/in progress |
+| Templates and tables | Page surfaces | Partial/in progress |
+| Comments and version history | `CommentsSection` / `VersionHistorySection` | Shipped — recursive threads, replies/delete/open, body exclusion, lazy local-archive history, snapshot previews and offline restore |
 | Full property and class editing | Metadata surfaces | Partial |
 | displayTemplate and derived-citekey reference titles | `displayTemplateTitle.ts` + sources authority | Shipped — list/card/table/search/picker/breadcrumb chrome, dual-key placeholders, effective properties, refs, deterministic collision handling, content-title/offline fallbacks |
 
