@@ -3867,6 +3867,16 @@ class NodeCacheRepository {
     return _propertySchemaFromRow(rows.first);
   }
 
+  Future<List<Property>> getPropertySchemas() async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'property_schema',
+      where: 'active = 1',
+      orderBy: 'name COLLATE NOCASE ASC',
+    );
+    return rows.map(_propertySchemaFromRow).toList();
+  }
+
   /// A single cached property schema row by UUID, including the fields the
   /// [Property] model does not expose (`required`, `defaultValue`, `computed`).
   Future<PropertySchemaRow?> getPropertySchemaRow(String uuid) async {

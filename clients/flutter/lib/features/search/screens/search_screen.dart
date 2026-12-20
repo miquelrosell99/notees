@@ -11,6 +11,7 @@ import '../../../core/routing/router.dart';
 import '../../../core/utils/class_icon_resolver.dart';
 import '../../../core/utils/view_mode_store.dart';
 import '../../../data/models/node.dart';
+import '../../../data/models/property.dart';
 import '../../../data/repositories/node_repository.dart';
 import '../../../domain/services/query_service.dart';
 import '../../../domain/models/search_filters.dart';
@@ -72,6 +73,8 @@ class _SearchScreenState extends State<SearchScreen> {
   /// Resolved styles for [_classIndex], for effective node icons in the
   /// suggestion rows.
   Map<String, ResolvedClassStyle> _classStyles = {};
+  Map<String, Property> _propertySchemas = {};
+  Map<String, Node> _nodeIndex = {};
 
   @override
   void initState() {
@@ -244,6 +247,36 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounceTimer = Timer(const Duration(milliseconds: 300), _search);
   }
 
+  Future<void> _loadSortMetadata() async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final referenceIds = <String>{};
+    for (final node in _results) {
+      final pageId = node.pageUuid;
+      final parentId = node.parentUuid;
+      if (pageId != null) referenceIds.add(pageId);
+      if (parentId != null) referenceIds.add(parentId);
+      for (final value in node.properties.values) {
+        if (value is Map && value['nodeId'] is String) {
+          referenceIds.add(value['nodeId'] as String);
+        }
+      }
+    }
+    try {
+      final schemas = await repo.fetchPropertySchemas();
+      final references = await repo.fetchNodesByUuids(referenceIds.toList());
+      if (!mounted) return;
+      setState(() {
+        _propertySchemas = {for (final schema in schemas) schema.uuid: schema};
+        _nodeIndex = {
+          ..._classIndex,
+          for (final node in references) node.uuid: node,
+        };
+      });
+    } catch (_) {}
+  }
+
   Future<void> _search({bool append = false}) async {
     final queryService = context.read<QueryService>();
     final query = _controller.text.trim();
@@ -298,6 +331,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page * searchFilters.limit < all.length;
         _error = null;
       });
+      unawaited(_loadSortMetadata());
       if (query.isNotEmpty) {
         await _addSearchHistory(query);
       }
@@ -477,6 +511,9 @@ class _SearchScreenState extends State<SearchScreen> {
       onNodeTap: _openNode,
       footer: _hasMore ? _buildLoadMoreButton() : null,
       classIndex: _classIndex,
+      propertySchemas: _propertySchemas,
+      nodeIndex: _nodeIndex,
+      dateFormat: context.read<SettingsProvider>().dateFormat,
     );
   }
 

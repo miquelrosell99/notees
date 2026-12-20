@@ -66,6 +66,7 @@ import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:notees/features/home/providers/sync_status_provider.dart';
 import 'package:notees/features/settings/widgets/pending_uploads_tile.dart';
 import 'package:notees/features/shares/widgets/shares_bottom_sheet.dart';
+import 'package:notees/shared/views/node_list_view.dart';
 import 'package:notees/shared/widgets/skeletons.dart';
 import 'package:notees/shared/widgets/sync_status.dart';
 
@@ -381,6 +382,77 @@ Future<void> main() async {
       await pause('01-home', size: '390x844');
       await capture('01-home');
     });
+
+    await step('collection sorting', () async {
+      if (serverMode) return;
+      Future<void> captureSort(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.search);
+      await waitUntil(tester, () => tester.any(find.byTooltip('Change view')));
+      await tester.enterText(find.byType(TextField).first, 'Deep');
+      await tester.pump(const Duration(milliseconds: 1200));
+      await pause('09s0-search-results', size: '390x844');
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('collection-sort'))),
+        maxSteps: 80,
+        waitingFor: 'the Deep result collection',
+      );
+      expect(find.byType(NodeListView), findsOneWidget);
+      expect(
+        tester.widget<NodeListView>(find.byType(NodeListView)).nodes.length,
+        greaterThan(1),
+      );
+      await tester.tap(find.byKey(const ValueKey('collection-sort')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const ValueKey('sort-add-Name')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey('sort-add-Created')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byTooltip('Move Name down'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('1. Created'), findsOneWidget);
+      expect(find.text('2. Name'), findsOneWidget);
+      await tester.tap(find.byTooltip('Move Created down'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('1. Name'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sort-direction-Created')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await captureSort('09s1-sort-sheet', '390x844');
+      await captureSort('09s1-sort-sheet-tablet', '768x1024');
+      await captureSort('09s1-sort-sheet-desktop', '1440x900');
+      await tester.tap(find.byTooltip('Remove Created sort'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey('sort-done')));
+      await tester.pump(const Duration(milliseconds: 400));
+      final actual = tester
+          .widget<NodeListView>(find.byType(NodeListView))
+          .nodes
+          .map((node) => node.displayName.toLowerCase())
+          .toList();
+      final expected = List<String>.of(actual)..sort();
+      expect(actual, expected);
+      expect(find.text('Sort · 1'), findsOneWidget);
+      await captureSort('09s2-sorted-list', '390x844');
+      await captureSort('09s2-sorted-list-tablet', '768x1024');
+      await captureSort('09s2-sorted-list-desktop', '1440x900');
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_SORT_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the collection sort walk must complete every step',
+      );
+      return;
+    }
 
     if (env['NOTEES_AUDIT_TABLE_ONLY'] != '1') {
       await step('editor (today or first page)', () async {

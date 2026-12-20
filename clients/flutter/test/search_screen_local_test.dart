@@ -10,6 +10,7 @@ import 'package:notees/domain/query/query_placeholders.dart';
 import 'package:notees/domain/services/query_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/search/screens/search_screen.dart';
+import 'package:notees/features/settings/providers/settings_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,19 +26,19 @@ void main() {
   const found = '10000000-0000-7000-8000-0000000000a1';
 
   Node node(String uuid, String title) => Node(
-        id: 0,
-        uuid: uuid,
-        name: jsonEncode([
-          {'type': 'text', 'text': title}
-        ]),
-        displayName: title,
-        isPage: true,
-        classesUuid: const [],
-        tagsUuid: const [],
-        isEmbedded: false,
-        createDate: '2026-11-01T09:00:00.000Z',
-        writeDate: '2026-11-01T09:00:00.000Z',
-      );
+    id: 0,
+    uuid: uuid,
+    name: jsonEncode([
+      {'type': 'text', 'text': title},
+    ]),
+    displayName: title,
+    isPage: true,
+    classesUuid: const [],
+    tagsUuid: const [],
+    isEmbedded: false,
+    createDate: '2026-11-01T09:00:00.000Z',
+    writeDate: '2026-11-01T09:00:00.000Z',
+  );
 
   late SharedPreferences prefs;
 
@@ -58,6 +59,9 @@ void main() {
               prefs: prefs,
             ),
           ),
+          ChangeNotifierProvider<SettingsProvider>(
+            create: (_) => SettingsProvider(prefs),
+          ),
         ],
         child: MaterialApp(home: SearchScreen()),
       ),
@@ -70,11 +74,10 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('typing a query shows local results while offline (null Dio)',
-      (tester) async {
-    final service = _FakeQueryService([
-      node(found, 'Quantum found page'),
-    ]);
+  testWidgets('typing a query shows local results while offline (null Dio)', (
+    tester,
+  ) async {
+    final service = _FakeQueryService([node(found, 'Quantum found page')]);
     await pumpScreen(tester, service);
 
     await tester.enterText(find.byType(TextField).first, 'quantum');
@@ -96,8 +99,9 @@ void main() {
     expect(ast.sort, isNull);
   });
 
-  testWidgets('a query with no matches shows the empty state, not an error',
-      (tester) async {
+  testWidgets('a query with no matches shows the empty state, not an error', (
+    tester,
+  ) async {
     final service = _FakeQueryService(const []);
     await pumpScreen(tester, service);
 
@@ -115,8 +119,7 @@ void main() {
 }
 
 class _FakeQueryService extends QueryService {
-  _FakeQueryService(this.results)
-      : super(database: null, cache: null);
+  _FakeQueryService(this.results) : super(database: null, cache: null);
 
   final List<Node> results;
   final List<QueryAst> seenAsts = [];

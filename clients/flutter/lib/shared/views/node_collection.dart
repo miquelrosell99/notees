@@ -1,6 +1,10 @@
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/node.dart';
+import '../../data/models/property.dart';
+import '../../domain/services/collection_sort.dart';
+import '../widgets/collection_sort_sheet.dart';
 import './node_calendar_view.dart';
 import './node_card_view.dart';
 import './node_kanban_view.dart';
@@ -10,7 +14,7 @@ import './node_view_mode.dart';
 
 /// Dispatcher widget that renders a collection of nodes according to the
 /// selected view mode.
-class NodeCollection extends StatelessWidget {
+class NodeCollection extends StatefulWidget {
   const NodeCollection({
     super.key,
     required this.mode,
@@ -22,6 +26,8 @@ class NodeCollection extends StatelessWidget {
     this.onFavoriteToggle,
     this.classIndex,
     this.dateFormat,
+    this.propertySchemas = const {},
+    this.nodeIndex = const {},
   });
 
   final NodeViewMode mode;
@@ -38,55 +44,120 @@ class NodeCollection extends StatelessWidget {
   /// Optional user date-format preference; forwarded to child views.
   final String? dateFormat;
 
+  final Map<String, Property> propertySchemas;
+  final Map<String, Node> nodeIndex;
+
+  @override
+  State<NodeCollection> createState() => _NodeCollectionState();
+}
+
+class _NodeCollectionState extends State<NodeCollection> {
+  List<CollectionSortSpec> _sortSpecs = const [];
+
   @override
   Widget build(BuildContext context) {
-    if (nodes.isEmpty) {
-      return Center(child: Text(emptyMessage));
+    if (widget.nodes.isEmpty) {
+      return Center(child: Text(widget.emptyMessage));
+    }
+    if (widget.mode == NodeViewMode.kanban) {
+      return _buildView(widget.nodes);
     }
 
-    switch (mode) {
-      case NodeViewMode.list:
-        return NodeListView(
-          nodes: nodes,
-          onNodeTap: onNodeTap,
-          footer: footer,
-          favoriteUuids: favoriteUuids,
-          onFavoriteToggle: onFavoriteToggle,
-          dateFormat: dateFormat,
-        );
-      case NodeViewMode.card:
-        return NodeCardView(
-          nodes: nodes,
-          onNodeTap: onNodeTap,
-          favoriteUuids: favoriteUuids,
-          onFavoriteToggle: onFavoriteToggle,
-          classIndex: classIndex,
-          dateFormat: dateFormat,
-        );
-      case NodeViewMode.table:
-        return NodeTableView(
-          nodes: nodes,
-          onNodeTap: onNodeTap,
-          favoriteUuids: favoriteUuids,
-          onFavoriteToggle: onFavoriteToggle,
-          dateFormat: dateFormat,
-        );
-      case NodeViewMode.kanban:
-        return NodeKanbanView(
-          nodes: nodes,
-          onNodeTap: onNodeTap,
-          favoriteUuids: favoriteUuids,
-          onFavoriteToggle: onFavoriteToggle,
-          dateFormat: dateFormat,
-        );
-      case NodeViewMode.calendar:
-        return NodeCalendarView(
-          nodes: nodes,
-          onNodeTap: onNodeTap,
-          favoriteUuids: favoriteUuids,
-          onFavoriteToggle: onFavoriteToggle,
-          dateFormat: dateFormat,
-        );
-    }
+    final nodeIndex = <String, Node>{
+      ...?widget.classIndex,
+      ...widget.nodeIndex,
+    };
+    final sorted = sortCollectionNodes(
+      widget.nodes,
+      _sortSpecs,
+      propertySchemas: widget.propertySchemas,
+      nodeIndex: nodeIndex,
+      dateFormat: widget.dateFormat,
+    );
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        SizedBox(
+          height: 48,
+          child: Row(
+            children: [
+              const SizedBox(width: 16),
+              Text(
+                '${widget.nodes.length} items',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                key: const ValueKey('collection-sort'),
+                onPressed: () => CollectionSortSheet.show(
+                  context,
+                  initialSpecs: _sortSpecs,
+                  fields: availableCollectionSortFields(
+                    widget.nodes,
+                    widget.propertySchemas,
+                  ),
+                  propertySchemas: widget.propertySchemas,
+                  onChanged: (specs) => setState(() => _sortSpecs = specs),
+                ),
+                icon: Icon(MdiIcons.sort, size: 18),
+                label: Text(
+                  _sortSpecs.isEmpty ? 'Sort' : 'Sort · ${_sortSpecs.length}',
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+        ),
+        Expanded(child: _buildView(sorted)),
+      ],
+    );
+  }
+
+  Widget _buildView(List<Node> nodes) {
+    return switch (widget.mode) {
+      NodeViewMode.list => NodeListView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        footer: widget.footer,
+        favoriteUuids: widget.favoriteUuids,
+        onFavoriteToggle: widget.onFavoriteToggle,
+        dateFormat: widget.dateFormat,
+      ),
+      NodeViewMode.card => NodeCardView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        favoriteUuids: widget.favoriteUuids,
+        onFavoriteToggle: widget.onFavoriteToggle,
+        classIndex: widget.classIndex,
+        dateFormat: widget.dateFormat,
+      ),
+      NodeViewMode.table => NodeTableView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        favoriteUuids: widget.favoriteUuids,
+        onFavoriteToggle: widget.onFavoriteToggle,
+        dateFormat: widget.dateFormat,
+      ),
+      NodeViewMode.kanban => NodeKanbanView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        favoriteUuids: widget.favoriteUuids,
+        onFavoriteToggle: widget.onFavoriteToggle,
+        dateFormat: widget.dateFormat,
+      ),
+      NodeViewMode.calendar => NodeCalendarView(
+        nodes: nodes,
+        onNodeTap: widget.onNodeTap,
+        favoriteUuids: widget.favoriteUuids,
+        onFavoriteToggle: widget.onFavoriteToggle,
+        dateFormat: widget.dateFormat,
+      ),
+    };
   }
 }

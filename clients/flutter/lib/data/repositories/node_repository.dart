@@ -989,6 +989,11 @@ class NodeRepository {
 
   // === Properties ===
 
+  Future<List<Property>> fetchPropertySchemas() async {
+    _requireCache();
+    return _cache!.getPropertySchemas();
+  }
+
   Future<List<Property>> fetchAvailableProperties(String nodeUuid) async {
     _requireCache();
     return _cache!.getAvailableProperties(nodeUuid);

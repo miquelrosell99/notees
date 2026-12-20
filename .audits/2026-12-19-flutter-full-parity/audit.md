@@ -128,7 +128,7 @@ overlay/widget behavior still needs an Android device pass.
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
-| Sort/group/rank | Multi-sort/group-by/ranked board | Basic sort/filter/kanban | Partial |
+| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level native sorting shipped for list/cards/table/calendar; ranked board and generic group-by open | Partial |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
@@ -600,6 +600,34 @@ overlay/widget behavior still needs an Android device pass.
   horizontally scrollable phone grid, aligned tablet/desktop grids, and the
   post-deletion result without desktop black bars. The final table-only walk
   finishes with `stepFailed=false` and removes its probe table.
+
+## Collection sorting continuation
+
+- Search's shared `NodeCollection` now offers multi-level sorting on list,
+  cards, table, and calendar. The native sheet adds structural and carried
+  non-text property fields through a searchable list and supports direction,
+  priority reordering, removal, and reset. Kanban retains its own order.
+- The comparator follows select option order, finite numbers, booleans, local
+  date buckets, referenced titles, case-insensitive numeric name collation,
+  empty-last behavior in both directions, and stable container-order ties.
+  Search reads property schemas and Page/Parent/reference titles from the
+  derived store. UUID keys keep stateful titles and editors attached to the
+  correct node during reorders.
+- Four model tests cover natural names, level priority, empty values, option
+  order, typed values, and available fields. Two widget tests cover complete
+  sheet editing, rendered order, and the kanban exclusion. All eight focused
+  collection/Search tests pass, and the full `flutter test` suite passes
+  1,711 tests with clean `flutter analyze`.
+- The strict real `/search` flow adds Name and Created, reverses their
+  priority, toggles direction, removes Created, and verifies the rendered
+  name order. The command palette is correctly excluded because its recent
+  rows are not a `NodeCollection`. Reviewed
+  `captures/after-collection-sort/09s1-sort-sheet.png`,
+  `09s1-sort-sheet-tablet.png`, `09s1-sort-sheet-desktop.png`,
+  `09s2-sorted-list.png`, `09s2-sorted-list-tablet.png`, and
+  `09s2-sorted-list-desktop.png` show complete controls and correct ordering
+  at all three widths. The final sort-only walk finishes with
+  `stepFailed=false`.
 
 ## Final verification
 

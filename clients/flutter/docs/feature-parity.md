@@ -45,6 +45,7 @@ not mean a feature is complete.
 |---|---|
 | Journal, tasks, library, graph, search, cards, shares | Native surfaces shipped; deeper per-surface gaps remain |
 | Sources, contacts, assets hubs | In progress |
+| Multi-level collection sorting | Shipped — native sheet with ordered levels, directions, priority editing, remove/reset, searchable fields, typed values, referenced titles, empty-last stable comparisons, and identity-safe list/card/table/calendar reorders; ranked board and generic group-by remain open |
 | Recurrence and advanced collection modes | In progress |
 | Workspace administration, import/export | Partial/in progress |
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |

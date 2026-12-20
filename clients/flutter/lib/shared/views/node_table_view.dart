@@ -140,6 +140,7 @@ class _NodeTableViewState extends State<NodeTableView> {
                   final isFavorite =
                       widget.favoriteUuids?.contains(node.uuid) ?? false;
                   return DataRow(
+                    key: ValueKey(node.uuid),
                     cells: [
                       DataCell(
                         Row(
