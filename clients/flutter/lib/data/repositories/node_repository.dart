@@ -14,6 +14,7 @@ import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/srs.dart';
 import '../../domain/services/sync_v2_service.dart';
+import '../../domain/services/table_grid.dart';
 import '../../domain/services/template_service.dart';
 import './node_cache_repository.dart';
 import '../models/breadcrumb_item.dart';
@@ -699,6 +700,49 @@ class NodeRepository {
     );
     await syncService!.flush();
     return outcome;
+  }
+
+  TableGridService get _tables => TableGridService(
+    cache: _cache!,
+    emit: (opType, payload, affectedNodeIds) => syncService!.emitLocal(
+      opType: opType,
+      payload: payload,
+      affectedNodeIds: affectedNodeIds,
+    ),
+  );
+
+  Future<CreatedTable> createTable(
+    String parentId, {
+    int columnCount = defaultTableColumns,
+  }) async {
+    _requireCache();
+    final table = await _tables.createTable(parentId, columnCount: columnCount);
+    await syncService!.flush();
+    return table;
+  }
+
+  Future<void> addTableRow(String containerId) async {
+    _requireCache();
+    await _tables.addRow(containerId);
+    await syncService!.flush();
+  }
+
+  Future<void> addTableColumn(String containerId) async {
+    _requireCache();
+    await _tables.addColumn(containerId);
+    await syncService!.flush();
+  }
+
+  Future<void> deleteLastTableRow(String containerId) async {
+    _requireCache();
+    await _tables.deleteLastRow(containerId);
+    await syncService!.flush();
+  }
+
+  Future<void> deleteLastTableColumn(String containerId) async {
+    _requireCache();
+    await _tables.deleteLastColumn(containerId);
+    await syncService!.flush();
   }
 
   Future<void> setClassProperty(

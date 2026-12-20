@@ -117,7 +117,7 @@ overlay/widget behavior still needs an Android device pass.
 | Prose/condensed | Page triad + condensed layer | Shipped — flattened live editing, one-line excerpts with dedicated stretch mark, per-page persistence | Resolved in this branch |
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
 | Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |
-| Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
+| Tables-as-blocks | Full cell editing/scaffold | Native 1–20 column scaffold, ordinary embedded row/cell nodes, responsive inline grid, standard autosave/keyboard behavior, confirmed structure controls | Resolved in this branch |
 | Templates | Bind/instantiate/apply/variables | Class bind/open/unbind/apply with variables, ordered clone, and generatedFrom provenance | Library create-with-template and slash instantiation shipped |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
@@ -569,6 +569,37 @@ overlay/widget behavior still needs an Android device pass.
   `02t2-template-created-desktop.png`, and `02t3-template-slash.png` show the
   variable sheet, instantiated root at all three widths, and caret-linked
   instance. The final strict walk finishes with `stepFailed=false`.
+
+## Native table grid continuation
+
+- The editor's Table command now opens a native column-count sheet and creates
+  an embedded container → row → cell subtree through ordinary `object.create`
+  operations. The reserved table class is ensured idempotently. The previous
+  Markdown-table insertion is gone.
+- `TableGridEditor` renders the first row's column template, preserves extra
+  columns and blank ragged-row slots, scrolls horizontally on narrow screens,
+  and exposes always-visible add/delete controls with inline confirmation.
+  Cells reuse the original block controllers, autosave, rich read-only content,
+  focus registry, and split/join/indent key path. Full-width blank-cell targets
+  make empty cells focusable; valid empty AST content no longer displays the
+  malformed-content placeholder.
+- Seven applier-backed service tests cover count parsing/clamping, idempotent
+  family ensure, ordered identities and embedding, additions, subtree trash,
+  and ragged deletion. Five widget tests cover single rendering, stable cell
+  keys, blank-slot focus, editing/keyboard routing, confirmations, and the
+  count sheet. All 28 focused table/block tests pass, `flutter analyze` is
+  clean, and the full `flutter test` suite passes 1,705 tests.
+- The strict real flow creates at phone size, edits three distinct cells at
+  desktop width to keep test hit targets outside horizontal-scroll clipping,
+  adds a row and column, verifies the persisted 2×4 tree, and confirms both
+  deletion paths down to 1×3. Reviewed
+  `captures/after-tables/02u1-table-create.png`,
+  `02u1b-table-created.png`, `02u2-table-grid.png`,
+  `02u2-table-grid-tablet.png`, `02u2-table-grid-desktop.png`, and
+  `02u3-table-structure.png` show the native sheet, blank initial cells,
+  horizontally scrollable phone grid, aligned tablet/desktop grids, and the
+  post-deletion result without desktop black bars. The final table-only walk
+  finishes with `stepFailed=false` and removes its probe table.
 
 ## Final verification
 

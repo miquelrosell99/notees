@@ -58,6 +58,7 @@ import 'package:notees/features/editor/screens/node_editor_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
+import 'package:notees/features/editor/widgets/table_grid_editor.dart';
 import 'package:notees/features/editor/widgets/templates_section.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
@@ -381,7 +382,8 @@ Future<void> main() async {
       await capture('01-home');
     });
 
-    await step('editor (today or first page)', () async {
+    if (env['NOTEES_AUDIT_TABLE_ONLY'] != '1') {
+      await step('editor (today or first page)', () async {
       Future<void> openToday() async {
         await tester.tap(find.text(_todayLabel()));
         await tester.pump(const Duration(milliseconds: 800));
@@ -433,11 +435,17 @@ Future<void> main() async {
         await tester.tap(find.byTooltip('Undo edit text'));
         await tester.pump(const Duration(milliseconds: 1000));
         await captureAt('02h0-undo-after', '390x844');
-        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+        expect(
+          blockText('Morning walk: 5km', skipOffstage: false).first,
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('Redo edit text'));
         await tester.pump(const Duration(milliseconds: 1000));
         await captureAt('02h0-redo-after', '390x844');
-        expect(blockText('changed for undo', skipOffstage: false).first, findsOneWidget);
+        expect(
+          blockText('changed for undo', skipOffstage: false).first,
+          findsOneWidget,
+        );
         await tester.tap(find.byTooltip('More options'));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.text('Undo history'));
@@ -453,7 +461,10 @@ Future<void> main() async {
 
         await tester.tap(find.byTooltip('Undo edit text'));
         await tester.pump(const Duration(milliseconds: 1000));
-        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+        expect(
+          blockText('Morning walk: 5km', skipOffstage: false).first,
+          findsOneWidget,
+        );
 
         tester
             .widget<KeyboardListener>(
@@ -468,12 +479,18 @@ Future<void> main() async {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump(const Duration(milliseconds: 1000));
-        expect(blockText('changed for undo', skipOffstage: false).first, findsOneWidget);
+        expect(
+          blockText('changed for undo', skipOffstage: false).first,
+          findsOneWidget,
+        );
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump(const Duration(milliseconds: 1000));
-        expect(blockText('Morning walk: 5km', skipOffstage: false).first, findsOneWidget);
+        expect(
+          blockText('Morning walk: 5km', skipOffstage: false).first,
+          findsOneWidget,
+        );
 
         await revealBlock(find.text('Properties'));
         await tester.tap(find.text('Properties'));
@@ -601,9 +618,7 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 150));
         await tester.tap(find.text('Create property "Audit created"'));
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(
-          find.byKey(const ValueKey('property-type-select')),
-        );
+        await tester.tap(find.byKey(const ValueKey('property-type-select')));
         await tester.pump(const Duration(milliseconds: 200));
         await tester.enterText(
           find.byKey(const ValueKey('new-option')),
@@ -637,10 +652,7 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 250));
         await tester.tap(find.text('Value history…'));
         await tester.pump(const Duration(milliseconds: 500));
-        expect(
-          find.text('Value history — Audit created'),
-          findsOneWidget,
-        );
+        expect(find.text('Value history — Audit created'), findsOneWidget);
         expect(find.text('set'), findsOneWidget);
         expect(find.textContaining(createdOptionId), findsOneWidget);
         await captureAt('02h4j-property-history', '390x844');
@@ -773,8 +785,9 @@ Future<void> main() async {
         expect(defaultRow.source, 'default');
         expect(defaultRow.values, [thirdOptionId]);
         expect(
-          (await auth.syncService!.cache.propertyValuesFor(readingList.uuid))
-              .where((row) => row.schemaId == scopedProperty.uuid),
+          (await auth.syncService!.cache.propertyValuesFor(
+            readingList.uuid,
+          )).where((row) => row.schemaId == scopedProperty.uuid),
           isEmpty,
         );
         await auth.syncService!.emitLocal(
@@ -851,7 +864,10 @@ Future<void> main() async {
         expect(convertedProperty.uuid, isNot(conversionProperty.uuid));
         expect(convertedProperty.type, 'text');
         expect(convertedProperty.defaultValue, thirdOptionId);
-        expect(await scopeRepo.countPropertyReferences(convertedProperty.uuid), 0);
+        expect(
+          await scopeRepo.countPropertyReferences(convertedProperty.uuid),
+          0,
+        );
         expect(
           await auth.syncService!.cache.getPropertySchema(
             conversionProperty.uuid,
@@ -865,9 +881,7 @@ Future<void> main() async {
           ),
           isTrue,
         );
-        await tester.tap(
-          find.byKey(const ValueKey('property-convert-done')),
-        );
+        await tester.tap(find.byKey(const ValueKey('property-convert-done')));
         await tester.pump(const Duration(milliseconds: 900));
         await auth.syncService!.emitLocal(
           opType: 'class.property.unset',
@@ -927,9 +941,7 @@ Future<void> main() async {
           parentClassPick,
           240,
           scrollable: find.descendant(
-            of: find.byKey(
-              const ValueKey('class-pick-list-Add parent class'),
-            ),
+            of: find.byKey(const ValueKey('class-pick-list-Add parent class')),
             matching: find.byType(Scrollable),
           ),
         );
@@ -955,10 +967,7 @@ Future<void> main() async {
           name: 'Audit inherited binding',
           type: 'text',
         );
-        await scopeRepo.setClassProperty(
-          parentClassId,
-          inheritedProperty.uuid,
-        );
+        await scopeRepo.setClassProperty(parentClassId, inheritedProperty.uuid);
         final bindingProperty = await scopeRepo.createPropertySchema(
           name: 'Audit binding candidate',
           type: 'text',
@@ -980,9 +989,9 @@ Future<void> main() async {
         );
         await tester.pump(const Duration(milliseconds: 900));
         expect(
-          (await scopeRepo.fetchClassBindingDefinitions(childClassId))
-              .direct
-              .map((binding) => binding.propertyUuid),
+          (await scopeRepo.fetchClassBindingDefinitions(
+            childClassId,
+          )).direct.map((binding) => binding.propertyUuid),
           [bindingProperty.uuid],
         );
 
@@ -1055,12 +1064,13 @@ Future<void> main() async {
           );
         }
         await scopeRepo.setClassExtends(grandchildClassId, [childClassId]);
-        final extenderRoots = await scopeRepo.fetchClassExtenders(parentClassId);
-        expect(extenderRoots.map((row) => row.node.uuid), [childClassId]);
-        expect(
-          extenderRoots.single.children.map((row) => row.node.uuid),
-          [grandchildClassId],
+        final extenderRoots = await scopeRepo.fetchClassExtenders(
+          parentClassId,
         );
+        expect(extenderRoots.map((row) => row.node.uuid), [childClassId]);
+        expect(extenderRoots.single.children.map((row) => row.node.uuid), [
+          grandchildClassId,
+        ]);
         GoRouter.of(
           shellContext(tester),
         ).pushReplacement('${Routes.editor}/$parentClassId');
@@ -1072,7 +1082,10 @@ Future<void> main() async {
         await revealBlock(find.text('Extended by'));
         expect(find.text('Audit child'), findsWidgets);
         expect(find.text('Audit grandchild'), findsOneWidget);
-        expect(find.byKey(ValueKey('extended-by-$childClassId')), findsOneWidget);
+        expect(
+          find.byKey(ValueKey('extended-by-$childClassId')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(ValueKey('extended-by-$grandchildClassId')),
           findsOneWidget,
@@ -1121,26 +1134,23 @@ Future<void> main() async {
         }
         await tester.tap(find.text('Bind template').last);
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.enterText(
-          find.byType(TextField).last,
-          'Audit template',
-        );
+        await tester.enterText(find.byType(TextField).last, 'Audit template');
         await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(ValueKey('template-pick-$templateId')));
         await tester.pump(const Duration(milliseconds: 900));
         expect(
-          (await scopeRepo.fetchTemplateBindings(parentClassId))
-              .map((binding) => binding.node.uuid),
+          (await scopeRepo.fetchTemplateBindings(
+            parentClassId,
+          )).map((binding) => binding.node.uuid),
           [templateId],
         );
         await revealBlock(find.byKey(ValueKey('template-card-$templateId')));
         await captureAt('02h5k-templates', '390x844');
         await captureAt('02h5l-templates-tablet', '768x1024');
         await captureAt('02h5m-templates-desktop', '1440x900');
-        final targetChildrenBefore = (await auth.syncService!.cache
-                .getChildren(readingList.uuid))
-            .map((node) => node.uuid)
-            .toSet();
+        final targetChildrenBefore = (await auth.syncService!.cache.getChildren(
+          readingList.uuid,
+        )).map((node) => node.uuid).toSet();
         await revealBlock(find.byKey(ValueKey('apply-template-$templateId')));
         expect(
           tester
@@ -1197,7 +1207,8 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 300));
         await waitUntil(
           tester,
-          () => tester.any(find.byKey(const ValueKey('template-variable-name'))),
+          () =>
+              tester.any(find.byKey(const ValueKey('template-variable-name'))),
           waitingFor: 'the template variable sheet',
         );
         await tester.enterText(
@@ -1209,32 +1220,34 @@ Future<void> main() async {
           find.byKey(const ValueKey('apply-template-variables')),
         );
         await tester.pump(const Duration(milliseconds: 1500));
-        final generatedRows = (await scopeRepo.fetchEffectiveProperties(
-          readingList.uuid,
-        )).where(
-          (row) =>
-              row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
-              row.source == 'authored',
-        );
+        final generatedRows =
+            (await scopeRepo.fetchEffectiveProperties(readingList.uuid)).where(
+              (row) =>
+                  row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
+                  row.source == 'authored',
+            );
         expect(generatedRows, hasLength(1));
         expect(
           (generatedRows.single.value as Map<String, dynamic>)['nodeId'],
           templateId,
         );
-        final clonedChildren = (await auth.syncService!.cache
-                .getChildren(readingList.uuid))
-            .where((node) => !targetChildrenBefore.contains(node.uuid))
-            .toList();
+        final clonedChildren = (await auth.syncService!.cache.getChildren(
+          readingList.uuid,
+        )).where((node) => !targetChildrenBefore.contains(node.uuid)).toList();
         expect(clonedChildren, hasLength(1));
         expect(clonedChildren.single.name, contains('Captured World'));
-        expect((await scopeRepo.fetchNode(readingList.uuid)).displayName,
-            'Reading list');
+        expect(
+          (await scopeRepo.fetchNode(readingList.uuid)).displayName,
+          'Reading list',
+        );
         await revealBlock(find.byKey(ValueKey('unbind-template-$templateId')));
         await tester.tap(find.byKey(ValueKey('unbind-template-$templateId')));
         await tester.pump(const Duration(milliseconds: 700));
         expect(await scopeRepo.fetchTemplateBindings(parentClassId), isEmpty);
-        expect(await auth.syncService!.cache.getChildren(readingList.uuid),
-            hasLength(targetChildrenBefore.length + 1));
+        expect(
+          await auth.syncService!.cache.getChildren(readingList.uuid),
+          hasLength(targetChildrenBefore.length + 1),
+        );
         await auth.syncService!.emitLocal(
           opType: 'object.delete',
           payload: OperationPayloads.objectDelete(
@@ -1296,10 +1309,7 @@ Future<void> main() async {
         await tester.tap(find.text('Create property "Layout probe"'));
         await tester.pump(const Duration(milliseconds: 800));
         expect(find.text('Create property'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('create-property')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('create-property')), findsOneWidget);
         await captureAt('02h4i-property-create-phone', '390x844');
         final cancelCreate = find.text('Cancel');
         await tester.ensureVisible(cancelCreate);
@@ -1315,8 +1325,12 @@ Future<void> main() async {
         await tester.tap(find.text('Local graph'));
         await tester.pump(const Duration(milliseconds: 300));
 
-        await revealBlock(find.text('Table of content', skipOffstage: false).last);
-        await tester.tap(find.text('Table of content', skipOffstage: false).last);
+        await revealBlock(
+          find.text('Table of content', skipOffstage: false).last,
+        );
+        await tester.tap(
+          find.text('Table of content', skipOffstage: false).last,
+        );
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('Daily outline'), findsWidgets);
         expect(find.text('Capture and review'), findsWidgets);
@@ -1585,9 +1599,8 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 900));
         await waitUntil(
           tester,
-          () => tester.any(
-            find.textContaining('Shelve · $expectedShelveCount'),
-          ),
+          () =>
+              tester.any(find.textContaining('Shelve · $expectedShelveCount')),
           waitingFor: 'Reading list to join the existing shelve entries',
         );
         await waitUntil(
@@ -1643,9 +1656,15 @@ Future<void> main() async {
       }
     });
 
-    await step('template creation and slash', () async {
+    }
+
+    if (env['NOTEES_AUDIT_TABLE_ONLY'] != '1') {
+      await step('template creation and slash', () async {
       if (serverMode) return;
-      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
       Future<void> captureTemplate(String name, String size) async {
         await pause('$name-resize', size: size);
         await tester.pump(const Duration(milliseconds: 600));
@@ -1685,10 +1704,7 @@ Future<void> main() async {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('new-page-from-template')));
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.enterText(
-        find.byType(TextField).last,
-        'Create',
-      );
+      await tester.enterText(find.byType(TextField).last, 'Create');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(ValueKey('template-pick-$templateId')));
       await tester.pump(const Duration(milliseconds: 400));
@@ -1702,22 +1718,25 @@ Future<void> main() async {
       final createdPages = (await repo.searchNodes('Create Library'))
           .where(
             (node) =>
-                node.parentUuid == null &&
-                node.name.contains('Create Library'),
+                node.parentUuid == null && node.name.contains('Create Library'),
           )
           .toList();
       expect(createdPages, hasLength(1));
       final libraryPage = createdPages.single;
       expect(libraryPage.name, contains('Create Library'));
-      expect((await repo.fetchEffectiveProperties(libraryPage.uuid)).any(
-        (row) =>
-            row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
-            row.source == 'authored' &&
-            (row.value as Map)['nodeId'] == templateId,
-      ), isTrue);
       expect(
-        (await auth.syncService!.cache.getChildren(libraryPage.uuid))
-            .map((node) => node.name),
+        (await repo.fetchEffectiveProperties(libraryPage.uuid)).any(
+          (row) =>
+              row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
+              row.source == 'authored' &&
+              (row.value as Map)['nodeId'] == templateId,
+        ),
+        isTrue,
+      );
+      expect(
+        (await auth.syncService!.cache.getChildren(
+          libraryPage.uuid,
+        )).map((node) => node.name),
         [contains('Library body')],
       );
       await waitUntil(
@@ -1729,9 +1748,9 @@ Future<void> main() async {
       await captureTemplate('02t2-template-created-tablet', '768x1024');
       await captureTemplate('02t2-template-created-desktop', '1440x900');
 
-      final readingList = (await repo.searchNodes('Reading list')).singleWhere(
-        (node) => node.displayName == 'Reading list',
-      );
+      final readingList = (await repo.searchNodes(
+        'Reading list',
+      )).singleWhere((node) => node.displayName == 'Reading list');
       final originalChildren = {
         for (final child in await auth.syncService!.cache.getChildren(
           readingList.uuid,
@@ -1752,8 +1771,7 @@ Future<void> main() async {
         of: find.byType(BlockTreeEditor).last,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is RichText &&
-              widget.text.toPlainText().trim().isNotEmpty,
+              widget is RichText && widget.text.toPlainText().trim().isNotEmpty,
         ),
       );
       await tester.ensureVisible(block.first);
@@ -1805,9 +1823,10 @@ Future<void> main() async {
         opType: 'object.update',
         payload: OperationPayloads.objectUpdate(
           objectId: changedChild.uuid,
-          contentAst: (jsonDecode(originalChildren[changedChild.uuid]!)
-                  as List<dynamic>)
-              .cast<Map<String, dynamic>>(),
+          contentAst:
+              (jsonDecode(originalChildren[changedChild.uuid]!)
+                      as List<dynamic>)
+                  .cast<Map<String, dynamic>>(),
         ),
         affectedNodeIds: [changedChild.uuid],
       );
@@ -1821,6 +1840,211 @@ Future<void> main() async {
           affectedNodeIds: [pageId],
         );
       }
+      GoRouter.of(shellContext(tester)).go(Routes.dashboard);
+      await tester.pump(const Duration(milliseconds: 500));
+      await ensureNav(tester);
+    });
+
+    }
+
+    await step('native table grid', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(
+        dio: auth.dio!,
+        syncService: auth.syncService,
+      );
+      Future<void> captureTable(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      Future<void> revealTableTarget(Finder finder) async {
+        await Scrollable.ensureVisible(
+          tester.element(finder),
+          alignment: 0.35,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      final readingList = (await repo.searchNodes(
+        'Reading list',
+      )).singleWhere((node) => node.displayName == 'Reading list');
+      GoRouter.of(
+        shellContext(tester),
+      ).go('${Routes.editor}/${readingList.uuid}');
+      await waitUntil(
+        tester,
+        () => tester
+            .widgetList<NodeEditorScreen>(find.byType(NodeEditorScreen))
+            .any((screen) => screen.nodeUuid == readingList.uuid),
+        waitingFor: 'the table host editor route',
+      );
+      final block = find.descendant(
+        of: find.byType(BlockTreeEditor).last,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText().contains('Sourdough notes'),
+        ),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(block.first),
+        alignment: 0.35,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(block.first);
+      await tester.pump(const Duration(milliseconds: 300));
+      final hostTree = tester.widget<BlockTreeEditor>(
+        find.byType(BlockTreeEditor).last,
+      );
+      expect(hostTree.focusedNode, isNotNull);
+      final hostBlock = hostTree.focusedNode!;
+      await tester.tap(find.byTooltip('More commands'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.scrollUntilVisible(
+        find.text('Table'),
+        300,
+        scrollable: find.descendant(
+          of: find.byType(DraggableScrollableSheet),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(find.text('Table'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('table-column-count')), findsOneWidget);
+      await captureTable('02u1-table-create', '390x844');
+      await tester.tap(find.byKey(const ValueKey('create-table')));
+      await tester.pump(const Duration(milliseconds: 1500));
+      final createdChildren = await auth.syncService!.cache.getChildren(
+        hostBlock.node.uuid,
+      );
+      debugPrint(
+        'TABLE-AFTER-CREATE: ${createdChildren.map((node) => '${node.uuid}:${node.classesUuid}:${node.name}').toList()}',
+      );
+      debugPrint(
+        'TABLE-MESSAGES: ${tester.widgetList<SnackBar>(find.byType(SnackBar)).map((bar) => bar.content).toList()}',
+      );
+      expect(
+        find.byType(TableGridEditor, skipOffstage: false),
+        findsOneWidget,
+      );
+
+      final createdContainer = createdChildren.singleWhere(
+        (node) => node.classesUuid.contains(SystemClassUuids.table),
+      );
+      final createdRows = await auth.syncService!.cache.getChildren(
+        createdContainer.uuid,
+      );
+      expect(createdRows, hasLength(1));
+      final createdCells = await auth.syncService!.cache.getChildren(
+        createdRows.single.uuid,
+      );
+      expect(createdCells, hasLength(3));
+      await captureTable('02u1b-table-created', '390x844');
+      await pause('02u1c-table-edit-desktop', size: '1440x900');
+      await tester.pump(const Duration(milliseconds: 600));
+
+      Future<void> editCell(int column, String value) async {
+        final target = find.byKey(
+          TableGridEditor.cellKey(createdCells[column - 1].uuid),
+          skipOffstage: false,
+        );
+        await revealTableTarget(target);
+        debugPrint(
+          'TABLE-TARGET-$column: cell=${tester.getRect(target)} grid=${tester.getRect(find.byType(TableGridEditor, skipOffstage: false))}',
+        );
+        final existingField = find.descendant(
+          of: target,
+          matching: find.byType(TextField),
+          skipOffstage: false,
+        );
+        if (tester.any(existingField)) {
+          await tester.tap(existingField);
+        } else {
+          final gesture = find.descendant(
+            of: target,
+            matching: find.byType(GestureDetector),
+            skipOffstage: false,
+          );
+          expect(gesture, findsOneWidget);
+          await tester.tap(gesture);
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        final field = find.descendant(
+          of: find.byType(TableGridEditor),
+          matching: find.byType(TextField),
+        );
+        expect(field, findsOneWidget);
+        await tester.enterText(field, value);
+      }
+
+      await editCell(1, 'Name');
+      await editCell(2, 'Alpha');
+      await editCell(3, 'Beta');
+      await tester.pump(const Duration(milliseconds: 1200));
+      final addRow = find.text('+ Row', skipOffstage: false);
+      await revealTableTarget(addRow);
+      await tester.tap(addRow);
+      await tester.pump(const Duration(milliseconds: 1500));
+      final addColumn = find.text('+ Column', skipOffstage: false);
+      await revealTableTarget(addColumn);
+      await tester.tap(addColumn);
+      await tester.pump(const Duration(milliseconds: 1500));
+
+      final containers = (await auth.syncService!.cache.getChildren(
+        hostBlock.node.uuid,
+      )).where((node) => node.classesUuid.contains(SystemClassUuids.table));
+      expect(containers, hasLength(1));
+      final container = containers.single;
+      var rows = await auth.syncService!.cache.getChildren(container.uuid);
+      expect(rows, hasLength(2));
+      for (final row in rows) {
+        expect(
+          await auth.syncService!.cache.getChildren(row.uuid),
+          hasLength(4),
+        );
+      }
+      final firstCells = await auth.syncService!.cache.getChildren(
+        rows.first.uuid,
+      );
+      expect(firstCells[0].name, contains('Name'));
+      expect(firstCells[1].name, contains('Alpha'));
+      expect(firstCells[2].name, contains('Beta'));
+      expect(firstCells.any((cell) => cell.name.contains('| Header')), isFalse);
+      await captureTable('02u2-table-grid', '390x844');
+      await captureTable('02u2-table-grid-tablet', '768x1024');
+      await captureTable('02u2-table-grid-desktop', '1440x900');
+
+      final deleteColumn = find.text('− Column', skipOffstage: false);
+      await revealTableTarget(deleteColumn);
+      await tester.tap(deleteColumn);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Confirm delete column'));
+      await tester.pump(const Duration(milliseconds: 1500));
+      final deleteRow = find.text('− Row', skipOffstage: false);
+      await revealTableTarget(deleteRow);
+      await tester.tap(deleteRow);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Confirm delete row'));
+      await tester.pump(const Duration(milliseconds: 1500));
+      rows = await auth.syncService!.cache.getChildren(container.uuid);
+      expect(rows, hasLength(1));
+      expect(
+        await auth.syncService!.cache.getChildren(rows.single.uuid),
+        hasLength(3),
+      );
+      await captureTable('02u3-table-structure', '390x844');
+
+      await auth.syncService!.emitLocal(
+        opType: 'object.delete',
+        payload: OperationPayloads.objectDelete(
+          objectId: container.uuid,
+          permanent: true,
+        ),
+        affectedNodeIds: [container.uuid, hostBlock.node.uuid],
+      );
       GoRouter.of(shellContext(tester)).go(Routes.dashboard);
       await tester.pump(const Duration(milliseconds: 500));
       await ensureNav(tester);

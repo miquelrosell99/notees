@@ -31,7 +31,8 @@ not mean a feature is complete.
 | Query tabs, views, live-preview editing, export | QueryNodeSection | Shipped — hosted tabs, view switcher, export, live draft preview, Revert, close-to-discard, invalid-query states |
 | Assets and voice recording | Asset pipeline | Shipped |
 | Embeds (live read-only transclusion + cards) | `EmbedView` / `EmbedCardView` | Shipped — lone-block full subtree, small/wide cards, cycle/unavailable guards, offline reads |
-| Templates and tables | Page surfaces | Partial — class template bind/open/unbind/apply with variables, ordered subtree cloning, and generatedFrom provenance shipped; Library create-with-template and slash instantiation shipped; table grids open |
+| Templates | Page surfaces | Shipped — class template bind/open/unbind/apply with variables, ordered subtree cloning, generatedFrom provenance, Library create-with-template, and slash instantiation |
+| Table blocks | `tableGrid.ts` / `tableFamily.ts` | Shipped — native 1–20 column scaffold, ordinary row/cell nodes, inline cell editing with standard autosave and keyboard behavior, responsive ragged-row grid, and confirmed row/column structure controls |
 | Local graph | `LocalGraphCard` | Shipped — lazy depth 1–3 BFS, alias-terminal anchors, live expanded-only refresh, interactive canvas, node opening, empty/error states |
 | Table of content and Activity | `sidebarToc.ts` / `ActivityLogSection` | Shipped — heading-only one-level TOC with scroll jumps, node-scoped Created/Edited stamps, recursive loading, visible heading rendering and Markdown round-trip |
 | Comments and version history | `CommentsSection` / `VersionHistorySection` | Shipped — recursive threads, replies/delete/open, body exclusion, lazy local-archive history, snapshot previews and offline restore |
