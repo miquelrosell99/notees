@@ -4,13 +4,21 @@
 /// existing / Update existing / Create anyway, never a silent duplicate.
 library;
 
+import 'dart:io';
+
 import 'package:dio/dio.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+import '../../../data/repositories/asset_repository.dart';
 import '../../../domain/services/source_resolver_service.dart';
 import '../../auth/providers/auth_provider.dart';
+
+typedef SourcePdfPicker = Future<XFile?> Function();
+typedef SourcePdfUploader = Future<Asset> Function(Dio dio, File file);
 
 /// Open the sheet; [onOpenNode] receives the created/existing source's uuid
 /// (the caller navigates + reloads).
@@ -36,6 +44,14 @@ Future<void> showAddSourceSheet(
       child: AddSourceSheet(
         dio: dio,
         service: SourceResolverService(sync: syncService),
+        uploadPdf: (_, file) => AssetRepository(
+          dio: dio,
+          syncService: syncService,
+        ).uploadFile(
+          file,
+          mimeType: 'application/pdf',
+          originalName: p.basename(file.path),
+        ),
         onOpenNode: onOpenNode,
       ),
     ),
@@ -48,11 +64,15 @@ class AddSourceSheet extends StatefulWidget {
     required this.dio,
     required this.service,
     required this.onOpenNode,
+    this.pickPdf,
+    this.uploadPdf,
   });
 
   final Dio dio;
   final SourceResolverApi service;
   final void Function(String nodeUuid) onOpenNode;
+  final SourcePdfPicker? pickPdf;
+  final SourcePdfUploader? uploadPdf;
 
   @override
   State<AddSourceSheet> createState() => _AddSourceSheetState();
@@ -64,6 +84,7 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
   String? _error;
   ResolvedSourceRecord? _record;
   String? _duplicateUuid;
+  File? _pdfFile;
 
   @override
   void dispose() {
@@ -80,7 +101,10 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
       _duplicateUuid = null;
     });
     try {
-      final record = await widget.service.resolve(widget.dio, _input.text);
+      final pdf = _pdfFile;
+      final record = pdf == null
+          ? await widget.service.resolve(widget.dio, _input.text)
+          : await widget.service.resolvePdf(widget.dio, pdf);
       final duplicate = await widget.service.findExisting(record);
       if (!mounted) return;
       setState(() {
@@ -101,6 +125,32 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
         _busy = false;
       });
     }
+  }
+
+  Future<void> _pickPdf() async {
+    if (_busy) return;
+    final picked = await (widget.pickPdf ??
+        () => openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'PDF',
+              extensions: ['pdf'],
+              mimeTypes: ['application/pdf'],
+            ),
+          ],
+        ))();
+    if (picked == null || !mounted) return;
+    setState(() => _pdfFile = File(picked.path));
+    await _resolve();
+  }
+
+  void _removePdf() {
+    setState(() {
+      _pdfFile = null;
+      _record = null;
+      _duplicateUuid = null;
+      _error = null;
+    });
   }
 
   Future<void> _run(Future<String> Function() action) async {
@@ -128,8 +178,18 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
   void _create() {
     final record = _record;
     if (record == null) return;
-    _run(() async =>
-        (await widget.service.create(record: record)).nodeUuid);
+    _run(() async {
+      final pdf = _pdfFile;
+      final uploader = widget.uploadPdf;
+      if (pdf != null && uploader == null) {
+        throw StateError('PDF attachment is unavailable');
+      }
+      final asset = pdf == null ? null : await uploader!(widget.dio, pdf);
+      return (await widget.service.create(
+        record: record,
+        attachment: asset,
+      )).nodeUuid;
+    });
   }
 
   void _updateExisting() {
@@ -204,6 +264,30 @@ class _AddSourceSheetState extends State<AddSourceSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            if (_pdfFile == null)
+              OutlinedButton.icon(
+                key: const ValueKey('source-pdf-pick'),
+                onPressed: _busy ? null : _pickPdf,
+                icon: Icon(MdiIcons.filePdfBox, size: 18),
+                label: const Text('Choose PDF'),
+              )
+            else
+              Card(
+                key: const ValueKey('source-pdf-file'),
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: Icon(MdiIcons.filePdfBox),
+                  title: Text(p.basename(_pdfFile!.path)),
+                  subtitle: const Text('PDF · resolved on selection'),
+                  trailing: IconButton(
+                    key: const ValueKey('source-pdf-remove'),
+                    tooltip: 'Remove PDF',
+                    onPressed: _busy ? null : _removePdf,
+                    icon: Icon(MdiIcons.close),
+                  ),
+                ),
+              ),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(

@@ -21,6 +21,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
@@ -41,6 +42,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:notees/app.dart';
 import 'package:notees/core/api/error_reporter.dart';
 import 'package:notees/core/constants/system.dart';
+import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/core/routing/router.dart';
 import 'package:notees/core/secure/secure_storage.dart';
 import 'package:notees/core/theme/theme_builder.dart';
@@ -786,6 +788,17 @@ Future<void> main() async {
         await capture(name);
       }
 
+      Future<void> openSourceCard(String nodeId) async {
+        final card = find.byKey(ValueKey('source-card-$nodeId'));
+        await tester.scrollUntilVisible(
+          card,
+          240,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(card);
+      }
+
       await ensureNav(tester);
       GoRouter.of(
         shellContext(tester),
@@ -830,9 +843,48 @@ Future<void> main() async {
       );
       await tester.tap(find.byTooltip('Clear source search'));
       await tester.pump(const Duration(milliseconds: 350));
+      var pdfResolveMultipart = false;
+      var pdfUploadFields = <String, String>{};
       auth.dio!.interceptors.add(
         InterceptorsWrapper(
           onRequest: (options, handler) {
+            if (options.path == '/resolve/pdf') {
+              pdfResolveMultipart =
+                  options.method == 'POST' && options.data is FormData;
+              return handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: const {
+                    'classKey': 'journal_article',
+                    'title': 'The PDF Article',
+                    'authors': ['Curie, Marie'],
+                    'editors': <String>[],
+                    'fields': {'publicationTitle': 'Journal of Testing'},
+                    'doi': '10.5555/flutter-pdf',
+                    'year': 2024,
+                  },
+                ),
+              );
+            }
+            if (options.path == '/assets') {
+              final form = options.data as FormData;
+              pdfUploadFields = {
+                for (final field in form.fields) field.key: field.value,
+              };
+              return handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: 201,
+                  data: {
+                    'assetId': '50000000-0000-4000-8000-000000000002',
+                    'hash': 'b' * 64,
+                    'mimeType': 'application/pdf',
+                    'size': 8,
+                    'originalName': 'audit-paper.pdf',
+                  },
+                ),
+              );
+            }
             if (options.path == '/resolve') {
               final query = options.queryParameters;
               final isbn = query['isbn'];
@@ -973,16 +1025,89 @@ Future<void> main() async {
         tester,
         () => tester.any(find.byKey(const ValueKey('source-search'))),
       );
+
+      final pdfDir = await Directory.systemTemp.createTemp('notees-source-pdf');
+      final pdf = await File(
+        '${pdfDir.path}/audit-paper.pdf',
+      ).writeAsBytes(const [37, 80, 68, 70, 45, 49, 46, 52], flush: true);
+      final previousPicker = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _AuditFileSelectorPlatform([pdf.path]);
+      final workspaceId = (await auth.syncService!.getWorkspaceId())!;
+      final previousKey = activeWorkspaceKey;
+      installWorkspaceKeyForTests(
+        workspaceId,
+        SecretKey(Uint8List.fromList(List.filled(32, 0x42))),
+      );
+      addTearDown(() {
+        FileSelectorPlatform.instance = previousPicker;
+        if (previousKey == null) {
+          clearCryptoCustody();
+        } else {
+          installWorkspaceKeyForTests(workspaceId, previousKey);
+        }
+        pdfDir.deleteSync(recursive: true);
+      });
+      await tester.tap(find.byKey(const ValueKey('source-add')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-pdf-pick'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('source-pdf-pick')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.text('The PDF Article')),
+        maxSteps: 100,
+        waitingFor: 'the resolved PDF preview',
+      );
+      expect(find.text('audit-paper.pdf'), findsOneWidget);
+      await captureSources('04c0c-source-add-pdf', '390x844');
+      await tester.tap(find.text('Create'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeEditorScreen)),
+        maxSteps: 100,
+        waitingFor: 'the created PDF source editor',
+      );
+      final pdfSource = (await repo.searchNodes(
+        'The PDF Article',
+      )).singleWhere((node) => node.displayName == 'The PDF Article');
+      final db = await auth.syncService!.database.database;
+      final attachments = await db.query(
+        'relay_operations',
+        where: 'op_type = ?',
+        whereArgs: ['asset.attach'],
+      );
+      final attachment = jsonDecode(
+        attachments.last['payload'] as String,
+      ) as Map<String, dynamic>;
+      expect(attachment, {
+        'objectId': pdfSource.uuid,
+        'assetId': '50000000-0000-4000-8000-000000000002',
+        'hash': 'b' * 64,
+        'mimeType': 'application/pdf',
+        'size': 8,
+        'originalName': 'audit-paper.pdf',
+      });
+      expect(pdfResolveMultipart, isTrue);
+      expect(pdfUploadFields['encrypted'], '1');
+      expect(pdfUploadFields['mimeType'], 'application/pdf');
+      expect(pdfUploadFields['iv'], isNotEmpty);
+      await popTop(tester);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+      );
+      GoRouter.of(shellContext(tester)).pushReplacement(Routes.sources);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+        waitingFor: 'the Sources hub after the PDF source editor',
+      );
       if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
         await tester.tap(find.bySemanticsLabel('Collapse shelve'));
         await tester.pump(const Duration(milliseconds: 300));
       }
-      final articleCard = find.byKey(
-        ValueKey('source-card-${article.nodeUuid}'),
-      );
-      await tester.ensureVisible(articleCard);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(articleCard);
+      await openSourceCard(article.nodeUuid);
       await waitUntil(
         tester,
         () => tester.any(find.byKey(const ValueKey('source-title'))),
@@ -1263,7 +1388,7 @@ Future<void> main() async {
         tester,
         () => tester.any(find.byKey(const ValueKey('source-search'))),
       );
-      await tester.tap(find.byKey(ValueKey('source-card-${article.nodeUuid}')));
+      await openSourceCard(article.nodeUuid);
       await waitUntil(
         tester,
         () => tester.any(find.byKey(const ValueKey('reading-consumido'))),
@@ -4124,6 +4249,15 @@ class _AuditFileSelectorPlatform extends FileSelectorPlatform {
 
   final List<String> paths;
   bool multiple = false;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async {
+    return paths.isEmpty ? null : XFile(paths.first);
+  }
 
   @override
   Future<List<XFile>> openFiles({

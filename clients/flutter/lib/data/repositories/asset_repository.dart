@@ -92,12 +92,16 @@ class AssetRepository {
     File file, {
     String? parentUuid,
     String? existingNodeUuid,
+    String? mimeType,
+    String? originalName,
   }) async {
     final keyring = activeWorkspaceKeyring ?? await refreshActiveWorkspaceKeyring(dio);
     return uploadPath(
       file.path,
       parentUuid: parentUuid,
       existingNodeUuid: existingNodeUuid,
+      mimeType: mimeType,
+      originalName: originalName,
       sealKey: activeWorkspaceKey,
       keyEpoch: keyring?.activeEpoch ?? 0,
     );
