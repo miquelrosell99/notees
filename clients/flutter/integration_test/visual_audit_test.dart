@@ -56,6 +56,7 @@ import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
 import 'package:notees/features/editor/widgets/editor_inline_toolbar.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
+import 'package:notees/features/editor/widgets/templates_section.dart';
 import 'package:notees/features/graph/screens/graph_screen.dart';
 import 'package:notees/features/graph/widgets/graph_canvas.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
@@ -1085,6 +1086,177 @@ Future<void> main() async {
         expect(find.byTooltip('Edit class'), findsOneWidget);
         GoRouter.of(shellContext(tester)).pop();
         await tester.pump(const Duration(milliseconds: 700));
+
+        final templateId = Uuid7.generate();
+        final templateChildId = Uuid7.generate();
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: templateId,
+            contentAst: [
+              {'type': 'text', 'text': 'Audit template {{name}}'},
+            ],
+            classIds: [SystemClassUuids.template],
+          ),
+          affectedNodeIds: [templateId],
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'object.create',
+          payload: OperationPayloads.objectCreate(
+            objectId: templateChildId,
+            parentId: templateId,
+            contentAst: [
+              {'type': 'text', 'text': 'Captured {{name}} {{today}}'},
+            ],
+            classIds: [SystemClassUuids.template],
+          ),
+          affectedNodeIds: [templateChildId, templateId],
+        );
+        await revealBlock(find.byType(TemplatesSection).last);
+        if (!tester.any(find.text('Bind template'))) {
+          await tester.tap(find.byType(TemplatesSection).last);
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+        await tester.tap(find.text('Bind template').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+          find.byType(TextField).last,
+          'Audit template',
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(ValueKey('template-pick-$templateId')));
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(
+          (await scopeRepo.fetchTemplateBindings(parentClassId))
+              .map((binding) => binding.node.uuid),
+          [templateId],
+        );
+        await revealBlock(find.byKey(ValueKey('template-card-$templateId')));
+        await captureAt('02h5k-templates', '390x844');
+        await captureAt('02h5l-templates-tablet', '768x1024');
+        await captureAt('02h5m-templates-desktop', '1440x900');
+        final targetChildrenBefore = (await auth.syncService!.cache
+                .getChildren(readingList.uuid))
+            .map((node) => node.uuid)
+            .toSet();
+        await revealBlock(find.byKey(ValueKey('apply-template-$templateId')));
+        expect(
+          tester
+              .widget<IconButton>(
+                find.byKey(ValueKey('apply-template-$templateId')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        await tester.tap(find.byKey(ValueKey('apply-template-$templateId')));
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(TextField),
+            ),
+          ),
+          waitingFor: 'the apply-target node picker',
+        );
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(TextField),
+          ),
+          'Reading list',
+        );
+        await waitUntil(
+          tester,
+          () => tester.any(
+            find.descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is Text && widget.data == 'Reading list',
+              ),
+            ),
+          ),
+          waitingFor: 'the Reading list apply-target result',
+        );
+        expect(await scopeRepo.extractTemplateVariables(templateId), [
+          'name',
+          'today',
+        ]);
+        final applyTargetResult = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Text && widget.data == 'Reading list',
+          ),
+        );
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.ensureVisible(applyTargetResult);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(applyTargetResult);
+        await tester.pump(const Duration(milliseconds: 300));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('template-variable-name'))),
+          waitingFor: 'the template variable sheet',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('template-variable-name')),
+          'World',
+        );
+        await captureAt('02h5n-template-variables', '390x844');
+        await tester.tap(
+          find.byKey(const ValueKey('apply-template-variables')),
+        );
+        await tester.pump(const Duration(milliseconds: 1500));
+        final generatedRows = (await scopeRepo.fetchEffectiveProperties(
+          readingList.uuid,
+        )).where(
+          (row) =>
+              row.propertySchemaId == SystemPropertyUuids.generatedFrom &&
+              row.source == 'authored',
+        );
+        expect(generatedRows, hasLength(1));
+        expect(
+          (generatedRows.single.value as Map<String, dynamic>)['nodeId'],
+          templateId,
+        );
+        final clonedChildren = (await auth.syncService!.cache
+                .getChildren(readingList.uuid))
+            .where((node) => !targetChildrenBefore.contains(node.uuid))
+            .toList();
+        expect(clonedChildren, hasLength(1));
+        expect(clonedChildren.single.name, contains('Captured World'));
+        expect((await scopeRepo.fetchNode(readingList.uuid)).displayName,
+            'Reading list');
+        await revealBlock(find.byKey(ValueKey('unbind-template-$templateId')));
+        await tester.tap(find.byKey(ValueKey('unbind-template-$templateId')));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(await scopeRepo.fetchTemplateBindings(parentClassId), isEmpty);
+        expect(await auth.syncService!.cache.getChildren(readingList.uuid),
+            hasLength(targetChildrenBefore.length + 1));
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: clonedChildren.single.uuid,
+            permanent: true,
+          ),
+          affectedNodeIds: [clonedChildren.single.uuid],
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'property.unset',
+          payload: OperationPayloads.propertyUnset(
+            objectId: readingList.uuid,
+            propertySchemaId: SystemPropertyUuids.generatedFrom,
+          ),
+          affectedNodeIds: [readingList.uuid],
+        );
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: templateId,
+            permanent: true,
+          ),
+          affectedNodeIds: [templateId, templateChildId],
+        );
         for (final classId in [
           grandchildClassId,
           childClassId,

@@ -1641,6 +1641,20 @@ class NodeCacheRepository {
     return tasks.where((n) => !_isClosedTask(n)).toList();
   }
 
+  /// Active nodes directly carrying [classId], in display-name order.
+  Future<List<Node>> getClassMembers(String classId) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT nc.payload FROM node_cache nc '
+      'JOIN class_member_set cm ON cm.node_uuid = nc.uuid '
+      'WHERE cm.class_id = ? AND cm.present = 1 '
+      'AND nc.is_deleted = 0 AND nc.is_archived = 0 '
+      'ORDER BY nc.name COLLATE NOCASE ASC, nc.uuid ASC',
+      [classId],
+    );
+    return rows.map(_nodeFromRow).toList();
+  }
+
   /// Classes from the dedicated `class_cache` table.
   /// Filters out system/structural classes (e.g. the retired `class` meta
   /// class …0001 and the obsolete `page` class) that are not meaningful as

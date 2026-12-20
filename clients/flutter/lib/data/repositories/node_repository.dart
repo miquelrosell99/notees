@@ -14,6 +14,7 @@ import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/srs.dart';
 import '../../domain/services/sync_v2_service.dart';
+import '../../domain/services/template_service.dart';
 import './node_cache_repository.dart';
 import '../models/breadcrumb_item.dart';
 import '../models/class_extender.dart';
@@ -626,6 +627,63 @@ class NodeRepository {
   Future<Property?> fetchPropertySchema(String propertySchemaId) async {
     _requireCache();
     return _cache!.getPropertySchema(propertySchemaId);
+  }
+
+  TemplateService get _templates => TemplateService(
+    cache: _cache!,
+    emit: (opType, payload, affectedNodeIds) => syncService!.emitLocal(
+      opType: opType,
+      payload: payload,
+      affectedNodeIds: affectedNodeIds,
+    ),
+  );
+
+  Future<void> _ensureTemplateFamily() async {
+    _requireCache();
+    await _templates.ensureFamily();
+    await syncService!.flush();
+  }
+
+  Future<List<TemplateBinding>> fetchTemplateBindings(String classId) async {
+    await _ensureTemplateFamily();
+    return _templates.listBindings(classId);
+  }
+
+  Future<List<Node>> fetchTemplates([String query = '']) async {
+    await _ensureTemplateFamily();
+    return _templates.listTemplates(query);
+  }
+
+  Future<List<String>> extractTemplateVariables(String templateId) async {
+    _requireCache();
+    return _templates.extractVariables(templateId);
+  }
+
+  Future<void> bindTemplate(String classId, String templateId) async {
+    _requireCache();
+    await _templates.bind(classId, templateId);
+    await syncService!.flush();
+  }
+
+  Future<void> unbindTemplate(String classId, TemplateBinding binding) async {
+    _requireCache();
+    await _templates.unbind(classId, binding);
+    await syncService!.flush();
+  }
+
+  Future<TemplateApplyOutcome> applyTemplate(
+    String templateId,
+    String targetId, {
+    Map<String, String> variables = const {},
+  }) async {
+    await _ensureTemplateFamily();
+    final outcome = await _templates.applyToExisting(
+      templateId,
+      targetId,
+      variables: variables,
+    );
+    await syncService!.flush();
+    return outcome;
   }
 
   Future<void> setClassProperty(

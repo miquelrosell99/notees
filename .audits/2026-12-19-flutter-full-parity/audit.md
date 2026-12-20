@@ -118,12 +118,12 @@ overlay/widget behavior still needs an Android device pass.
 | Inline content | Marks/links/mentions/class/tags | Native tokens + shared pills | Broad parity |
 | Embeds | Live read-only transclusion | Shipped — lone-block recursive projection, small/wide cards, cycle/unavailable guards, offline reads | Resolved in this branch |
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
-| Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
+| Templates | Bind/instantiate/apply/variables | Class bind/open/unbind/apply with variables, ordered clone, and generatedFrom provenance | Create-with-template and slash instantiation open |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/defaults/conversion/empty/remove + offline value history; remaining advanced editors open | Broad lifecycle shipped |
-| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree | Templates open |
+| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree + class template bind/apply with variables and provenance | Create-with-template and slash instantiation open |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
@@ -520,6 +520,33 @@ overlay/widget behavior still needs an Android device pass.
   `02h5i-extended-by-tablet.png`, and `02h5j-extended-by-desktop.png` show the
   same direct-child/nested-grandchild hierarchy at all three widths. The final
   walk finishes with `stepFailed=false`.
+
+## Class template continuation
+
+- Class pages now list, open, bind, and unbind template nodes through authored
+  `hasTemplate` values. An idempotent family ensure creates the reserved class
+  and binding/provenance schemas for fresh offline workspaces. Template cards
+  apply to a picked existing node with static and local dynamic variables.
+- The shared clone service preserves existing target content, strips the
+  template marker, copies classes/tags and authored assignments/values, chains
+  fresh sibling anchors, re-keys whiteboard cards, and writes `generatedFrom`.
+  Reapplication is skipped. Create-with-template and `/template` remain
+  follow-up consumers of this engine.
+- Four applier-backed tests prove binding, stale-target filtering, ordered
+  cloning, root-content preservation, marker stripping, properties, whiteboard
+  re-keying, provenance, idempotence, and variables. Three widget tests cover
+  cards/pickers and static/dynamic/empty variable values. All seven focused
+  tests pass, and `flutter analyze` is clean. The full `flutter test` suite
+  passes 1,692 tests.
+- The strict real flow self-heals the family, binds through search, applies to
+  Reading list with static and dynamic values, verifies cloned text and
+  provenance, and unbinds while preserving the copy. Result-only `Text`
+  finders, focus release, and visibility scrolling disambiguate the target
+  picker from its `EditableText` query. Reviewed
+  `captures/after-templates/02h5k-templates.png`,
+  `02h5l-templates-tablet.png`, `02h5m-templates-desktop.png`, and
+  `02h5n-template-variables.png` show readable cards and a shelve-safe variable
+  sheet. The final walk finishes with `stepFailed=false`.
 
 ## Final verification
 
