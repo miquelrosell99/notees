@@ -76,7 +76,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Offline outbox, snapshots, realtime sync | Shipped | Keep full lockstep gate green |
 | Cross-client checkpoint compatibility | Shipped | Complete semantic images restore into web with children/properties and zero errors; multi-workspace stores explicitly fall back to replay |
 | Member invites, rotation, remove-and-rotate | Shipped | Verify dialog flows live |
-| Static/confidential/live shares and shared spaces | Missing | Add publication and recipient management |
+| Static/confidential/live shares and shared spaces | Partial | Sealed snapshots, confidential publish/receive, live links and updates, grants, reseal/revoke/purge ship; isolated shared-space mirroring remains open |
 | Presence | Shipped | Strict memory-only caret/typing frames, UTF-16 offsets, visible peer state, blur/disconnect clearing verified live |
 | Sync queue/history/diagnostics | Shipped | Cursor, pending/quarantine details, outbox records, sync now, and verified rebuild verified live |
 | Account/security/session administration | Missing | Add native settings and custody flows |

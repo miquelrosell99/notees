@@ -97,6 +97,8 @@ describe("live E2EE share links", () => {
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain("EventSource");
     expect(page.body).toContain("/catch-up");
+    expect(page.body).toContain('view.srcdoc = "<!doctype html>');
+    expect(page.body).not.toContain("view.contentDocument");
     expect(page.headers["content-security-policy"]).toContain("connect-src 'self'");
 
     // One scoped envelope (sealed under subtreeKey) + one unscoped envelope (workspace key).

@@ -1362,6 +1362,7 @@ class LocalStore:
         """Open (creating if needed) the database and apply pending migrations."""
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._available_subtree_keys: set[str] = set()
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._appliers: dict[str, Callable[[RelayEnvelope], bool]] = {
             "object.create": self._apply_object_create,
@@ -1487,6 +1488,39 @@ class LocalStore:
     # ------------------------------------------------------------------ outbox
 
     @_synchronized
+    def set_available_subtree_keys(self, key_ids: Iterable[str]) -> None:
+        """Set the device-held subtree keys eligible to seal outgoing writes."""
+        self._available_subtree_keys = set(key_ids)
+
+    def _resolve_subtree_key_id(self, workspace_id: str, candidate_ids: Sequence[str]) -> str | None:
+        """Resolve the deepest active edit binding covering the entire write."""
+        if not candidate_ids:
+            return None
+        rows = self._conn.execute(
+            "SELECT key_id, root_node_id FROM subtree_capability WHERE workspace_id = ? AND role = 'edit' "
+            "ORDER BY hlc_physical DESC, hlc_logical DESC",
+            (workspace_id,),
+        ).fetchall()
+        best_id: str | None = None
+        best_depth = -1
+        for key_id, root_id in rows:
+            if not all(self._is_in_subtree(str(root_id), candidate) for candidate in candidate_ids):
+                continue
+            depth = 0
+            current = str(root_id)
+            visited: set[str] = set()
+            while current not in visited:
+                visited.add(current)
+                row = self._conn.execute("SELECT parent_id FROM nodes WHERE id = ?", (current,)).fetchone()
+                if row is None or row[0] is None or depth >= 64:
+                    break
+                depth += 1
+                current = str(row[0])
+            if depth > best_depth:
+                best_id, best_depth = str(key_id), depth
+        return best_id if best_id in self._available_subtree_keys else None
+
+    @_synchronized
     def enqueue(self, env: RelayEnvelope) -> None:
         """Append an envelope to the relay outbox for later submission.
 
@@ -1516,6 +1550,17 @@ class LocalStore:
                 validate_payload(env.op_type, env.payload)
             except ValueError as exc:
                 raise EnvelopeValidationError(f"invalid {env.op_type} payload: {exc}", env.op_type) from exc
+        if env.key_id is None:
+            candidates = [
+                node_id
+                for node_id in env.affected_node_ids
+                if not (env.op_type == "object.create" and node_id == env.payload.get("objectId"))
+            ]
+            if env.op_type in {"object.create", "object.move"} and isinstance(env.payload.get("parentId"), str):
+                candidates.append(env.payload["parentId"])
+            resolved = self._resolve_subtree_key_id(env.workspace_id, candidates)
+            if resolved is not None:
+                env.key_id = resolved
         with self._conn:
             self._conn.execute(
                 "INSERT INTO relay_outbox (envelope_json, workspace_id, state, created_at) VALUES (?, ?, 'pending', ?)",

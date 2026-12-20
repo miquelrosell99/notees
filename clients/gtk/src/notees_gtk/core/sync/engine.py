@@ -253,6 +253,7 @@ class SyncEngine:
         self._sleeper = sleeper
         self._page_size = page_size
         self._crypto = crypto
+        self._store.set_available_subtree_keys(getattr(getattr(crypto, "keyring", None), "subtree_keys", {}))
         self._snapshot_upload_limit = snapshot_upload_limit
         self._snapshot_compact_threshold = snapshot_compact_threshold
         self._snapshot_chunk_threshold = snapshot_chunk_threshold
@@ -310,6 +311,7 @@ class SyncEngine:
         declined snapshot).
         """
         self._crypto = crypto
+        self._store.set_available_subtree_keys(getattr(getattr(crypto, "keyring", None), "subtree_keys", {}))
         self._declined_snapshot_seq = None
 
     def _seal_for_wire(self, chunk: list[RelayEnvelope]) -> list[WireEnvelope]:
