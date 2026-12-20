@@ -84,14 +84,14 @@ from notees_gtk.ui import config_store
 from notees_gtk.ui.advanced_collection import AdvancedCollectionView, QueryTab
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
 from notees_gtk.ui.asset_view import AssetContext
-from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view
+from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view, has_root_block_token
 from notees_gtk.ui.brand import content_colors
 from notees_gtk.ui.calendar_hub import CalendarHubView
 from notees_gtk.ui.card_ops import card_review_envelope, date_chain_envelopes, review_property_envelopes
 from notees_gtk.ui.cards_hub import CardsHubView
 from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.collection_hub import CollectionHubView
-from notees_gtk.ui.collection_model import class_items, journal_items, page_items
+from notees_gtk.ui.collection_model import CollectionItem, class_items, journal_items, page_items
 from notees_gtk.ui.comments_ops import (
     VersionRecord,
     comment_envelope,
@@ -160,6 +160,8 @@ from notees_gtk.ui.task_ops import checkbox_target_option, postpone_task_envelop
 from notees_gtk.ui.tasks_hub import TasksHubView
 from notees_gtk.ui.tree import NodeTreeSidebar, node_display_name
 from notees_gtk.ui.unlock_dialog import UnlockWorkspaceDialog
+from notees_gtk.ui.whiteboard_canvas import WhiteboardCallbacks
+from notees_gtk.ui.whiteboard_model import layout_from_content_ast, with_whiteboard_layout, without_whiteboard_card
 from notees_gtk.ui.worker import run_in_worker
 
 __all__ = ["NoteesWindow"]
@@ -381,6 +383,14 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._search_results: list[str] = []
 
         self._page_view = PageViewWidget()
+        self._whiteboard_callbacks = WhiteboardCallbacks(
+            on_layout=self._on_whiteboard_layout,
+            on_create_card=self._on_whiteboard_create_card,
+            on_delete_card=self._on_whiteboard_delete_card,
+            on_card_color=self._on_whiteboard_card_color,
+            on_card_content=self._on_whiteboard_card_content,
+            on_open_node=self._open_node,
+        )
         actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
         self._editor = EditorView(
             self._store,
@@ -422,10 +432,17 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._graph_view = GraphViewWidget(on_open_node=self._open_node)
         self._content_stack.add_named(self._graph_view, "graph")
         self._pages_hub = CollectionHubView("Pages", on_open=self._open_node, on_create=self._on_create_page, empty_text="No pages yet. Create your first page.")
+        self._whiteboards_hub = CollectionHubView(
+            "Whiteboards",
+            on_open=self._open_node,
+            on_create=self._on_create_whiteboard,
+            empty_text="No whiteboards yet. Create your first canvas.",
+        )
         self._classes_hub = CollectionHubView("Classes", on_open=self._open_node, on_create=self._on_create_class, empty_text="No classes yet. Create your first class.")
         self._journal_hub = CollectionHubView("Journal", on_open=self._open_node, empty_text="No journal entries yet. Open Today to start one.")
         self._calendar_hub = CalendarHubView(on_open_day=self._open_day)
         self._content_stack.add_named(self._pages_hub, "pages")
+        self._content_stack.add_named(self._whiteboards_hub, "whiteboards")
         self._content_stack.add_named(self._classes_hub, "classes")
         self._content_stack.add_named(self._journal_hub, "journal")
         self._content_stack.add_named(self._calendar_hub, "calendar")
@@ -655,7 +672,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         if key == "today":
             self._open_day(datetime.now().date().isoformat())
             return
-        if key in {"journal", "calendar", "pages", "classes", "collections", "sources", "contacts", "assets", "readLater"}:
+        if key in {"journal", "calendar", "pages", "whiteboards", "classes", "collections", "sources", "contacts", "assets", "readLater"}:
             self._show_collection_hub(key)
 
     def _show_collection_hub(self, key: str) -> None:
@@ -669,6 +686,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             "journal": "Journal",
             "calendar": "Calendar",
             "pages": "Pages",
+            "whiteboards": "Whiteboards",
             "classes": "Classes",
             "collections": "Collections",
             "sources": "Sources",
@@ -680,6 +698,14 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._sidebar.select_hub(key)
         if key == "pages":
             self._pages_hub.show_items(page_items(rows, by_id, extends, self._node_title))
+        elif key == "whiteboards":
+            self._whiteboards_hub.show_items(
+                [
+                    CollectionItem(id=row.id, title=self._node_title(row), subtitle=row.content_plain or "Empty whiteboard", icon=row.icon)
+                    for row in rows
+                    if row.parent_id is None and system_class_uuid("whiteboard") in row.class_ids
+                ]
+            )
         elif key == "classes":
             self._classes_hub.show_items(class_items(rows))
         elif key == "collections":
@@ -698,7 +724,7 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _refresh_collection_hubs(self) -> None:
         visible = self._content_stack.get_visible_child_name()
-        if visible in {"journal", "pages", "classes"}:
+        if visible in {"journal", "pages", "whiteboards", "classes"}:
             self._show_collection_hub(visible)
 
     def _open_day(self, iso_day: str) -> None:
@@ -767,6 +793,24 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
         )
         self._write_and_open(envelopes, parent_id, "Blocks added — syncing…")
+
+    def _on_create_whiteboard(self) -> None:
+        self._prompt_for_name("New whiteboard", "Untitled whiteboard", self._create_whiteboard_named)
+
+    def _create_whiteboard_named(self, title: str) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            parent_id=None,
+            content_ast=[{"type": "text", "text": title}],
+            clock=self._clock,
+            embedded=False,
+            class_ids=[system_class_uuid("whiteboard")],
+        )
+        self._write_and_open([envelope], str(envelope.payload["objectId"]), "Whiteboard created — syncing…")
 
     def _on_create_page(self) -> None:
         self._prompt_for_name("New page", "Untitled page", self._create_page_named)
@@ -1535,7 +1579,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         locked_ids = frozenset(ws.id for ws in workspaces if getattr(ws, "encrypted", False) and not self._master_key)
         self._sidebar.set_workspaces(workspaces, locked_ids=locked_ids)
         workspace_id = self._sidebar.selected_workspace()
-        if workspace_id is not None:
+        if workspace_id is not None and (workspace_id != self._workspace_id or self._engine is None):
             self._on_workspace_selected(workspace_id)
 
     def _on_workspace_selected(self, workspace_id: str) -> None:
@@ -1543,7 +1587,6 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if client is None or store is None:
             return
-        self._load_workspaces()
         self._workspace_id = workspace_id
         self._editor.set_workspace(workspace_id)
         old_runtime = self._shared_space_runtime
@@ -1745,9 +1788,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         try:
             wrapped = client.fetch_workspace_key(workspace_id)
         except ApiError as exc:
-            # Undetectable: an operator/API-key principal is 403'd off /key
-            # and an offline start cannot ask — refuse content sync (locked).
-            _log.warning("Workspace key status unknown for %s (%s); content sync refused", workspace_id, exc.detail)
+            if exc.status is None or exc.status == 429 or exc.status >= 500:
+                raise
+            _log.warning("Workspace key status unavailable for %s (%s); content sync refused", workspace_id, exc.detail)
             return None
         if master_key is None:
             if wrapped is not None:
@@ -2025,7 +2068,23 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._favorite_button.set_active(node_id in self._favorites)
         self._updating_favorite = False
         self._refresh_context_panel(row)
-        outline = embedded_outline(lambda parent_id: store.children(self._workspace_id or "", parent_id), node_id)
+        content = parse_content_ast(row.content)
+        if system_class_uuid("whiteboard") in row.class_ids and not any(
+            isinstance(token, dict) and token.get("type") == "whiteboard" for token in content
+        ):
+            envelope = content_update_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                node_id=node_id,
+                content_ast=[*content, {"type": "whiteboard", "layout": {"cards": {}, "shapes": [], "strokes": []}}],
+                clock=self._clock,
+            )
+            self._commit_metadata_envelopes([envelope], node_id, "Whiteboard ready — syncing…")
+            return
+        outline = [] if system_class_uuid("whiteboard") in row.class_ids else embedded_outline(
+            lambda parent_id: store.children(self._workspace_id or "", parent_id), node_id
+        )
         standalone_children = [
             child
             for child in store.children(self._workspace_id, node_id)
@@ -2041,16 +2100,175 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_open_node=self._open_node,
             on_repoint=partial(self._on_alias_repoint, node_id),
             on_edit_query=self._on_query_edit,
+            on_edit_embed=self._on_embed_view,
+            whiteboard_callbacks=self._whiteboard_callbacks,
             store=store,
             workspace_id=self._workspace_id,
             asset_context=self._asset_context,
             outline=outline,
             standalone_children=standalone_children,
             on_add_block=self._on_page_add_block,
-            show_root_content=False,
+            show_root_content=system_class_uuid("whiteboard") in row.class_ids or has_root_block_token(content),
             resolve_name=self._resolve_name,
         )
         self._editor.open_node(node_id, ast_to_plaintext(row.content), root_row=row, outline=outline)
+
+    def _on_embed_view(self, host_id: str, token_index: int, view: str | None) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        row = store.node(self._workspace_id, host_id)
+        if row is None:
+            return
+        content = parse_content_ast(row.content)
+        if not 0 <= token_index < len(content) or not isinstance(content[token_index], dict) or content[token_index].get("type") != "embed_ref":
+            self.show_toast("The embedded token changed; reopen the page before changing its view")
+            return
+        token = dict(content[token_index])
+        if view is None:
+            token.pop("view", None)
+        else:
+            token["view"] = view
+        content[token_index] = token
+        envelope = content_update_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=host_id,
+            content_ast=content,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], host_id, "Embed view updated — syncing…")
+
+    def _on_whiteboard_layout(self, host_id: str, token_index: int, layout: dict) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        row = store.node(self._workspace_id, host_id)
+        if row is None:
+            return
+        content = with_whiteboard_layout(parse_content_ast(row.content), token_index, layout)
+        envelope = content_update_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=host_id,
+            content_ast=content,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], host_id, "Whiteboard updated — syncing…", preserve_node_view=True)
+
+    def _on_whiteboard_create_card(self, host_id: str, text: str, geometry: dict, color: str | None) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        row = store.node(self._workspace_id, host_id)
+        if row is None:
+            return
+        actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        device_id = config_store.ensure_device_id()
+        created = create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=actor_id,
+            device_id=device_id,
+            parent_id=host_id,
+            content_ast=[{"type": "text", "text": text}],
+            clock=self._clock,
+        )
+        card_id = str(created.payload["objectId"])
+        content = parse_content_ast(row.content)
+        token_index = next((index for index, token in enumerate(content) if isinstance(token, dict) and token.get("type") == "whiteboard"), -1)
+        if token_index < 0:
+            self.show_toast("Whiteboard token is unavailable")
+            return
+        layout = layout_from_content_ast(content, token_index)
+        layout["cards"][card_id] = geometry
+        content = with_whiteboard_layout(content, token_index, layout)
+        envelopes = [created]
+        if color is not None:
+            envelopes.append(
+                object_update_fields_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                    node_id=card_id,
+                    fields={"color": color},
+                    clock=self._clock,
+                )
+            )
+        envelopes.append(
+            content_update_envelope(
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                node_id=host_id,
+                content_ast=content,
+                clock=self._clock,
+            )
+        )
+        self._commit_metadata_envelopes(envelopes, host_id, "Card added — syncing…", preserve_node_view=True)
+
+    def _on_whiteboard_delete_card(self, node_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        actor_id = config_store.load_actor_id() or config_store.GTK_ACTOR_ID
+        device_id = config_store.ensure_device_id()
+        envelopes = [
+            object_delete_envelope(
+                store=store,
+                workspace_id=self._workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                object_id=node_id,
+                clock=self._clock,
+                permanent=False,
+            )
+        ]
+        host_id = self._current_node_id or node_id
+        host = store.node(self._workspace_id, host_id)
+        if host is not None and (content := without_whiteboard_card(parse_content_ast(host.content), node_id)) is not None:
+            envelopes.append(
+                content_update_envelope(
+                    workspace_id=self._workspace_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                    node_id=host_id,
+                    content_ast=content,
+                    clock=self._clock,
+                )
+            )
+        self._commit_metadata_envelopes(envelopes, host_id, "Card deleted — syncing…", preserve_node_view=True)
+
+    def _on_whiteboard_card_color(self, node_id: str, color: str | None) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = object_update_fields_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            fields={"color": color},
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes(
+            [envelope], self._current_node_id or node_id, "Card color updated — syncing…", preserve_node_view=True
+        )
+
+    def _on_whiteboard_card_content(self, node_id: str, content_ast: list) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = content_update_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            content_ast=content_ast,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes(
+            [envelope], self._current_node_id or node_id, "Card text updated — syncing…", preserve_node_view=True
+        )
 
     # ------------------------------------------------------------- query builder
 
@@ -2969,7 +3187,14 @@ class NoteesWindow(Adw.ApplicationWindow):
         )
         self._commit_metadata_envelopes([envelope], node_id, "Property schema updated — syncing…")
 
-    def _commit_metadata_envelopes(self, envelopes: list[RelayEnvelope], node_id: str, message: str) -> None:
+    def _commit_metadata_envelopes(
+        self,
+        envelopes: list[RelayEnvelope],
+        node_id: str,
+        message: str,
+        *,
+        preserve_node_view: bool = False,
+    ) -> None:
         store = self._require_store()
         if store is None:
             return
@@ -2979,13 +3204,16 @@ class NoteesWindow(Adw.ApplicationWindow):
                 store.apply_remote(envelope)
         except (EnvelopeValidationError, PropertyValueShapeError, MoveGuardError, CycleError, SystemExtendsLockError, ValueError) as exc:
             self.show_toast(str(exc))
-            self._show_node(node_id)
+            if not preserve_node_view:
+                self._show_node(node_id)
             return
         self.show_toast(message)
-        self._show_node(node_id)
+        if not preserve_node_view:
+            self._show_node(node_id)
         engine = self._engine
         if engine is not None:
-            run_in_worker(engine.sync, on_done=lambda _result: self._after_alias_write(node_id), on_error=self._on_sync_error)
+            on_done = (lambda _result: self._refresh_sidebar()) if preserve_node_view else (lambda _result: self._after_alias_write(node_id))
+            run_in_worker(engine.sync, on_done=on_done, on_error=self._on_sync_error)
 
     def show_toast(self, message: str) -> None:
         """Display a transient toast over the window."""

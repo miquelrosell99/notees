@@ -44,7 +44,7 @@ class UnlockWorkspaceDialog(Adw.Dialog):
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_start=24, margin_end=24, margin_bottom=18)
         toolbar.set_content(root)
-        self.set_content(toolbar)
+        self.set_child(toolbar)
 
         heading = Gtk.Label(
             label="This workspace is encrypted",

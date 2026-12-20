@@ -88,6 +88,7 @@ class NodeTreeSidebar(Gtk.Box):
             ("journal", "Journal", "view-list-symbolic"),
             ("calendar", "Calendar", "calendar-month-symbolic"),
             ("pages", "Pages", "text-x-generic-symbolic"),
+            ("whiteboards", "Whiteboards", "view-paged-symbolic"),
             ("classes", "Classes", "folder-symbolic"),
             ("collections", "Collections", "view-list-symbolic"),
             ("sources", "Sources", "library-symbolic"),

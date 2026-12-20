@@ -91,10 +91,19 @@ The live environment used the isolated relay on port 8577, the web build on port
 - The real workspace exposed migrated property-schema column order and a missing additive column. Schema reads now use column names instead of positions; a `display = bullet` regression test proves correct fresh/migrated payloads.
 - Native dialog verification created a reader link, showed Leader after refresh, opened the independently keyed target and its mirrored page, refreshed workspace metadata, and revoked the link. Full GTK gate and mirror/lease acceptance evidence cover 2,017 tests plus ruff/mypy across 106 source files.
 
+## Embed and whiteboard evidence
+
+- Full embed rendering shows the live source and nested body; Card and Wide persist their token modes, source navigation works, and a back-reference renders a bounded `recursive embed` warning. Nested listeners are disposed with their parents, mixed embed tokens retain their positions, and the compact selector matches native chrome.
+- The Whiteboards hub creates class-filtered boards. Live pointer walks covered card/sticky creation, rectangle, ellipse, line, arrow, pen, highlighter, eraser, text, connector snapping, object movement, marquee selection, Center X alignment, green/blue appearance, width 12, zoom, and card deletion. The final board has two cards, six shapes, and one pen stroke; every deleted test card is inactive and absent from layout geometry.
+- Reviewed captures include `captures/embed-full-final.png`, `captures/embed-card-verified.png`, `captures/embed-wide-verified.png`, `captures/embed-recursion-verified.png`, `captures/whiteboard-preserved-state.png`, and `captures/whiteboard-card-delete-verified.png`.
+- The live walk found and fixed recursive workspace-list reopening (which spawned thousands of engines and exhausted the relay throttle), skipped same-workspace engine construction after login, transient key-service errors being misreported as encryption lock, an unavailable `Adw.Frame`, drag offsets treated as absolute coordinates, viewport/selection resets on each canvas write, inert automatic tool resets, and stale card geometry restored by a second commit.
+- The in-session unlock dialog now presents and successfully re-derives the workspace key. Valid workspace writes drain to zero; a fresh in-memory projection independently replayed the sealed relay and returned the same board, Full embed token, and zero active deleted cards.
+- Full GTK gate: **2,024 passed**, ruff and mypy clean across 109 source files.
+
 ## Open acceptance items
 
 - Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
 - Inline mention/tag/class-link creation, prose/condensed/table transforms, and a cross-surface undo journal remain open.
 - Concurrent presence and the web's incremental merge typing path remain below full UI parity.
-- Metadata/class management, all property editors, page sections, import/export, Trash/Archived, settings, sync administration, Sources, Contacts, Assets, advanced collections, comments/history/sharing, embeds, and whiteboards remain in the implementation sequence.
+- Deep links/open-node stack, unified command palette, richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.
