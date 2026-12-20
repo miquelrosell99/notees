@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add unified commands, native deep links, and floating editors.** Ctrl/Cmd+K ranks commands and node results across navigation, creation, editing, sharing, and sync. `notees://workspace/<id>/node/<id>` and `notees://node/<id>` links validate UUIDs, open through Gio.Application, and wait for workspace sync when necessary. Unique non-modal floating windows reuse the shared editor/store for side-by-side writes and Open in main.
+  - Verification: full GTK gate 2,036 passed, ruff and mypy clean across 114 source files; live palette commands, floating text persistence, deep-link copy/open, and process-level URI navigation with reviewed captures.
+  - Files: `src/notees_gtk/{main.py,ui}`, `tests/{test_navigation_ops.py,test_command_palette_model.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add persistent editor view transforms.** Outline, Prose, Cards, and Table modes reuse the same editable buffers and rich-token writes. Prose removes bullets and indentation, Cards adds native frames, and Table resolves class/role details in a dedicated column. The independent Condensed layer clips long rows and expands/collapses them without changing content. Per-page mode and condensed preferences persist on the device, and every transform re-renders from fresh store state.
   - Verification: full GTK gate 2,033 passed, ruff and mypy clean across 111 source files; live mode switching, framed cards, table details, long-block expand/collapse, and restart persistence reviewed in captures.
   - Files: `src/notees_gtk/ui/{config_store.py,editor.py}`, `tests/test_config_store.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

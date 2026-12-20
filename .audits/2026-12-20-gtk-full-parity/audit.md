@@ -115,10 +115,17 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/editor-view-prose-fixed.png`, `captures/editor-view-cards-final.png`, `captures/editor-view-table-fixed.png`, `captures/editor-view-condensed-final.png`, and `captures/editor-view-condensed-expanded.png`.
 - Full GTK gate: **2,033 passed**, ruff and mypy clean across 111 source files.
 
+## Command palette, deep links, and floating-window evidence
+
+- Ctrl+K ranks commands and nodes. The palette opened Editor capture in a unique non-modal floating window; typing there appended a text token to Alpha while preserving its mention, and Open in main returned to the shared page.
+- Copy current node deep link produced a workspace-scoped native URI. Navigating to Embed source and opening that URI returned to Editor capture. A separate process-level `notees://node/...` call then opened Embed source through the running application, after fixing argument-vector forwarding to `NoteesApp.run(sys.argv)`.
+- Reviewed captures include `captures/command-palette.png`, `captures/floating-editor.png`, `captures/deep-link-main-verified.png`, and `captures/deep-link-process-open.png`.
+- Full GTK gate: **2,036 passed**, ruff and mypy clean across 114 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
 - Concurrent presence and the web's incremental merge typing path remain below full UI parity.
-- Deep links/open-node stack, unified command palette, richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
+- Richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

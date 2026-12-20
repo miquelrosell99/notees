@@ -14,8 +14,8 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Today, Journal, Calendar, Inbox | Shipped | Real date-chain opening, month navigation, and Inbox capture |
 | Pages and Classes hubs | Shipped | Populated/empty/filter/create/open flows verified live |
 | Favorites and recents | Shipped | Device cache + server prefs merge and favorite toggle |
-| Back/forward, open-node stack, deep links | Partial | Back/forward shipped; durable deep links and open-node stack remain open |
-| Command palette and quick add | Partial | Quick add + Ctrl/Cmd shortcuts shipped; unified command palette remains open |
+| Back/forward, open-node stack, deep links | Shipped | Back/forward, validated `notees://` opening, and unique non-modal floating editors verified live |
+| Command palette and quick add | Shipped | Ctrl/Cmd+K searches commands and nodes across navigation, creation, editing, sharing, and sync |
 | Back/forward mouse/keyboard navigation | Shipped | Alt+Left/Right and native history verified live |
 | Settings, workspace management, feature toggles | Shipped | General/Trash/Sync pages and all seven feature toggles verified live |
 | Import, export, Trash, Archived | Partial | Markdown import/export, archive/unarchive, restore/permanent delete, and empty-trash controls ship; richer formats remain open |

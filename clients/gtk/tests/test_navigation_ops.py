@@ -4,12 +4,26 @@ from __future__ import annotations
 
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.ui.navigation_ops import (
+    DeepLinkTarget,
     NavigationHistory,
     class_create_envelope,
+    deep_link_uri,
     object_create_envelope,
+    parse_deep_link,
     quick_capture_envelopes,
     recently_opened,
 )
+
+
+def test_deep_links_round_trip_and_reject_untrusted_paths() -> None:
+    workspace = "019c0000-0000-7000-8000-0000000000a1"
+    node = "019c0000-0000-7000-8000-0000000000b2"
+    uri = deep_link_uri(workspace, node)
+    assert parse_deep_link(uri) == DeepLinkTarget(workspace_id=workspace, node_id=node)
+    assert parse_deep_link(f"notees://node/{node}") == DeepLinkTarget(node_id=node)
+    assert parse_deep_link("https://example.invalid/node/" + node) is None
+    assert parse_deep_link("notees://workspace/not-a-uuid/node/" + node) is None
+    assert parse_deep_link(uri + "?next=other") is None
 
 
 def test_history_truncates_forward_and_skips_duplicate_current() -> None:

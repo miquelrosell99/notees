@@ -275,6 +275,16 @@ class EditorView(Gtk.Box):
         if focus_id in self._views:
             self.focus_node(focus_id)
 
+    def set_view_mode(self, mode: str) -> None:
+        """Select one of the four persistent view transforms."""
+        modes = ("outline", "prose", "cards", "table")
+        if mode in modes:
+            self._view_dropdown.set_selected(modes.index(mode))
+
+    def toggle_condensed(self) -> None:
+        """Toggle the independent excerpt layer."""
+        self._condensed_button.set_active(not self._condensed_button.get_active())
+
     def _on_view_mode_selected(self, dropdown: Gtk.DropDown, _param: object) -> None:
         if self._loading:
             return
