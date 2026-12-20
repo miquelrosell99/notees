@@ -194,6 +194,13 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/page-hosted-tabs.png`, `captures/page-backlinks-tab.png`, `captures/page-contents-tab.png`, and `captures/page-contents-navigation-verified.png`.
 - Full GTK suite: **2,088 passed**; changed source/tests pass ruff and mypy covers 130 source files.
 
+## Task and card collection controls evidence
+
+- Tasks adds search, open/closed filtering, due/project/status grouping, list/card views, and shared Undo. Memorization cards adds search, bucket/title grouping, list/card views, shared Undo, and row opening.
+- The RR5 editor covers daily/weekly/monthly/yearly, intervals, BYDAY, BYMONTHDAY, count, until, and excluded dates while preserving completion state. Weekly sync persisted `RRULE:FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4` with `exdates: ["2026-12-24"]` and zero pending or quarantined operations.
+- A keyed memorization card appears in Fresh and opens through its native row action. Reviewed captures include `captures/tasks-controls.png`, `captures/recurrence-editor-open.png`, `captures/recurrence-applied.png`, `captures/cards-populated-controls.png`, and `captures/cards-open-verified.png`.
+- Full GTK suite: **2,090 passed**; changed source/tests pass ruff and mypy covers 132 source files.
+
 ## Open acceptance items
 
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

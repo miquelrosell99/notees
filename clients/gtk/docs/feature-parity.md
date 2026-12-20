@@ -60,8 +60,8 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 
 | Capability | GTK status | Next acceptance step |
 |---|---|---|
-| Tasks dates/projects/status/postpone/capture | Shipped | Add filters, grouping, views, undo, advanced recurrence UI |
-| Cards buckets/scheduler/review | Shipped | Add filters, grouping, collection views, undo |
+| Tasks dates/projects/status/postpone/capture | Shipped | Search, open/closed filters, due/project/status grouping, list/cards views, shared undo, and full RR5 editor with count/until/exdates/completion preservation |
+| Cards buckets/scheduler/review | Shipped | Search, bucket/title grouping, list/cards views, shared undo, and row opening verified |
 | Graph layout/colors/open | Shipped | Workspace and deterministic 1–3-hop focus modes, current-page anchoring, readable labels, and live counts verified with isolated and connected pages |
 | Sources library and metadata resolution | Shipped | DOI/ISBN/arXiv/PMID/ADS/URL resolution, preview, schema/binding self-heal, typed year dates, duplicate choices, citekeys, and BibTeX export verified live |
 | Contacts and channel editing/vCard | Shipped | Search/create/open, typed channels, and vCard round-trip verified live |

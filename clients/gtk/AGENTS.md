@@ -100,7 +100,8 @@ AGENTS.md
   (`tasks_hub.py` over the headless `core/tasks.py` reads — sections,
   Review queue, Projects grouping, reminder moments, postpone eligibility)
   writes through the pure `task_ops.py`/`task_capture.py` envelope builders
-  (the shared close/reopen command, postpone, explicit-target capture).
+  (the shared close/reopen command, postpone, explicit-target capture), with
+  live filters/grouping and the full RR5 editor (`recurrence_dialog.py`).
 - `tests/` — pytest suite; `tests/fixtures/wire/` is the GTK copy of the
   canonical protocol fixture corpus (see the lockstep law below — never
   edit those bytes).
