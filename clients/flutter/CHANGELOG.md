@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(editor): add property scope and target-class controls.** Property settings now scopes eligibility to a required non-empty class set and its extends-ancestors, restores global access with null, and constrains object/asset/datetime targets through class multi-pickers. Scope narrowing changes future eligibility without deleting authored values.
+  - Verification: full `flutter test` green (1,660 tests, including 12 focused scope/settings tests); `flutter analyze` clean; strict real scope-class walk with long-roster selection and reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data/repositories,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(editor): add property schema settings.** Custom property rows now rename schemas and edit select/multi-select options through `propertySchema.update`, preserving option ids and rejecting duplicate names. Retired option ids render as disabled unavailable values instead of crashing the dropdown. Type conversion, target scopes/defaults, icons, and option styling remain separate work.
   - Verification: full `flutter test` green (1,659 tests, including 3 settings regressions); `flutter analyze` clean; strict real rename/add-option/select walk with scrollable actions and reviewed 390/768/1440 captures, with no layout exceptions.
   - Files: `lib/{data/repositories,features/editor}`, `test/{property_lifecycle_test.dart,add_property_row_test.dart,property_value_cell_wire_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`.

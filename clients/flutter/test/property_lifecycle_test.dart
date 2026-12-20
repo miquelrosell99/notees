@@ -4,6 +4,7 @@ import 'package:notees/core/utils/ast_builder.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/models/relay/store_errors.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -174,6 +175,88 @@ void main() {
       throwsStateError,
     );
   });
+
+  test(
+    'scope and target updates control eligibility and restore global access',
+    () async {
+      await sync.emitLocal(
+        opType: 'class.create',
+        payload: OperationPayloads.classCreate(
+          classId: _class,
+          name: 'Project',
+        ),
+        affectedNodeIds: [_class],
+      );
+      await createNode(_node, classIds: [_class]);
+      await createNode(_otherNode);
+      final created = await repository.createPropertySchema(
+        name: 'Linked project',
+        type: 'object',
+      );
+
+      final scoped = await repository.updatePropertySchema(
+        propertySchemaId: created.uuid,
+        scopeClassIds: [_class],
+        targetClassFilter: [_class],
+        updateScope: true,
+        updateTarget: true,
+      );
+      expect(scoped.scopeClassIds, [_class]);
+      expect(scoped.classFilters, [_class]);
+      expect(
+        (await repository.fetchAssignableProperties(
+          _node,
+        )).map((property) => property.uuid),
+        contains(created.uuid),
+      );
+      expect(
+        (await repository.fetchAssignableProperties(
+          _otherNode,
+        )).map((property) => property.uuid),
+        isNot(contains(created.uuid)),
+      );
+      try {
+        await repository.assignNodeProperty(_otherNode, created.uuid);
+        fail('an ineligible assignment must fail');
+      } catch (error) {
+        expect(error, isA<StoreError>());
+      }
+      await (await database.database).delete('relay_outbox');
+      expect(
+        await sync.cache.nodePropertyWinner(_otherNode, created.uuid),
+        isNull,
+      );
+      try {
+        await repository.setNodeProperty(_node, created.uuid, {
+          'nodeId': _otherNode,
+        });
+      } catch (error) {
+        expect(error, isA<StoreError>());
+      }
+      await (await database.database).delete('relay_outbox');
+      expect(await sync.cache.propertyValuesFor(_node), isEmpty);
+      await repository.setNodeProperty(_node, created.uuid, {'nodeId': _node});
+      expect((await sync.cache.propertyValuesFor(_node)).single.value, {
+        'nodeId': _node,
+      });
+
+      final global = await repository.updatePropertySchema(
+        propertySchemaId: created.uuid,
+        scopeClassIds: null,
+        targetClassFilter: null,
+        updateScope: true,
+        updateTarget: true,
+      );
+      expect(global.scopeClassIds, isNull);
+      expect(global.classFilters, isEmpty);
+      expect(
+        (await repository.fetchAssignableProperties(
+          _otherNode,
+        )).map((property) => property.uuid),
+        contains(created.uuid),
+      );
+    },
+  );
 
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
