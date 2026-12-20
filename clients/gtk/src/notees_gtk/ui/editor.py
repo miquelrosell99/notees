@@ -30,7 +30,7 @@ from notees_gtk.ui.editor_ops import (
 )
 from notees_gtk.ui.inline_capture import class_link_token, mention_token, typed_capture
 from notees_gtk.ui.metadata_ops import class_assign_envelope
-from notees_gtk.ui.outline import OutlineEntry, split_plaintext
+from notees_gtk.ui.outline import OutlineEntry, embedded_outline, split_plaintext
 from notees_gtk.ui.rich_text import (
     RichModel,
     build_rich_model,
@@ -97,6 +97,9 @@ class EditorView(Gtk.Box):
         self._redo_entries: list[UndoEntry] = []
         self._current_buffer: Gtk.TextBuffer | None = None
         self._capture_dialog: NodeCaptureDialog | None = None
+        self._view_mode = "outline"
+        self._condensed = False
+        self._expanded_rows: set[str] = set()
 
         header = Gtk.Box(spacing=4, margin_start=6, margin_end=6, margin_top=6)
         self.append(header)
@@ -119,6 +122,14 @@ class EditorView(Gtk.Box):
             button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
             button.connect("clicked", self._on_capture_clicked, kind)
             header.append(button)
+        self._view_dropdown = Gtk.DropDown(model=Gtk.StringList.new(["Outline", "Prose", "Cards", "Table"]), selected=0, width_request=104)
+        self._view_dropdown.set_tooltip_text("Editor view")
+        self._view_dropdown.update_property([Gtk.AccessibleProperty.LABEL], ["Editor view"])
+        self._view_dropdown.connect("notify::selected", self._on_view_mode_selected)
+        header.append(self._view_dropdown)
+        self._condensed_button = Gtk.ToggleButton(label="Condensed", tooltip_text="Collapse each block to an excerpt")
+        self._condensed_button.connect("toggled", self._on_condensed_toggled)
+        header.append(self._condensed_button)
         self._undo_button = Gtk.Button(icon_name="edit-undo-symbolic", tooltip_text="Undo (Ctrl+Z)")
         self._undo_button.connect("clicked", self.undo)
         self._redo_button = Gtk.Button(icon_name="edit-redo-symbolic", tooltip_text="Redo (Ctrl+Shift+Z)")
@@ -176,7 +187,12 @@ class EditorView(Gtk.Box):
             self._on_caret(None, None, None, False)
         self.reset_scroll()
         self._loading = True
+        if self._root_id != node_id:
+            self._view_mode, self._condensed = config_store.load_view_preferences(node_id)
+            self._expanded_rows = set()
         self._root_id = node_id
+        self._view_dropdown.set_selected(("outline", "prose", "cards", "table").index(self._view_mode))
+        self._condensed_button.set_active(self._condensed)
         rows = list(outline)
         if root_row is not None:
             rows.insert(0, OutlineEntry(row=root_row, depth=0))
@@ -190,6 +206,12 @@ class EditorView(Gtk.Box):
         self._initial = {}
         while child := self._content.get_first_child():
             self._content.remove(child)
+
+        if self._view_mode == "table":
+            table_header = Gtk.Box(spacing=12)
+            table_header.append(Gtk.Label(label="Content", xalign=0, hexpand=True, css_classes=["dim-label"]))
+            table_header.append(Gtk.Label(label="Details", xalign=0, width_request=160, css_classes=["dim-label"]))
+            self._content.append(table_header)
 
         for entry in self._rows:
             model = build_rich_model(entry.row.content, resolve_name=self._resolve_name)
@@ -209,6 +231,7 @@ class EditorView(Gtk.Box):
                 hexpand=True,
                 accepts_tab=False,
             )
+            view.set_size_request(-1, 36)
             controller = Gtk.EventControllerKey()
             controller.connect("key-pressed", self._on_key_pressed, entry.row.id)
             view.add_controller(controller)
@@ -216,21 +239,84 @@ class EditorView(Gtk.Box):
             focus_controller.connect("enter", self._on_buffer_focus, buffer, entry.row.id)
             focus_controller.connect("leave", self._on_buffer_blur, buffer)
             view.add_controller(focus_controller)
-            container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_start=entry.depth * 18)
-            bullet = Gtk.Label(label="•", valign=Gtk.Align.START)
-            bullet.add_css_class("dim-label")
-            container.append(bullet)
+            depth = entry.depth if self._view_mode == "outline" else 0
+            container = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_start=depth * 18)
+            if self._view_mode == "cards":
+                container.add_css_class("card")
+            if self._view_mode == "outline":
+                bullet = Gtk.Label(label="•", valign=Gtk.Align.START)
+                bullet.add_css_class("dim-label")
+                container.append(bullet)
+                self._install_drag_reorder(container, bullet, entry.row.id)
             container.append(view)
+            if self._view_mode == "table":
+                class_names = [self._resolve_name(class_id) for class_id in entry.row.class_ids]
+                details = ", ".join(name for name in class_names if name) or ("Block" if entry.row.is_embedded else "Page")
+                container.append(Gtk.Label(label=details, xalign=0, width_request=160, ellipsize=3))
+            if self._condensed and (len(model.text) > 80 or "\n" in model.text):
+                expanded = entry.row.id in self._expanded_rows
+                view.set_size_request(-1, -1 if expanded else 32)
+                expand = Gtk.Button(label="⌄" if expanded else "…", tooltip_text="Collapse block" if expanded else "Expand block")
+                expand.update_property([Gtk.AccessibleProperty.LABEL], ["Collapse block" if expanded else "Expand block"])
+                expand.connect("clicked", self._on_condensed_row_clicked, entry.row.id, view)
+                container.append(expand)
             container.set_tooltip_text("Drag to reorder · Enter splits · Tab indents")
-            self._install_drag_reorder(container, bullet, entry.row.id)
             self._views[entry.row.id] = view
-            self._content.append(container)
+            if self._view_mode == "cards":
+                frame = Gtk.Frame()
+                frame.set_child(container)
+                self._content.append(frame)
+            else:
+                self._content.append(container)
         self._content.append(self._add_button)
         self._loading = False
         focus_id = self._focus_node_id
         self._focus_node_id = None
         if focus_id in self._views:
             self.focus_node(focus_id)
+
+    def _on_view_mode_selected(self, dropdown: Gtk.DropDown, _param: object) -> None:
+        if self._loading:
+            return
+        selected = dropdown.get_selected()
+        modes = ("outline", "prose", "cards", "table")
+        if selected >= len(modes) or modes[selected] == self._view_mode or self._root_id is None:
+            return
+        self._view_mode = modes[selected]
+        config_store.save_view_preferences(self._root_id, self._view_mode, self._condensed)
+        self._rerender_current()
+
+    def _on_condensed_toggled(self, button: Gtk.ToggleButton) -> None:
+        if self._loading or self._root_id is None:
+            return
+        self._condensed = button.get_active()
+        config_store.save_view_preferences(self._root_id, self._view_mode, self._condensed)
+        self._rerender_current()
+
+    def _on_condensed_row_clicked(self, button: Gtk.Button, node_id: str, view: Gtk.TextView) -> None:
+        expanded = node_id not in self._expanded_rows
+        if expanded:
+            self._expanded_rows.add(node_id)
+        else:
+            self._expanded_rows.discard(node_id)
+        view.set_size_request(-1, -1 if expanded else 32)
+        label = "⌄" if expanded else "…"
+        button.set_label(label)
+        button.set_tooltip_text("Collapse block" if expanded else "Expand block")
+        button.update_property([Gtk.AccessibleProperty.LABEL], ["Collapse block" if expanded else "Expand block"])
+
+    def _rerender_current(self) -> None:
+        if self._root_id is None:
+            return
+        root = self._store.node(self._workspace_id, self._root_id)
+        if root is None:
+            return
+        self.open_node(
+            root.id,
+            root.content_plain,
+            root_row=root,
+            outline=embedded_outline(lambda parent_id: self._store.children(self._workspace_id, parent_id), root.id),
+        )
 
     def focus_node(self, node_id: str) -> None:
         from gi.repository import GLib

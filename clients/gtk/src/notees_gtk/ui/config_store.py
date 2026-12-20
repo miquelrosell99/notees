@@ -30,6 +30,7 @@ __all__ = [
     "load_config",
     "load_graph_color_groups",
     "load_tasks_section",
+    "load_view_preferences",
     "load_favorites",
     "load_recents",
     "is_workspace_fingerprint_verified",
@@ -39,6 +40,7 @@ __all__ = [
     "save_config",
     "save_graph_color_groups",
     "save_tasks_section",
+    "save_view_preferences",
     "save_favorites",
     "save_recents",
     "set_workspace_fingerprint_verified",
@@ -250,6 +252,29 @@ def save_tasks_section(value: str) -> None:
     """Persist the Tasks-hub scope selection (device state, never an op)."""
     raw = _read_raw()
     raw["tasks_section"] = value
+    _write_raw(raw)
+
+
+def load_view_preferences(page_id: str) -> tuple[str, bool]:
+    """Read one page's validated view mode and independent condensed layer."""
+    pages = _read_raw().get("view_preferences")
+    record = pages.get(page_id) if isinstance(pages, dict) else None
+    if not isinstance(record, dict):
+        return "outline", False
+    mode = record.get("mode")
+    return mode if mode in {"outline", "prose", "cards", "table"} else "outline", record.get("condensed") is True
+
+
+def save_view_preferences(page_id: str, mode: str, condensed: bool) -> None:
+    """Persist one page's view transform as device-local state, never an op."""
+    if mode not in {"outline", "prose", "cards", "table"}:
+        raise ValueError(f"unknown editor view mode {mode!r}")
+    raw = _read_raw()
+    pages = raw.get("view_preferences")
+    if not isinstance(pages, dict):
+        pages = {}
+    pages[page_id] = {"mode": mode, "condensed": condensed}
+    raw["view_preferences"] = pages
     _write_raw(raw)
 
 

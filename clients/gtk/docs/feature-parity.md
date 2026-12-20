@@ -33,7 +33,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Drag reorder, selection stack, multi-line paste | Partial | Multiline paste, keyboard reorder, and before/after pointer drag shipped; selection stack remains open |
 | Autosave and navigation flush | Shipped | Debounced read-your-writes, navigation flush, restart readback, and drained outbox verified |
 | Inline marks, mentions, tags, class capture | Shipped | Five marks plus typed/toolbar mention, tag-assignment, class-assignment, and class-link capture verified live |
-| Prose, condensed, cards/table view transforms | Missing | Add native view switcher |
+| Prose, condensed, cards/table view transforms | Shipped | Per-page Outline/Prose/Cards/Table plus independent Condensed and row expansion persist on device |
 | Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
 | Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |
 | Comments, version history, activity | Shipped | Threaded comments/replies/delete, full sealed per-node history, snapshot restore, and activity verified live |
