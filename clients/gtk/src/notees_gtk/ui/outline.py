@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from notees_gtk.core.protocol.content import parse_content_ast, tokens_from_plaintext
+from notees_gtk.core.protocol.features import system_class_uuid
 from notees_gtk.data.store import NodeRow
 
 __all__ = ["OutlineEntry", "embedded_outline", "plaintext_tokens", "split_plaintext"]
@@ -32,7 +33,7 @@ def embedded_outline(children: Callable[[str], Sequence[NodeRow]], root_id: str)
 
     def walk(parent_id: str, depth: int, path: frozenset[str]) -> None:
         for row in children(parent_id):
-            if not row.is_embedded:
+            if not row.is_embedded or system_class_uuid("comment") in row.class_ids:
                 continue
             cycle = row.id in path
             entries.append(OutlineEntry(row=row, depth=depth, cycle=cycle))

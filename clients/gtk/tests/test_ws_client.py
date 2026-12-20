@@ -380,3 +380,41 @@ class TestSend:
         with WsRelayStub() as stub:
             client = make_client(stub)
             assert client.send_batch([envelope]) is False
+
+    def test_presence_round_trip_uses_ephemeral_frame_shape(self) -> None:
+        remote = {
+            "type": "presence",
+            "workspaceId": WORKSPACE_ID,
+            "actorId": "peer",
+            "userId": None,
+            "displayName": "Peer",
+            "deviceId": "peer-device",
+            "nodeId": "node",
+            "anchor": 3,
+            "head": 3,
+            "typing": True,
+            "at": 1,
+        }
+        seen: list[object] = []
+        with WsRelayStub(
+            on_connect=lambda conn, _i: (conn.send(json.dumps(HELLO)), conn.send(json.dumps(remote)))
+        ) as stub:
+            client = make_client(stub, on_presence=seen.append)
+            client.start()
+            try:
+                assert wait_until(lambda: len(seen) == 1)
+                assert client.send_presence(node_id="node", anchor=2, head=4, typing=True, device_id="device")
+                assert wait_until(lambda: len(stub.received) == 1)
+                assert stub.received[0] == {
+                    "type": "presence",
+                    "nodeId": "node",
+                    "anchor": 2,
+                    "head": 4,
+                    "typing": True,
+                    "deviceId": "device",
+                }
+                assert client.send_presence(node_id=None)
+                assert wait_until(lambda: len(stub.received) == 2)
+                assert stub.received[1] == {"type": "presence", "nodeId": None, "anchor": None, "head": None}
+            finally:
+                client.stop()

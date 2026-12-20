@@ -58,6 +58,7 @@ from notees_gtk.core.protocol.features import (
 )
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
+from notees_gtk.core.protocol.presence import RemotePresence
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
@@ -90,6 +91,12 @@ from notees_gtk.ui.cards_hub import CardsHubView
 from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.collection_hub import CollectionHubView
 from notees_gtk.ui.collection_model import class_items, journal_items, page_items
+from notees_gtk.ui.comments_ops import (
+    VersionRecord,
+    comment_envelope,
+    restore_version_envelope,
+    version_history_for_node,
+)
 from notees_gtk.ui.context_model import property_set_envelope, wire_element_id
 from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.delete_ops import object_delete_envelope, trash_empty_envelope
@@ -182,6 +189,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._asset_context: AssetContext | None = None
         self._current_node_id: str | None = None
         self._refreshing_sidebar = False
+        self._presence: dict[tuple[str, str], RemotePresence] = {}
         # The session's master key, derived from the login password against
         # the server's kdf record — memory-only, NEVER persisted (no keyring
         # on this client; same threat model as the web's memory-only key).
@@ -215,12 +223,6 @@ class NoteesWindow(Adw.ApplicationWindow):
         # this sticky banner until a password sign-in re-derives the master
         # key and the workspace re-opens unlocked. Lives on the main page
         # only — the login page has no workspace context.
-        self._locked_banner = Adw.Banner(
-            title="This workspace is encrypted — sign in with your password to open it",
-            button_label="Sign in",
-            revealed=False,
-        )
-        self._locked_banner.connect("button-clicked", self._on_locked_sign_in)
         self._workspace_locked = False
         # Sync reachability for the hubs' offline banner: set on a failed
         # sync round, cleared on the next success. Reads never gate on it
@@ -378,6 +380,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_structure_changed=self._on_editor_structure_changed,
             on_autosaved=self._on_editor_autosaved,
             resolve_name=self._resolve_name,
+            on_caret=self._on_editor_caret,
         )
         self._content_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
         self._content_stack.add_named(self._page_view, "view")
@@ -481,7 +484,13 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_class_edit=self._on_class_edit,
             on_class_reorder=self._on_class_reorder,
             definition_panel=class_definition,
-            page_sections=PageSections(on_open_node=self._open_node),
+            page_sections=PageSections(
+                on_open_node=self._open_node,
+                on_add_comment=self._on_add_comment,
+                on_delete_comment=self._on_delete_comment,
+                on_restore_version=self._on_restore_version,
+                on_error=self.show_toast,
+            ),
             on_error=self.show_toast,
         )
         context_scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self._context_panel)
@@ -519,6 +528,9 @@ class NoteesWindow(Adw.ApplicationWindow):
         quick_button = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="Quick add (Ctrl+Shift+N)")
         quick_button.connect("clicked", self._on_quick_capture)
         content_bar.pack_start(quick_button)
+        self._presence_label = Gtk.Label(xalign=0, visible=False)
+        self._presence_label.add_css_class("dim-label")
+        content_bar.pack_end(self._presence_label)
         self._favorite_button = Gtk.ToggleButton(icon_name="starred-symbolic", tooltip_text="Add to favorites")
         self._favorite_button.connect("toggled", self._on_favorite_toggled)
         content_bar.pack_end(self._favorite_button)
@@ -550,6 +562,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._responsive_source_id = GLib.timeout_add(250, self._sync_responsive_layout)
         self._sync_responsive_layout()
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
+        self._locked_banner = Adw.Banner(
+            title="This workspace is encrypted — sign in with your password to open it",
+            button_label="Sign in",
+            revealed=False,
+        )
+        self._locked_banner.connect("button-clicked", self._on_locked_sign_in)
         main_box.append(self._locked_banner)
         main_box.append(split)
         self._stack.add_named(main_box, "main")
@@ -1550,6 +1568,7 @@ class NoteesWindow(Adw.ApplicationWindow):
                 clock=self._clock,
                 crypto=crypto,
                 on_key_epoch_rotate=refresh_keyring,
+                on_presence=self._on_presence,
             )
             engine.start_realtime()
             self._engine = engine
@@ -1753,6 +1772,44 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _on_page_add_block(self) -> None:
         self._editor.add_block()
 
+    def _on_editor_caret(self, node_id: str | None, anchor: int | None, head: int | None, typing: bool) -> None:
+        if self._engine is not None:
+            self._engine.send_presence(
+                node_id=node_id,
+                anchor=anchor,
+                head=head,
+                typing=typing,
+                device_id=config_store.ensure_device_id(),
+            )
+
+    def _on_presence(self, presence: RemotePresence) -> None:
+        GLib.idle_add(self._apply_presence, presence)
+
+    def _apply_presence(self, presence: RemotePresence) -> bool:
+        key = (presence.actor_id, presence.device_id)
+        if presence.left:
+            self._presence.pop(key, None)
+        else:
+            self._presence[key] = presence
+        self._refresh_presence_label()
+        return False
+
+    def _refresh_presence_label(self) -> None:
+        peers = [presence for presence in self._presence.values() if presence.node_id == self._current_node_id]
+        if not peers:
+            self._presence_label.set_visible(False)
+            return
+        labels = []
+        for peer in peers:
+            name = peer.display_name or peer.actor_id[:8]
+            if peer.typing:
+                name += " typing"
+            if peer.anchor is not None:
+                name += f" · {peer.anchor}"
+            labels.append(name)
+        self._presence_label.set_text(" · ".join(labels))
+        self._presence_label.set_visible(True)
+
     def _on_editor_structure_changed(self, node_id: str, focus_id: str) -> None:
         self._refresh_sidebar()
         self._show_node(node_id)
@@ -1901,6 +1958,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._sidebar.unselect_graph()
         self._sidebar.unselect_tasks()
         self._current_node_id = node_id
+        self._refresh_presence_label()
         if not self._edit_toggle.get_active():
             self._content_stack.set_visible_child_name("view")
         title = self._node_title(row)
@@ -1914,7 +1972,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._updating_favorite = False
         self._refresh_context_panel(row)
         outline = embedded_outline(lambda parent_id: store.children(self._workspace_id or "", parent_id), node_id)
-        standalone_children = [child for child in store.children(self._workspace_id, node_id) if not child.is_embedded]
+        standalone_children = [
+            child
+            for child in store.children(self._workspace_id, node_id)
+            if not child.is_embedded and system_class_uuid("comment") not in child.class_ids
+        ]
         self._page_view.show_page(
             title,
             ast_to_view(row.content, resolve_name=self._resolve_name, self_node_id=node_id),
@@ -2485,6 +2547,22 @@ class NoteesWindow(Adw.ApplicationWindow):
             ((candidate.id, class_names[candidate.id]) for candidate in all_nodes if not candidate.is_class and candidate.id != row.id),
             key=lambda item: item[1].casefold(),
         )
+
+        def comment_entries(parent_id: str) -> list[tuple[str, str]]:
+            entries: list[tuple[str, str]] = []
+
+            def walk(current_id: str, depth: int, path: frozenset[str], *, direct: bool) -> None:
+                for child in store.children(self._workspace_id or "", current_id):
+                    if direct and system_class_uuid("comment") not in child.class_ids:
+                        continue
+                    label = f"{'   ' * depth}{self._node_title(child)}"
+                    entries.append((child.id, label))
+                    if child.id not in path:
+                        walk(child.id, depth + 1, path | {child.id}, direct=False)
+
+            walk(parent_id, 0, frozenset({parent_id}), direct=True)
+            return entries
+
         self._context_panel.show_node(
             row,
             properties,
@@ -2511,7 +2589,86 @@ class NoteesWindow(Adw.ApplicationWindow):
                 for candidate in store.unlinked_mentions(self._workspace_id or "", row.id, self._node_title(row))
             ],
             activity=store.node_activity(self._workspace_id, row.id),
+            comments=lambda: comment_entries(row.id),
+            history=lambda on_done, on_error: self._start_version_history(
+                row.id,
+                {schema.id: schema.name for schema in schemas},
+                on_done,
+                on_error,
+            ),
         )
+
+    def _start_version_history(
+        self,
+        node_id: str,
+        schema_names: dict[str, str],
+        on_done: Callable[[Sequence[VersionRecord]], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        client = self._client
+        engine = self._engine
+        workspace_id = self._workspace_id
+        if client is None or engine is None or workspace_id is None:
+            on_error(RuntimeError("Connect to the relay to read version history."))
+            return
+
+        def load() -> list[VersionRecord]:
+            return version_history_for_node(
+                client,
+                engine.crypto,
+                workspace_id=workspace_id,
+                node_id=node_id,
+                schema_names=schema_names,
+            )
+
+        run_in_worker(load, on_done=on_done, on_error=on_error)
+
+    def _on_add_comment(self, parent_id: str, text: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelope = comment_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            parent_id=parent_id,
+            text=text,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], parent_id, "Comment added — syncing…")
+
+    def _on_delete_comment(self, node_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelope = object_delete_envelope(
+            store=store,
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            object_id=node_id,
+            clock=self._clock,
+            permanent=False,
+        )
+        parent_id = store.node(self._workspace_id, node_id)
+        refresh_id = parent_id.parent_id if parent_id is not None and parent_id.parent_id is not None else node_id
+        self._commit_metadata_envelopes([envelope], refresh_id, "Comment deleted — syncing…")
+
+    def _on_restore_version(self, version: VersionRecord) -> None:
+        store = self._require_store()
+        node_id = self._current_node_id
+        if store is None or self._workspace_id is None or node_id is None or version.content_ast is None:
+            return
+        envelope = restore_version_envelope(
+            store,
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            node_id=node_id,
+            content_ast=version.content_ast,
+            clock=self._clock,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Version restored — syncing…")
 
     def _on_property_edit(self, prop: EffectiveProperty, value: Any) -> None:
         node_id = self._current_node_id

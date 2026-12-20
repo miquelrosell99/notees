@@ -45,6 +45,7 @@ from notees_gtk.core.protocol.models import (
     WireEnvelope,
     WsBatchMessage,
 )
+from notees_gtk.core.protocol.presence import PresenceClientFrame, RemotePresence, parse_remote_presence
 
 __all__ = [
     "DEFAULT_RECONNECT_DELAYS",
@@ -127,6 +128,7 @@ class RealtimeClient:
         on_hello: Callable[[HelloInfo], None] | None = None,
         on_ops: Callable[[list[WireEnvelope], dict[str, int]], None] | None = None,
         on_ack: Callable[[list[str]], None] | None = None,
+        on_presence: Callable[[RemotePresence], None] | None = None,
         on_error: Callable[[BaseException], None] | None = None,
         reconnect_delays: Sequence[float] = DEFAULT_RECONNECT_DELAYS,
     ) -> None:
@@ -140,6 +142,7 @@ class RealtimeClient:
         self._on_hello_cb = on_hello
         self._on_ops_cb = on_ops
         self._on_ack_cb = on_ack
+        self._on_presence_cb = on_presence
         self._on_error_cb = on_error
         self._delays = tuple(reconnect_delays)
         self._stopped = threading.Event()
@@ -219,6 +222,37 @@ class RealtimeClient:
                 return False
         return True
 
+    def send_presence(
+        self,
+        *,
+        node_id: str | None,
+        anchor: int | None = None,
+        head: int | None = None,
+        typing: bool | None = None,
+        device_id: str | None = None,
+    ) -> bool:
+        """Publish one ephemeral caret/typing frame without persisting it."""
+        frame = PresenceClientFrame(
+            nodeId=node_id,
+            anchor=anchor,
+            head=head,
+            typing=typing,
+            deviceId=device_id,
+        ).model_dump(mode="json", by_alias=True)
+        if typing is None:
+            frame.pop("typing")
+        if device_id is None:
+            frame.pop("deviceId")
+        with self._send_lock:
+            conn = self._conn
+            if conn is None:
+                return False
+            try:
+                conn.send(json.dumps(frame))
+            except (OSError, WebSocketException):
+                return False
+        return True
+
     # ----------------------------------------------------------------- reader
 
     def _run(self) -> None:
@@ -266,6 +300,12 @@ class RealtimeClient:
             saved_ids = frame.get("savedIds")
             if self._on_ack_cb is not None and isinstance(saved_ids, list):
                 self._emit(self._on_ack_cb, [str(item) for item in saved_ids])
+        elif frame_type == "presence":
+            if self._on_presence_cb is not None:
+                try:
+                    self._emit(self._on_presence_cb, parse_remote_presence(frame))
+                except ValidationError as exc:
+                    self._emit_error(RealtimeProtocolError(f"invalid presence frame: {exc}"))
         elif frame_type == "error":
             message = frame.get("message")
             self._emit_error(RuntimeError(message if isinstance(message, str) else "relay error"))
