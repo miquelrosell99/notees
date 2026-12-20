@@ -611,6 +611,11 @@ class NodeRepository {
     await syncService!.flush();
   }
 
+  Future<List<Node>> fetchClassMembers(String classUuid) async {
+    _requireCache();
+    return _cache!.getClassMembers(classUuid);
+  }
+
   Future<List<ClassExtender>> fetchClassExtenders(String classUuid) async {
     _requireCache();
     return _cache!.getClassExtenders(classUuid);
@@ -989,7 +994,11 @@ class NodeRepository {
 
   Future<void> deleteNode(String uuid) async {
     _requireCache();
-    await syncService!.enqueue(type: 'delete', nodeUuid: uuid);
+    await syncService!.emitLocal(
+      opType: 'object.delete',
+      payload: OperationPayloads.objectDelete(objectId: uuid),
+      affectedNodeIds: [uuid],
+    );
     await syncService!.flush();
   }
 
@@ -1008,7 +1017,11 @@ class NodeRepository {
 
   Future<void> restoreNode(String uuid) async {
     _requireCache();
-    await syncService!.enqueue(type: 'restore', nodeUuid: uuid);
+    await syncService!.emitLocal(
+      opType: 'object.restore',
+      payload: OperationPayloads.objectRestore(objectId: uuid),
+      affectedNodeIds: [uuid],
+    );
     await syncService!.flush();
   }
 

@@ -79,6 +79,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
       selectedIcon: MdiIcons.graph,
     ),
     _NavDestination(
+      label: 'Assets',
+      icon: MdiIcons.fileMultipleOutline,
+      selectedIcon: MdiIcons.fileMultiple,
+    ),
+    _NavDestination(
       label: 'Notifications',
       icon: MdiIcons.bellOutline,
       selectedIcon: MdiIcons.bell,
@@ -174,33 +179,42 @@ class _MainShellScreenState extends State<MainShellScreen> {
       body: Row(
         children: [
           if (useRail)
-            NavigationRail(
-              selectedIndex: _currentIndex,
-              onDestinationSelected: _onDestinationSelected,
-              backgroundColor: theme.colorScheme.surface,
-              indicatorColor: theme.colorScheme.primaryContainer,
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                ..._destinations.map(
-                  (d) => NavigationRailDestination(
-                    icon: _navIcon(d, selected: false),
-                    selectedIcon: _navIcon(d, selected: true),
-                    label: Text(d.label),
+            LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: SizedBox(
+                  height: constraints.maxHeight < 720
+                      ? 720
+                      : constraints.maxHeight,
+                  child: NavigationRail(
+                    selectedIndex: _currentIndex,
+                    onDestinationSelected: _onDestinationSelected,
+                    backgroundColor: theme.colorScheme.surface,
+                    indicatorColor: theme.colorScheme.primaryContainer,
+                    labelType: NavigationRailLabelType.all,
+                    destinations: [
+                      ..._destinations.map(
+                        (d) => NavigationRailDestination(
+                          icon: _navIcon(d, selected: false),
+                          selectedIcon: _navIcon(d, selected: true),
+                          label: Text(d.label),
+                        ),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(MdiIcons.magnify),
+                        selectedIcon: Icon(MdiIcons.magnify),
+                        label: Text('Search'),
+                      ),
+                      ..._moreDestinations.map(
+                        (d) => NavigationRailDestination(
+                          icon: _navIcon(d, selected: false),
+                          selectedIcon: _navIcon(d, selected: true),
+                          label: Text(d.label),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                NavigationRailDestination(
-                  icon: Icon(MdiIcons.magnify),
-                  selectedIcon: Icon(MdiIcons.magnify),
-                  label: Text('Search'),
-                ),
-                ..._moreDestinations.map(
-                  (d) => NavigationRailDestination(
-                    icon: _navIcon(d, selected: false),
-                    selectedIcon: _navIcon(d, selected: true),
-                    label: Text(d.label),
-                  ),
-                ),
-              ],
+              ),
             ),
           Expanded(child: _buildBody()),
         ],
@@ -279,8 +293,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   }
 
   /// Handles the destinations after the tabs: on the phone bar extra 0 is
-  /// the More slot (opens the secondary sheet, never a tab switch); extras
-  /// 1-4 are the [_moreDestinations] targets (rail-only).
+  /// the More slot (opens the secondary sheet, never a tab switch); later
+  /// indices are the [_moreDestinations] targets (rail-only).
   void _onExtraSelected(int extra) {
     if (extra == 0) {
       _openMoreSheet();
@@ -293,8 +307,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
       case 2:
         context.push(Routes.graph);
       case 3:
-        context.push(Routes.notifications);
+        context.push(Routes.assets);
       case 4:
+        context.push(Routes.notifications);
+      case 5:
         context.push(Routes.settings);
     }
   }
