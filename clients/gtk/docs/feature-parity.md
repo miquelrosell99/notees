@@ -18,7 +18,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Command palette and quick add | Shipped | Ctrl/Cmd+K searches commands and nodes across navigation, creation, editing, sharing, and sync |
 | Back/forward mouse/keyboard navigation | Shipped | Alt+Left/Right and native history verified live |
 | Settings, workspace management, feature toggles | Shipped | General/Trash/Sync pages and all seven feature toggles verified live |
-| Import, export, Trash, Archived | Partial | Markdown import/export, archive/unarchive, restore/permanent delete, and empty-trash controls ship; richer formats remain open |
+| Import, export, Trash, Archived | Shipped | Markdown/HTML/DOCX/LaTeX/PDF/CSV/JSON export, Markdown/HTML/DOCX/LaTeX/JSON import, archive/unarchive, restore/permanent delete, and empty-trash controls verified |
 | Adaptive compact shell and 200% text | Partial | 390/768/desktop wrapped and live-verified; 200% text still needs a live pass |
 
 ## Editor and content

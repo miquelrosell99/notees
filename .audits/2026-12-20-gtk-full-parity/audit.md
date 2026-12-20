@@ -156,9 +156,17 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/source-dialog-resolved.png`, `captures/source-created-complete.png`, `captures/source-duplicate-verified.png`, and `captures/source-open-existing-verified.png`.
 - Full GTK suite: **2,075 passed**; changed source/tests pass ruff and mypy covers 122 source files.
 
+## Rich document transfer evidence
+
+- General now opens format pickers for import and export. Export covers Markdown, HTML, Unicode Pango/Cairo PDF, DOCX with rich runs, LaTeX, CSV, and version-2 Notees JSON; import covers Markdown, HTML, DOCX, LaTeX, and JSON.
+- Unit coverage checks HTML formatting, valid OOXML, LaTeX, CSV, native PDF bytes, import round trips, fresh JSON identities, reference remapping, forward-reference ordering, per-schema indices, and typed property replay.
+- Live export of the resolved source produced a version-2 archive with all ten properties, a DOCX containing its title, and a PDF whose `pdftotext` output contains the same title. Live JSON re-import created a fresh source and replayed all ten properties with zero pending or quarantined operations.
+- The live walk caught and fixed global property indices: archive slots now increment per schema per node. A regression with two single-value schemas prevents recurrence.
+- Reviewed captures include `captures/transfer-export-picker.png`, `captures/transfer-json-import-complete.png`, plus reviewed DOCX/PDF/JSON artifacts under `runtime/`.
+- Full GTK suite: **2,079 passed**; changed source/tests pass ruff and mypy covers 125 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
 - A cross-surface undo journal remains open; inline capture and all four view transforms are verified.
-- Richer import/export remains open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

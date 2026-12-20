@@ -113,7 +113,6 @@ from notees_gtk.ui.editor import EditorView
 from notees_gtk.ui.editor_ops import create_envelope
 from notees_gtk.ui.export_ops import (
     bibtex_for_sources,
-    markdown_for_node,
     markdown_import_envelopes,
     vcard_for_contacts,
     vcard_import_envelopes,
@@ -171,6 +170,17 @@ from notees_gtk.ui.task_capture import CaptureTarget, capture_candidates, resolv
 from notees_gtk.ui.task_capture_dialog import TaskCaptureDialog
 from notees_gtk.ui.task_ops import checkbox_target_option, postpone_task_envelopes, task_status_envelopes
 from notees_gtk.ui.tasks_hub import TasksHubView
+from notees_gtk.ui.transfer_dialog import TransferDialog
+from notees_gtk.ui.transfer_ops import (
+    EXPORT_FORMATS,
+    IMPORT_FORMATS,
+    docx_import_envelopes,
+    export_document,
+    extension_for,
+    html_import_envelopes,
+    json_archive_import_envelopes,
+    latex_import_envelopes,
+)
 from notees_gtk.ui.tree import NodeTreeSidebar, node_display_name
 from notees_gtk.ui.unlock_dialog import UnlockWorkspaceDialog
 from notees_gtk.ui.whiteboard_canvas import WhiteboardCallbacks
@@ -515,8 +525,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             self._content_stack.add_named(hub, name)
         self._operations_view = OperationsView(
             on_back=self._close_operations,
-            on_import=self._on_import_markdown,
-            on_export=self._on_export_markdown,
+            on_import=self._on_import_document,
+            on_export=self._on_export_document,
             on_feature=self._on_feature_changed,
             on_trash_action=self._on_trash_action,
             on_empty_trash=self._on_empty_trash,
@@ -3085,27 +3095,44 @@ class NoteesWindow(Adw.ApplicationWindow):
         entry.connect("activate", run)
         dialog.present(self)
 
-    def _on_import_markdown(self, *_args: object) -> None:
-        self._prompt_for_path("Import Markdown", "", self._import_markdown_path)
+    def _on_import_document(self, *_args: object) -> None:
+        TransferDialog(mode="import", formats=IMPORT_FORMATS, on_submit=self._choose_import_format).present(self)
 
-    def _import_markdown_path(self, path: str) -> None:
+    def _choose_import_format(self, format_id: str) -> None:
+        self._prompt_for_path("Import document", "", partial(self._import_document_path, format_id))
+
+    def _import_document_path(self, format_id: str, path: str) -> None:
         if self._workspace_id is None:
             return
+        kwargs: dict[str, Any] = {
+            "workspace_id": self._workspace_id,
+            "actor_id": config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            "device_id": config_store.ensure_device_id(),
+            "clock": self._clock,
+        }
         try:
-            text = Path(path).read_text(encoding="utf-8")
-            envelopes = markdown_import_envelopes(
-                text,
-                workspace_id=self._workspace_id,
-                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
-                device_id=config_store.ensure_device_id(),
-                clock=self._clock,
-            )
-        except (OSError, UnicodeError, ValueError) as exc:
+            source = Path(path)
+            if format_id == "markdown":
+                envelopes = markdown_import_envelopes(source.read_text(encoding="utf-8"), **kwargs)
+            elif format_id == "html":
+                envelopes = html_import_envelopes(source.read_text(encoding="utf-8"), **kwargs)
+            elif format_id == "docx":
+                envelopes = docx_import_envelopes(source.read_bytes(), **kwargs)
+            elif format_id == "latex":
+                envelopes = latex_import_envelopes(source.read_text(encoding="utf-8"), **kwargs)
+            elif format_id == "json":
+                envelopes = json_archive_import_envelopes(source.read_text(encoding="utf-8"), **kwargs)
+            else:
+                raise ValueError(f"Unsupported import format: {format_id}")
+        except (OSError, UnicodeError, ValueError, KeyError) as exc:
             self.show_toast(str(exc))
             return
-        self._commit_metadata_envelopes(envelopes, str(envelopes[0].payload["objectId"]), "Markdown imported — syncing…")
+        self._commit_metadata_envelopes(envelopes, str(envelopes[0].payload["objectId"]), "Document imported — syncing…")
 
-    def _on_export_markdown(self, *_args: object) -> None:
+    def _on_export_document(self, *_args: object) -> None:
+        TransferDialog(mode="export", formats=EXPORT_FORMATS, on_submit=self._choose_export_format).present(self)
+
+    def _choose_export_format(self, format_id: str) -> None:
         store = self._require_store()
         node_id = self._current_node_id or SYSTEM_PAGE_INBOX
         if store is None or self._workspace_id is None:
@@ -3121,19 +3148,45 @@ class NoteesWindow(Adw.ApplicationWindow):
                 collect(child.id)
 
         collect(node_id)
+        schema_options = {schema.id: schema.options for schema in store.property_schema_summaries(self._workspace_id)}
+        properties = {
+            row.id: [
+                {
+                    "schemaId": prop.property_schema_id,
+                    "schemaName": prop.schema.name,
+                    "schemaType": prop.schema.type,
+                    "schemaOptions": [
+                        {"id": option_id, "label": label}
+                        for option_id, label in schema_options.get(prop.property_schema_id, ())
+                    ],
+                    "value": prop.value,
+                    **({"metadata": prop.metadata} if prop.metadata is not None else {}),
+                }
+                for prop in store.get_effective_properties(row.id)
+                if prop.schema is not None and prop.source == "authored" and prop.value is not None
+            ]
+            for row in (root, *children)
+        }
         self._prompt_for_path(
-            "Export current page as Markdown",
-            f"{self._node_title(root).replace('/', '-')}.md",
-            partial(self._export_markdown_path, root, children),
+            "Export current page",
+            f"{self._node_title(root).replace('/', '-')}.{extension_for(format_id)}",
+            partial(self._export_document_path, format_id, root, children, properties),
         )
 
-    def _export_markdown_path(self, root: NodeRow, children: list[NodeRow], path: str) -> None:
+    def _export_document_path(
+        self,
+        format_id: str,
+        root: NodeRow,
+        children: list[NodeRow],
+        properties: dict[str, list[dict[str, Any]]],
+        path: str,
+    ) -> None:
         try:
-            Path(path).write_text(markdown_for_node(root, children), encoding="utf-8")
-        except (OSError, ValueError) as exc:
+            export_document(format_id, root=root, children=children, properties=properties, path=Path(path))
+        except (OSError, ValueError, RuntimeError) as exc:
             self.show_toast(str(exc))
             return
-        self.show_toast("Markdown exported")
+        self.show_toast(f"{format_id.capitalize()} exported")
 
     def _on_feature_changed(self, feature: str, enabled: bool) -> None:
         if self._workspace_id is None:

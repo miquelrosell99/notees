@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add rich document transfer and JSON archive re-import.** Format pickers export Markdown, HTML, Unicode Pango/Cairo PDF, DOCX with rich runs, LaTeX, CSV, and version-2 Notees JSON archives. Imports cover Markdown, HTML, DOCX, LaTeX, and JSON with fresh identities, ordered children, remapped references, forward-safe node creation, and per-schema property slots.
+  - Verification: full GTK suite 2,079 passed; changed source/tests pass ruff and mypy covers 125 source files; live ten-property JSON export/import, DOCX title readback, PDF text extraction, and zero pending/quarantined operations.
+  - Files: `src/notees_gtk/ui`, `tests/test_transfer_ops.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(core,ui): add resolver-backed source creation.** Add source classifies DOI, ISBN, arXiv, PMID, ADS, and PDF URL inputs, fetches through the relay's provider boundary, previews the unified record, and keeps manual creation available. Resolved creates self-heal missing schemas and class bindings, write typed year-node publication dates and bibliographic fields, and offer Open existing or Create anyway for duplicate identifiers.
   - Verification: full GTK suite 2,075 passed; changed source/tests pass ruff and mypy covers 122 source files; all 23 canonical classifier vectors, real DOI creation with ten persisted properties, zero pending/quarantined operations, and live duplicate choices/navigation.
   - Files: `src/notees_gtk/{core,ui}`, `tests/test_source_resolver.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

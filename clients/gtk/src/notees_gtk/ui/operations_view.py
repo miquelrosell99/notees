@@ -64,7 +64,7 @@ class OperationsView(Gtk.Box):
         self._box(self._general).append(self._feature_group)
         transfer = Adw.PreferencesGroup(title="Import and export")
         self._box(self._general).append(transfer)
-        for label, callback in (("Import Markdown", on_import), ("Export current page as Markdown", on_export)):
+        for label, callback in (("Import document", on_import), ("Export current page", on_export)):
             button = Gtk.Button(label=label, halign=Gtk.Align.START)
             button.connect("clicked", lambda _button, action=callback: action())
             transfer.add(button)
