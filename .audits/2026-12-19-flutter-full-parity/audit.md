@@ -123,7 +123,7 @@ overlay/widget behavior still needs an Android device pass.
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/defaults/conversion/empty/remove + offline value history; remaining advanced editors open | Broad lifecycle shipped |
-| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings | Extended by and templates open |
+| Classes | Extends/defaults/bindings/templates | Pills + member browsing + full parent-set inheritance + direct/inherited binding management with active/pin/preview flags and schema settings + direct-edge Extended by tree | Templates open |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
@@ -498,6 +498,28 @@ overlay/widget behavior still needs an Android device pass.
   attribution, wide inline controls, and a full-window desktop route. The first
   capture exposed shelve overlap; the clearance fix and recapture resolve it.
   The final strict editor walk finishes with `stepFailed=false`.
+
+## Extended by continuation
+
+- Class pages now render an expanded Extended by tree from direct
+  `class_extends` edges. Only direct extenders appear at the top level;
+  descendants nest beneath their own direct parents, siblings sort by name,
+  and branch chevrons collapse/expand children. Read-only rows open the class.
+  Empty sections hide, archived identities remain, diamond descendants repeat
+  under each direct parent, and path-local guards terminate malformed cycles.
+- Three SQLite regressions cover direct-only nesting, sibling order, diamonds,
+  archived inclusion, and cycle termination. Two widget regressions cover the
+  empty gate, nested expansion, and row opening. All 13 focused hierarchy and
+  binding tests pass, and `flutter analyze` is clean. The full `flutter test`
+  suite passes 1,685 tests.
+- The strict real walk proves parent → child → grandchild in the derived store,
+  waits for the mounted section, and opens the grandchild editor. The first
+  fixed-delay attempt reached no section; repository assertions plus a
+  readiness wait removed that navigation race. Reviewed
+  `captures/after-extended-by/02h5h-extended-by.png`,
+  `02h5i-extended-by-tablet.png`, and `02h5j-extended-by-desktop.png` show the
+  same direct-child/nested-grandchild hierarchy at all three widths. The final
+  walk finishes with `stepFailed=false`.
 
 ## Final verification
 

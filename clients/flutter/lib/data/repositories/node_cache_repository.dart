@@ -13,6 +13,7 @@ import '../../core/utils/ast_stringifier.dart';
 import '../../core/utils/node_display_name.dart';
 import '../../core/utils/search_index_builder.dart';
 import '../local/app_database.dart';
+import '../models/class_extender.dart';
 import '../models/linked_reference.dart';
 import '../models/node.dart';
 import '../models/page_content.dart';
@@ -2363,6 +2364,40 @@ class NodeCacheRepository {
     return rows
         .map((r) => (r['class_id'] as String, r['parent_class_id'] as String))
         .toList();
+  }
+
+  /// Direct extenders recursively nested under their own direct parents.
+  Future<List<ClassExtender>> getClassExtenders(String classUuid) async {
+    final db = await _database.database;
+    final rows = await db.query('class_cache');
+    final classes = {
+      for (final row in rows) row['uuid'] as String: _classFromRow(row),
+    };
+    final childrenByParent = <String, List<String>>{};
+    for (final (childId, parentId) in await classExtendsEdges()) {
+      (childrenByParent[parentId] ??= []).add(childId);
+    }
+
+    List<ClassExtender> build(String parentId, Set<String> path) {
+      final children = [...?childrenByParent[parentId]]
+        ..sort((a, b) {
+          final byName = (classes[a]?.displayName ?? a).toLowerCase().compareTo(
+            (classes[b]?.displayName ?? b).toLowerCase(),
+          );
+          return byName != 0 ? byName : a.compareTo(b);
+        });
+      return [
+        for (final childId in children)
+          if (classes[childId] case final child?)
+            if (!path.contains(childId))
+              ClassExtender(
+                node: child,
+                children: build(childId, {...path, childId}),
+              ),
+      ];
+    }
+
+    return build(classUuid, {classUuid});
   }
 
   /// Replace semantics: [parentClassIds] IS the class's full parent set.

@@ -25,6 +25,7 @@ import '../../../core/utils/query_tokens.dart';
 import '../../../core/utils/sync_error_message.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/models/breadcrumb_item.dart';
+import '../../../data/models/class_extender.dart';
 import '../../../data/models/linked_reference.dart';
 import '../../../data/models/node.dart';
 import '../../../domain/query/query_ast.dart';
@@ -55,6 +56,7 @@ import '../widgets/cover_image_widget.dart';
 import '../../record/recording_button.dart';
 import '../editor_text_actions.dart';
 import '../widgets/editor_inline_toolbar.dart';
+import '../widgets/extended_by_section.dart';
 import '../../../shared/widgets/fleet_card.dart';
 import '../widgets/local_graph_section.dart';
 import '../widgets/mention_picker.dart';
@@ -109,6 +111,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   List<ClassBinding> _directClassBindings = const [];
   List<ClassBinding> _inheritedClassBindings = const [];
   List<Property> _bindableProperties = const [];
+  List<ClassExtender> _extendedBy = const [];
   List<Node> _classes = [];
   Map<String, String> _classNames = {};
   Map<String, Color> _linkColors = {};
@@ -357,9 +360,11 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         inherited: const <ClassBinding>[],
       );
       var bindableProperties = const <Property>[];
+      var extendedBy = const <ClassExtender>[];
       if (page.isClass) {
         classBindings = await repo.fetchClassBindingDefinitions(widget.nodeUuid);
         bindableProperties = await repo.fetchBindableProperties(widget.nodeUuid);
+        extendedBy = await repo.fetchClassExtenders(widget.nodeUuid);
       }
       final propertyValueNames = await _buildPropertyValueNameMap(
         repo,
@@ -437,6 +442,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           _directClassBindings = classBindings.direct;
           _inheritedClassBindings = classBindings.inherited;
           _bindableProperties = bindableProperties;
+          _extendedBy = extendedBy;
           _properties = _buildDisplayProperties(
             properties,
             classProps,
@@ -2501,6 +2507,14 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 // trailing ghost row ("+ Add block") is the primary creation
                 // affordance.
                 _buildBlockTree(colors),
+                if (_loadedPage?.isClass == true && _extendedBy.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  ExtendedBySection(
+                    roots: _extendedBy,
+                    classStyles: _classStyles,
+                    onOpenClass: (uuid) => unawaited(_pushEditor(uuid)),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 if (auth.dio != null) ...[
                   LocalGraphSection(
