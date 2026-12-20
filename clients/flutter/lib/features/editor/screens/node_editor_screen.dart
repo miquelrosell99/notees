@@ -68,6 +68,7 @@ import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/property_create_sheet.dart';
+import '../widgets/property_history_sheet.dart';
 import '../widgets/undo_history_sheet.dart';
 import '../widgets/version_history_section.dart';
 
@@ -3537,6 +3538,24 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
               subtitle: Text(
                 property.boundBy == null ? 'Node property' : 'From a class',
               ),
+            ),
+            ListTile(
+              key: const ValueKey('property-history'),
+              leading: Icon(MdiIcons.history),
+              title: const Text('Value history…'),
+              subtitle: const Text('Reads this device’s operation archive'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                final auth = context.read<AuthProvider>();
+                final sync = auth.syncService;
+                if (sync == null) return;
+                PropertyHistorySheet.show(
+                  context,
+                  nodeUuid: widget.nodeUuid,
+                  property: property.property,
+                  sync: sync,
+                );
+              },
             ),
             ListTile(
               key: const ValueKey('empty-property'),

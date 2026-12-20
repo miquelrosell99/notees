@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/empty/remove; schema editing/target scopes/defaults/history and remaining advanced editors open | Partial lifecycle shipped |
+| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/empty/remove + offline value history; schema editing/target scopes/defaults and remaining advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -352,6 +352,25 @@ overlay/widget behavior still needs an Android device pass.
   editing; the settled `02h4i-property-create-phone.png` proves the adaptive
   footer stays above the expanded shelve. The complete strict editor walk
   finishes with `stepFailed=false`.
+
+## Property value-history continuation
+
+- Every editable property row now opens a lazy Value history sheet. It filters
+  the current workspace archive to set, unset, empty, assign, and unassign for
+  the open node/schema, then renders newest-first timestamps, JSON previews,
+  nonzero slots, and short actor ids. Local writes remain readable offline;
+  empty/error states and retry are explicit.
+- One SQLite regression covers schema filtering and every lifecycle op in HLC
+  order. One widget regression covers lazy loading, value previews, slots, and
+  lifecycle labels. Both pass, `flutter analyze` is clean, and the full
+  `flutter test` suite passes 1,656 tests.
+- The real actions → Value history journey shows the assign and set rows with
+  the exact stored option UUID. Reviewed
+  `captures/after-property-history/02h4j-property-history.png`,
+  `02h4k-property-history-tablet.png`, and
+  `02h4l-property-history-desktop.png` keep the title, lifecycle labels,
+  previews, timestamps, and close action readable at all three widths. The
+  complete strict editor walk finishes with `stepFailed=false`.
 
 ## Final verification
 

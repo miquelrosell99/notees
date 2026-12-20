@@ -279,6 +279,27 @@ class SyncV2Service {
     }).toList();
   }
 
+  Future<List<NodeHistoryEntry>> propertyHistory(
+    String nodeUuid,
+    String propertySchemaId,
+  ) async {
+    const opTypes = {
+      'property.set',
+      'property.unset',
+      'property.empty',
+      'property.assign',
+      'property.unassign',
+    };
+    final entries = await nodeHistory(nodeUuid);
+    return entries
+        .where(
+          (entry) =>
+              opTypes.contains(entry.opType) &&
+              entry.payload['propertySchemaId'] == propertySchemaId,
+        )
+        .toList();
+  }
+
   /// The local derived store changed (a batch applied or a snapshot
   /// restored): notify the change bus so live query views re-run
   /// (StoreChangeBus — the web workspace client's subscribe notify twin).
