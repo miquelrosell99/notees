@@ -445,6 +445,13 @@ class SourceResolverService implements SourceResolverApi {
     );
   }
 
+  Future<void> ensureSourceClassForImport(String classKey) {
+    final classId = _classKeyUuids[classKey] ?? SystemClassUuids.book;
+    return _ensureSourceClass(classId, classKey);
+  }
+
+  Future<String> ensureSourceYearNode(int year) => _ensureYearNode(year);
+
   Future<void> _ensureSourceClass(String classId, String classKey) async {
     Future<void> declare(String id, String key) async {
       await sync.emitLocal(

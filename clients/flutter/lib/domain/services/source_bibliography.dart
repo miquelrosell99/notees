@@ -114,7 +114,12 @@ const _issnClasses = {
   'thesis',
 };
 
-bool _fieldAllowed(SourceEntry source, String schemaId) {
+String? sourceContainerSchemaId(String classKey) => _containerFields[classKey];
+
+bool sourceBibliographyFieldAllowed(SourceEntry source, String schemaId) =>
+    sourceBibliographyFieldAllowedForClass(source.classKey, schemaId);
+
+bool sourceBibliographyFieldAllowedForClass(String classKey, String schemaId) {
   if (schemaId == SystemPropertyUuids.editors ||
       schemaId == SystemPropertyUuids.publisher ||
       schemaId == SystemPropertyUuids.doi ||
@@ -123,22 +128,22 @@ bool _fieldAllowed(SourceEntry source, String schemaId) {
     return true;
   }
   if (schemaId == SystemPropertyUuids.volume) {
-    return _volumeClasses.contains(source.classKey);
+    return _volumeClasses.contains(classKey);
   }
   if (schemaId == SystemPropertyUuids.issue) {
-    return _issueClasses.contains(source.classKey);
+    return _issueClasses.contains(classKey);
   }
   if (schemaId == SystemPropertyUuids.pages) {
-    return _pageClasses.contains(source.classKey);
+    return _pageClasses.contains(classKey);
   }
   if (schemaId == SystemPropertyUuids.issn) {
-    return _issnClasses.contains(source.classKey);
+    return _issnClasses.contains(classKey);
   }
-  return _containerFields[source.classKey] == schemaId;
+  return _containerFields[classKey] == schemaId;
 }
 
 String? _field(SourceEntry source, String schemaId) {
-  if (!_fieldAllowed(source, schemaId)) return null;
+  if (!sourceBibliographyFieldAllowed(source, schemaId)) return null;
   for (final value in source.fields[schemaId] ?? const <String>[]) {
     if (value.isNotEmpty) return value;
   }

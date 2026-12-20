@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-21
 
+- **feat(sources): import BibTeX and CSL-JSON bibliographies.** Native file import parses tolerant BibTeX with LaTeX decoding and CSL arrays or Zotero `items` envelopes. A dry-run sheet previews create/update/adopt actions, class repairs, and fills without writes. Apply reconciles by stored citekey or exact `@citekey` title adoption, writes entry-authoritative scalar and author values, replaces stale list tails, deduplicates same-file keys, and makes repeated imports no-ops.
+  - Verification: full `flutter test` green (1,823 tests, including 3 parser and 3 reconciliation regressions); `flutter analyze` clean; strict real dry-run-zero-writes, BibTeX create, and CSL update walk with reviewed phone capture, finishing with `stepFailed=false`.
+  - Files: `lib/{domain/services,features/sources}`, `test/{source_import_parser_test.dart,source_import_service_test.dart,source_bibliography_test.dart,sources_screen_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(sources): export BibTeX and CSL-JSON bibliographies.** The filtered native library now shares one BibTeX or CSL-JSON document through a phone menu or wide app-bar action. The projection covers all 39 canonical type mappings, dual-track authors, editors, years, identifiers, publishers, and class-bound venue/volume/issue/page fields, with stable BibTeX ordering and escaping.
   - Verification: full `flutter test` green (1,817 tests, including 3 bibliography regressions); `flutter analyze` clean; 200%-text compact layout; strict real BibTeX and filtered one-source CSL-JSON exports with reviewed phone format-sheet capture, finishing with `stepFailed=false`.
   - Files: `lib/{domain/{models,services},features/sources}`, `test/{source_bibliography_test.dart,sources_screen_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
