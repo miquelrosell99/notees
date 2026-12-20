@@ -116,6 +116,32 @@ void main() {
     expect(await sync.cache.nodePropertyWinner(_node, _globalSchema), isNull);
   });
 
+  test('schema creation assigns typed options and rejects duplicate names', () async {
+    await createNode(_node);
+    final created = await repository.createPropertySchema(
+      name: 'Created choice',
+      type: 'select',
+      multi: true,
+      options: const [
+        {'id': '0192a000-0000-7000-8000-0000000000c1', 'label': 'Alpha'},
+      ],
+    );
+    expect(created.type, 'select');
+    expect(created.multi, isTrue);
+    expect(created.options.single.name, 'Alpha');
+
+    await repository.assignNodeProperty(_node, created.uuid);
+    final row = (await repository.fetchNodeProperties(_node)).single;
+    expect(row.source, 'assigned');
+    expect(row.property.uuid, created.uuid);
+    expect(row.values, isEmpty);
+
+    await expectLater(
+      repository.createPropertySchema(name: 'created choice', type: 'text'),
+      throwsStateError,
+    );
+  });
+
   test('wire option labels decode for typed editors', () async {
     await createNode(_node);
     await sync.emitLocal(

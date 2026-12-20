@@ -1668,6 +1668,18 @@ class NodeCacheRepository {
     return (count is int ? count : int.tryParse(count.toString()) ?? 0);
   }
 
+  Future<bool> propertySchemaNameExists(String name) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'property_schema',
+      columns: ['uuid'],
+      where: 'active = 1 AND lower(name) = lower(?)',
+      whereArgs: [name.trim()],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
   /// Number of active property schemas currently cached.
   Future<int> propertySchemaCacheCount() async {
     final db = await _database.database;

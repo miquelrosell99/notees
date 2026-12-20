@@ -9,6 +9,10 @@ predating this file.
 
 ## 2026-12-20
 
+- **feat(flutter): create and assign property schemas natively.** Unknown Add property searches open a typed-name creation sheet covering all nine wire types, legal cardinality, option add/remove, and datetime precision/qualifiers. New schemas default to global scope, reject duplicate names case-insensitively, and assign immediately to the open node. Target-class filters, local scopes, defaults, icons, option styling/order, and schema editing remain separate work.
+  - Verification: full `flutter test` green (1,654 tests, including 4 picker/creation and 4 SQLite lifecycle regressions); `flutter analyze` clean; strict real create/assign/value/remove walk with reviewed 390/768/1440 captures.
+  - Files: `clients/flutter/lib/{data/repositories,features/editor}`, `clients/flutter/test/{add_property_row_test.dart,property_lifecycle_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
+
 - **feat(flutter): write canonical values from typed property cells.** Object and datetime editors now emit `{nodeId}` references, select emits option UUID strings, and multi-select edits the complete UUID array. The cells recognize current wire types alongside legacy aliases, resolve canonical refs to readable names, and render/write datetime range slots. Wire `{id, label}` options now decode their labels correctly.
   - Verification: full `flutter test` green (1,650 tests, including 6 typed-cell/wire and 4 lifecycle/picker regressions); `flutter analyze` clean; strict real object/select/multi-select walk with SQLite value assertions and 390/768/1440 captures.
   - Files: `clients/flutter/lib/{data/repositories,features/editor}`, `clients/flutter/test/{property_value_cell_wire_test.dart,property_lifecycle_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/properties.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.

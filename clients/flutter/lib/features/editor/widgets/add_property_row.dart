@@ -9,11 +9,15 @@ class AddPropertyRow extends StatelessWidget {
     required this.properties,
     required this.boundClassNames,
     required this.onSelected,
+    this.onCreate,
+    this.existingNames = const {},
   });
 
   final List<Property> properties;
   final Map<String, String> boundClassNames;
   final ValueChanged<Property> onSelected;
+  final ValueChanged<String>? onCreate;
+  final Set<String> existingNames;
 
   @override
   Widget build(BuildContext context) {
@@ -28,6 +32,8 @@ class AddPropertyRow extends StatelessWidget {
           properties: properties,
           boundClassNames: boundClassNames,
           onSelected: onSelected,
+          onCreate: onCreate,
+          existingNames: existingNames,
         ),
       ),
     );
@@ -39,11 +45,15 @@ class _PropertyPickerSheet extends StatefulWidget {
     required this.properties,
     required this.boundClassNames,
     required this.onSelected,
+    required this.onCreate,
+    required this.existingNames,
   });
 
   final List<Property> properties;
   final Map<String, String> boundClassNames;
   final ValueChanged<Property> onSelected;
+  final ValueChanged<String>? onCreate;
+  final Set<String> existingNames;
 
   @override
   State<_PropertyPickerSheet> createState() => _PropertyPickerSheetState();
@@ -58,6 +68,12 @@ class _PropertyPickerSheetState extends State<_PropertyPickerSheet> {
     final matches = widget.properties
         .where((property) => property.name.toLowerCase().contains(query))
         .toList();
+    final showCreate =
+        query.isNotEmpty &&
+        widget.onCreate != null &&
+        !widget.existingNames.any(
+          (name) => name.toLowerCase() == query,
+        );
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.7,
@@ -85,8 +101,19 @@ class _PropertyPickerSheetState extends State<_PropertyPickerSheet> {
                 ],
               ),
             ),
+            if (showCreate)
+              ListTile(
+                key: const ValueKey('create-named-property'),
+                leading: Icon(MdiIcons.plus),
+                title: Text('Create property "${_query.trim()}"'),
+                onTap: () {
+                  final name = _query.trim();
+                  Navigator.of(context).pop();
+                  widget.onCreate!(name);
+                },
+              ),
             Expanded(
-              child: matches.isEmpty
+              child: matches.isEmpty && !showCreate
                   ? const Center(child: Text('No matching properties'))
                   : ListView.builder(
                       keyboardDismissBehavior:

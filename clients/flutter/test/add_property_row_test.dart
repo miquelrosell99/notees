@@ -1,7 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/features/home/providers/open_nodes_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:notees/data/models/property.dart';
 import 'package:notees/features/editor/widgets/add_property_row.dart';
+import 'package:notees/features/editor/widgets/property_create_sheet.dart';
 import 'package:notees/features/editor/widgets/property_value_cell.dart';
 
 Property _property(String uuid, String name) =>
@@ -44,6 +48,135 @@ void main() {
     await tester.pumpAndSettle();
     expect(selected, 'a');
     expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('an unknown search opens schema creation with its typed name', (
+    tester,
+  ) async {
+    String? requested;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AddPropertyRow(
+            properties: [_property('a', 'Alpha')],
+            boundClassNames: const {},
+            existingNames: const {'Alpha'},
+            onSelected: (_) {},
+            onCreate: (name) => requested = name,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Add property'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Gamma');
+    await tester.pump();
+    await tester.tap(find.text('Create property "Gamma"'));
+    await tester.pumpAndSettle();
+    expect(requested, 'Gamma');
+  });
+
+  testWidgets('create sheet covers the type register and option drafts', (
+    tester,
+  ) async {
+    PropertySchemaDraft? draft;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async => draft = await PropertyCreateSheet.show(
+                context,
+                initialName: 'Custom',
+                existingNames: const {},
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Text',
+      'Number',
+      'Checkbox',
+      'Date',
+      'Email',
+      'Select',
+      'Multi-select',
+      'Object',
+      'Asset',
+    ]) {
+      expect(find.text(label), findsWidgets);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('property-type-select')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('new-option')),
+      'First',
+    );
+    await tester.tap(find.byTooltip('Add option'));
+    await tester.enterText(
+      find.byKey(const ValueKey('new-option')),
+      'Second',
+    );
+    await tester.tap(find.byTooltip('Add option'));
+    await tester.ensureVisible(find.byKey(const ValueKey('create-property')));
+    await tester.tap(find.byKey(const ValueKey('create-property')));
+    await tester.pumpAndSettle();
+
+    expect(draft?.name, 'Custom');
+    expect(draft?.type, 'select');
+    expect(draft?.multi, isFalse);
+    expect(draft?.options.map((option) => option.label), ['First', 'Second']);
+    expect(draft?.datePrecision, 'day');
+    expect(draft?.dateQualified, isFalse);
+  });
+
+  testWidgets('creation actions stay above the expanded open-node shelve', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final openNodes = OpenNodesProvider(prefs)
+      ..recordOpen(
+        const OpenNodeEntry(uuid: 'node', title: 'Node'),
+        workspaceId: 'workspace',
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChangeNotifierProvider.value(
+          value: openNodes,
+          child: const Scaffold(
+            body: PropertyCreateSheet(
+              initialName: 'Custom',
+              existingNames: {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('property-type-select')));
+    await tester.pump();
+    for (final label in ['First', 'Second']) {
+      await tester.enterText(
+        find.byKey(const ValueKey('new-option')),
+        label,
+      );
+      await tester.tap(find.byTooltip('Add option'));
+    }
+    final create = find.byKey(const ValueKey('create-property'));
+    await tester.ensureVisible(create);
+    await tester.pump();
+    expect(tester.getBottomRight(create).dy, lessThanOrEqualTo(844 - 112));
   });
 
   testWidgets('property rows expose class context and their action affordance', (

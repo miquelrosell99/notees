@@ -559,11 +559,11 @@ Future<void> main() async {
         await tester.pump(const Duration(milliseconds: 700));
         expect(find.text('2 selected'), findsOneWidget);
 
-        final typedRows = await auth.syncService!.cache.getEffectiveProperties(
-          dateToDayUuid(DateTime.now()),
-        );
         Future<dynamic> typedValue(String name) async {
-          for (final row in typedRows) {
+          final rows = await auth.syncService!.cache.getEffectiveProperties(
+            dateToDayUuid(DateTime.now()),
+          );
+          for (final row in rows) {
             final schema = await auth.syncService!.cache.getPropertySchema(
               row.propertySchemaId,
             );
@@ -586,6 +586,60 @@ Future<void> main() async {
         await removeAuditProperty('Audit link');
         await removeAuditProperty('Audit choice');
         await removeAuditProperty('Audit labels');
+
+        await tester.tap(find.text('Add property'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(find.byType(TextField), 'Audit created');
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tap(find.text('Create property "Audit created"'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(
+          find.byKey(const ValueKey('property-type-select')),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.enterText(
+          find.byKey(const ValueKey('new-option')),
+          'First',
+        );
+        await tester.tap(find.byTooltip('Add option'));
+        await tester.enterText(
+          find.byKey(const ValueKey('new-option')),
+          'Second',
+        );
+        await tester.tap(find.byTooltip('Add option'));
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('create-property')),
+        );
+        await captureAt('02h4f-property-create', '390x844');
+        await captureAt('02h4g-property-create-tablet', '768x1024');
+        await captureAt('02h4h-property-create-desktop', '1440x900');
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('create-property')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byKey(const ValueKey('create-property')));
+        await tester.pump(const Duration(milliseconds: 1000));
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Second').last);
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(await typedValue('Audit created'), isA<String>());
+        await removeAuditProperty('Audit created');
+
+        await tester.tap(find.text('Add property'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.enterText(find.byType(TextField), 'Layout probe');
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tap(find.text('Create property "Layout probe"'));
+        await tester.pump(const Duration(milliseconds: 800));
+        expect(find.text('Create property'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('create-property')),
+          findsOneWidget,
+        );
+        await captureAt('02h4i-property-create-phone', '390x844');
+        await tester.tap(find.text('Cancel'));
+        await tester.pump(const Duration(milliseconds: 300));
 
         await revealBlock(find.text('Local graph', skipOffstage: false).last);
         await tester.tap(find.text('Local graph').last);
