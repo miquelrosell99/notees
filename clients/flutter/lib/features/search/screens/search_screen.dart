@@ -532,6 +532,20 @@ class _SearchScreenState extends State<SearchScreen> {
       onMoveCard: repository?.moveBoardCard,
       onBoardChanged: _search,
       carriedPropertyKeys: _carriedPropertyKeys,
+      onReorderOptions: repository == null
+          ? null
+          : (schema, options) => repository.updatePropertySchema(
+              propertySchemaId: schema.uuid,
+              options: [
+                for (final option in options)
+                  {
+                    'id': option.uuid,
+                    'label': option.name,
+                    if (option.icon != null) 'icon': option.icon,
+                    if (option.color != null) 'color': option.color,
+                  },
+              ],
+            ),
     );
   }
 

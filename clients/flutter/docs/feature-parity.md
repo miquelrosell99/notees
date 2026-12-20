@@ -46,7 +46,7 @@ not mean a feature is complete.
 | Journal, tasks, library, graph, search, cards, shares | Native surfaces shipped; deeper per-surface gaps remain |
 | Sources, contacts, assets hubs | In progress |
 | Multi-level sorting and generic group-by | Shipped — native sort/group sheets with ordered levels, directions, priority editing, remove/reset, searchable structural and non-text property fields, date zoom, multi-membership, no-value groups, and sorted collapsible list/card/table sections |
-| Ranked board order and card moves | Shipped — ordinary Board rank schema with device-local binding, deterministic ordering, midpoint/rebalance, drag and Alt-arrow moves, multi-select merges, None clearing, one-entry undo, effective/default select membership, and persistent collapsed columns; WIP limits and schema-option column reorder remain open |
+| Ranked board order, card moves, and column chrome | Shipped — ordinary Board rank schema with device-local binding, deterministic ordering, midpoint/rebalance, drag and Alt-arrow moves, multi-select merges, None clearing, one-entry undo, effective/default select membership, persistent collapsed columns, synced select-column reorder, and non-blocking WIP limits |
 | Recurrence and advanced collection modes | In progress |
 | Workspace administration, import/export | Partial/in progress |
 | Public static sealed snapshots | Shipped — local rendering, versioned AES-GCM envelope, expiry/view caps, native share/copy, digest-only history, revoke |

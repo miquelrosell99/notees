@@ -51,6 +51,7 @@ import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
+import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
@@ -611,6 +612,90 @@ Future<void> main() async {
       await captureBoard('09b2-ranked-move', '390x844');
       await captureBoard('09b2-ranked-move-tablet', '768x1024');
       await captureBoard('09b2-ranked-move-desktop', '1440x900');
+
+      final weekly = (await repo.searchNodes('Weekly sync with Sam')).singleWhere(
+        (node) => node.displayName == 'Weekly sync with Sam',
+      );
+      final weeklyOriginalStatus = weekly.properties[SystemPropertyUuids.taskStatus];
+      await auth.syncService!.setPropertyValue(
+        objectId: weekly.uuid,
+        propertySchemaId: SystemPropertyUuids.taskStatus,
+        value: doingOption.uuid,
+      );
+      await tester.enterText(find.byType(TextField).first, 'e');
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.tap(find.byTooltip('Column actions Doing'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Set WIP limit'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byKey(const ValueKey('board-wip-input')), '1');
+      await tester.tap(find.byKey(const ValueKey('board-wip-save')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('2/1'), findsOneWidget);
+      await captureBoard('09b3-wip-warning', '390x844');
+      await captureBoard('09b3-wip-warning-tablet', '768x1024');
+      await captureBoard('09b3-wip-warning-desktop', '1440x900');
+
+      final reviewingOption = statusSchema.options.singleWhere(
+        (option) => option.name == 'Reviewing',
+      );
+      final reviewPlan = planBoardMove(
+        nodes: [moved],
+        draggedId: expense.uuid,
+        groupSchema: statusSchema,
+        targetGroupId: reviewingOption.uuid,
+        targetIndex: null,
+        rankSchemaId: rankId,
+      );
+      await repo.moveBoardCard(reviewPlan.writes);
+      expect(
+        (await repo.fetchNode(expense.uuid)).properties[SystemPropertyUuids.taskStatus],
+        reviewingOption.uuid,
+      );
+      await tester.tap(find.byTooltip('Column actions Pending'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Move column right'));
+      await tester.pump(const Duration(milliseconds: 700));
+      final reorderedSchema = await repo.fetchPropertySchema(
+        SystemPropertyUuids.taskStatus,
+      );
+      expect(reorderedSchema!.options.take(2).map((option) => option.uuid), [
+        statusSchema.options.first.uuid,
+        doingOption.uuid,
+      ]);
+      await captureBoard('09b4-column-reorder', '768x1024');
+
+      await tester.tap(find.byTooltip('Column actions Doing'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Set WIP limit'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(find.byKey(const ValueKey('board-wip-input')), '');
+      await tester.tap(find.byKey(const ValueKey('board-wip-save')));
+      await tester.pump(const Duration(milliseconds: 300));
+      if (weeklyOriginalStatus == null) {
+        await auth.syncService!.unsetPropertyValue(
+          objectId: weekly.uuid,
+          propertySchemaId: SystemPropertyUuids.taskStatus,
+        );
+      } else {
+        await auth.syncService!.setPropertyValue(
+          objectId: weekly.uuid,
+          propertySchemaId: SystemPropertyUuids.taskStatus,
+          value: weeklyOriginalStatus,
+        );
+      }
+      await repo.updatePropertySchema(
+        propertySchemaId: SystemPropertyUuids.taskStatus,
+        options: [
+          for (final option in statusSchema.options)
+            {
+              'id': option.uuid,
+              'label': option.name,
+              if (option.icon != null) 'icon': option.icon,
+              if (option.color != null) 'color': option.color,
+            },
+        ],
+      );
 
       final pendingOption = statusSchema.options.singleWhere(
         (option) => option.name == 'Pending',

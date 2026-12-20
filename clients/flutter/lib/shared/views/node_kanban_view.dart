@@ -14,6 +14,8 @@ import './_view_helpers.dart';
 
 typedef BoardRankSchemaLoader = Future<String?> Function(String? existingId);
 typedef BoardCardMove = Future<void> Function(List<BoardPropertyWrite> writes);
+typedef BoardOptionReorder =
+    Future<void> Function(Property schema, List<SelectionOption> options);
 
 class NodeKanbanView extends StatefulWidget {
   const NodeKanbanView({
@@ -30,6 +32,7 @@ class NodeKanbanView extends StatefulWidget {
     this.onMoveCard,
     this.onBoardChanged,
     this.carriedPropertyKeys,
+    this.onReorderOptions,
   });
 
   final List<Node> nodes;
@@ -44,6 +47,7 @@ class NodeKanbanView extends StatefulWidget {
   final BoardCardMove? onMoveCard;
   final Future<void> Function()? onBoardChanged;
   final Set<String>? carriedPropertyKeys;
+  final BoardOptionReorder? onReorderOptions;
 
   @override
   State<NodeKanbanView> createState() => _NodeKanbanViewState();
@@ -53,6 +57,7 @@ class _NodeKanbanViewState extends State<NodeKanbanView> {
   String? _groupByKey;
   String? _rankSchemaId;
   final _collapsed = <String>{};
+  final _wipLimits = <String, int>{};
   SharedPreferences? _prefs;
   bool _busy = false;
   String _announcement = '';
@@ -93,6 +98,12 @@ class _NodeKanbanViewState extends State<NodeKanbanView> {
       _collapsed.addAll(
         prefs.getStringList('board.collapsed.${widget.surfaceKey}') ?? const [],
       );
+      for (final group in _buildGroups()) {
+        final limit = prefs.getInt(
+          'board.wip.${widget.surfaceKey}.${group.id}',
+        );
+        if (limit != null) _wipLimits[group.id] = limit;
+      }
     });
   }
 
@@ -238,6 +249,72 @@ class _NodeKanbanViewState extends State<NodeKanbanView> {
     });
   }
 
+  Future<void> _moveColumn(CollectionGroup group, int delta) async {
+    final schema = widget.propertySchemas[_groupByKey];
+    final writer = widget.onReorderOptions;
+    if (schema == null || writer == null) return;
+    final optionId = _targetGroupId(group);
+    final options = schema.options.toList()
+      ..sort((a, b) => a.sequence.compareTo(b.sequence));
+    final index = options.indexWhere((option) => option.uuid == optionId);
+    final target = index + delta;
+    if (index < 0 || target < 0 || target >= options.length) return;
+    final moved = options.removeAt(index);
+    options.insert(target, moved);
+    await writer(schema, options);
+    await widget.onBoardChanged?.call();
+    if (mounted) {
+      setState(() {
+        _announcement = 'Moved ${group.label} ${delta < 0 ? 'left' : 'right'}';
+      });
+    }
+  }
+
+  Future<void> _setWipLimit(CollectionGroup group) async {
+    final controller = TextEditingController(
+      text: _wipLimits[group.id]?.toString() ?? '',
+    );
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('WIP limit · ${group.label}'),
+        content: TextField(
+          key: const ValueKey('board-wip-input'),
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Maximum cards',
+            helperText: 'Leave empty for no limit. Excess only warns.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('board-wip-save'),
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+    if (raw == null) return;
+    final value = int.tryParse(raw);
+    setState(() {
+      if (value == null || value <= 0) {
+        _wipLimits.remove(group.id);
+        _prefs?.remove('board.wip.${widget.surfaceKey}.${group.id}');
+      } else {
+        _wipLimits[group.id] = value;
+        _prefs?.setInt('board.wip.${widget.surfaceKey}.${group.id}', value);
+      }
+    });
+  }
+
   String? _targetGroupId(CollectionGroup group) {
     if (group.id == 'all') return null;
     return group.id.substring(group.id.lastIndexOf(':') + 1);
@@ -365,6 +442,11 @@ class _NodeKanbanViewState extends State<NodeKanbanView> {
                   final target = groups[index + delta];
                   _moveCard(node, target, null);
                 },
+                onMoveColumn: (delta) => _moveColumn(group, delta),
+                onSetWipLimit: widget.onReorderOptions == null
+                    ? null
+                    : () => _setWipLimit(group),
+                wipLimit: _wipLimits[group.id],
                 onNodeTap: widget.onNodeTap,
                 favoriteUuids: widget.favoriteUuids,
                 onFavoriteToggle: widget.onFavoriteToggle,
@@ -386,6 +468,9 @@ class _KanbanColumn extends StatelessWidget {
     required this.onToggleCollapsed,
     required this.onDrop,
     required this.onAdjacent,
+    required this.onMoveColumn,
+    required this.onSetWipLimit,
+    required this.wipLimit,
     required this.onNodeTap,
     required this.readOnly,
     this.favoriteUuids,
@@ -398,6 +483,9 @@ class _KanbanColumn extends StatelessWidget {
   final VoidCallback onToggleCollapsed;
   final void Function(Node node, int? index) onDrop;
   final void Function(Node node, int delta) onAdjacent;
+  final ValueChanged<int> onMoveColumn;
+  final VoidCallback? onSetWipLimit;
+  final int? wipLimit;
   final ValueChanged<Node> onNodeTap;
   final bool readOnly;
   final Set<String>? favoriteUuids;
@@ -438,20 +526,56 @@ class _KanbanColumn extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  margin: const EdgeInsets.only(right: 12),
+                  margin: const EdgeInsets.only(right: 4),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest,
+                    color: wipLimit != null && group.items.length > wipLimit!
+                        ? colors.errorContainer
+                        : colors.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${group.items.length}',
-                    style: Theme.of(context).textTheme.labelSmall,
+                    wipLimit == null
+                        ? '${group.items.length}'
+                        : '${group.items.length}/$wipLimit',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: wipLimit != null && group.items.length > wipLimit!
+                          ? colors.onErrorContainer
+                          : null,
+                      fontWeight:
+                          wipLimit != null && group.items.length > wipLimit!
+                          ? FontWeight.w700
+                          : null,
+                    ),
                   ),
                 ),
+                if (onSetWipLimit != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Column actions ${group.label}',
+                    icon: Icon(MdiIcons.dotsHorizontal, size: 20),
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'left',
+                        child: const Text('Move column left'),
+                      ),
+                      PopupMenuItem(
+                        value: 'right',
+                        child: const Text('Move column right'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'wip',
+                        child: Text('Set WIP limit'),
+                      ),
+                    ],
+                    onSelected: (value) {
+                      if (value == 'left') onMoveColumn(-1);
+                      if (value == 'right') onMoveColumn(1);
+                      if (value == 'wip') onSetWipLimit?.call();
+                    },
+                  ),
               ],
             ),
           ),
