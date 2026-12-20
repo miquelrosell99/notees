@@ -100,10 +100,18 @@ The live environment used the isolated relay on port 8577, the web build on port
 - The in-session unlock dialog now presents and successfully re-derives the workspace key. Valid workspace writes drain to zero; a fresh in-memory projection independently replayed the sealed relay and returned the same board, Full embed token, and zero active deleted cards.
 - Full GTK gate: **2,024 passed**, ruff and mypy clean across 109 source files.
 
+## Inline capture, pointer reorder, and editor-history evidence
+
+- Typed `@` replaced its sigil with a real Embed source mention and unique link id. Typed `#` assigned Embed source as a tag without inserting a fake inline token. Typed `+` assigned the native Audit class, and Insert class link produced both membership and a `class_link` token while preserving the existing tag.
+- Native pointer gestures moved Gamma before Beta and then after Beta, proving both target halves with ordinary anchored writes and zero pending outbox. Root rows are excluded from sibling targets, and all moved nodes remain embedded.
+- Class-link undo restored the sigil state and removed membership; Redo restored both token and membership. Snapshot inverses now cover class/tag ids and `isEmbedded` as well as content and parent ids. History buttons update sensitivity after the destination stack is appended, so alternating Undo/Redo works.
+- Reviewed captures include `captures/editor-mention-dialog.png`, `captures/editor-tag-dialog.png`, `captures/editor-class-dialog-ready.png`, and `captures/editor-capture-drag-final.png`.
+- Full GTK gate: **2,032 passed**, ruff and mypy clean across 111 source files.
+
 ## Open acceptance items
 
-- Pointer drag did not reorder in the bare-X live pass; keyboard reorder is verified, and the register keeps pointer drag partial.
-- Inline mention/tag/class-link creation, prose/condensed/table transforms, and a cross-surface undo journal remain open.
+- Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
+- Prose/condensed/cards/table transforms and a cross-surface undo journal remain open; inline mention/tag/class capture is verified.
 - Concurrent presence and the web's incremental merge typing path remain below full UI parity.
 - Deep links/open-node stack, unified command palette, richer import/export and DOI resolution, voice recording, account/security/session administration, and graph focus controls remain open.
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

@@ -16,6 +16,7 @@ __all__ = [
     "insert_hard_break",
     "remap_spans",
     "slice_spans",
+    "splice_atomic_span",
     "toggle_marks",
     "tokens_from_rich_buffer",
 ]
@@ -180,6 +181,32 @@ def slice_spans(spans: Sequence[RichSpan], start: int, end: int) -> tuple[RichSp
             )
         )
     return _merge_spans(sliced)
+
+
+def splice_atomic_span(
+    spans: Sequence[RichSpan],
+    start: int,
+    end: int,
+    source: dict[str, Any] | None,
+    label: str,
+) -> tuple[RichSpan, ...]:
+    """Replace a buffer range with one atomic token, or remove it when source is None."""
+    original = "".join(span.text for span in spans)
+    before = slice_spans(spans, 0, start)
+    after = slice_spans(spans, end, len(original))
+    shifted_after = tuple(
+        RichSpan(
+            start=span.start + start + len(label),
+            end=span.end + start + len(label),
+            marks=span.marks,
+            source=span.source,
+            hard_break=span.hard_break,
+            text=span.text,
+        )
+        for span in after
+    )
+    atomic = () if source is None else (RichSpan(start=start, end=start + len(label), source=source, text=label),)
+    return _merge_spans((*before, *atomic, *shifted_after))
 
 
 def insert_hard_break(spans: Sequence[RichSpan], start: int, end: int) -> tuple[RichSpan, ...]:

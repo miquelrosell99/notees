@@ -30,9 +30,9 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Plain-text editing | Shipped | Per-block writes, Enter split, Shift+Enter hard break, Add block, sync/readback |
 | Rich-text editing without token loss | Shipped | Successive edits, selection marks, splits, joins, and multiline paste preserve atomic tokens |
 | Create, split, join, indent/outdent, delete | Shipped | Live anchored writes and SQLite readback cover every gesture |
-| Drag reorder, selection stack, multi-line paste | Partial | Multiline paste and keyboard reorder shipped; pointer drag and selection stack remain open |
+| Drag reorder, selection stack, multi-line paste | Partial | Multiline paste, keyboard reorder, and before/after pointer drag shipped; selection stack remains open |
 | Autosave and navigation flush | Shipped | Debounced read-your-writes, navigation flush, restart readback, and drained outbox verified |
-| Inline marks, mentions, tags, class capture | Partial | Five marks and shortcuts shipped; inline insertion/capture gestures remain open |
+| Inline marks, mentions, tags, class capture | Shipped | Five marks plus typed/toolbar mention, tag-assignment, class-assignment, and class-link capture verified live |
 | Prose, condensed, cards/table view transforms | Missing | Add native view switcher |
 | Global undo/redo | Partial | Editor create/delete/move/content snapshots ship; cross-surface journal remains open |
 | Concurrent text merge | Core shipped, UI partial | Use merge writes for typing; add presence chips |

@@ -15,6 +15,7 @@ __all__ = [
     "NodeSnapshot",
     "create_envelope",
     "delete_envelope",
+    "drop_before_target",
     "inverse_envelopes",
     "move_envelope",
     "multiline_create_envelopes",
@@ -186,6 +187,11 @@ def multiline_create_envelopes(
     return envelopes
 
 
+def drop_before_target(pointer_y: float, target_height: float) -> bool:
+    """Choose the before/after sibling anchor from the pointer's target-half."""
+    return pointer_y < target_height / 2
+
+
 def inverse_envelopes(
     *,
     workspace_id: str,
@@ -266,6 +272,18 @@ def restore_envelopes(
                 clock=clock,
             )
         )
+    if before.is_embedded != after.is_embedded:
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="object.update",
+                payload={"objectId": before.id, "isEmbedded": after.is_embedded},
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
     if before.content_ast != after.content_ast:
         envelopes.append(
             update_envelope(
@@ -277,4 +295,49 @@ def restore_envelopes(
                 clock=clock,
             )
         )
+    for class_id in sorted(set(before.class_ids) - set(after.class_ids)):
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="class.unassign",
+                payload={"objectId": before.id, "classId": class_id},
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
+    for tag_id in sorted(set(before.tag_ids) - set(after.tag_ids)):
+        envelopes.append(
+            new_envelope(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                device_id=device_id,
+                op_type="tag.unassign",
+                payload={"objectId": before.id, "tagId": tag_id},
+                clock=clock,
+                affected_node_ids=(before.id,),
+            )
+        )
+    for kind, added in (
+        ("classIds", sorted(set(after.class_ids) - set(before.class_ids))),
+        ("tagIds", sorted(set(after.tag_ids) - set(before.tag_ids))),
+    ):
+        for target_id in added:
+            envelopes.append(
+                new_envelope(
+                    workspace_id=workspace_id,
+                    actor_id=actor_id,
+                    device_id=device_id,
+                    op_type="object.create",
+                    payload={
+                        "objectId": before.id,
+                        "parentId": after.parent_id,
+                        "contentAst": after.content_ast,
+                        kind: [target_id],
+                    },
+                    clock=clock,
+                    affected_node_ids=(before.id,),
+                )
+            )
     return envelopes
