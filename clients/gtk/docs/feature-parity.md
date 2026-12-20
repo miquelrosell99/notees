@@ -46,15 +46,15 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Capability | GTK status | Next acceptance step |
 |---|---|---|
 | Tags and aliases | Shipped | Keep picker/repoint regression coverage |
-| Class pills and membership editing | Partial | Add/remove and target opening shipped live; class reorder remains open |
+| Class pills and membership editing | Shipped | Add/remove/reorder and target opening verified live |
 | Typed property display and editing | Shipped | All nine creation types, multi values, references, date ranges, assignment, empty, and unset use real writes |
 | Pinned bindings and property assignment ops | Shipped | Canonical pinned/assign/unassign/empty fixtures converge; assigned/bound-empty rows render |
-| Class definitions, bindings, defaults, templates | Partial | All-type schema creation, defaults, scope/target filters, and class-context binding ship; extends/templates/schema editing remain open |
-| displayTemplate-aware names | Core read, UI missing | Consume contract in all name surfaces |
+| Class definitions, bindings, defaults, templates | Shipped | Class chrome, extends, binding flags, schema edits, and displayTemplate use real writes |
+| displayTemplate-aware names | Shipped | Tree, Pages, cards/tasks, pickers, references, and backlinks consume one cycle-safe resolver |
 | Live query execution and aggregation | Shipped | Preserve self-anchor and live re-run behavior |
 | Structured query editing | Partial | Add live preview/revert and full supported grammar |
 | Query tabs/custom views/view switching/export | Missing | Add hosted views and exports |
-| Backlinks/unlinked/system sections | Missing | Add lazy sections and hosted tabs |
+| Backlinks/unlinked/system sections | Partial | Lazy backlinks, unlinked mentions, and activity ship; hosted tabs and TOC remain open |
 
 ## Hubs and collections
 

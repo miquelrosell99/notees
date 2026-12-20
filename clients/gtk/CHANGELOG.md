@@ -8,6 +8,12 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui,data): ship class definitions, templated titles, and lazy page sections.** Class View edits displayTemplate, parentless roles, icons/colors/descriptions, direct extends, binding active/pinned/node-row flags, and schema names/options/defaults/cardinality. Class pills reorder through `class.reorder`. A cycle-safe displayTemplate resolver now feeds the tree, Pages, cards/tasks, pickers, references, and backlinks with display-name/system-wire aliases and content-title fallback. Backlinks, unlinked mentions, and Created/Edited activity load only when opened; background sidebar refreshes no longer navigate away or collapse active class/property drafts.
+  - Verification: full GTK gate 1,989 passed / 4 skipped, ruff and mypy clean across 96 source files; live custom Review class with Meeting extends, Review state binding and Pinned flag, `{{Review state}}` resolving to Done, class reorder, Research notes backlink to that templated source, empty unlinked mentions, and activity rows.
+  - Files: `src/notees_gtk/{data,ui}`, `tests/{test_metadata_ops.py,test_page_sections_model.py}`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(ui): add native class/property lifecycle editing and all-type schema creation.** Class membership add/remove, accessible class/property pickers, and effective rows now write through ordinary envelopes. Editors cover text/email, finite number, boolean, select/multi-select with explicit Add/Remove actions, searchable object/asset references, and datetime points/open/closed ranges with deterministic date chains. Empty, unset, and unassign preserve their distinct contracts. Schema drafts cover all nine creation types, cardinality, options and defaults, scope/target classes, and date precision, with class-context binding. Sidebar refreshes no longer collapse active metadata drafts; composite local rows stay positional while native UUID element ids remain supported.
   - Verification: full GTK gate 1,987 passed / 4 skipped, ruff and mypy clean across 93 source files; live Agent/Task membership, Location, assignment/empty/unassign, timed Event date, Checkbox and Select schemas/values, Object reference to Research notes, and clean Native+Web multi-select with outbox assertions and reviewed captures.
   - Files: `src/notees_gtk/ui`, `tests/{test_context_model.py,test_metadata_ops.py}`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from notees_gtk.core.protocol.dates import parse_date_node_id
@@ -24,10 +24,15 @@ class CollectionItem:
     icon: str | None = None
 
 
-def page_items(rows: Sequence[NodeRow], by_id: Mapping[str, NodeRow], extends: ExtendsMap) -> list[CollectionItem]:
+def page_items(
+    rows: Sequence[NodeRow],
+    by_id: Mapping[str, NodeRow],
+    extends: ExtendsMap,
+    label_for: Callable[[NodeRow], str] = node_display_name,
+) -> list[CollectionItem]:
     """Document-chrome user pages, excluding Inbox and date chains."""
     items = [
-        CollectionItem(id=row.id, title=node_display_name(row), icon=row.icon)
+        CollectionItem(id=row.id, title=label_for(row), icon=row.icon)
         for row in rows
         if row.id != SYSTEM_PAGE_INBOX and parse_date_node_id(row.id) is None and renders_with_document_chrome(row, by_id, extends)
     ]
