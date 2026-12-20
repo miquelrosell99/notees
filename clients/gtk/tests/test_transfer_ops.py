@@ -82,6 +82,8 @@ PROPERTIES = {
 
 def test_html_docx_latex_csv_and_pdf_exports(tmp_path: Path) -> None:
     for format_id in ("html", "docx", "latex", "csv", "pdf"):
+        if format_id == "pdf":
+            pytest.importorskip("cairo")
         export_document(format_id, root=ROOT, children=[CHILD], properties=PROPERTIES, path=tmp_path / f"out.{format_id}")
 
     html = (tmp_path / "out.html").read_text()

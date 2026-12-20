@@ -213,3 +213,8 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Web gate: typecheck clean, **4,017 passed across 344 test files**, and the production build/PWA generation completed.
 - Post-rebase monorepo gate: frozen install, typecheck, and serial workspace build green; protocol 1,067, domain 360, export 334, store 1,235 + 2 skips, sync 99, query 538, server 383, web 4,017, and CLI 386 tests all passed.
 - Every row in `clients/gtk/docs/feature-parity.md` is now Shipped, and the implementation proposal is retired. Landing, CI, publish, and deployment are the remaining release checks.
+
+## Headless CI correction
+
+- The landed `ci-gtk` run exposed that the PDF export test imported Cairo even without the `ui` extra. The PDF case now uses `pytest.importorskip("cairo")`; HTML, DOCX, LaTeX, and CSV coverage is unchanged, and real PDF generation still runs wherever Cairo is installed.
+- Verification: full GTK suite **2,100 passed**, repository-wide ruff and mypy clean across 132 source files, plus a simulated no-Cairo run that skipped only the PDF case. Docker nightly publication for the main feature slice completed successfully before this test-only correction.
