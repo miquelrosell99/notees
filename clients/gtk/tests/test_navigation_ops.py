@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from types import MethodType, SimpleNamespace
+
+import pytest
+
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.ui.navigation_ops import (
     DeepLinkTarget,
     NavigationHistory,
+    ResponsiveLayout,
     class_create_envelope,
     deep_link_uri,
     object_create_envelope,
     parse_deep_link,
     quick_capture_envelopes,
     recently_opened,
+    responsive_layout,
 )
 
 
@@ -37,6 +43,24 @@ def test_history_truncates_forward_and_skips_duplicate_current() -> None:
     history.visit("c")
     assert history.forward() is None
     assert history.entries == ("a", "c")
+
+
+@pytest.mark.parametrize(
+    ("width", "expected"),
+    [
+        (1440, ResponsiveLayout()),
+        (1000, ResponsiveLayout(compact_context=True)),
+        (768, ResponsiveLayout(compact_navigation=True, compact_context=True, compact_chrome=True, narrow_chrome=True)),
+        (
+            390,
+            ResponsiveLayout(compact_navigation=True, compact_context=True, compact_chrome=True, narrow_chrome=True),
+        ),
+        (0, ResponsiveLayout()),
+    ],
+)
+def test_responsive_layout_thresholds(width: int, expected: ResponsiveLayout) -> None:
+    """Tablet and phone widths must collapse chrome instead of enforcing desktop minimums."""
+    assert responsive_layout(width) == expected
 
 
 def test_recents_are_bounded_deduplicated_and_favorites_preserved() -> None:
@@ -87,3 +111,52 @@ def test_page_and_class_builders_use_their_distinct_ops() -> None:
     )
     assert cls.op_type == "class.create"
     assert cls.payload["contentAst"] == [{"type": "text", "text": "Class"}]
+
+
+def test_initial_sidebar_selection_survives_refresh_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hidden compact sidebar must still open Inbox without redirecting later refreshes."""
+    pytest.importorskip("gi")
+    from notees_gtk.ui import window as window_module
+
+    store = SimpleNamespace(
+        nodes=lambda _workspace_id: [],
+        class_extends_edges=lambda: {},
+        child_positions=lambda _workspace_id: {},
+    )
+    shown: list[str] = []
+    window = SimpleNamespace(
+        _workspace_id="workspace",
+        _current_node_id=None,
+        _refreshing_sidebar=False,
+        _favorites=(),
+        _recents=(),
+        _prefs_loaded=False,
+        _client=None,
+        _history=NavigationHistory(),
+        _require_store=lambda: store,
+        _show_node=lambda node_id: (shown.append(node_id), setattr(window, "_current_node_id", node_id)),
+        _refresh_hub=lambda: None,
+        _refresh_tasks_hub=lambda: None,
+        _update_history_buttons=lambda: None,
+    )
+    sidebar = SimpleNamespace(selected_node=lambda: "inbox")
+
+    def set_nodes(*_args: object, **_kwargs: object) -> None:
+        window._open_node("inbox")
+
+    sidebar.set_nodes = set_nodes
+    sidebar.select_node = lambda _node_id: None
+    sidebar.unselect_cards = lambda: None
+    sidebar.unselect_graph = lambda: None
+    sidebar.unselect_tasks = lambda: None
+    window._sidebar = sidebar
+    window._open_node = MethodType(window_module.NoteesWindow._open_node, window)
+    monkeypatch.setattr(window_module.config_store, "save_recents", lambda _recents: None)
+
+    window_module.NoteesWindow._refresh_sidebar(window)
+    assert shown == ["inbox"]
+    assert window._history.entries == ("inbox",)
+
+    window_module.NoteesWindow._refresh_sidebar(window)
+    assert shown == ["inbox"]
+    assert window._history.entries == ("inbox",)

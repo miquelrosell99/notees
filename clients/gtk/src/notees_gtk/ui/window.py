@@ -147,6 +147,7 @@ from notees_gtk.ui.navigation_ops import (
     parse_deep_link,
     quick_capture_envelopes,
     recently_opened,
+    responsive_layout,
 )
 from notees_gtk.ui.operations_view import OperationsView
 from notees_gtk.ui.outline import embedded_outline
@@ -462,7 +463,11 @@ class NoteesWindow(Adw.ApplicationWindow):
         view_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         view_body.append(self._page_view)
         view_body.append(Gtk.Separator())
-        section_scroller = Gtk.ScrolledWindow(max_content_height=360, propagate_natural_height=True)
+        section_scroller = Gtk.ScrolledWindow(
+            max_content_height=360,
+            propagate_natural_height=True,
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+        )
         section_scroller.set_child(self._page_sections)
         view_body.append(section_scroller)
         self._content_stack.add_named(view_body, "view")
@@ -601,20 +606,35 @@ class NoteesWindow(Adw.ApplicationWindow):
             collapsed=False,
         )
 
-        self._edit_toggle = Gtk.ToggleButton(label="Edit")
+        self._edit_toggle = Gtk.ToggleButton(tooltip_text="Toggle edit mode")
+        edit_content = Gtk.Box(spacing=6)
+        self._edit_icon = Gtk.Image(icon_name="document-edit-symbolic", visible=False)
+        self._edit_label = Gtk.Label(label="Edit")
+        edit_content.append(self._edit_icon)
+        edit_content.append(self._edit_label)
+        self._edit_toggle.set_child(edit_content)
         self._edit_toggle.connect("toggled", self._on_edit_toggled)
         sharing_button = Gtk.Button(icon_name="system-users-symbolic", tooltip_text="Sharing and encryption")
         sharing_button.connect("clicked", self._on_sharing_clicked)
+        self._sharing_button = sharing_button
         attach_button = Gtk.Button(icon_name="mail-attachment-symbolic", tooltip_text="Attach a file to this page")
         attach_button.connect("clicked", self._on_attach_clicked)
         self._attach_button = attach_button
         self._record_button = Gtk.Button(icon_name="audio-input-microphone-symbolic", tooltip_text="Record voice")
         self._record_button.connect("clicked", self._on_record_clicked)
-        self._context_toggle = Gtk.Button(label="Properties", tooltip_text="Properties and classes")
+        self._context_toggle = Gtk.Button(tooltip_text="Properties and classes")
+        context_content = Gtk.Box(spacing=6)
+        self._context_icon = Gtk.Image(icon_name="document-properties-symbolic", visible=False)
+        self._context_label = Gtk.Label(label="Properties")
+        context_content.append(self._context_icon)
+        context_content.append(self._context_label)
+        self._context_toggle.set_child(context_content)
         self._context_toggle.connect("clicked", self._on_context_toggled)
         settings_button = Gtk.Button(icon_name="preferences-system-symbolic", tooltip_text="Workspace settings")
         settings_button.connect("clicked", self._show_operations)
+        self._settings_button = settings_button
         content_bar = Adw.HeaderBar(show_title=False)
+        self._content_bar = content_bar
         sidebar_toggle = Gtk.Button(icon_name="sidebar-show-symbolic", tooltip_text="Toggle navigation")
         content_bar.pack_start(sidebar_toggle)
         self._back_button = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back (Alt+Left)")
@@ -2550,6 +2570,10 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
         finally:
             self._refreshing_sidebar = False
+        if self._current_node_id is None:
+            selected_node_id = self._sidebar.selected_node()
+            if selected_node_id is not None:
+                self._open_node(selected_node_id)
         self._refresh_hub()
         self._refresh_tasks_hub()
 
@@ -3089,21 +3113,33 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _sync_responsive_layout(self) -> bool:
         width = self._navigation_split.get_width()
-        compact = 0 < width < 900
-        if compact != self._compact_navigation:
-            self._compact_navigation = compact
-            self._navigation_split.set_collapsed(compact)
-            self._sidebar_page.set_visible(not compact)
-            if compact:
+        layout = responsive_layout(width)
+        if layout.compact_navigation != self._compact_navigation:
+            self._compact_navigation = layout.compact_navigation
+            self._navigation_split.set_collapsed(layout.compact_navigation)
+            self._sidebar_page.set_visible(not layout.compact_navigation)
+            if layout.compact_navigation:
                 self._navigation_split.set_show_content(True)
             self._page_view.reset_scroll()
             self._editor.reset_scroll()
-        compact_context = 0 < width < 1200
-        if compact_context != self._compact_context:
-            self._compact_context = compact_context
-            self._context_split.set_collapsed(compact_context)
-            if compact_context:
+        if layout.compact_context != self._compact_context:
+            self._compact_context = layout.compact_context
+            self._context_split.set_collapsed(layout.compact_context)
+            if layout.compact_context:
                 self._context_split.set_show_sidebar(False)
+        node_chrome = self._content_stack.get_visible_child_name() in {"view", "edit"}
+        self._record_button.set_visible(node_chrome and not layout.compact_chrome)
+        self._attach_button.set_visible(node_chrome and not layout.compact_chrome)
+        self._favorite_button.set_visible(node_chrome and not layout.compact_chrome)
+        self._sharing_button.set_visible(not layout.compact_chrome)
+        self._settings_button.set_visible(not layout.compact_chrome)
+        self._back_button.set_visible(not layout.narrow_chrome)
+        self._forward_button.set_visible(not layout.narrow_chrome)
+        self._content_bar.set_decoration_layout(":close" if layout.narrow_chrome else None)
+        self._edit_icon.set_visible(layout.compact_chrome)
+        self._edit_label.set_visible(not layout.compact_chrome)
+        self._context_icon.set_visible(layout.compact_chrome)
+        self._context_label.set_visible(not layout.compact_chrome)
         return True
 
     def _on_sidebar_toggle(self, *_args: object) -> None:

@@ -13,12 +13,14 @@ from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
 __all__ = [
     "DeepLinkTarget",
     "NavigationHistory",
+    "ResponsiveLayout",
     "class_create_envelope",
     "deep_link_uri",
     "parse_deep_link",
     "object_create_envelope",
     "quick_capture_envelopes",
     "recently_opened",
+    "responsive_layout",
 ]
 
 
@@ -28,6 +30,27 @@ class DeepLinkTarget:
 
     node_id: str
     workspace_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ResponsiveLayout:
+    """Width-driven chrome states; an unmeasured window keeps full chrome."""
+
+    compact_navigation: bool = False
+    compact_context: bool = False
+    compact_chrome: bool = False
+    narrow_chrome: bool = False
+
+
+def responsive_layout(width: int) -> ResponsiveLayout:
+    """Return the native shell's desktop, compact, and narrow states."""
+    measured = width > 0
+    return ResponsiveLayout(
+        compact_navigation=measured and width < 900,
+        compact_context=measured and width < 1200,
+        compact_chrome=measured and width < 900,
+        narrow_chrome=measured and width < 900,
+    )
 
 
 def deep_link_uri(workspace_id: str, node_id: str) -> str:

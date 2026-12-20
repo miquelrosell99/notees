@@ -8,7 +8,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, GLib, Gtk
 
 from notees_gtk.ui.comments_ops import VersionRecord
 from notees_gtk.ui.page_toc import TocEntry
@@ -44,9 +44,25 @@ class PageSections(Gtk.Box):
         self._on_error = on_error
         self._stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(stack=self._stack)
-        self.append(switcher)
+        self._switcher_scroller = Gtk.ScrolledWindow(
+            hexpand=True,
+            hscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+            vscrollbar_policy=Gtk.PolicyType.NEVER,
+            propagate_natural_width=False,
+            child=switcher,
+        )
+        self.append(self._switcher_scroller)
+        self._page_titles = Gtk.StringList()
+        self._picker = Gtk.DropDown(model=self._page_titles, visible=False)
+        self._picker.connect("notify::selected", self._on_picker_selected)
+        self.append(self._picker)
         self.append(self._stack)
         self._pages: list[Gtk.Widget] = []
+        self._page_ids: list[str] = []
+        self._compact = False
+        self._responsive_source_id = GLib.timeout_add(250, self._sync_responsive_layout)
+        self.connect("map", self._on_map)
+        self.connect("unrealize", self._on_unrealize)
 
     def show_node(
         self,
@@ -62,6 +78,8 @@ class PageSections(Gtk.Box):
         for page in self._pages:
             self._stack.remove(page)
         self._pages = []
+        self._page_ids = []
+        self._page_titles.splice(0, self._page_titles.get_n_items(), [])
         self._add_page("comments", "Comments", self._comments_section(node_id, comments))
         self._add_page("history", "History", self._history_section(history))
         self._add_page("backlinks", "Backlinks", self._lazy_section("Backlinks", "No backlinks yet", backlinks))
@@ -87,11 +105,50 @@ class PageSections(Gtk.Box):
         self._add_page("contents", "Contents", contents)
 
     def _add_page(self, name: str, title: str, child: Gtk.Widget) -> None:
-        page = self._stack.add_titled(child, name, title)
-        self._pages.append(page)
+        if isinstance(child, Adw.ExpanderRow):
+            container = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            container.append(child)
+            child = container
+        self._stack.add_titled(child, name, title)
+        self._pages.append(child)
+        self._page_ids.append(name)
+        self._page_titles.append(title)
+
+    def _on_picker_selected(self, _picker: Gtk.DropDown, _param: object) -> None:
+        index = int(self._picker.get_selected())
+        if 0 <= index < len(self._page_ids):
+            self._stack.set_visible_child_name(self._page_ids[index])
+
+    def _sync_responsive_layout(self) -> bool:
+        width = self.get_width()
+        compact = 0 < width < 600
+        if compact != self._compact:
+            self._compact = compact
+            self._switcher_scroller.set_visible(not compact)
+            self._picker.set_visible(compact)
+        if compact:
+            visible = self._stack.get_visible_child_name()
+            if visible in self._page_ids:
+                self._picker.set_selected(self._page_ids.index(visible))
+        return True
+
+    def _on_map(self, *_args: object) -> None:
+        if not self._responsive_source_id:
+            self._responsive_source_id = GLib.timeout_add(250, self._sync_responsive_layout)
+
+    def _on_unrealize(self, *_args: object) -> None:
+        if self._responsive_source_id:
+            GLib.source_remove(self._responsive_source_id)
+            self._responsive_source_id = 0
 
     def _composer(self, parent_id: str, placeholder: str) -> list[Gtk.Widget]:
-        entry = Gtk.Entry(placeholder_text=placeholder, activates_default=True)
+        entry = Gtk.Entry(
+            placeholder_text=placeholder,
+            activates_default=True,
+            width_chars=1,
+            max_width_chars=40,
+            hexpand=True,
+        )
         entry.update_property([Gtk.AccessibleProperty.LABEL], [placeholder])
         add = Gtk.Button(label="Send", halign=Gtk.Align.END, tooltip_text=placeholder)
         add.connect("clicked", lambda _button: self._add_comment(parent_id, entry))
