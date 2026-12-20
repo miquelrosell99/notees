@@ -128,7 +128,7 @@ overlay/widget behavior still needs an Android device pass.
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
 | Collections | Outline/cards/table/board/calendar | Native list/card/table/kanban/calendar | Present |
 | Pivot/Gantt/local graph | Secondary collection modes | Workspace graph only | Open |
-| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting and generic date-zoomed group-by shipped for list/cards/table; ranked board open | Partial |
+| Sort/group/rank | Multi-sort/group-by/ranked board | Multi-level sorting, generic date-zoomed group-by, and ranked board ordering/moves shipped; WIP limits and schema-option column reorder open | Partial |
 | Tasks | Buckets/projects/recurrence | Buckets/create/edit/reminders | Recurrence open |
 | Journal/calendar | Feed + day/week/month/year/agenda | Continuous journal + month picker | Advanced calendar open |
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
@@ -654,6 +654,33 @@ overlay/widget behavior still needs an Android device pass.
   `09g4-grouped-table.png` show readable groups and intact shrink-wrapped
   bodies at all three widths. The final group-only walk finishes with
   `stepFailed=false`.
+
+## Ranked board continuation
+
+- Kanban now supports device-local Ranked order through an ordinary
+  finite-number `Board rank` schema. Automatic removes only the local binding.
+  Ranked columns sort by rank then UUID, with unranked cards trailing by
+  creation then UUID. Effective property rows and schema defaults determine
+  select membership, and collapsed columns persist per surface.
+- Touch drags and Alt+arrow keys share one move engine: cross-column moves
+  write group and rank together, None clears both, same-column moves write
+  rank only, and multi-select columns merge the target. Midpoint allocation
+  falls back to evenly spaced full-column rebalancing when needed. The
+  `emitLocalBatch` seam records one undo entry for the whole gesture.
+- Eight rank tests cover midpoints, deterministic order, cross/None moves,
+  multi-select, defaults, rebalancing, and one-entry undo/redo. Three widget
+  tests cover ranked Alt-arrow movement, real drag writes, and persistent
+  collapse state. All 24 focused rank/collection tests pass; full
+  `flutter test` passes 1,729 tests and `flutter analyze` is clean.
+- The strict real walk enables Ranked, drags Submit the expense report to
+  Doing, verifies the option UUID, rank, and one history entry, then restores
+  Pending and removes the probe schema. Reviewed
+  `captures/after-ranked-board/09b1-ranked-board.png`,
+  `09b1-ranked-board-tablet.png`, `09b1-ranked-board-desktop.png`,
+  `09b2-ranked-move.png`, `09b2-ranked-move-tablet.png`, and
+  `09b2-ranked-move-desktop.png` show the canonical select columns and the
+  card landing in Doing at every width. The final board-only walk finishes
+  with `stepFailed=false`.
 
 ## Final verification
 

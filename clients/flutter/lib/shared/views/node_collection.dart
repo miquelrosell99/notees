@@ -31,6 +31,11 @@ class NodeCollection extends StatefulWidget {
     this.dateFormat,
     this.propertySchemas = const {},
     this.nodeIndex = const {},
+    this.surfaceKey = 'collection',
+    this.onEnsureRankSchema,
+    this.onMoveCard,
+    this.onBoardChanged,
+    this.carriedPropertyKeys,
   });
 
   final NodeViewMode mode;
@@ -49,6 +54,11 @@ class NodeCollection extends StatefulWidget {
 
   final Map<String, Property> propertySchemas;
   final Map<String, Node> nodeIndex;
+  final String surfaceKey;
+  final BoardRankSchemaLoader? onEnsureRankSchema;
+  final BoardCardMove? onMoveCard;
+  final Future<void> Function()? onBoardChanged;
+  final Set<String>? carriedPropertyKeys;
 
   @override
   State<NodeCollection> createState() => _NodeCollectionState();
@@ -101,6 +111,7 @@ class _NodeCollectionState extends State<NodeCollection> {
                   fields: availableCollectionGroupFields(
                     widget.nodes,
                     widget.propertySchemas,
+                    carriedPropertyKeys: widget.carriedPropertyKeys,
                   ),
                   propertySchemas: widget.propertySchemas,
                   onChanged: (spec) => setState(() => _groupSpec = spec),
@@ -120,6 +131,7 @@ class _NodeCollectionState extends State<NodeCollection> {
                   fields: availableCollectionSortFields(
                     widget.nodes,
                     widget.propertySchemas,
+                    carriedPropertyKeys: widget.carriedPropertyKeys,
                   ),
                   propertySchemas: widget.propertySchemas,
                   onChanged: (specs) => setState(() => _sortSpecs = specs),
@@ -201,6 +213,13 @@ class _NodeCollectionState extends State<NodeCollection> {
         favoriteUuids: widget.favoriteUuids,
         onFavoriteToggle: widget.onFavoriteToggle,
         dateFormat: widget.dateFormat,
+        propertySchemas: widget.propertySchemas,
+        nodeIndex: widget.nodeIndex,
+        surfaceKey: widget.surfaceKey,
+        onEnsureRankSchema: widget.onEnsureRankSchema,
+        onMoveCard: widget.onMoveCard,
+        onBoardChanged: widget.onBoardChanged,
+        carriedPropertyKeys: widget.carriedPropertyKeys,
       ),
       NodeViewMode.calendar => NodeCalendarView(
         nodes: nodes,

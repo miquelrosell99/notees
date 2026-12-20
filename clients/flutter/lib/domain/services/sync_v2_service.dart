@@ -76,12 +76,10 @@ class SyncV2Service {
        _cache = NodeCacheRepository(database),
        _clock = HlcClock(),
        _relay = RelayClient(dio: dio),
-       _snapshotChunkThreshold =
-           snapshotChunkThreshold ?? 48 * 1024 * 1024,
+       _snapshotChunkThreshold = snapshotChunkThreshold ?? 48 * 1024 * 1024,
        _snapshotPartSize = snapshotPartSize ?? 64 * 1024 * 1024,
        _snapshotUploadLimit = snapshotUploadLimit ?? 256 * 1024 * 1024,
-       _snapshotCompactThreshold =
-           snapshotCompactThreshold ?? 32 * 1024 * 1024,
+       _snapshotCompactThreshold = snapshotCompactThreshold ?? 32 * 1024 * 1024,
        _snapshotSelfHealBehindOps = snapshotSelfHealBehindOps ?? 10000,
        _autoUploadGate = autoUploadGate ?? _allowAutoUpload;
 
@@ -426,6 +424,46 @@ class SyncV2Service {
     return op;
   }
 
+  Future<void> emitLocalBatch({
+    required String verb,
+    required List<UndoOpSpec> ops,
+    String? coalesceKey,
+  }) async {
+    if (ops.isEmpty) return;
+    final undo = <UndoOpSpec>[];
+    final redo = <UndoOpSpec>[];
+    final affected = <String>{};
+    var invertible = false;
+    for (final op in ops) {
+      final envelope = await _buildEnvelope(
+        opType: op.opType,
+        payload: op.payload,
+        affectedNodeIds: op.affectedNodeIds,
+      );
+      final inverse = await invertEnvelope(envelope, _cache);
+      if (inverse != null) {
+        invertible = true;
+        undo.insertAll(0, inverse.undo);
+        redo.addAll(inverse.redo);
+      }
+      await _outbox.enqueue(envelope);
+      await _applyAndRecordLocal([envelope]);
+      affected.addAll(op.affectedNodeIds);
+    }
+    if (invertible) {
+      undoJournal.record(
+        UndoEntry(
+          verb: verb,
+          at: DateTime.now(),
+          undo: undo,
+          redo: redo,
+          affectedNodeIds: affected.toList(),
+          coalesceKey: coalesceKey,
+        ),
+      );
+    }
+  }
+
   /// The enqueue-time local echo: applies locally produced envelopes to the
   /// derived cache and records them as locally applied — WITHOUT touching
   /// the push watermark (that advances only when the server acks, in
@@ -465,8 +503,9 @@ class SyncV2Service {
     if (carried == null || !carried.contains(classId)) return;
     final bindings = await _cache.classPropertyDefaultsOf(classId);
     if (bindings.isEmpty) return;
-    final authored = (await _cache.getEffectiveProperties(nodeUuid))
-        .where((row) => row.source == 'authored');
+    final authored = (await _cache.getEffectiveProperties(
+      nodeUuid,
+    )).where((row) => row.source == 'authored');
     for (final binding in bindings) {
       final defaultJson = jsonEncode(binding.defaultValue);
       for (final row in authored) {
@@ -541,7 +580,9 @@ class SyncV2Service {
         // always holds a key (custody resolves or refuses loud before a
         // server-attached sync runs); serverless mode never reaches here.
         if (_workspaceKey == null) {
-          throw StateError('push without a workspace key (E2EE is the only mode)');
+          throw StateError(
+            'push without a workspace key (E2EE is the only mode)',
+          );
         }
         final keyring = _keyringCrypto;
         final wireEnvelopes = await Future.wait(
@@ -555,8 +596,9 @@ class SyncV2Service {
         await _relay.pushBatch(
           wireEnvelopes,
           actorId: envelopes.first.actorId,
-          writeCapability:
-              firstKeyId != null ? keyring?.keyring.writeCapabilityFor(firstKeyId) : null,
+          writeCapability: firstKeyId != null
+              ? keyring?.keyring.writeCapabilityFor(firstKeyId)
+              : null,
         );
         await _applyLocalAndRecord(envelopes);
         await _outbox.removeAll(ids);
@@ -788,7 +830,9 @@ class SyncV2Service {
             );
           }
           try {
-            final snapshotKey = _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ?? _workspaceKey!;
+            final snapshotKey =
+                _keyringCrypto?.keyring.epochKeys[snapshot.keyEpoch] ??
+                _workspaceKey!;
             await decryptBytesToFile(snapshotKey, sealedPath, plainPath);
           } on SecretBoxAuthenticationError catch (e) {
             throw SyncV2Exception(
@@ -1001,7 +1045,10 @@ class SyncV2Service {
         final newEpoch = envelope.payload['newEpoch'];
         final currentEpoch = _keyringCrypto?.activeEpoch ?? _activeKeyEpoch;
         if (newEpoch is int && newEpoch > currentEpoch) {
-          onKeyEpochRotate?.call(newEpoch, envelope.payload['reason'] as String? ?? 'manual');
+          onKeyEpochRotate?.call(
+            newEpoch,
+            envelope.payload['reason'] as String? ?? 'manual',
+          );
         }
       }
       try {
@@ -1035,7 +1082,9 @@ class SyncV2Service {
   /// this device's own plaintext rows alongside `$e` rows, so rebuild opens
   /// `$e` rows and passes local plaintext rows through. A null key is only
   /// the serverless local mode; a sealed envelope there fails loud.
-  Future<List<OperationEnvelope>> _decryptWireForApply(List<WireEnvelope> envelopes) async {
+  Future<List<OperationEnvelope>> _decryptWireForApply(
+    List<WireEnvelope> envelopes,
+  ) async {
     final key = _workspaceKey;
     if (key == null) {
       throw StateError(
@@ -1064,9 +1113,7 @@ class SyncV2Service {
     }
     final keyring = _keyringCrypto;
     if (keyring != null) {
-      return Future.wait(
-        entries.map((e) => keyring.decryptLegacyEnvelope(e)),
-      );
+      return Future.wait(entries.map((e) => keyring.decryptLegacyEnvelope(e)));
     }
     return Future.wait(entries.map((e) => decryptLegacyEnvelope(key, e)));
   }
@@ -1288,14 +1335,16 @@ class SyncV2Service {
   void _runWsWork(Future<void> work) {
     _pendingWsWork.add(work);
     unawaited(
-      work.then<void>(
-        (_) {},
-        onError: (Object error) {
-          lastRealtimeError = error.toString();
-          onRealtimeError?.call(lastRealtimeError!);
-          debugPrint('SyncV2Service: realtime work failed: $error');
-        },
-      ).whenComplete(() => _pendingWsWork.remove(work)),
+      work
+          .then<void>(
+            (_) {},
+            onError: (Object error) {
+              lastRealtimeError = error.toString();
+              onRealtimeError?.call(lastRealtimeError!);
+              debugPrint('SyncV2Service: realtime work failed: $error');
+            },
+          )
+          .whenComplete(() => _pendingWsWork.remove(work)),
     );
   }
 
@@ -1350,8 +1399,7 @@ class SyncV2Service {
       final frame = _wsBuffer.removeAt(0);
       try {
         final envelopes = [
-          for (final raw in frame.envelopes)
-            WireEnvelope.fromJson(raw),
+          for (final raw in frame.envelopes) WireEnvelope.fromJson(raw),
         ];
         final stats = await _applyServerEnvelopes(
           RelayAppliers(_cache),
@@ -1425,7 +1473,9 @@ class SyncV2Service {
     }
   }
 
-  PrunedRebuildSkippedException _prunedRebuildError(LatestSnapshotResponse meta) {
+  PrunedRebuildSkippedException _prunedRebuildError(
+    LatestSnapshotResponse meta,
+  ) {
     final detail = meta.prunedEnvelopeCount != null
         ? '${meta.prunedEnvelopeCount} pruned envelope(s), oldest surviving '
               'seq ${meta.oldestSeq ?? 'none'}'
@@ -1550,7 +1600,8 @@ class SyncV2Service {
       _maybeScheduleVerifiedRebuild(meta, cursorSeq, verifiedSeq);
       return;
     }
-    final newerThanServer = !meta.hasSnapshot || cursorSeq > (meta.upToSeq ?? 0);
+    final newerThanServer =
+        !meta.hasSnapshot || cursorSeq > (meta.upToSeq ?? 0);
     final uploaded = await _watermarks.getUploadedSnapshotSeq(workspaceId);
     final newerThanUploaded = uploaded == null || cursorSeq > uploaded;
     if (!newerThanServer || !newerThanUploaded) return;
@@ -1593,8 +1644,10 @@ class SyncV2Service {
   Future<bool> _uploadSnapshotPipeline(String workspaceId, int upToSeq) async {
     final tempDir = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    final sealedPath =
-        join(tempDir.path, 'notees_snapshot_upload_$stamp.sealed');
+    final sealedPath = join(
+      tempDir.path,
+      'notees_snapshot_upload_$stamp.sealed',
+    );
     try {
       final buildPath = await _cache.buildV2SnapshotFile(workspaceId);
       if (buildPath == null) return false;
@@ -1787,9 +1840,7 @@ class SyncV2Service {
     List<String> affectedNodeIds,
   ) async {
     if (opType == 'object.delete') {
-      final ids = await _cache.subtreeUuidsFor([
-        payload['objectId'] as String,
-      ]);
+      final ids = await _cache.subtreeUuidsFor([payload['objectId'] as String]);
       if (ids.length > 10000) {
         throw const SyncV2Exception(
           'Cannot delete a subtree with more than 10,000 nodes in one operation.',
@@ -1829,7 +1880,11 @@ class SyncV2Service {
       deviceId: _clientId,
       client: 'flutter',
       hlc: _clock.advance(),
-      affectedNodeIds: await _authorAffectedNodeIds(opType, payload, affectedNodeIds),
+      affectedNodeIds: await _authorAffectedNodeIds(
+        opType,
+        payload,
+        affectedNodeIds,
+      ),
       opType: opType,
       payload: payload,
       timestamp: DateTime.now().toUtc().toIso8601String(),
@@ -1847,9 +1902,7 @@ class SyncV2Service {
   }
 
   Future<UndoEntry?> _captureUndoEntry(OperationEnvelope envelope) {
-    return _captureUndo
-        ? invertEnvelope(envelope, _cache)
-        : Future.value(null);
+    return _captureUndo ? invertEnvelope(envelope, _cache) : Future.value(null);
   }
 
   Future<void> _applyUndoSpecs(List<UndoOpSpec> specs) async {
@@ -1890,9 +1943,16 @@ class SyncV2Service {
     required Map<String, dynamic> payload,
     required List<String> affectedNodeIds,
   }) async {
-    if (opType == 'object.update' && payload['contentAst'] is List && payload['textSplice'] == null) {
-      final nextAst = (payload['contentAst'] as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
-      final splice = await _cache.buildTextSplice(payload['objectId'] as String, nextAst);
+    if (opType == 'object.update' &&
+        payload['contentAst'] is List &&
+        payload['textSplice'] == null) {
+      final nextAst = (payload['contentAst'] as List)
+          .map((e) => (e as Map).cast<String, dynamic>())
+          .toList();
+      final splice = await _cache.buildTextSplice(
+        payload['objectId'] as String,
+        nextAst,
+      );
       if (splice != null) payload = {...payload, 'textSplice': splice};
     }
     final envelope = await _buildEnvelope(
@@ -1918,19 +1978,18 @@ class SyncV2Service {
     required String mimeType,
     required int size,
     required String originalName,
-  }) =>
-      emitLocal(
-        opType: 'asset.attach',
-        payload: OperationPayloads.assetAttach(
-          objectId: objectId,
-          assetId: assetId,
-          hash: hash,
-          mimeType: mimeType,
-          size: size,
-          originalName: originalName,
-        ),
-        affectedNodeIds: [objectId, assetId],
-      );
+  }) => emitLocal(
+    opType: 'asset.attach',
+    payload: OperationPayloads.assetAttach(
+      objectId: objectId,
+      assetId: assetId,
+      hash: hash,
+      mimeType: mimeType,
+      size: size,
+      originalName: originalName,
+    ),
+    affectedNodeIds: [objectId, assetId],
+  );
 
   /// User-defined class ORDER (class.reorder, display-only LWW-by-arrival):
   /// writes the node's full ordered member list; the applier keeps ordered
@@ -1940,15 +1999,14 @@ class SyncV2Service {
   Future<OperationEnvelope> reorderClasses({
     required String objectId,
     required List<String> classIds,
-  }) =>
-      emitLocal(
-        opType: 'class.reorder',
-        payload: OperationPayloads.classReorder(
-          objectId: objectId,
-          classIds: classIds,
-        ),
-        affectedNodeIds: [objectId],
-      );
+  }) => emitLocal(
+    opType: 'class.reorder',
+    payload: OperationPayloads.classReorder(
+      objectId: objectId,
+      classIds: classIds,
+    ),
+    affectedNodeIds: [objectId],
+  );
 
   /// Bullet-button writes: sets a property value at [idx] (0 = the
   /// single-value slot). Applied locally, push kicked off on the next flush
@@ -1959,17 +2017,16 @@ class SyncV2Service {
     required String propertySchemaId,
     required dynamic value,
     int idx = 0,
-  }) =>
-      emitLocal(
-        opType: 'property.set',
-        payload: OperationPayloads.propertySet(
-          objectId: objectId,
-          propertySchemaId: propertySchemaId,
-          value: value,
-          idx: idx,
-        ),
-        affectedNodeIds: [objectId],
-      );
+  }) => emitLocal(
+    opType: 'property.set',
+    payload: OperationPayloads.propertySet(
+      objectId: objectId,
+      propertySchemaId: propertySchemaId,
+      value: value,
+      idx: idx,
+    ),
+    affectedNodeIds: [objectId],
+  );
 
   /// Bullet-button writes: clears the property slot at [idx] (the
   /// "None" row of the value-display sheet).
@@ -1978,17 +2035,16 @@ class SyncV2Service {
     required String propertySchemaId,
     String? elementId,
     int idx = 0,
-  }) =>
-      emitLocal(
-        opType: 'property.unset',
-        payload: OperationPayloads.propertyUnset(
-          objectId: objectId,
-          propertySchemaId: propertySchemaId,
-          elementId: elementId,
-          idx: idx,
-        ),
-        affectedNodeIds: [objectId],
-      );
+  }) => emitLocal(
+    opType: 'property.unset',
+    payload: OperationPayloads.propertyUnset(
+      objectId: objectId,
+      propertySchemaId: propertySchemaId,
+      elementId: elementId,
+      idx: idx,
+    ),
+    affectedNodeIds: [objectId],
+  );
 
   /// The node-alias write (SCHEMA.md "Node aliases"): point [objectId]'s
   /// `aliasedNodeId` at [aliasedNodeId] — the main page the alias names —
@@ -2000,15 +2056,14 @@ class SyncV2Service {
   Future<OperationEnvelope> setAliasedNode({
     required String objectId,
     required String? aliasedNodeId,
-  }) =>
-      emitLocal(
-        opType: 'object.update',
-        payload: OperationPayloads.objectUpdate(
-          objectId: objectId,
-          aliasedNodeId: aliasedNodeId,
-        ),
-        affectedNodeIds: [objectId],
-      );
+  }) => emitLocal(
+    opType: 'object.update',
+    payload: OperationPayloads.objectUpdate(
+      objectId: objectId,
+      aliasedNodeId: aliasedNodeId,
+    ),
+    affectedNodeIds: [objectId],
+  );
 
   /// Rewrites the workspace (and optionally actor) id of all locally produced
   /// relay state: pending outbox envelopes, recorded operations and
@@ -2098,11 +2153,12 @@ class SyncV2Service {
         // a parented non-journal node embeds in the parent's body (the
         // Block role, the applier default; the intent states it explicitly
         // so the payload is self-describing).
-        final isEmbedded = !(op.isPage ||
-            op.isDaily ||
-            op.isMonthly ||
-            op.isYearly ||
-            op.parentUuid == null);
+        final isEmbedded =
+            !(op.isPage ||
+                op.isDaily ||
+                op.isMonthly ||
+                op.isYearly ||
+                op.parentUuid == null);
         // Title-is-content: `name` is only the initial text content when no
         // explicit contentAst is given (the builder wraps it in a single
         // text token; the editor path pre-parses markdown-ish markers here).
@@ -2248,7 +2304,11 @@ class SyncV2Service {
       deviceId: _clientId,
       client: 'flutter',
       hlc: hlc,
-      affectedNodeIds: await _authorAffectedNodeIds(opType, payload, affectedNodeIds),
+      affectedNodeIds: await _authorAffectedNodeIds(
+        opType,
+        payload,
+        affectedNodeIds,
+      ),
       opType: opType,
       payload: payload,
       timestamp: timestamp,
@@ -2313,10 +2373,11 @@ class SyncV2Service {
   }
 }
 
-
 /// Apply outcome of a server envelope batch.
 typedef _ApplyStats = ({int applied, Hlc maxHlc});
 
 /// One buffered realtime `ops` frame.
-typedef _WsOpsFrame =
-    ({List<Map<String, dynamic>> envelopes, Map<String, int> seqs});
+typedef _WsOpsFrame = ({
+  List<Map<String, dynamic>> envelopes,
+  Map<String, int> seqs,
+});

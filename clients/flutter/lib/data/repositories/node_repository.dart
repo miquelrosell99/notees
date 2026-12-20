@@ -14,7 +14,9 @@ import '../../domain/models/relay/store_errors.dart';
 import '../../domain/models/search_filters.dart';
 import '../../domain/services/srs.dart';
 import '../../domain/services/sync_v2_service.dart';
+import '../../domain/services/board_rank.dart';
 import '../../domain/services/table_grid.dart';
+import '../../domain/services/undo_journal.dart';
 import '../../domain/services/template_service.dart';
 import './node_cache_repository.dart';
 import '../models/breadcrumb_item.dart';
@@ -702,6 +704,51 @@ class NodeRepository {
     return outcome;
   }
 
+  Future<String> ensureBoardRankSchema([String? existingId]) async {
+    _requireCache();
+    if (existingId != null) {
+      final existing = await _cache!.getPropertySchema(existingId);
+      if (existing != null && existing.type == 'number') return existingId;
+    }
+    final existing = (await _cache!.getPropertySchemas()).where(
+      (schema) => schema.name == 'Board rank' && schema.type == 'number',
+    );
+    if (existing.isNotEmpty) return existing.first.uuid;
+    final created = await createPropertySchema(
+      name: 'Board rank',
+      type: 'number',
+    );
+    return created.uuid;
+  }
+
+  Future<void> moveBoardCard(List<BoardPropertyWrite> writes) async {
+    _requireCache();
+    if (writes.isEmpty) return;
+    await syncService!.emitLocalBatch(
+      verb: 'move card',
+      ops: [
+        for (final write in writes)
+          UndoOpSpec(
+            opType: write.unset ? 'property.unset' : 'property.set',
+            payload: write.unset
+                ? OperationPayloads.propertyUnset(
+                    objectId: write.objectId,
+                    propertySchemaId: write.schemaId,
+                    idx: write.idx,
+                  )
+                : OperationPayloads.propertySet(
+                    objectId: write.objectId,
+                    propertySchemaId: write.schemaId,
+                    value: write.value,
+                    idx: write.idx,
+                  ),
+            affectedNodeIds: [write.objectId],
+          ),
+      ],
+    );
+    await syncService!.flush();
+  }
+
   TableGridService get _tables => TableGridService(
     cache: _cache!,
     emit: (opType, payload, affectedNodeIds) => syncService!.emitLocal(
@@ -1088,7 +1135,9 @@ class NodeRepository {
     final hasBaseUpdate =
         trimmed != null || options != null || updateScope || updateTarget;
     if (!hasBaseUpdate && !updateDefault) {
-      throw ArgumentError('A property schema update requires at least one field');
+      throw ArgumentError(
+        'A property schema update requires at least one field',
+      );
     }
     final payload = !hasBaseUpdate
         ? OperationPayloads.propertySchemaUpdate(
@@ -1199,7 +1248,8 @@ class NodeRepository {
         numberPad: targetType == 'number' ? schema.numberPad : null,
         numberDecimals: targetType == 'number' ? schema.numberDecimals : null,
         numberRounding: targetType == 'number' ? schema.numberRounding : null,
-        display: targetType == 'select' ||
+        display:
+            targetType == 'select' ||
                 targetType == 'multi_select' ||
                 targetType == 'boolean'
             ? schema.display
@@ -1275,10 +1325,7 @@ class NodeRepository {
     await syncService!.flush();
   }
 
-  Future<void> assignNodeProperty(
-    String nodeUuid,
-    String propertyUuid,
-  ) async {
+  Future<void> assignNodeProperty(String nodeUuid, String propertyUuid) async {
     _requireCache();
     await syncService!.emitLocal(
       opType: 'property.assign',
@@ -1291,10 +1338,7 @@ class NodeRepository {
     await syncService!.flush();
   }
 
-  Future<void> emptyNodeProperty(
-    String nodeUuid,
-    String propertyUuid,
-  ) async {
+  Future<void> emptyNodeProperty(String nodeUuid, String propertyUuid) async {
     _requireCache();
     await syncService!.emitLocal(
       opType: 'property.empty',
@@ -1307,25 +1351,21 @@ class NodeRepository {
     await syncService!.flush();
   }
 
-  Future<void> removeNodeProperty(
-    String nodeUuid,
-    String propertyUuid,
-  ) async {
+  Future<void> removeNodeProperty(String nodeUuid, String propertyUuid) async {
     _requireCache();
     final rows = await _cache!.getEffectiveProperties(nodeUuid);
     for (final row in rows.where(
-      (row) =>
-          row.propertySchemaId == propertyUuid && row.source == 'authored',
+      (row) => row.propertySchemaId == propertyUuid && row.source == 'authored',
     )) {
       await syncService!.unsetPropertyValue(
         objectId: nodeUuid,
         propertySchemaId: propertyUuid,
         elementId:
             RegExp(
-                  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
-                ).hasMatch(row.elementId)
-                ? row.elementId
-                : null,
+              r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+            ).hasMatch(row.elementId)
+            ? row.elementId
+            : null,
         idx: row.idx,
       );
     }

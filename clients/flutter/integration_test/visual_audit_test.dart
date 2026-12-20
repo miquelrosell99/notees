@@ -523,6 +523,126 @@ Future<void> main() async {
       return;
     }
 
+    await step('ranked board', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      Future<void> captureBoard(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      final expense = (await repo.searchNodes('Submit the expense report'))
+          .singleWhere((node) => node.displayName == 'Submit the expense report');
+      await auth.syncService!.emitLocal(
+        opType: 'workspace.feature.set',
+        payload: OperationPayloads.workspaceFeatureSet(
+          feature: 'tasks',
+          enabled: true,
+        ),
+        affectedNodeIds: const [],
+      );
+      final statusSchema = await repo.fetchPropertySchema(
+        SystemPropertyUuids.taskStatus,
+      );
+      final doingOption = statusSchema!.options.singleWhere(
+        (option) => option.name == 'Doing',
+      );
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.search);
+      await waitUntil(tester, () => tester.any(find.byTooltip('Change view')));
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Submit the expense report',
+      );
+      await waitUntil(
+        tester,
+        () => tester.any(find.byTooltip('Change view')),
+      );
+      await tester.tap(find.byTooltip('Change view'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Kanban'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('board-card-order'))),
+      );
+      await tester.tap(find.byKey(const ValueKey('board-card-order')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('board-order-ranked')));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text('Ranked'), findsOneWidget);
+      await captureBoard('09b1-ranked-board', '390x844');
+      await captureBoard('09b1-ranked-board-tablet', '768x1024');
+      await captureBoard('09b1-ranked-board-desktop', '1440x900');
+      auth.syncService!.undoJournal.clear();
+      final card = find.byKey(ValueKey('board-card-${expense.uuid}'));
+      final column = find.byKey(
+        ValueKey(
+          'board-column-prop:${SystemPropertyUuids.taskStatus}:${doingOption.uuid}',
+        ),
+      );
+      await Scrollable.ensureVisible(
+        tester.element(card),
+        alignment: 0.35,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final gesture = await tester.startGesture(tester.getCenter(card));
+      await tester.pump(const Duration(milliseconds: 400));
+      await Scrollable.ensureVisible(
+        tester.element(column),
+        alignment: 0.35,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.moveTo(tester.getCenter(column));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 1200));
+      final moved = await repo.fetchNode(expense.uuid);
+      expect(moved.properties[SystemPropertyUuids.taskStatus], doingOption.uuid);
+      final rankId = auth.syncService!.undoJournal.history.isEmpty
+          ? null
+          : (await repo.fetchPropertySchemas())
+                .where((schema) => schema.name == 'Board rank')
+                .firstOrNull
+                ?.uuid;
+      expect(rankId, isNotNull);
+      expect(moved.properties[rankId], isNotNull);
+      expect(auth.syncService!.undoJournal.history, hasLength(1));
+      await captureBoard('09b2-ranked-move', '390x844');
+      await captureBoard('09b2-ranked-move-tablet', '768x1024');
+      await captureBoard('09b2-ranked-move-desktop', '1440x900');
+
+      final pendingOption = statusSchema.options.singleWhere(
+        (option) => option.name == 'Pending',
+      );
+      await auth.syncService!.setPropertyValue(
+        objectId: expense.uuid,
+        propertySchemaId: SystemPropertyUuids.taskStatus,
+        value: pendingOption.uuid,
+      );
+      await auth.syncService!.unsetPropertyValue(
+        objectId: expense.uuid,
+        propertySchemaId: rankId!,
+      );
+      await auth.syncService!.emitLocal(
+        opType: 'propertySchema.delete',
+        payload: OperationPayloads.propertySchemaDelete(
+          propertySchemaId: rankId,
+        ),
+        affectedNodeIds: [rankId],
+      );
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_BOARD_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the ranked board walk must complete every step',
+      );
+      return;
+    }
+
     if (env['NOTEES_AUDIT_TABLE_ONLY'] != '1') {
       await step('editor (today or first page)', () async {
       Future<void> openToday() async {
