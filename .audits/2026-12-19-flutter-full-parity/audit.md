@@ -120,7 +120,7 @@ overlay/widget behavior still needs an Android device pass.
 | Tables-as-blocks | Full cell editing/scaffold | Ordinary node tree, no grid editor | Open |
 | Templates | Bind/instantiate/apply/variables | No complete native flow | Open |
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
-| Page context | Local graph/TOC/activity/history/comments | Native comments + lazy offline history/snapshot restore shipped; local graph/TOC/activity open | Partial |
+| Page context | Local graph/TOC/activity/history/comments | Native TOC/activity/comments + lazy offline history/snapshot restore shipped; local graph open | Partial |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
 | Properties | Full typed editors + assignment/history | Basic typed cells | Large gap |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
@@ -213,6 +213,28 @@ overlay/widget behavior still needs an Android device pass.
   the editor reserves bottom scroll clearance for it. The strict editor walk
   completes with `stepFailed=false`; its real Restore gesture appends exactly
   one new operation before the editor reloads.
+
+## Heading navigation and activity continuation
+
+- The Table of content derives only explicit `heading` tokens in true child
+  order, nests one level through heading ancestry, and jumps by revealing
+  collapsed ancestors and scrolling the block into view. Plain one-liners stay
+  out of the TOC. Activity uses the open node's own Created/Edited columns,
+  showing Edited only when it postdates creation.
+- The page loader now resolves descendants through ONE recursive SQLite read,
+  preserving sibling order and preventing cycles without per-node queries.
+  Heading tokens render as visible rich text and round-trip through editor
+  Markdown with inline marks intact.
+- Nine focused tests cover the Markdown round-trip, heading-only derivation,
+  nested SQLite loading, body rendering, jump callbacks, empty hiding,
+  Created/Edited conditions, relative stamps, and Activity disclosure.
+  `flutter analyze` is clean and the full `flutter test` suite passes 1,629 tests.
+- Real TOC-jump and Activity evidence lives in
+  `captures/after-page-navigation/02h6-toc.png`, `02h7-toc-tablet.png`,
+  `02h7b-toc-desktop.png`, and `02h8-activity.png`. The body and TOC both show the seeded heading hierarchy;
+  no blank heading rows remain. The post-rebase strict editor walk completes
+  with `stepFailed=false`, covering the real TOC jump, Activity, comments,
+  snapshot restore, reading modes, selection, paste/join, and query/shelve flows.
 
 ## Final verification
 

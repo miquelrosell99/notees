@@ -416,6 +416,11 @@ class Node {
     );
   }
 
+  Node copyWithChildren(List<Node> nextChildren) => Node.fromJson({
+    ...toJson(),
+    'children': nextChildren.map((child) => child.toJson()).toList(),
+  });
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'uuid': uuid,

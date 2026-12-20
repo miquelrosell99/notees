@@ -13,8 +13,9 @@ predating this file.
   - Verification: 330 store/convergence tests plus focused outline/icon/context tests; live GTK create/edit/save and property writes with independent CLI readback; a GTK-produced checkpoint restored into Chromium with all children/properties and zero errors; final 1440/768/390 captures. Full GTK gate: 1,962 passed / 4 skipped, ruff and mypy clean.
   - Files: `clients/gtk/{src,tests,README.md,CHANGELOG.md,docs}`, `.audits/2026-12-19-gtk-web-parity/`, `docs/{feature-status.md}`, `CHANGELOG.md`.
 
-## 2026-12-19
-
+- **feat(flutter): add heading navigation and node-scoped activity.** The page context now derives a heading-only Table of content with one-level ancestry and scroll-to-block jumps, plus Created/Edited stamps scoped to the open node. Heading tokens preserve their content and inline marks through the editor's Markdown round-trip.
+  - Verification: 9 focused TOC/activity/heading regressions green; `flutter analyze` clean; full `flutter test` 1,629 green; strict real TOC-jump and Activity compositor walk.
+  - Files: `clients/flutter/lib/{core,data,features}`, `clients/flutter/test/page_context_sections_test.dart`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.
 - **feat(flutter): add native comment threads and offline version-history restore.** Dedicated page sections now create classed comment children, nest replies and other child blocks, open or delete thread rows, and keep comments out of the editor body. Lazy version history reads the current workspace's local operation archive, previews content snapshots, saves pending drafts, and restores through ordinary content updates without discarding intervening versions.
   - Verification: 11 focused SQLite/widget regressions green; `flutter analyze` clean; full `flutter test` 1,620 green; real comments/history compositor captures at 390/768/1440.
   - Files: `clients/flutter/lib/{data,domain,features}`, `clients/flutter/test/{comments_section_test.dart,version_history_test.dart}`, `clients/flutter/integration_test/visual_audit_test.dart`, `clients/flutter/{README.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/pages.md`, `.audits/2026-12-19-flutter-full-parity/`, `CHANGELOG.md`.

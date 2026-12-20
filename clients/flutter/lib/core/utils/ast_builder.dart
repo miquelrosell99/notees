@@ -45,15 +45,25 @@ class AstBuilder {
   /// occurrence order. An autosave therefore never silently flattens a
   /// query token; a label the user deleted from the text drops its token
   /// with it (the placeholder IS the token's text-form presence); a label
-  /// with no preserved payload rides as its literal text.
+  /// with no preserved payload rides as its literal text. A leading Markdown
+  /// heading marker wraps the resulting stream in a `heading` token so editor
+  /// round-trips preserve document structure; [parseInline] itself still
+  /// treats the marker as literal text.
   static List<Map<String, dynamic>> parseInlinePreservingQuery(
     String text,
     List<Map<String, dynamic>> preserved,
   ) {
-    if (preserved.isEmpty || !text.contains('[query]')) {
-      return parseInline(text);
+    final heading = RegExp(r'^#{1,6}\s+').firstMatch(text);
+    final source = heading == null ? text : text.substring(heading.end);
+    if (preserved.isEmpty || !source.contains('[query]')) {
+      final tokens = parseInline(source);
+      return heading == null
+          ? tokens
+          : [
+              {'type': 'heading', 'children': tokens},
+            ];
     }
-    final segments = text.split('[query]');
+    final segments = source.split('[query]');
     final out = <Map<String, dynamic>>[];
     for (var i = 0; i < segments.length; i += 1) {
       if (segments[i].isNotEmpty) out.addAll(parseInline(segments[i]));
@@ -65,7 +75,11 @@ class AstBuilder {
         }
       }
     }
-    return out;
+    return heading == null
+        ? out
+        : [
+            {'type': 'heading', 'children': out},
+          ];
   }
 
   /// Serializes a token stream to JSON.
@@ -145,6 +159,12 @@ class AstBuilder {
         buffer.write(token['text'] as String? ?? '');
       case 'math':
         buffer.write('\$${token['expression'] ?? ''}\$');
+      case 'heading':
+        buffer.write('# ');
+        for (final child
+            in (token['children'] as List<dynamic>? ?? const <dynamic>[])) {
+          if (child is Map<String, dynamic>) _writeMarkdown(child, buffer);
+        }
       case 'quote':
         for (final child
             in (token['children'] as List<dynamic>? ?? const <dynamic>[])) {
