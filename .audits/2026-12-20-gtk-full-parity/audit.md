@@ -187,6 +187,13 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/query-preview-nature-complete.png` and `captures/query-revert-complete.png`.
 - Full GTK suite: **2,086 passed**; changed source/tests pass ruff and mypy covers 129 source files.
 
+## Hosted page sections and Contents evidence
+
+- Comments, History, Backlinks, Unlinked mentions, Activity, and Contents now share a hosted tab stack below the page. Existing lazy loaders feed the same tabs; metadata context no longer parents the section widget.
+- A keyed heading/backlink fixture shows Backlinks and Contents. Go to heading opens the editor and focuses Project overview. Heading tokens render real inline content with title styling instead of `[unsupported]`.
+- Reviewed captures include `captures/page-hosted-tabs.png`, `captures/page-backlinks-tab.png`, `captures/page-contents-tab.png`, and `captures/page-contents-navigation-verified.png`.
+- Full GTK suite: **2,088 passed**; changed source/tests pass ruff and mypy covers 130 source files.
+
 ## Open acceptance items
 
 - A final 200%-text, keyboard-only, narrow/desktop, offline/restart, and cross-client parity matrix is still required before any full-alignment claim.

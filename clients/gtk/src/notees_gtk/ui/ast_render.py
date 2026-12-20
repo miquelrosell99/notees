@@ -46,6 +46,7 @@ __all__ = [
     "ClassChipRun",
     "EmbedRefView",
     "HardBreakRun",
+    "HeadingView",
     "InlineView",
     "MarkdownLinkRun",
     "MathRun",
@@ -137,6 +138,13 @@ class QuoteView:
 
 
 @dataclass(frozen=True)
+class HeadingView:
+    """A heading token with inline content and outline-depth presentation."""
+
+    children: tuple[InlineView, ...] = ()
+
+
+@dataclass(frozen=True)
 class AssetRefView:
     """An ``asset_ref`` token (SCHEMA.md): the chrome resolves local metadata
     and renders an image preview or a filename+size download chip."""
@@ -193,7 +201,7 @@ class QuerySectionView:
 
 
 #: Anything :class:`PageView` can hold at top level.
-type PageItem = InlineView | QuoteView | PlaceholderView | QuerySectionView | AssetRefView | EmbedRefView | WhiteboardRefView
+type PageItem = InlineView | QuoteView | HeadingView | PlaceholderView | QuerySectionView | AssetRefView | EmbedRefView | WhiteboardRefView
 
 
 @dataclass(frozen=True)
@@ -331,13 +339,13 @@ def _page_items(token: Any, resolver: NameResolver | None, self_node_id: str | N
     ttype = token.get("type")
     if ttype == "query":
         return (QuerySectionView(query_ast=token.get("queryAst"), self_node_id=self_node_id, token_index=token_index),)
-    if ttype == "quote":
+    if ttype in {"quote", "heading"}:
         children = token.get("children")
         inner: list[InlineView] = []
         if isinstance(children, list):
             for child in children:
                 inner.extend(_inline_views(child, resolver))
-        return (QuoteView(children=tuple(inner)),)
+        return (QuoteView(children=tuple(inner)) if ttype == "quote" else HeadingView(children=tuple(inner)),)
     if ttype == "embed_ref":
         node_id = token.get("nodeId")
         if isinstance(node_id, str) and node_id:

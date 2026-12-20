@@ -19,6 +19,7 @@ from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.context_model import format_property_value, number_value
 from notees_gtk.ui.metadata_ops import SchemaDraft
 from notees_gtk.ui.page_sections import HistoryStarter, PageSections, SectionLoader
+from notees_gtk.ui.page_toc import TocEntry
 from notees_gtk.ui.schema_editor import SchemaCreateRow
 
 __all__ = ["NodeContextPanel"]
@@ -77,6 +78,7 @@ class NodeContextPanel(Gtk.Box):
         activity: Mapping[str, str] | None = None,
         comments: SectionLoader | None = None,
         history: HistoryStarter | None = None,
+        toc: Sequence[TocEntry] = (),
     ) -> None:
         """Rebuild the panel from the effective read model."""
         self._updating = True
@@ -138,8 +140,8 @@ class NodeContextPanel(Gtk.Box):
             node_id=row.id,
             comments=comments or (lambda: ()),
             history=history or (lambda _done, _failed: None),
+            toc=toc,
         )
-        self.append(self._page_sections)
         self._updating = False
 
     def _picker_row(

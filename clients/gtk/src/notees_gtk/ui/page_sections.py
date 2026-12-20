@@ -11,6 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
 
 from notees_gtk.ui.comments_ops import VersionRecord
+from notees_gtk.ui.page_toc import TocEntry
 
 __all__ = ["HistoryStarter", "PageSections", "SectionLoader"]
 
@@ -21,8 +22,8 @@ HistoryStarter = Callable[
 ]
 
 
-class PageSections(Gtk.ListBox):
-    """Load graph and relay sections only when their expander is opened."""
+class PageSections(Gtk.Box):
+    """Hosted section tabs with lazy graph and relay reads."""
 
     def __init__(
         self,
@@ -32,13 +33,20 @@ class PageSections(Gtk.ListBox):
         on_delete_comment: Callable[[str], None],
         on_restore_version: Callable[[VersionRecord], None],
         on_error: Callable[[str], None],
+        on_open_toc: Callable[[str], None] | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self._on_open_toc = on_open_toc or on_open_node
         self._on_open_node = on_open_node
         self._on_add_comment = on_add_comment
         self._on_delete_comment = on_delete_comment
         self._on_restore_version = on_restore_version
         self._on_error = on_error
+        self._stack = Adw.ViewStack()
+        switcher = Adw.ViewSwitcher(stack=self._stack)
+        self.append(switcher)
+        self.append(self._stack)
+        self._pages: list[Gtk.Widget] = []
 
     def show_node(
         self,
@@ -49,21 +57,38 @@ class PageSections(Gtk.ListBox):
         node_id: str,
         comments: SectionLoader,
         history: HistoryStarter,
+        toc: Sequence[TocEntry] = (),
     ) -> None:
-        while child := self.get_first_child():
-            self.remove(child)
-        self.append(self._comments_section(node_id, comments))
-        self.append(self._history_section(history))
-        self.append(self._lazy_section("Backlinks", "No backlinks yet", backlinks))
-        self.append(self._lazy_section("Unlinked mentions", "No unlinked mentions", unlinked))
+        for page in self._pages:
+            self._stack.remove(page)
+        self._pages = []
+        self._add_page("comments", "Comments", self._comments_section(node_id, comments))
+        self._add_page("history", "History", self._history_section(history))
+        self._add_page("backlinks", "Backlinks", self._lazy_section("Backlinks", "No backlinks yet", backlinks))
+        self._add_page("unlinked", "Unlinked", self._lazy_section("Unlinked mentions", "No unlinked mentions", unlinked))
         activity_group = Adw.PreferencesGroup(title="Activity")
-        self.append(activity_group)
         for title, stamp, actor in (
             ("Created", activity.get("created_at", ""), activity.get("created_by", "")),
             ("Edited", activity.get("updated_at", ""), activity.get("updated_by", "")),
         ):
             subtitle = " · ".join(value for value in (stamp, f"by {actor}" if actor else "") if value) or "Unavailable"
             activity_group.add(Adw.ActionRow(title=title, subtitle=subtitle))
+        self._add_page("activity", "Activity", activity_group)
+        contents = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        if not toc:
+            contents.append(Adw.ActionRow(title="No headings on this page"))
+        for entry in toc:
+            row = Adw.ActionRow(title=entry.title)
+            button = Gtk.Button(label="Go to heading", valign=Gtk.Align.CENTER)
+            button.connect("clicked", lambda _button, target=entry.node_id: self._on_open_toc(target))
+            row.add_suffix(button)
+            row.set_margin_start(entry.depth * 12)
+            contents.append(row)
+        self._add_page("contents", "Contents", contents)
+
+    def _add_page(self, name: str, title: str, child: Gtk.Widget) -> None:
+        page = self._stack.add_titled(child, name, title)
+        self._pages.append(page)
 
     def _composer(self, parent_id: str, placeholder: str) -> list[Gtk.Widget]:
         entry = Gtk.Entry(placeholder_text=placeholder, activates_default=True)

@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui): add hosted page sections and heading navigation.** Comments, History, Backlinks, Unlinked mentions, Activity, and Contents share a lazy hosted tab stack below the page. Contents derives outline headings and focuses the real editor block; heading tokens render inline with title styling.
+  - Verification: full GTK suite 2,088 passed; changed source/tests pass ruff and mypy covers 130 source files; live backlink and Go to heading flows.
+  - Files: `src/notees_gtk/ui`, `tests/test_page_toc.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(ui): add live structured-query preview and revert.** The full condition builder compiles plain and aggregate drafts with coalesced updates, result examples, and original-state revert. Value edits preserve focus while structural edits rebuild; query commits use the shared history.
   - Verification: full GTK suite 2,086 passed; changed source/tests pass ruff and mypy covers 129 source files; live 16-to-2 narrowing and complete revert.
   - Files: `src/notees_gtk/ui`, `tests/test_query_preview.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.

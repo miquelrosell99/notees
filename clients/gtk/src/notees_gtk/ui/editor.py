@@ -366,6 +366,13 @@ class EditorView(Gtk.Box):
     def current_node(self) -> str | None:
         return self._root_id
 
+    def scroll_to_node(self, node_id: str) -> None:
+        view = self._views.get(node_id)
+        buffer = self._buffers.get(node_id)
+        if view is not None and buffer is not None:
+            view.scroll_to_iter(buffer.get_start_iter(), 0.0, True, 0.0, 0.0)
+            view.grab_focus()
+
     def add_block(self) -> None:
         self._on_add_block()
 

@@ -32,6 +32,7 @@ from notees_gtk.ui.ast_render import (
     ClassChipRun,
     EmbedRefView,
     HardBreakRun,
+    HeadingView,
     MarkdownLinkRun,
     MathRun,
     MentionRun,
@@ -307,7 +308,12 @@ class PageViewWidget(Gtk.Box):
         target = parent if parent is not None else self._content
         line: list[object] = []
         for item in view.items:
-            if isinstance(item, QuoteView):
+            if isinstance(item, HeadingView):
+                self._flush_line(line, target)
+                label = Gtk.Label(xalign=0, wrap=True, css_classes=["title-3"])
+                label.set_markup(runs_to_markup(item.children, self._colors))
+                target.append(label)
+            elif isinstance(item, QuoteView):
                 self._flush_line(line, target)
                 label = Gtk.Label(
                     xalign=0,

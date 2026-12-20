@@ -150,6 +150,7 @@ from notees_gtk.ui.navigation_ops import (
 from notees_gtk.ui.operations_view import OperationsView
 from notees_gtk.ui.outline import embedded_outline
 from notees_gtk.ui.page_sections import PageSections
+from notees_gtk.ui.page_toc import toc_entries
 from notees_gtk.ui.page_view import PageViewWidget
 from notees_gtk.ui.query_builder import QueryBuilderDialog
 from notees_gtk.ui.query_preview import query_preview_text
@@ -448,7 +449,21 @@ class NoteesWindow(Adw.ApplicationWindow):
             journal=self._journal,
         )
         self._content_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
-        self._content_stack.add_named(self._page_view, "view")
+        self._page_sections = PageSections(
+            on_open_node=self._open_node,
+            on_add_comment=self._on_add_comment,
+            on_delete_comment=self._on_delete_comment,
+            on_restore_version=self._on_restore_version,
+            on_error=self.show_toast,
+            on_open_toc=self._on_toc,
+        )
+        view_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        view_body.append(self._page_view)
+        view_body.append(Gtk.Separator())
+        section_scroller = Gtk.ScrolledWindow(max_content_height=360, propagate_natural_height=True)
+        section_scroller.set_child(self._page_sections)
+        view_body.append(section_scroller)
+        self._content_stack.add_named(view_body, "view")
         self._content_stack.add_named(self._editor, "edit")
         self._cards_hub = CardsHubView(
             on_review=self._start_review,
@@ -565,13 +580,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             on_class_edit=self._on_class_edit,
             on_class_reorder=self._on_class_reorder,
             definition_panel=class_definition,
-            page_sections=PageSections(
-                on_open_node=self._open_node,
-                on_add_comment=self._on_add_comment,
-                on_delete_comment=self._on_delete_comment,
-                on_restore_version=self._on_restore_version,
-                on_error=self.show_toast,
-            ),
+            page_sections=self._page_sections,
             on_error=self.show_toast,
         )
         context_scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self._context_panel)
@@ -3379,6 +3388,10 @@ class NoteesWindow(Adw.ApplicationWindow):
         self.show_toast("Rebuilding from the relay…")
         run_in_worker(self._engine.rebuild_from_server, on_done=lambda _result: self._show_operations(), on_error=self._on_sync_error)
 
+    def _on_toc(self, node_id: str) -> None:
+        self._edit_toggle.set_active(True)
+        self._editor.scroll_to_node(node_id)
+
     def _on_context_toggled(self, *_args: object) -> None:
         self._context_split.set_show_sidebar(not self._context_split.get_show_sidebar())
 
@@ -3433,6 +3446,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             walk(parent_id, 0, frozenset({parent_id}), direct=True)
             return entries
 
+        outline = embedded_outline(lambda parent: store.children(self._workspace_id or "", parent), row.id)
         self._context_panel.show_node(
             row,
             properties,
@@ -3466,6 +3480,7 @@ class NoteesWindow(Adw.ApplicationWindow):
                 on_done,
                 on_error,
             ),
+            toc=toc_entries(outline),
         )
 
     def _start_version_history(
