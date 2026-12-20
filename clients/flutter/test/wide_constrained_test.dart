@@ -1,6 +1,5 @@
-// The audit-W1 pin: pushed routes render inside a centered max-width column
-// past phone widths (WideConstrained), and the constraint never binds at
-// phone widths.
+// Tablet routes center in a max-width column, desktop routes fill the window,
+// and the constraint never binds at phone widths.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,6 +44,24 @@ void main() {
     expect(tester.getSize(find.byType(Scaffold)).width, 760);
   });
 
+  testWidgets('desktop reading surfaces fill the window', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: WideConstrained(
+          maxWidth: 760,
+          child: Scaffold(body: SizedBox.expand()),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(Scaffold)).width, 1440);
+    expect(tester.getTopLeft(find.byType(Scaffold)).dx, 0);
+  });
+
   testWidgets('raw Navigator detail routes use the same wide constraint', (
     tester,
   ) async {
@@ -57,8 +74,8 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp(home: Builder(builder: route.builder)));
 
-    expect(tester.getSize(find.byType(Scaffold)).width, 600);
-    expect(tester.getTopLeft(find.byType(Scaffold)).dx, 420);
+    expect(tester.getSize(find.byType(Scaffold)).width, 1440);
+    expect(tester.getTopLeft(find.byType(Scaffold)).dx, 0);
   });
 
   testWidgets('phone width: the constraint never binds', (tester) async {

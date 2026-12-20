@@ -67,6 +67,7 @@ import '../widgets/slash_command_palette.dart';
 import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
+import '../widgets/class_extends_field.dart';
 import '../widgets/property_create_sheet.dart';
 import '../widgets/property_convert_sheet.dart';
 import '../widgets/property_history_sheet.dart';
@@ -2375,6 +2376,12 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                   ],
                 ),
               ),
+            if (!_loading && _loadedPage?.isClass == true)
+              IconButton(
+                onPressed: () => _editClass(widget.nodeUuid),
+                tooltip: 'Edit class',
+                icon: Icon(MdiIcons.pencilOutline),
+              ),
             IconButton(
               icon: Icon(switch (_bodyMode) {
                 EditorBodyMode.outline => MdiIcons.viewListOutline,
@@ -3079,6 +3086,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   Future<void> _editClass(String classUuid) async {
     final cls = _classes.where((c) => c.uuid == classUuid).firstOrNull;
     if (cls == null) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
 
     final result = await NodeEditModal.show(
       context,
@@ -3088,19 +3098,23 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       initialColor: cls.color,
       allowIconColor: true,
       confirmLabel: 'Save',
+      additionalChildren: (_) => [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: ClassExtendsField(
+            currentClass: cls,
+            classes: _classes,
+            onSave: (parentClassIds) =>
+                repo.setClassExtends(classUuid, parentClassIds),
+            onOpenClass: (uuid) => unawaited(_pushEditor(uuid)),
+          ),
+        ),
+      ],
     );
-    if (result == null) return;
-    if (!mounted) return;
-
-    final auth = context.read<AuthProvider>();
-    if (auth.dio == null) return;
+    if (result == null || !mounted) return;
 
     setState(() => _saving = true);
     try {
-      final repo = NodeRepository(
-        dio: auth.dio!,
-        syncService: auth.syncService,
-      );
       // The modal seeds the selection from the stored color, so a null
       // result.color unambiguously means the user picked "no color" —
       // pass the explicit null through and the wire carries
