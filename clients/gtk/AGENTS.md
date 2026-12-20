@@ -87,7 +87,9 @@ AGENTS.md
   (`query_section.py` + the headless `query_run.py` controller) renders the
   token's AST as a live section and opens the condition builder
   (`query_builder.py`), whose commits rewrite the token's `queryAst`
-  through the content-update op path (`query_tokens.py`, headless); the
+  through the content-update op path (`query_tokens.py`, headless);
+  `transfer_ops.py`/`transfer_pdf.py` implement rich document formats and
+  version-2 JSON archive re-import; the
   graph surface (`graph_view.py`) draws the headless `core/graph/`
   projection (topology, deterministic layout, viewport, color groups — all
   GTK-free and unit-tested) behind the "Graph" sidebar row; the Tasks hub
