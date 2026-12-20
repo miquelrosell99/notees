@@ -46,6 +46,7 @@ import 'package:notees/core/utils/date_uuid.dart';
 import 'package:notees/core/utils/uuid7.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/repositories/node_cache_repository.dart';
+import 'package:notees/data/repositories/node_repository.dart';
 import 'package:notees/data/repositories/pending_asset_repository.dart';
 import 'package:notees/data/repositories/server_repository.dart';
 import 'package:notees/domain/models/relay/operation_payloads.dart';
@@ -668,9 +669,84 @@ Future<void> main() async {
         await tester.tap(find.text('Third').last);
         await tester.pump(const Duration(milliseconds: 700));
         expect(await typedValue('Audit renamed'), isA<String>());
+        final scopeRepo = NodeRepository(
+          dio: auth.dio!,
+          syncService: auth.syncService,
+        );
+        final readingList = (await scopeRepo.searchNodes('Reading list'))
+            .singleWhere(
+              (node) =>
+                  node.displayName == 'Reading list' &&
+                  node.parentUuid == null &&
+                  !node.isClass,
+            );
+        await auth.syncService!.enqueue(
+          type: 'add_class',
+          nodeUuid: readingList.uuid,
+          classUuid: SystemClassUuids.quote,
+        );
+        final scopedProperty = (await scopeRepo.fetchAssignableProperties(
+          readingList.uuid,
+        )).singleWhere((property) => property.name == 'Audit renamed');
+        await scopeRepo.assignNodeProperty(
+          readingList.uuid,
+          scopedProperty.uuid,
+        );
+        GoRouter.of(
+          shellContext(tester),
+        ).push('${Routes.editor}/${readingList.uuid}');
+        await tester.pump(const Duration(milliseconds: 900));
+        await revealBlock(find.text('Properties'));
+        await tester.tap(find.text('Properties'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.byTooltip('Audit renamed actions'));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Property settings'));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const ValueKey('property-scope-local')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.text('Add scope class'));
+        await tester.pump(const Duration(milliseconds: 300));
+        final quoteClassPick = find.byKey(
+          ValueKey('class-pick-${SystemClassUuids.quote}'),
+        );
+        await tester.scrollUntilVisible(
+          quoteClassPick,
+          240,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('class-pick-list-Add scope class')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tap(quoteClassPick);
+        await tester.tap(find.text('Done'));
+        await tester.pump(const Duration(milliseconds: 300));
+        await captureAt('02h4p-property-scope', '390x844');
+        await captureAt('02h4q-property-scope-tablet', '768x1024');
+        await captureAt('02h4r-property-scope-desktop', '1440x900');
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('save-property-settings')),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const ValueKey('save-property-settings')));
+        await tester.pump(const Duration(milliseconds: 900));
         await removeAuditProperty('Audit renamed');
+        await auth.syncService!.enqueue(
+          type: 'remove_class',
+          nodeUuid: readingList.uuid,
+          classUuid: SystemClassUuids.quote,
+        );
+        GoRouter.of(shellContext(tester)).pop();
+        await tester.pump(const Duration(milliseconds: 900));
+        final journalProperties = find.text('Properties').last;
+        await revealBlock(journalProperties);
+        if (!tester.any(find.text('Add property'))) {
+          await tester.tap(journalProperties);
+          await tester.pump(const Duration(milliseconds: 300));
+        }
 
-        await tester.tap(find.text('Add property'));
+        await tester.tap(find.text('Add property').last);
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField), 'Layout probe');
         await tester.pump(const Duration(milliseconds: 150));
@@ -779,7 +855,11 @@ Future<void> main() async {
         expect(find.byTooltip('View: condensed'), findsOneWidget);
         await captureAt('02q-editor-condensed', '390x844');
         final stretchMark = find.byTooltip('Stretch block').first;
-        await tester.ensureVisible(stretchMark);
+        await Scrollable.ensureVisible(
+          tester.element(stretchMark),
+          alignment: 0.5,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(stretchMark);
         await tester.pump(const Duration(milliseconds: 300));
         await captureAt('02r-editor-stretched', '390x844');
@@ -949,7 +1029,11 @@ Future<void> main() async {
         final readingListLink = find.text('Reading list');
         expect(readingListLink, findsWidgets);
         final openNodes = ctx.read<OpenNodesProvider>();
-        final expectedShelveCount = openNodes.entries.length + 1;
+        final readingListAlreadyShelved = openNodes.entries.any(
+          (entry) => entry.title == 'Reading list',
+        );
+        final expectedShelveCount =
+            openNodes.entries.length + (readingListAlreadyShelved ? 0 : 1);
         await revealBlock(readingListLink.first);
         await tester.tap(readingListLink.first);
         await tester.pump(const Duration(milliseconds: 900));

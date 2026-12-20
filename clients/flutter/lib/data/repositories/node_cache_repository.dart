@@ -4572,7 +4572,8 @@ class NodeCacheRepository {
 
       await copyChunked(
         'class_cache',
-        columns: 'uuid, name, icon, color, description, active, created_at, updated_at',
+        columns:
+            'uuid, name, icon, color, description, active, created_at, updated_at',
         insert: (row, batch) => batch.insert('class', {
           'id': row['uuid'],
           'workspace_id': workspaceId,
@@ -6049,6 +6050,15 @@ class NodeCacheRepository {
     } catch (_) {
       validationRules = null;
     }
+    List<String>? scopeClassIds;
+    try {
+      final parsed = jsonDecode(row['scope_class_ids'] as String? ?? 'null');
+      if (parsed is List) {
+        scopeClassIds = parsed.map((id) => id.toString()).toList();
+      }
+    } catch (_) {
+      scopeClassIds = null;
+    }
     return Property(
       id: 0,
       uuid: row['uuid'] as String,
@@ -6062,6 +6072,7 @@ class NodeCacheRepository {
       iconVisibility: row['icon_visibility'] as String? ?? 'hidden',
       validationRules: validationRules,
       classFilters: classFilters,
+      scopeClassIds: scopeClassIds,
       options: options,
       createDate: row['created_at'] as String?,
       writeDate: row['updated_at'] as String?,

@@ -868,6 +868,10 @@ class NodeRepository {
     required String propertySchemaId,
     String? name,
     List<Map<String, dynamic>>? options,
+    List<String>? scopeClassIds,
+    List<String>? targetClassFilter,
+    bool updateScope = false,
+    bool updateTarget = false,
   }) async {
     _requireCache();
     final trimmed = name?.trim();
@@ -878,13 +882,36 @@ class NodeRepository {
         )) {
       throw StateError('A property named "$trimmed" already exists');
     }
+    final payload = updateScope && updateTarget
+        ? OperationPayloads.propertySchemaUpdate(
+            propertySchemaId: propertySchemaId,
+            name: trimmed,
+            options: options,
+            scopeClassIds: scopeClassIds,
+            targetClassFilter: targetClassFilter,
+          )
+        : updateScope
+        ? OperationPayloads.propertySchemaUpdate(
+            propertySchemaId: propertySchemaId,
+            name: trimmed,
+            options: options,
+            scopeClassIds: scopeClassIds,
+          )
+        : updateTarget
+        ? OperationPayloads.propertySchemaUpdate(
+            propertySchemaId: propertySchemaId,
+            name: trimmed,
+            options: options,
+            targetClassFilter: targetClassFilter,
+          )
+        : OperationPayloads.propertySchemaUpdate(
+            propertySchemaId: propertySchemaId,
+            name: trimmed,
+            options: options,
+          );
     await syncService!.emitLocal(
       opType: 'propertySchema.update',
-      payload: OperationPayloads.propertySchemaUpdate(
-        propertySchemaId: propertySchemaId,
-        name: trimmed,
-        options: options,
-      ),
+      payload: payload,
       affectedNodeIds: [propertySchemaId],
     );
     await syncService!.flush();

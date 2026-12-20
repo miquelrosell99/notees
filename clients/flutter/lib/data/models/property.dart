@@ -12,6 +12,7 @@ class Property {
     this.iconVisibility = 'hidden',
     this.validationRules,
     this.classFilters = const [],
+    this.scopeClassIds,
     this.createDate,
     this.writeDate,
     this.options = const [],
@@ -29,6 +30,7 @@ class Property {
   final String iconVisibility;
   final Map<String, dynamic>? validationRules;
   final List<String> classFilters;
+  final List<String>? scopeClassIds;
   final String? createDate;
   final String? writeDate;
   final List<SelectionOption> options;
@@ -58,6 +60,9 @@ class Property {
       iconVisibility: json['icon_visibility'] as String? ?? 'hidden',
       validationRules: validationRulesJson is Map<String, dynamic> ? validationRulesJson : null,
       classFilters: classFiltersJson?.map((e) => e.toString()).toList() ?? const [],
+      scopeClassIds: (json['scope_class_ids'] as List<dynamic>?)
+          ?.map((id) => id.toString())
+          .toList(),
       createDate: json['create_date'] as String?,
       writeDate: json['write_date'] as String?,
       options: optionsJson?.map((e) => SelectionOption.fromJson(e as Map<String, dynamic>)).toList() ?? const [],

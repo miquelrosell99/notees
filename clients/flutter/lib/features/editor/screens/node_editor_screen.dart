@@ -3533,6 +3533,7 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
         for (final candidate in _assignableProperties) candidate.name,
         for (final candidate in _properties) candidate.property.name,
       },
+      classes: _classes,
     );
     if (draft == null || !mounted) return;
     await _mutateProperty(
@@ -3550,6 +3551,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 property.property.type == 'selection'
             ? [for (final option in draft.options) option.toJson()]
             : null,
+        scopeClassIds: draft.scopeClassIds,
+        targetClassFilter: draft.targetClassFilter,
+        updateScope: true,
+        updateTarget: true,
       ),
     );
   }

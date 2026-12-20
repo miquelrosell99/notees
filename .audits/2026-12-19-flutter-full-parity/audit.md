@@ -122,7 +122,7 @@ overlay/widget behavior still needs an Android device pass.
 | Assets | Upload/download/render/record | Sealed queue + render + recorder | Strong mobile support |
 | Page context | Local graph/TOC/activity/history/comments | Native local graph/TOC/activity/comments + lazy offline history/snapshot restore shipped | Resolved in this branch |
 | Backlinks/system sections | Lazy page sections | Linked-reference data, limited UI | Partial |
-| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/empty/remove + offline value history; advanced schema editing/target scopes/defaults/conversion and remaining advanced editors open | Partial lifecycle shipped |
+| Properties | Full typed editors + assignment/history | All nine creation types + canonical cells + assign/realize/settings/scopes/empty/remove + offline value history; defaults/conversion and remaining advanced editors open | Partial lifecycle shipped |
 | Classes | Extends/defaults/bindings/templates | Pills + member browsing | Large gap |
 | displayTemplate/citekeys | Resolved reference chrome | Shipped — list/card/table/search/picker/breadcrumb, effective properties, dual-key placeholders, deterministic collisions, offline fallbacks | Resolved in this branch |
 | Query nodes | Hosted tabs + builder + views/export | Native tabs + live preview/export | Shipped |
@@ -390,6 +390,25 @@ overlay/widget behavior still needs an Android device pass.
   `02h4o-property-settings-desktop.png` show the rename and all options at the
   three widths. The complete strict walk finishes with `stepFailed=false` and
   no layout exceptions.
+
+## Property scope and target-filter continuation
+
+- Property settings now exposes Local to classes with a required non-empty
+  class multi-pick, plus optional target-class filters for object, asset, and
+  datetime schemas. Null restores global/unrestricted behavior. Narrowing
+  changes future eligibility, never deletes authored values.
+- A SQLite regression covers candidate narrowing, typed assignment/target
+  rejection, valid targets, and global restoration. The settings widget covers
+  rename/options plus a scope class beyond the lazy picker's initial viewport.
+  All 12 focused tests pass, `flutter analyze` is clean, and the full
+  `flutter test` suite passes 1,660 tests.
+- The real flow assigns Quote to Reading list, selects Quote as the property's
+  scope, saves, and removes the probe. Reviewed
+  `captures/after-property-scope/02h4p-property-scope.png`,
+  `02h4q-property-scope-tablet.png`, and
+  `02h4r-property-scope-desktop.png` show the scope chip and settings without
+  overflow at all three widths. The complete strict editor walk passes with
+  `stepFailed=false`, including the original journal's Back and shelve checks.
 
 ## Final verification
 

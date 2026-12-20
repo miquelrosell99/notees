@@ -2,15 +2,24 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/uuid7.dart';
+import '../../../data/models/node.dart';
 import '../../../data/models/property.dart';
 import '../../home/providers/open_nodes_provider.dart';
+import 'class_multi_pick_field.dart';
 import 'property_create_sheet.dart';
 
 class PropertySettingsDraft {
-  const PropertySettingsDraft({required this.name, required this.options});
+  const PropertySettingsDraft({
+    required this.name,
+    required this.options,
+    required this.scopeClassIds,
+    required this.targetClassFilter,
+  });
 
   final String name;
   final List<PropertyOptionDraft> options;
+  final List<String>? scopeClassIds;
+  final List<String>? targetClassFilter;
 }
 
 class PropertySettingsSheet extends StatefulWidget {
@@ -18,15 +27,18 @@ class PropertySettingsSheet extends StatefulWidget {
     super.key,
     required this.property,
     required this.existingNames,
+    required this.classes,
   });
 
   final Property property;
   final Set<String> existingNames;
+  final List<Node> classes;
 
   static Future<PropertySettingsDraft?> show(
     BuildContext context, {
     required Property property,
     required Set<String> existingNames,
+    required List<Node> classes,
   }) => showModalBottomSheet<PropertySettingsDraft>(
     context: context,
     isScrollControlled: true,
@@ -34,6 +46,7 @@ class PropertySettingsSheet extends StatefulWidget {
     builder: (_) => PropertySettingsSheet(
       property: property,
       existingNames: existingNames,
+      classes: classes,
     ),
   );
 
@@ -50,6 +63,11 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
     for (final option in widget.property.options)
       PropertyOptionDraft(id: option.uuid, label: option.name),
   ];
+  late bool _scopeLocal = widget.property.scopeClassIds != null;
+  late List<String> _scopeClassIds = List.of(
+    widget.property.scopeClassIds ?? const [],
+  );
+  late List<String> _targetClassIds = List.of(widget.property.classFilters);
 
   @override
   void dispose() {
@@ -66,7 +84,10 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
     );
   }
 
-  bool get _canSave => _nameController.text.trim().isNotEmpty && !_duplicate;
+  bool get _canSave =>
+      _nameController.text.trim().isNotEmpty &&
+      !_duplicate &&
+      (!_scopeLocal || _scopeClassIds.isNotEmpty);
 
   void _addOption() {
     final label = _optionController.text.trim();
@@ -88,6 +109,8 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
       PropertySettingsDraft(
         name: _nameController.text.trim(),
         options: List.unmodifiable(_options),
+        scopeClassIds: _scopeLocal ? List.unmodifiable(_scopeClassIds) : null,
+        targetClassFilter: List.unmodifiable(_targetClassIds),
       ),
     );
   }
@@ -144,6 +167,50 @@ class _PropertySettingsSheetState extends State<PropertySettingsSheet> {
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  key: const ValueKey('property-scope-local'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Local to classes'),
+                  subtitle: const Text('Off = global (any node)'),
+                  value: _scopeLocal,
+                  onChanged: (value) => setState(() => _scopeLocal = value),
+                ),
+                if (_scopeLocal) ...[
+                  ClassMultiPickField(
+                    classes: widget.classes,
+                    selectedClassIds: _scopeClassIds,
+                    addLabel: 'Add scope class',
+                    onChanged: (ids) => setState(() => _scopeClassIds = ids),
+                  ),
+                  if (_scopeClassIds.isEmpty)
+                    Text(
+                      'Pick at least one class.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+                if (widget.property.type == 'object' ||
+                    widget.property.type == 'asset' ||
+                    widget.property.type == 'datetime') ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Target classes',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  ClassMultiPickField(
+                    classes: widget.classes,
+                    selectedClassIds: _targetClassIds,
+                    addLabel: 'Add target class',
+                    onChanged: (ids) => setState(() => _targetClassIds = ids),
+                  ),
+                  Text(
+                    'Values must link a node carrying one of these classes (empty = any node).',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
                 if (isSelect) ...[
                   const SizedBox(height: 16),
                   Text('Options', style: Theme.of(context).textTheme.titleSmall),

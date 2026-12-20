@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/data/models/node.dart';
 import 'package:notees/features/home/providers/open_nodes_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -159,6 +160,29 @@ void main() {
                 context,
                 property: property,
                 existingNames: const {'Choice'},
+                classes: [
+                  for (var index = 0; index < 24; index++)
+                    Node(
+                      id: index,
+                      uuid: 'class-$index',
+                      name: 'Class $index',
+                      displayName: 'Class $index',
+                      classesUuid: const [],
+                      tagsUuid: const [],
+                      properties: const {},
+                      children: const [],
+                    ),
+                  Node(
+                    id: 24,
+                    uuid: 'quote',
+                    name: 'Quote',
+                    displayName: 'Quote',
+                    classesUuid: const [],
+                    tagsUuid: const [],
+                    properties: const {},
+                    children: const [],
+                  ),
+                ],
               ),
               child: const Text('Open settings'),
             ),
@@ -178,12 +202,34 @@ void main() {
       'Second',
     );
     await tester.tap(find.byTooltip('Add option'));
+    await tester.tap(find.byKey(const ValueKey('property-scope-local')));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Add scope class'));
+    await tester.tap(find.text('Add scope class'));
+    await tester.pumpAndSettle();
+    final quoteClass = find.byKey(const ValueKey('class-pick-quote'));
+    await tester.scrollUntilVisible(
+      quoteClass,
+      240,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('class-pick-list-Add scope class')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(quoteClass);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('save-property-settings')),
+    );
     await tester.tap(find.byKey(const ValueKey('save-property-settings')));
     await tester.pumpAndSettle();
 
     expect(draft?.name, 'Renamed');
     expect(draft?.options.map((option) => option.label), ['Alpha', 'Second']);
     expect(draft?.options.first.id, 'alpha');
+    expect(draft?.scopeClassIds, ['quote']);
+    expect(draft?.targetClassFilter, isEmpty);
   });
 
   testWidgets('creation actions stay above the expanded open-node shelve', (
