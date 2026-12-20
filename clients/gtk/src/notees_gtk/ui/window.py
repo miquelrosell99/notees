@@ -92,6 +92,8 @@ from notees_gtk.ui.cards_hub import CardsHubView
 from notees_gtk.ui.class_definition import ClassDefinitionPanel
 from notees_gtk.ui.collection_hub import CollectionHubView
 from notees_gtk.ui.collection_model import CollectionItem, class_items, journal_items, page_items
+from notees_gtk.ui.command_palette import CommandPaletteDialog
+from notees_gtk.ui.command_palette_model import PaletteCommand, PaletteNode
 from notees_gtk.ui.comments_ops import (
     VersionRecord,
     comment_envelope,
@@ -111,6 +113,7 @@ from notees_gtk.ui.export_ops import (
     vcard_for_contacts,
     vcard_import_envelopes,
 )
+from notees_gtk.ui.floating_node import FloatingNodeWindow
 from notees_gtk.ui.graph_view import GraphViewWidget
 from notees_gtk.ui.library_hub import LibraryHubView, LibraryItem
 from notees_gtk.ui.login import LoginView
@@ -134,7 +137,9 @@ from notees_gtk.ui.metadata_ops import (
 from notees_gtk.ui.navigation_ops import (
     NavigationHistory,
     class_create_envelope,
+    deep_link_uri,
     object_create_envelope,
+    parse_deep_link,
     quick_capture_envelopes,
     recently_opened,
 )
@@ -217,6 +222,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._recents: tuple[str, ...] = config_store.load_recents()
         self._prefs_loaded = False
         self._updating_favorite = False
+        self._floating_windows: dict[str, FloatingNodeWindow] = {}
+        self._pending_deep_node: str | None = None
 
         self._toast_overlay = Adw.ToastOverlay(hexpand=True, vexpand=True)
         self.set_content(self._toast_overlay)
@@ -255,6 +262,9 @@ class NoteesWindow(Adw.ApplicationWindow):
 
     def _on_key_pressed(self, _controller: object, keyval: int, _keycode: int, state: Gdk.ModifierType) -> bool:
         if state & Gdk.ModifierType.CONTROL_MASK and keyval == Gdk.KEY_k:
+            self._open_palette()
+            return True
+        if state & Gdk.ModifierType.CONTROL_MASK and state & Gdk.ModifierType.SHIFT_MASK and keyval == Gdk.KEY_f:
             if hasattr(self, "_search_entry"):
                 self._search_entry.grab_focus()
             return True
@@ -300,6 +310,10 @@ class NoteesWindow(Adw.ApplicationWindow):
             engine.stop_realtime()
         self._engine = None
         self._client = None
+        for window in tuple(self._floating_windows.values()):
+            window.close()
+        self._floating_windows = {}
+        self._pending_deep_node = None
         self._master_key = None
         self._user_email = None
         self._workspace_locked = False
@@ -1836,6 +1850,7 @@ class NoteesWindow(Adw.ApplicationWindow):
             return
         self._sync_offline = False
         self._refresh_sidebar()
+        self._open_pending_deep_node()
         if restored:
             self.show_toast("Restored the latest workspace snapshot")
 
@@ -1953,6 +1968,204 @@ class NoteesWindow(Adw.ApplicationWindow):
             self.show_toast(exc.detail)
         else:
             self.show_toast(str(exc))
+
+    # -------------------------------------------------------- command palette
+
+    def _open_palette(self) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        commands = [
+            PaletteCommand("new-page", "New page", "create add"),
+            PaletteCommand("quick-add", "Quick add", "capture inbox"),
+            PaletteCommand("new-whiteboard", "New whiteboard", "create canvas"),
+            PaletteCommand("new-class", "New class", "create schema"),
+            PaletteCommand("new-source", "New source", "create research"),
+            PaletteCommand("new-contact", "New contact", "create person"),
+            PaletteCommand("new-task", "New task", "capture todo"),
+            PaletteCommand("new-query", "New saved query", "collection create"),
+            PaletteCommand("search", "Search pages and content", "find query"),
+            PaletteCommand("today", "Today", "daily journal"),
+            PaletteCommand("journal", "Journal", "days"),
+            PaletteCommand("calendar", "Calendar", "month"),
+            PaletteCommand("pages", "Pages", "hub"),
+            PaletteCommand("whiteboards", "Whiteboards", "canvas hub"),
+            PaletteCommand("classes", "Classes", "hub"),
+            PaletteCommand("collections", "Collections", "saved queries"),
+            PaletteCommand("sources", "Sources", "library"),
+            PaletteCommand("contacts", "Contacts", "people"),
+            PaletteCommand("assets", "Assets", "files"),
+            PaletteCommand("readLater", "Read later", "web sources"),
+            PaletteCommand("tasks", "Tasks", "todo"),
+            PaletteCommand("graph", "Graph", "links"),
+            PaletteCommand("operations", "Workspace operations", "settings trash sync"),
+            PaletteCommand("sharing", "Sharing and shared spaces", "members publish"),
+            PaletteCommand("sync", "Sync now", "relay outbox"),
+            PaletteCommand("toggle-edit", "Toggle edit mode", "view editor"),
+            PaletteCommand("outline", "Outline view", "outliner"),
+            PaletteCommand("prose", "Prose view", "flat"),
+            PaletteCommand("cards", "Cards view", "frames"),
+            PaletteCommand("table", "Table view", "grid"),
+            PaletteCommand("condensed", "Toggle condensed", "excerpts stretchtext"),
+            PaletteCommand("undo", "Undo", "history"),
+            PaletteCommand("redo", "Redo", "history"),
+            PaletteCommand("attach", "Attach file", "asset upload"),
+            PaletteCommand("open-floating", "Open current node in floating window", "pin side by side"),
+            PaletteCommand("copy-link", "Copy current node deep link", "url share"),
+            PaletteCommand("open-link", "Open deep link", "url navigate"),
+            PaletteCommand("theme", "Toggle light/dark theme", "appearance"),
+            PaletteCommand("sign-out", "Sign out", "account logout"),
+        ]
+        nodes = [PaletteNode(row.id, self._node_title(row)) for row in store.nodes(self._workspace_id)]
+        CommandPaletteDialog(commands=commands, nodes=nodes, on_command=self._on_palette_command, on_node=self._open_node).present(self)
+
+    def _on_palette_command(self, command_id: str) -> None:
+        hubs = {
+            "today": lambda: self._on_hub_selected("today"),
+            "journal": lambda: self._on_hub_selected("journal"),
+            "calendar": lambda: self._on_hub_selected("calendar"),
+            "pages": lambda: self._on_hub_selected("pages"),
+            "whiteboards": lambda: self._on_hub_selected("whiteboards"),
+            "classes": lambda: self._on_hub_selected("classes"),
+            "collections": lambda: self._on_hub_selected("collections"),
+            "sources": lambda: self._on_hub_selected("sources"),
+            "contacts": lambda: self._on_hub_selected("contacts"),
+            "assets": lambda: self._on_hub_selected("assets"),
+            "readLater": lambda: self._on_hub_selected("readLater"),
+            "tasks": self._show_tasks_hub,
+            "graph": self._show_graph,
+            "operations": self._show_operations,
+        }
+        if command_id in hubs:
+            hubs[command_id]()
+            return
+        actions = {
+            "new-page": self._on_create_page,
+            "quick-add": self._on_quick_capture,
+            "new-whiteboard": self._on_create_whiteboard,
+            "new-class": self._on_create_class,
+            "new-source": self._on_create_source,
+            "new-contact": self._on_create_contact,
+            "new-task": self._on_task_capture,
+            "new-query": self._on_create_query,
+            "sharing": self._on_sharing_clicked,
+            "sync": self._on_sync_now,
+            "attach": self._on_attach_clicked,
+            "open-floating": self._open_current_floating,
+            "copy-link": self._copy_current_deep_link,
+            "open-link": self._prompt_deep_link,
+            "sign-out": self._show_login,
+            "search": lambda: self._search_entry.grab_focus(),
+            "toggle-edit": lambda: self._edit_toggle.set_active(not self._edit_toggle.get_active()),
+            "outline": lambda: self._editor.set_view_mode("outline"),
+            "prose": lambda: self._editor.set_view_mode("prose"),
+            "cards": lambda: self._editor.set_view_mode("cards"),
+            "table": lambda: self._editor.set_view_mode("table"),
+            "condensed": self._editor.toggle_condensed,
+            "undo": self._editor.undo,
+            "redo": self._editor.redo,
+            "theme": self._toggle_theme,
+        }
+        if command_id in actions:
+            actions[command_id]()
+
+    def _toggle_theme(self) -> None:
+        manager = Adw.StyleManager.get_default()
+        manager.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT if manager.get_dark() else Adw.ColorScheme.FORCE_DARK)
+
+    def _open_current_floating(self) -> None:
+        if self._current_node_id is not None:
+            self._open_floating_node(self._current_node_id)
+
+    def _open_floating_node(self, node_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        existing = self._floating_windows.get(node_id)
+        if existing is not None:
+            existing.present()
+            return
+        try:
+            window = FloatingNodeWindow(
+                parent=self,
+                store=store,
+                workspace_id=self._workspace_id,
+                node_id=node_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                clock=self._clock,
+                resolve_name=self._resolve_name,
+                on_open_main=self._open_node,
+                on_sync=self._on_floating_sync,
+            )
+        except ValueError as exc:
+            self.show_toast(str(exc))
+            return
+        self._floating_windows[node_id] = window
+        window.connect("close-request", self._on_floating_closed)
+        window.present()
+
+    def _on_floating_closed(self, window: FloatingNodeWindow) -> bool:
+        self._floating_windows.pop(window.node_id, None)
+        return False
+
+    def _on_floating_sync(self, _node_id: str) -> None:
+        self._refresh_sidebar()
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_sync_ok(), on_error=self._on_sync_error)
+
+    def _copy_current_deep_link(self) -> None:
+        if self._workspace_id is None or self._current_node_id is None:
+            return
+        display = Gdk.Display.get_default()
+        if display is not None:
+            display.get_clipboard().set(deep_link_uri(self._workspace_id, self._current_node_id))
+            self.show_toast("Deep link copied")
+
+    def _prompt_deep_link(self) -> None:
+        dialog = Adw.Dialog(title="Open deep link", content_width=460)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=18, margin_bottom=18, margin_start=24, margin_end=24)
+        entry = Gtk.Entry(placeholder_text="notees://workspace/…/node/…", activates_default=True)
+        open_button = Gtk.Button(label="Open link", css_classes=["suggested-action"])
+        body.append(entry)
+        body.append(open_button)
+        dialog.set_child(body)
+
+        def open(*_args: object) -> None:
+            uri = entry.get_text()
+            dialog.close()
+            self.open_deep_link(uri)
+
+        entry.connect("activate", open)
+        open_button.connect("clicked", open)
+        dialog.present(self)
+
+    def open_deep_link(self, uri: str) -> None:
+        """Open a validated native deep link after its workspace is available."""
+        target = parse_deep_link(uri)
+        if target is None:
+            self.show_toast("Invalid Notees deep link")
+            return
+        self._pending_deep_node = target.node_id
+        if target.workspace_id is not None and target.workspace_id != self._workspace_id:
+            self._on_workspace_selected(target.workspace_id)
+            return
+        self._open_pending_deep_node()
+
+    def _open_pending_deep_node(self) -> None:
+        node_id = self._pending_deep_node
+        if node_id is None:
+            return
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        if store.node(self._workspace_id, node_id) is not None:
+            self._pending_deep_node = None
+            self._open_node(node_id)
+            return
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._open_pending_deep_node(), on_error=self._on_sync_error)
 
     # ----------------------------------------------------------------- search
 

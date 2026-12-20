@@ -1,5 +1,7 @@
 """Entry point for the Notees GTK client."""
 
+import sys
+
 
 def run() -> int:
     """Run the Notees GTK client.
@@ -16,5 +18,5 @@ def run() -> int:
         raise SystemExit(
             "The Notees GTK UI requires PyGObject. Install it with: pip install 'notees-gtk[ui]'"
         ) from exc
-    status: int = NoteesApp().run()
+    status: int = NoteesApp().run(sys.argv)
     return status

@@ -3,18 +3,55 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from urllib.parse import urlparse
+from uuid import UUID
 
 from notees_gtk.core.protocol.clock import Clock
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope, new_envelope
 
 __all__ = [
+    "DeepLinkTarget",
     "NavigationHistory",
     "class_create_envelope",
+    "deep_link_uri",
+    "parse_deep_link",
     "object_create_envelope",
     "quick_capture_envelopes",
     "recently_opened",
 ]
+
+
+@dataclass(frozen=True)
+class DeepLinkTarget:
+    """A validated native deep-link destination."""
+
+    node_id: str
+    workspace_id: str | None = None
+
+
+def deep_link_uri(workspace_id: str, node_id: str) -> str:
+    """Build the canonical workspace-scoped native deep link."""
+    return f"notees://workspace/{UUID(workspace_id)}/node/{UUID(node_id)}"
+
+
+def parse_deep_link(uri: str) -> DeepLinkTarget | None:
+    """Parse a native node link, rejecting non-UUID or unexpected paths."""
+    parsed = urlparse(uri.strip())
+    if parsed.scheme != "notees" or parsed.query or parsed.fragment:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if parsed.netloc == "node" and len(parts) == 1:
+        try:
+            return DeepLinkTarget(node_id=str(UUID(parts[0])))
+        except ValueError:
+            return None
+    if parsed.netloc == "workspace" and len(parts) == 3 and parts[1] == "node":
+        try:
+            return DeepLinkTarget(workspace_id=str(UUID(parts[0])), node_id=str(UUID(parts[2])))
+        except ValueError:
+            return None
+    return None
 
 
 @dataclass
