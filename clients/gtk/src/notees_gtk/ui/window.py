@@ -62,6 +62,7 @@ from notees_gtk.core.protocol.presence import RemotePresence
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
 from notees_gtk.core.query.dsl import QueryLanguageError, looks_like_query_language
 from notees_gtk.core.query.search import search_wire
+from notees_gtk.core.shared_space_runtime import SharedSpaceRuntime
 from notees_gtk.core.srs import CardGrade, CardSrsState, next_card_state
 from notees_gtk.core.sync.engine import EnvelopeCrypto, SyncEngine
 from notees_gtk.core.tasks import (
@@ -185,6 +186,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._client: NoteesClient | None = None
         self._store: LocalStore | None = None
         self._engine: SyncEngine | None = None
+        self._shared_space_runtime: SharedSpaceRuntime | None = None
+        self._shared_space_source_id = 0
         self._asset_cache = AssetByteCache()
         self._asset_context: AssetContext | None = None
         self._current_node_id: str | None = None
@@ -283,6 +286,13 @@ class NoteesWindow(Adw.ApplicationWindow):
     def _show_login(self, message: str | None = None) -> None:
         """Return to the login page (session expired, never authenticated,
         or the locked banner's sign-in affordance)."""
+        runtime = self._shared_space_runtime
+        if runtime is not None:
+            runtime.close()
+            self._shared_space_runtime = None
+        if self._shared_space_source_id:
+            GLib.source_remove(self._shared_space_source_id)
+            self._shared_space_source_id = 0
         engine = self._engine
         if engine is not None:
             engine.stop_realtime()
@@ -1533,8 +1543,16 @@ class NoteesWindow(Adw.ApplicationWindow):
         store = self._require_store()
         if client is None or store is None:
             return
+        self._load_workspaces()
         self._workspace_id = workspace_id
         self._editor.set_workspace(workspace_id)
+        old_runtime = self._shared_space_runtime
+        if old_runtime is not None:
+            old_runtime.close()
+            self._shared_space_runtime = None
+        if self._shared_space_source_id:
+            GLib.source_remove(self._shared_space_source_id)
+            self._shared_space_source_id = 0
         old_engine = self._engine
         if old_engine is not None:
             old_engine.stop_realtime()
@@ -1573,6 +1591,20 @@ class NoteesWindow(Adw.ApplicationWindow):
             engine.start_realtime()
             self._engine = engine
             self._asset_context = AssetContext(client, lambda: engine.crypto, workspace_id, self._asset_cache)
+            if self._master_key is not None:
+                runtime = SharedSpaceRuntime(
+                    client=client,
+                    source_store=store,
+                    source_engine=engine,
+                    master_key=self._master_key,
+                    workspace_id=workspace_id,
+                    state_dir=self._config.data_dir / "shared-spaces",
+                    actor_id=actor_id,
+                    device_id=config_store.ensure_device_id(),
+                )
+                self._shared_space_runtime = runtime
+                self._shared_space_source_id = GLib.timeout_add_seconds(10, self._on_shared_space_tick)
+                run_in_worker(runtime.resume, on_error=self._on_sync_error)
             self._start_interval_sync()
 
             def work() -> tuple[bool, bool]:
@@ -1643,7 +1675,8 @@ class NoteesWindow(Adw.ApplicationWindow):
         workspace_id = self._workspace_id
         store = self._store
         engine = self._engine
-        if client is None or master_key is None or workspace_id is None or store is None or engine is None:
+        shared_space_runtime = self._shared_space_runtime
+        if client is None or master_key is None or workspace_id is None or store is None or engine is None or shared_space_runtime is None:
             self.show_toast("Sign in with your password to manage workspace sharing and keys")
             return
         from notees_gtk.ui.sharing_dialog import SharingDialog
@@ -1660,6 +1693,8 @@ class NoteesWindow(Adw.ApplicationWindow):
             actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
             device_id=config_store.ensure_device_id(),
             clock=self._clock,
+            shared_space_runtime=shared_space_runtime,
+            on_open_workspace=self._on_workspace_selected,
             on_changed=self._load_workspaces,
         ).present(self)
 
@@ -1767,6 +1802,12 @@ class NoteesWindow(Adw.ApplicationWindow):
         if self._sync_source_id:
             GLib.source_remove(self._sync_source_id)
         self._sync_source_id = GLib.timeout_add_seconds(SYNC_INTERVAL_SECONDS, self._on_interval_sync)
+
+    def _on_shared_space_tick(self) -> bool:
+        runtime = self._shared_space_runtime
+        if runtime is not None:
+            run_in_worker(runtime.flush, on_error=self._on_sync_error)
+        return True
 
     def _on_interval_sync(self) -> bool:
         engine = self._engine

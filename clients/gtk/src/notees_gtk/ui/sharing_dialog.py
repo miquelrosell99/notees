@@ -26,6 +26,7 @@ from notees_gtk.core.publications import (
     publish_snapshot,
     reseal_snapshot,
 )
+from notees_gtk.core.shared_space_runtime import SharedSpaceRuntime
 from notees_gtk.core.sharing import ensure_account_seed, invite_member, rotate_workspace
 from notees_gtk.core.sync.engine import SyncEngine
 from notees_gtk.data.store import LocalStore
@@ -83,6 +84,8 @@ class SharingDialog(Adw.Dialog):
         actor_id: str,
         device_id: str,
         clock: Clock,
+        shared_space_runtime: SharedSpaceRuntime,
+        on_open_workspace: Callable[[str], None],
         on_changed: Callable[[], None],
     ) -> None:
         super().__init__(title="Sharing and encryption", content_width=680, content_height=700)
@@ -96,6 +99,8 @@ class SharingDialog(Adw.Dialog):
         self._actor_id = actor_id
         self._device_id = device_id
         self._clock = clock
+        self._shared_space_runtime = shared_space_runtime
+        self._on_open_workspace = on_open_workspace
         self._on_changed = on_changed
         self._self_user_id: str | None = None
         self._links: dict[str, str] = {}
@@ -126,9 +131,11 @@ class SharingDialog(Adw.Dialog):
         self._build_publications_page()
         self._build_confidential_page()
         self._build_inbox_page()
+        self._build_shared_spaces_page()
         self._load_members()
         self._load_publications()
         self._load_inbox()
+        self._load_shared_spaces()
 
     def _page(self, name: str, title: str) -> Gtk.Box:
         box = Gtk.Box(
@@ -251,6 +258,97 @@ class SharingDialog(Adw.Dialog):
         root.append(Gtk.Label(label="Confidential shares decrypt locally after you enter their out-of-band password.", xalign=0, wrap=True))
         self._inbox_group = Adw.PreferencesGroup(title="Shares addressed to you")
         root.append(self._inbox_group)
+
+    def _build_shared_spaces_page(self) -> None:
+        root = self._page("shared-spaces", "Shared spaces")
+        root.append(
+            Gtk.Label(
+                label="Mirror this subtree into an independently encrypted workspace. Reader mirrors source changes; editor also mirrors shared edits back.",
+                xalign=0,
+                wrap=True,
+            )
+        )
+        self._shared_space_mode = Gtk.DropDown(model=Gtk.StringList.new(["Reader", "Editor"]), selected=0)
+        root.append(self._shared_space_mode)
+        self._shared_space_create = Gtk.Button(
+            label="Create shared space", css_classes=["suggested-action"], sensitive=self._node_id is not None
+        )
+        self._shared_space_create.connect("clicked", self._on_create_shared_space)
+        root.append(self._shared_space_create)
+        self._shared_spaces_group = Adw.PreferencesGroup(title="Source links and mirror status")
+        root.append(self._shared_spaces_group)
+
+    def _load_shared_spaces(self) -> None:
+        run_in_worker(
+            lambda: self._client.list_shared_spaces(self._workspace_id),
+            on_done=self._render_shared_spaces,
+            on_error=self._failed,
+        )
+
+    def _render_shared_spaces(self, result: dict[str, Any]) -> None:
+        self._clear_group(self._shared_spaces_group)
+        records = result["sharedSpaces"]
+        if not records:
+            self._add(self._shared_spaces_group, Adw.ActionRow(title="No live shared spaces for this workspace"))
+        for record in records:
+            status = self._shared_space_runtime.status(str(record["id"]))
+            if record["revokedAt"] is not None:
+                state = "Revoked"
+            elif status is None:
+                state = "Not running"
+            else:
+                state = "Leader" if status["leader"] else "Following"
+            root_label = "This subtree" if record["rootNodeId"] == self._node_id else f"Root {record['rootNodeId']}"
+            rejected = len((status or {}).get("rejected", []))
+            details = f"{root_label} · {state} · target {record['sharedWorkspaceId']}"
+            if status and status.get("lastError"):
+                details += f" · {status['lastError']}"
+            if rejected:
+                details += f" · {rejected} rejected"
+            row = Adw.ActionRow(title=details, subtitle=record["id"])
+            if record["revokedAt"] is None:
+                open_button = Gtk.Button(label="Open target", valign=Gtk.Align.CENTER)
+                open_button.connect("clicked", lambda _button, target=str(record["sharedWorkspaceId"]): self._on_open_workspace(target))
+                row.add_suffix(open_button)
+                if rejected:
+                    retry = Gtk.Button(label="Retry", valign=Gtk.Align.CENTER)
+                    retry.connect("clicked", self._on_retry_shared_space, str(record["id"]))
+                    row.add_suffix(retry)
+                revoke = Gtk.Button(label="Revoke", valign=Gtk.Align.CENTER, css_classes=["destructive-action"])
+                revoke.connect("clicked", self._on_revoke_shared_space, str(record["id"]))
+                row.add_suffix(revoke)
+            self._add(self._shared_spaces_group, row)
+        self._set_busy(False)
+
+    def _on_create_shared_space(self, *_args: object) -> None:
+        node_id = self._node_id
+        if node_id is None:
+            return
+        mode = "read-write" if self._shared_space_mode.get_selected() == 1 else "read"
+        self._set_busy("Creating independently keyed shared space…")
+
+        def done(record: dict[str, Any]) -> None:
+            self._set_busy(False, f"Shared space {record['id']} is running.")
+            self._on_changed()
+            self._load_shared_spaces()
+
+        run_in_worker(lambda: self._shared_space_runtime.create(node_id, mode=mode), on_done=done, on_error=self._failed)
+
+    def _on_revoke_shared_space(self, _button: Gtk.Button, shared_space_id: str) -> None:
+        self._set_busy("Revoking shared space…")
+        run_in_worker(
+            lambda: self._shared_space_runtime.revoke(shared_space_id),
+            on_done=lambda _result: self._load_shared_spaces(),
+            on_error=self._failed,
+        )
+
+    def _on_retry_shared_space(self, _button: Gtk.Button, shared_space_id: str) -> None:
+        self._set_busy("Retrying rejected inputs…")
+        run_in_worker(
+            lambda: self._shared_space_runtime.retry_rejected(shared_space_id),
+            on_done=lambda _result: self._load_shared_spaces(),
+            on_error=self._failed,
+        )
 
     def _load_members(self) -> None:
         self._set_busy("Loading members…")
@@ -608,3 +706,4 @@ class SharingDialog(Adw.Dialog):
         self._publish_button.set_sensitive(not busy and self._node_id is not None)
         self._confidential_button.set_sensitive(not busy and self._node_id is not None)
         self._grant_button.set_sensitive(not busy and self._node_id is not None)
+        self._shared_space_create.set_sensitive(not busy and self._node_id is not None)

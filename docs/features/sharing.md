@@ -25,6 +25,8 @@ Versioned artifacts authenticate the workspace id, root id, source revision, and
 
 The Flutter editor's **Share** action publishes the same versioned static snapshots. It flushes pending edits first, renders the subtree locally, supports the same expiry and optional view caps, and opens the operating system's share sheet with the full fragment-bearing URL. New links can also be copied; older management rows retain lifecycle metadata and revocation only, because their raw token is unavailable. Flutter currently publishes static links; live links, confidential shares, and shared spaces use the web client.
 
+The GTK **Sharing and encryption** dialog supports static and live links, confidential publish/receive, per-node grants, and isolated shared spaces. It preserves durable mirror state and source-history mappings across restarts, renews the source-owner leader lease, and opens the independently keyed target workspace directly.
+
 ### Live links
 
 A **Live** link registers (or reuses) a random **subtree capability key** bound to that page, records the binding in the sealed log (`workspace.capability.set`), seals an initial `{ v: 1, rootNodeId, html, nodes }` bundle under the subtree key, and mints a `mode: "live"` link whose `#fragment` carries the subtree key.

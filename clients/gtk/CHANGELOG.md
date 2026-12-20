@@ -8,6 +8,10 @@ history.
 
 ## 2026-12-20
 
+- **feat(core,data,ui): add isolated shared spaces with durable bidirectional mirroring.** Create independently keyed targets with authored subtree/support/asset projection, scoped conversion, reference placeholders, historical RGA mappings, re-encrypted assets, and single-leader leases. Durable queues survive restarts without duplicates; rejected inputs remain inspectable and retryable. The sharing dialog creates Reader/Editor links, reports leader status, opens targets, and revokes links. Authored schema reads use column names across fresh and migrated databases.
+  - Verification: full GTK gate 2,017 passed, ruff and mypy clean across 106 source files; live independent-key bootstrap, asset/property round trip, both edit directions, duplicate-free resume, lease-expiry recovery, native create/leader/target/revoke, and migrated-schema regressions.
+  - Files: `src/notees_gtk/{core,data,ui}`, `tests/{test_shared_space_mirror.py,test_shared_space_runtime.py}`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
 - **feat(core,ui): add sealed publications, confidential recipients, and live links.** Publish full-subtree static HTML or subtree-keyed live bundles with lifecycle policies, one-time fragment URLs, reseal/revoke/purge, and per-node grants. Confidential shares use scrypt password custody and native recipient decryption. Subtree wraps restore on unlock, and outgoing writes select the deepest device-held capability so live viewers receive edits and new children. The shared live viewer now repaints through sandbox-compatible `srcdoc` updates.
   - Verification: full GTK gate 2,006 passed / 4 skipped, ruff and mypy clean across 103 source files; live-share server tests 2 passed plus server typecheck; native publish/receive/grant/revoke flows and browser static/live/reseal/restored-session live-update verification.
   - Files: `src/notees_gtk/{core,data,ui}`, `tests/test_publications.py`, `README.md`, `AGENTS.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
