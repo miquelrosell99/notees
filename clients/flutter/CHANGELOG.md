@@ -8,6 +8,10 @@ lives in git history.
 
 ## 2026-12-20
 
+- **feat(sources): accept every shared identifier.** Add source now uses the golden-vector DOI/ISBN/PMID/ADS/arXiv grammar and server-side PDF-link resolution, with the direct PDF URL retained on creation. DOI/ISBN/PMID duplicates normalize presentation differences before offering the existing-source actions; saved citekey patterns and all 39 canonical source-type mappings apply to resolved creates.
+  - Verification: full `flutter test` green (1,810 tests, including 24 shared input vectors and 5 resolver regressions); `flutter analyze` clean; strict real ISBN/arXiv create, saved-citekey, normalized duplicate-open, and Sources walk with reviewed phone captures, finishing with `stepFailed=false`.
+  - Files: `lib/{data/repositories,domain/services,features/library/widgets}`, `test/{source_input_test.dart,source_resolver_service_test.dart,add_source_sheet_test.dart}`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.
+
 - **feat(sources): add detail editing and settings.** Source rows now open a type-aware detail sheet with title and typed-property editing, DOI/PMID Notees-wins metadata refresh, and confirmed trash. Sources settings add live citekey-pattern preview, resolver and reading-tracker toggles, and all 39 type switches. Reading completion, resume, and abandon reasons share the canonical first/last/abandon date semantics.
   - Verification: full `flutter test` green (1,782 tests, including 4 detail/settings tests); `flutter analyze` clean; strict real title/fetch/settings/reading walk with reviewed 390/768/1440 captures, finishing with `stepFailed=false`.
   - Files: `lib/{core/constants,domain/{models,services},features/{sources,settings}}`, `test/source_detail_settings_test.dart`, `integration_test/visual_audit_test.dart`, `{README.md,AGENTS.md,CHANGELOG.md,docs/feature-parity.md}`, `docs/features/sources.md`, `.audits/2026-12-19-flutter-full-parity/`.

@@ -834,19 +834,42 @@ Future<void> main() async {
         InterceptorsWrapper(
           onRequest: (options, handler) {
             if (options.path == '/resolve') {
+              final query = options.queryParameters;
+              final isbn = query['isbn'];
+              final arxiv = query['arxiv'];
               return handler.resolve(
                 Response(
                   requestOptions: options,
-                  data: const {
-                    'classKey': 'journal_article',
-                    'title': 'The Test Article',
-                    'authors': ['Curie, Marie'],
-                    'editors': <String>[],
-                    'fields': {'publicationTitle': 'Journal of Testing'},
-                    'doi': '10.5555/flutter-audit',
-                    'publisher': 'Test Press',
-                    'year': 2023,
-                  },
+                  data: isbn != null
+                      ? {
+                          'classKey': 'book',
+                          'title': 'The ISBN Book',
+                          'authors': ['Lovelace, Ada'],
+                          'editors': <String>[],
+                          'fields': <String, String>{},
+                          'isbn': isbn,
+                          'year': 2024,
+                        }
+                      : arxiv != null
+                      ? {
+                          'classKey': 'preprint',
+                          'title': 'The arXiv Preprint',
+                          'authors': ['Curie, Marie'],
+                          'editors': <String>[],
+                          'fields': <String, String>{},
+                          'url': 'https://arxiv.org/abs/$arxiv',
+                          'year': 2024,
+                        }
+                      : const {
+                          'classKey': 'journal_article',
+                          'title': 'The Test Article',
+                          'authors': ['Curie, Marie'],
+                          'editors': <String>[],
+                          'fields': {'publicationTitle': 'Journal of Testing'},
+                          'doi': '10.5555/flutter-audit',
+                          'publisher': 'Test Press',
+                          'year': 2023,
+                        },
                 ),
               );
             }
@@ -854,7 +877,112 @@ Future<void> main() async {
           },
         ),
       );
-      await tester.tap(find.byKey(ValueKey('source-card-${article.nodeUuid}')));
+      await auth.syncService!.emitLocal(
+        opType: 'workspace.feature.set',
+        payload: OperationPayloads.workspaceFeatureSet(
+          feature: 'sources',
+          enabled: true,
+          settings: const {'citekeyPattern': '[auth:lower][year]'},
+        ),
+        affectedNodeIds: const [],
+      );
+      Future<String> addThroughSheet(String input, String title) async {
+        await tester.tap(find.byKey(const ValueKey('source-add')));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('source-add-input'))),
+          waitingFor: 'the add-source sheet',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('source-add-input')),
+          input,
+        );
+        await tester.tap(find.text('Fetch'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.text(title)),
+          waitingFor: 'the resolved $title preview',
+        );
+        await captureSources(
+          title == 'The ISBN Book'
+              ? '04c0a-source-add-isbn'
+              : '04c0b-source-add-arxiv',
+          '390x844',
+        );
+        await tester.tap(find.text('Create'));
+        await waitUntil(
+          tester,
+          () => tester.any(find.byType(NodeEditorScreen)),
+          waitingFor: 'the created $title editor',
+        );
+        await popTop(tester);
+        await waitUntil(
+          tester,
+          () => tester.any(find.byKey(const ValueKey('source-search'))),
+        );
+        final source = (await repo.searchNodes(
+          title,
+        )).singleWhere((node) => node.displayName == title);
+        return source.uuid;
+      }
+
+      final isbnId = await addThroughSheet(
+        '978-0-13-468599-1',
+        'The ISBN Book',
+      );
+      final arxivId = await addThroughSheet(
+        'arxiv:2103.12345v2',
+        'The arXiv Preprint',
+      );
+      expect(
+        (await repo.getCachedNode(arxivId))!.classesUuid,
+        contains(SystemClassUuids.preprint),
+      );
+      expect(
+        await auth.syncService!.cache.propertyValuesOnSchema(
+          arxivId,
+          SystemPropertyUuids.citekey,
+        ),
+        ['curie2024'],
+      );
+      await tester.tap(find.byKey(const ValueKey('source-add')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-add-input'))),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('source-add-input')),
+        '9780134685991',
+      );
+      await tester.tap(find.text('Fetch'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.textContaining('Already in your library')),
+        waitingFor: 'the normalized ISBN duplicate pause',
+      );
+      await tester.tap(find.text('Open existing'));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byType(NodeEditorScreen)),
+        waitingFor: 'the existing ISBN source',
+      );
+      expect(find.text('The ISBN Book'), findsWidgets);
+      expect(isbnId, isNotEmpty);
+      await popTop(tester);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('source-search'))),
+      );
+      if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
+        await tester.tap(find.bySemanticsLabel('Collapse shelve'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      final articleCard = find.byKey(
+        ValueKey('source-card-${article.nodeUuid}'),
+      );
+      await tester.ensureVisible(articleCard);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(articleCard);
       await waitUntil(
         tester,
         () => tester.any(find.byKey(const ValueKey('source-title'))),
@@ -1085,8 +1213,10 @@ Future<void> main() async {
       await captureSources('04f4-sources-settings-desktop', '1440x900');
       await pause('04f-settings-compact', size: '390x844');
       await tester.pump(const Duration(milliseconds: 600));
-      await tester.tap(find.bySemanticsLabel('Collapse shelve'));
-      await tester.pump(const Duration(milliseconds: 300));
+      if (tester.any(find.bySemanticsLabel('Collapse shelve'))) {
+        await tester.tap(find.bySemanticsLabel('Collapse shelve'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       await tester.enterText(
         find.byKey(const ValueKey('sources-citekey-pattern')),
         '[auth:lower][year]',

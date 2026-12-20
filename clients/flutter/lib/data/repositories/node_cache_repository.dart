@@ -787,6 +787,29 @@ class NodeCacheRepository {
     return uuid is String ? uuid : null;
   }
 
+  Future<String?> findNodeUuidWithNormalizedPropertyValue(
+    String schemaUuid,
+    String value,
+    String Function(String) normalize,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT pv.node_uuid, pv.value FROM property_value pv '
+      'JOIN node_cache n ON n.uuid = pv.node_uuid '
+      'WHERE pv.property_schema_id = ? AND n.is_deleted = 0 '
+      'ORDER BY pv.node_uuid',
+      [schemaUuid],
+    );
+    final expected = normalize(value);
+    for (final row in rows) {
+      final decoded = jsonDecode((row['value'] as String?) ?? 'null');
+      if (decoded is String && normalize(decoded) == expected) {
+        return row['node_uuid'] as String;
+      }
+    }
+    return null;
+  }
+
   /// The node's decoded values on one schema (the Notees-wins "already
   /// held" read — an existing non-empty value never fills). Delegates to
   /// the visible-row read so tombstones and LWW resolve identically.

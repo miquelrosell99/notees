@@ -235,8 +235,8 @@ class _FakeResolver implements SourceResolverApi {
   }
 
   @override
-  Future<String?> findExistingByDoi(String doi) async {
-    queriedDois.add(doi);
+  Future<String?> findExisting(ResolvedSourceRecord record) async {
+    if (record.doi != null) queriedDois.add(record.doi!);
     return existingUuid;
   }
 

@@ -126,6 +126,40 @@ void main() {
       expect(record.year, 2023);
     });
 
+    test('routes every identifier kind and PDF links to the web endpoints', () async {
+      final requests = <String>[];
+      final dio = Dio(BaseOptions(baseUrl: 'https://notees.example.com/api'));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(
+              '${options.method} ${options.path} ${options.queryParameters}',
+            );
+            handler.resolve(Response(requestOptions: options, data: recordJson));
+          },
+        ),
+      );
+      for (final input in [
+        '10.5555/flutter-one',
+        '978-0-13-468599-1',
+        'arxiv:2103.12345v2',
+        'PMID: 31452104',
+        '2023ApJ...942L..10S',
+        'https://example.com/paper.pdf',
+      ]) {
+        await service.resolve(dio, input);
+      }
+      expect(requests, [
+        'GET /resolve {doi: 10.5555/flutter-one}',
+        'GET /resolve {isbn: 978-0-13-468599-1}',
+        'GET /resolve {arxiv: 2103.12345}',
+        'GET /resolve {pmid: 31452104}',
+        'GET /resolve {ads: 2023ApJ...942L..10S}',
+        'POST /resolve/pdf {url: https://example.com/paper.pdf}',
+      ]);
+      expect(() => service.resolve(dio, 'not an identifier'), throwsFormatException);
+    });
+
     test('a 404 phrases the not-found case', () async {
       expect(
         () => service.resolve(
@@ -211,6 +245,37 @@ void main() {
       expect(yearNode!.classesUuid, contains(SystemClassUuids.year));
     });
 
+    test('creation uses the saved citekey pattern', () async {
+      await sync.emitLocal(
+        opType: 'workspace.feature.set',
+        payload: OperationPayloads.workspaceFeatureSet(
+          feature: 'sources',
+          enabled: true,
+          settings: const {'citekeyPattern': '[auth:lower][year]'},
+        ),
+        affectedNodeIds: const [],
+      );
+      final result = await service.create(record: record());
+      expect(result.citekey, 'curie2023');
+    });
+
+    test('a resolved direct PDF link wins over the landing-page URL', () async {
+      final result = await service.create(
+        record: ResolvedSourceRecord.fromJson(<String, dynamic>{
+          ...recordJson,
+          'url': 'https://publisher.example/landing',
+          'pdf': {'url': 'https://example.com/paper.pdf'},
+        }),
+      );
+      expect(
+        await cache.propertyValuesOnSchema(
+          result.nodeUuid,
+          SystemPropertyUuids.url,
+        ),
+        ['https://example.com/paper.pdf'],
+      );
+    });
+
     test('the same metadata under a second DOI suffixes the citekey', () async {
       final first = await service.create(record: record());
       final second = await service.create(record: record());
@@ -223,6 +288,96 @@ void main() {
       expect(await service.findExistingByDoi('10.5555/flutter-one'), created.nodeUuid);
       expect(await service.findExistingByDoi('10.5555/FLUTTER-ONE'), created.nodeUuid);
       expect(await service.findExistingByDoi('10.5555/other'), isNull);
+    });
+
+    test('ISBN and PMID duplicates ignore presentation punctuation', () async {
+      final created = await service.create(
+        record: ResolvedSourceRecord.fromJson(<String, dynamic>{
+          ...recordJson,
+          'doi': null,
+          'isbn': '978-0-13-468599-1',
+          'pmid': 'PMID: 31452104',
+        }),
+      );
+      expect(
+        await service.findExisting(
+          ResolvedSourceRecord.fromJson(<String, dynamic>{
+            ...recordJson,
+            'doi': null,
+            'isbn': '9780134685991',
+            'pmid': '31452104',
+          }),
+        ),
+        created.nodeUuid,
+      );
+      expect(
+        await service.findExisting(
+          ResolvedSourceRecord.fromJson(<String, dynamic>{
+            ...recordJson,
+            'doi': null,
+            'isbn': '9780306406157',
+            'pmid': null,
+          }),
+        ),
+        isNull,
+      );
+    });
+
+    test('every system source type keeps its canonical class id', () async {
+      const classes = {
+        'artwork': SystemClassUuids.artwork,
+        'audio_recording': SystemClassUuids.audioRecording,
+        'bill': SystemClassUuids.bill,
+        'blog_post': SystemClassUuids.blogPost,
+        'book': SystemClassUuids.book,
+        'book_section': SystemClassUuids.bookSection,
+        'computer_program': SystemClassUuids.computerProgram,
+        'conference': SystemClassUuids.conference,
+        'conference_paper': SystemClassUuids.conferencePaper,
+        'dataset': SystemClassUuids.dataset,
+        'dictionary_entry': SystemClassUuids.dictionaryEntry,
+        'document': SystemClassUuids.document,
+        'email': SystemClassUuids.email,
+        'encyclopedia_article': SystemClassUuids.encyclopediaArticle,
+        'film': SystemClassUuids.film,
+        'forum_post': SystemClassUuids.forumPost,
+        'hearing': SystemClassUuids.hearing,
+        'instant_message': SystemClassUuids.instantMessage,
+        'interview': SystemClassUuids.interview,
+        'journal_article': SystemClassUuids.journalArticle,
+        'letter': SystemClassUuids.letter,
+        'magazine_article': SystemClassUuids.magazineArticle,
+        'manuscript': SystemClassUuids.manuscript,
+        'map': SystemClassUuids.map,
+        'newspaper_article': SystemClassUuids.newspaperArticle,
+        'patent': SystemClassUuids.patent,
+        'podcast': SystemClassUuids.podcast,
+        'preprint': SystemClassUuids.preprint,
+        'presentation': SystemClassUuids.presentation,
+        'radio_broadcast': SystemClassUuids.radioBroadcast,
+        'report': SystemClassUuids.report,
+        'song': SystemClassUuids.song,
+        'standard': SystemClassUuids.standard,
+        'statute': SystemClassUuids.statute,
+        'thesis': SystemClassUuids.thesis,
+        'tv_broadcast': SystemClassUuids.tvBroadcast,
+        'tv_series': SystemClassUuids.tvSeries,
+        'video_recording': SystemClassUuids.videoRecording,
+        'web_page': SystemClassUuids.webPage,
+      };
+      for (final entry in classes.entries) {
+        final created = await service.create(
+          record: ResolvedSourceRecord.fromJson({
+            ...recordJson,
+            'classKey': entry.key,
+          }),
+        );
+        expect(
+          (await sync.getCachedNode(created.nodeUuid))!.classesUuid,
+          contains(entry.value),
+          reason: entry.key,
+        );
+      }
     });
   });
 
