@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -30,7 +30,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from notees_gtk.config import ClientConfig
 from notees_gtk.core.api import ApiError, AuthenticationError, CardsAlgorithm, NoteesClient, UserPrefs
-from notees_gtk.core.assets import AssetByteCache, upload_and_attach_asset
+from notees_gtk.core.assets import AssetByteCache, download_asset_bytes, format_bytes, upload_and_attach_asset
 from notees_gtk.core.cards import (
     CardBucketRow,
     build_review_queue,
@@ -39,7 +39,9 @@ from notees_gtk.core.cards import (
     card_srs_state,
     partition_cards_into_buckets,
 )
+from notees_gtk.core.citekey_library import CITEKEY_PROPERTY_ID, citekey_text_of, derived_citekey_for
 from notees_gtk.core.protocol.clock import Clock
+from notees_gtk.core.protocol.content import parse_content_ast
 from notees_gtk.core.protocol.crypto import (
     WorkspaceKeyCrypto,
     generate_workspace_key,
@@ -48,7 +50,12 @@ from notees_gtk.core.protocol.crypto import (
     wrap_workspace_key,
 )
 from notees_gtk.core.protocol.dates import day_node_id
-from notees_gtk.core.protocol.features import SYSTEM_PAGE_INBOX, card_property_uuid, task_property_uuid
+from notees_gtk.core.protocol.features import (
+    SYSTEM_PAGE_INBOX,
+    card_property_uuid,
+    system_class_uuid,
+    task_property_uuid,
+)
 from notees_gtk.core.protocol.ids import new_uuid7
 from notees_gtk.core.protocol.models import RelayEnvelope
 from notees_gtk.core.query.builder import BoundProperty, BuilderFacts
@@ -72,6 +79,7 @@ from notees_gtk.data.errors import (
 )
 from notees_gtk.data.store import EffectiveProperty, LocalStore, NodeRow
 from notees_gtk.ui import config_store
+from notees_gtk.ui.advanced_collection import AdvancedCollectionView, QueryTab
 from notees_gtk.ui.alias_ops import alias_repoint_candidates, alias_update_envelope
 from notees_gtk.ui.asset_view import AssetContext
 from notees_gtk.ui.ast_render import ast_to_plaintext, ast_to_view
@@ -87,8 +95,16 @@ from notees_gtk.ui.context_panel import NodeContextPanel
 from notees_gtk.ui.delete_ops import object_delete_envelope, trash_empty_envelope
 from notees_gtk.ui.display_template import templated_title_of
 from notees_gtk.ui.editor import EditorView
-from notees_gtk.ui.export_ops import markdown_for_node, markdown_import_envelopes
+from notees_gtk.ui.editor_ops import create_envelope
+from notees_gtk.ui.export_ops import (
+    bibtex_for_sources,
+    markdown_for_node,
+    markdown_import_envelopes,
+    vcard_for_contacts,
+    vcard_import_envelopes,
+)
 from notees_gtk.ui.graph_view import GraphViewWidget
+from notees_gtk.ui.library_hub import LibraryHubView, LibraryItem
 from notees_gtk.ui.login import LoginView
 from notees_gtk.ui.metadata_ops import (
     SchemaDraft,
@@ -400,6 +416,42 @@ class NoteesWindow(Adw.ApplicationWindow):
         self._content_stack.add_named(self._classes_hub, "classes")
         self._content_stack.add_named(self._journal_hub, "journal")
         self._content_stack.add_named(self._calendar_hub, "calendar")
+        self._collections_hub = AdvancedCollectionView(
+            on_open=self._open_node,
+            on_run=self._on_query_collection_run,
+            on_create=self._on_create_query,
+            on_edit=lambda node_id: self._on_query_edit(node_id, 0, 0),
+            on_export=self._on_export_collection_csv,
+        )
+        self._content_stack.add_named(self._collections_hub, "collections")
+        self._sources_hub = LibraryHubView(
+            "Sources",
+            on_open=self._open_node,
+            on_create=self._on_create_source,
+            on_export=self._on_export_bibtex,
+        )
+        self._contacts_hub = LibraryHubView(
+            "Contacts",
+            on_open=self._open_node,
+            on_create=self._on_create_contact,
+            on_export=self._on_export_vcard,
+            on_import=self._on_import_vcard,
+        )
+        self._assets_hub = LibraryHubView(
+            "Assets",
+            on_open=self._open_node,
+            on_action=self._on_asset_download,
+            on_delete=self._on_asset_delete,
+            action_label="Download",
+        )
+        self._read_later_hub = LibraryHubView("Read later", on_open=self._open_node)
+        for hub, name in (
+            (self._sources_hub, "sources"),
+            (self._contacts_hub, "contacts"),
+            (self._assets_hub, "assets"),
+            (self._read_later_hub, "readLater"),
+        ):
+            self._content_stack.add_named(hub, name)
         self._operations_view = OperationsView(
             on_back=self._close_operations,
             on_import=self._on_import_markdown,
@@ -575,7 +627,7 @@ class NoteesWindow(Adw.ApplicationWindow):
         if key == "today":
             self._open_day(datetime.now().date().isoformat())
             return
-        if key in {"journal", "calendar", "pages", "classes"}:
+        if key in {"journal", "calendar", "pages", "classes", "collections", "sources", "contacts", "assets", "readLater"}:
             self._show_collection_hub(key)
 
     def _show_collection_hub(self, key: str) -> None:
@@ -585,13 +637,33 @@ class NoteesWindow(Adw.ApplicationWindow):
         rows = store.nodes(self._workspace_id)
         by_id = {row.id: row for row in rows}
         extends = store.class_extends_edges()
-        titles = {"journal": "Journal", "calendar": "Calendar", "pages": "Pages", "classes": "Classes"}
+        titles = {
+            "journal": "Journal",
+            "calendar": "Calendar",
+            "pages": "Pages",
+            "classes": "Classes",
+            "collections": "Collections",
+            "sources": "Sources",
+            "contacts": "Contacts",
+            "assets": "Assets",
+            "readLater": "Read later",
+        }
         self._show_hub_chrome(titles[key])
         self._sidebar.select_hub(key)
         if key == "pages":
             self._pages_hub.show_items(page_items(rows, by_id, extends, self._node_title))
         elif key == "classes":
             self._classes_hub.show_items(class_items(rows))
+        elif key == "collections":
+            self._collections_hub.show_queries(self._query_tabs())
+        elif key == "sources":
+            self._sources_hub.show_items(self._source_items())
+        elif key == "contacts":
+            self._contacts_hub.show_items(self._contact_items())
+        elif key == "assets":
+            self._assets_hub.show_items(self._asset_items())
+        elif key == "readLater":
+            self._read_later_hub.show_items(self._source_items(web_page_only=True))
         elif key == "journal":
             self._journal_hub.show_items(journal_items(rows))
         self._content_stack.set_visible_child_name(key)
@@ -755,6 +827,284 @@ class NoteesWindow(Adw.ApplicationWindow):
             )
 
     # ------------------------------------------------------------ cards hub
+
+    def _on_create_query(self) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        dialog = QueryBuilderDialog(
+            raw_ast=None,
+            facts=self._builder_facts(store, self._workspace_id),
+            self_node_id=None,
+            pick_candidates=lambda family: self._query_pick_candidates(store, self._workspace_id or "", family),
+            on_apply=self._create_query_ast,
+        )
+        dialog.present(self)
+
+    def _create_query_ast(self, ast: dict[str, Any]) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            parent_id=None,
+            content_ast=[{"type": "query", "queryAst": ast}],
+            class_ids=[system_class_uuid("query")],
+            clock=self._clock,
+            embedded=False,
+        )
+        self._apply_collection_envelopes([envelope], "Query created — syncing…")
+
+    def _apply_collection_envelopes(self, envelopes: list[RelayEnvelope], message: str) -> None:
+        store = self._require_store()
+        if store is None:
+            return
+        for envelope in envelopes:
+            store.enqueue(envelope)
+            store.apply_remote(envelope)
+        self.show_toast(message)
+        self._on_hub_selected("collections")
+        engine = self._engine
+        if engine is not None:
+            run_in_worker(engine.sync, on_done=lambda _result: self._on_hub_selected("collections"), on_error=self._on_sync_error)
+
+    def _query_tabs(self) -> list[QueryTab]:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return []
+        tabs: list[QueryTab] = []
+        for node in store.class_members(self._workspace_id, system_class_uuid("query")):
+            ast = next((token.get("queryAst") for token in parse_content_ast(node.content) if isinstance(token, dict) and token.get("type") == "query"), None)
+            if ast is not None:
+                tabs.append(QueryTab(id=node.id, title=self._node_title(node), ast=ast))
+        return tabs
+
+    def _on_query_collection_run(self, tab: QueryTab) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        try:
+            result = store.run_query_ast(self._workspace_id, tab.ast, self_node_id=tab.id)
+        except ValueError as exc:
+            self.show_toast(str(exc))
+            return
+        columns = list(result.rows[0].keys()) if result.rows else ["id", "content_plain"]
+        rows = [[row.get(column) for column in columns] for row in result.rows]
+        names = {row.id: self._node_title(row) for row in store.nodes(self._workspace_id)}
+        self._collections_hub.show_results(columns, rows, names)
+
+    def _on_export_collection_csv(self, _filename: str, columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
+        self._prompt_for_path("Export collection as CSV", "collection.csv", partial(self._export_collection_csv_path, columns, rows))
+
+    def _export_collection_csv_path(self, columns: Sequence[str], rows: Sequence[Sequence[Any]], path: str) -> None:
+        try:
+            AdvancedCollectionView.write_csv(path, columns, rows)
+        except OSError as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast("Collection exported")
+
+    def _source_items(self, *, web_page_only: bool = False) -> list[LibraryItem]:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return []
+        class_id = system_class_uuid("web_page" if web_page_only else "source")
+        items: list[LibraryItem] = []
+        for member in store.class_members(self._workspace_id, class_id):
+            properties = store.get_effective_properties(member.id)
+            stored = next(
+                (citekey_text_of(store, self._workspace_id, prop.value) for prop in properties if prop.property_schema_id == CITEKEY_PROPERTY_ID),
+                "",
+            )
+            derived = derived_citekey_for(store, self._workspace_id, member.id)
+            citekey = derived if derived is not None else stored
+            kinds = [
+                self._node_title(class_row)
+                for class_id in member.class_ids
+                if (class_row := store.node(self._workspace_id, class_id)) is not None
+            ]
+            subtitle = " · ".join(value for value in (citekey, ", ".join(kinds)) if value)
+            items.append(LibraryItem(id=member.id, title=self._node_title(member), subtitle=subtitle, kind=", ".join(kinds)))
+        return items
+
+    def _contact_items(self) -> list[LibraryItem]:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return []
+        items: list[LibraryItem] = []
+        for member in store.class_members(self._workspace_id, system_class_uuid("person")):
+            values = [
+                str(prop.value)
+                for prop in store.get_effective_properties(member.id)
+                if prop.schema is not None and prop.schema.name.casefold() in {"email", "phone"} and prop.value
+            ]
+            items.append(LibraryItem(id=member.id, title=self._node_title(member), subtitle=" · ".join(values), kind="Person"))
+        return items
+
+    def _asset_items(self) -> list[LibraryItem]:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return []
+        return [
+            LibraryItem(
+                id=node.id,
+                title=asset.original_name or self._node_title(node),
+                subtitle=f"{asset.mime_type} · {format_bytes(asset.size)}",
+                kind=asset.mime_type,
+                action_id=asset.asset_id,
+            )
+            for node, asset in store.asset_rows(self._workspace_id)
+        ]
+
+    def _on_create_source(self) -> None:
+        self._prompt_for_name("New source", "Untitled source", self._create_source_named)
+
+    def _create_source_named(self, title: str) -> None:
+        self._create_library_node(title, system_class_uuid("web_page"), "Source created — syncing…")
+
+    def _on_create_contact(self) -> None:
+        self._prompt_for_name("New contact", "Untitled contact", self._create_contact_named)
+
+    def _create_contact_named(self, title: str) -> None:
+        self._create_library_node(title, system_class_uuid("person"), "Contact created — syncing…")
+
+    def _create_library_node(self, title: str, class_id: str, message: str) -> None:
+        if self._workspace_id is None:
+            return
+        envelope = create_envelope(
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            parent_id=None,
+            content_ast=[{"type": "text", "text": title}],
+            class_ids=[class_id],
+            clock=self._clock,
+            embedded=False,
+        )
+        self._write_and_open([envelope], str(envelope.payload["objectId"]), message)
+
+    def _on_export_bibtex(self) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        rows = store.class_members(self._workspace_id, system_class_uuid("source"))
+        properties = {
+            row.id: {
+                prop.schema.name: prop.value
+                for prop in store.get_effective_properties(row.id)
+                if prop.schema is not None
+            }
+            for row in rows
+        }
+        citekeys = {
+            row.id: derived_citekey_for(store, self._workspace_id, row.id) or next(
+                (citekey_text_of(store, self._workspace_id, prop.value) for prop in store.get_effective_properties(row.id) if prop.property_schema_id == CITEKEY_PROPERTY_ID),
+                "",
+            )
+            for row in rows
+        }
+        self._prompt_for_path("Export sources as BibTeX", "sources.bib", partial(self._export_bibtex_path, rows, properties, citekeys))
+
+    def _export_bibtex_path(self, rows: list[NodeRow], properties: dict[str, dict[str, Any]], citekeys: dict[str, str], path: str) -> None:
+        try:
+            Path(path).write_text(bibtex_for_sources(rows, properties, citekeys), encoding="utf-8")
+        except OSError as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast("BibTeX exported")
+
+    def _on_import_vcard(self) -> None:
+        self._prompt_for_path("Import vCard", "", self._import_vcard_path)
+
+    def _import_vcard_path(self, path: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        schemas = {schema.name.replace(" ", "").casefold(): schema.id for schema in store.property_schema_summaries(self._workspace_id)}
+        schema_ids = {
+            "personClassId": system_class_uuid("person"),
+            "givenName": schemas.get("givenname", ""),
+            "familyName": schemas.get("familyname", ""),
+            "email": schemas.get("email", ""),
+            "phone": schemas.get("phone", ""),
+        }
+        try:
+            envelopes = vcard_import_envelopes(
+                Path(path).read_text(encoding="utf-8"),
+                schema_ids=schema_ids,
+                workspace_id=self._workspace_id,
+                actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+                device_id=config_store.ensure_device_id(),
+                clock=self._clock,
+            )
+        except (OSError, UnicodeError, ValueError) as exc:
+            self.show_toast(str(exc))
+            return
+        if not envelopes:
+            self.show_toast("No contacts found in the vCard")
+            return
+        self._commit_metadata_envelopes(envelopes, str(envelopes[0].payload["objectId"]), "Contacts imported — syncing…")
+
+    def _on_export_vcard(self) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        rows = store.class_members(self._workspace_id, system_class_uuid("person"))
+        properties = {
+            row.id: {
+                prop.schema.name: prop.value
+                for prop in store.get_effective_properties(row.id)
+                if prop.schema is not None
+            }
+            for row in rows
+        }
+        self._prompt_for_path("Export contacts as vCard", "contacts.vcf", partial(self._export_vcard_path, rows, properties))
+
+    def _export_vcard_path(self, rows: list[NodeRow], properties: dict[str, dict[str, Any]], path: str) -> None:
+        try:
+            Path(path).write_text(vcard_for_contacts(rows, properties), encoding="utf-8")
+        except OSError as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast("vCard exported")
+
+    def _on_asset_download(self, _node_id: str, asset_id: str) -> None:
+        client = self._require_client()
+        context = self._asset_context
+        if client is None or context is None or self._workspace_id is None:
+            return
+        store = self._require_store()
+        info = store.asset_info(asset_id) if store is not None else None
+        filename = info.original_name if info is not None else f"{asset_id}.bin"
+        run_in_worker(
+            lambda: download_asset_bytes(client, context.crypto, workspace_id=self._workspace_id or "", asset_id=asset_id, cache=self._asset_cache),
+            on_done=lambda data: self._prompt_for_path("Download asset", filename, partial(self._write_asset_download, data)),
+            on_error=self._on_sync_error,
+        )
+
+    def _write_asset_download(self, data: bytes, path: str) -> None:
+        try:
+            Path(path).write_bytes(data)
+        except OSError as exc:
+            self.show_toast(str(exc))
+            return
+        self.show_toast("Asset downloaded")
+
+    def _on_asset_delete(self, node_id: str) -> None:
+        store = self._require_store()
+        if store is None or self._workspace_id is None:
+            return
+        envelope = object_delete_envelope(
+            store=store,
+            workspace_id=self._workspace_id,
+            actor_id=config_store.load_actor_id() or config_store.GTK_ACTOR_ID,
+            device_id=config_store.ensure_device_id(),
+            object_id=node_id,
+            clock=self._clock,
+            permanent=True,
+        )
+        self._commit_metadata_envelopes([envelope], node_id, "Asset deleted — syncing…")
 
     def _show_hub_chrome(self, title: str) -> None:
         self.set_title(f"{title} — Notees")
@@ -1230,17 +1580,9 @@ class NoteesWindow(Adw.ApplicationWindow):
             self.show_toast("Save or leave plain-text editing before attaching a file")
             return
 
-        dialog = Gtk.FileDialog(title="Attach file")
-        dialog.open(self, None, self._on_attach_file_chosen)
+        self._prompt_for_path("Attach file", "", self._attach_file_path)
 
-    def _on_attach_file_chosen(self, dialog: Gtk.FileDialog, result: object) -> None:
-        try:
-            gfile = dialog.open_finish(result)
-            path = gfile.get_path() if gfile is not None else None
-        except GLib.Error:
-            return  # cancelled
-        if not path:
-            return
+    def _attach_file_path(self, path: str) -> None:
         client = self._require_client()
         store = self._require_store()
         engine = self._engine

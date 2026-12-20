@@ -89,6 +89,11 @@ class NodeTreeSidebar(Gtk.Box):
             ("calendar", "Calendar", "calendar-month-symbolic"),
             ("pages", "Pages", "text-x-generic-symbolic"),
             ("classes", "Classes", "folder-symbolic"),
+            ("collections", "Collections", "view-list-symbolic"),
+            ("sources", "Sources", "library-symbolic"),
+            ("contacts", "Contacts", "system-users-symbolic"),
+            ("assets", "Assets", "mail-attachment-symbolic"),
+            ("readLater", "Read later", "view-list-symbolic"),
         ):
             hub_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
             hub_list.connect("row-selected", self._on_hub_row_selected, key)

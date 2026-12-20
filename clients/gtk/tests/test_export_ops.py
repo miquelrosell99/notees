@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from notees_gtk.core.protocol.clock import Clock
+from notees_gtk.core.protocol.features import system_class_uuid
 from notees_gtk.data.store import NodeRow
-from notees_gtk.ui.export_ops import markdown_for_node, markdown_import_envelopes, serialize_inline
+from notees_gtk.ui.export_ops import (
+    bibtex_for_sources,
+    markdown_for_node,
+    markdown_import_envelopes,
+    serialize_inline,
+    vcard_for_contacts,
+    vcard_import_envelopes,
+)
 
 ROOT = "019c0000-0000-7000-8000-000000000001"
 CHILD = "019c0000-0000-7000-8000-000000000002"
@@ -62,3 +71,25 @@ def test_markdown_import_creates_one_anchored_envelope_per_block() -> None:
     assert child.payload.get("afterId") is None
     assert sibling.payload["parentId"] == root.payload["objectId"]
     assert sibling.payload["afterId"] == parent.payload["objectId"]
+
+
+def test_vcard_and_bibtex_exports_and_vcard_import() -> None:
+    contact = replace(row(CHILD, None, [{"type": "text", "text": "Ada Lovelace"}], embedded=False), content_plain="Ada Lovelace")
+    card = vcard_for_contacts([contact], {CHILD: {"givenName": "Ada", "familyName": "Lovelace", "email": "ada@example.test", "phone": "+1 555"}})
+    assert "FN:Ada Lovelace" in card
+    assert "EMAIL:ada@example.test" in card
+    envelopes = vcard_import_envelopes(
+        card,
+        schema_ids={"personClassId": ROOT, "givenName": CHILD, "familyName": GRANDCHILD, "email": ROOT, "phone": CHILD},
+        workspace_id="ws",
+        actor_id="actor",
+        device_id="device",
+        clock=Clock("device"),
+    )
+    assert envelopes[0].payload["classIds"] == [ROOT]
+    assert any(envelope.payload.get("propertySchemaId") == ROOT for envelope in envelopes)
+    source = replace(row(ROOT, None, [{"type": "text", "text": "Structured Notes"}], embedded=False), content_plain="Structured Notes", class_ids=(system_class_uuid("book"),))
+    bib = bibtex_for_sources([source], {ROOT: {"authors": "Ada Lovelace", "publicationDate": "1843", "doi": "10.1/example"}}, {ROOT: "lovelace1843structured"})
+    assert "@book{lovelace1843structured" in bib
+    assert "author = {Ada Lovelace}" in bib
+    assert "year = {1843}" in bib

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,10 +61,13 @@ def create_envelope(
     after_id: str | None = None,
     node_id: str | None = None,
     embedded: bool = True,
+    class_ids: Sequence[str] = (),
 ) -> RelayEnvelope:
     """Create one node at an optional sibling anchor."""
     object_id = node_id or new_uuid7()
     payload: dict[str, Any] = {"objectId": object_id, "parentId": parent_id, "isEmbedded": embedded, "contentAst": content_ast}
+    if class_ids:
+        payload["classIds"] = list(class_ids)
     if after_id is not None:
         payload["afterId"] = after_id
     return new_envelope(

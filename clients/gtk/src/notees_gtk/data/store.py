@@ -6608,6 +6608,39 @@ class LocalStore:
         )
 
     @_synchronized
+    def asset_rows(self, workspace_id: str) -> list[tuple[NodeRow, NodeAssetRow]]:
+        """List active asset nodes with their latest attachment metadata."""
+        rows = self._conn.execute(
+            """SELECT n.id, n.workspace_id, n.parent_id, n.is_class, n.is_embedded, n.name, n.class_ids, n.tag_ids,
+                      n.icon, n.color, n.is_active, n.content, n.content_plain,
+                      n.cover_asset_id, n.banner_asset_id, n.aliased_node_id, n.description, n.list_style, n.parentless_role,
+                      a.asset_id, a.hash, a.mime_type, a.size, a.original_name
+               FROM node_asset a JOIN nodes n ON n.id = a.node_id
+               WHERE n.workspace_id = ? AND n.is_active = 1
+               ORDER BY a.uploaded_at DESC, a.asset_id""",
+            (workspace_id,),
+        ).fetchall()
+        result: list[tuple[NodeRow, NodeAssetRow]] = []
+        seen: set[str] = set()
+        for row in rows:
+            asset_id = str(row[19])
+            if asset_id in seen:
+                continue
+            seen.add(asset_id)
+            result.append(
+                (
+                    self._to_node_row(row[:19]),
+                    NodeAssetRow(
+                        asset_id=asset_id,
+                        hash=str(row[20]),
+                        mime_type=str(row[21]),
+                        size=int(row[22]),
+                        original_name=str(row[23]),
+                    ),
+                )
+            )
+        return result
+
     def asset_info(self, asset_id: str) -> NodeAssetRow | None:
         """Return the local ``node_asset`` metadata for ``asset_id`` (any attaching node)."""
         row = self._conn.execute(

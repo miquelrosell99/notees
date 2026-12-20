@@ -53,7 +53,7 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | displayTemplate-aware names | Shipped | Tree, Pages, cards/tasks, pickers, references, and backlinks consume one cycle-safe resolver |
 | Live query execution and aggregation | Shipped | Preserve self-anchor and live re-run behavior |
 | Structured query editing | Partial | Add live preview/revert and full supported grammar |
-| Query tabs/custom views/view switching/export | Missing | Add hosted views and exports |
+| Query tabs/custom views/view switching/export | Shipped | Saved query create/run/edit, table/cards switching, and CSV export verified live |
 | Backlinks/unlinked/system sections | Partial | Lazy backlinks, unlinked mentions, and activity ship; hosted tabs and TOC remain open |
 
 ## Hubs and collections
@@ -63,11 +63,11 @@ Evidence and live-audit boundary: `.audits/2026-12-19-gtk-web-parity/audit.md` a
 | Tasks dates/projects/status/postpone/capture | Shipped | Add filters, grouping, views, undo, advanced recurrence UI |
 | Cards buckets/scheduler/review | Shipped | Add filters, grouping, collection views, undo |
 | Graph layout/colors/open | Partial | Filter platform classes; add local/focus modes and controls |
-| Sources library and metadata resolution | Missing | Add library facets, detail, add-source, exports |
-| Contacts and channel editing/vCard | Missing | Add hub and round-trip flows |
-| Assets hub | Missing | Add search/filter/open/download/delete |
+| Sources library and metadata resolution | Partial | Library facets, detail, add-source, citekeys, and BibTeX export ship; external DOI/metadata resolution remains open |
+| Contacts and channel editing/vCard | Shipped | Search/create/open, typed channels, and vCard round-trip verified live |
+| Assets hub | Shipped | Search/filter/open/download/delete and accessible path-based upload verified live |
 | Whiteboards hub/editor | Missing | Add native or shared-canvas surface |
-| Read later | Missing | Add collection destination and capture affordance |
+| Read later | Shipped | Web-page collection destination and Read later hub verified live |
 
 ## Sharing, sync, and administration
 

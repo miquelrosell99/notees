@@ -8,6 +8,12 @@ history.
 
 ## 2026-12-20
 
+- **feat(ui,data): add Sources, Contacts, Assets, Read later, and saved-query collections.** Sources expose facets, creation, templated/citekey titles, and BibTeX export. Contacts create/open people, edit typed channels, and round-trip vCard with schema-name normalization. Assets provide accessible path-based sealed upload, search/facets, decrypted download, and permanent deletion. Read later lists web sources. Saved queries use the structured builder and run in table or cards with CSV export. All hubs use searchable native rows and accessible in-app path dialogs.
+  - Verification: full GTK gate 1,992 passed / 4 skipped, ruff and mypy clean across 100 source files; live source creation/BibTeX, Grace Hopper vCard with typed channels, sealed asset upload/download/delete, saved-query run/table/cards/CSV, and Read later rows.
+  - Files: `src/notees_gtk/{data,ui}`, `tests/test_export_ops.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
+
+## 2026-12-20
+
 - **feat(ui,data): add workspace operations for features, Markdown transfer, trash, and sync.** General, Trash, and Sync pages now expose all seven feature toggles, rich-token Markdown export, anchored nested Markdown import, archive/unarchive, restore/permanent delete, empty-trash confirmation, outbox records, cursor/quarantine status, sync now, and verified rebuild from the relay. File transfer uses accessible in-app path dialogs and defaults export to Inbox when no page is selected.
   - Verification: full GTK gate 1,991 passed / 4 skipped, ruff and mypy clean across 98 source files; live Tasks off/on, Markdown export/import with nested children, archive/unarchive, restore/permanent delete, sync now, and verified rebuild with zero pending outbox and 90 replayed nodes.
   - Files: `src/notees_gtk/{data,ui}`, `tests/test_export_ops.py`, `README.md`, `docs/feature-parity.md`, `CHANGELOG.md`.
