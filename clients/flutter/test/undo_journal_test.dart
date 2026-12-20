@@ -184,7 +184,11 @@ void main() {
   test('permanent deletes are excluded from the journal', () async {
     await create(_a, 'Disposable');
     sync.undoJournal.clear();
-    await repository.deleteNode(_a);
+    await sync.emitLocal(
+      opType: 'object.delete',
+      payload: OperationPayloads.objectDelete(objectId: _a, permanent: true),
+      affectedNodeIds: [_a],
+    );
     expect(sync.undoJournal.canUndo, isFalse);
     expect(await sync.cache.getByUuid(_a), isNull);
   });

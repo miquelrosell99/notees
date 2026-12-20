@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notees/core/constants/system.dart';
@@ -501,6 +503,35 @@ void main() {
     expect(realized.source, 'assigned');
     expect(realized.boundBy, _class);
     expect(realized.values, isEmpty);
+  });
+
+  test('node delete and restore round-trip through soft trash operations', () async {
+    await createNode(_node);
+    await repository.deleteNode(_node);
+    expect(
+      (await repository.fetchTrash()).map((node) => node.uuid),
+      contains(_node),
+    );
+    await repository.restoreNode(_node);
+    expect(await repository.fetchTrash(), isEmpty);
+    expect((await sync.cache.getByUuid(_node))!.isArchived, isFalse);
+
+    final db = await database.database;
+    final operations = await db.query(
+      'relay_operations',
+      where: 'op_type IN (?, ?)',
+      whereArgs: ['object.delete', 'object.restore'],
+      orderBy: 'id ASC',
+    );
+    expect(operations, hasLength(2));
+    expect(
+      jsonDecode(operations[0]['payload'] as String),
+      {'objectId': _node, 'permanent': false},
+    );
+    expect(
+      jsonDecode(operations[1]['payload'] as String),
+      {'objectId': _node},
+    );
   });
 
   test('repeat edits preserve occurrence metadata and clearing unsets the value', () async {

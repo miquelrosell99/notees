@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../core/constants/system.dart';
 import '../../core/utils/ast_builder.dart';
 import '../../data/local/app_database.dart';
+import '../models/relay/operation_payloads.dart';
 import '../../data/repositories/asset_repository.dart';
 import '../../data/repositories/node_repository.dart';
 import '../../features/settings/providers/settings_provider.dart';
@@ -69,6 +71,23 @@ class QuickCaptureService {
       }
       await _database.enqueueQuickNote(name);
     }
+  }
+
+  Future<AssetUploadResult> uploadStandaloneAsset(File file) async {
+    final sync = syncService;
+    if (sync == null || sync.serverless) return uploadAsset(file);
+    final nodeId = const Uuid().v7();
+    await sync.emitLocal(
+      opType: 'object.create',
+      payload: OperationPayloads.objectCreate(
+        objectId: nodeId,
+        isEmbedded: false,
+        classIds: const [SystemClassUuids.asset],
+        contentAst: AstBuilder.parseInline(p.basenameWithoutExtension(file.path)),
+      ),
+      affectedNodeIds: [nodeId],
+    );
+    return uploadAsset(file, existingNodeUuid: nodeId);
   }
 
   /// Uploads [file] as an asset attached to [parentUuid] or

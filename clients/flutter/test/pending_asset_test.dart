@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:notees/core/constants/system.dart';
 import 'package:notees/core/crypto/crypto_custody.dart';
 import 'package:notees/data/local/app_database.dart';
 import 'package:notees/data/models/node.dart';
@@ -199,6 +200,38 @@ void main() {
       expect(File(rows.single.localPath).existsSync(), isTrue);
       expect(rows.single.localPath,
           contains('pending_assets'));
+    });
+
+    test('standalone offline upload creates the asset node before queueing', () async {
+      final onlineSync = SyncV2Service(
+        database: database,
+        dio: api.buildDio(),
+        clientId: device,
+      );
+      await onlineSync.setWorkspaceId(workspaceId);
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+        (call) async => ['none'],
+      );
+      try {
+        final result = await QuickCaptureService(
+          dio: api.buildDio(),
+          database: database,
+          syncService: onlineSync,
+        ).uploadStandaloneAsset(await captureFile('offline.pdf'));
+        expect(result.outcome, AssetUploadOutcome.queued);
+        final queued = await PendingAssetRepository(database).listDue();
+        expect(queued, hasLength(1));
+        final node = await onlineSync.cache.getByUuid(queued.single.nodeUuid!);
+        expect(node, isNotNull);
+        expect(node!.classesUuid, contains(SystemClassUuids.asset));
+      } finally {
+        messenger.setMockMethodCallHandler(
+          const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+          (call) async => ['wifi'],
+        );
+      }
     });
 
     test('over-cap captures throw (fail loud at capture)', () async {

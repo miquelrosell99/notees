@@ -44,7 +44,8 @@ not mean a feature is complete.
 | Capability | Flutter status |
 |---|---|
 | Journal, tasks, library, graph, search, cards, shares | Native surfaces shipped; deeper per-surface gaps remain |
-| Sources, contacts, assets hubs | In progress |
+| Sources and contacts hubs | In progress |
+| Assets hub | Shipped — deep-linked responsive gallery/list, search/type filters/sort, arbitrary multi-file upload through the sealed/local queue, local previews, native file sharing, and trash/restore; secondary pivot/Gantt modes remain with advanced collections |
 | Multi-level sorting and generic group-by | Shipped — native sort/group sheets with ordered levels, directions, priority editing, remove/reset, searchable structural and non-text property fields, date zoom, multi-membership, no-value groups, and sorted collapsible list/card/table sections |
 | Ranked board order, card moves, and column chrome | Shipped — ordinary Board rank schema with device-local binding, deterministic ordering, midpoint/rebalance, drag and Alt-arrow moves, multi-select merges, None clearing, one-entry undo, effective/default select membership, persistent collapsed columns, synced select-column reorder, and non-blocking WIP limits |
 | Recurrence | Shipped — seeded event/task Repeat property, strict RR5 parsing/formatting and summaries, native interval/weekday/month-day/end editor, metadata-preserving writes, and occurrence-based task reminders |

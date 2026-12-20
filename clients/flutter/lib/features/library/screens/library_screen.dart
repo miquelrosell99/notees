@@ -367,6 +367,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 const Divider(height: 1),
                 _menuTile(
+                  icon: MdiIcons.fileMultipleOutline,
+                  label: 'Assets',
+                  onTap: () => context.push(Routes.assets),
+                ),
+                const Divider(height: 1),
+                _menuTile(
                   icon: MdiIcons.bookOpenPageVariant,
                   label: 'All pages',
                   onTap: _openAllPages,

@@ -22,6 +22,7 @@ import 'dart:io';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:dio/dio.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart' as share_plus;
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -54,6 +57,7 @@ import 'package:notees/domain/models/relay/operation_payloads.dart';
 import 'package:notees/domain/services/board_rank.dart';
 import 'package:notees/domain/services/sync_v2_service.dart';
 import 'package:notees/features/auth/providers/auth_provider.dart';
+import 'package:notees/features/assets/screens/assets_screen.dart';
 import 'package:notees/features/cards/screens/cards_screen.dart';
 import 'package:notees/features/editor/screens/node_editor_screen.dart';
 import 'package:notees/features/editor/widgets/block_tree_editor.dart';
@@ -385,6 +389,135 @@ Future<void> main() async {
       await pause('01-home', size: '390x844');
       await capture('01-home');
     });
+
+    await step('Assets hub', () async {
+      if (serverMode) return;
+      final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+      final assetDir = Directory.systemTemp.createTempSync('notees_asset_hub');
+      final png = File('${assetDir.path}/audit-gallery.png')
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          ),
+          flush: true,
+        );
+      final audio = File('${assetDir.path}/audit-voice.m4a')
+        ..writeAsBytesSync(const [0, 0, 0, 24, 102, 116, 121, 112], flush: true);
+      final pdf = File('${assetDir.path}/audit-paper.pdf')
+        ..writeAsBytesSync(const [37, 80, 68, 70, 45, 49, 46, 52], flush: true);
+      final previousPicker = FileSelectorPlatform.instance;
+      final picker = _AuditFileSelectorPlatform([png.path, audio.path, pdf.path]);
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = previousPicker);
+      final sharePlatform = _AuditSharePlatform();
+      AssetsScreen.debugShareClient = share_plus.SharePlus.custom(sharePlatform);
+      addTearDown(() {
+        AssetsScreen.debugShareClient = null;
+        assetDir.deleteSync(recursive: true);
+      });
+
+      Future<void> captureAssets(String name, String size) async {
+        await pause('$name-resize', size: size);
+        await tester.pump(const Duration(milliseconds: 600));
+        await pause(name, size: size);
+        await capture(name);
+      }
+
+      await ensureNav(tester);
+      GoRouter.of(shellContext(tester)).push(Routes.assets);
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('asset-search'))),
+        waitingFor: 'the Assets hub',
+      );
+      expect(find.text('No assets yet'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('asset-upload')));
+      await waitUntil(
+        tester,
+        () => tester.any(find.byKey(const ValueKey('asset-gallery'))),
+        maxSteps: 100,
+        waitingFor: 'the uploaded asset gallery',
+      );
+      expect(picker.multiple, isTrue);
+      expect(find.text('3 assets'), findsOneWidget);
+      final uploadedNodes = await repo.fetchClassMembers(SystemClassUuids.asset);
+      expect(uploadedNodes, hasLength(3));
+      await captureAssets('03a1-assets-gallery', '390x844');
+      await captureAssets('03a2-assets-gallery-tablet', '768x1024');
+      await captureAssets('03a3-assets-gallery-desktop', '1440x900');
+
+      await tester.enterText(find.byKey(const ValueKey('asset-search')), 'voice');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('1 asset'), findsOneWidget);
+      expect(find.text('audit-voice.m4a'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('asset-filter-image')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('No matching assets'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('audit-gallery.png'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('asset-filter-all')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('asset-layout-toggle')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('asset-list')), findsOneWidget);
+      await captureAssets('03a4-assets-list', '390x844');
+      await tester.tap(find.byKey(const ValueKey('asset-layout-toggle')));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await Scrollable.ensureVisible(
+        tester.element(find.byTooltip('Actions for audit-gallery.png')),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Actions for audit-gallery.png'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Share image'));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(sharePlatform.params, hasLength(1));
+      final sharedParams = sharePlatform.params.single;
+      expect(sharedParams.subject, 'audit-gallery.png');
+      expect(sharedParams.fileNameOverrides, ['audit-gallery.png']);
+      expect(sharedParams.files, hasLength(1));
+      expect(sharedParams.files!.single.mimeType, 'image/png');
+      expect(File(sharedParams.files!.single.path).existsSync(), isTrue);
+      expect(sharedParams.files!.single.path.endsWith('/audit-gallery.png'), isTrue);
+
+      await tester.enterText(find.byKey(const ValueKey('asset-search')), 'voice');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byTooltip('Actions for audit-voice.m4a'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Move to Trash'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('confirm-delete-asset')));
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text('No matching assets'), findsOneWidget);
+      tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text('audit-voice.m4a'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      for (final node in uploadedNodes) {
+        await auth.syncService!.emitLocal(
+          opType: 'object.delete',
+          payload: OperationPayloads.objectDelete(
+            objectId: node.uuid,
+            permanent: true,
+          ),
+          affectedNodeIds: [node.uuid],
+        );
+      }
+      await popTop(tester);
+    });
+
+    if (env['NOTEES_AUDIT_ASSETS_ONLY'] == '1') {
+      expect(
+        stepFailed,
+        isFalse,
+        reason: 'the Assets hub walk must complete every step',
+      );
+      return;
+    }
 
     await step('RR5 repeat editor', () async {
       if (serverMode) return;
@@ -2954,6 +3087,33 @@ class _AuditConnectivityPlatform extends ConnectivityPlatform
   @override
   Stream<List<ConnectivityResult>> get onConnectivityChanged =>
       _controller.stream;
+}
+
+class _AuditSharePlatform extends SharePlatform {
+  final params = <ShareParams>[];
+
+  @override
+  Future<ShareResult> share(ShareParams params) async {
+    this.params.add(params);
+    return ShareResult('success', ShareResultStatus.success);
+  }
+}
+
+class _AuditFileSelectorPlatform extends FileSelectorPlatform {
+  _AuditFileSelectorPlatform(this.paths);
+
+  final List<String> paths;
+  bool multiple = false;
+
+  @override
+  Future<List<XFile>> openFiles({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async {
+    multiple = true;
+    return [for (final path in paths) XFile(path)];
+  }
 }
 
 /// Seeds the demo workspace (local mode only): journal history, a rich daily

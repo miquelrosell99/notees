@@ -134,7 +134,7 @@ overlay/widget behavior still needs an Android device pass.
 | Cards | Hub + review/session scheduling | Native hub + review | Shipped |
 | Sources | Full Zotero-style hub/resolver/settings | DOI add sheet only | Large gap |
 | Contacts | Agent hub + inline channels + vCard | Generic nodes only | Open |
-| Assets hub | Dedicated gallery/management | Asset blocks only | Open |
+| Assets hub | Dedicated gallery/management | Native gallery/list, search/filter/sort, upload/share/trash, offline queue links | Resolved in this branch |
 | Public static shares | Sealed HTML + policy + revoke | Native sealed snapshot slice | Shipped in this branch |
 | Live public links | Subtree-key live stream | Not implemented | Open |
 | Confidential shares | Password-sealed recipient snapshots | Not implemented | Open |
@@ -166,7 +166,7 @@ overlay/widget behavior still needs an Android device pass.
 5. **Metadata and content:** complete property editors, tables, and templates;
    comments/history shipped in this branch. Acceptance: every shipped web editor family has a native
    equivalent or a recorded platform-specific interaction.
-6. **Workspace depth:** Sources/Contacts/Assets, advanced views and
+6. **Workspace depth:** Sources/Contacts, advanced views and
    day-context occurrence controls, import/export,
    live/confidential/shared-space collaboration and presence.
 
@@ -722,6 +722,32 @@ overlay/widget behavior still needs an Android device pass.
   `02r2-repeat-editor-tablet.png`, and `02r3-repeat-editor-desktop.png` show
   the full editor at all three widths with no clipping or wide-mode bars.
   The walk finishes with `stepFailed=false`.
+
+## Assets hub continuation
+
+- A deep-linked native Assets surface now renders asset-classed nodes in a
+  responsive gallery or persisted list layout, with filename/MIME search,
+  type filters, edited/name/size sorting, and local/remote previews. Arbitrary
+  multi-file uploads create standalone asset nodes before sealed attachment
+  on server sessions; local and queued paths use the same node lifecycle.
+- Native share passes the decrypted file, MIME type, and original filename.
+  Trash and Undo exposed and fixed two repository defects: `deleteNode` now
+  authors soft `object.delete` instead of permanent deletion and
+  `restoreNode` authors `object.restore` instead of the retired intent. This
+  also repairs the existing task-delete Undo path.
+- Five hub regressions plus standalone-offline and soft-trash lifecycle
+  coverage pass; all 18 navigation regressions also pass with the added
+  destination and its bounded, scrollable short-screen rail. Full
+  `flutter test` passes 1,751 tests and `flutter analyze` is clean. The
+  strict real walk uploads image/audio/document files,
+  checks search/filter/layout, inspects the production share payload through
+  the supported SharePlus test seam (Linux has no system file-share surface),
+  and deletes/restores the audio node. Reviewed
+  `captures/after-assets/03a1-assets-gallery.png`,
+  `03a2-assets-gallery-tablet.png`, `03a3-assets-gallery-desktop.png`, and
+  `03a4-assets-list.png` show complete gallery/list layouts at all widths
+  with no clipping or wide-mode bars. The walk finishes with
+  `stepFailed=false`.
 
 ## Final verification
 

@@ -144,7 +144,7 @@ void main() {
       await tester.pump();
 
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 9); // four tabs + Search + four extras
+      expect(rail.destinations.length, 10); // four tabs + Search + five extras
       expect(find.byType(NavigationBar), findsNothing);
     });
 
@@ -205,7 +205,7 @@ void main() {
 
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      for (final label in ['Cards', 'Inbox', 'Graph', 'Notifications', 'Settings', 'Search']) {
+      for (final label in ['Cards', 'Inbox', 'Graph', 'Assets', 'Notifications', 'Settings', 'Search']) {
         expect(find.text(label), findsWidgets);
       }
 
@@ -234,7 +234,7 @@ void main() {
 
       expect(find.byKey(const Key('nav-more-pill')), findsNothing);
       final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-      expect(rail.destinations.length, 9); // four + Search + four extras
+      expect(rail.destinations.length, 10); // four + Search + five extras
 
       await tester.tap(find.text('Cards'));
       await tester.pumpAndSettle();
