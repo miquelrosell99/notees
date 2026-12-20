@@ -165,6 +165,12 @@ The live environment used the isolated relay on port 8577, the web build on port
 - Reviewed captures include `captures/transfer-export-picker.png`, `captures/transfer-json-import-complete.png`, plus reviewed DOCX/PDF/JSON artifacts under `runtime/`.
 - Full GTK suite: **2,079 passed**; changed source/tests pass ruff and mypy covers 125 source files.
 
+## Ordered navigation evidence
+
+- Navigation now filters through `rendersWithDocumentChrome`: classes, embedded blocks, parentless block-role members, and inert standalone children stay out. Sibling groups consume the store's `node_child_order` positions with readable fallback ordering; native icons remain intact.
+- Regressions cover parentless block classes, embedded and inert standalone blocks, legitimate child pages, and position ordering. The live unlocked sidebar shows journal/source pages in authored order with block-role assets excluded.
+- Full GTK suite: **2,081 passed**; changed source/tests pass ruff and mypy covers 126 source files.
+
 ## Open acceptance items
 
 - Multi-block selection remains open; multiline paste, keyboard reorder, and before/after pointer drag are verified.
