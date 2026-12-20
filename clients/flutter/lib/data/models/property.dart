@@ -131,6 +131,48 @@ class NodePropertyValue {
   }
 }
 
+class ClassBinding {
+  const ClassBinding({
+    required this.classNodeUuid,
+    required this.classNodeName,
+    required this.propertyUuid,
+    required this.propertyName,
+    required this.propertyType,
+    required this.isSystem,
+    required this.active,
+    required this.pinned,
+    required this.showInNodeRows,
+    this.inheritedFromClassUuid,
+    this.inheritedFromClassName,
+  });
+
+  final String classNodeUuid;
+  final String classNodeName;
+  final String propertyUuid;
+  final String propertyName;
+  final String propertyType;
+  final bool isSystem;
+  final bool active;
+  final bool pinned;
+  final bool showInNodeRows;
+  final String? inheritedFromClassUuid;
+  final String? inheritedFromClassName;
+
+  ClassBinding forSubclass(String uuid, String name) => ClassBinding(
+    classNodeUuid: uuid,
+    classNodeName: name,
+    propertyUuid: propertyUuid,
+    propertyName: propertyName,
+    propertyType: propertyType,
+    isSystem: isSystem,
+    active: active,
+    pinned: pinned,
+    showInNodeRows: showInNodeRows,
+    inheritedFromClassUuid: classNodeUuid,
+    inheritedFromClassName: classNodeName,
+  );
+}
+
 /// Binding between a class and a property. Carries the class-level `hidden`,
 /// `required` and `default_value` attributes (the node's own property values
 /// endpoint does not include these).

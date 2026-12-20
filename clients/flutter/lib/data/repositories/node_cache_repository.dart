@@ -3868,6 +3868,99 @@ class NodeCacheRepository {
     }).toList();
   }
 
+  /// Direct class-property binding rows with their current flags.
+  Future<List<ClassBinding>> getClassBindings(String classUuid) async {
+    final db = await _database.database;
+    final rows = await db.rawQuery(
+      'SELECT c.uuid AS class_uuid, c.name AS class_name, '
+      'ps.uuid AS property_uuid, ps.name AS property_name, ps.type AS property_type, '
+      'ps.is_system, cp.active, cp.pinned, cp.show_in_node_rows '
+      'FROM class_property cp '
+      'JOIN class_cache c ON c.uuid = cp.class_id '
+      'JOIN property_schema ps ON ps.uuid = cp.property_schema_id '
+      'WHERE cp.class_id = ? AND ps.active = 1',
+      [classUuid],
+    );
+    final bindings = rows
+        .map(
+          (row) => ClassBinding(
+            classNodeUuid: row['class_uuid'] as String,
+            classNodeName: row['class_name'] as String? ?? '',
+            propertyUuid: row['property_uuid'] as String,
+            propertyName: row['property_name'] as String? ?? '',
+            propertyType: row['property_type'] as String? ?? 'text',
+            isSystem: (row['is_system'] as num? ?? 0) == 1,
+            active: (row['active'] as num? ?? 1) == 1,
+            pinned: (row['pinned'] as num? ?? 0) == 1,
+            showInNodeRows: (row['show_in_node_rows'] as num? ?? 0) == 1,
+          ),
+        )
+        .toList();
+    bindings.sort(_compareBindings);
+    return bindings;
+  }
+
+  /// Direct and nearest inherited bindings, with no duplicate schemas.
+  Future<({List<ClassBinding> direct, List<ClassBinding> inherited})>
+  getClassBindingDefinitions(String classUuid) async {
+    final direct = await getClassBindings(classUuid);
+    final ownerName = (await getClassByUuid(classUuid))?.name ?? '';
+    final inherited = <ClassBinding>[];
+    final claimed = direct.map((binding) => binding.propertyUuid).toSet();
+    final queue = await classExtendsParentsOf(classUuid);
+    final visited = <String>{};
+    while (queue.isNotEmpty) {
+      final parent = queue.removeAt(0);
+      if (!visited.add(parent)) continue;
+      for (final binding in await getClassBindings(parent)) {
+        if (!claimed.add(binding.propertyUuid)) continue;
+        inherited.add(binding.forSubclass(classUuid, ownerName));
+      }
+    }
+    inherited.sort(_compareBindings);
+    return (direct: direct, inherited: inherited);
+  }
+
+  /// Active schemas eligible for binding to a class and not already bound.
+  Future<List<Property>> getBindableProperties(String classUuid) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'property_schema',
+      where: 'active = 1',
+      orderBy: 'name COLLATE NOCASE ASC, uuid ASC',
+    );
+    final closure = <String>{
+      classUuid,
+      ...await classHierarchyAncestorsOf([classUuid]),
+    };
+    final directIds = (await getClassBindings(
+      classUuid,
+    )).map((binding) => binding.propertyUuid).toSet();
+    final result = <Property>[];
+    for (final row in rows) {
+      final uuid = row['uuid'] as String;
+      if (directIds.contains(uuid)) continue;
+      List<String>? scope;
+      try {
+        final parsed = jsonDecode(row['scope_class_ids'] as String? ?? 'null');
+        if (parsed is List) scope = parsed.whereType<String>().toList();
+      } catch (_) {
+        scope = null;
+      }
+      if (scope != null && scope.isNotEmpty && !scope.any(closure.contains)) {
+        continue;
+      }
+      result.add(_propertySchemaFromRow(row));
+    }
+    return result;
+  }
+
+  int _compareBindings(ClassBinding a, ClassBinding b) {
+    final tier = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+    if (tier != 0) return tier;
+    return a.propertyName.toLowerCase().compareTo(b.propertyName.toLowerCase());
+  }
+
   /// Walks parent_uuid chain from [uuid] up to a root.
   Future<List<String>> getBreadcrumbs(String uuid) async {
     final result = <String>[];

@@ -68,6 +68,7 @@ import '../widgets/table_of_contents_section.dart';
 import '../widgets/tag_pills.dart';
 import '../widgets/add_property_row.dart';
 import '../widgets/class_extends_field.dart';
+import '../widgets/class_bindings_section.dart';
 import '../widgets/property_create_sheet.dart';
 import '../widgets/property_convert_sheet.dart';
 import '../widgets/property_history_sheet.dart';
@@ -105,6 +106,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
   Map<String, ClassProperty> _classProperties = {};
   List<Property> _availableProperties = [];
   List<Property> _assignableProperties = [];
+  List<ClassBinding> _directClassBindings = const [];
+  List<ClassBinding> _inheritedClassBindings = const [];
+  List<Property> _bindableProperties = const [];
   List<Node> _classes = [];
   Map<String, String> _classNames = {};
   Map<String, Color> _linkColors = {};
@@ -348,6 +352,15 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       }
 
       final assignable = await repo.fetchAssignableProperties(widget.nodeUuid);
+      var classBindings = (
+        direct: const <ClassBinding>[],
+        inherited: const <ClassBinding>[],
+      );
+      var bindableProperties = const <Property>[];
+      if (page.isClass) {
+        classBindings = await repo.fetchClassBindingDefinitions(widget.nodeUuid);
+        bindableProperties = await repo.fetchBindableProperties(widget.nodeUuid);
+      }
       final propertyValueNames = await _buildPropertyValueNameMap(
         repo,
         properties,
@@ -421,6 +434,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
           _classProperties = classProps;
           _availableProperties = available;
           _assignableProperties = assignable;
+          _directClassBindings = classBindings.direct;
+          _inheritedClassBindings = classBindings.inherited;
+          _bindableProperties = bindableProperties;
           _properties = _buildDisplayProperties(
             properties,
             classProps,
@@ -2475,6 +2491,10 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
                 _buildClassPills(colors),
                 _buildTagPillsRow(colors),
                 const SizedBox(height: 8),
+                if (_loadedPage?.isClass == true) ...[
+                  _buildClassBindingsSection(),
+                  const SizedBox(height: 8),
+                ],
                 _buildPropertiesSection(colors),
                 const SizedBox(height: 8),
                 // The block tree always renders: on an empty page its
@@ -3369,6 +3389,108 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
     );
   }
 
+  Widget _buildClassBindingsSection() {
+    return ClassBindingsSection(
+      direct: _directClassBindings,
+      inherited: _inheritedClassBindings,
+      candidates: _bindableProperties,
+      onUpdate: _updateClassBinding,
+      onBind: (property) => _mutateClassBinding(
+        (repo) => repo.setClassProperty(widget.nodeUuid, property.uuid),
+      ),
+      onCreate: _createAndBindProperty,
+      onRemove: (binding) => _mutateClassBinding(
+        (repo) => repo.unsetClassProperty(
+          widget.nodeUuid,
+          binding.propertyUuid,
+        ),
+      ),
+      onOpenDefinition: _openClassBindingDefinition,
+    );
+  }
+
+  Future<void> _updateClassBinding(
+    ClassBinding binding, {
+    bool? active,
+    bool? pinned,
+    bool? showInNodeRows,
+  }) {
+    return _mutateClassBinding(
+      (repo) => repo.setClassProperty(
+        widget.nodeUuid,
+        binding.propertyUuid,
+        active: active,
+        pinned: pinned,
+        showInNodeRows: showInNodeRows,
+      ),
+    );
+  }
+
+  Future<void> _mutateClassBinding(
+    Future<void> Function(NodeRepository repo) mutation,
+  ) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    await mutation(repo);
+    await _refreshClassBindings(repo);
+  }
+
+  Future<void> _refreshClassBindings(NodeRepository repo) async {
+    final bindings = await repo.fetchClassBindingDefinitions(widget.nodeUuid);
+    final candidates = await repo.fetchBindableProperties(widget.nodeUuid);
+    if (!mounted) return;
+    setState(() {
+      _directClassBindings = bindings.direct;
+      _inheritedClassBindings = bindings.inherited;
+      _bindableProperties = candidates;
+    });
+  }
+
+  Future<void> _createAndBindProperty(String initialName) async {
+    final draft = await PropertyCreateSheet.show(
+      context,
+      initialName: initialName,
+      existingNames: {
+        for (final binding in _directClassBindings) binding.propertyName,
+        for (final binding in _inheritedClassBindings) binding.propertyName,
+        for (final property in _bindableProperties) property.name,
+      },
+    );
+    if (draft == null || !mounted) return;
+    await _mutateClassBinding((repo) async {
+      final created = await repo.createPropertySchema(
+        name: draft.name,
+        type: draft.type,
+        multi: draft.multi,
+        options: draft.options.isEmpty
+            ? null
+            : [for (final option in draft.options) option.toJson()],
+        datePrecision: draft.datePrecision == 'day'
+            ? null
+            : draft.datePrecision,
+        dateQualified: draft.dateQualified ? true : null,
+        defaultValue: draft.defaultValue,
+      );
+      await repo.setClassProperty(widget.nodeUuid, created.uuid);
+    });
+  }
+
+  Future<void> _openClassBindingDefinition(ClassBinding binding) async {
+    final auth = context.read<AuthProvider>();
+    if (auth.dio == null) return;
+    final repo = NodeRepository(dio: auth.dio!, syncService: auth.syncService);
+    final property = await repo.fetchPropertySchema(binding.propertyUuid);
+    if (property == null) {
+      throw StateError('The property schema is no longer available');
+    }
+    if (!mounted) return;
+    await _openPropertySettings(
+      NodePropertyValue(property: property, values: const []),
+    );
+    if (mounted) await _refreshClassBindings(repo);
+  }
+
   Widget _buildPropertiesSection(ColorScheme colors) {
     // The card also renders for the alias row alone (the pseudo-property
     // over `aliasedNodeId` when the carrier is an alias — pages only, the
@@ -3548,6 +3670,9 @@ class _NodeEditorScreenState extends State<NodeEditorScreen>
       existingNames: {
         for (final candidate in _assignableProperties) candidate.name,
         for (final candidate in _properties) candidate.property.name,
+        for (final binding in _directClassBindings) binding.propertyName,
+        for (final binding in _inheritedClassBindings) binding.propertyName,
+        for (final candidate in _bindableProperties) candidate.name,
       },
       classes: _classes,
     );
