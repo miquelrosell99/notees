@@ -3481,6 +3481,24 @@ class NodeCacheRepository {
     return rows.isEmpty ? null : rows.first['node_id'] as String?;
   }
 
+  Future<List<({String ref, String nodeId})>> externalRefsByPrefix(
+    String workspaceId,
+    String prefix,
+  ) async {
+    final db = await _database.database;
+    final rows = await db.query(
+      'external_ref',
+      columns: ['ref', 'node_id'],
+      where: 'workspace_id = ? AND ref LIKE ?',
+      whereArgs: [workspaceId, '$prefix%'],
+      orderBy: 'ref',
+    );
+    return [
+      for (final row in rows)
+        (ref: row['ref'] as String, nodeId: row['node_id'] as String),
+    ];
+  }
+
   /// Every LIVE ref mapped to the node, sorted — a node may carry many
   /// refs (the same event synced from two providers lands two).
   Future<List<String>> externalRefsOf(String workspaceId, String nodeId) async {
