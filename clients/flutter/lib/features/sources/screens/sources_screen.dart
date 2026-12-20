@@ -16,6 +16,7 @@ import '../../../data/repositories/node_repository.dart';
 import '../../../domain/models/relay/operation_payloads.dart';
 import '../../../domain/models/source_entry.dart';
 import '../../../domain/services/node_merge_service.dart';
+import '../../../domain/services/source_bibliography.dart';
 import '../../../domain/services/source_duplicates.dart';
 import '../../../domain/services/source_matrix.dart';
 import '../../../domain/services/source_resolver_service.dart';
@@ -450,6 +451,72 @@ class _SourcesScreenState extends State<SourcesScreen> {
     setState(() => _duplicates = !_duplicates);
   }
 
+  Future<void> _exportBibliography() async {
+    final entries = _visible;
+    if (entries.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No sources match the current filters.')),
+      );
+      return;
+    }
+    final format = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const ValueKey('source-export-bibtex'),
+              leading: Icon(MdiIcons.fileDelimitedOutline),
+              title: const Text('BibTeX (.bib)'),
+              subtitle: Text('${entries.length} sources'),
+              onTap: () => Navigator.of(sheetContext).pop('bibtex'),
+            ),
+            ListTile(
+              key: const ValueKey('source-export-csl'),
+              leading: Icon(MdiIcons.codeJson),
+              title: const Text('CSL JSON'),
+              subtitle: Text('${entries.length} sources'),
+              onTap: () => Navigator.of(sheetContext).pop('csl'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (format == null || !mounted) return;
+    try {
+      final bibtex = format == 'bibtex';
+      final content = bibtex
+          ? sourcesToBibtex(entries)
+          : sourcesToCslJson(entries);
+      final directory = await getTemporaryDirectory();
+      final filename = bibtex ? 'sources.bib' : 'sources.json';
+      final file = await File(
+        p.join(directory.path, filename),
+      ).writeAsString(content, flush: true);
+      await (SourcesScreen.debugShareClient ?? share_plus.SharePlus.instance)
+          .share(
+            share_plus.ShareParams(
+              files: [
+                share_plus.XFile(
+                  file.path,
+                  mimeType: bibtex ? 'application/x-bibtex' : 'application/json',
+                ),
+              ],
+              subject: 'Notees bibliography',
+              fileNameOverrides: [filename],
+            ),
+          );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not export bibliography: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final visible = _visible;
@@ -471,10 +538,16 @@ class _SourcesScreenState extends State<SourcesScreen> {
               tooltip: 'Source views',
               icon: Icon(MdiIcons.dotsVertical),
               onSelected: (value) {
+                if (value == 'export') _exportBibliography();
                 if (value == 'matrix') _toggleMatrixView();
                 if (value == 'duplicates') _toggleDuplicatesView();
               },
               itemBuilder: (_) => [
+                const PopupMenuItem(
+                  key: ValueKey('source-export'),
+                  value: 'export',
+                  child: Text('Export bibliography'),
+                ),
                 PopupMenuItem(
                   key: const ValueKey('source-matrix'),
                   value: 'matrix',
@@ -511,6 +584,13 @@ class _SourcesScreenState extends State<SourcesScreen> {
               icon: Icon(MdiIcons.contentDuplicate),
             ),
           ],
+          if (!compact)
+            IconButton(
+              key: const ValueKey('source-export'),
+              tooltip: 'Export bibliography',
+              onPressed: _exportBibliography,
+              icon: Icon(MdiIcons.exportVariant),
+            ),
           IconButton(
             key: const ValueKey('source-add'),
             tooltip: 'Add source',

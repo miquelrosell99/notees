@@ -168,6 +168,12 @@ void main() {
         expect(article.authors, ['Curie, Marie']);
         expect(article.year, 2023);
         expect(article.venue, 'Journal of Testing');
+        expect(article.fields[SystemPropertyUuids.publicationTitle], [
+          'Journal of Testing',
+        ]);
+        expect(article.fields[SystemPropertyUuids.doi], [
+          '10.5555/flutter-one',
+        ]);
         expect(article.citekey, 'curie2023thetestarticle');
         expect(article.doi, '10.5555/flutter-one');
         expect(article.attachmentCount, 1);

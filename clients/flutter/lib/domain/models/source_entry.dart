@@ -15,6 +15,8 @@ class SourceEntry {
     this.pmid = '',
     this.readingState,
     this.attachmentCount = 0,
+    this.fields = const {},
+    this.fieldNames = const {},
   });
 
   final Node node;
@@ -30,6 +32,8 @@ class SourceEntry {
   final String pmid;
   final String? readingState;
   final int attachmentCount;
+  final Map<String, List<String>> fields;
+  final Map<String, List<String>> fieldNames;
 
   String get id => node.uuid;
   String get title => node.displayName.isEmpty ? 'Untitled' : node.displayName;
@@ -49,6 +53,8 @@ class SourceEntry {
     pmid: pmid,
     readingState: readingState,
     attachmentCount: attachmentCount,
+    fields: fields,
+    fieldNames: fieldNames,
   );
 
   bool matches(String query, String? type) {
